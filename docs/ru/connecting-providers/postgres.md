@@ -543,3 +543,16 @@ await context.CopyJson("public", "events", writer, forceArray: true, cancellatio
 ```
 
 `TextWriter` принадлежит вызывающему коду: при необходимости сбросьте его буфер или освободите его. Пока выполняется COPY, не используйте тот же контекст параллельно. Подключённый сервер должен быть PostgreSQL 19 или новее. Этот метод отличается от клиентских `WriteJson` и `WriteCsv` и от `BulkInsert`, который импортирует через бинарный COPY. Метод не импортирует текст или CSV.
+
+## Нативный импорт текста и CSV через COPY (PostgreSQL 19+)
+
+Передайте `TextReader` с данными в формате PostgreSQL COPY в `PostgresDataContext.CopyText`. Укажите имена схемы и таблицы отдельно, без SQL-кавычек. `csv: false` выбирает текстовый формат PostgreSQL (табуляции и экранирование COPY), `csv: true` — CSV. PostgreSQL пропускает заданное число заголовков в начале; для входа без заголовков укажите `headerLines: 0`.
+
+```csharp
+await context.CopyText("public", "events", reader, csv: true, headerLines: 2,
+    setNullOnConversionError: true, cancellationToken);
+```
+
+`setNullOnConversionError: true` включает `ON_ERROR SET_NULL`: поле с ошибкой преобразования типа становится SQL NULL, а сервер продолжает обработку строки. Параметр не исправляет неверный формат данных или нарушения ограничений. При `false` PostgreSQL останавливается при ошибке преобразования. Читатель принадлежит вызывающему коду. Пока выполняется COPY, не используйте тот же контекст параллельно.
+
+Это нативный импорт текста/CSV с клиента через `COPY FROM STDIN`, а не `WriteJson`, `WriteCsv`, экспорт через COPY JSON или бинарный `BulkInsert`.

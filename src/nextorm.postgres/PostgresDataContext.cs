@@ -783,6 +783,58 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
             await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Streams native text or CSV input into a relation using PostgreSQL 19 COPY.</summary>
+    /// <param name="schema">The literal PostgreSQL schema name, without quoting.</param>
+    /// <param name="table">The literal PostgreSQL relation name, without quoting.</param>
+    /// <param name="source">The caller-owned reader containing PostgreSQL COPY text or CSV.</param>
+    /// <param name="csv">Select CSV instead of PostgreSQL text format.</param>
+    /// <param name="headerLines">The nonnegative number of leading headers discarded by PostgreSQL.</param>
+    /// <param name="setNullOnConversionError">Replace invalid field values with NULL instead of stopping.</param>
+    /// <param name="cancellationToken">Cancels the import and source reads.</param>
+    /// <returns>A task that completes when PostgreSQL has finished the COPY command.</returns>
+    /// <exception cref="NotSupportedException">The connected server is older than PostgreSQL 19.</exception>
+    public async Task CopyText(string schema, string table, TextReader source, bool csv, int headerLines, bool setNullOnConversionError, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(schema);
+        ArgumentException.ThrowIfNullOrWhiteSpace(table);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentOutOfRangeException.ThrowIfNegative(headerLines);
+        if (schema.Contains('\0') || table.Contains('\0'))
+            throw new ArgumentException("COPY relation names cannot contain NUL characters.");
+
+        await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
+        var connection = (NpgsqlConnection)GetConnection();
+        if (connection.PostgreSqlVersion.Major < 19)
+            throw new NotSupportedException("Native text/CSV COPY import requires PostgreSQL 19 or later.");
+
+        using var identifiers = new NpgsqlCommandBuilder();
+        var qualifiedName = identifiers.QuoteIdentifier(schema) + "." + identifiers.QuoteIdentifier(table);
+        var format = csv ? "CSV" : "TEXT";
+        var headers = headerLines.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var onError = setNullOnConversionError ? ", ON_ERROR SET_NULL" : string.Empty;
+        var buffer = new char[4096];
+        var writer = await connection.BeginTextImportAsync(
+            $"COPY {qualifiedName} FROM STDIN (FORMAT {format}, HEADER {headers}{onError})", cancellationToken).ConfigureAwait(false);
+        try
+        {
+            int read;
+            while ((read = await source.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
+                await writer.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+
+            await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch
+        {
+            // Disposing an active text writer completes COPY. Abort instead so that input
+            // interrupted by a reader failure or cancellation is not accepted as a prefix.
+            await writer.CancelAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        await writer.DisposeAsync().ConfigureAwait(false);
+    }
+
     private static void ApplyImporterTimeout(NpgsqlBinaryImporter importer, TimeSpan? timeout)
     {
         if (timeout is { } value)

@@ -524,3 +524,16 @@ await context.CopyJson("public", "events", writer, forceArray: true, cancellatio
 ```
 
 The caller owns the `TextWriter` and must flush or dispose it as needed. Do not use the same context concurrently while COPY is active. The connected server must be PostgreSQL 19 or later. This API is distinct from client-side `WriteJson` and `WriteCsv` and from `BulkInsert`, which imports using binary COPY. It does not import text or CSV.
+
+## Native text and CSV COPY import (PostgreSQL 19+)
+
+Pass a `TextReader` containing PostgreSQL COPY input to `PostgresDataContext.CopyText`. Pass the schema and table separately, without SQL quoting. Use `csv: false` for PostgreSQL text format (tabs and COPY escaping), or `csv: true` for CSV. PostgreSQL discards the specified number of leading headers; use `headerLines: 0` for input without headers.
+
+```csharp
+await context.CopyText("public", "events", reader, csv: true, headerLines: 2,
+    setNullOnConversionError: true, cancellationToken);
+```
+
+`setNullOnConversionError: true` requests `ON_ERROR SET_NULL`: a field that fails type conversion becomes SQL NULL, and the server keeps processing the row. It does not make malformed input or constraint violations valid. With `false`, PostgreSQL stops at a conversion error. You own the reader. Do not use the same context concurrently while COPY is active.
+
+This imports from the client via native text/CSV `COPY FROM STDIN`; it is not `WriteJson`, `WriteCsv`, JSON COPY export, or the binary `BulkInsert` path.
