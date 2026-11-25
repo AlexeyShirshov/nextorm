@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using FluentAssertions;
+using Microsoft.Data.Sqlite;
 using NextORM.Core;
 using NextORM.Sqlite;
 
@@ -56,9 +57,53 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
             transaction.Rollback();
         }
 
+        var inserts = context.BatchInsertTemplateHits;
         InsertAndRead(context, 4).Should().Equal(4);
+        context.BatchInsertTemplateHits.Should().Be(inserts + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
         context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2, 4);
+    }
+
+    [Fact]
+    public void FailedCheckoutDiscardsTheExecutable()
+    {
+        using var context = OpenDatabase();
+        InsertAndRead(context, 3).Should().Equal(3);
+
+        FluentActions.Invoking(() => InsertAndRead(context, 3)).Should().Throw<SqliteException>()
+            .Which.SqliteErrorCode.Should().Be(19);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        InsertAndRead(context, 4).Should().Equal(4);
+        context.BatchExecutableCacheHits.Should().Be(1, "the failed executable must not return to the cache");
+        InsertAndRead(context, 5).Should().Equal(5);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
+    public void MovedInsertRebindsEveryValueWithoutReusingAnIncompatibleBatch()
+    {
+        using var context = OpenDatabase();
+        InsertBuilder<Row> Insert(int id, int score) => context.CreateInsertBuilder<Row>()
+            .Value(row => row.Id, id).Value(row => row.Score, score);
+
+        context.CreateBatchBuilder().Insert(Insert(3, 30)).Query(ReadScore(context, 3))
+            .ToList().Should().Equal(30);
+        var inserts = context.BatchInsertTemplateHits;
+
+        var moved = context.CreateBatchBuilder().Insert(Insert(4, 40)).Insert(Insert(5, 50))
+            .AddQuery(ReadScore(context, 4)).AddQuery(ReadScore(context, 5)).Execute();
+        moved.Read<int>().Should().Equal(40);
+        moved.Read<int>().Should().Equal(50);
+        context.BatchInsertTemplateHits.Should().Be(inserts + 2);
+        context.BatchExecutableCacheHits.Should().Be(0);
+
+        var reordered = context.CreateInsertBuilder<Row>()
+            .Value(row => row.Score, 60).Value(row => row.Id, 6);
+        context.CreateBatchBuilder().Insert(reordered).Query(ReadScore(context, 6))
+            .ToList().Should().Equal(60);
+        context.BatchInsertTemplateHits.Should().Be(inserts + 2, "column order is part of the insert shape");
+        context.BatchExecutableCacheHits.Should().Be(0);
     }
 
     [Fact]
@@ -68,6 +113,7 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         using var other = OpenDatabase();
         Batch(context, 1).ToList().Should().Equal(1);
         Batch(other, 2).ToList().Should().Equal(2);
+        other.BatchReadTemplateHits.Should().Be(1);
         other.BatchExecutableCacheHits.Should().Be(0);
 
         var optedOut = Read(context, 2);
@@ -110,9 +156,176 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(2, "the next completed execution provides a usable executable");
     }
 
-    private static SqliteDataContext OpenDatabase()
+    [Fact]
+    public async Task OverlappingReaderDoesNotShareTheLeasedExecutable()
     {
-        var context = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        using var context = OpenDatabase();
+        var token = TestContext.Current.CancellationToken;
+        BatchAtLeast(context, 1).ToList().Should().Equal(1, 2);
+
+        await using (var stream = BatchAtLeast(context, 1).ToAsyncEnumerable(token).GetAsyncEnumerator(token))
+        {
+            (await stream.MoveNextAsync()).Should().BeTrue();
+            stream.Current.Should().Be(1);
+            context.BatchExecutableCacheHits.Should().Be(1);
+
+            BatchAtLeast(context, 2).ToList().Should().Equal(2);
+            context.BatchExecutableCacheHits.Should().Be(1, "the original executable is still leased by the reader");
+            (await stream.MoveNextAsync()).Should().BeTrue();
+            stream.Current.Should().Be(2);
+            (await stream.MoveNextAsync()).Should().BeFalse();
+        }
+
+        BatchAtLeast(context, 1).ToList().Should().Equal(1, 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
+    public void IndependentStepReusesItsTemplateAfterSiblingReplacementAndReorder()
+    {
+        using var context = OpenDatabase();
+        var first = context.CreateBatchBuilder()
+            .AddQuery(ReadSameValueTwice(context, 1))
+            .AddQuery(Read(context, 2))
+            .Execute();
+        first.Read<int>().Should().Equal(1);
+        first.Read<int>().Should().Equal(2);
+        var before = context.BatchReadTemplateHits;
+
+        var moved = context.CreateBatchBuilder()
+            .AddQuery(context.From<Row>().Where(row => row.Id == 1).Select(row => row.Id + 10))
+            .AddQuery(ReadSameValueTwice(context, 2))
+            .Execute();
+        moved.Read<int>().Should().Equal(11);
+        moved.Read<int>().Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(before + 1);
+        context.BatchExecutableCacheHits.Should().Be(0);
+
+        var reversed = context.CreateBatchBuilder()
+            .AddQuery(Read(context, 1))
+            .AddQuery(ReadSameValueTwice(context, 2))
+            .Execute();
+        reversed.Read<int>().Should().Equal(1);
+        reversed.Read<int>().Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(before + 3);
+    }
+
+    [Fact]
+    public void IndependentTemplateReadsCurrentPersistedRowsWhenTheTailChanges()
+    {
+        using var context = OpenDatabase();
+        var first = context.CreateBatchBuilder().AddQuery(ReadScore(context, 1)).AddQuery(Read(context, 2)).Execute();
+        first.Read<int>().Should().Equal(0);
+        first.Read<int>().Should().Equal(2);
+        var templates = context.BatchReadTemplateHits;
+
+        using (var update = context.CreateCommand("UPDATE batch_cache_419 SET score = 20 WHERE id = 2"))
+        {
+            update.ExecuteNonQuery();
+        }
+
+        var next = context.CreateBatchBuilder().AddQuery(ReadScore(context, 2))
+            .AddQuery(context.From<Row>().Where(row => row.Id == 1).Select(row => row.Id + 410)).Execute();
+        next.Read<int>().Should().Equal(20);
+        next.Read<int>().Should().Equal(411);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(0);
+    }
+
+    [Fact]
+    public void ContextCacheOptOutBypassesBothLevels()
+    {
+        using var cached = OpenDatabase();
+        Batch(cached, 1).ToList().Should().Equal(1);
+        Batch(cached, 2).ToList().Should().Equal(2);
+        cached.BatchReadTemplateHits.Should().BeGreaterThan(0);
+        cached.BatchExecutableCacheHits.Should().Be(1);
+        InsertAndRead(cached, 3).Should().Equal(3);
+        InsertAndRead(cached, 4).Should().Equal(4);
+        cached.BatchInsertTemplateHits.Should().BeGreaterThan(0);
+
+        using var uncached = OpenDatabase(new DataContextBuilder().UseQueryCache(false));
+        Batch(uncached, 1).ToList().Should().Equal(1);
+        Batch(uncached, 2).ToList().Should().Equal(2);
+        InsertAndRead(uncached, 3).Should().Equal(3);
+        InsertAndRead(uncached, 4).Should().Equal(4);
+        uncached.BatchReadTemplateHits.Should().Be(0);
+        uncached.BatchInsertTemplateHits.Should().Be(0);
+        uncached.BatchExecutableCacheHits.Should().Be(0);
+    }
+
+    [Fact]
+    public void TempConsumerHitsOnlyForTheSameCompleteBatch()
+    {
+        using var context = OpenDatabase();
+        const string table = "batch_cache_419_temp";
+        BatchBuilder Build(int id) => context.CreateBatchBuilder().CreateTempTable(table, Read(context, id))
+            .AddQuery(ReadTemp(context, table, id));
+
+        var first = Build(1).AddQuery(Read(context, 2)).Execute();
+        first.Read<int>().Should().Equal(1);
+        first.Read<int>().Should().Equal(2);
+        using (var drop = context.CreateCommand("DROP TABLE temp.batch_cache_419_temp"))
+            drop.ExecuteNonQuery();
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+
+        var exactRepeat = Build(2).AddQuery(Read(context, 1)).Execute();
+        exactRepeat.Read<int>().Should().Equal(2);
+        exactRepeat.Read<int>().Should().Equal(1);
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        using (var drop = context.CreateCommand("DROP TABLE temp.batch_cache_419_temp"))
+            drop.ExecuteNonQuery();
+
+        var changedTail = Build(1)
+            .AddQuery(context.From<Row>().Where(row => row.Id == 2).Select(row => row.Id + 10))
+            .Execute();
+        changedTail.Read<int>().Should().Equal(1);
+        changedTail.Read<int>().Should().Equal(12);
+        context.BatchScopedReadTemplateHits.Should().Be(2, "the changed tail makes the whole batch a different shape");
+
+        context.CreateBatchBuilder().Query(ReadTemp(context, table, 1)).ToList().Should().Equal(1);
+        context.BatchReadTemplateHits.Should().Be(0, "the consumer has no standalone template");
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+    }
+
+    [Fact]
+    public void VerbatimTempProducerBypassesBothCaches()
+    {
+        using var context = OpenDatabase();
+        const string table = "batch_cache_419_raw";
+        BatchBuilder Build(string definition) => context.CreateBatchBuilder()
+            .Raw("DROP TABLE IF EXISTS temp.batch_cache_419_raw")
+            .Raw(definition);
+        const string original = "CREATE TEMP TABLE batch_cache_419_raw AS SELECT id FROM batch_cache_419";
+        BatchResult Run(int id, QueryCommand<int> tail) => Build(original)
+            .AddQuery(ReadTemp(context, table, id)).AddQuery(tail).Execute();
+
+        var first = Run(1, Read(context, 2));
+        first.Read<int>().Should().Equal(1);
+        first.Read<int>().Should().Equal(2);
+        var repeated = Run(2, Read(context, 1));
+        repeated.Read<int>().Should().Equal(2);
+        repeated.Read<int>().Should().Equal(1);
+        var changedTail = Run(1, context.From<Row>().Where(row => row.Id == 2).Select(row => row.Id + 10));
+        changedTail.Read<int>().Should().Equal(1);
+        changedTail.Read<int>().Should().Equal(12);
+
+        var newSchema = Build("CREATE TEMP TABLE batch_cache_419_raw AS SELECT id * 10 AS code FROM batch_cache_419")
+            .AddQuery(context.From(table).Where(row => row.GetInt32("code") == 20).Select(row => row.GetInt32("code")))
+            .AddQuery(Read(context, 1)).Execute();
+        newSchema.Read<int>().Should().Equal(20);
+        newSchema.Read<int>().Should().Equal(1);
+
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        context.BatchExecutableCacheHits.Should().Be(0);
+    }
+
+    private static SqliteDataContext OpenDatabase() => OpenDatabase(new DataContextBuilder());
+
+    private static SqliteDataContext OpenDatabase(DataContextBuilder options)
+    {
+        var context = new SqliteDataContext("Data Source=:memory:;Pooling=False", options);
         try
         {
             Seed(context);
@@ -129,14 +342,23 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     {
         context.EnsureConnectionOpen();
         using var ddl = context.CreateCommand("""
-            CREATE TABLE batch_cache_419 (id INTEGER PRIMARY KEY);
-            INSERT INTO batch_cache_419 VALUES (1), (2);
+            CREATE TABLE batch_cache_419 (id INTEGER PRIMARY KEY, score INTEGER NOT NULL DEFAULT 0);
+            INSERT INTO batch_cache_419 (id) VALUES (1), (2);
             """);
         ddl.ExecuteNonQuery();
     }
 
     private static QueryCommand<int> Read(DataContext context, int id)
         => context.From<Row>().Where(row => row.Id == id).Select(row => row.Id);
+
+    private static QueryCommand<int> ReadScore(DataContext context, int id)
+        => context.From<Row>().Where(row => row.Id == id).Select(row => row.Score);
+
+    private static QueryCommand<int> ReadSameValueTwice(DataContext context, int id)
+        => context.From<Row>().Where(row => row.Id >= id && row.Id <= id).Select(row => row.Id);
+
+    private static QueryCommand<int> ReadTemp(DataContext context, string table, int id)
+        => context.From(table).Where(row => row.GetInt32("id") == id).Select(row => row.GetInt32("id"));
 
     private static BatchQuery<int> Batch(DataContext context, int id)
         => context.CreateBatchBuilder().Query(Read(context, id));
@@ -153,6 +375,9 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     {
         [Column("id")]
         public int Id { get; set; }
+
+        [Column("score")]
+        public int Score { get; set; }
     }
 }
 
@@ -168,7 +393,7 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         context.EnsureConnectionOpen();
         using (var setup = context.CreateCommand("""
             CREATE TEMP TABLE batch_cache_419 (id INTEGER PRIMARY KEY);
-            INSERT INTO batch_cache_419 VALUES (1), (2), (3), (4);
+            INSERT INTO batch_cache_419 VALUES (1), (2);
             """))
         {
             setup.ExecuteNonQuery();
@@ -176,19 +401,25 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         context.GetConnection().CanCreateBatch.Should().BeTrue();
         context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
 
-        var first = await Run(context, 1, 2);
+        var first = await Run(context, 1, 3);
         first.Read<int>().Should().Equal(1);
-        first.Read<int>().Should().Equal(2);
+        first.Read<int>().Should().Equal(3);
         context.BatchExecutableCacheHits.Should().Be(0);
+        var templates = context.BatchReadTemplateHits;
+        var inserts = context.BatchInsertTemplateHits;
 
-        var second = await Run(context, 3, 4);
-        second.Read<int>().Should().Equal(3);
+        var second = await Run(context, 2, 4);
+        second.Read<int>().Should().Equal(2);
         second.Read<int>().Should().Equal(4);
         context.BatchExecutableCacheHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchInsertTemplateHits.Should().Be(inserts + 1);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2, 3, 4);
     }
 
     private static Task<BatchResult> Run(DataContext context, int first, int second)
-        => context.CreateBatchBuilder().AddQuery(Read(context, first)).AddQuery(Read(context, second))
+        => context.CreateBatchBuilder().Insert(context.CreateInsertBuilder<Row>().Value(row => row.Id, second))
+            .AddQuery(Read(context, first)).AddQuery(Read(context, second))
             .ExecuteAsync(TestContext.Current.CancellationToken);
 
     private static QueryCommand<int> Read(DataContext context, int id)
@@ -199,5 +430,54 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     {
         [Column("id")]
         public int Id { get; set; }
+    }
+}
+
+[Collection("MySql")]
+public sealed class MySqlExplicitBatchExecutableCacheTests
+{
+    [Fact]
+    public void ChangedLoweredLiteralCannotReuseTheOldExecutable()
+    {
+        var provider = MySqlTestProvider.Instance;
+        Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
+        using var context = (DataContext)provider.CreateContext();
+        context.EnsureConnectionOpen();
+        using (var setup = context.CreateCommand("""
+            CREATE TEMPORARY TABLE batch_cache_419_literal
+                (id INTEGER PRIMARY KEY, label VARCHAR(40) CHARACTER SET utf8mb4 NOT NULL)
+            """))
+        {
+            setup.ExecuteNonQuery();
+        }
+
+        BatchQuery<string> Build(int id, string label) => context.CreateBatchBuilder()
+            .Insert(context.CreateInsertBuilder<Row>().Value(row => row.Id, id).Value(row => row.Label, label))
+            .Query(context.From<Row>().Where(row => row.Id == id).Select(row => row.Label));
+
+        const string first = "one";
+        const string second = "two";
+        Build(1, first).ToSql().Should().Contain("_utf8mb4 X'6f6e65'");
+        Build(3, second).ToSql().Should().Contain("_utf8mb4 X'74776f'");
+
+        Build(1, first).ToList().Should().Equal(first);
+        Build(2, first).ToList().Should().Equal(first);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Build(3, second).ToList().Should().Equal(second);
+        context.BatchExecutableCacheHits.Should().Be(1, "the new literal changes the executable SQL");
+        Build(4, second).ToList().Should().Equal(second);
+        context.BatchExecutableCacheHits.Should().Be(2);
+        context.BatchInsertTemplateHits.Should().Be(0, "a text insert isn't eligible for an unspecialized L1 template");
+    }
+
+    [Table("batch_cache_419_literal")]
+    private sealed class Row
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("label")]
+        public string Label { get; set; } = "";
     }
 }

@@ -2160,7 +2160,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         var statements = new List<BatchStatement>(steps.Count);
         var results = new List<BatchResultSpec>(resultCount);
         List<BatchStatement>? cleanup = null;
-        var cacheExecutable = explicitBatch;
+        var cacheExecutable = explicitBatch && QueryCacheEnabled;
+        var cacheIndependentSteps = cacheExecutable && CanCacheIndependentBatchSteps(steps);
+        var batchTables = cacheExecutable && !cacheIndependentSteps ? DescribeBatchTempTables(steps) : null;
+        BatchReadScope? readScope = null;
+        var scopeStart = -1;
 
         for (var i = 0; i < steps.Count; i++)
         {
@@ -2213,11 +2217,50 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
             else if (step.Mutation is { } mutation)
             {
-                (sql, var mutationParameters) = BuildBatchMutationSql(mutation, provider, BatchParameterPrefix(i));
-                accumulator.AddRange(mutationParameters);
+                if (cacheIndependentSteps && mutation is InsertCommand insert
+                    && BatchInsertTemplate.TryRender(insert, Dialect, NamingConvention, QuoteIdentifiers, KeywordCase, provider, out var insertHit) is { } inserted)
+                {
+                    sql = inserted.Sql;
+                    accumulator.AddRange(inserted.Parameters);
+                    if (insertHit)
+                    {
+                        Interlocked.Increment(ref _batchInsertTemplateHits);
+                    }
+                }
+                else
+                {
+                    (sql, var mutationParameters) = BuildBatchMutationSql(mutation, provider, BatchParameterPrefix(i));
+                    accumulator.AddRange(mutationParameters);
+                }
             }
             else
             {
+                if (batchTables is not null && scopeStart < 0)
+                {
+                    scopeStart = i;
+                    readScope = DescribeBatchReadScope(steps, scopeStart, batchTables, route, statements);
+                }
+
+                BatchTemplateCache.EntryKey? readKey = readScope?.Entry(i - scopeStart);
+                if (cacheIndependentSteps && _planner.DescribeBatchRead(step.Query!, null) is { } independent)
+                    readKey = new BatchTemplateCache.EntryKey(independent, null, 0);
+
+                if (readKey is { } key && _planner.TryRenderBatchRead(
+                    step.Query!, provider, BatchParameterPrefix(i), key, out var hit) is { } statement)
+                {
+                    if (hit)
+                    {
+                        if (key.Scope is null)
+                            Interlocked.Increment(ref _batchReadTemplateHits);
+                        else
+                            Interlocked.Increment(ref _batchScopedReadTemplateHits);
+                    }
+                    accumulator.AddRange(statement.Parameters);
+                    statements.Add(statement);
+                    results.Add(new BatchResultSpec(step.Query!, statement.Sql));
+                    continue;
+                }
+
                 var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(step.Query!, provider, accumulator, null, BatchParameterPrefix(i));
                 sql = AppendMaxRecursionStmt(withSql is null ? sourceSql : withSql + sourceSql, maxRecursionStmt);
                 results.Add(new BatchResultSpec(step.Query!, sql));
@@ -2235,6 +2278,65 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         }
 
         return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql, cacheExecutable);
+    }
+
+    private int _batchReadTemplateHits;
+    private int _batchScopedReadTemplateHits;
+    private int _batchInsertTemplateHits;
+
+    internal int BatchReadTemplateHits => Volatile.Read(ref _batchReadTemplateHits);
+
+    internal int BatchScopedReadTemplateHits => Volatile.Read(ref _batchScopedReadTemplateHits);
+
+    internal int BatchInsertTemplateHits => Volatile.Read(ref _batchInsertTemplateHits);
+
+    private HashSet<string>? DescribeBatchTempTables(IReadOnlyList<BatchStepSpec> steps)
+    {
+        HashSet<string>? names = null;
+        foreach (var step in steps)
+        {
+            if (!CanCacheBatchExecutable(step))
+                return null;
+            if (step.Query is not null)
+                continue;
+            // Initially admit only explicit typed CTAS producers with a proven plain source.
+            // Raw replacements, deferred temp sources and capture bodies need their own proof.
+            if (step.CreateTableAs is not { Temporary: true, Options.IfNotExists: false } table
+                || _planner.DescribeBatchRead(table.Source, null) is null)
+                return null;
+            names ??= new HashSet<string>(StringComparer.Ordinal);
+            if (!names.Add(table.TargetName))
+                return null;
+        }
+        return names;
+    }
+
+    private BatchReadScope? DescribeBatchReadScope(IReadOnlyList<BatchStepSpec> steps, int first, HashSet<string> batchTables, BatchRoute route, List<BatchStatement> statements)
+    {
+        var reads = new BatchTemplateCache.Key[steps.Count - first];
+        for (var i = 0; i < reads.Length; i++)
+        {
+            if (_planner.DescribeBatchRead(steps[first + i].Query!, batchTables) is not { } key)
+                return null;
+            reads[i] = key;
+        }
+        return new BatchReadScope(route, Dialect.BatchUsesJoinedCommand, statements, reads);
+    }
+
+    private static bool CanCacheIndependentBatchSteps(IReadOnlyList<BatchStepSpec> steps)
+    {
+        foreach (var step in steps)
+        {
+            // Reject the whole standalone probe when a preceding step can create names or
+            // session state. Same-batch templates use a different key, not this store.
+            if (!CanCacheBatchExecutable(step) || step.CreateTableAs is not null || step.Capture is not null
+                || step.Mutation is not (null or InsertCommand or UpdateCommand or DeleteCommand)
+                || step.Mutation?.OutputInto is not null || step.Query?.HasDataModifyingCte == true)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static bool CanCacheBatchExecutable(BatchStepSpec step)

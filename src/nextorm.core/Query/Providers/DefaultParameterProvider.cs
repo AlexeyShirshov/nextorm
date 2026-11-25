@@ -11,6 +11,12 @@ public class DefaultParameterProvider : IParameterProvider
     private static readonly ParamNameCache _paramNames = new("p");
     private int _paramIdx;
 
+    internal int Position
+    {
+        get => _paramIdx;
+        set => _paramIdx = value;
+    }
+
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string GetParamName()

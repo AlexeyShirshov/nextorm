@@ -235,7 +235,7 @@ internal static class NativeProjectionRoute
     /// Whether the command carries exactly the state the native shape models: a plain table source, an
     /// optional filter, an optional grouping key and a projection.
     /// </summary>
-    private static bool IsPlainProjection(QueryCommand command)
+    internal static bool IsPlainProjection(QueryCommand command, bool preparedBatchRead = false)
         => command.ProjectionExpression is not null
             && (command.EntityType is not null || command.ProjectionExpression.Parameters.Count > 0)
             && !command.IsDistinct
@@ -276,7 +276,7 @@ internal static class NativeProjectionRoute
             && !command.DocumentMode
             && !command.IgnoreColumns
             && !command.SingleRow
-            && !command.OneColumn
+            && (!command.OneColumn || preparedBatchRead)
             && !command.DefaultOnEmpty
             && !command.SingleScalar
             && !command.IdentitySlotAliases
