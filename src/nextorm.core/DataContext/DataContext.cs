@@ -2108,9 +2108,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     // placeholder names never collide, which is what makes both the ;-joined SQLite fallback and the
     // per-command DbBatch parameters correct. The execution primitive lives on QueryExecutor.
     BatchPlan IBatchExecutor.RenderBatch(IReadOnlyList<BatchStepSpec> steps)
-        => RenderBatch(steps, null);
+        => RenderBatch(steps, null, explicitBatch: true);
 
-    private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources)
+    private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources, bool explicitBatch = false)
     {
         if (!Dialect.SupportsBatch)
             throw new NotSupportedException(
@@ -2160,10 +2160,13 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         var statements = new List<BatchStatement>(steps.Count);
         var results = new List<BatchResultSpec>(resultCount);
         List<BatchStatement>? cleanup = null;
+        var cacheExecutable = explicitBatch;
 
         for (var i = 0; i < steps.Count; i++)
         {
             var step = steps[i];
+            if (cacheExecutable && !CanCacheBatchExecutable(step))
+                cacheExecutable = false;
             var start = accumulator.Count;
             string sql;
 
@@ -2231,7 +2234,24 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 statements.Add(cleanup[i]);
         }
 
-        return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql);
+        return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql, cacheExecutable);
+    }
+
+    private static bool CanCacheBatchExecutable(BatchStepSpec step)
+    {
+        // Verbatim SQL can change session settings or command semantics outside this renderer.
+        if (step.RawSql is not null || step.Query is { Cache: false } || step.CreateTableAs?.Source is { Cache: false })
+            return false;
+
+        return (step.Capture?.Mutation ?? step.Mutation) switch
+        {
+            null => true,
+            InsertCommand insert => insert.Source is not { Cache: false },
+            UpdateCommand update => update.Source.Cache,
+            DeleteCommand delete => delete.Condition is not { Cache: false },
+            CreateTempViewCommand view => view.Source.Cache,
+            _ => false, // Keep unclassified mutation sources on the fresh-executable path.
+        };
     }
 
     /// <summary>
@@ -2568,6 +2588,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // The disposable context also drops its owned scalar artifacts: they retain plan-cache keys, and
         // a disposed context must not keep anything alive through the fast path.
         _queryCache.ClearScalarArtifacts();
+        _executor.ClearBatchExecutableCache(disposing: true);
         _connectionManager.DisposeConnection();
         foreach (var hostManager in _hostConnectionManagers.Values)
             hostManager.DisposeConnection();
@@ -2764,8 +2785,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // The retained JSON writers reference no plan, but they belong to the same per-context cache
         // lifetime: a purge drops them so a disposed/purged context releases everything it compiled.
         _jsonRowWriters.Clear();
+        _executor.ClearBatchExecutableCache(disposing: false);
         _queryCache.PurgeQueryCache();
     }
+
+    internal int BatchExecutableCacheHits => _executor.BatchExecutableCacheHits;
 
     /// <summary>
     /// The context-owned compiled JSON row-writer cache. Test/evidence observability only: the cache is

@@ -266,7 +266,8 @@ internal sealed class BatchPlan
     /// <param name="route">The host the batch runs on.</param>
     /// <param name="useJoinedCommand">When <see langword="true"/>, execute the statements as one <c>;</c>-joined command even if the connection exposes a <see cref="System.Data.Common.DbBatch"/>.</param>
     /// <param name="multiline">When <see langword="true"/>, <see cref="ToSql"/> places each statement on its own line.</param>
-    public BatchPlan(IReadOnlyList<BatchStatement> statements, IReadOnlyList<BatchResultSpec> results, BatchRoute route, bool useJoinedCommand, bool multiline = false)
+    /// <param name="cacheExecutable">Whether execution may check out a compatible connection-local executable.</param>
+    public BatchPlan(IReadOnlyList<BatchStatement> statements, IReadOnlyList<BatchResultSpec> results, BatchRoute route, bool useJoinedCommand, bool multiline = false, bool cacheExecutable = false)
     {
         Statements = statements;
         Results = results;
@@ -275,6 +276,7 @@ internal sealed class BatchPlan
         ResultSql = results[0].Sql;
         UseJoinedCommand = useJoinedCommand;
         Multiline = multiline;
+        CacheExecutable = cacheExecutable;
     }
 
     /// <summary>The host the batch runs on, resolved while it was rendered.</summary>
@@ -297,6 +299,8 @@ internal sealed class BatchPlan
 
     /// <summary>When <see langword="true"/>, <see cref="ToSql"/> separates statements with a newline instead of a space.</summary>
     public bool Multiline { get; }
+
+    internal bool CacheExecutable { get; }
 
     /// <summary>Renders the whole batch as one <c>;</c>-joined SQL string (statements separated by <c>"; "</c>, or <c>";\n"</c> when <see cref="Multiline"/>), for inspection.</summary>
     /// <returns>The joined SQL.</returns>

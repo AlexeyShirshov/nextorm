@@ -66,6 +66,10 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         _batchRunner = new BatchRunner(currentTransaction, createParam, createParamSimple, isDisposed, logging, context.CommandTimeout, dialect);
     }
 
+    internal void ClearBatchExecutableCache(bool disposing) => _batchRunner.ClearCache(disposing);
+
+    internal int BatchExecutableCacheHits => _batchRunner.ExecutableCacheHits;
+
     /// <summary>
     /// The planning dialect's string-literal policy, resolved once. Only its PostgreSQL identity matters
     /// to execution: it enables the final-value NUL guard (D5).
