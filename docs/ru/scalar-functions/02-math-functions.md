@@ -292,3 +292,7 @@ var rows = dataContext.From<IComplexEntity>()
 `rand` без seed **недетерминирован** и вычисляется сервером; фиксированный целый seed делает
 последовательность воспроизводимой. Аналог `random()`/`setseed()` в PostgreSQL — в разделе про
 расширенную математику выше.
+
+### Временные границы в PostgreSQL 19
+
+`SqlFunctions.Postgres.random(min, max)` поддерживает `DateOnly?` (`date`), `DateTime?` (`timestamp`) и `DateTimeOffset?` (`timestamptz`) в контексте, настроенном на PostgreSQL 19+. Для `timestamp` передавайте `DateTimeKind.Unspecified`, а для моментов времени — UTC (нулевое смещение). Обе границы включены; равные границы дают это же значение, а граница NULL даёт NULL. PostgreSQL отклоняет обратный порядок и бесконечные границы. Существующий `random()` не изменился.

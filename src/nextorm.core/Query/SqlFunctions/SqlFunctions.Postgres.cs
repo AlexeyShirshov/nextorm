@@ -538,8 +538,17 @@ namespace NextORM.Core;
         /// <summary>A pseudo-random value in the range 0.0 &lt;= x &lt; 1.0.</summary>
         public double? random() => default!;
 
+        /// <summary>PostgreSQL 19+: returns a random date between the inclusive bounds.</summary>
+        public DateOnly? random(DateOnly? min, DateOnly? max) => default;
+
+        /// <summary>PostgreSQL 19+: returns a random timestamp without time zone. Use unspecified-kind bounds.</summary>
+        public DateTime? random(DateTime? min, DateTime? max) => default;
+
+        /// <summary>PostgreSQL 19+: returns a random instant between the inclusive UTC bounds.</summary>
+        public DateTimeOffset? random(DateTimeOffset? min, DateTimeOffset? max) => default;
+
         /// <summary>
-        /// Sets the seed for subsequent <see cref="random"/> calls in the session (<c>setseed</c>).
+        /// Sets the seed for subsequent <see cref="random()"/> calls in the session (<c>setseed</c>).
         /// Requires a provider that supports it (see <see cref="ISqlDialect.SupportsRandomSeed"/>;
         /// PostgreSQL only). PostgreSQL's <c>setseed</c> returns <c>void</c>, so the projected value is
         /// always <c>null</c>; the call is made for its side effect.

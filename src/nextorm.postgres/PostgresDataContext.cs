@@ -19,6 +19,7 @@ namespace NextORM.Postgres;
 public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsertNativeOptions, IBulkInsertPortableScope
 {
     private static readonly MethodInfo GetFieldValueMI = typeof(DbDataReader).GetMethod(nameof(DbDataReader.GetFieldValue))!;
+    private static readonly MethodInfo GetDateOnlyMI = GetFieldValueMI.MakeGenericMethod(typeof(DateOnly));
     private static readonly MethodInfo GetTimeSpanMI = GetFieldValueMI.MakeGenericMethod(typeof(TimeSpan));
     private static readonly MethodInfo IsDBNullMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
     private static readonly MethodInfo GetDataTypeNameMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetDataTypeName))!;
@@ -297,6 +298,19 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
         // converter keeps its precedence over the interval probe (it is handled by the base mapping).
         if (realType == typeof(TimeSpan) && column.Converter is null)
             return MapIntervalTimeSpanColumn(column, param);
+
+        if (realType == typeof(DateOnly) && column.Converter is null)
+        {
+            var index = Expression.Constant(column.Index);
+            var getter = Expression.Call(Expression.Convert(param, typeof(DbDataReader)), GetDateOnlyMI, index);
+            if (column.Nullable)
+                return Expression.Condition(Expression.Call(param, IsDBNullMI, index),
+                    Expression.Constant(null, column.PropertyType), Expression.Convert(getter, column.PropertyType));
+            if (column.DefaultOnNull)
+                return Expression.Condition(Expression.Call(param, IsDBNullMI, index),
+                    Expression.Default(column.PropertyType), getter);
+            return getter;
+        }
 
         return base.MapColumnExpression(column, param);
     }

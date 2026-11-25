@@ -790,3 +790,6 @@ NextORM.Core.ConflictSelectLock.NoKeyUpdate = 2 -> NextORM.Core.ConflictSelectLo
 NextORM.Core.ConflictSelectLock.Share = 3 -> NextORM.Core.ConflictSelectLock
 NextORM.Core.ConflictSelectLock.KeyShare = 4 -> NextORM.Core.ConflictSelectLock
 NextORM.Core.InsertReturningBuilder<TEntity, TResult>.OnConflictDoSelect(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! keys, System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>? condition, NextORM.Core.ConflictSelectLock lockMode = NextORM.Core.ConflictSelectLock.None) -> NextORM.Core.InsertReturningBuilder<TEntity, TResult>!
+NextORM.Core.PostgresFunctions.random(System.DateOnly? min, System.DateOnly? max) -> System.DateOnly?
+NextORM.Core.PostgresFunctions.random(System.DateTime? min, System.DateTime? max) -> System.DateTime?
+NextORM.Core.PostgresFunctions.random(System.DateTimeOffset? min, System.DateTimeOffset? max) -> System.DateTimeOffset?

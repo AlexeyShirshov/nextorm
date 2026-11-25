@@ -275,7 +275,10 @@ internal static class ExtendedScalarFunctionTranslator
         if (MathFunctions.Contains(name))
         {
             RequireExtended(visitor);
-            EmitMath(visitor, name, node.Arguments);
+            if (name == nameof(PostgresFunctions.random) && node.Arguments.Count == 2)
+                EmitTemporalRandom(visitor, node);
+            else
+                EmitMath(visitor, name, node.Arguments);
             return true;
         }
 
@@ -589,6 +592,36 @@ internal static class ExtendedScalarFunctionTranslator
             }
         }
 
+        builder.Append(')');
+    }
+
+    private static void EmitTemporalRandom(BaseExpressionVisitor visitor, MethodCallExpression node)
+    {
+        if (visitor.Dialect is not SqlDialectBase { SupportsTemporalRandom: true })
+            throw new NotSupportedException("Temporal random(min, max) requires a PostgreSQL dialect configured for version 19 or later.");
+
+        var args = node.Arguments;
+        if (visitor.IsParamMode)
+        {
+            foreach (var argument in args)
+                SqlOperandTranslator.AppendArgument(visitor, argument);
+            return;
+        }
+
+        var type = node.Type == typeof(DateOnly?) ? "date"
+            : node.Type == typeof(DateTime?) ? "timestamp"
+            : "timestamptz";
+        visitor.NeedAliasForColumn = true;
+        var builder = visitor.Builder!;
+        builder.Append("random(");
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (i > 0)
+                builder.Append(", ");
+            builder.Append(visitor.Kw("cast("));
+            SqlOperandTranslator.AppendArgument(visitor, args[i]);
+            builder.Append(visitor.Kw(" as ")).Append(type).Append(')');
+        }
         builder.Append(')');
     }
 
