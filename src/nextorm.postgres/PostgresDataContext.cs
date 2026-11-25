@@ -167,6 +167,9 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
             return new NpgsqlParameter(name, PostgresRange.ToDriverMultirange(value)) { NpgsqlDbType = PostgresRangeTypes.MultirangeDbTypeFor(boundType) };
         }
 
+        if (value is PgTid tid)
+            return new NpgsqlParameter(name, new NpgsqlTid(tid.BlockNumber, tid.OffsetNumber)) { NpgsqlDbType = NpgsqlDbType.Tid };
+
         // Npgsql rejects a null parameter value, so unset/null values must be passed as DBNull.
         var parameter = new NpgsqlParameter(name, value ?? DBNull.Value);
 

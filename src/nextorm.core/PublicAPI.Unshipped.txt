@@ -793,3 +793,10 @@ NextORM.Core.InsertReturningBuilder<TEntity, TResult>.OnConflictDoSelect(System.
 NextORM.Core.PostgresFunctions.random(System.DateOnly? min, System.DateOnly? max) -> System.DateOnly?
 NextORM.Core.PostgresFunctions.random(System.DateTime? min, System.DateTime? max) -> System.DateTime?
 NextORM.Core.PostgresFunctions.random(System.DateTimeOffset? min, System.DateTimeOffset? max) -> System.DateTimeOffset?
+NextORM.Core.PgTid
+NextORM.Core.PgTid.BlockNumber.get -> uint
+NextORM.Core.PgTid.OffsetNumber.get -> ushort
+NextORM.Core.PgTid.PgTid() -> void
+NextORM.Core.PgTid.PgTid(uint blockNumber, ushort offsetNumber) -> void
+NextORM.Core.PostgresFunctions.tid_block(NextORM.Core.PgTid? tid) -> long?
+NextORM.Core.PostgresFunctions.tid_offset(NextORM.Core.PgTid? tid) -> int?

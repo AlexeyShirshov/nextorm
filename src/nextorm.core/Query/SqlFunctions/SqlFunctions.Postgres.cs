@@ -547,6 +547,16 @@ namespace NextORM.Core;
         /// <summary>PostgreSQL 19+: returns a random instant between the inclusive UTC bounds.</summary>
         public DateTimeOffset? random(DateTimeOffset? min, DateTimeOffset? max) => default;
 
+        /// <summary>PostgreSQL 19+: extracts the stored block number from a tuple identifier.</summary>
+        /// <param name="tid">The tuple identifier.</param>
+        /// <returns>The block number, or NULL for a NULL identifier.</returns>
+        public long? tid_block(PgTid? tid) => default;
+
+        /// <summary>PostgreSQL 19+: extracts the stored line-pointer number from a tuple identifier.</summary>
+        /// <param name="tid">The tuple identifier.</param>
+        /// <returns>The line-pointer number, or NULL for a NULL identifier.</returns>
+        public int? tid_offset(PgTid? tid) => default;
+
         /// <summary>
         /// Sets the seed for subsequent <see cref="random()"/> calls in the session (<c>setseed</c>).
         /// Requires a provider that supports it (see <see cref="ISqlDialect.SupportsRandomSeed"/>;

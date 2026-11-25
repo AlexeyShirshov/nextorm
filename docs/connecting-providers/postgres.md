@@ -543,3 +543,16 @@ This imports from the client via native text/CSV `COPY FROM STDIN`; it is not `W
 NextORM does not provide native CLR mappings for these types with Npgsql 10.0.3. The driver rejects reading an uncast `oid8` as `ulong` or `string`, and an uncast `regdatabase` as `uint` or `string`. It also rejects the corresponding numeric or string parameters when their `DataTypeName` is set directly to `oid8` or `regdatabase`. A mapping for ordinary `oid` does not imply support for either of these types.
 
 At the SQL boundary, cast the result to `text` to read it as a string. For input, bind a normal string parameter and cast it on the server. For example, use `CAST(@value AS text)::oid8` with a decimal string such as `4294967297`, or `CAST(@value AS text)::regdatabase` with a database name such as `postgres`. The server still validates the input; these casts do not add native type mappings.
+
+## Tuple ID accessors (PostgreSQL 19+)
+
+On a context configured for PostgreSQL 19 or later, pass a `PgTid` to `SqlFunctions.Postgres.tid_block` and `tid_offset`. They return `long?` and `int?`, respectively; a NULL tuple identifier returns NULL. The zero-based block and normally one-based line-pointer number are stored fields, not byte offsets. These functions do not validate whether the location represents an existing row. A physical tuple identifier can change after updates or table rewrites; do not use it as a stable key.
+
+```csharp
+var address = new PgTid(42, 7);
+var query = context.From<SomeRow>().Select(_ => new
+{
+    Block = SqlFunctions.Postgres.tid_block(address),
+    Offset = SqlFunctions.Postgres.tid_offset(address)
+});
+```

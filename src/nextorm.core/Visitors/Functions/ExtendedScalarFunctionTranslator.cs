@@ -272,6 +272,15 @@ internal static class ExtendedScalarFunctionTranslator
 
         ThrowIfRefused(node);
 
+        if (name is nameof(PostgresFunctions.tid_block) or nameof(PostgresFunctions.tid_offset))
+        {
+            if (visitor.Dialect is not SqlDialectBase { SupportsTidAccessors: true })
+                throw new NotSupportedException("TID accessors require a PostgreSQL dialect configured for version 19 or later.");
+
+            EmitCastArgument(visitor, name, node.Arguments, 0, "tid");
+            return true;
+        }
+
         if (MathFunctions.Contains(name))
         {
             RequireExtended(visitor);
