@@ -520,6 +520,7 @@ A NULL argument yields NULL for every one of them. The non-obvious semantics are
   the form must be a constant and is rendered unquoted (`normalize(value, NFD)`).
 * `to_hex` on a negative `int` yields the two's-complement spelling (`-1` → `ffffffff`); the `long`
   overloads are the `bigint` forms for `to_hex`/`to_oct`/`to_bin`.
+* On PostgreSQL 19+, pass `"base64url"` or `"base32hex"` as the existing `format` argument. `base64url` emits URL-safe Base64 without padding; `base32hex` emits uppercase, padded extended-hex Base32 and accepts lowercase or unpadded input on decode. No new overload is needed.
 * `encode`/`decode` take `(data, format)` with `base64`, `hex` or `escape`; a malformed `decode`
   input raises on the server instead of being repaired.
 * `get_bit`/`set_bit` index bits from the least significant bit of the first byte, `get_byte`/
