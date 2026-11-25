@@ -575,3 +575,7 @@ var query = context.From<SomeRow>().Select(_ => new
     Offset = SqlFunctions.Postgres.tid_offset(address)
 });
 ```
+
+## Отказ при SQL NULL (PostgreSQL 19+)
+
+В запросе через контекст, настроенный для PostgreSQL 19+, `SqlFunctions.Postgres.error_on_null(row.Amount)` возвращает типизированный операнд без изменений или выдаёт ошибку PostgreSQL `22004`, если операнд равен SQL NULL. Используйте операнд с известным типом PostgreSQL, например типизированный столбец: нетипизированный NULL не позволяет определить полиморфную сигнатуру. Функция проверяет сам операнд, но не отдельные поля составного значения.

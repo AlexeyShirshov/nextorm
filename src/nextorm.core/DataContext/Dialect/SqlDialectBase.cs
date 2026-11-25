@@ -1092,6 +1092,7 @@ public abstract class SqlDialectBase : ISqlDialect
     internal virtual bool SupportsOnConflictDoSelect => false;
     internal virtual bool SupportsTemporalRandom => false;
     internal virtual bool SupportsTidAccessors => false;
+    internal virtual bool SupportsErrorOnNull => false;
     /// <summary>Renders <c> ON CONFLICT (&lt;keys&gt;) DO UPDATE SET </c>; only reached through a dialect that set <see cref="SupportsOnConflict"/>.</summary>
     public virtual string MakeOnConflict(IReadOnlyList<string> keys, KeywordCase keywordCase = KeywordCase.Lower) => Kw(keywordCase, " on conflict (") + string.Join(", ", keys) + Kw(keywordCase, ") do update set ");
     /// <summary>Defaults to <c>false</c>; MySQL and MariaDB opt into <c>ON DUPLICATE KEY UPDATE</c>.</summary>

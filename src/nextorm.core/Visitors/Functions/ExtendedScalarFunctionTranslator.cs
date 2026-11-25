@@ -272,6 +272,15 @@ internal static class ExtendedScalarFunctionTranslator
 
         ThrowIfRefused(node);
 
+        if (name == nameof(PostgresFunctions.error_on_null))
+        {
+            if (visitor.Dialect is not SqlDialectBase { SupportsErrorOnNull: true })
+                throw new NotSupportedException("error_on_null requires a PostgreSQL dialect configured for version 19 or later.");
+
+            SqlOperandTranslator.EmitFunction(visitor, name, node.Arguments);
+            return true;
+        }
+
         if (name is nameof(PostgresFunctions.tid_block) or nameof(PostgresFunctions.tid_offset))
         {
             if (visitor.Dialect is not SqlDialectBase { SupportsTidAccessors: true })

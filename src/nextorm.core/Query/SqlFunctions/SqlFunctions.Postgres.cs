@@ -557,6 +557,12 @@ namespace NextORM.Core;
         /// <returns>The line-pointer number, or NULL for a NULL identifier.</returns>
         public int? tid_offset(PgTid? tid) => default;
 
+        /// <summary>PostgreSQL 19+: returns the typed SQL value unchanged, or raises an error if it is SQL NULL.</summary>
+        /// <typeparam name="T">The CLR type corresponding to the already typed SQL operand.</typeparam>
+        /// <param name="value">The operand, whose PostgreSQL type must be resolvable by the server.</param>
+        /// <returns>The unchanged non-NULL value.</returns>
+        public T error_on_null<T>(T value) => default!;
+
         /// <summary>
         /// Sets the seed for subsequent <see cref="random()"/> calls in the session (<c>setseed</c>).
         /// Requires a provider that supports it (see <see cref="ISqlDialect.SupportsRandomSeed"/>;

@@ -556,3 +556,7 @@ var query = context.From<SomeRow>().Select(_ => new
     Offset = SqlFunctions.Postgres.tid_offset(address)
 });
 ```
+
+## Rejecting SQL NULL (PostgreSQL 19+)
+
+In a query on a context configured for PostgreSQL 19+, use `SqlFunctions.Postgres.error_on_null(row.Amount)` to return a typed operand unchanged or raise PostgreSQL error `22004` if it is SQL NULL. Use an operand with a known PostgreSQL type, such as a typed column: an untyped NULL cannot resolve the polymorphic server signature. The function checks the operand itself, not individual fields within a composite value.
