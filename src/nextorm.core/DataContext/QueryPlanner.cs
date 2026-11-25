@@ -230,7 +230,7 @@ internal sealed class QueryPlanner : IQueryPlanner
     // (a fresh provider/list would restart parameter numbering and collide with the SET parameters).
     // A mutation fragment carries the statement's lowering, so a text value the visitor emits becomes the
     // same literal the mutation builder would emit for it (D4g).
-    internal (string Sql, List<Parameter> Parameters) RenderPredicate(QueryCommand command, IParameterProvider? parameterProvider, List<Parameter>? parameters, string parameterNamePrefix = "", MutationParameterLowering? lowering = null)
+    internal (string Sql, List<Parameter> Parameters) RenderPredicate(QueryCommand command, IParameterProvider? parameterProvider, List<Parameter>? parameters, string parameterNamePrefix = "", MutationParameterLowering? lowering = null, bool qualifyTarget = false)
     {
         if (!command.IsPrepared)
             command.PrepareCommand(false, CancellationToken.None);
@@ -260,7 +260,9 @@ internal sealed class QueryPlanner : IQueryPlanner
         ctx.ColumnsProvider.Add(command.EntityType!, false);
 
         var builder = new StringBuilder();
-        SqlSourceRenderer.MakeWhere(in ctx, builder, command.EntityType!, command.PreparedCondition, 0, dontNeedAlias: true);
+        if (qualifyTarget)
+            ctx.AliasProvider.GetNextAlias(command);
+        SqlSourceRenderer.MakeWhere(in ctx, builder, command.EntityType!, command.PreparedCondition, 0, dontNeedAlias: !qualifyTarget);
         return (builder.ToString(), @params);
     }
 

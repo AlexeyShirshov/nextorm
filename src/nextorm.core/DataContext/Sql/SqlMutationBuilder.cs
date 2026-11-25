@@ -28,6 +28,8 @@ internal static class SqlMutationBuilder
     /// <param name="captureInto">A batch-capture target: when set, the statement writes its returning columns into this table variable through <c>OUTPUT ... INTO</c> and emits no client output. <see langword="null"/> keeps every existing form unchanged.</param>
     /// <param name="metadataProvider">Resolves scope-specific metadata for the target and its columns.</param>
     /// <returns>The rendered SQL and the parameters it references.</returns>
+    /// <param name="conflictPredicateSql">The translated conflict action condition, without the WHERE keyword.</param>
+    /// <param name="conflictParameters">The parameters bound by the conflict action condition.</param>
     internal static (string Sql, List<Parameter> Parameters) MakeInsert(
         ISqlDialect dialect,
         bool quoteIdentifiers,
@@ -39,7 +41,9 @@ internal static class SqlMutationBuilder
         IParameterProvider? parameterProvider = null,
         MutationRenderKind renderKind = MutationRenderKind.Prepared,
         OutputIntoClause? captureInto = null,
-        IEntityMetadataProvider? metadataProvider = null)
+        IEntityMetadataProvider? metadataProvider = null,
+        string? conflictPredicateSql = null,
+        IReadOnlyList<Parameter>? conflictParameters = null)
     {
         var parameters = new List<Parameter>();
         var lowering = MutationParameterLowering.For(dialect, renderKind);
@@ -60,15 +64,20 @@ internal static class SqlMutationBuilder
 
             writer.Append(ignoreViaPrefix ? dialect.MakeInsertIgnoreInto(keywordCase) : SqlKeywords.Of(keywordCase, "insert into "));
             writer.Append(table);
+            if (command.ConflictSelect is not null)
+                writer.Append(SqlKeywords.Of(keywordCase, " as ")).Append(DefaultAliasProvider.GetAliasName(1));
 
             var returningColumns = RenderReturningColumns(dialect, quoteIdentifiers, namingConvention, command, command.MappingVariant, metadataProvider);
 
             if (command.Source is not null)
-                RenderSourceInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, sourceSql, sourceParameters, parameters, keywordCase, overrideIdentity, emitConflictDoNothing, captureInto, metadataProvider);
+                RenderSourceInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, sourceSql, sourceParameters, parameters, keywordCase, overrideIdentity, emitConflictDoNothing, captureInto, metadataProvider, conflictPredicateSql);
             else if (command.Columns.Count == 0 && command.DynamicColumns is null)
-                RenderDefaultValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, keywordCase, captureInto, metadataProvider);
+                RenderDefaultValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, keywordCase, captureInto, metadataProvider, conflictPredicateSql);
             else
-                RenderValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, parameters, keywordCase, command.MappingVariant == MappingVariant.Default || parameterProvider is PrefixedParameterProvider ? parameterProvider : new PrefixedParameterProvider(parameterProvider ?? new DefaultParameterProvider(), command.MappingVariant.ParameterPrefix), overrideIdentity, emitConflictDoNothing, lowering, captureInto, metadataProvider);
+                RenderValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, parameters, keywordCase, command.MappingVariant == MappingVariant.Default || parameterProvider is PrefixedParameterProvider ? parameterProvider : new PrefixedParameterProvider(parameterProvider ?? new DefaultParameterProvider(), command.MappingVariant.ParameterPrefix), overrideIdentity, emitConflictDoNothing, lowering, captureInto, metadataProvider, conflictPredicateSql);
+
+            if (conflictParameters is not null)
+                parameters.AddRange(conflictParameters);
 
             var sql = writer.ToString();
 
@@ -102,7 +111,8 @@ internal static class SqlMutationBuilder
         string overrideIdentity,
         bool emitConflictDoNothing,
         OutputIntoClause? captureInto,
-        IEntityMetadataProvider? metadataProvider)
+        IEntityMetadataProvider? metadataProvider,
+        string? conflictPredicateSql)
     {
         if (sourceSql is null || sourceParameters is null)
             throw new BuildSqlCommandException("An INSERT ... SELECT command is missing its rendered source SQL.");
@@ -118,6 +128,8 @@ internal static class SqlMutationBuilder
 
         if (emitConflictDoNothing)
             writer.Append(dialect.MakeOnConflictDoNothing(keywordCase));
+
+        AppendInsertConflictSelect(writer, dialect, quoteIdentifiers, namingConvention, command, keywordCase, metadataProvider, conflictPredicateSql);
 
         if (returningColumns is not null && SupportsReturning(dialect, command))
             writer.Append(dialect.MakeReturning(returningColumns, keywordCase));
@@ -137,7 +149,8 @@ internal static class SqlMutationBuilder
         IReadOnlyList<string>? returningColumns,
         KeywordCase keywordCase,
         OutputIntoClause? captureInto,
-        IEntityMetadataProvider? metadataProvider)
+        IEntityMetadataProvider? metadataProvider,
+        string? conflictPredicateSql)
     {
         if (!dialect.SupportsDefaultValues)
             throw new NotSupportedException($"{dialect.GetType().Name} cannot insert a row that writes only column defaults.");
@@ -145,6 +158,8 @@ internal static class SqlMutationBuilder
         AppendOutputClauses(writer, dialect, quoteIdentifiers, namingConvention, command.OutputInto, returningColumns, deleted: false, keywordCase, captureInto, command.MappingVariant, metadataProvider);
 
         writer.Append(dialect.MakeDefaultValues(keywordCase));
+
+        AppendInsertConflictSelect(writer, dialect, quoteIdentifiers, namingConvention, command, keywordCase, metadataProvider, conflictPredicateSql);
 
         if (returningColumns is not null && SupportsReturning(dialect, command))
             writer.Append(dialect.MakeReturning(returningColumns, keywordCase));
@@ -164,7 +179,8 @@ internal static class SqlMutationBuilder
         bool emitConflictDoNothing,
         MutationParameterLowering lowering,
         OutputIntoClause? captureInto,
-        IEntityMetadataProvider? metadataProvider)
+        IEntityMetadataProvider? metadataProvider,
+        string? conflictPredicateSql)
     {
         parameterProvider ??= new DefaultParameterProvider();
         if (command.MappingVariant != MappingVariant.Default && parameterProvider is not PrefixedParameterProvider)
@@ -189,8 +205,53 @@ internal static class SqlMutationBuilder
         if (emitConflictDoNothing)
             writer.Append(dialect.MakeOnConflictDoNothing(keywordCase));
 
+        AppendInsertConflictSelect(writer, dialect, quoteIdentifiers, namingConvention, command, keywordCase, metadataProvider, conflictPredicateSql);
+
         if (returningColumns is not null && SupportsReturning(dialect, command))
             writer.Append(dialect.MakeReturning(returningColumns, keywordCase));
+    }
+
+    private static void AppendInsertConflictSelect(
+        StringBuilder writer,
+        ISqlDialect dialect,
+        bool quoteIdentifiers,
+        INamingConvention? namingConvention,
+        InsertCommand command,
+        KeywordCase keywordCase,
+        IEntityMetadataProvider? metadataProvider,
+        string? conflictPredicateSql)
+    {
+        if (command.ConflictSelect is not { } conflict)
+            return;
+
+        if (dialect is not SqlDialectBase { SupportsOnConflictDoSelect: true })
+            throw new NotSupportedException("ON CONFLICT DO SELECT requires a PostgreSQL dialect configured for server version 19 or later.");
+
+        if (command.IgnoreConflicts || conflict.Keys.Count == 0 || command.ReturningColumns is not { Count: > 0 })
+            throw new BuildSqlCommandException("ON CONFLICT DO SELECT requires conflict columns and RETURNING and cannot be combined with conflict ignoring.");
+
+        var keys = RenderColumns(dialect, quoteIdentifiers, namingConvention, conflict.Keys, command.MappingVariant, metadataProvider);
+        writer.Append(SqlKeywords.Of(keywordCase, " on conflict ("))
+            .AppendJoin(", ", keys)
+            .Append(SqlKeywords.Of(keywordCase, ") do select"));
+
+        writer.Append(SqlKeywords.Of(keywordCase, conflict.Lock switch
+        {
+            ConflictSelectLock.None => "",
+            ConflictSelectLock.Update => " for update",
+            ConflictSelectLock.NoKeyUpdate => " for no key update",
+            ConflictSelectLock.Share => " for share",
+            ConflictSelectLock.KeyShare => " for key share",
+            _ => throw new BuildSqlCommandException("Unsupported ON CONFLICT DO SELECT lock mode.")
+        }));
+
+        if (conflict.Predicate is not null)
+        {
+            if (string.IsNullOrWhiteSpace(conflictPredicateSql))
+                throw new BuildSqlCommandException("ON CONFLICT DO SELECT action predicate was not translated.");
+
+            writer.Append(SqlKeywords.Of(keywordCase, " where ")).Append(conflictPredicateSql);
+        }
     }
 
     /// <summary>

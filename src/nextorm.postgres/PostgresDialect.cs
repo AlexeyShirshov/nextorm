@@ -108,6 +108,7 @@ public class PostgresDialect : SqlDialectBase
 
     /// <summary>PostgreSQL expresses a key upsert as <c>INSERT ... ON CONFLICT (&lt;keys&gt;) DO UPDATE SET ...</c> (9.5+).</summary>
     public override bool SupportsOnConflict => true;
+    internal override bool SupportsOnConflictDoSelect => _version is { Major: >= 19 };
 
     /// <summary>PostgreSQL has a native bulk path (<c>COPY ... FROM STDIN (FORMAT BINARY)</c>).</summary>
     public override bool SupportsBulkCopy => true;

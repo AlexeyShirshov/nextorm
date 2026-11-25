@@ -784,3 +784,18 @@ same-batch table variable for a later statement of the same batch; see
 - [Limitations and out-of-scope features](../advanced/limitations.md)
 - [Provider overview](../connecting-providers/overview.md)
 - [API reference](../advanced/api-reference.md)
+
+## PostgreSQL 19: insert or return an existing row
+
+Configure the PostgreSQL dialect for version 19 or later. Select the columns of an existing unique index as the conflict key. The statement inserts or selects atomically; it never issues an UPDATE to retrieve the conflicting row.
+
+```csharp
+var result = db.CreateInsertBuilder<Account>()
+    .Value(a => a.Email, email)
+    .Value(a => a.Enabled, true)
+    .Returning(a => new { a.Id, a.Email })
+    .OnConflictDoSelect(a => a.Email, a => a.Enabled, ConflictSelectLock.KeyShare)
+    .ToList();
+```
+
+The condition applies only to the existing row. If the condition is false or NULL, the conflict returns no rows; use `ToList()` when an empty result is expected. Pass `null` for no condition. Lock modes are `None`, `Update`, `NoKeyUpdate`, `Share`, and `KeyShare`. A requested lock can be taken even when the condition prevents returning the row. Targets with global query filters are rejected rather than risking exposure of a hidden row.

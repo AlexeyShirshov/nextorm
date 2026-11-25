@@ -783,3 +783,10 @@ NextORM.Core.TempViewSource<TResult>.Name.get -> string!
 static NextORM.Core.TempViewExtensions.From<TResult>(this NextORM.Core.IDataContext! dataContext, NextORM.Core.TempViewSource<TResult>! tempView) -> NextORM.Core.EntityBuilder<NextORM.Core.TableAlias!>!
 NextORM.Core.DataContext.CreateEmptyTempTable(string! name, System.Collections.Generic.IReadOnlyList<(string! Name, System.Type! Type)>! columns, string! primaryKey, bool withoutRowId) -> System.Threading.Tasks.Task!
 NextORM.Core.DataContext.CreateEmptyTempTable(string! name, System.Collections.Generic.IReadOnlyList<(string! Name, System.Type! Type)>! columns, string! primaryKey, bool withoutRowId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+NextORM.Core.ConflictSelectLock
+NextORM.Core.ConflictSelectLock.None = 0 -> NextORM.Core.ConflictSelectLock
+NextORM.Core.ConflictSelectLock.Update = 1 -> NextORM.Core.ConflictSelectLock
+NextORM.Core.ConflictSelectLock.NoKeyUpdate = 2 -> NextORM.Core.ConflictSelectLock
+NextORM.Core.ConflictSelectLock.Share = 3 -> NextORM.Core.ConflictSelectLock
+NextORM.Core.ConflictSelectLock.KeyShare = 4 -> NextORM.Core.ConflictSelectLock
+NextORM.Core.InsertReturningBuilder<TEntity, TResult>.OnConflictDoSelect(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! keys, System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>? condition, NextORM.Core.ConflictSelectLock lockMode = NextORM.Core.ConflictSelectLock.None) -> NextORM.Core.InsertReturningBuilder<TEntity, TResult>!
