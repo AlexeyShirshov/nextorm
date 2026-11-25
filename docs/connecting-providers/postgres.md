@@ -514,3 +514,13 @@ Source: `tests/nextorm.postgres.tests/Dialect/PostgresDialectTests.cs:21,27,41,4
 `tests/nextorm.integration.tests/Postgres/PostgresSpecificTests.cs:15,24`,
 `src/nextorm.postgres/PostgresDialect.cs`, `src/nextorm.postgres/PostgresDataContext.cs`,
 `src/nextorm.postgres/DI/PostgresDataContextOptionsBuilderExtensions.cs`.
+
+## Native JSON COPY export (PostgreSQL 19+)
+
+Call `PostgresDataContext.CopyJson` to stream a table directly through PostgreSQL `COPY TO STDOUT (FORMAT JSON)`. Pass schema and table as separate, unquoted names. A partitioned table exports its partitions directly; no client query or union is needed. With `forceArray: false`, PostgreSQL emits one JSON object per line. With `forceArray: true`, it emits a single JSON array.
+
+```csharp
+await context.CopyJson("public", "events", writer, forceArray: true, cancellationToken);
+```
+
+The caller owns the `TextWriter` and must flush or dispose it as needed. Do not use the same context concurrently while COPY is active. The connected server must be PostgreSQL 19 or later. This API is distinct from client-side `WriteJson` and `WriteCsv` and from `BulkInsert`, which imports using binary COPY. It does not import text or CSV.

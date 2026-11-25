@@ -59,3 +59,4 @@ static NextORM.Postgres.PgVector.implicit operator NextORM.Postgres.PgVector(Nex
 override NextORM.Postgres.PostgresDialect.SupportsVectorSearch.get -> bool
 NextORM.Postgres.PostgresDataContext.PostgresDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+NextORM.Postgres.PostgresDataContext.CopyJson(string! schema, string! table, System.IO.TextWriter! destination, bool forceArray, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!

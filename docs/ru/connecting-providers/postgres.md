@@ -533,3 +533,13 @@ Source: `tests/nextorm.postgres.tests/Dialect/PostgresDialectTests.cs:21,27,41,4
 `tests/nextorm.integration.tests/Postgres/PostgresSpecificTests.cs:15,24`,
 `src/nextorm.postgres/PostgresDialect.cs`, `src/nextorm.postgres/PostgresDataContext.cs`,
 `src/nextorm.postgres/DI/PostgresDataContextOptionsBuilderExtensions.cs`.
+
+## Нативный экспорт JSON через COPY (PostgreSQL 19+)
+
+Метод `PostgresDataContext.CopyJson` передаёт таблицу через PostgreSQL `COPY TO STDOUT (FORMAT JSON)`. Передавайте имена схемы и таблицы отдельно, без кавычек. Партиционированная таблица экспортируется напрямую вместе с её секциями; клиентский запрос или объединение не нужны. При `forceArray: false` PostgreSQL выдаёт по одному JSON-объекту на строку, при `forceArray: true` — один JSON-массив.
+
+```csharp
+await context.CopyJson("public", "events", writer, forceArray: true, cancellationToken);
+```
+
+`TextWriter` принадлежит вызывающему коду: при необходимости сбросьте его буфер или освободите его. Пока выполняется COPY, не используйте тот же контекст параллельно. Подключённый сервер должен быть PostgreSQL 19 или новее. Этот метод отличается от клиентских `WriteJson` и `WriteCsv` и от `BulkInsert`, который импортирует через бинарный COPY. Метод не импортирует текст или CSV.

@@ -748,6 +748,41 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
         return new NpgsqlBinaryCopySession(importer);
     }
 
+    /// <summary>
+    /// Streams a relation through PostgreSQL 19 native <c>COPY TO STDOUT (FORMAT JSON)</c>.
+    /// A partitioned table is exported directly, including rows in its partitions.
+    /// </summary>
+    /// <param name="schema">The literal PostgreSQL schema name, without quoting.</param>
+    /// <param name="table">The literal PostgreSQL relation name, without quoting.</param>
+    /// <param name="destination">The caller-owned writer. This method does not flush or close it.</param>
+    /// <param name="forceArray">Whether PostgreSQL wraps all the rows in one JSON array.</param>
+    /// <param name="cancellationToken">Cancels the export and writes.</param>
+    /// <returns>A task that completes when all database output has been written.</returns>
+    /// <exception cref="NotSupportedException">The connected server is older than PostgreSQL 19.</exception>
+    public async Task CopyJson(string schema, string table, TextWriter destination, bool forceArray, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(schema);
+        ArgumentException.ThrowIfNullOrWhiteSpace(table);
+        ArgumentNullException.ThrowIfNull(destination);
+        if (schema.Contains('\0') || table.Contains('\0'))
+            throw new ArgumentException("COPY relation names cannot contain NUL characters.");
+
+        await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
+        var connection = (NpgsqlConnection)GetConnection();
+        if (connection.PostgreSqlVersion.Major < 19)
+            throw new NotSupportedException("Native JSON COPY export requires PostgreSQL 19 or later.");
+
+        using var identifiers = new NpgsqlCommandBuilder();
+        var qualifiedName = identifiers.QuoteIdentifier(schema) + "." + identifiers.QuoteIdentifier(table);
+        var options = forceArray ? "FORMAT JSON, FORCE_ARRAY" : "FORMAT JSON";
+        using var reader = await connection.BeginTextExportAsync(
+            $"COPY {qualifiedName} TO STDOUT ({options})", cancellationToken).ConfigureAwait(false);
+        var buffer = new char[4096];
+        int read;
+        while ((read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
+            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+    }
+
     private static void ApplyImporterTimeout(NpgsqlBinaryImporter importer, TimeSpan? timeout)
     {
         if (timeout is { } value)
