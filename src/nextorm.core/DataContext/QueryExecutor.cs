@@ -63,7 +63,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         _interceptors = interceptors;
         _dialect = dialect;
         _raiseCommandInitialized = RaiseCommandInitialized;
-        _batchRunner = new BatchRunner(currentTransaction, createParam, createParamSimple, isDisposed, logging, context.CommandTimeout, dialect);
+        _batchRunner = new BatchRunner(currentTransaction, createParam, createParamSimple, isDisposed, logging,
+            context.CommandTimeout, dialect, context as IBatchTimeoutSource);
     }
 
     internal void ClearBatchExecutableCache(bool disposing) => _batchRunner.ClearCache(disposing);

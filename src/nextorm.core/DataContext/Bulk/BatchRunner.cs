@@ -27,6 +27,7 @@ internal sealed class BatchRunner
     private readonly bool _logParams;
     private readonly bool _logSensitiveData;
     private readonly int? _commandTimeout;
+    private readonly IBatchTimeoutSource? _timeoutSource;
     private readonly Func<ISqlDialect> _dialect;
     private readonly BatchExecutableCache _executables = new();
     private SqlStringLiteralPolicy? _stringLiteralPolicy;
@@ -38,7 +39,8 @@ internal sealed class BatchRunner
         Func<bool> isDisposed,
         LoggingOptions logging,
         int? commandTimeout,
-        Func<ISqlDialect> dialect)
+        Func<ISqlDialect> dialect,
+        IBatchTimeoutSource? timeoutSource)
     {
         _createParamAware = createParamAware;
         _createParam = createParam;
@@ -48,6 +50,7 @@ internal sealed class BatchRunner
         _logParams = logging.LogParams;
         _logSensitiveData = logging.LogSensitiveData;
         _commandTimeout = commandTimeout;
+        _timeoutSource = timeoutSource;
         _dialect = dialect;
     }
 
@@ -190,11 +193,14 @@ internal sealed class BatchRunner
         var connection = manager.GetConnection();
         var native = !plan.UseJoinedCommand && connection.CanCreateBatch;
         bucket = null;
-        var executable = (plan.CacheExecutable ? _executables.Take(connection, plan, native, out bucket) : null)
-            ?? CreateExecutable(connection, plan, native, bucket is not null);
+        var cached = plan.CacheExecutable ? _executables.Take(connection, plan, native, out bucket) : null;
+        var executable = cached ?? CreateExecutable(connection, plan, native, bucket is not null);
         try
         {
-            Bind(executable, plan, _currentTransaction(manager));
+            // A fresh executable already has the driver's defaults. Refresh any mutable default only
+            // when reusing it, and leave the explicit context override in charge on either path.
+            var timeout = _commandTimeout ?? (cached is not null ? _timeoutSource?.GetDefaultTimeout(connection) : null);
+            Bind(executable, plan, _currentTransaction(manager), timeout);
             if (_logParams) LogBatch(plan);
             return executable;
         }
@@ -240,7 +246,7 @@ internal sealed class BatchRunner
         }
     }
 
-    private void Bind(Executable executable, BatchPlan plan, DbTransaction? transaction)
+    private void Bind(Executable executable, BatchPlan plan, DbTransaction? transaction, int? commandTimeout)
     {
         // Use the provider factories even on a hit: driver-specific metadata can be value-dependent
         // (for example, a parameter can be a TVP). L2 reuses the commands, not their old bindings.
@@ -248,7 +254,7 @@ internal sealed class BatchRunner
         {
             if (transaction is not null)
                 batch.Transaction = transaction;
-            if (_commandTimeout is int timeout)
+            if (commandTimeout is int timeout)
                 batch.Timeout = timeout;
 
             for (var i = 0; i < plan.Statements.Count; i++)
@@ -262,7 +268,7 @@ internal sealed class BatchRunner
         {
             if (transaction is not null)
                 command.Transaction = transaction;
-            if (_commandTimeout is int timeout)
+            if (commandTimeout is int timeout)
                 command.CommandTimeout = timeout;
             foreach (var statement in plan.Statements)
                 foreach (var parameter in statement.Parameters)

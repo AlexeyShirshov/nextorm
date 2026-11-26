@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Data.Common;
 using System.Linq.Expressions;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
@@ -52,17 +53,45 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     public void ARepeatRunsTheWriteAndUsesOnlyTheCurrentTransaction()
     {
         using var context = OpenDatabase();
+        InsertAndRead(context, 3).Should().Equal(3);
+        var inserts = context.BatchInsertTemplateHits;
         using (var transaction = ((ITransactionManager)context).BeginTransaction())
         {
-            InsertAndRead(context, 3).Should().Equal(3);
+            InsertAndRead(context, 4).Should().Equal(4);
+            context.BatchExecutableCacheHits.Should().Be(1);
             transaction.Rollback();
         }
 
-        var inserts = context.BatchInsertTemplateHits;
-        InsertAndRead(context, 4).Should().Equal(4);
-        context.BatchInsertTemplateHits.Should().Be(inserts + 1);
+        InsertAndRead(context, 5).Should().Equal(5);
+        context.BatchInsertTemplateHits.Should().Be(inserts + 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2, 3, 5);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(13)]
+    public void JoinedCommandReuseHonorsTheCurrentConnectionTimeoutOrContextOverride(int? contextTimeout)
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:;Pooling=False") { DefaultTimeout = 5 };
+        var options = new DataContextBuilder();
+        if (contextTimeout is int timeout)
+        {
+            options.UseCommandTimeout(timeout);
+        }
+        using var context = new TrackingSqliteContext(connection, options);
+        Seed(context);
+
+        Batch(context, 1).ToList().Should().Equal(1);
+        var command = context.LastCommand;
+        command.Should().NotBeNull();
+        context.LastTimeout.Should().Be(contextTimeout ?? 5);
+
+        connection.DefaultTimeout = 9;
+        Batch(context, 2).ToList().Should().Equal(2);
         context.BatchExecutableCacheHits.Should().Be(1);
-        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2, 4);
+        context.LastCommand.Should().BeSameAs(command);
+        context.LastTimeout.Should().Be(contextTimeout ?? 9);
     }
 
     [Fact]
@@ -531,6 +560,20 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         => context.CreateBatchBuilder().Insert(context.CreateInsertBuilder<Row>().Value(row => row.Id, id))
             .Query(Read(context, id)).ToList();
 
+    private sealed class TrackingSqliteContext(SqliteConnection connection, DataContextBuilder options)
+        : SqliteDataContext(connection, options)
+    {
+        internal DbCommand? LastCommand { get; private set; }
+        internal int LastTimeout { get; private set; }
+
+        protected internal override DbParameter CreateParam(DbCommand command, string name, object? value)
+        {
+            LastCommand = command;
+            LastTimeout = command.CommandTimeout;
+            return base.CreateParam(command, name, value);
+        }
+    }
+
     [Table("batch_cache_419")]
     private sealed class Row
     {
@@ -617,6 +660,30 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         (await Run(2, 20)).Should().Equal(10, 20);
         context.BatchUpdateTemplateHits.Should().Be(templates + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task NativeBatchIsReusedBeforeDuringAndAfterATransaction()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        var token = TestContext.Current.CancellationToken;
+        var transactions = (ITransactionManager)context;
+        Task<List<int>> InsertAndRead(int id) => context.CreateBatchBuilder()
+            .Insert(context.CreateInsertBuilder<Row>().Value(row => row.Id, id))
+            .Query(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id)).ToListAsync(token);
+
+        (await InsertAndRead(3)).Should().Equal(1, 2, 3);
+        await using (var transaction = await transactions.BeginTransactionAsync(token))
+        {
+            (await InsertAndRead(4)).Should().Equal(1, 2, 3, 4);
+            context.BatchExecutableCacheHits.Should().Be(1);
+            await transaction.RollbackAsync(token);
+        }
+
+        (await InsertAndRead(5)).Should().Equal(1, 2, 3, 5);
+        context.BatchExecutableCacheHits.Should().Be(2);
     }
 
     private static DataContext OpenDatabase()

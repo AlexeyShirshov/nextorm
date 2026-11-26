@@ -9,8 +9,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Multi-row insert templates.** Include row count in the key. Bind values row by row in the renderer's order, with a consistent supported binding type per column. Use the existing renderer for inserts with more than 256 bindings or any unsupported value.
 - [x] **Simple delete templates.** Reuse independent, unbounded `DELETE` steps of the form `Where(row => row.Column == value)` for a mapped integer column and a directly captured value. Record the predicate's slots where the delete renderer appends the clause. Preserve the fresh path for active global filters, converters, and unsupported predicates.
 - [x] **Simple update templates.** Reuse independent `UPDATE` steps with the same equality predicate as the delete templates and direct integral or Boolean `SET` values. Include assignment order and binding types in the key. Render fresh for active global filters, converters, dynamic columns, expression assignments, and writes above the 256-binding limit.
+- [x] **Execution settings and transactions.** Refresh the SQLite connection's mutable default timeout on an L2 hit. A configured context timeout takes precedence. Verify executable reuse before, during, and after a rolled-back transaction on a joined and a native route.
 - [ ] **Eligibility expansion.** Review broader update and delete predicates, broader projections and read predicates, deferred temp sources, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
-- [ ] **Verification.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Changed execution settings remain open. Follow the repository's bounded integration workflow; record unavailable provider evidence separately.
+- [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
 ## L1 implementation notes
 
@@ -58,3 +59,11 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - PostgreSQL verified that a warm native batch reuses the update template and complete executable while binding a new assignment value and updating a different row.
 - MySQL verified that a text update bypasses L1. An unchanged lowered literal reuses L2 with a different row ID; a changed literal misses L2 and writes the new text.
 - The focused unit run passed all 45 selected cases for placeholder recording, template composition, command-template reuse, and the in-memory batch contract. Every selected native xUnit case ID had one passing outcome.
+
+## Execution settings evidence
+
+- Before the fix, a SQLite probe changed `DefaultTimeout` from five to nine seconds. A fresh command used nine seconds; the same joined command checked out from L2 still used five.
+- With the fix, the same SQLite probe observed nine seconds on both the fresh command and the reused command. The reused command returned the row for the new parameter value.
+- The SQLite integration tests observed the same `DbCommand` instance on the second run. It used the new connection default without a context override and retained the configured 13 seconds with an override.
+- SQLite and PostgreSQL both reused the executable on runs inside and after a transaction. The rolled-back row was absent, and both writes outside the transaction remained visible.
+- The core and SQLite provider built for `net10.0` and `net11.0`. One frozen integration build passed 37 SQLite, five PostgreSQL 17, and two MySQL 8.4 cases. Every selected native xUnit case ID had one passing outcome.
