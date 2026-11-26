@@ -235,7 +235,7 @@ internal static class NativeProjectionRoute
     /// Whether the command carries exactly the state the native shape models: a plain table source, an
     /// optional filter, an optional grouping key and a projection.
     /// </summary>
-    internal static bool IsPlainProjection(QueryCommand command, bool preparedBatchRead = false)
+    internal static bool IsPlainProjection(QueryCommand command, bool preparedBatchRead = false, bool allowDeferredBatchSource = false)
         => command.ProjectionExpression is not null
             && (command.EntityType is not null || command.ProjectionExpression.Parameters.Count > 0)
             && !command.IsDistinct
@@ -290,17 +290,17 @@ internal static class NativeProjectionRoute
             && command.NamingConvention is null
             && command.KeywordCase is null
             && command.CommandTimeout is null
-            && IsPlainSource(command.From);
+            && IsPlainSource(command.From, allowDeferredBatchSource);
 
     /// <summary>Whether a source is a plain table/CTE-name source the raw descriptor can describe.</summary>
-    private static bool IsPlainSource(FromExpression? from)
+    private static bool IsPlainSource(FromExpression? from, bool allowDeferredBatchSource)
         => from is null
             || (from.SubQuery is null
                 && from.ColumnShape is null
                 && from.Pivot is null
                 && from.XmlNodes is null
                 && from.RawSqlSource is null
-                && from.TemporarySource is null
+                && (from.TemporarySource is null || allowDeferredBatchSource)
                 && from.TableFunction is null
                 && from.TableExpressionOverride is null);
 

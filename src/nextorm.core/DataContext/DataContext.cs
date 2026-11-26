@@ -2162,7 +2162,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         List<BatchStatement>? cleanup = null;
         var cacheExecutable = explicitBatch && QueryCacheEnabled;
         var cacheIndependentSteps = cacheExecutable && CanCacheIndependentBatchSteps(steps);
-        var batchTables = cacheExecutable && !cacheIndependentSteps ? DescribeBatchTempTables(steps) : null;
+        var batchProducers = cacheExecutable && !cacheIndependentSteps ? DescribeBatchTempProducers(steps) : null;
         BatchReadScope? readScope = null;
         var scopeStart = -1;
 
@@ -2257,10 +2257,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
             else
             {
-                if (batchTables is not null && scopeStart < 0)
+                if (batchProducers is not null && scopeStart < 0)
                 {
                     scopeStart = i;
-                    readScope = DescribeBatchReadScope(steps, scopeStart, batchTables, route, statements);
+                    readScope = DescribeBatchReadScope(steps, scopeStart, batchProducers, route, statements, cleanup);
                 }
 
                 BatchTemplateCache.EntryKey? readKey = readScope?.Entry(i - scopeStart);
@@ -2318,37 +2318,43 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     internal int BatchUpdateTemplateHits => Volatile.Read(ref _batchUpdateTemplateHits);
 
-    private HashSet<string>? DescribeBatchTempTables(IReadOnlyList<BatchStepSpec> steps)
+    private Dictionary<string, QueryCommand?>? DescribeBatchTempProducers(IReadOnlyList<BatchStepSpec> steps)
     {
-        HashSet<string>? names = null;
+        Dictionary<string, QueryCommand?>? producers = null;
         foreach (var step in steps)
         {
             if (!CanCacheBatchExecutable(step))
                 return null;
             if (step.Query is not null)
                 continue;
-            // Initially admit only explicit typed CTAS producers with a proven plain source.
-            // Raw replacements, deferred temp sources and capture bodies need their own proof.
-            if (step.CreateTableAs is not { Temporary: true, Options.IfNotExists: false } table
-                || _planner.DescribeBatchRead(table.Source, null) is null)
+            // Admit typed definitions over proven plain sources. A deferred view must match the
+            // definition that was expanded into this batch, not just its generated name.
+            var (name, definition, deferred) = step switch
+            {
+                { CreateTableAs: { Temporary: true, Options.IfNotExists: false } table } => (table.TargetName, table.Source, false),
+                { Mutation: CreateTempViewCommand view } => (view.Name, view.Source, true),
+                _ => (null, null, false),
+            };
+            if (name is null || definition is null || _planner.DescribeBatchRead(definition, null) is null)
                 return null;
-            names ??= new HashSet<string>(StringComparer.Ordinal);
-            if (!names.Add(table.TargetName))
+            producers ??= new Dictionary<string, QueryCommand?>(StringComparer.Ordinal);
+            if (!producers.TryAdd(name, deferred ? definition : null))
                 return null;
         }
-        return names;
+        return producers;
     }
 
-    private BatchReadScope? DescribeBatchReadScope(IReadOnlyList<BatchStepSpec> steps, int first, HashSet<string> batchTables, BatchRoute route, List<BatchStatement> statements)
+    private BatchReadScope? DescribeBatchReadScope(IReadOnlyList<BatchStepSpec> steps, int first,
+        Dictionary<string, QueryCommand?> batchProducers, BatchRoute route, List<BatchStatement> statements, List<BatchStatement>? cleanup)
     {
         var reads = new BatchTemplateCache.Key[steps.Count - first];
         for (var i = 0; i < reads.Length; i++)
         {
-            if (_planner.DescribeBatchRead(steps[first + i].Query!, batchTables) is not { } key)
+            if (_planner.DescribeBatchRead(steps[first + i].Query!, batchProducers) is not { } key)
                 return null;
             reads[i] = key;
         }
-        return new BatchReadScope(route, Dialect.BatchUsesJoinedCommand, statements, reads);
+        return new BatchReadScope(route, Dialect.BatchUsesJoinedCommand, statements, reads, cleanup);
     }
 
     private static bool CanCacheIndependentBatchSteps(IReadOnlyList<BatchStepSpec> steps)

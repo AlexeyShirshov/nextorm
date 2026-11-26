@@ -1,7 +1,7 @@
 namespace NextORM.Core;
 
-// Every producer statement and every result shape participates in the key; a matching consumer
-// alone never selects a template. No statement, query command, or binding value is retained.
+// Producers, result shapes, and cleanup participate in the key; a matching consumer alone never
+// selects a template. No statement, query command, or binding value is retained.
 internal sealed class BatchReadScope : IEquatable<BatchReadScope>
 {
     private readonly RoutePlan _route;
@@ -9,9 +9,11 @@ internal sealed class BatchReadScope : IEquatable<BatchReadScope>
     private readonly bool _joined;
     private readonly Producer[] _producers;
     private readonly BatchTemplateCache.Key[] _results;
+    private readonly string[] _cleanup;
     private readonly int _hash;
 
-    internal BatchReadScope(BatchRoute route, bool joined, List<BatchStatement> statements, BatchTemplateCache.Key[] results)
+    internal BatchReadScope(BatchRoute route, bool joined, List<BatchStatement> statements,
+        BatchTemplateCache.Key[] results, List<BatchStatement>? cleanup)
     {
         _route = route.Plan;
         _mapping = route.Scope;
@@ -39,6 +41,14 @@ internal sealed class BatchReadScope : IEquatable<BatchReadScope>
             }
             _producers[i] = new Producer(statement.Sql, parameters);
         }
+        _cleanup = cleanup is null ? [] : new string[cleanup.Count];
+        for (var i = 0; i < _cleanup.Length; i++)
+        {
+            // View cleanup has no bindings and runs in reverse creation order.
+            var sql = cleanup![^(i + 1)].Sql;
+            _cleanup[i] = sql;
+            hash.Add(sql);
+        }
         _hash = hash.ToHashCode();
     }
 
@@ -50,7 +60,8 @@ internal sealed class BatchReadScope : IEquatable<BatchReadScope>
             return true;
         if (other is null || _hash != other._hash || _route != other._route || _mapping != other._mapping
             || _joined != other._joined || _producers.Length != other._producers.Length
-            || !_results.AsSpan().SequenceEqual(other._results))
+            || !_results.AsSpan().SequenceEqual(other._results)
+            || !_cleanup.AsSpan().SequenceEqual(other._cleanup))
         {
             return false;
         }

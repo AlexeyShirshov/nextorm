@@ -220,11 +220,12 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         return (withSql, sql!, @params, maxRecursionStmt);
     }
 
-    internal BatchTemplateCache.Key? DescribeBatchRead(QueryCommand source, IReadOnlySet<string>? batchTables)
+    internal BatchTemplateCache.Key? DescribeBatchRead(QueryCommand source, IReadOnlyDictionary<string, QueryCommand?>? batchProducers)
     {
         if (_metadataProvider is not DefaultEntityMetadataProvider || _scopeResolver is not DefaultEntityVariantResolver
             || source is not { Cache: true, MappingVariant: { Key: null }, CustomData: null, GroupBy: null }
-            || !NativeProjectionRoute.IsPlainProjection(source, preparedBatchRead: source.IsPrepared)
+            || !NativeProjectionRoute.IsPlainProjection(source, preparedBatchRead: source.IsPrepared,
+                allowDeferredBatchSource: batchProducers is not null)
             || source.ProjectionExpression is not { Parameters.Count: 1 } projection
             || source.Condition is not (null or LambdaExpression)
             || QueryCommand.HasApplicableFiltersInCommandGraph(source, _context))
@@ -244,13 +245,14 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         IEntityMetadata? metadata;
         if (entityType == typeof(TableAlias))
         {
-            // Name-only reads are never standalone. Admit a plain named source only when this
-            // explicit batch has a known typed producer of that exact name.
-            if (batchTables is null || before is not
+            // Name-only reads are never standalone. A deferred read also needs the same defining
+            // command as the producer expanded above the result steps.
+            if (batchProducers is null || before is not
                 {
                     Table: { } name, Schema: null, HasQualificationOverride: false, IsTableVariableSource: false,
                     RecursiveOwner: null, LinqSource: null, DerivedFragment: null, SourceBinding: null, SourceLock: null,
-                } || !batchTables.Contains(name))
+                 } || !batchProducers.TryGetValue(name, out var definition)
+                   || !ReferenceEquals(before.TemporarySource?.Source, definition))
             {
                 return null;
             }

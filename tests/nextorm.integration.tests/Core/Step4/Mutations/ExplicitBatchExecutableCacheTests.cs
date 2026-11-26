@@ -614,6 +614,53 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void DeferredViewProjectionReusesOnlyTheExplicitBatchAndStillDropsTheView()
+    {
+        using var context = OpenDatabase();
+        var view = context.From<Row>().Select(row => new { id = row.Id, score = row.Score }).AsTempView();
+        QueryCommand<ProjectedRow> Consume(int id) => context.From(view).Where(row => row.GetInt32("id") == id)
+            .Select(row => new ProjectedRow(row.GetInt32("id"), row.GetInt32("score")));
+        void AssertDropped()
+        {
+            using var probe = context.CreateCommand("SELECT count(*) FROM sqlite_temp_master WHERE type = 'view'");
+            probe.ExecuteScalar().Should().Be(0L);
+        }
+
+        var cold = context.CreateBatchBuilder().AddQuery(Consume(1)).AddQuery(Read(context, 2)).Execute();
+        cold.Read<ProjectedRow>().Should().Equal(new ProjectedRow(1, 0));
+        cold.Read<int>().Should().Equal(2);
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        AssertDropped();
+
+        using (var update = context.CreateCommand("UPDATE batch_cache_419 SET score = 60 WHERE id = 2"))
+        {
+            update.ExecuteNonQuery();
+        }
+
+        var warm = context.CreateBatchBuilder().AddQuery(Consume(2)).AddQuery(Read(context, 1)).Execute();
+        warm.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 60));
+        warm.Read<int>().Should().Equal(1);
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        AssertDropped();
+
+        var changed = context.CreateBatchBuilder().AddQuery(Consume(2))
+            .AddQuery(context.From<Row>().Where(row => row.Id == 1).Select(row => row.Id + 11)).Execute();
+        changed.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 60));
+        changed.Read<int>().Should().Equal(12);
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        AssertDropped();
+
+        Consume(1).ToList().Should().Equal(new ProjectedRow(1, 0));
+        Consume(2).ToList().Should().Equal(new ProjectedRow(2, 60));
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        AssertDropped();
+    }
+
+    [Fact]
     public void VerbatimTempProducerBypassesBothCaches()
     {
         using var context = OpenDatabase();
@@ -871,6 +918,31 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         (await Run(2)).Should().Be((2, 20));
         context.BatchScopedReadTemplateHits.Should().Be(1);
         context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task NativeBatchReusesTheDeferredViewReadAndExecutesCleanup()
+    {
+        using var context = OpenDatabase();
+        var connection = context.GetConnection();
+        connection.CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+
+        var view = context.From<Row>().Select(row => new { id = row.Id, score = row.Score }).AsTempView();
+        var token = TestContext.Current.CancellationToken;
+        Task<List<int>> Run(int id) => context.CreateBatchBuilder()
+            .Query(context.From(view).Where(row => row.GetInt32("id") == id).Select(row => row.GetInt32("id")))
+            .ToListAsync(token);
+        await using var probe = context.CreateCommand(
+            "SELECT count(*) FROM pg_class WHERE relnamespace = pg_my_temp_schema() AND relkind = 'v'");
+
+        (await Run(1)).Should().Equal(1);
+        (await probe.ExecuteScalarAsync(token)).Should().Be(0L);
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        (await Run(2)).Should().Equal(2);
+        (await probe.ExecuteScalarAsync(token)).Should().Be(0L);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
