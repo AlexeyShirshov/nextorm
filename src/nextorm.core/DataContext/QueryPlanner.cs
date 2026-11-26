@@ -287,7 +287,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             || source.ResolvedNamingConvention is not (null or SnakeCaseNamingConvention)
             || source.ReferencedQueries is { Count: > 0 } || source.HasUnkeyedScalarInValues
             || source.HasUnkeyedTupleInValues || source.HasTopLevelInValues
-            || !BatchReadExpression.IsSupported(entityType, condition, projection))
+            || !BatchReadExpression.IsSupported(entityType, condition, projection, source.SelectList ?? []))
         {
             return null;
         }

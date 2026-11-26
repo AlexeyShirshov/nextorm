@@ -10,7 +10,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Simple delete templates.** Reuse independent, unbounded `DELETE` steps of the form `Where(row => row.Column == value)` for a mapped integer column and a directly captured value. Record the predicate's slots where the delete renderer appends the clause. Preserve the fresh path for active global filters, converters, and unsupported predicates.
 - [x] **Simple update templates.** Reuse independent `UPDATE` steps with the same equality predicate as the delete templates and direct integral or Boolean `SET` values. Include assignment order and binding types in the key. Render fresh for active global filters, converters, dynamic columns, expression assignments, and writes above the 256-binding limit.
 - [x] **Execution settings and transactions.** Refresh the SQLite connection's mutable default timeout on an L2 hit. A configured context timeout takes precedence. Verify executable reuse before, during, and after a rolled-back transaction on a joined and a native route.
-- [ ] **Eligibility expansion.** Review broader update and delete predicates, broader projections and read predicates, deferred temp sources, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
+- [x] **Flat multi-column projections.** Reuse projections that construct a row or initialize properties from 2–32 direct mapped columns of type `int`, `long`, `short`, `byte`, or `bool`. Verify the prepared column order and aliases before the lookup. Keep multi-column projections with computed values, nested values, or name-only sources on the existing renderer.
+- [ ] **Eligibility expansion.** Review broader update and delete predicates, more complex projections and read predicates, deferred temp sources, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
 ## L1 implementation notes
@@ -67,3 +68,11 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - The SQLite integration tests observed the same `DbCommand` instance on the second run. It used the new connection default without a context override and retained the configured 13 seconds with an override.
 - SQLite and PostgreSQL both reused the executable on runs inside and after a transaction. The rolled-back row was absent, and both writes outside the transaction remained visible.
 - The core and SQLite provider built for `net10.0` and `net11.0`. One frozen integration build passed 37 SQLite, five PostgreSQL 17, and two MySQL 8.4 cases. Every selected native xUnit case ID had one passing outcome.
+
+## Flat projection evidence
+
+- A SQLite SQL-rendering probe reproduced the same SQL on an equivalent projection and observed an L1 hit. Changing an alias in the prepared select list rendered the new alias and produced no L1 hit.
+- A sorted sibling is outside L1, so the step-movement test counts only the relocated projection's hit, independent of which queries other tests warm.
+- SQLite verified current row values and L1 reuse after moving the projection. A reordered or renamed member initializer missed both caches. A computed multi-column projection bypassed L1 and still reused L2.
+- PostgreSQL verified that rerunning an anonymous projection with a new predicate value reused the template and the complete native batch, and returned the new row.
+- The core built for `net10.0` and `net11.0`. The equivalent product binaries passed 40 SQLite, six PostgreSQL 17, and two MySQL 8.4 cases, reconciled by native xUnit ID without skips. Only the SQLite tests were rerun after correcting the movement test; the provider binaries and PostgreSQL/MySQL tests did not change.

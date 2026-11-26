@@ -421,6 +421,81 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void ConstructorProjectionReusesTheTemplateAfterTheStepMoves()
+    {
+        using var context = OpenDatabase();
+        QueryCommand<ProjectedRow> Project(int id) => context.From<Row>().Where(row => row.Id == id)
+            .Select(row => new ProjectedRow(row.Id, row.Score));
+
+        context.CreateBatchBuilder().Query(Project(1)).ToList().Should().Equal(new ProjectedRow(1, 0));
+        var templates = context.BatchReadTemplateHits;
+        using (var update = context.CreateCommand("UPDATE batch_cache_419 SET score = 20 WHERE id = 2"))
+        {
+            update.ExecuteNonQuery();
+        }
+
+        context.CreateBatchBuilder().Query(Project(2)).ToList().Should().Equal(new ProjectedRow(2, 20));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        // Sorting keeps the sibling outside L1, so the counter isolates the moved projection.
+        var sibling = context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id);
+        var moved = context.CreateBatchBuilder().AddQuery(sibling).AddQuery(Project(2)).Execute();
+        moved.Read<int>().Should().Equal(1, 2);
+        moved.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 20));
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public void InitializerProjectionDoesNotShareTemplatesAcrossColumnOrderOrAliases()
+    {
+        using var context = OpenDatabase();
+        using (var update = context.CreateCommand("UPDATE batch_cache_419 SET score = id * 10"))
+        {
+            update.ExecuteNonQuery();
+        }
+
+        QueryCommand<AliasedRow> Select(int id, int layout)
+        {
+            var rows = context.From<Row>().Where(row => row.Id == id);
+            return layout switch
+            {
+                0 => rows.Select(row => new AliasedRow { Key = row.Id, Points = row.Score }),
+                1 => rows.Select(row => new AliasedRow { Points = row.Score, Key = row.Id }),
+                _ => rows.Select(row => new AliasedRow { Key = row.Id, Other = row.Score }),
+            };
+        }
+        AliasedRow Run(int id, int layout) => context.CreateBatchBuilder()
+            .Query(Select(id, layout)).ToList().Should().ContainSingle().Which;
+
+        Run(1, 0).Should().BeEquivalentTo(new AliasedRow { Key = 1, Points = 10 });
+        var templates = context.BatchReadTemplateHits;
+        Run(2, 0).Should().BeEquivalentTo(new AliasedRow { Key = 2, Points = 20 });
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Run(1, 1).Should().BeEquivalentTo(new AliasedRow { Key = 1, Points = 10 });
+        Run(2, 2).Should().BeEquivalentTo(new AliasedRow { Key = 2, Other = 20 });
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public void ComputedMultiColumnProjectionBypassesL1()
+    {
+        using var context = OpenDatabase();
+        int Run(int id) => context.CreateBatchBuilder()
+            .Query(context.From<Row>().Where(row => row.Id == id).Select(row => new { row.Id, Value = row.Id + 10 }))
+            .ToList().Should().ContainSingle().Which.Value;
+
+        Run(1).Should().Be(11);
+        Run(2).Should().Be(12);
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public void ContextCacheOptOutBypassesBothLevels()
     {
         using var cached = OpenDatabase();
@@ -574,6 +649,15 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         }
     }
 
+    private sealed record ProjectedRow(int Key, int Points);
+
+    private sealed class AliasedRow
+    {
+        public int Key { get; init; }
+        public int Points { get; init; }
+        public int Other { get; init; }
+    }
+
     [Table("batch_cache_419")]
     private sealed class Row
     {
@@ -659,6 +743,34 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         var templates = context.BatchUpdateTemplateHits;
         (await Run(2, 20)).Should().Equal(10, 20);
         context.BatchUpdateTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task NativeBatchReusesTheAnonymousProjectionWithTheCurrentPredicate()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        using (var update = context.CreateCommand("UPDATE batch_cache_419 SET score = id * 10"))
+        {
+            update.ExecuteNonQuery();
+        }
+
+        var token = TestContext.Current.CancellationToken;
+        async Task<(int Key, int Points)> Run(int id)
+        {
+            var rows = await context.CreateBatchBuilder()
+                .Query(context.From<Row>().Where(row => row.Id == id).Select(row => new { Key = row.Id, Points = row.Score }))
+                .ToListAsync(token);
+            var row = rows.Should().ContainSingle().Which;
+            return (row.Key, row.Points);
+        }
+
+        (await Run(1)).Should().Be((1, 10));
+        var templates = context.BatchReadTemplateHits;
+        (await Run(2)).Should().Be((2, 20));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
