@@ -168,6 +168,29 @@ var one = ctx.CreateUpdateBuilder<ISimpleEntity>()
 [Захват в рамках батча](17-insert-statement.md#захват-в-рамках-батча-batchbuilderoutputintotablevariable).
 Только SQL Server.
 
+## Возврат обоих образов строки в PostgreSQL 18
+
+В PostgreSQL 18 отправьте явный `UPDATE ... RETURNING old.column, new.column` через [raw SQL](14-raw-sql.md), если нужны оба образа каждой затронутой строки. Передавайте значения через `ProcedureParameter`; пример читает два целочисленных столбца без NULL по псевдонимам в сопоставленный тип результата. PostgreSQL возвращает оба образа в рамках одного обновления. Существующий API билдера `Returning` по-прежнему возвращает значения целевой строки после обновления. Raw SQL не добавляет глобальные фильтры NextORM: укажите необходимые условия в команде:
+
+```csharp
+using var result = context.ExecuteRaw(
+    "UPDATE orders SET amount = @amount WHERE id = @id " +
+    "RETURNING old.amount AS before_amount, new.amount AS after_amount",
+    new ProcedureParameter("amount", 15), new ProcedureParameter("id", 1));
+var images = result.Read<UpdateImages>();
+```
+
+```csharp
+public sealed class UpdateImages
+{
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int AfterAmount { get; set; }
+}
+```
+
 ## Обновление из join
 
 [`CreateUpdateJoinBuilder()`](xref:NextORM.Core.DataContextExtensions.CreateUpdateJoinBuilder``2(NextORM.Core.JoinedEntityBuilder{``0,``1}))
