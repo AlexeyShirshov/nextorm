@@ -614,6 +614,73 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void DeferredTableIsRebuiltOnExplicitHitsAndTheImplicitPathStaysUncached()
+    {
+        using var context = OpenDatabase();
+        var minimum = 1;
+        var table = context.From<Row>().Where(row => row.Id == minimum)
+            .Select(row => new { id = row.Id, score = row.Score }).AsTempTable();
+        QueryCommand<ProjectedRow> Consume(int id) => context.From(table).Where(row => row.GetInt32("id") == id)
+            .Select(row => new ProjectedRow(row.GetInt32("id"), row.GetInt32("score")));
+
+        var cold = context.CreateBatchBuilder().AddQuery(Consume(1)).AddQuery(Read(context, 2)).Execute();
+        cold.Read<ProjectedRow>().Should().Equal(new ProjectedRow(1, 0));
+        cold.Read<int>().Should().Equal(2);
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+
+        using (var update = context.CreateCommand("UPDATE batch_cache_419 SET score = 20 WHERE id = 2"))
+        {
+            update.ExecuteNonQuery();
+        }
+        minimum = 2;
+        var warm = context.CreateBatchBuilder().AddQuery(Consume(2)).AddQuery(Read(context, 1)).Execute();
+        warm.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 20));
+        warm.Read<int>().Should().Equal(1);
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        var different = context.CreateBatchBuilder().AddQuery(Consume(2)).AddQuery(ReadScore(context, 2)).Execute();
+        different.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 20));
+        different.Read<int>().Should().Equal(20);
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        minimum = 1;
+        Consume(1).ToList().Should().Equal(new ProjectedRow(1, 0));
+        Consume(1).ToList().Should().Equal(new ProjectedRow(1, 0));
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeferredTableWithAnUnprovenProducerOrConsumerDoesNotUseEitherCache(bool unprovenProducer)
+    {
+        using var context = OpenDatabase();
+        var id = 1;
+        var source = context.From<Row>().Where(row => row.Id == id);
+        var table = unprovenProducer
+            ? source.Select(row => new { id = row.Id, score = row.Score + 10 }).AsTempTable()
+            : source.Select(row => new { id = row.Id, score = row.Score }).AsTempTable();
+        List<int> Run()
+        {
+            var consumer = context.From(table);
+            var read = unprovenProducer ? consumer.Select(row => row.GetInt32("id"))
+                : consumer.OrderBy(row => row.GetInt32("id")).Select(row => row.GetInt32("id"));
+            return context.CreateBatchBuilder().Query(read).ToList();
+        }
+
+        Run().Should().Equal(1);
+        id = 2;
+        Run().Should().Equal(2);
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchExecutableCacheHits.Should().Be(0);
+    }
+
+    [Fact]
     public void DeferredViewProjectionReusesOnlyTheExplicitBatchAndStillDropsTheView()
     {
         using var context = OpenDatabase();
@@ -943,6 +1010,34 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         (await Run(2)).Should().Equal(2);
         (await probe.ExecuteScalarAsync(token)).Should().Be(0L);
         context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task NativeBatchRebuildsTheDeferredTableWithCurrentBindings()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        using (var update = context.CreateCommand("UPDATE batch_cache_419 SET score = id * 10"))
+        {
+            update.ExecuteNonQuery();
+        }
+
+        var id = 1;
+        var table = context.From<Row>().Where(row => row.Id == id)
+            .Select(row => new { id = row.Id, score = row.Score }).AsTempTable();
+        var token = TestContext.Current.CancellationToken;
+        Task<List<int>> Run(int current) => context.CreateBatchBuilder()
+            .Query(context.From(table).Where(row => row.GetInt32("id") == current).Select(row => row.GetInt32("score")))
+            .ToListAsync(token);
+
+        (await Run(1)).Should().Equal(10);
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        id = 2;
+        (await Run(2)).Should().Equal(20);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(0);
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 

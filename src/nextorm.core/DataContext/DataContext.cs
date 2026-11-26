@@ -1193,9 +1193,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             var resultType = source.Source.ResultType ?? typeof(object);
             if (source is ITempTableSource table)
             {
-                expanded.Add(BatchStepSpec.ForRaw(RenderDropTemporaryTable(read, table.Name)));
-                expanded.Add(BatchStepSpec.ForCreateTableAs(
-                    new CreateTableAsCommand(resultType, table.Name, temporary: true, table.Source, table.Options)));
+                var create = new CreateTableAsCommand(resultType, table.Name, temporary: true, table.Source, table.Options);
+                expanded.Add(BatchStepSpec.ForDeferredTableDrop(create, RenderDropTemporaryTable(read, table.Name)));
+                expanded.Add(BatchStepSpec.ForCreateTableAs(create));
             }
             else
             {
@@ -2165,6 +2165,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         var batchProducers = cacheExecutable && !cacheIndependentSteps ? DescribeBatchTempProducers(steps) : null;
         BatchReadScope? readScope = null;
         var scopeStart = -1;
+        var hasDeferredTableDrop = false;
 
         for (var i = 0; i < steps.Count; i++)
         {
@@ -2174,7 +2175,12 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             var start = accumulator.Count;
             string sql;
 
-            if (step.RawSql is { } rawSql)
+            if (step.DeferredTableDrop is { } deferredTableDrop)
+            {
+                hasDeferredTableDrop = true;
+                sql = deferredTableDrop.Sql;
+            }
+            else if (step.RawSql is { } rawSql)
             {
                 sql = rawSql;
             }
@@ -2299,7 +2305,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 statements.Add(cleanup[i]);
         }
 
-        return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql, cacheExecutable);
+        // A generated deferred-table DROP used to opt out as raw SQL. Enable L2 for this path
+        // only when both the drop/create pair and the complete set of reads were proven.
+        return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql,
+            cacheExecutable && (!hasDeferredTableDrop || readScope is not null));
     }
 
     private int _batchReadTemplateHits;
@@ -2321,14 +2330,30 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private Dictionary<string, QueryCommand?>? DescribeBatchTempProducers(IReadOnlyList<BatchStepSpec> steps)
     {
         Dictionary<string, QueryCommand?>? producers = null;
-        foreach (var step in steps)
+        for (var i = 0; i < steps.Count; i++)
         {
+            var step = steps[i];
             if (!CanCacheBatchExecutable(step))
                 return null;
             if (step.Query is not null)
                 continue;
             // Admit typed definitions over proven plain sources. A deferred view must match the
             // definition that was expanded into this batch, not just its generated name.
+            if (step.DeferredTableDrop is { } drop)
+            {
+                if (++i >= steps.Count || !ReferenceEquals(steps[i].CreateTableAs, drop.Create)
+                    || drop.Create is not { Temporary: true, Options.IfNotExists: false }
+                    || _planner.DescribeBatchRead(drop.Create.Source, null) is null)
+                {
+                    return null;
+                }
+
+                producers ??= new Dictionary<string, QueryCommand?>(StringComparer.Ordinal);
+                if (!producers.TryAdd(drop.Create.TargetName, drop.Create.Source))
+                    return null;
+                continue;
+            }
+
             var (name, definition, deferred) = step switch
             {
                 { CreateTableAs: { Temporary: true, Options.IfNotExists: false } table } => (table.TargetName, table.Source, false),
@@ -2368,6 +2393,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             // Reject the whole standalone probe when a preceding step can create names or
             // session state. Same-batch templates use a different key, not this store.
             if (!CanCacheBatchExecutable(step) || step.CreateTableAs is not null || step.Capture is not null
+                || step.DeferredTableDrop is not null
                 || step.Mutation is not (null or InsertCommand or UpdateCommand or DeleteCommand)
                 || step.Mutation?.OutputInto is not null || step.Query?.HasDataModifyingCte == true)
             {

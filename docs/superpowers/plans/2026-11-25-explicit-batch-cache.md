@@ -14,7 +14,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Flat projections of a batch-local table.** Admit direct named scalar accessors only over a proven temporary CTAS producer in the same explicit batch. Verify the accessor and simple column name after preparation. Compare the complete ordered batch shape before reuse; never publish a standalone template for the consumer.
 - [x] **Deferred view reads in an explicit batch.** Match the read's view definition to a plain, parameter-free definition expanded into the batch. Include the rendered create and drop statements and their order in the scope key. Leave implicit batches and unproven definitions on their existing paths.
 - [x] **Nested deferred views.** Admit a plain view whose direct source is an already-proven deferred view in the same explicit batch. Require a matching defining command, not just a matching name. Keep dependency-first creation and reverse-order cleanup on cache hits.
-- [ ] **Eligibility expansion.** Review broader update and delete predicates, more complex projections and read predicates, deferred tables, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
+- [x] **Deferred tables in an explicit batch.** Match each generated drop step to its paired temporary CTAS without treating caller-supplied SQL as a producer. Reuse the consumer template and complete executable only for a proven ordered batch. Run the drop and creation on every execution, and keep implicit batches and unproven shapes uncached.
+- [ ] **Eligibility expansion.** Review broader update and delete predicates, more complex projections and read predicates, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
 ## L1 implementation notes
@@ -98,3 +99,10 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - A SQLite probe used both cache levels on a repeat with a different predicate value. It returned the current value and found neither temporary view after either run.
 - SQLite and PostgreSQL both verified a warm L1 and L2 hit with an updated value from the underlying table. They found neither view after execution, confirmed dependency-first creation and reverse-order cleanup in the generated SQL, and observed no batch-cache hits on the implicit read.
 - The core built for `net10.0` and `net11.0`. A frozen integration build passed 45 SQLite, 11 PostgreSQL 17, and two MySQL 8.4 cases, with exactly one passing outcome per selected native xUnit case ID and no skips.
+
+## Deferred table evidence
+
+- A SQLite probe repeated the same explicit batch with a new producer parameter. Both caches hit and the consumer returned the new row. The implicit read and explicit reads with an unsupported sort returned correct rows without hitting either cache.
+- A PostgreSQL probe verified the same current-value behavior and both cache hits on the native `DbBatch` route.
+- SQLite integration tests verified misses after replacing the trailing read and a bypass when either the producer or the consumer is outside the supported shape. PostgreSQL verified both cache hits while rematerializing a different row.
+- The core built for `net10.0` and `net11.0`. One frozen integration build passed 48 SQLite, 12 PostgreSQL 17, and two MySQL 8.4 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.

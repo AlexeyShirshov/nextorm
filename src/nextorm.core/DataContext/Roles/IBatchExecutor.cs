@@ -104,13 +104,15 @@ internal interface IBatchExecutor
 /// </summary>
 internal sealed class BatchStepSpec
 {
-    private BatchStepSpec(QueryCommand? query, CreateTableAsCommand? createTableAs, MutationCommand? mutation, string? rawSql, BatchCaptureStep? capture)
+    private BatchStepSpec(QueryCommand? query, CreateTableAsCommand? createTableAs, MutationCommand? mutation, string? rawSql,
+        BatchCaptureStep? capture, (CreateTableAsCommand Create, string Sql)? deferredTableDrop = null)
     {
         Query = query;
         CreateTableAs = createTableAs;
         Mutation = mutation;
         RawSql = rawSql;
         Capture = capture;
+        DeferredTableDrop = deferredTableDrop;
     }
 
     /// <summary>The result-bearing read query, or <see langword="null"/> for a non-result step.</summary>
@@ -122,8 +124,13 @@ internal sealed class BatchStepSpec
     /// <summary>The side-effecting DML command of the step, or <see langword="null"/> for a result, materialisation, capture or raw step.</summary>
     public MutationCommand? Mutation { get; }
 
-    /// <summary>The verbatim SQL of a raw side-effecting step (for example <c>DROP TABLE IF EXISTS</c>), or <see langword="null"/> for the other step kinds.</summary>
+    /// <summary>The verbatim SQL supplied by a caller, or <see langword="null"/> for the other step kinds.</summary>
     public string? RawSql { get; }
+
+    internal (CreateTableAsCommand Create, string Sql)? DeferredTableDrop { get; }
+
+    internal static BatchStepSpec ForDeferredTableDrop(CreateTableAsCommand create, string sql)
+        => new(null, null, null, null, null, (create, sql));
 
     /// <summary>The capture descriptor of the step — the DML command, its normalised table-variable name and the caller's column definitions — or <see langword="null"/> for the other step kinds.</summary>
     public BatchCaptureStep? Capture { get; }
