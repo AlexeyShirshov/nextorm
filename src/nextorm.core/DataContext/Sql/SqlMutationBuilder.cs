@@ -310,6 +310,7 @@ internal static class SqlMutationBuilder
     /// <param name="metadataProvider">Resolves scope-specific metadata for the target and its columns.</param>
     /// <returns>The rendered SQL and the parameters it references.</returns>
     /// <param name="renderKeySelection">Renders the bounded key query with the supplied projection, when needed.</param>
+    /// <param name="capture">Carries the recorded predicate of a plain predicate-only batch delete.</param>
     internal static (string Sql, List<Parameter> Parameters) MakeDelete(
         ISqlDialect dialect,
         bool quoteIdentifiers,
@@ -323,7 +324,8 @@ internal static class SqlMutationBuilder
         MutationParameterLowering? lowering = null,
         OutputIntoClause? captureInto = null,
         IEntityMetadataProvider? metadataProvider = null,
-        Func<string, string>? renderKeySelection = null)
+        Func<string, string>? renderKeySelection = null,
+        SqlParameterTemplateCapture? capture = null)
     {
         lowering ??= MutationParameterLowering.For(dialect, renderKind);
         var writer = StringBuilderPool.Shared.Get();
@@ -403,9 +405,17 @@ internal static class SqlMutationBuilder
 
             // The key form still carries the target entity's global filter: it is appended after the key
             // equalities so the row is matched by key AND filter.
+            SqlParameterTemplateRecorder? recorder = null;
             if (!string.IsNullOrEmpty(whereSql))
             {
-                writer.Append(SqlKeywords.Of(keywordCase, wroteWhere ? " and " : " where ")).Append(whereSql);
+                writer.Append(SqlKeywords.Of(keywordCase, wroteWhere ? " and " : " where "));
+                if (capture is not null && command is { Keys: null, BoundedKeys: null, OutputInto: null }
+                    && captureInto is null && capture.TryGetFragment(whereSql, out var predicateRecorder))
+                {
+                    recorder = capture.CreateFragment();
+                    recorder.AppendOccurrences(predicateRecorder, writer.Length);
+                }
+                writer.Append(whereSql);
                 wroteWhere = true;
             }
 
@@ -421,7 +431,12 @@ internal static class SqlMutationBuilder
                 writer.Append(suffix);
 
             var deleteSql = WrapTableVariableReadBack(writer.ToString(), dialect, quoteIdentifiers, namingConvention, command.OutputInto, keywordCase, command.MappingVariant, metadataProvider);
-            return (deleteSql, lowering.Project(parameters));
+            var bindings = lowering.Project(parameters);
+            if (recorder is not null && bindings.Count == parameters.Count)
+            {
+                capture!.RegisterFragment(deleteSql, recorder);
+            }
+            return (deleteSql, bindings);
         }
         finally
         {

@@ -2227,6 +2227,17 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                         Interlocked.Increment(ref _batchInsertTemplateHits);
                     }
                 }
+                else if (cacheIndependentSteps && mutation is DeleteCommand delete
+                    && _planner.TryRenderBatchDelete(delete, provider, BatchParameterPrefix(i), NamingConvention, QuoteIdentifiers, KeywordCase,
+                        out var deleteHit) is { } deleted)
+                {
+                    sql = deleted.Sql;
+                    accumulator.AddRange(deleted.Parameters);
+                    if (deleteHit)
+                    {
+                        Interlocked.Increment(ref _batchDeleteTemplateHits);
+                    }
+                }
                 else
                 {
                     (sql, var mutationParameters) = BuildBatchMutationSql(mutation, provider, BatchParameterPrefix(i));
@@ -2283,12 +2294,15 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private int _batchReadTemplateHits;
     private int _batchScopedReadTemplateHits;
     private int _batchInsertTemplateHits;
+    private int _batchDeleteTemplateHits;
 
     internal int BatchReadTemplateHits => Volatile.Read(ref _batchReadTemplateHits);
 
     internal int BatchScopedReadTemplateHits => Volatile.Read(ref _batchScopedReadTemplateHits);
 
     internal int BatchInsertTemplateHits => Volatile.Read(ref _batchInsertTemplateHits);
+
+    internal int BatchDeleteTemplateHits => Volatile.Read(ref _batchDeleteTemplateHits);
 
     private HashSet<string>? DescribeBatchTempTables(IReadOnlyList<BatchStepSpec> steps)
     {

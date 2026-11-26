@@ -9,8 +9,11 @@ namespace NextORM.Core;
 internal static class BatchReadExpression
 {
     internal static bool IsSupported(Type entityType, Expression? condition, LambdaExpression projection)
-        => (condition is null || condition is LambdaExpression filter && IsSupportedLambda(entityType, filter))
+        => (condition is null || condition is LambdaExpression filter && IsSupportedPredicate(entityType, filter))
             && IsSupportedLambda(entityType, projection);
+
+    internal static bool IsSupportedPredicate(Type entityType, LambdaExpression predicate)
+        => IsSupportedLambda(entityType, predicate);
 
     private static bool IsSupportedLambda(Type entityType, LambdaExpression lambda)
         => lambda.Parameters is { Count: 1 } && lambda.Parameters[0].Type == entityType

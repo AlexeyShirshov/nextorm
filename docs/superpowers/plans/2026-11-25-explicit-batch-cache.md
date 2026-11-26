@@ -7,7 +7,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Initial batch-scoped L1 templates.** Reuse a plain named read over a known explicit temporary CTAS producer. Include all producer SQL and parameter layouts and all result shapes in order in the key. Never look up such a read in the standalone store.
 - [x] **Initial insert templates.** Reuse independent, single-row `INSERT ... VALUES` steps with directly bound integral or Boolean values. Key on the target, ordered columns, binding types, and rendering settings. Bind from the current insert and allocate names at its current batch position.
 - [x] **Multi-row insert templates.** Include row count in the key. Bind values row by row in the renderer's order, with a consistent supported binding type per column. Use the existing renderer for inserts with more than 256 bindings or any unsupported value.
-- [ ] **Eligibility expansion.** Review updates, deletes, broader projections and predicates, deferred temp sources, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
+- [x] **Simple delete templates.** Reuse independent, unbounded `DELETE` steps of the form `Where(row => row.Column == value)` for a mapped integer column and a directly captured value. Record the predicate's slots where the delete renderer appends the clause. Preserve the fresh path for active global filters, converters, and unsupported predicates.
+- [ ] **Eligibility expansion.** Review updates, broader delete predicates, broader projections and read predicates, deferred temp sources, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [ ] **Verification.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Changed execution settings and focused unit verification remain open. Follow the repository's bounded integration workflow; record unavailable provider evidence separately.
 
 ## L1 implementation notes
@@ -42,3 +43,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - SQLite verified row-to-column binding after a warm repeat and a move, with no L1 or L2 hit after changing the row count. PostgreSQL verified native executable reuse with both one and two inserted rows.
 - A SQLite probe verified that a 256-binding insert reuses L1, while a 258-binding insert bypasses L1 and still reuses L2. Every execution wrote the current values.
 - SQLite verified that cancellation after the first row discards the checked-out executable. The next complete execution supplies a reusable executable.
+
+## Simple delete evidence
+
+- The core built for `net10.0` and `net11.0`. A frozen integration build passed 32 SQLite, three PostgreSQL 17, and one MySQL 8.4 case, with exactly one passing outcome per selected native xUnit case ID and no skips.
+- SQLite verified that an equivalent delete reuses L1 and L2 with the current predicate value. Moving the delete after an insert still hits L1, uses the new placeholder prefix, and doesn't reuse the earlier complete executable. A delete with an active global filter bypasses L1 and preserves the filter.
+- PostgreSQL verified that a warm native batch reuses the delete template and the complete executable while deleting a different row.

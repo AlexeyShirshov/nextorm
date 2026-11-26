@@ -18,7 +18,7 @@ namespace NextORM.Core;
 /// enumerator configuration arrive as constructor dependencies, so the planner never sees the
 /// concrete context (DIP).
 /// </summary>
-internal sealed class QueryPlanner : IQueryPlanner
+internal sealed partial class QueryPlanner : IQueryPlanner
 {
     private readonly IDataContext _context;
     private readonly IEntityMetadataProvider _metadataProvider;
@@ -352,7 +352,7 @@ internal sealed class QueryPlanner : IQueryPlanner
     // (a fresh provider/list would restart parameter numbering and collide with the SET parameters).
     // A mutation fragment carries the statement's lowering, so a text value the visitor emits becomes the
     // same literal the mutation builder would emit for it (D4g).
-    internal (string Sql, List<Parameter> Parameters) RenderPredicate(QueryCommand command, IParameterProvider? parameterProvider, List<Parameter>? parameters, string parameterNamePrefix = "", MutationParameterLowering? lowering = null)
+    internal (string Sql, List<Parameter> Parameters) RenderPredicate(QueryCommand command, IParameterProvider? parameterProvider, List<Parameter>? parameters, string parameterNamePrefix = "", MutationParameterLowering? lowering = null, bool paramMode = false, SqlParameterTemplateCapture? capture = null)
     {
         if (!command.IsPrepared)
             command.PrepareCommand(false, CancellationToken.None);
@@ -364,7 +364,7 @@ internal sealed class QueryPlanner : IQueryPlanner
         var ctx = new SqlBuildContext
         {
             Dialect = _dialect(),
-            ParamMode = false,
+            ParamMode = paramMode,
             Params = @params,
             ColumnsProvider = new DefaultColumnsProvider(),
             QueryProvider = command,
@@ -378,12 +378,15 @@ internal sealed class QueryPlanner : IQueryPlanner
             MappingVariant = command.MappingVariant,
             MetadataProvider = _metadataProvider,
             MutationLowering = lowering,
+            Capture = capture,
         };
         ctx.ColumnsProvider.Add(command.EntityType!, false);
 
-        var builder = new StringBuilder();
-        SqlSourceRenderer.MakeWhere(in ctx, builder, command.EntityType!, command.PreparedCondition, 0, dontNeedAlias: true);
-        return (builder.ToString(), @params);
+        var builder = paramMode ? null : new StringBuilder();
+        var recorder = capture?.CreateFragment();
+        SqlSourceRenderer.MakeWhere(in ctx, builder, command.EntityType!, command.PreparedCondition, 0, dontNeedAlias: true, recorder);
+        var sql = builder?.ToString() ?? string.Empty;
+        return (recorder is null ? sql : capture!.RegisterFragment(sql, recorder), @params);
     }
 
     // Renders the body of a data-modifying CTE whose command is a single-table UPDATE/DELETE carrying a

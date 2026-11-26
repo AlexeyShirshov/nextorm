@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Linq.Expressions;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using NextORM.Core;
@@ -141,6 +142,44 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
 
         context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score).ToList()
             .Should().Equal(0, 0, 70, 20, 40, 80, 60, 10, 50, 90, 120, 110, 130);
+    }
+
+    [Fact]
+    public void EqualityDeleteRebindsTheCurrentKeyAfterItMoves()
+    {
+        using var context = OpenDatabase();
+        DeleteBuilder<Row> Delete(int id) => context.CreateDeleteBuilder<Row>().Where(row => row.Id == id);
+        List<int> Run(int id) => context.CreateBatchBuilder().Delete(Delete(id)).Query(Read(context, id)).ToList();
+        InsertAndRead(context, 3).Should().Equal(3);
+
+        Run(1).Should().BeEmpty();
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(2, 3);
+        var templates = context.BatchDeleteTemplateHits;
+        Run(2).Should().BeEmpty();
+        context.BatchDeleteTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        var moved = context.CreateBatchBuilder().Insert(context.CreateInsertBuilder<Row>().Value(row => row.Id, 4))
+            .Delete(Delete(3)).AddQuery(Read(context, 3)).AddQuery(Read(context, 4)).Execute();
+        moved.Read<int>().Should().BeEmpty();
+        moved.Read<int>().Should().Equal(4);
+        context.BatchDeleteTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<Row>().Select(row => row.Id).ToList().Should().Equal(4);
+    }
+
+    [Fact]
+    public void FilteredDeleteBypassesL1AndPreservesTheFilter()
+    {
+        using var context = OpenDatabase();
+        List<int> Run(int id) => context.CreateBatchBuilder()
+            .Delete(context.CreateDeleteBuilder<FilteredRow>().Where(row => row.Id == id))
+            .Query(Read(context, id)).ToList();
+
+        Run(1).Should().BeEmpty();
+        Run(2).Should().Equal(2);
+        context.BatchDeleteTemplateHits.Should().Be(0);
+        context.From<Row>().Select(row => row.Id).ToList().Should().Equal(2);
     }
 
     [Fact]
@@ -441,6 +480,16 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         [Column("score")]
         public int Score { get; set; }
     }
+
+    [Table("batch_cache_419")]
+    [QueryFilter(FilterLambda = nameof(OnlyFirst))]
+    private sealed class FilteredRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        public static Expression<Func<FilteredRow, bool>> OnlyFirst => row => row.Id == 1;
+    }
 }
 
 [Collection("Postgres")]
@@ -451,17 +500,7 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     [InlineData(2)]
     public async Task NativeBatchRebindsEveryChildBeforeItsNextExecution(int insertCount)
     {
-        var provider = PostgresTestProvider.Instance;
-        Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
-        using var context = (DataContext)provider.CreateContext();
-        context.EnsureConnectionOpen();
-        using (var setup = context.CreateCommand("""
-            CREATE TEMP TABLE batch_cache_419 (id INTEGER PRIMARY KEY);
-            INSERT INTO batch_cache_419 VALUES (1), (2);
-            """))
-        {
-            setup.ExecuteNonQuery();
-        }
+        using var context = OpenDatabase();
         context.GetConnection().CanCreateBatch.Should().BeTrue();
         context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
 
@@ -480,6 +519,44 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         context.BatchInsertTemplateHits.Should().Be(inserts + 1);
         context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList()
             .Should().Equal(Enumerable.Range(1, 2 + 2 * insertCount));
+    }
+
+    [Fact]
+    public async Task NativeBatchRebindsTheDeletePredicateOnReuse()
+    {
+        using var context = OpenDatabase();
+        var token = TestContext.Current.CancellationToken;
+        Task<List<int>> Run(int id) => context.CreateBatchBuilder()
+            .Delete(context.CreateDeleteBuilder<Row>().Where(row => row.Id == id))
+            .Query(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id)).ToListAsync(token);
+
+        (await Run(1)).Should().Equal(2);
+        var templates = context.BatchDeleteTemplateHits;
+        (await Run(2)).Should().BeEmpty();
+        context.BatchDeleteTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    private static DataContext OpenDatabase()
+    {
+        var provider = PostgresTestProvider.Instance;
+        Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
+        var context = (DataContext)provider.CreateContext();
+        try
+        {
+            context.EnsureConnectionOpen();
+            using var setup = context.CreateCommand("""
+                CREATE TEMP TABLE batch_cache_419 (id INTEGER PRIMARY KEY);
+                INSERT INTO batch_cache_419 VALUES (1), (2);
+                """);
+            setup.ExecuteNonQuery();
+            return context;
+        }
+        catch
+        {
+            context.Dispose();
+            throw;
+        }
     }
 
     private static Task<BatchResult> Run(DataContext context, int first, int second, int insertCount)
