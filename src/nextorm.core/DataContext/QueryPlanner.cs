@@ -618,7 +618,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         IParameterProvider parameterProvider,
         List<Parameter> parameters,
         string parameterNamePrefix = "",
-        MutationParameterLowering? lowering = null)
+        MutationParameterLowering? lowering = null,
+        SqlParameterTemplateCapture? capture = null)
     {
         var source = command.Source;
         if (!source.IsPrepared)
@@ -649,6 +650,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         ctx.ColumnsProvider.Add(command.EntityType!, false);
 
         var builder = new StringBuilder();
+        var recorder = capture?.CreateFragment();
         for (var i = 0; i < command.Assignments.Count; i++)
         {
             if (i > 0)
@@ -671,8 +673,14 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                         break;
                     }
 
+                    var placeholder = ctx.Dialect.MakeParam(name);
+                    if (recorder is not null)
+                    {
+                        recorder.AdvanceTo(builder.Length);
+                        recorder.RecordPlaceholder(parameters.Count, SqlStringLiteralRole.Value, placeholder);
+                    }
                     parameters.Add(new Parameter(name, finalValue));
-                    builder.Append(ctx.Dialect.MakeParam(name));
+                    builder.Append(placeholder);
                     break;
                 case UpdateValueKind.Column:
                     builder.Append(SqlMutationBuilder.RenderColumnReference(ctx.Dialect, quoteIdentifiers, assignment.Column!, namingConvention, mappingVariant, _metadataProvider));
@@ -682,8 +690,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                     {
                         visitor.Visit(assignment.Expression!);
 
-                        // The UPDATE statement's template capture is not part of D4b-1 (only the SELECT
-                        // planner path attaches one), so the assignment fragment stays untracked here.
+                        // Expression assignments aren't eligible for a batch update template.
                         visitor.WriteTo(builder, null);
                     }
                     break;
@@ -716,7 +723,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             }
         }
 
-        return (builder.ToString(), parameters);
+        var sql = builder.ToString();
+        return (recorder is null ? sql : capture!.RegisterFragment(sql, recorder), parameters);
     }
 
     // Renders a multi-table DELETE: the target is the first table of the prepared joined command, whose

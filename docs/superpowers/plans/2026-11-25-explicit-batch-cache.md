@@ -8,8 +8,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Initial insert templates.** Reuse independent, single-row `INSERT ... VALUES` steps with directly bound integral or Boolean values. Key on the target, ordered columns, binding types, and rendering settings. Bind from the current insert and allocate names at its current batch position.
 - [x] **Multi-row insert templates.** Include row count in the key. Bind values row by row in the renderer's order, with a consistent supported binding type per column. Use the existing renderer for inserts with more than 256 bindings or any unsupported value.
 - [x] **Simple delete templates.** Reuse independent, unbounded `DELETE` steps of the form `Where(row => row.Column == value)` for a mapped integer column and a directly captured value. Record the predicate's slots where the delete renderer appends the clause. Preserve the fresh path for active global filters, converters, and unsupported predicates.
-- [ ] **Eligibility expansion.** Review updates, broader delete predicates, broader projections and read predicates, deferred temp sources, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
-- [ ] **Verification.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Changed execution settings and focused unit verification remain open. Follow the repository's bounded integration workflow; record unavailable provider evidence separately.
+- [x] **Simple update templates.** Reuse independent `UPDATE` steps with the same equality predicate as the delete templates and direct integral or Boolean `SET` values. Include assignment order and binding types in the key. Render fresh for active global filters, converters, dynamic columns, expression assignments, and writes above the 256-binding limit.
+- [ ] **Eligibility expansion.** Review broader update and delete predicates, broader projections and read predicates, deferred temp sources, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
+- [ ] **Verification.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Changed execution settings remain open. Follow the repository's bounded integration workflow; record unavailable provider evidence separately.
 
 ## L1 implementation notes
 
@@ -49,3 +50,11 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - The core built for `net10.0` and `net11.0`. A frozen integration build passed 32 SQLite, three PostgreSQL 17, and one MySQL 8.4 case, with exactly one passing outcome per selected native xUnit case ID and no skips.
 - SQLite verified that an equivalent delete reuses L1 and L2 with the current predicate value. Moving the delete after an insert still hits L1, uses the new placeholder prefix, and doesn't reuse the earlier complete executable. A delete with an active global filter bypasses L1 and preserves the filter.
 - PostgreSQL verified that a warm native batch reuses the delete template and the complete executable while deleting a different row.
+
+## Simple update evidence
+
+- The core built for `net10.0` and `net11.0`. One frozen integration build passed 35 SQLite, four PostgreSQL 17, and two MySQL 8.4 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.
+- SQLite verified that a moved update reuses L1 with new generated `SET` placeholders and a new `WHERE` prefix. Reordering the assignments misses both caches. Database reads confirmed the values in both updated columns. Active filters and expression assignments bypass L1 and retain their behavior.
+- PostgreSQL verified that a warm native batch reuses the update template and complete executable while binding a new assignment value and updating a different row.
+- MySQL verified that a text update bypasses L1. An unchanged lowered literal reuses L2 with a different row ID; a changed literal misses L2 and writes the new text.
+- The focused unit run passed all 45 selected cases for placeholder recording, template composition, command-template reuse, and the in-memory batch contract. Every selected native xUnit case ID had one passing outcome.

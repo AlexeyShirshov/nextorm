@@ -14,11 +14,14 @@ internal sealed partial class QueryPlanner
         if (!dialect.SupportsDelete || naming is not (null or SnakeCaseNamingConvention)
             || command is not { Keys: null, BoundedKeys: null, OutputInto: null, ReturningColumns: null, Condition: { } source }
             || command.MappingVariant != MappingVariant.Default
-            || DescribeBatchDelete(command, source, dialect, naming, quoteIdentifiers, keywordCase) is not { } key)
+            || DescribeBatchMutationPredicate(command.EntityType, source, naming, quoteIdentifiers, keywordCase) is not { } predicate)
         {
             return null;
         }
 
+        var settings = new BatchTemplateCache.Settings(BatchTemplateCache.Stamp(dialect), predicate.Metadata,
+            naming is not null, command.TableName, command.Schema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Delete);
+        var key = new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, predicate.Shape), null, 0);
         var position = provider.Position;
         if (BatchTemplateCache.TryGet(key, out var template))
         {
@@ -48,11 +51,9 @@ internal sealed partial class QueryPlanner
         return new BatchStatement(sql, parametersOnMiss);
     }
 
-    private BatchTemplateCache.EntryKey? DescribeBatchDelete(
-        DeleteCommand command, QueryCommand source, ISqlDialect dialect,
-        INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
+    private (object? Metadata, ShapeKey Shape)? DescribeBatchMutationPredicate(
+        Type entityType, QueryCommand source, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
     {
-        var entityType = command.EntityType;
         if (_metadataProvider is not DefaultEntityMetadataProvider || _scopeResolver is not DefaultEntityVariantResolver
             || entityType.IsInterface || entityType == typeof(TableAlias)
             || source is not { Cache: true, CustomData: null, Joins: null or { Length: 0 }, Ctes: null or { Count: 0 }, HasDataModifyingCte: false }
@@ -99,10 +100,8 @@ internal sealed partial class QueryPlanner
             return null;
         }
 
-        var settings = new BatchTemplateCache.Settings(BatchTemplateCache.Stamp(dialect), BatchTemplateCache.Stamp(metadata),
-            naming is not null, command.TableName, command.Schema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Delete);
         var shape = ShapeIdentity.TryCreate(new ShapeHeader(entityType, null, _contextType, 0), condition, null, null);
-        return shape is null ? null : new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, shape), null, 0);
+        return shape is null ? null : (BatchTemplateCache.Stamp(metadata), shape);
     }
 
     // The first supported form is a mapped column compared to one live capture. SQL functions,

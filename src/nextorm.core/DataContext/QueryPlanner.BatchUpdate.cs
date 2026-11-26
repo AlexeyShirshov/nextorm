@@ -1,0 +1,107 @@
+namespace NextORM.Core;
+
+internal sealed partial class QueryPlanner
+{
+    // Leave room for the single predicate binding within the same 256-slot budget as INSERT.
+    private const int MaxCachedUpdateAssignments = 255;
+
+    internal BatchStatement? TryRenderBatchUpdate(
+        UpdateCommand command, DefaultParameterProvider provider, string prefix,
+        INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase, out bool hit)
+    {
+        hit = false;
+        var dialect = _dialect();
+        if (!dialect.SupportsUpdate || naming is not (null or SnakeCaseNamingConvention)
+            || command is not { Keys: null, OutputInto: null, ReturningColumns: null, DynamicColumns: null }
+            || command.MappingVariant != MappingVariant.Default
+            || DescribeBatchUpdate(command, dialect, naming, quoteIdentifiers, keywordCase) is not { } key)
+        {
+            return null;
+        }
+
+        var position = provider.Position;
+        var bindingCount = command.Assignments.Count + 1;
+        var parameters = new List<Parameter>(bindingCount);
+        if (BatchTemplateCache.TryGet(key, out var template))
+        {
+            var cursor = new DefaultParameterProvider { Position = position };
+            // Eligible SET values are already provider values. Allocate their names before the WHERE.
+            foreach (var assignment in command.Assignments)
+            {
+                parameters.Add(new Parameter(cursor.GetParamName(), assignment.Constant));
+            }
+            RenderPredicate(command.Source, cursor, parameters, prefix, paramMode: true);
+            if (!template.Matches(parameters, prefix, position))
+            {
+                return null;
+            }
+
+            provider.Position = cursor.Position;
+            hit = true;
+            return new BatchStatement(template.Format(dialect, parameters), parameters);
+        }
+
+        var capture = new SqlParameterTemplateCapture();
+        var lowering = MutationParameterLowering.For(dialect, MutationRenderKind.Batch);
+        var (setSql, _) = RenderAssignments(command, provider, parameters, prefix, lowering, capture);
+        var (whereSql, _) = RenderPredicate(command.Source, provider, parameters, prefix, lowering, capture: capture);
+        var (sql, bindings) = SqlMutationBuilder.MakeUpdate(dialect, quoteIdentifiers, naming, command, setSql, parameters, whereSql,
+            provider, keywordCase, MutationRenderKind.Batch, lowering, metadataProvider: _metadataProvider, capture: capture);
+        if (bindings.Count == bindingCount && capture.Finalize(sql, bindings) is { } occurrences
+            && BatchTemplateCache.Template.TryCreate(occurrences, bindings, key.Step.Shape, prefix, position) is { } candidate)
+        {
+            BatchTemplateCache.Set(key, candidate);
+        }
+
+        return new BatchStatement(sql, bindings);
+    }
+
+    private BatchTemplateCache.EntryKey? DescribeBatchUpdate(
+        UpdateCommand command, ISqlDialect dialect, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
+    {
+        var assignments = command.Assignments;
+        if (assignments.Count is 0 or > MaxCachedUpdateAssignments)
+        {
+            return null;
+        }
+
+        foreach (var assignment in assignments)
+        {
+            if (assignment is not
+                {
+                    Kind: UpdateValueKind.Constant,
+                    Constant: int or long or short or byte or bool,
+                    Property: { Converter: null, RangeColumns: null },
+                })
+            {
+                return null;
+            }
+        }
+
+        if (DescribeBatchMutationPredicate(command.EntityType, command.Source, naming, quoteIdentifiers, keywordCase) is not { } predicate)
+        {
+            return null;
+        }
+
+        // Append the ordered SET layout, not the assigned values, to the predicate's shape.
+        var offset = predicate.Shape.Tokens.Length;
+        var tokens = new ShapeToken[offset + assignments.Count];
+        predicate.Shape.Tokens.CopyTo(tokens, 0);
+        var hash = new HashCode();
+        hash.Add(predicate.Shape.Hash);
+        for (var i = 0; i < assignments.Count; i++)
+        {
+            var assignment = assignments[i];
+            var property = assignment.Property;
+            var token = new ShapeToken(ShapeTokenKind.Literal, assignment.Constant!.GetType(),
+                property.ColumnName, property.IsColumnNameAuto ? 1 : 0);
+            tokens[offset + i] = token;
+            hash.Add(token);
+        }
+
+        var settings = new BatchTemplateCache.Settings(BatchTemplateCache.Stamp(dialect), predicate.Metadata,
+            naming is not null, command.TableName, command.TableSchema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Update);
+        var shape = new ShapeKey(tokens, predicate.Shape.Captures, hash.ToHashCode());
+        return new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, shape), null, 0);
+    }
+}

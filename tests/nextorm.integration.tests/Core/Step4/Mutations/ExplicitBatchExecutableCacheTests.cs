@@ -183,6 +183,64 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void EqualityUpdateRebindsSetAndWhereAfterItMoves()
+    {
+        using var context = OpenDatabase();
+        UpdateBuilder<Row> Update(int id, int score, int revision, bool reverse = false)
+        {
+            var update = context.CreateUpdateBuilder<Row>().Where(row => row.Id == id);
+            return reverse
+                ? update.Set(row => row.Revision, revision).Set(row => row.Score, score)
+                : update.Set(row => row.Score, score).Set(row => row.Revision, revision);
+        }
+        List<int> Run(int id, int score, int revision, bool reverse = false) => context.CreateBatchBuilder()
+            .Update(Update(id, score, revision, reverse)).Query(ReadScore(context, id)).ToList();
+
+        Run(1, 10, 100).Should().Equal(10);
+        var templates = context.BatchUpdateTemplateHits;
+        Run(2, 20, 200).Should().Equal(20);
+        context.BatchUpdateTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        context.CreateBatchBuilder().Insert(context.CreateInsertBuilder<Row>().Value(row => row.Id, 3))
+            .Update(Update(3, 30, 300)).Query(ReadScore(context, 3)).ToList().Should().Equal(30);
+        context.BatchUpdateTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Run(2, 25, 250, reverse: true).Should().Equal(25);
+        context.BatchUpdateTemplateHits.Should().Be(templates + 2, "the SET column order is part of the shape");
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(10, 25, 30);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Revision).ToList().Should().Equal(100, 250, 300);
+    }
+
+    [Fact]
+    public void FilteredUpdateBypassesL1AndPreservesTheFilter()
+    {
+        using var context = OpenDatabase();
+        List<int> Run(int id, int score) => context.CreateBatchBuilder()
+            .Update(context.CreateUpdateBuilder<FilteredRow>().Where(row => row.Id == id).Set(row => row.Score, score))
+            .Query(ReadScore(context, id)).ToList();
+
+        Run(1, 10).Should().Equal(10);
+        Run(2, 20).Should().Equal(0);
+        context.BatchUpdateTemplateHits.Should().Be(0);
+    }
+
+    [Fact]
+    public void ExpressionUpdateBypassesL1AndUsesTheCurrentRowAndValue()
+    {
+        using var context = OpenDatabase();
+        List<int> Run(int id, int increment) => context.CreateBatchBuilder()
+            .Update(context.CreateUpdateBuilder<Row>().Where(row => row.Id == id).Set(row => row.Score, row => row.Score + increment))
+            .Query(ReadScore(context, id)).ToList();
+
+        Run(1, 10).Should().Equal(10);
+        Run(1, 20).Should().Equal(30);
+        context.BatchUpdateTemplateHits.Should().Be(0);
+    }
+
+    [Fact]
     public void OptOutAndConnectionResetDoNotCheckOutAnOldExecutable()
     {
         using var context = OpenDatabase();
@@ -443,7 +501,9 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     {
         context.EnsureConnectionOpen();
         using var ddl = context.CreateCommand("""
-            CREATE TABLE batch_cache_419 (id INTEGER PRIMARY KEY, score INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE batch_cache_419 (
+                id INTEGER PRIMARY KEY, score INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0
+            );
             INSERT INTO batch_cache_419 (id) VALUES (1), (2);
             """);
         ddl.ExecuteNonQuery();
@@ -479,6 +539,9 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
 
         [Column("score")]
         public int Score { get; set; }
+
+        [Column("revision")]
+        public int Revision { get; set; }
     }
 
     [Table("batch_cache_419")]
@@ -487,6 +550,9 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     {
         [Column("id")]
         public int Id { get; set; }
+
+        [Column("score")]
+        public int Score { get; set; }
 
         public static Expression<Func<FilteredRow, bool>> OnlyFirst => row => row.Id == 1;
     }
@@ -537,6 +603,22 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
+    [Fact]
+    public async Task NativeBatchRebindsUpdateAssignmentsAndPredicateOnReuse()
+    {
+        using var context = OpenDatabase();
+        var token = TestContext.Current.CancellationToken;
+        Task<List<int>> Run(int id, int score) => context.CreateBatchBuilder()
+            .Update(context.CreateUpdateBuilder<Row>().Where(row => row.Id == id).Set(row => row.Score, score))
+            .Query(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score)).ToListAsync(token);
+
+        (await Run(1, 10)).Should().Equal(10, 0);
+        var templates = context.BatchUpdateTemplateHits;
+        (await Run(2, 20)).Should().Equal(10, 20);
+        context.BatchUpdateTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
     private static DataContext OpenDatabase()
     {
         var provider = PostgresTestProvider.Instance;
@@ -546,8 +628,8 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         {
             context.EnsureConnectionOpen();
             using var setup = context.CreateCommand("""
-                CREATE TEMP TABLE batch_cache_419 (id INTEGER PRIMARY KEY);
-                INSERT INTO batch_cache_419 VALUES (1), (2);
+                CREATE TEMP TABLE batch_cache_419 (id INTEGER PRIMARY KEY, score INTEGER NOT NULL DEFAULT 0);
+                INSERT INTO batch_cache_419 (id) VALUES (1), (2);
                 """);
             setup.ExecuteNonQuery();
             return context;
@@ -572,6 +654,9 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     {
         [Column("id")]
         public int Id { get; set; }
+
+        [Column("score")]
+        public int Score { get; set; }
     }
 }
 
@@ -611,6 +696,36 @@ public sealed class MySqlExplicitBatchExecutableCacheTests
         Build(4, second).ToList().Should().Equal(second);
         context.BatchExecutableCacheHits.Should().Be(2);
         context.BatchInsertTemplateHits.Should().Be(0, "a text insert isn't eligible for an unspecialized L1 template");
+    }
+
+    [Fact]
+    public void TextUpdateBypassesL1AndOnlyReusesL2ForTheSameLiteral()
+    {
+        var provider = MySqlTestProvider.Instance;
+        Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
+        using var context = (DataContext)provider.CreateContext();
+        context.EnsureConnectionOpen();
+        using (var setup = context.CreateCommand("""
+            CREATE TEMPORARY TABLE batch_cache_419_literal
+                (id INTEGER PRIMARY KEY, label VARCHAR(40) CHARACTER SET utf8mb4 NOT NULL);
+            INSERT INTO batch_cache_419_literal (id, label) VALUES (1, 'old'), (2, 'old')
+            """))
+        {
+            setup.ExecuteNonQuery();
+        }
+
+        BatchQuery<string> Build(int id, string label) => context.CreateBatchBuilder()
+            .Update(context.CreateUpdateBuilder<Row>().Where(row => row.Id == id).Set(row => row.Label, label))
+            .Query(context.From<Row>().Where(row => row.Id == id).Select(row => row.Label));
+
+        Build(1, "one").ToList().Should().Equal("one");
+        Build(2, "one").ToList().Should().Equal("one");
+        context.BatchExecutableCacheHits.Should().Be(1);
+        Build(1, "two").ToSql().Should().Contain("_utf8mb4 X'74776f'");
+        Build(1, "two").ToList().Should().Equal("two");
+        context.BatchUpdateTemplateHits.Should().Be(0);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Label).ToList().Should().Equal("two", "one");
     }
 
     [Table("batch_cache_419_literal")]

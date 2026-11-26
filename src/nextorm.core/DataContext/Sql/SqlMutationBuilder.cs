@@ -464,6 +464,7 @@ internal static class SqlMutationBuilder
     /// <param name="lowering">The lowering the statement's <c>SET</c>/<c>WHERE</c> fragments were rendered with, or <see langword="null"/> to resolve one from <paramref name="renderKind"/>. A caller that renders the fragments itself passes its instance so their occurrences and the key values accumulate on one projection.</param>
     /// <param name="captureInto">A batch-capture target: when set, the updated rows are written into this table variable through <c>OUTPUT ... INTO</c> and no client output or automatic read-back is emitted.</param>
     /// <param name="metadataProvider">Resolves scope-specific metadata for the target and its columns.</param>
+    /// <param name="capture">Carries the recorded assignments and predicate of a plain batch update.</param>
     /// <returns>The rendered SQL and the parameters it references.</returns>
     internal static (string Sql, List<Parameter> Parameters) MakeUpdate(
         ISqlDialect dialect,
@@ -478,7 +479,8 @@ internal static class SqlMutationBuilder
         MutationRenderKind renderKind = MutationRenderKind.Prepared,
         MutationParameterLowering? lowering = null,
         OutputIntoClause? captureInto = null,
-        IEntityMetadataProvider? metadataProvider = null)
+        IEntityMetadataProvider? metadataProvider = null,
+        SqlParameterTemplateCapture? capture = null)
     {
         lowering ??= MutationParameterLowering.For(dialect, renderKind);
         var writer = StringBuilderPool.Shared.Get();
@@ -490,6 +492,13 @@ internal static class SqlMutationBuilder
             var table = RenderTableReference(dialect, quoteIdentifiers, scopedMetadata?.TableName ?? command.TableName, scopedMetadata?.Schema ?? command.TableSchema, scopedMetadata is null && command.IsTableNameAuto, command.EntityType, namingConvention);
 
             writer.Append(dialect.MakeUpdateHead(table, keywordCase));
+            SqlParameterTemplateRecorder? recorder = null;
+            if (capture is not null && command is { Keys: null, OutputInto: null, ReturningColumns: null }
+                && captureInto is null && capture.TryGetFragment(setSql, out var setRecorder))
+            {
+                recorder = capture.CreateFragment();
+                recorder.AppendOccurrences(setRecorder, writer.Length);
+            }
             writer.Append(setSql);
 
             var returningColumns = RenderColumnsOrNull(dialect, quoteIdentifiers, namingConvention, command.ReturningColumns, mappingVariant, metadataProvider);
@@ -529,7 +538,19 @@ internal static class SqlMutationBuilder
             // equalities so the row is matched by key AND filter.
             if (!string.IsNullOrEmpty(whereSql))
             {
-                writer.Append(SqlKeywords.Of(keywordCase, wroteWhere ? " and " : " where ")).Append(whereSql);
+                writer.Append(SqlKeywords.Of(keywordCase, wroteWhere ? " and " : " where "));
+                if (recorder is not null)
+                {
+                    if (capture!.TryGetFragment(whereSql, out var predicateRecorder))
+                    {
+                        recorder.AppendOccurrences(predicateRecorder, writer.Length);
+                    }
+                    else
+                    {
+                        recorder = null;
+                    }
+                }
+                writer.Append(whereSql);
                 wroteWhere = true;
             }
 
@@ -545,7 +566,12 @@ internal static class SqlMutationBuilder
                 writer.Append(suffix);
 
             var updateSql = WrapTableVariableReadBack(writer.ToString(), dialect, quoteIdentifiers, namingConvention, command.OutputInto, keywordCase, mappingVariant, metadataProvider);
-            return (updateSql, lowering.Project(parameters));
+            var bindings = lowering.Project(parameters);
+            if (recorder is not null && bindings.Count == parameters.Count)
+            {
+                capture!.RegisterFragment(updateSql, recorder);
+            }
+            return (updateSql, bindings);
         }
         finally
         {
