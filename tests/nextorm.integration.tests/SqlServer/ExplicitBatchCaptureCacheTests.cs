@@ -73,6 +73,57 @@ public sealed class ExplicitBatchCaptureCacheTests
     }
 
     [Fact]
+    public void MultiRowCaptureUsesTheCurrentBindingsAndMissesWhenTheRowCountChanges()
+    {
+        using var context = OpenDatabase();
+        List<CapturedRow> Run(int firstId, int rowCount, int firstScore, int minimumId)
+        {
+            var batch = CaptureRows(context, firstId, rowCount, firstScore);
+            return batch.Query(batch.FromOutputTable(CaptureName).Where(row => row.GetInt32("id") >= minimumId)
+                .Select(row => new CapturedRow(row.GetInt32("id"), row.GetInt32("score")))).ToList();
+        }
+
+        Run(1, 2, 10, 2).Should().Equal(new CapturedRow(2, 11));
+        var scoped = context.BatchScopedReadTemplateHits;
+        Run(3, 2, 30, 3).Should().BeEquivalentTo(new[] { new CapturedRow(3, 30), new CapturedRow(4, 31) });
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Run(5, 3, 50, 7).Should().Equal(new CapturedRow(7, 52));
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Run(8, 3, 80, 9).Should().BeEquivalentTo(new[] { new CapturedRow(9, 81), new CapturedRow(10, 82) });
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+        context.BatchInsertTemplateHits.Should().Be(0);
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(Enumerable.Range(1, 10));
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score).ToList()
+            .Should().Equal(10, 11, 30, 31, 50, 51, 52, 80, 81, 82);
+    }
+
+    [Theory]
+    [InlineData(128, 1)]
+    [InlineData(129, 0)]
+    public void MultiRowCaptureBoundsScopedTemplatesByTheNumberOfValues(int rowCount, int expectedHits)
+    {
+        using var context = OpenDatabase();
+        List<CapturedRow> Run(int firstId, int firstScore)
+        {
+            var batch = CaptureRows(context, firstId, rowCount, firstScore);
+            return batch.Query(ReadCapture(batch, firstId + rowCount - 1)).ToList();
+        }
+
+        Run(1, 10).Should().Equal(new CapturedRow(rowCount, rowCount + 9));
+        var scoped = context.BatchScopedReadTemplateHits;
+        Run(1 + rowCount, 1000).Should().Equal(new CapturedRow(2 * rowCount, rowCount + 999));
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + expectedHits);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<Row>().Count().Should().Be(2 * rowCount);
+    }
+
+    [Fact]
     public void UpdateAndDeleteCapturesReuseTheOrderedBatchWithoutReplayingRows()
     {
         const string updated = "@updated";
@@ -172,6 +223,11 @@ public sealed class ExplicitBatchCaptureCacheTests
         => context.CreateBatchBuilder().OutputIntoTableVariable(context.CreateInsertBuilder<Row>()
             .Value(row => row.Id, id).Value(row => row.Score, score)
             .Returning(row => new { row.Id, row.Score }), CaptureName, definition);
+
+    private static BatchBuilder CaptureRows(DataContext context, int firstId, int rowCount, int firstScore)
+        => context.CreateBatchBuilder().OutputIntoTableVariable(context.CreateInsertBuilder<Row>()
+            .Values(row => row.Id, Enumerable.Range(firstId, rowCount)).Values(row => row.Score, Enumerable.Range(firstScore, rowCount))
+            .Returning(row => new { row.Id, row.Score }), CaptureName, PlainDefinition);
 
     private static QueryCommand<CapturedRow> ReadCapture(BatchBuilder batch, int id, string name = CaptureName)
         => batch.FromOutputTable(name).Where(row => row.GetInt32("id") == id)

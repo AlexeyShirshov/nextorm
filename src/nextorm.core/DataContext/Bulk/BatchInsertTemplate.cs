@@ -4,8 +4,8 @@ namespace NextORM.Core;
 // can read batch-local state, and text, converters or defaults can specialize the SQL.
 internal static class BatchInsertTemplate
 {
-    // Bound the amount of SQL and slot data that one wide or multi-row insert can retain in L1.
-    private const int MaxCachedBindings = 256;
+    // Bound the amount of SQL and binding layout that a wide VALUES producer can retain in L1.
+    internal const int MaxCachedBindings = 256;
 
     internal static BatchStatement? TryRender(
         InsertCommand command, ISqlDialect dialect, INamingConvention? naming, bool quoteIdentifiers,

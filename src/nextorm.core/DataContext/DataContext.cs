@@ -2409,19 +2409,27 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         if (insert is not
             {
-                RowCount: 1, Columns.Count: > 0, Source: null, IdentityColumn: null,
+                RowCount: > 0, Columns.Count: > 0, Source: null, IdentityColumn: null,
                 OutputInto: null, DynamicColumns: null, IgnoreConflicts: false, KeepIdentity: false, IsBulkReturning: false,
-            } || insert.MappingVariant != MappingVariant.Default)
+            } || insert.MappingVariant != MappingVariant.Default
+            || insert.RowCount > BatchInsertTemplate.MaxCachedBindings / insert.Columns.Count)
         {
             return false;
         }
 
         foreach (var column in insert.Columns)
         {
-            if (column.Property.Converter is not null
-                || column.Values is not [{ IsDefault: false, IsColumn: false, Constant: int }])
+            if (column.Property.Converter is not null || column.Values.Count != insert.RowCount)
             {
                 return false;
+            }
+
+            foreach (var value in column.Values)
+            {
+                if (value is not { IsDefault: false, IsColumn: false, Constant: int })
+                {
+                    return false;
+                }
             }
         }
 
