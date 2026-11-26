@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Linq.Expressions;
 using FluentAssertions;
 using NextORM.Core;
 using NextORM.SqlServer;
@@ -123,8 +124,10 @@ public sealed class ExplicitBatchCaptureCacheTests
         context.From<Row>().Count().Should().Be(2 * rowCount);
     }
 
-    [Fact]
-    public void UpdateAndDeleteCapturesReuseTheOrderedBatchWithoutReplayingRows()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UpdateAndDeleteCapturesReuseTheOrderedBatchWithoutReplayingRows(bool captureOnLeft)
     {
         const string updated = "@updated";
         const string deleted = "@deleted";
@@ -137,9 +140,11 @@ public sealed class ExplicitBatchCaptureCacheTests
         BatchResult Run(int updateId, int score, int deleteId, bool deleteFirst = false)
         {
             var batch = context.CreateBatchBuilder();
-            var update = context.CreateUpdateBuilder<Row>().Where(row => row.Id == updateId)
+            Expression<Func<Row, bool>> updatePredicate = captureOnLeft ? row => updateId == row.Id : row => row.Id == updateId;
+            Expression<Func<Row, bool>> deletePredicate = captureOnLeft ? row => deleteId == row.Id : row => row.Id == deleteId;
+            var update = context.CreateUpdateBuilder<Row>().Where(updatePredicate)
                 .Set(row => row.Score, score).Returning(row => new { row.Id, row.Score });
-            var delete = context.CreateDeleteBuilder<Row>().Where(row => row.Id == deleteId)
+            var delete = context.CreateDeleteBuilder<Row>().Where(deletePredicate)
                 .Returning(row => new { row.Id, row.Score });
             if (deleteFirst)
             {

@@ -151,9 +151,14 @@ internal sealed partial class QueryPlanner
             NodeType: ExpressionType.Equal or ExpressionType.NotEqual
                 or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
                 or ExpressionType.LessThan or ExpressionType.LessThanOrEqual,
-            Left: MemberExpression { Member: PropertyInfo property, Expression: var source },
-        } && ReferenceEquals(source, row) && property.DeclaringType == row.Type
-            && binary.Left.Type == binary.Right.Type && BatchReadExpression.IsDirectNumericCapture(binary.Right)
+        } && binary.Left.Type == binary.Right.Type
+            && (IsBatchMutationComparison(row, binary.Left, binary.Right)
+                || IsBatchMutationComparison(row, binary.Right, binary.Left))
             ? 1 : 0;
     }
+
+    private static bool IsBatchMutationComparison(ParameterExpression row, Expression column, Expression value)
+        => column is MemberExpression { Member: PropertyInfo property, Expression: var source }
+            && ReferenceEquals(source, row) && property.DeclaringType == row.Type
+            && BatchReadExpression.IsDirectNumericCapture(value);
 }

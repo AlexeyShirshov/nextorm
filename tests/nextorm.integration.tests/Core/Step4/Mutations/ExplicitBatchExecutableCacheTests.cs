@@ -295,6 +295,47 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void CapturesOnTheLeftReuseMutationTemplatesAfterMovingButOperandOrderStillChangesTheShape()
+    {
+        using var context = OpenDatabase();
+        using var setup = context.CreateCommand("INSERT INTO batch_cache_419 (id) VALUES (3), (4), (5), (6), (7), (8)");
+        setup.ExecuteNonQuery();
+
+        UpdateBuilder<Row> Update(int edge, int score, bool swapOperands = false)
+        {
+            Expression<Func<Row, bool>> predicate = swapOperands
+                ? row => row.Id >= edge && edge >= row.Id
+                : row => edge <= row.Id && edge >= row.Id;
+            return context.CreateUpdateBuilder<Row>().Where(predicate).Set(row => row.Score, score);
+        }
+
+        DeleteBuilder<Row> Delete(int id) => context.CreateDeleteBuilder<Row>().Where(row => id == row.Id);
+        QueryCommand<int> Scores() => context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score);
+        List<int> Run(int edge, int score, int deleteId, bool swapOperands = false) => context.CreateBatchBuilder()
+            .Update(Update(edge, score, swapOperands)).Delete(Delete(deleteId)).Query(Scores()).ToList();
+
+        Run(1, 10, 3).Should().Equal(10, 0, 0, 0, 0, 0, 0);
+        var updates = context.BatchUpdateTemplateHits;
+        var deletes = context.BatchDeleteTemplateHits;
+        Run(2, 20, 4).Should().Equal(10, 20, 0, 0, 0, 0);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 1);
+        context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        context.CreateBatchBuilder().Insert(context.CreateInsertBuilder<Row>().Value(row => row.Id, 9))
+            .Update(Update(5, 50)).Delete(Delete(6)).Query(Scores()).ToList().Should().Equal(10, 20, 50, 0, 0, 0);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 2);
+        context.BatchDeleteTemplateHits.Should().Be(deletes + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Run(7, 70, 8, swapOperands: true).Should().Equal(10, 20, 50, 70, 0);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 2);
+        context.BatchDeleteTemplateHits.Should().Be(deletes + 3);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2, 5, 7, 9);
+    }
+
+    [Fact]
     public void ComputedMutationPredicatesBypassL1AndStillRebindOnL2Reuse()
     {
         using var context = OpenDatabase();
@@ -1067,8 +1108,10 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
-    [Fact]
-    public async Task NativeBatchRebindsCompoundPredicatesInBothMutations()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeBatchRebindsCompoundPredicatesInBothMutations(bool captureOnLeft)
     {
         using var context = OpenDatabase();
         context.GetConnection().CanCreateBatch.Should().BeTrue();
@@ -1076,10 +1119,22 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         using var setup = context.CreateCommand("INSERT INTO batch_cache_419 (id) VALUES (3), (4), (5), (6)");
         setup.ExecuteNonQuery();
 
-        UpdateBuilder<Row> Update(int edge, int upper, int score) => context.CreateUpdateBuilder<Row>()
-            .Where(row => row.Id >= edge && row.Id <= upper).Set(row => row.Score, score);
-        DeleteBuilder<Row> Delete(int edge, int other) => context.CreateDeleteBuilder<Row>()
-            .Where(row => (row.Id >= edge && row.Id <= edge) || row.Id == other);
+        UpdateBuilder<Row> Update(int edge, int upper, int score)
+        {
+            Expression<Func<Row, bool>> predicate = captureOnLeft
+                ? row => edge <= row.Id && upper >= row.Id
+                : row => row.Id >= edge && row.Id <= upper;
+            return context.CreateUpdateBuilder<Row>().Where(predicate).Set(row => row.Score, score);
+        }
+
+        DeleteBuilder<Row> Delete(int edge, int other)
+        {
+            Expression<Func<Row, bool>> predicate = captureOnLeft
+                ? row => (edge <= row.Id && edge >= row.Id) || other == row.Id
+                : row => (row.Id >= edge && row.Id <= edge) || row.Id == other;
+            return context.CreateDeleteBuilder<Row>().Where(predicate);
+        }
+
         Task<List<int>> Run(int lower, int upper, int score, int edge, int other) => context.CreateBatchBuilder()
             .Update(Update(lower, upper, score)).Delete(Delete(edge, other))
             .Query(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score))

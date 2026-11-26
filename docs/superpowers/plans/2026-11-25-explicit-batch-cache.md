@@ -21,6 +21,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Table-variable reads after multi-row inserts.** Admit `VALUES` captures with directly bound `int` cells and up to 256 bindings. Keep the rendered row layout in the scope key. Oversize captures still execute and can reuse L2, but they don't publish a scoped L1 template.
 - [x] **Mapped text and decimal projections.** Reuse flat projections of direct mapped `string`, `decimal`, and `decimal?` columns. Verify the same prepared column layout as for integer projections. Leave computed projections, untyped accessors of these types, and comparisons of these types on their existing paths.
 - [x] **Single-column text and decimal projections.** Reuse direct mapped reads of `string`, `decimal`, and `decimal?` when the prepared select list has one matching column. Keep computed scalar expressions and untyped accessors outside this eligibility rule.
+- [x] **Mutation comparisons with a capture on the left.** Admit a direct numeric capture on either side of a mapped column comparison in `UPDATE` and `DELETE`, including capture producers. Keep the operand order in the key and preserve the existing comparison limit.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -149,3 +150,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - SQLite and PostgreSQL probes verified three scalar template hits and one executable hit for a rebuilt three-result batch. Text and decimal results reflected the current predicate, including `NULL`. Computed text reused only L2.
 - SQLite also verified single-statement reuse and a computed projection that returned updated text without an L1 hit. PostgreSQL verified two scalar L1 hits and native executable reuse for the new decimal values.
 - The core built for `net10.0` and `net11.0`. One frozen integration build passed 55 SQLite, 15 PostgreSQL 17, two MySQL 8.4, and seven SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.
+
+## Mutation comparisons with captures on the left
+
+- SQLite verified that moving both mutations preserves their L1 hits and rebinds the repeated capture in the update. Swapping one comparison's operands misses the update template and the complete executable; the unchanged delete still hits L1. The final persisted rows and scores match the current inputs.
+- PostgreSQL verified warm native reuse for compound predicates in both mutations. SQL Server verified scoped read reuse for the capture producers, with fresh output rows and a miss when the producer order changes.
+- The core built for `net10.0` and `net11.0`. One frozen integration build passed 56 SQLite, 16 PostgreSQL 17, two MySQL 8.4, and eight SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.
