@@ -862,3 +862,14 @@ using (var result = dataContext.ExecuteRaw(
 Source: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs:7`, `src/nextorm.core/Builders/Entity/EntityExtensions.cs:5`, `src/nextorm.core/Query/RawSqlOverride.cs:3`, `src/nextorm.core/DataContext/InMemory/InMemoryDataContext.cs:634`, `src/nextorm.core/DataContext/DataContextExtensions.cs` (`FromSql`), `src/nextorm.core/DataContext/Sql/SqlSourceRenderer.cs` (`MakeRawSqlSource`);
 `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.SqlCommand.cs:671`, `:698`, `:713`;
 `src/nextorm.core/DataContext/Procedures/ProcedureParameter.cs`, `src/nextorm.core/DataContext/Procedures/ProcedureResult.cs`, `src/nextorm.core/DataContext/Roles/IRawCommandExecutor.cs` (`ExecuteRaw`/`ExecuteRawAsync`/`ExecuteProcedure`/`ExecuteProcedureAsync`, включая expanded-перегрузки с `params`), `src/nextorm.core/DataContext/DataContext.cs` (конкретные реализации тех же перегрузок сырых команд), `src/nextorm.core/DataContext/Dialect/ISqlDialect.cs` (`SupportsStoredProcedures`, `SupportsTableValuedParameters`), `tests/nextorm.sqlite.tests/Raw/RawCommandTests.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.Raw.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.StoredProcedures.cs`, `src/nextorm.core/DataContext/Parameters/TableParameterValue.cs`, `src/nextorm.core/DataContext/Parameters/TableParameterBinder.cs`, `src/nextorm.core/DataContext/Procedures/ProcedureParameter.cs` (`Table<T>`), `src/nextorm.sqlserver/SqlServerDataContext.cs`, `src/nextorm.postgres/PostgresDataContext.cs`, `src/nextorm.mysql/MySqlDataContext.cs`, `src/nextorm.sqlite/SqliteDataContext.cs`, `src/nextorm.clickhouse/ClickHouseDataContext.cs`, `tests/nextorm.clickhouse.tests/Raw/TableValuedParameterTests.cs`, `tests/nextorm.integration.tests/ClickHouse/ClickHouseTableValuedParameterTests.cs`.
+
+## PostgreSQL 19: EXPLAIN с данными ввода-вывода
+
+Чтобы получить план PostgreSQL 19 через `EXPLAIN (ANALYZE, IO)`, передайте собственную команду в `ExecuteRaw`. `ANALYZE` выполняет команду; для диагностики используйте доверенный `SELECT` только для чтения, если побочные эффекты не нужны. Формат JSON возвращает текст плана в одной строке результата. Поля ввода-вывода зависят от узла сканирования и фактической активности; `IO` не гарантирует ненулевых счётчиков.
+
+```csharp
+using var result = dataContext.ExecuteRaw("EXPLAIN (ANALYZE, IO, FORMAT JSON) SELECT 42");
+string plan = result.Read<string>()[0];
+```
+
+Этот вызов обходит планировщик и кэш планов NextORM. Он не дописывает опции к LINQ-запросу или уже подготовленной команде NextORM. Если в том же сеансе явно отправить `EXPLAIN ... EXECUTE` для подготовленной сервером команды, PostgreSQL может повторно использовать её план; это не доказывает новое планирование. `Hint()` остаётся отдельным путём комментариев для `pg_hint_plan`, а не опцией EXPLAIN.

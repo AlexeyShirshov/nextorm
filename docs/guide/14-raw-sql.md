@@ -852,3 +852,14 @@ ClickHouse has no stored procedures, so a table parameter is consumed by `Execut
 Source: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs:7`, `src/nextorm.core/Builders/Entity/EntityExtensions.cs:5`, `src/nextorm.core/Query/RawSqlOverride.cs:3`, `src/nextorm.core/DataContext/InMemory/InMemoryDataContext.cs:634`, `src/nextorm.core/DataContext/DataContextExtensions.cs` (`FromSql`), `src/nextorm.core/DataContext/Sql/SqlSourceRenderer.cs` (`MakeRawSqlSource`);
 `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.SqlCommand.cs:671`, `:698`, `:713`;
 `src/nextorm.core/DataContext/Procedures/ProcedureParameter.cs`, `src/nextorm.core/DataContext/Procedures/ProcedureResult.cs`, `src/nextorm.core/DataContext/Roles/IRawCommandExecutor.cs` (`ExecuteRaw`/`ExecuteRawAsync`/`ExecuteProcedure`/`ExecuteProcedureAsync`, including the expanded `params` overloads), `src/nextorm.core/DataContext/DataContext.cs` (concrete implementations of the same raw-command overloads), `src/nextorm.core/DataContext/Dialect/ISqlDialect.cs` (`SupportsStoredProcedures`, `SupportsTableValuedParameters`), `tests/nextorm.sqlite.tests/Raw/RawCommandTests.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.Raw.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.StoredProcedures.cs`, `src/nextorm.core/DataContext/Parameters/TableParameterValue.cs`, `src/nextorm.core/DataContext/Parameters/TableParameterBinder.cs`, `src/nextorm.core/DataContext/Procedures/ProcedureParameter.cs` (`Table<T>`), `src/nextorm.sqlserver/SqlServerDataContext.cs`, `src/nextorm.postgres/PostgresDataContext.cs`, `src/nextorm.mysql/MySqlDataContext.cs`, `src/nextorm.sqlite/SqliteDataContext.cs`, `src/nextorm.clickhouse/ClickHouseDataContext.cs`, `tests/nextorm.clickhouse.tests/Raw/TableValuedParameterTests.cs`, `tests/nextorm.integration.tests/ClickHouse/ClickHouseTableValuedParameterTests.cs`.
+
+## PostgreSQL 19 EXPLAIN with I/O reporting
+
+Use `ExecuteRaw` with a caller-written statement to obtain a PostgreSQL 19 plan with `EXPLAIN (ANALYZE, IO)`. `ANALYZE` executes the statement; use a trusted read-only `SELECT` for diagnostics unless you deliberately intend its side effects. JSON format returns the plan text in one result row. I/O fields depend on the scan node and observed activity; enabling `IO` does not guarantee nonzero counters.
+
+```csharp
+using var result = dataContext.ExecuteRaw("EXPLAIN (ANALYZE, IO, FORMAT JSON) SELECT 42");
+string plan = result.Read<string>()[0];
+```
+
+This raw call bypasses NextORM's query planner and plan cache. It does not prepend options to a LINQ-generated or already prepared NextORM command. If you explicitly send `EXPLAIN ... EXECUTE` for a server-prepared statement on the same session, PostgreSQL can reuse its existing plan; do not interpret that as a fresh planning run. `Hint()` remains the separate `pg_hint_plan` comment path, not an EXPLAIN option.
