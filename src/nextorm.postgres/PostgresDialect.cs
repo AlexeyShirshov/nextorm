@@ -1096,13 +1096,13 @@ internal sealed class PostgresStringFormats : IStringFormatFunctions
 /// <c>json_objectagg</c> constructs and the <c>grouping</c> grouping function), each advertised by its
 /// own name.
 /// </summary>
-internal sealed class PostgresScalarFunctions(bool supportsChecksums = false) : IScalarFunctions
+internal sealed class PostgresScalarFunctions(bool supportsPg18Functions = false) : IScalarFunctions
 {
     internal static readonly PostgresScalarFunctions Instance = new();
     internal static readonly PostgresScalarFunctions Pg18 = new(true);
 
     /// <inheritdoc/>
-    public bool Supports(string name) => (supportsChecksums && name is ("crc32" or "crc32c")) || name is
+    public bool Supports(string name) => (supportsPg18Functions && name is ("crc32" or "crc32c" or "casefold")) || name is
         "left" or "right" or "lpad" or "rpad" or "repeat" or "reverse" or "space" or
         "concat_ws" or "translate" or "ascii" or "char" or
         "bit_length" or "octet_length" or "cot" or "degrees" or "radians" or "pi" or
@@ -1151,7 +1151,7 @@ internal sealed class PostgresScalarFunctions(bool supportsChecksums = false) : 
     /// <inheritdoc/>
     public string Render(string name, IReadOnlyList<string> args) => name switch
     {
-        "crc32" or "crc32c" when supportsChecksums => $"{name}({args[0]})",
+        "crc32" or "crc32c" or "casefold" when supportsPg18Functions => $"{name}({args[0]})",
         "left" => $"left({args[0]}, {args[1]})",
         "right" => $"right({args[0]}, {args[1]})",
         "lpad" => $"lpad({args[0]}, {args[1]}, {Pad(args)})",

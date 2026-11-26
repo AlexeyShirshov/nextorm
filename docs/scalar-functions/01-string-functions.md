@@ -661,6 +661,10 @@ only provider that implements the flag, so every other provider throws `NotSuppo
 * `compress`/`decompress` use GZIP and produce/consume `varbinary(max)`; `decompress` returns `null`
   for an invalid or truncated value.
 
+### PostgreSQL case folding
+
+Use `SqlFunctions.Postgres.casefold(value)` in a query with a context explicitly configured for PostgreSQL 18 or later. PostgreSQL folds the text according to its input collation and returns `null` for SQL NULL. PostgreSQL 17 and an unspecified version are rejected during query preparation.
+
 ### PostgreSQL checksums
 
 For a context explicitly configured for PostgreSQL 18 or later, use `SqlFunctions.Postgres.crc32_bigint(bytes)` or `SqlFunctions.Postgres.crc32c_bigint(bytes)` in a query. Each returns the native checksum as `long?`, from 0 through 4,294,967,295, with `null` for a SQL NULL input. PostgreSQL 17 and an unspecified server version are rejected during query preparation. The existing `int?` methods `crc32` and `crc32c` retain their refusal behavior; use the `_bigint` methods for the full result.

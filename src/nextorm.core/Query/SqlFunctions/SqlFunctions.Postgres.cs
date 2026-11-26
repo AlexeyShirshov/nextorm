@@ -1072,11 +1072,11 @@ namespace NextORM.Core;
         public TvfEntityBuilder<SqlFunctions.IStringToTableRow> string_to_table(string? value, string? delimiter, string? nullString) => new("string_to_table");
 
         /// <summary>
-        /// <c>casefold(text)</c> is refused: it was introduced in PostgreSQL 18 and does not exist on
-        /// the pinned 17.11 server (absent from <c>pg_proc</c>; the name fails with <c>42883</c>), so
-        /// any SQL emitted for it would be rejected by the target server.
+        /// Translates to <c>casefold(text)</c> on explicitly configured PostgreSQL 18 or later.
+        /// PostgreSQL applies the input collation. PostgreSQL 17 and unspecified versions are
+        /// refused during query preparation.
         /// </summary>
-        /// <returns>Never returns; the call is refused when the query is translated.</returns>
+        /// <returns>The server-folded text, or <see langword="null"/> for SQL NULL.</returns>
         public string? casefold(string? value) =>
             throw new NotSupportedException(
                 "The casefold function is refused: it was introduced in PostgreSQL 18 and does not exist on the pinned 17.11 server.");

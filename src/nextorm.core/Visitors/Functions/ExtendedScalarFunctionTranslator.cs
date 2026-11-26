@@ -270,6 +270,14 @@ internal static class ExtendedScalarFunctionTranslator
             return true;
         }
 
+        if (node.Method.DeclaringType == typeof(PostgresFunctions)
+            && name == nameof(PostgresFunctions.casefold)
+            && visitor.Dialect.ScalarFunctions?.Supports("casefold") == true)
+        {
+            EmitCastArgument(visitor, "casefold", node.Arguments, 0, "text");
+            return true;
+        }
+
         ThrowIfRefused(node);
 
         if (name == nameof(PostgresFunctions.error_on_null))
