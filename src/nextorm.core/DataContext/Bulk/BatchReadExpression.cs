@@ -128,7 +128,7 @@ internal static class BatchReadExpression
 
     // An accessor can emit its argument unquoted. Only plain identifiers prove a direct column;
     // punctuation, qualification, and raw SQL fragments stay on the regular rendering path.
-    private static bool IsPlainIdentifier(string name)
+    internal static bool IsPlainIdentifier(ReadOnlySpan<char> name)
     {
         if (name.Length == 0 || (name[0] != '_' && !char.IsAsciiLetter(name[0])))
             return false;

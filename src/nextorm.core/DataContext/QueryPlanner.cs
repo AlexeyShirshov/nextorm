@@ -220,7 +220,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         return (withSql, sql!, @params, maxRecursionStmt);
     }
 
-    internal BatchTemplateCache.Key? DescribeBatchRead(QueryCommand source, IReadOnlyDictionary<string, QueryCommand?>? batchProducers)
+    internal BatchTemplateCache.Key? DescribeBatchRead(QueryCommand source,
+        IReadOnlyDictionary<string, (QueryCommand? Definition, bool TableVariable)>? batchProducers)
     {
         if (_metadataProvider is not DefaultEntityMetadataProvider || _scopeResolver is not DefaultEntityVariantResolver
             || source is not { Cache: true, MappingVariant: { Key: null }, CustomData: null, GroupBy: null }
@@ -249,10 +250,11 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             // command as the producer expanded above the result steps.
             if (batchProducers is null || before is not
                 {
-                    Table: { } name, Schema: null, HasQualificationOverride: false, IsTableVariableSource: false,
+                    Table: { } name, Schema: null, HasQualificationOverride: false,
                     RecursiveOwner: null, LinqSource: null, DerivedFragment: null, SourceBinding: null, SourceLock: null,
-                 } || !batchProducers.TryGetValue(name, out var definition)
-                   || !ReferenceEquals(before.TemporarySource?.Source, definition))
+                 } || !batchProducers.TryGetValue(name, out var producer)
+                   || before.IsTableVariableSource != producer.TableVariable
+                   || !ReferenceEquals(before.TemporarySource?.Source, producer.Definition))
             {
                 return null;
             }

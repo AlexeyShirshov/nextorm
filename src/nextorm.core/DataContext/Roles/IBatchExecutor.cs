@@ -184,6 +184,7 @@ internal sealed class BatchCaptureStep
         Mutation = mutation;
         VariableName = variableName;
         ColumnDefinitions = columnDefinitions;
+        HasPlainColumnDefinitions = HasPlainIntColumns(columnDefinitions, mutation.ReturningColumns?.Count ?? 0);
     }
 
     /// <summary>The DML command whose returning columns form the captured rows.</summary>
@@ -194,6 +195,29 @@ internal sealed class BatchCaptureStep
 
     /// <summary>The caller-supplied, trusted column definitions of the <c>DECLARE @t TABLE (...)</c> text.</summary>
     public string ColumnDefinitions { get; }
+
+    internal bool HasPlainColumnDefinitions { get; }
+
+    // This is a cache eligibility check, not a SQL validator. Anything outside a list of
+    // unquoted `name int` columns follows the fresh path and the existing SQL renderer.
+    private static bool HasPlainIntColumns(ReadOnlySpan<char> definitions, int columnCount)
+    {
+        if (definitions.Length > 1024 || columnCount is < 1 or > 32)
+            return false;
+
+        foreach (var range in definitions.Split(','))
+        {
+            var column = definitions[range].Trim();
+            var separator = column.IndexOfAny(" \t\r\n");
+            if (columnCount-- == 0 || separator < 0 || !BatchReadExpression.IsPlainIdentifier(column[..separator])
+                || !column[(separator + 1)..].Trim().Equals("int", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return columnCount == 0;
+    }
 }
 
 /// <summary>

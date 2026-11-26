@@ -15,7 +15,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Deferred view reads in an explicit batch.** Match the read's view definition to a plain, parameter-free definition expanded into the batch. Include the rendered create and drop statements and their order in the scope key. Leave implicit batches and unproven definitions on their existing paths.
 - [x] **Nested deferred views.** Admit a plain view whose direct source is an already-proven deferred view in the same explicit batch. Require a matching defining command, not just a matching name. Keep dependency-first creation and reverse-order cleanup on cache hits.
 - [x] **Deferred tables in an explicit batch.** Match each generated drop step to its paired temporary CTAS without treating caller-supplied SQL as a producer. Reuse the consumer template and complete executable only for a proven ordered batch. Run the drop and creation on every execution, and keep implicit batches and unproven shapes uncached.
-- [ ] **Eligibility expansion.** Review broader update and delete predicates, more complex projections and read predicates, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
+- [x] **Simple table-variable capture reads.** Admit a flat `FromOutputTable()` read when a single-row `INSERT` with direct `int` values captures mapped integer columns into a plain `name int` declaration. Include the exact declaration and rendered mutation in the ordered scope. Treat other declaration text as opaque for both caches; execute it as before.
+- [ ] **Eligibility expansion.** Review broader update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
 ## L1 implementation notes
@@ -106,3 +107,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - A PostgreSQL probe verified the same current-value behavior and both cache hits on the native `DbBatch` route.
 - SQLite integration tests verified misses after replacing the trailing read and a bypass when either the producer or the consumer is outside the supported shape. PostgreSQL verified both cache hits while rematerializing a different row.
 - The core built for `net10.0` and `net11.0`. One frozen integration build passed 48 SQLite, 12 PostgreSQL 17, and two MySQL 8.4 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.
+
+## Table-variable capture evidence
+
+- A SQL Server 2025 probe used the joined route and verified L1 and L2 hits for a repeat with different values. Both runs returned the current captured row. A change in declaration text missed both caches. An `int NOT NULL` declaration still executed and returned fresh values without either cache.
+- SQL Server integration tests verified that replacing the trailing query or changing the declaration text missed both caches. The capture read was rejected outside its owning batch, and all four batch inserts remained visible in the database.
+- The core built for `net10.0` and `net11.0`. One frozen integration build passed 48 SQLite, 12 PostgreSQL 17, two MySQL 8.4, and two SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.

@@ -2327,9 +2327,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     internal int BatchUpdateTemplateHits => Volatile.Read(ref _batchUpdateTemplateHits);
 
-    private Dictionary<string, QueryCommand?>? DescribeBatchTempProducers(IReadOnlyList<BatchStepSpec> steps)
+    private Dictionary<string, (QueryCommand? Definition, bool TableVariable)>? DescribeBatchTempProducers(IReadOnlyList<BatchStepSpec> steps)
     {
-        Dictionary<string, QueryCommand?>? producers = null;
+        Dictionary<string, (QueryCommand? Definition, bool TableVariable)>? producers = null;
         for (var i = 0; i < steps.Count; i++)
         {
             var step = steps[i];
@@ -2348,8 +2348,22 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     return null;
                 }
 
-                producers ??= new Dictionary<string, QueryCommand?>(StringComparer.Ordinal);
-                if (!producers.TryAdd(drop.Create.TargetName, drop.Create.Source))
+                producers ??= new(StringComparer.Ordinal);
+                if (!producers.TryAdd(drop.Create.TargetName, (drop.Create.Source, false)))
+                    return null;
+                continue;
+            }
+
+            if (step.Capture is { } capture)
+            {
+                if (Dialect is not { SupportsOutputInto: true, BatchUsesJoinedCommand: true }
+                    || !IsPlainBatchCapture(capture))
+                {
+                    return null;
+                }
+
+                producers ??= new(StringComparer.Ordinal);
+                if (!producers.TryAdd(capture.VariableName, (null, true)))
                     return null;
                 continue;
             }
@@ -2366,15 +2380,39 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             if (name is null || definition is null
                 || _planner.DescribeBatchRead(definition, deferred && definition.From?.TemporarySource is not null ? producers : null) is null)
                 return null;
-            producers ??= new Dictionary<string, QueryCommand?>(StringComparer.Ordinal);
-            if (!producers.TryAdd(name, deferred ? definition : null))
+            producers ??= new(StringComparer.Ordinal);
+            if (!producers.TryAdd(name, (deferred ? definition : null, false)))
                 return null;
         }
         return producers;
     }
 
+    private static bool IsPlainBatchCapture(BatchCaptureStep capture)
+    {
+        if (capture.Mutation is not InsertCommand
+            {
+                RowCount: 1, Columns.Count: > 0, Source: null, IdentityColumn: null, ReturningColumns: { Count: > 0 } returning,
+                OutputInto: null, DynamicColumns: null, IgnoreConflicts: false, KeepIdentity: false, IsBulkReturning: false,
+            } insert || insert.MappingVariant != MappingVariant.Default)
+        {
+            return false;
+        }
+
+        foreach (var column in insert.Columns)
+            if (column.Property.Converter is not null
+                || column.Values is not [{ IsDefault: false, IsColumn: false, Constant: int }])
+                return false;
+
+        foreach (var column in returning)
+            if (column.Converter is not null || column.PropertyInfo.PropertyType != typeof(int))
+                return false;
+
+        return true;
+    }
+
     private BatchReadScope? DescribeBatchReadScope(IReadOnlyList<BatchStepSpec> steps, int first,
-        Dictionary<string, QueryCommand?> batchProducers, BatchRoute route, List<BatchStatement> statements, List<BatchStatement>? cleanup)
+        Dictionary<string, (QueryCommand? Definition, bool TableVariable)> batchProducers, BatchRoute route,
+        List<BatchStatement> statements, List<BatchStatement>? cleanup)
     {
         var reads = new BatchTemplateCache.Key[steps.Count - first];
         for (var i = 0; i < reads.Length; i++)
@@ -2406,7 +2444,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private static bool CanCacheBatchExecutable(BatchStepSpec step)
     {
         // Verbatim SQL can change session settings or command semantics outside this renderer.
-        if (step.RawSql is not null || step.Query is { Cache: false } || step.CreateTableAs?.Source is { Cache: false })
+        if (step.RawSql is not null || step.Capture is { HasPlainColumnDefinitions: false }
+            || step.Query is { Cache: false } || step.CreateTableAs?.Source is { Cache: false })
             return false;
 
         return (step.Capture?.Mutation ?? step.Mutation) switch
