@@ -5,6 +5,8 @@ namespace NextORM.Core;
 
 internal sealed partial class QueryPlanner
 {
+    private const int MaxCachedMutationComparisons = 16;
+
     internal BatchStatement? TryRenderBatchDelete(
         DeleteCommand command, DefaultParameterProvider provider, string prefix,
         INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase, out bool hit)
@@ -42,7 +44,8 @@ internal sealed partial class QueryPlanner
         var (whereSql, bindings) = RenderPredicate(source, provider, null, prefix, lowering, capture: capture);
         var (sql, parametersOnMiss) = SqlMutationBuilder.MakeDelete(dialect, quoteIdentifiers, naming, command, whereSql, bindings,
             keywordCase, provider, MutationRenderKind.Batch, lowering, metadataProvider: _metadataProvider, capture: capture);
-        if (parametersOnMiss.Count == 1 && capture.Finalize(sql, parametersOnMiss) is { } occurrences
+        // Repeated comparisons can share one slot, but every leaf must emit its own placeholder.
+        if (capture.Finalize(sql, parametersOnMiss) is { } occurrences && occurrences.OccurrenceCount == predicate.Comparisons
             && BatchTemplateCache.Template.TryCreate(occurrences, parametersOnMiss, key.Step.Shape, prefix, position) is { } candidate)
         {
             BatchTemplateCache.Set(key, candidate);
@@ -51,14 +54,15 @@ internal sealed partial class QueryPlanner
         return new BatchStatement(sql, parametersOnMiss);
     }
 
-    private (object? Metadata, ShapeKey Shape)? DescribeBatchMutationPredicate(
+    private (object? Metadata, ShapeKey Shape, int Comparisons)? DescribeBatchMutationPredicate(
         Type entityType, QueryCommand source, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
     {
         if (_metadataProvider is not DefaultEntityMetadataProvider || _scopeResolver is not DefaultEntityVariantResolver
             || entityType.IsInterface || entityType == typeof(TableAlias)
             || source is not { Cache: true, CustomData: null, Joins: null or { Length: 0 }, Ctes: null or { Count: 0 }, HasDataModifyingCte: false }
             || source.MappingVariant != MappingVariant.Default
-            || source.Condition is not LambdaExpression input || !IsBatchDeleteEquality(entityType, input)
+            || source.Condition is not LambdaExpression input
+            || CountBatchMutationComparisons(entityType, input) == 0
             || QueryCommand.HasApplicableFiltersInCommandGraph(source, _context))
         {
             return null;
@@ -95,22 +99,49 @@ internal sealed partial class QueryPlanner
         }
 
         var condition = prepared as LambdaExpression ?? Expression.Lambda(input.Type, prepared, input.Parameters);
-        if (!IsBatchDeleteEquality(entityType, condition))
+        var comparisons = CountBatchMutationComparisons(entityType, condition);
+        if (comparisons == 0)
         {
             return null;
         }
 
         var shape = ShapeIdentity.TryCreate(new ShapeHeader(entityType, null, _contextType, 0), condition, null, null);
-        return shape is null ? null : (BatchTemplateCache.Stamp(metadata), shape);
+        return shape is null ? null : (BatchTemplateCache.Stamp(metadata), shape, comparisons);
     }
 
-    // The first supported form is a mapped column compared to one live capture. SQL functions,
-    // compound predicates and literal-dependent comparisons still use the regular mutation path.
-    private static bool IsBatchDeleteEquality(Type entityType, LambdaExpression predicate)
-        => predicate.Body is BinaryExpression
+    private static int CountBatchMutationComparisons(Type entityType, LambdaExpression predicate)
+        => predicate.Parameters is { Count: 1 } && predicate.Parameters[0].Type == entityType
+            ? CountBatchMutationComparisons(predicate.Parameters[0], predicate.Body, MaxCachedMutationComparisons)
+            : 0;
+
+    // Bound both the retained SQL and the tree walk. Each leaf must be a direct column
+    // compared to a live bindable value; never infer bindability from emitted SQL.
+    private static int CountBatchMutationComparisons(ParameterExpression row, Expression node, int budget)
+    {
+        if (budget == 0 || node is not BinaryExpression { Method: null, Conversion: null } binary)
         {
-            NodeType: ExpressionType.Equal,
-            Left: MemberExpression { Member: PropertyInfo, Expression: ParameterExpression },
-            Right: MemberExpression { Member: FieldInfo, Expression: ConstantExpression },
-        } && BatchReadExpression.IsSupportedPredicate(entityType, predicate);
+            return 0;
+        }
+
+        if (binary.NodeType is ExpressionType.AndAlso or ExpressionType.OrElse)
+        {
+            var left = CountBatchMutationComparisons(row, binary.Left, budget - 1);
+            if (left == 0)
+            {
+                return 0;
+            }
+            var right = CountBatchMutationComparisons(row, binary.Right, budget - left);
+            return right == 0 ? 0 : left + right;
+        }
+
+        return binary is
+        {
+            NodeType: ExpressionType.Equal or ExpressionType.NotEqual
+                or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
+                or ExpressionType.LessThan or ExpressionType.LessThanOrEqual,
+            Left: MemberExpression { Member: PropertyInfo property, Expression: var source },
+        } && ReferenceEquals(source, row) && property.DeclaringType == row.Type
+            && binary.Left.Type == binary.Right.Type && BatchReadExpression.IsDirectNumericCapture(binary.Right)
+            ? 1 : 0;
+    }
 }

@@ -93,10 +93,7 @@ internal static class BatchReadExpression
         return node switch
         {
             ConstantExpression { Value: not null } => true,
-            MemberExpression { Member: FieldInfo field, Expression: ConstantExpression closure }
-                when comparisonOperand && node.Type != typeof(bool)
-                    && !field.IsStatic && field.DeclaringType == closure.Type && closure.Value is not null
-                    && closure.Type.IsDefined(typeof(CompilerGeneratedAttribute)) => true,
+            MemberExpression when comparisonOperand => IsDirectNumericCapture(node),
             BinaryExpression { Method: null, Conversion: null } binary
                 when binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
                     or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
@@ -112,6 +109,12 @@ internal static class BatchReadExpression
             _ => false,
         };
     }
+
+    internal static bool IsDirectNumericCapture(Expression node)
+        => IsScalar(node.Type) && node.Type != typeof(bool)
+            && node is MemberExpression { Member: FieldInfo { IsStatic: false } field, Expression: ConstantExpression closure }
+            && field.DeclaringType == closure.Type && closure.Value is not null
+            && closure.Type.IsDefined(typeof(CompilerGeneratedAttribute));
 
     // A captured field is proven bindable only on a comparison against a direct column. Other
     // subexpressions can fold or inline it even if another occurrence uses the same parameter name.

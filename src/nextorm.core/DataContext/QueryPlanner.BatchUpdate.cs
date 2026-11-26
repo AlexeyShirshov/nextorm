@@ -2,8 +2,8 @@ namespace NextORM.Core;
 
 internal sealed partial class QueryPlanner
 {
-    // Leave room for the single predicate binding within the same 256-slot budget as INSERT.
-    private const int MaxCachedUpdateAssignments = 255;
+    // Use the same 256-slot budget as INSERT, including the WHERE placeholders.
+    private const int MaxCachedUpdateBindings = 256;
 
     internal BatchStatement? TryRenderBatchUpdate(
         UpdateCommand command, DefaultParameterProvider provider, string prefix,
@@ -14,14 +14,14 @@ internal sealed partial class QueryPlanner
         if (!dialect.SupportsUpdate || naming is not (null or SnakeCaseNamingConvention)
             || command is not { Keys: null, OutputInto: null, ReturningColumns: null, DynamicColumns: null }
             || command.MappingVariant != MappingVariant.Default
-            || DescribeBatchUpdate(command, dialect, naming, quoteIdentifiers, keywordCase) is not { } key)
+            || DescribeBatchUpdate(command, dialect, naming, quoteIdentifiers, keywordCase) is not { } description)
         {
             return null;
         }
 
         var position = provider.Position;
-        var bindingCount = command.Assignments.Count + 1;
-        var parameters = new List<Parameter>(bindingCount);
+        var (key, occurrenceCount) = description;
+        var parameters = new List<Parameter>(occurrenceCount);
         if (BatchTemplateCache.TryGet(key, out var template))
         {
             var cursor = new DefaultParameterProvider { Position = position };
@@ -47,7 +47,7 @@ internal sealed partial class QueryPlanner
         var (whereSql, _) = RenderPredicate(command.Source, provider, parameters, prefix, lowering, capture: capture);
         var (sql, bindings) = SqlMutationBuilder.MakeUpdate(dialect, quoteIdentifiers, naming, command, setSql, parameters, whereSql,
             provider, keywordCase, MutationRenderKind.Batch, lowering, metadataProvider: _metadataProvider, capture: capture);
-        if (bindings.Count == bindingCount && capture.Finalize(sql, bindings) is { } occurrences
+        if (capture.Finalize(sql, bindings) is { } occurrences && occurrences.OccurrenceCount == occurrenceCount
             && BatchTemplateCache.Template.TryCreate(occurrences, bindings, key.Step.Shape, prefix, position) is { } candidate)
         {
             BatchTemplateCache.Set(key, candidate);
@@ -56,11 +56,11 @@ internal sealed partial class QueryPlanner
         return new BatchStatement(sql, bindings);
     }
 
-    private BatchTemplateCache.EntryKey? DescribeBatchUpdate(
+    private (BatchTemplateCache.EntryKey Key, int OccurrenceCount)? DescribeBatchUpdate(
         UpdateCommand command, ISqlDialect dialect, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
     {
         var assignments = command.Assignments;
-        if (assignments.Count is 0 or > MaxCachedUpdateAssignments)
+        if (assignments.Count is 0 or >= MaxCachedUpdateBindings)
         {
             return null;
         }
@@ -78,7 +78,8 @@ internal sealed partial class QueryPlanner
             }
         }
 
-        if (DescribeBatchMutationPredicate(command.EntityType, command.Source, naming, quoteIdentifiers, keywordCase) is not { } predicate)
+        if (DescribeBatchMutationPredicate(command.EntityType, command.Source, naming, quoteIdentifiers, keywordCase) is not { } predicate
+            || assignments.Count + predicate.Comparisons > MaxCachedUpdateBindings)
         {
             return null;
         }
@@ -102,6 +103,7 @@ internal sealed partial class QueryPlanner
         var settings = new BatchTemplateCache.Settings(BatchTemplateCache.Stamp(dialect), predicate.Metadata,
             naming is not null, command.TableName, command.TableSchema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Update);
         var shape = new ShapeKey(tokens, predicate.Shape.Captures, hash.ToHashCode());
-        return new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, shape), null, 0);
+        var key = new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, shape), null, 0);
+        return (key, assignments.Count + predicate.Comparisons);
     }
 }

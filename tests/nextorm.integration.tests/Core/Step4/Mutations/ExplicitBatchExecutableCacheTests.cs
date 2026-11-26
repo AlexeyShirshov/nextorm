@@ -198,6 +198,34 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void CompoundDeleteRebindsEveryOccurrenceAndMissesWhenAnOperatorChanges()
+    {
+        using var context = OpenDatabase();
+        using var setup = context.CreateCommand("INSERT INTO batch_cache_419 (id) VALUES (3), (4), (5), (6), (7)");
+        setup.ExecuteNonQuery();
+
+        List<int> Run(int edge, int other, bool exclusive = false)
+        {
+            Expression<Func<Row, bool>> predicate = exclusive
+                ? row => (row.Id >= edge && row.Id < edge) || row.Id == other
+                : row => (row.Id >= edge && row.Id <= edge) || row.Id == other;
+            return context.CreateBatchBuilder().Delete(context.CreateDeleteBuilder<Row>().Where(predicate))
+                .Query(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id)).ToList();
+        }
+
+        Run(1, 4).Should().Equal(2, 3, 5, 6, 7);
+        var templates = context.BatchDeleteTemplateHits;
+        Run(3, 5).Should().Equal(2, 6, 7);
+        context.BatchDeleteTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Run(2, 6, exclusive: true).Should().Equal(2, 7);
+        context.BatchDeleteTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(2, 7);
+    }
+
+    [Fact]
     public void FilteredDeleteBypassesL1AndPreservesTheFilter()
     {
         using var context = OpenDatabase();
@@ -241,6 +269,76 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(1);
         context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(10, 25, 30);
         context.From<Row>().OrderBy(row => row.Id).Select(row => row.Revision).ToList().Should().Equal(100, 250, 300);
+    }
+
+    [Fact]
+    public void CompoundUpdateRebindsTheRangeAndAssignmentAfterItMoves()
+    {
+        using var context = OpenDatabase();
+        UpdateBuilder<Row> Update(int lower, int upper, int score) => context.CreateUpdateBuilder<Row>()
+            .Where(row => row.Id > lower && row.Id <= upper).Set(row => row.Score, score);
+        List<int> Run(int lower, int upper, int score) => context.CreateBatchBuilder()
+            .Update(Update(lower, upper, score))
+            .Query(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score)).ToList();
+
+        Run(0, 1, 10).Should().Equal(10, 0);
+        var templates = context.BatchUpdateTemplateHits;
+        Run(1, 2, 20).Should().Equal(10, 20);
+        context.BatchUpdateTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        context.CreateBatchBuilder().Insert(context.CreateInsertBuilder<Row>().Value(row => row.Id, 3))
+            .Update(Update(2, 3, 30)).Query(ReadScore(context, 3)).ToList().Should().Equal(30);
+        context.BatchUpdateTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(10, 20, 30);
+    }
+
+    [Fact]
+    public void ComputedMutationPredicatesBypassL1AndStillRebindOnL2Reuse()
+    {
+        using var context = OpenDatabase();
+        List<int> Run(int upper, int target, int score) => context.CreateBatchBuilder()
+            .Update(context.CreateUpdateBuilder<Row>().Where(row => row.Id * 2 <= upper)
+                .Set(row => row.Score, score))
+            .Delete(context.CreateDeleteBuilder<Row>().Where(row => row.Id * 2 == target))
+            .Query(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score)).ToList();
+        InsertAndRead(context, 3).Should().Equal(3);
+
+        Run(2, 6, 10).Should().Equal(10, 0);
+        var executableHits = context.BatchExecutableCacheHits;
+        Run(4, 2, 20).Should().Equal(20);
+        context.BatchUpdateTemplateHits.Should().Be(0);
+        context.BatchDeleteTemplateHits.Should().Be(0);
+        context.BatchExecutableCacheHits.Should().Be(executableHits + 1);
+        context.From<Row>().Select(row => row.Id).ToList().Should().Equal(2);
+    }
+
+    [Theory]
+    [InlineData(16, 1)]
+    [InlineData(17, 0)]
+    public void CompoundUpdateBoundsPlaceholderOccurrencesEvenWhenTheyShareOneSlot(int comparisons, int expectedHits)
+    {
+        using var context = OpenDatabase();
+        List<int> Run(int id, int score)
+        {
+            Expression<Func<Row, bool>> term = row => row.Id == id;
+            var body = term.Body;
+            for (var i = 1; i < comparisons; i++)
+            {
+                body = Expression.AndAlso(body, term.Body);
+            }
+            var predicate = Expression.Lambda<Func<Row, bool>>(body, term.Parameters);
+            return context.CreateBatchBuilder()
+                .Update(context.CreateUpdateBuilder<Row>().Where(predicate).Set(row => row.Score, score))
+                .Query(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score)).ToList();
+        }
+
+        Run(1, 10).Should().Equal(10, 0);
+        var templates = context.BatchUpdateTemplateHits;
+        Run(2, 20).Should().Equal(10, 20);
+        context.BatchUpdateTemplateHits.Should().Be(templates + expectedHits);
+        context.BatchExecutableCacheHits.Should().Be(1);
     }
 
     [Fact]
@@ -920,6 +1018,35 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         (await Run(2, 20)).Should().Equal(10, 20);
         context.BatchUpdateTemplateHits.Should().Be(templates + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task NativeBatchRebindsCompoundPredicatesInBothMutations()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        using var setup = context.CreateCommand("INSERT INTO batch_cache_419 (id) VALUES (3), (4), (5), (6)");
+        setup.ExecuteNonQuery();
+
+        UpdateBuilder<Row> Update(int edge, int upper, int score) => context.CreateUpdateBuilder<Row>()
+            .Where(row => row.Id >= edge && row.Id <= upper).Set(row => row.Score, score);
+        DeleteBuilder<Row> Delete(int edge, int other) => context.CreateDeleteBuilder<Row>()
+            .Where(row => (row.Id >= edge && row.Id <= edge) || row.Id == other);
+        Task<List<int>> Run(int lower, int upper, int score, int edge, int other) => context.CreateBatchBuilder()
+            .Update(Update(lower, upper, score)).Delete(Delete(edge, other))
+            .Query(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score))
+            .ToListAsync(TestContext.Current.CancellationToken);
+
+        (await Run(1, 2, 40, 3, 5)).Should().Equal(40, 40, 0, 0);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2, 4, 6);
+        var updates = context.BatchUpdateTemplateHits;
+        var deletes = context.BatchDeleteTemplateHits;
+        (await Run(2, 4, 80, 6, 4)).Should().Equal(40, 80);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 1);
+        context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2);
     }
 
     [Fact]
