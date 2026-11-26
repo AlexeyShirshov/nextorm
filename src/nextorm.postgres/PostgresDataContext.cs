@@ -812,6 +812,30 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
     /// <exception cref="NotSupportedException">The connected server is older than PostgreSQL 19.</exception>
     public async Task CopyText(string schema, string table, TextReader source, bool csv, int headerLines, bool setNullOnConversionError, CancellationToken cancellationToken = default)
     {
+        var headers = headerLines.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var onError = setNullOnConversionError ? ", ON_ERROR SET_NULL" : string.Empty;
+        await CopyTextCore(schema, table, source, csv, headerLines, 19, $"HEADER {headers}{onError}", cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Streams native text or CSV into PostgreSQL 18 or later, ignoring conversion errors up to a rejection limit.</summary>
+    /// <param name="schema">The literal PostgreSQL schema name, without quoting.</param>
+    /// <param name="table">The literal PostgreSQL relation name, without quoting.</param>
+    /// <param name="source">The caller-owned reader containing PostgreSQL COPY text or CSV.</param>
+    /// <param name="csv">Select CSV instead of PostgreSQL text format.</param>
+    /// <param name="rejectLimit">The positive maximum number of rows PostgreSQL can skip in one import.</param>
+    /// <param name="cancellationToken">Cancels the import and source reads.</param>
+    /// <returns>A task that completes when PostgreSQL has finished the COPY command.</returns>
+    /// <exception cref="PostgresException">The server rejects the COPY, for example when the limit is exceeded.</exception>
+    /// <exception cref="NotSupportedException">The connected server is older than PostgreSQL 18.</exception>
+    public async Task CopyTextWithRejectLimit(string schema, string table, TextReader source, bool csv, long rejectLimit, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rejectLimit);
+        var limit = rejectLimit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await CopyTextCore(schema, table, source, csv, 0, 18, $"ON_ERROR ignore, REJECT_LIMIT {limit}", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task CopyTextCore(string schema, string table, TextReader source, bool csv, int headerLines, int minimumMajor, string options, CancellationToken cancellationToken)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
         ArgumentNullException.ThrowIfNull(source);
@@ -821,17 +845,15 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
 
         await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
         var connection = (NpgsqlConnection)GetConnection();
-        if (connection.PostgreSqlVersion.Major < 19)
-            throw new NotSupportedException("Native text/CSV COPY import requires PostgreSQL 19 or later.");
+        if (connection.PostgreSqlVersion.Major < minimumMajor)
+            throw new NotSupportedException($"Native text/CSV COPY import requires PostgreSQL {minimumMajor} or later.");
 
         using var identifiers = new NpgsqlCommandBuilder();
         var qualifiedName = identifiers.QuoteIdentifier(schema) + "." + identifiers.QuoteIdentifier(table);
         var format = csv ? "CSV" : "TEXT";
-        var headers = headerLines.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var onError = setNullOnConversionError ? ", ON_ERROR SET_NULL" : string.Empty;
         var buffer = new char[4096];
         var writer = await connection.BeginTextImportAsync(
-            $"COPY {qualifiedName} FROM STDIN (FORMAT {format}, HEADER {headers}{onError})", cancellationToken).ConfigureAwait(false);
+            $"COPY {qualifiedName} FROM STDIN (FORMAT {format}, {options})", cancellationToken).ConfigureAwait(false);
         try
         {
             int read;

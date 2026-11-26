@@ -555,6 +555,8 @@ await context.CopyText("public", "events", reader, csv: true, headerLines: 2,
 
 `setNullOnConversionError: true` включает `ON_ERROR SET_NULL`: поле с ошибкой преобразования типа становится SQL NULL, а сервер продолжает обработку строки. Параметр не исправляет неверный формат данных или нарушения ограничений. При `false` PostgreSQL останавливается при ошибке преобразования. Читатель принадлежит вызывающему коду. Пока выполняется COPY, не используйте тот же контекст параллельно.
 
+В PostgreSQL 18 или новее используйте `CopyTextWithRejectLimit(schema, table, source, csv, rejectLimit)`, чтобы пропускать строки с ошибками преобразования типов при нативном импорте текста или CSV. Задайте положительный `rejectLimit`. PostgreSQL использует `ON_ERROR ignore` и `REJECT_LIMIT`: COPY завершается успешно при достижении лимита и ошибкой при отклонении ещё одной строки. Неверный формат данных и нарушения ограничений не становятся пропускаемыми ошибками преобразования. Этот метод не меняет работу `CopyText` для PostgreSQL 19.
+
 Это нативный импорт текста/CSV с клиента через `COPY FROM STDIN`, а не `WriteJson`, `WriteCsv`, экспорт через COPY JSON или бинарный `BulkInsert`.
 
 ## Типы PostgreSQL 19 `oid8` и `regdatabase` в Npgsql 10.0.3

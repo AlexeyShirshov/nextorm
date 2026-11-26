@@ -536,6 +536,8 @@ await context.CopyText("public", "events", reader, csv: true, headerLines: 2,
 
 `setNullOnConversionError: true` requests `ON_ERROR SET_NULL`: a field that fails type conversion becomes SQL NULL, and the server keeps processing the row. It does not make malformed input or constraint violations valid. With `false`, PostgreSQL stops at a conversion error. You own the reader. Do not use the same context concurrently while COPY is active.
 
+On PostgreSQL 18 or later, use `CopyTextWithRejectLimit(schema, table, source, csv, rejectLimit)` to skip rows with type conversion errors during native text or CSV import. Pass a positive `rejectLimit`. PostgreSQL uses `ON_ERROR ignore` and `REJECT_LIMIT`: the COPY succeeds at the limit and fails if one more row is rejected. This does not turn malformed input or constraint violations into skippable conversion errors. This method does not change the PostgreSQL 19 `CopyText` path.
+
 This imports from the client via native text/CSV `COPY FROM STDIN`; it is not `WriteJson`, `WriteCsv`, JSON COPY export, or the binary `BulkInsert` path.
 
 ## PostgreSQL 19 `oid8` and `regdatabase` with Npgsql 10.0.3
