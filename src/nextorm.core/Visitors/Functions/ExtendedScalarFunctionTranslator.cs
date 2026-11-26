@@ -356,6 +356,17 @@ internal static class ExtendedScalarFunctionTranslator
             return true;
         }
 
+        if (node.Method.DeclaringType == typeof(PostgresFunctions)
+            && name is (nameof(PostgresFunctions.crc32_bigint) or nameof(PostgresFunctions.crc32c_bigint)))
+        {
+            var sqlName = name == nameof(PostgresFunctions.crc32_bigint) ? "crc32" : "crc32c";
+            if (visitor.Dialect.ScalarFunctions?.Supports(sqlName) != true)
+                throw new NotSupportedException($"The {sqlName} function requires an explicit PostgreSQL 18 or later dialect.");
+
+            EmitCastArgument(visitor, sqlName, node.Arguments, 0, "bytea");
+            return true;
+        }
+
         if (DirectFunctions.Contains(name))
         {
             RequireExtended(visitor);

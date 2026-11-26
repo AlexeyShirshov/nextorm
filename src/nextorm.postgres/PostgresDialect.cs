@@ -681,7 +681,8 @@ public class PostgresDialect : SqlDialectBase
     public override IUuidGenerators UuidGenerators => _uuidGenerators;
 
     /// <summary>PostgreSQL renders every cross-provider scalar function natively (<c>space</c> as <c>repeat(' ', n)</c>).</summary>
-    public override IScalarFunctions ScalarFunctions => PostgresScalarFunctions.Instance;
+    public override IScalarFunctions ScalarFunctions =>
+        _version is { Major: >= 18 } ? PostgresScalarFunctions.Pg18 : PostgresScalarFunctions.Instance;
 
     /// <summary>PostgreSQL encodes base64 through the core <c>encode</c> function.</summary>
     public override bool SupportsBase64Encode => true;
@@ -1095,12 +1096,13 @@ internal sealed class PostgresStringFormats : IStringFormatFunctions
 /// <c>json_objectagg</c> constructs and the <c>grouping</c> grouping function), each advertised by its
 /// own name.
 /// </summary>
-internal sealed class PostgresScalarFunctions : IScalarFunctions
+internal sealed class PostgresScalarFunctions(bool supportsChecksums = false) : IScalarFunctions
 {
     internal static readonly PostgresScalarFunctions Instance = new();
+    internal static readonly PostgresScalarFunctions Pg18 = new(true);
 
     /// <inheritdoc/>
-    public bool Supports(string name) => name is
+    public bool Supports(string name) => (supportsChecksums && name is ("crc32" or "crc32c")) || name is
         "left" or "right" or "lpad" or "rpad" or "repeat" or "reverse" or "space" or
         "concat_ws" or "translate" or "ascii" or "char" or
         "bit_length" or "octet_length" or "cot" or "degrees" or "radians" or "pi" or
@@ -1149,6 +1151,7 @@ internal sealed class PostgresScalarFunctions : IScalarFunctions
     /// <inheritdoc/>
     public string Render(string name, IReadOnlyList<string> args) => name switch
     {
+        "crc32" or "crc32c" when supportsChecksums => $"{name}({args[0]})",
         "left" => $"left({args[0]}, {args[1]})",
         "right" => $"right({args[0]}, {args[1]})",
         "lpad" => $"lpad({args[0]}, {args[1]}, {Pad(args)})",

@@ -1034,6 +1034,12 @@ namespace NextORM.Core;
                 "the pinned 17.11 server (absent from pg_proc; the name fails with 42883), so no SQL that " +
                 "executes on the target server can be emitted.");
 
+        /// <summary>Returns PostgreSQL 18+'s CRC-32 as an unsigned 32-bit value represented by a nullable long.</summary>
+        public long? crc32_bigint(byte[]? bytes) => default;
+
+        /// <summary>Returns PostgreSQL 18+'s CRC-32C as an unsigned 32-bit value represented by a nullable long.</summary>
+        public long? crc32c_bigint(byte[]? bytes) => default;
+
         /// <summary>
         /// The Unicode normalization of <paramref name="value"/> in the form named by
         /// <paramref name="form"/> (<c>normalize</c>): <c>NFC</c>, <c>NFD</c>, <c>NFKC</c> or

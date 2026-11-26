@@ -809,3 +809,5 @@ NextORM.Core.SqlFunctions.IRangeMinusMultiRow<T>.Value.set -> void
 NextORM.Core.SqlFunctions.IMultirangeMinusMultiRow<T>
 NextORM.Core.SqlFunctions.IMultirangeMinusMultiRow<T>.Value.get -> NextORM.Core.Range<T>[]!
 NextORM.Core.SqlFunctions.IMultirangeMinusMultiRow<T>.Value.set -> void
+NextORM.Core.PostgresFunctions.crc32_bigint(byte[]? bytes) -> long?
+NextORM.Core.PostgresFunctions.crc32c_bigint(byte[]? bytes) -> long?
