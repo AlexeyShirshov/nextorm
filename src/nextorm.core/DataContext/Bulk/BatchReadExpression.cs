@@ -110,7 +110,7 @@ internal static class BatchReadExpression
         return node switch
         {
             ConstantExpression { Value: not null } => true,
-            MemberExpression when comparisonOperand => IsDirectNumericCapture(node),
+            MemberExpression when comparisonOperand => node.Type != typeof(bool) && IsDirectScalarCapture(node),
             BinaryExpression { Method: null, Conversion: null } binary
                 when binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
                     or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
@@ -127,8 +127,8 @@ internal static class BatchReadExpression
         };
     }
 
-    internal static bool IsDirectNumericCapture(Expression node)
-        => IsScalar(node.Type) && node.Type != typeof(bool)
+    internal static bool IsDirectScalarCapture(Expression node)
+        => IsScalar(node.Type)
             && node is MemberExpression { Member: FieldInfo { IsStatic: false } field, Expression: ConstantExpression closure }
             && field.DeclaringType == closure.Type && closure.Value is not null
             && closure.Type.IsDefined(typeof(CompilerGeneratedAttribute));

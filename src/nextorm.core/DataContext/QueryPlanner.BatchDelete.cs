@@ -160,5 +160,5 @@ internal sealed partial class QueryPlanner
     private static bool IsBatchMutationComparison(ParameterExpression row, Expression column, Expression value)
         => column is MemberExpression { Member: PropertyInfo property, Expression: var source }
             && ReferenceEquals(source, row) && property.DeclaringType == row.Type
-            && BatchReadExpression.IsDirectNumericCapture(value);
+            && BatchReadExpression.IsDirectScalarCapture(value);
 }

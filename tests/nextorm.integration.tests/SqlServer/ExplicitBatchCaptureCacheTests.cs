@@ -184,6 +184,40 @@ public sealed class ExplicitBatchCaptureCacheTests
     }
 
     [Fact]
+    public void BooleanUpdateCaptureReusesTheScopedReadWithTheCurrentBitParameter()
+    {
+        using var context = OpenDatabase();
+        using (var seed = context.CreateCommand("""
+            ALTER TABLE #nextorm_batch_cache_419 ADD active bit NOT NULL;
+            """))
+        {
+            seed.ExecuteNonQuery();
+        }
+        using (var seed = context.CreateCommand("""
+            INSERT INTO #nextorm_batch_cache_419 (id, score, active) VALUES (1, 10, 1), (2, 20, 0);
+            """))
+        {
+            seed.ExecuteNonQuery();
+        }
+
+        List<CapturedRow> Run(bool active, int score, int id)
+        {
+            var batch = context.CreateBatchBuilder().OutputIntoTableVariable(
+                context.CreateUpdateBuilder<FlaggedRow>().Where(row => row.Active == active)
+                    .Set(row => row.Score, score).Returning(row => new { row.Id, row.Score }),
+                CaptureName, PlainDefinition);
+            return batch.Query(ReadCapture(batch, id)).ToList();
+        }
+
+        Run(true, 11, 1).Should().Equal(new CapturedRow(1, 11));
+        var scoped = context.BatchScopedReadTemplateHits;
+        Run(false, 22, 2).Should().Equal(new CapturedRow(2, 22));
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<FlaggedRow>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(11, 22);
+    }
+
+    [Fact]
     public void ComputedUpdateCaptureBypassesScopedTemplatesAndStillExecutesOnL2Reuse()
     {
         using var context = OpenDatabase();
@@ -248,5 +282,18 @@ public sealed class ExplicitBatchCaptureCacheTests
 
         [Column("score")]
         public int Score { get; set; }
+    }
+
+    [Table("#nextorm_batch_cache_419")]
+    private sealed class FlaggedRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("score")]
+        public int Score { get; set; }
+
+        [Column("active")]
+        public bool Active { get; set; }
     }
 }
