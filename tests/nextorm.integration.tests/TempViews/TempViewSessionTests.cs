@@ -14,6 +14,7 @@ public sealed class TempViewSessionTests
     private const string TableName = "nextorm_413_messages";
     private const string KeysName = "nextorm_413_keys";
     private const string DeferredSourceName = "nextorm_418_source";
+    private const string CachedViewSourceName = "nextorm_419_view_source";
 
     [Fact]
     public async Task Sqlite_ViewShadowsPermanentTableAndTracksCurrentKeys()
@@ -61,6 +62,73 @@ public sealed class TempViewSessionTests
         using var db = new PostgresDataContext(connection, new DataContextBuilder());
         await ExerciseDeferredView(db, connection, "pg_temp", "pg_class",
             "relnamespace = pg_my_temp_schema() and relkind = 'v' and relname");
+    }
+
+    [Fact]
+    public async Task Sqlite_NestedDeferredViewsReuseTheExplicitBatch()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        using var db = new SqliteDataContext(connection, new DataContextBuilder());
+        await ExerciseNestedViewCache(db, connection, "temp", "sqlite_temp_master", "type = 'view' and name", native: false);
+    }
+
+    [Fact]
+    public async Task Postgres_NestedDeferredViewsReuseTheExplicitBatch()
+    {
+        var endpoint = Environment.GetEnvironmentVariable(PostgresContainer.ConnectionStringVariable);
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(endpoint), "PostgreSQL external test endpoint is not configured.");
+        await using var connection = new NpgsqlConnection(endpoint);
+        using var db = new PostgresDataContext(connection, new DataContextBuilder());
+        await ExerciseNestedViewCache(db, connection, "pg_temp", "pg_class",
+            "relnamespace = pg_my_temp_schema() and relkind = 'v' and relname", native: true);
+    }
+
+    private static async Task ExerciseNestedViewCache(DataContext db, DbConnection connection, string tempSchema,
+        string catalog, string viewNameSelector, bool native)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await db.EnsureConnectionOpenAsync(token);
+        connection.CanCreateBatch.Should().Be(native);
+        if (native)
+        {
+            db.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        }
+        await Execute(connection, null, $"create temp table {CachedViewSourceName} (id int not null, score int not null)", token);
+        await Execute(connection, null, $"insert into {tempSchema}.{CachedViewSourceName} values (1, 10), (2, 20)", token);
+
+        var inner = db.From<CachedViewSource>().Select(row => new { id = row.Id, score = row.Score }).AsTempView();
+        var outer = db.From(inner).Select(row => new { id = row.GetInt32("id"), score = row.GetInt32("score") }).AsTempView();
+        QueryCommand<CachedViewRow> Read(int id) => db.From(outer).Where(row => row.GetInt32("id") == id)
+            .Select(row => new CachedViewRow(row.GetInt32("id"), row.GetInt32("score")));
+        BatchQuery<CachedViewRow> Build(int id) => db.CreateBatchBuilder().Query(Read(id));
+        await using var catalogQuery = connection.CreateCommand();
+        catalogQuery.CommandText = $"select count(*) from {catalog} where {viewNameSelector} in ('{inner.Name}', '{outer.Name}')";
+
+        (await Build(1).ToListAsync(token)).Should().Equal(new CachedViewRow(1, 10));
+        (await catalogQuery.ExecuteScalarAsync(token)).Should().Be(0L);
+        db.BatchScopedReadTemplateHits.Should().Be(0);
+        db.BatchExecutableCacheHits.Should().Be(0);
+
+        await Execute(connection, null, $"update {tempSchema}.{CachedViewSourceName} set score = 40 where id = 2", token);
+        (await Build(2).ToListAsync(token)).Should().Equal(new CachedViewRow(2, 40));
+        (await catalogQuery.ExecuteScalarAsync(token)).Should().Be(0L);
+        db.BatchScopedReadTemplateHits.Should().Be(1);
+        db.BatchExecutableCacheHits.Should().Be(1);
+
+        (await Read(1).ToListAsync(token)).Should().Equal(new CachedViewRow(1, 10));
+        db.BatchScopedReadTemplateHits.Should().Be(1);
+        db.BatchReadTemplateHits.Should().Be(0);
+        db.BatchExecutableCacheHits.Should().Be(1);
+        (await catalogQuery.ExecuteScalarAsync(token)).Should().Be(0L);
+
+        var sql = Build(2).ToSql();
+        var createInner = $"create temp view \"{inner.Name}\"";
+        var createOuter = $"create temp view \"{outer.Name}\"";
+        var dropInner = $"drop view if exists \"{tempSchema}\".\"{inner.Name}\"";
+        var dropOuter = $"drop view if exists \"{tempSchema}\".\"{outer.Name}\"";
+        sql.Should().Contain(createInner).And.Contain(createOuter).And.Contain(dropInner).And.Contain(dropOuter);
+        sql.IndexOf(createInner, StringComparison.Ordinal).Should().BeLessThan(sql.IndexOf(createOuter, StringComparison.Ordinal));
+        sql.LastIndexOf(dropOuter, StringComparison.Ordinal).Should().BeLessThan(sql.LastIndexOf(dropInner, StringComparison.Ordinal));
     }
 
     private static async Task ExerciseDeferredView(DataContext db, DbConnection connection,
@@ -182,4 +250,16 @@ public sealed class TempViewSessionTests
         [Column("id")]
         public int Id { get; set; }
     }
+
+    [SqlTable(CachedViewSourceName)]
+    private sealed class CachedViewSource
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("score")]
+        public int Score { get; set; }
+    }
+
+    private sealed record CachedViewRow(int Id, int Score);
 }

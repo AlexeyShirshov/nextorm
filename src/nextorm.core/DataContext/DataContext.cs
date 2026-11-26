@@ -2335,7 +2335,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 { Mutation: CreateTempViewCommand view } => (view.Name, view.Source, true),
                 _ => (null, null, false),
             };
-            if (name is null || definition is null || _planner.DescribeBatchRead(definition, null) is null)
+            // An outer view can read an already-proven deferred view. The dictionary contains
+            // only earlier steps, and the planner checks both the dependency's name and definition.
+            // Do not infer a dependency from a name-only source in a producer.
+            if (name is null || definition is null
+                || _planner.DescribeBatchRead(definition, deferred && definition.From?.TemporarySource is not null ? producers : null) is null)
                 return null;
             producers ??= new Dictionary<string, QueryCommand?>(StringComparer.Ordinal);
             if (!producers.TryAdd(name, deferred ? definition : null))
