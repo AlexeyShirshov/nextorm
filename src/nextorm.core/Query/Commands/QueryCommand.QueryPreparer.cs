@@ -975,7 +975,9 @@ public partial class QueryCommand
                             }
                         }
                     }
-                    else if (TypeFacts.IsSingleColumnProjection(cmd._exp.Body.Type)
+                     else if (TypeFacts.IsSingleColumnProjection(cmd._exp.Body.Type)
+                         || (cmd._exp.Body is MemberExpression { Member.DeclaringType: { IsGenericType: true } owner }
+                             && owner.GetGenericTypeDefinition() == typeof(SqlFunctions.IRangeMinusMultiRow<>))
                         || bodyIsStreaming
                         || (cmd._exp.Body is not NewExpression && TypeFacts.IsTupleType(cmd._exp.Body.Type))
                         || bodyConverter is not null)

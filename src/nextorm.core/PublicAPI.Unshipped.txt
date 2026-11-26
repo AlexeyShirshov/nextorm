@@ -801,3 +801,11 @@ NextORM.Core.PgTid.PgTid(uint blockNumber, ushort offsetNumber) -> void
 NextORM.Core.PostgresFunctions.tid_block(NextORM.Core.PgTid? tid) -> long?
 NextORM.Core.PostgresFunctions.tid_offset(NextORM.Core.PgTid? tid) -> int?
 NextORM.Core.PostgresFunctions.error_on_null<T>(T value) -> T
+NextORM.Core.PostgresFunctions.range_minus_multi<T>(NextORM.Core.Range<T> left, NextORM.Core.Range<T> right) -> NextORM.Core.TvfEntityBuilder<NextORM.Core.SqlFunctions.IRangeMinusMultiRow<T>!>!
+NextORM.Core.PostgresFunctions.multirange_minus_multi<T>(NextORM.Core.Range<T>[]! left, NextORM.Core.Range<T>[]! right) -> NextORM.Core.TvfEntityBuilder<NextORM.Core.SqlFunctions.IMultirangeMinusMultiRow<T>!>!
+NextORM.Core.SqlFunctions.IRangeMinusMultiRow<T>
+NextORM.Core.SqlFunctions.IRangeMinusMultiRow<T>.Value.get -> NextORM.Core.Range<T>
+NextORM.Core.SqlFunctions.IRangeMinusMultiRow<T>.Value.set -> void
+NextORM.Core.SqlFunctions.IMultirangeMinusMultiRow<T>
+NextORM.Core.SqlFunctions.IMultirangeMinusMultiRow<T>.Value.get -> NextORM.Core.Range<T>[]!
+NextORM.Core.SqlFunctions.IMultirangeMinusMultiRow<T>.Value.set -> void

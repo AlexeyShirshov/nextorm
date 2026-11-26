@@ -2197,6 +2197,14 @@ namespace NextORM.Core;
         /// </summary>
         public TvfEntityBuilder<SqlFunctions.IUnnestRow<T>> unnest<T>(T[] array) => new("unnest");
 
+        /// <summary>PostgreSQL 19+: returns the nonempty pieces of a range subtraction as individual rows.</summary>
+        public TvfEntityBuilder<SqlFunctions.IRangeMinusMultiRow<T>> range_minus_multi<T>(Range<T> left, Range<T> right)
+            where T : struct, IComparable<T> => new("range_minus_multi");
+
+        /// <summary>PostgreSQL 19+: returns at most one row containing the nonempty result multirange.</summary>
+        public TvfEntityBuilder<SqlFunctions.IMultirangeMinusMultiRow<T>> multirange_minus_multi<T>(Range<T>[] left, Range<T>[] right)
+            where T : struct, IComparable<T> => new("multirange_minus_multi");
+
         /// <summary>
         /// <c>unnest(array1, array2)</c> as a FROM source: one row per position of the longest array, with
         /// <see cref="SqlFunctions.IUnnestMultiRow{T1,T2}.Value1"/> and

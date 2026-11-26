@@ -763,3 +763,12 @@ Source: `src/nextorm.core/Builders/Tvf/TvfEntityBuilder.cs`, `src/nextorm.core/B
 `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfTests.cs`, `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfIdentityTests.cs`;
 `tests/nextorm.integration.tests/T320/T320MariaDbTvfTests.cs`;
 generated SQL: `tests/nextorm.sqlite.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.sqlserver.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.postgres.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.mysql.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.clickhouse.tests/T320/T320RuntimeTvfSqlTests.cs`.
+
+## PostgreSQL 19 set-returning range subtraction
+
+Use a context configured for PostgreSQL 19+ and call these functions as `From(() => ...)` sources. `range_minus_multi` accepts two ranges of the same type and returns zero, one, or two rows with a `Range<T>` value. `multirange_minus_multi` accepts two `Range<T>[]` multirange values and returns zero or one row; the `Value` in that row contains the whole result `Range<T>[]`, even when it has several ranges. An empty result produces no rows. These functions do not replace scalar `range_difference`.
+
+```csharp
+var pieces = context.From(() => SqlFunctions.Postgres.range_minus_multi(left, cut))
+    .Select(row => row.Value).ToList();
+```

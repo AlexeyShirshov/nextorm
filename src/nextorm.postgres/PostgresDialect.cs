@@ -359,7 +359,8 @@ public class PostgresDialect : SqlDialectBase
 
     /// <inheritdoc/>
     public override bool SupportsTableFunction(string name) =>
-        name is "generate_series" or "unnest"
+        (_version is { Major: >= 19 } && name is ("range_minus_multi" or "multirange_minus_multi"))
+        || name is "generate_series" or "unnest"
             or "regexp_matches" or "regexp_split_to_table" or "string_to_table"
             or "jsonb_array_elements" or "jsonb_array_elements_text"
             or "jsonb_each" or "jsonb_each_text" or "jsonb_object_keys"
@@ -432,6 +433,9 @@ public class PostgresDialect : SqlDialectBase
     /// </summary>
     public override string WrapTableFunction(string name, string call, IReadOnlyList<string> arguments) => name switch
     {
+        "range_minus_multi" or "multirange_minus_multi" =>
+            _version is { Major: >= 19 } ? $"(select {name}\n from {call})"
+            : throw new NotSupportedException("Set-returning range subtraction requires a PostgreSQL dialect configured for version 19 or later."),
         // The multi-array and WITH ORDINALITY forms of unnest are FROM-clause grammar: the server names
         // every output column `unnest` (measured: two such columns, ambiguous by name), so the rows are
         // built with ROWS FROM and the columns renamed through its alias column list, then restored in a
