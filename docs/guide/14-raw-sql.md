@@ -841,6 +841,14 @@ ClickHouse has no stored procedures, so a table parameter is consumed by `Execut
 | ClickHouse | Statement passed through verbatim; `@name` parameters (rewritten to `{name:Type}` by the driver). |
 | In-memory | [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String)) and [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object)) are not supported ([`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) throws `NotSupportedException`); use a SQL provider for raw statements. |
 
+## PostgreSQL server administration
+
+NextORM builds and runs application queries and can send caller-written SQL. It does not provide dedicated fluent builders for `REPACK`, logical replication administration, or autovacuum. If you send an administrative command through `ExecuteRaw`, PostgreSQL determines whether the command is available and permitted in that session and transaction. Raw execution is not a guarantee of support for a particular command. Configure server policies such as autovacuum through PostgreSQL administration.
+
+To read a system view, you can supply your own query through the generic raw SQL path; this is not a dedicated system-view API. The [query-tag example](15-query-hints.md) uses `pg_stat_activity` to find tagged statements. The documented [PostgreSQL system functions](../scalar-functions/09-system-functions.md) are a separate surface: `pg_*` function readers are not system-view mappings.
+
+For runtime settings, `current_setting` reads a value, `set_config` sets it for the transaction or session, and `pg_settings_get_flags` reports flags for a named setting. These helpers do not manage persistent server configuration. PostgreSQL planner, I/O, and foreign-key check improvements do not require a new NextORM API.
+
 ## See also
 
 * [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md) - the `PrepareOptions` / `storeInCache` trade-offs.

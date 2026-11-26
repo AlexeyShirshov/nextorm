@@ -851,6 +851,14 @@ using (var result = dataContext.ExecuteRaw(
 | ClickHouse | Инструкция передаётся дословно; параметры `@name` (драйвер переписывает их в `{name:Type}`). |
 | In-memory | [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String)) и [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object)) не поддерживаются ([`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) бросает `NotSupportedException`); для необработанных инструкций используйте SQL-провайдер. |
 
+## Администрирование сервера PostgreSQL
+
+NextORM строит и выполняет запросы приложения и может отправлять SQL, написанный вызывающим кодом. В NextORM нет специализированных fluent-билдеров для `REPACK`, администрирования логической репликации или autovacuum. Если вы отправляете административную команду через `ExecuteRaw`, PostgreSQL определяет, доступна ли она и разрешена ли в этом сеансе и транзакции. Выполнение raw SQL не гарантирует поддержку конкретной команды. Серверные политики, например autovacuum, настраивайте средствами администрирования PostgreSQL.
+
+Для чтения системного представления можно передать собственный запрос через общий механизм raw SQL; это не специализированный API для системных представлений. В [примере с тегами запросов](15-query-hints.md) представление `pg_stat_activity` используется для поиска помеченных команд. Документированные [системные функции PostgreSQL](../scalar-functions/09-system-functions.md) — отдельный API: функции чтения `pg_*` не являются отображениями системных представлений.
+
+Для настроек времени выполнения `current_setting` читает значение, `set_config` задаёт его на время транзакции или сеанса, а `pg_settings_get_flags` возвращает флаги указанной настройки. Эти функции не управляют постоянной конфигурацией сервера. Улучшения планировщика, ввода-вывода и проверок внешних ключей в PostgreSQL не требуют нового API NextORM.
+
 ## См. также
 
 * [Переиспользование запросов: кэш против Prepare](../engine/03-plan-cache-and-reuse.md) — компромиссы `PrepareOptions` / `storeInCache`.
