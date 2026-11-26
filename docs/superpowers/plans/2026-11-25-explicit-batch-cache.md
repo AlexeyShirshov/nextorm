@@ -6,8 +6,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Initial independent L1 templates.** Reuse resolved plain mapped scalar reads in a bounded static store. Record logical placeholders on a miss. On a hit, extract current values without generating SQL, validate every slot, and write placeholder names for the current batch position.
 - [x] **Initial batch-scoped L1 templates.** Reuse a plain named read over a known explicit temporary CTAS producer. Include all producer SQL and parameter layouts and all result shapes in order in the key. Never look up such a read in the standalone store.
 - [x] **Initial insert templates.** Reuse independent, single-row `INSERT ... VALUES` steps with directly bound integral or Boolean values. Key on the target, ordered columns, binding types, and rendering settings. Bind from the current insert and allocate names at its current batch position.
-- [ ] **Eligibility expansion.** Review multi-row inserts, updates, deletes, broader projections and predicates, deferred temp sources, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
-- [ ] **Verification.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Cancellation, changed execution settings, and focused unit verification remain open. Follow the repository's bounded integration workflow; record unavailable provider evidence separately.
+- [x] **Multi-row insert templates.** Include row count in the key. Bind values row by row in the renderer's order, with a consistent supported binding type per column. Use the existing renderer for inserts with more than 256 bindings or any unsupported value.
+- [ ] **Eligibility expansion.** Review updates, deletes, broader projections and predicates, deferred temp sources, and table-variable captures individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
+- [ ] **Verification.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Changed execution settings and focused unit verification remain open. Follow the repository's bounded integration workflow; record unavailable provider evidence separately.
 
 ## L1 implementation notes
 
@@ -34,3 +35,10 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - SQLite verified that moving an insert rebinds all current values, reordering its columns changes the shape, and switching connections shares L1 but not L2. It also verified fresh persisted reads, raw temp schema changes, cache opt-out after warming, and executable lifetime with overlapping readers and failed or incomplete executions.
 - PostgreSQL verified one insert-template hit, two read-template hits, and one complete native batch checkout on the warm run. The new row was persisted.
 - MySQL verified that a text insert stays off L1. Reusing the same lowered literal hit L2 with a new row ID; changing the literal missed L2 and wrote the new text.
+
+## Multi-row insert evidence
+
+- One frozen integration build passed 30 SQLite cases, both PostgreSQL 17 theory rows, and one MySQL 8.4 case. Reconciliation accounted for every selected case and both expanded PostgreSQL result IDs, with no skips or missing results. The core also built for `net10.0`.
+- SQLite verified row-to-column binding after a warm repeat and a move, with no L1 or L2 hit after changing the row count. PostgreSQL verified native executable reuse with both one and two inserted rows.
+- A SQLite probe verified that a 256-binding insert reuses L1, while a 258-binding insert bypasses L1 and still reuses L2. Every execution wrote the current values.
+- SQLite verified that cancellation after the first row discards the checked-out executable. The next complete execution supplies a reusable executable.

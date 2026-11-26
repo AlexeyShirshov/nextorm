@@ -1,9 +1,12 @@
 namespace NextORM.Core;
 
-// Only single-row VALUES inserts with directly bound values. Query-sourced inserts and captures
+// Only VALUES inserts with directly bound values. Query-sourced inserts and captures
 // can read batch-local state, and text, converters or defaults can specialize the SQL.
 internal static class BatchInsertTemplate
 {
+    // Bound the amount of SQL and slot data that one wide or multi-row insert can retain in L1.
+    private const int MaxCachedBindings = 256;
+
     internal static BatchStatement? TryRender(
         InsertCommand command, ISqlDialect dialect, INamingConvention? naming, bool quoteIdentifiers,
         KeywordCase keywordCase, DefaultParameterProvider provider, out bool hit)
@@ -15,15 +18,19 @@ internal static class BatchInsertTemplate
         }
 
         var position = provider.Position;
+        var bindingCount = command.RowCount * command.Columns.Count;
         if (BatchTemplateCache.TryGet(key, out var template))
         {
             var cursor = new DefaultParameterProvider { Position = position };
-            var parameters = new List<Parameter>(command.Columns.Count);
-            foreach (var column in command.Columns)
+            var parameters = new List<Parameter>(bindingCount);
+            // The input stores values by column; the renderer allocates names in row-major order.
+            for (var row = 0; row < command.RowCount; row++)
             {
-                // Same column order and value normalization as the single-row VALUES renderer.
-                var value = DurationStorage.ToParameterValue(column.Values[0].Constant, column.Property, dialect);
-                parameters.Add(new Parameter(cursor.GetParamName(), value));
+                foreach (var column in command.Columns)
+                {
+                    var value = DurationStorage.ToParameterValue(column.Values[row].Constant, column.Property, dialect);
+                    parameters.Add(new Parameter(cursor.GetParamName(), value));
+                }
             }
 
             if (!template.Matches(parameters, string.Empty, position))
@@ -39,7 +46,7 @@ internal static class BatchInsertTemplate
         var capture = new SqlParameterTemplateCapture();
         var (sql, bindings) = SqlMutationBuilder.MakeInsert(dialect, quoteIdentifiers, naming, command,
             keywordCase, parameterProvider: provider, renderKind: MutationRenderKind.Batch, capture: capture);
-        if (bindings.Count == command.Columns.Count && capture.Finalize(sql, bindings) is { } occurrences
+        if (bindings.Count == bindingCount && capture.Finalize(sql, bindings) is { } occurrences
             && BatchTemplateCache.Template.TryCreate(occurrences, bindings, key.Step.Shape, string.Empty, position) is { } candidate)
         {
             BatchTemplateCache.Set(key, candidate);
@@ -54,35 +61,48 @@ internal static class BatchInsertTemplate
         if (naming is not (null or SnakeCaseNamingConvention)
             || command is not
             {
-                RowCount: 1, Columns.Count: > 0, Source: null, IdentityColumn: null, ReturningColumns: null,
+                RowCount: > 0, Columns.Count: > 0, Source: null, IdentityColumn: null, ReturningColumns: null,
                 OutputInto: null, DynamicColumns: null, IgnoreConflicts: false, KeepIdentity: false,
                 IsBulkReturning: false,
             }
-            || command.MappingVariant != MappingVariant.Default || command.EntityType.IsInterface)
+            || command.MappingVariant != MappingVariant.Default || command.EntityType.IsInterface
+            || command.RowCount > MaxCachedBindings / command.Columns.Count)
         {
             return null;
         }
 
-        foreach (var column in command.Columns)
-        {
-            if (column.Property.Converter is not null
-                || column.Values is not [{ IsDefault: false, IsColumn: false, Constant: int or long or short or byte or bool }])
-            {
-                return null;
-            }
-        }
-
-        // No renderer consults scoped metadata for the default variant. The raw identifiers and
-        // convention flags uniquely describe its naming inputs, in the order they're written.
+        // The row count determines the VALUES layout. For a column with one supported binding type
+        // across all rows, store its type and identifier once rather than storing a token per cell.
         var tokens = new ShapeToken[command.Columns.Count + 1];
-        tokens[0] = new ShapeToken(ShapeTokenKind.Node, command.EntityType);
+        tokens[0] = new ShapeToken(ShapeTokenKind.Node, command.EntityType, bits: command.RowCount);
         var hash = new HashCode();
         hash.Add(tokens[0]);
         for (var i = 0; i < command.Columns.Count; i++)
         {
             var column = command.Columns[i];
             var property = column.Property;
-            var token = new ShapeToken(ShapeTokenKind.Literal, column.Values[0].Constant!.GetType(),
+            if (property.Converter is not null || column.Values.Count != command.RowCount)
+            {
+                return null;
+            }
+
+            var firstValue = column.Values[0].Constant;
+            if (firstValue is not (int or long or short or byte or bool))
+            {
+                return null;
+            }
+
+            var valueType = firstValue.GetType();
+            for (var row = 0; row < command.RowCount; row++)
+            {
+                var value = column.Values[row];
+                if (value.IsDefault || value.IsColumn || value.Constant?.GetType() != valueType)
+                {
+                    return null;
+                }
+            }
+
+            var token = new ShapeToken(ShapeTokenKind.Literal, valueType,
                 property.ColumnName, property.IsColumnNameAuto ? 1 : 0);
             tokens[i + 1] = token;
             hash.Add(token);

@@ -107,6 +107,43 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void MultiRowInsertRebindsInRowOrderAndMissesWhenTheRowCountChanges()
+    {
+        using var context = OpenDatabase();
+        InsertBuilder<Row> Insert(params (int Id, int Score)[] rows) => context.CreateInsertBuilder<Row>()
+            .Values(rows, item => new Row { Id = item.Id, Score = item.Score });
+        BatchResult Run(InsertBuilder<Row> insert, int first, int second) => context.CreateBatchBuilder()
+            .Insert(insert).AddQuery(ReadScore(context, first)).AddQuery(ReadScore(context, second)).Execute();
+
+        var cold = Run(Insert((3, 70), (4, 20)), 3, 4);
+        cold.Read<int>().Should().Equal(70);
+        cold.Read<int>().Should().Equal(20);
+        var inserts = context.BatchInsertTemplateHits;
+
+        var warm = Run(Insert((5, 40), (6, 80)), 5, 6);
+        warm.Read<int>().Should().Equal(40);
+        warm.Read<int>().Should().Equal(80);
+        context.BatchInsertTemplateHits.Should().Be(inserts + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        var moved = context.CreateBatchBuilder().Insert(Insert((7, 60), (8, 10))).Insert(Insert((9, 50), (10, 90)))
+            .AddQuery(ReadScore(context, 8)).AddQuery(ReadScore(context, 10)).Execute();
+        moved.Read<int>().Should().Equal(10);
+        moved.Read<int>().Should().Equal(90);
+        context.BatchInsertTemplateHits.Should().Be(inserts + 3);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        var widened = Run(Insert((11, 120), (12, 110), (13, 130)), 11, 13);
+        widened.Read<int>().Should().Equal(120);
+        widened.Read<int>().Should().Equal(130);
+        context.BatchInsertTemplateHits.Should().Be(inserts + 3);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score).ToList()
+            .Should().Equal(0, 0, 70, 20, 40, 80, 60, 10, 50, 90, 120, 110, 130);
+    }
+
+    [Fact]
     public void OptOutAndConnectionResetDoNotCheckOutAnOldExecutable()
     {
         using var context = OpenDatabase();
@@ -176,6 +213,31 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
             (await stream.MoveNextAsync()).Should().BeFalse();
         }
 
+        BatchAtLeast(context, 1).ToList().Should().Equal(1, 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task CancelledStreamDoesNotReturnTheLeasedExecutable()
+    {
+        using var context = OpenDatabase();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var token = cancellation.Token;
+        BatchAtLeast(context, 1).ToList().Should().Equal(1, 2);
+
+        await using (var stream = BatchAtLeast(context, 1).ToAsyncEnumerable(token).GetAsyncEnumerator(token))
+        {
+            (await stream.MoveNextAsync()).Should().BeTrue();
+            stream.Current.Should().Be(1);
+            context.BatchExecutableCacheHits.Should().Be(1);
+
+            cancellation.Cancel();
+            await FluentActions.Awaiting(() => stream.MoveNextAsync().AsTask()).Should()
+                .ThrowAsync<OperationCanceledException>();
+        }
+
+        BatchAtLeast(context, 2).ToList().Should().Equal(2);
+        context.BatchExecutableCacheHits.Should().Be(1, "cancellation retires the executable checked out by the stream");
         BatchAtLeast(context, 1).ToList().Should().Equal(1, 2);
         context.BatchExecutableCacheHits.Should().Be(2);
     }
@@ -384,8 +446,10 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
 [Collection("Postgres")]
 public sealed class PostgresExplicitBatchExecutableCacheTests
 {
-    [Fact]
-    public async Task NativeBatchRebindsEveryChildBeforeItsNextExecution()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task NativeBatchRebindsEveryChildBeforeItsNextExecution(int insertCount)
     {
         var provider = PostgresTestProvider.Instance;
         Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
@@ -401,24 +465,25 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         context.GetConnection().CanCreateBatch.Should().BeTrue();
         context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
 
-        var first = await Run(context, 1, 3);
+        var first = await Run(context, 1, 3, insertCount);
         first.Read<int>().Should().Equal(1);
         first.Read<int>().Should().Equal(3);
         context.BatchExecutableCacheHits.Should().Be(0);
         var templates = context.BatchReadTemplateHits;
         var inserts = context.BatchInsertTemplateHits;
 
-        var second = await Run(context, 2, 4);
+        var second = await Run(context, 2, 3 + insertCount, insertCount);
         second.Read<int>().Should().Equal(2);
-        second.Read<int>().Should().Equal(4);
+        second.Read<int>().Should().Equal(3 + insertCount);
         context.BatchExecutableCacheHits.Should().Be(1);
         context.BatchReadTemplateHits.Should().Be(templates + 2);
         context.BatchInsertTemplateHits.Should().Be(inserts + 1);
-        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2, 3, 4);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList()
+            .Should().Equal(Enumerable.Range(1, 2 + 2 * insertCount));
     }
 
-    private static Task<BatchResult> Run(DataContext context, int first, int second)
-        => context.CreateBatchBuilder().Insert(context.CreateInsertBuilder<Row>().Value(row => row.Id, second))
+    private static Task<BatchResult> Run(DataContext context, int first, int second, int insertCount)
+        => context.CreateBatchBuilder().Insert(context.CreateInsertBuilder<Row>().Values(row => row.Id, Enumerable.Range(second, insertCount)))
             .AddQuery(Read(context, first)).AddQuery(Read(context, second))
             .ExecuteAsync(TestContext.Current.CancellationToken);
 
