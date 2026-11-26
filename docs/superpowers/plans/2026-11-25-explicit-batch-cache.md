@@ -19,6 +19,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Compound update and delete predicates.** Reuse predicates with up to 16 direct comparisons between a mapped integer column and a captured value, combined with `&&` or `||`. Include the operators and grouping in the key. Record every placeholder occurrence even when several comparisons share a binding. Keep computed operands and predicates outside this bound on the normal rendering path.
 - [x] **Table-variable reads after updates and deletes.** Admit the same plain integer declarations and flat reads for predicate-based `UPDATE` and `DELETE` with proven predicates and direct assignments. Render each producer on every execution; use its exact SQL and binding layout to key the scoped reads. Leave computed assignments outside scoped L1.
 - [x] **Table-variable reads after multi-row inserts.** Admit `VALUES` captures with directly bound `int` cells and up to 256 bindings. Keep the rendered row layout in the scope key. Oversize captures still execute and can reuse L2, but they don't publish a scoped L1 template.
+- [x] **Mapped text and decimal projections.** Reuse flat projections of direct mapped `string`, `decimal`, and `decimal?` columns. Verify the same prepared column layout as for integer projections. Leave computed projections, untyped accessors of these types, and comparisons of these types on their existing paths.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -135,3 +136,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - A SQL Server 2025 probe verified new captured rows on a warm repeat and a miss when the row count changed. The probe verified L1 and L2 reuse at 256 producer bindings, and L2-only reuse at 258. The target table retained all 524 inserted rows.
 - SQL Server integration tests verified both caches could warm again at the new row count. The captured results used the current filter, and all inserted IDs and scores persisted in row order.
 - The core built for `net10.0` and `net11.0`. One frozen integration build passed 53 SQLite, 13 PostgreSQL 17, two MySQL 8.4, and seven SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.
+
+## Mapped text and decimal projection evidence
+
+- SQLite and PostgreSQL probes verified L1 and L2 hits for a flat mapped projection and returned the current text, decimal values, and nulls. A computed text projection bypassed L1 and still reused L2.
+- SQLite retained the projection's L1 hit after moving it behind a sibling, but didn't reuse the old executable. The moved read returned the values and nulls written after the first two runs. PostgreSQL verified a warm native `DbBatch` checkout with a different predicate value.
+- The core built for `net10.0` and `net11.0`. One frozen integration build passed 54 SQLite, 14 PostgreSQL 17, two MySQL 8.4, and seven SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.

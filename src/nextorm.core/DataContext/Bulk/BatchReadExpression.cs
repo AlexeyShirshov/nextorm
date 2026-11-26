@@ -62,7 +62,8 @@ internal static class BatchReadExpression
     // preparation kept that layout: the shape uses those symbols, not a mutable select list.
     private static bool IsProjectedColumn(
         ParameterExpression row, Expression expression, string? name, SelectExpression[]? preparedColumns, int index)
-        => IsScalar(expression.Type) && IsColumn(row, expression)
+        => (IsScalar(expression.Type) || expression is MemberExpression && IsAdditionalMappedProjectionType(expression.Type))
+            && IsColumn(row, expression)
             && (preparedColumns is null || (preparedColumns[index] is
                 {
                     Converter: null, ProjectionItem: null, IsProjectionOutputReference: false,
@@ -70,6 +71,11 @@ internal static class BatchReadExpression
                 } prepared
                 && prepared.PropertyType == expression.Type && prepared.PropertyName == name
                 && MatchesColumn(row, expression, selected)));
+
+    // A direct mapped projection doesn't bind these values or run comparison/literal lowering.
+    // Keep them out of the predicate grammar and out of untyped named accessors.
+    private static bool IsAdditionalMappedProjectionType(Type type)
+        => type == typeof(string) || type == typeof(decimal) || type == typeof(decimal?);
 
     private static bool MatchesColumn(ParameterExpression row, Expression expression, Expression selected)
         => (expression, selected) switch

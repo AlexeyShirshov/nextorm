@@ -594,6 +594,31 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void TextAndDecimalProjectionRebindsAfterMovingAndReadsCurrentNulls()
+    {
+        using var context = OpenDatabase();
+        BatchCacheMappedProjection.Seed(context);
+        BatchCacheMappedProjection.Result Run(int id) => context.CreateBatchBuilder()
+            .Query(BatchCacheMappedProjection.Read(context, id)).ToList().Should().ContainSingle().Which;
+
+        Run(1).Should().Be(new BatchCacheMappedProjection.Result(1, "first", 12.50m, null));
+        var templates = context.BatchReadTemplateHits;
+        Run(2).Should().Be(new BatchCacheMappedProjection.Result(2, null, 28.25m, 2.50m));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        using var update = context.CreateCommand("UPDATE batch_cache_419_projection SET label = 'changed', rebate = NULL WHERE id = 2");
+        update.ExecuteNonQuery();
+        var sibling = context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id);
+        var moved = context.CreateBatchBuilder().AddQuery(sibling)
+            .AddQuery(BatchCacheMappedProjection.Read(context, 2)).Execute();
+        moved.Read<int>().Should().Equal(1, 2);
+        moved.Read<BatchCacheMappedProjection.Result>().Should().Equal(new BatchCacheMappedProjection.Result(2, "changed", 28.25m, null));
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public void ContextCacheOptOutBypassesBothLevels()
     {
         using var cached = OpenDatabase();
@@ -1078,6 +1103,23 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchReusesTheTextAndDecimalProjectionWithTheCurrentPredicate()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        BatchCacheMappedProjection.Seed(context);
+        Task<List<BatchCacheMappedProjection.Result>> Run(int id) => context.CreateBatchBuilder()
+            .Query(BatchCacheMappedProjection.Read(context, id)).ToListAsync(TestContext.Current.CancellationToken);
+
+        (await Run(1)).Should().Equal(new BatchCacheMappedProjection.Result(1, "first", 12.50m, null));
+        var templates = context.BatchReadTemplateHits;
+        (await Run(2)).Should().Equal(new BatchCacheMappedProjection.Result(2, null, 28.25m, 2.50m));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public async Task NativeBatchReusesTheFlatTempConsumerWithCurrentRows()
     {
         using var context = OpenDatabase();
@@ -1230,6 +1272,41 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
 
         [Column("score")]
         public int Score { get; set; }
+    }
+}
+
+internal static class BatchCacheMappedProjection
+{
+    internal static void Seed(DataContext context)
+    {
+        using var setup = context.CreateCommand("""
+            CREATE TEMP TABLE batch_cache_419_projection (
+                id INTEGER PRIMARY KEY, label VARCHAR(40), amount DECIMAL(12,2) NOT NULL, rebate DECIMAL(12,2)
+            );
+            INSERT INTO batch_cache_419_projection VALUES (1, 'first', 12.50, NULL), (2, NULL, 28.25, 2.50);
+            """);
+        setup.ExecuteNonQuery();
+    }
+
+    internal static QueryCommand<Result> Read(DataContext context, int id)
+        => context.From<Row>().Where(row => row.Id == id).Select(row => new Result(row.Id, row.Label, row.Amount, row.Rebate));
+
+    internal sealed record Result(int Id, string? Label, decimal Amount, decimal? Rebate);
+
+    [Table("batch_cache_419_projection")]
+    private sealed class Row
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("label")]
+        public string? Label { get; set; }
+
+        [Column("amount")]
+        public decimal Amount { get; set; }
+
+        [Column("rebate")]
+        public decimal? Rebate { get; set; }
     }
 }
 
