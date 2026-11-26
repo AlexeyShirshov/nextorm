@@ -57,6 +57,19 @@ internal sealed partial class QueryPlanner
     private (object? Metadata, ShapeKey Shape, int Comparisons)? DescribeBatchMutationPredicate(
         Type entityType, QueryCommand source, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
     {
+        if (DescribeBatchMutationSource(entityType, source, naming, quoteIdentifiers, keywordCase) is not { } predicate)
+        {
+            return null;
+        }
+
+        var shape = ShapeIdentity.TryCreate(new ShapeHeader(entityType, null, _contextType, 0), predicate.Condition, null, null);
+        return shape is null ? null : (BatchTemplateCache.Stamp(predicate.Metadata), shape, predicate.Comparisons);
+    }
+
+    // Capture producers use this same proof but key on their freshly rendered SQL, not a predicate template.
+    private (IEntityMetadata Metadata, LambdaExpression Condition, int Comparisons)? DescribeBatchMutationSource(
+        Type entityType, QueryCommand source, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
+    {
         if (_metadataProvider is not DefaultEntityMetadataProvider || _scopeResolver is not DefaultEntityVariantResolver
             || entityType.IsInterface || entityType == typeof(TableAlias)
             || source is not { Cache: true, CustomData: null, Joins: null or { Length: 0 }, Ctes: null or { Count: 0 }, HasDataModifyingCte: false }
@@ -105,8 +118,7 @@ internal sealed partial class QueryPlanner
             return null;
         }
 
-        var shape = ShapeIdentity.TryCreate(new ShapeHeader(entityType, null, _contextType, 0), condition, null, null);
-        return shape is null ? null : (BatchTemplateCache.Stamp(metadata), shape, comparisons);
+        return (metadata, condition, comparisons);
     }
 
     private static int CountBatchMutationComparisons(Type entityType, LambdaExpression predicate)

@@ -2387,25 +2387,43 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         return producers;
     }
 
-    private static bool IsPlainBatchCapture(BatchCaptureStep capture)
+    private bool IsPlainBatchCapture(BatchCaptureStep capture)
     {
-        if (capture.Mutation is not InsertCommand
+        if (capture.Mutation.ReturningColumns is not { Count: > 0 } returning)
+        {
+            return false;
+        }
+
+        foreach (var column in returning)
+        {
+            if (column.Converter is not null || column.PropertyInfo.PropertyType != typeof(int))
             {
-                RowCount: 1, Columns.Count: > 0, Source: null, IdentityColumn: null, ReturningColumns: { Count: > 0 } returning,
+                return false;
+            }
+        }
+
+        if (capture.Mutation is not InsertCommand insert)
+        {
+            return _planner.IsPlainBatchUpdateOrDelete(capture.Mutation, NamingConvention, QuoteIdentifiers, KeywordCase);
+        }
+
+        if (insert is not
+            {
+                RowCount: 1, Columns.Count: > 0, Source: null, IdentityColumn: null,
                 OutputInto: null, DynamicColumns: null, IgnoreConflicts: false, KeepIdentity: false, IsBulkReturning: false,
-            } insert || insert.MappingVariant != MappingVariant.Default)
+            } || insert.MappingVariant != MappingVariant.Default)
         {
             return false;
         }
 
         foreach (var column in insert.Columns)
+        {
             if (column.Property.Converter is not null
                 || column.Values is not [{ IsDefault: false, IsColumn: false, Constant: int }])
+            {
                 return false;
-
-        foreach (var column in returning)
-            if (column.Converter is not null || column.PropertyInfo.PropertyType != typeof(int))
-                return false;
+            }
+        }
 
         return true;
     }

@@ -5,6 +5,20 @@ internal sealed partial class QueryPlanner
     // Use the same 256-slot budget as INSERT, including the WHERE placeholders.
     private const int MaxCachedUpdateBindings = 256;
 
+    internal bool IsPlainBatchUpdateOrDelete(
+        MutationCommand command, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
+        => naming is (null or SnakeCaseNamingConvention) && command.MappingVariant == MappingVariant.Default && command.OutputInto is null
+            && (command switch
+            {
+                DeleteCommand { Keys: null, BoundedKeys: null, Condition: { } source } delete
+                    => DescribeBatchMutationSource(delete.EntityType, source, naming, quoteIdentifiers, keywordCase) is not null,
+                UpdateCommand { Keys: null, DynamicColumns: null } update
+                    => HasDirectBatchUpdateAssignments(update.Assignments)
+                        && DescribeBatchMutationSource(update.EntityType, update.Source, naming, quoteIdentifiers, keywordCase) is { } predicate
+                        && update.Assignments.Count + predicate.Comparisons <= MaxCachedUpdateBindings,
+                _ => false,
+            });
+
     internal BatchStatement? TryRenderBatchUpdate(
         UpdateCommand command, DefaultParameterProvider provider, string prefix,
         INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase, out bool hit)
@@ -60,25 +74,8 @@ internal sealed partial class QueryPlanner
         UpdateCommand command, ISqlDialect dialect, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
     {
         var assignments = command.Assignments;
-        if (assignments.Count is 0 or >= MaxCachedUpdateBindings)
-        {
-            return null;
-        }
-
-        foreach (var assignment in assignments)
-        {
-            if (assignment is not
-                {
-                    Kind: UpdateValueKind.Constant,
-                    Constant: int or long or short or byte or bool,
-                    Property: { Converter: null, RangeColumns: null },
-                })
-            {
-                return null;
-            }
-        }
-
-        if (DescribeBatchMutationPredicate(command.EntityType, command.Source, naming, quoteIdentifiers, keywordCase) is not { } predicate
+        if (!HasDirectBatchUpdateAssignments(assignments)
+            || DescribeBatchMutationPredicate(command.EntityType, command.Source, naming, quoteIdentifiers, keywordCase) is not { } predicate
             || assignments.Count + predicate.Comparisons > MaxCachedUpdateBindings)
         {
             return null;
@@ -105,5 +102,28 @@ internal sealed partial class QueryPlanner
         var shape = new ShapeKey(tokens, predicate.Shape.Captures, hash.ToHashCode());
         var key = new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, shape), null, 0);
         return (key, assignments.Count + predicate.Comparisons);
+    }
+
+    private static bool HasDirectBatchUpdateAssignments(IReadOnlyList<UpdateAssignment> assignments)
+    {
+        if (assignments.Count is 0 or >= MaxCachedUpdateBindings)
+        {
+            return false;
+        }
+
+        foreach (var assignment in assignments)
+        {
+            if (assignment is not
+                {
+                    Kind: UpdateValueKind.Constant,
+                    Constant: int or long or short or byte or bool,
+                    Property: { Converter: null, RangeColumns: null },
+                })
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

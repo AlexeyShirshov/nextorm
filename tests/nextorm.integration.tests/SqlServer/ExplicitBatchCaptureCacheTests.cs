@@ -72,6 +72,84 @@ public sealed class ExplicitBatchCaptureCacheTests
         context.BatchExecutableCacheHits.Should().Be(0);
     }
 
+    [Fact]
+    public void UpdateAndDeleteCapturesReuseTheOrderedBatchWithoutReplayingRows()
+    {
+        const string updated = "@updated";
+        const string deleted = "@deleted";
+        using var context = OpenDatabase();
+        using var seed = context.CreateCommand("""
+            INSERT INTO #nextorm_batch_cache_419 VALUES (1, 10), (2, 20), (3, 30), (4, 40), (5, 50), (6, 60)
+            """);
+        seed.ExecuteNonQuery();
+
+        BatchResult Run(int updateId, int score, int deleteId, bool deleteFirst = false)
+        {
+            var batch = context.CreateBatchBuilder();
+            var update = context.CreateUpdateBuilder<Row>().Where(row => row.Id == updateId)
+                .Set(row => row.Score, score).Returning(row => new { row.Id, row.Score });
+            var delete = context.CreateDeleteBuilder<Row>().Where(row => row.Id == deleteId)
+                .Returning(row => new { row.Id, row.Score });
+            if (deleteFirst)
+            {
+                batch.OutputIntoTableVariable(delete, deleted, PlainDefinition)
+                    .OutputIntoTableVariable(update, updated, PlainDefinition);
+            }
+            else
+            {
+                batch.OutputIntoTableVariable(update, updated, PlainDefinition)
+                    .OutputIntoTableVariable(delete, deleted, PlainDefinition);
+            }
+            return batch.AddQuery(ReadCapture(batch, updateId, updated)).AddQuery(ReadCapture(batch, deleteId, deleted)).Execute();
+        }
+
+        var cold = Run(1, 11, 2);
+        cold.Read<CapturedRow>().Should().Equal(new CapturedRow(1, 11));
+        cold.Read<CapturedRow>().Should().Equal(new CapturedRow(2, 20));
+        var scoped = context.BatchScopedReadTemplateHits;
+        context.BatchExecutableCacheHits.Should().Be(0);
+
+        var warm = Run(3, 33, 4);
+        warm.Read<CapturedRow>().Should().Equal(new CapturedRow(3, 33));
+        warm.Read<CapturedRow>().Should().Equal(new CapturedRow(4, 40));
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        var reordered = Run(5, 55, 6, deleteFirst: true);
+        reordered.Read<CapturedRow>().Should().Equal(new CapturedRow(5, 55));
+        reordered.Read<CapturedRow>().Should().Equal(new CapturedRow(6, 60));
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + 2, "changing only producer order changes the scoped key");
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchUpdateTemplateHits.Should().Be(0);
+        context.BatchDeleteTemplateHits.Should().Be(0);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 3, 5);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(11, 33, 55);
+    }
+
+    [Fact]
+    public void ComputedUpdateCaptureBypassesScopedTemplatesAndStillExecutesOnL2Reuse()
+    {
+        using var context = OpenDatabase();
+        using var seed = context.CreateCommand("INSERT INTO #nextorm_batch_cache_419 VALUES (1, 10), (2, 20)");
+        seed.ExecuteNonQuery();
+
+        List<CapturedRow> Run(int id, int increment)
+        {
+            var batch = context.CreateBatchBuilder().OutputIntoTableVariable(
+                context.CreateUpdateBuilder<Row>().Where(row => row.Id == id)
+                    .Set(row => row.Score, row => row.Score + increment).Returning(row => new { row.Id, row.Score }),
+                CaptureName, PlainDefinition);
+            return batch.Query(ReadCapture(batch, id)).ToList();
+        }
+
+        Run(1, 100).Should().Equal(new CapturedRow(1, 110));
+        Run(2, 200).Should().Equal(new CapturedRow(2, 220));
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(110, 220);
+    }
+
     private static DataContext OpenDatabase()
     {
         Assert.SkipUnless(SqlServerContainer.IsAvailable, SqlServerContainer.Failure ?? "SQL Server is unavailable.");
@@ -95,8 +173,8 @@ public sealed class ExplicitBatchCaptureCacheTests
             .Value(row => row.Id, id).Value(row => row.Score, score)
             .Returning(row => new { row.Id, row.Score }), CaptureName, definition);
 
-    private static QueryCommand<CapturedRow> ReadCapture(BatchBuilder batch, int id)
-        => batch.FromOutputTable(CaptureName).Where(row => row.GetInt32("id") == id)
+    private static QueryCommand<CapturedRow> ReadCapture(BatchBuilder batch, int id, string name = CaptureName)
+        => batch.FromOutputTable(name).Where(row => row.GetInt32("id") == id)
             .Select(row => new CapturedRow(row.GetInt32("id"), row.GetInt32("score")));
 
     private sealed record CapturedRow(int Id, int Score);
