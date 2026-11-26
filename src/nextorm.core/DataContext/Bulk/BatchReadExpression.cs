@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
 
-// Support scalar expressions and flat projections of mapped scalar columns. Do not admit arbitrary
+// Support scalar expressions and flat projections of direct scalar columns. Do not admit arbitrary
 // methods, properties on closures, or computed values that a translator can inline into the SQL.
 internal static class BatchReadExpression
 {
@@ -22,58 +22,65 @@ internal static class BatchReadExpression
 
     private static bool IsSupportedProjection(ParameterExpression row, Expression body, SelectExpression[]? preparedColumns)
     {
-        if (row.Type != typeof(TableAlias))
+        switch (body)
         {
-            switch (body)
+            case NewExpression { Constructor: { } constructor, Arguments.Count: >= 2 and <= MaxProjectionColumns } projection
+                when !TypeFacts.IsSingleColumnProjection(body.Type) && !TypeFacts.IsValueTupleType(body.Type):
             {
-                case NewExpression { Constructor: { } constructor, Arguments.Count: >= 2 and <= MaxProjectionColumns } projection
-                    when !TypeFacts.IsSingleColumnProjection(body.Type) && !TypeFacts.IsValueTupleType(body.Type):
+                var parameters = preparedColumns is null ? null : constructor.GetParameters();
+                if (preparedColumns is not null && preparedColumns.Length != projection.Arguments.Count)
+                    return false;
+
+                for (var i = 0; i < projection.Arguments.Count; i++)
                 {
-                    var parameters = preparedColumns is null ? null : constructor.GetParameters();
-                    if (preparedColumns is not null && preparedColumns.Length != projection.Arguments.Count)
+                    if (!IsProjectedColumn(row, projection.Arguments[i], parameters?[i].Name, preparedColumns, i))
                         return false;
-
-                    for (var i = 0; i < projection.Arguments.Count; i++)
-                    {
-                        if (!IsProjectedColumn(row, projection.Arguments[i], parameters?[i].Name, preparedColumns, i))
-                            return false;
-                    }
-
-                    return true;
                 }
-                case MemberInitExpression { NewExpression.Arguments.Count: 0, Bindings.Count: >= 2 and <= MaxProjectionColumns } projection:
-                {
-                    if (preparedColumns is not null && preparedColumns.Length != projection.Bindings.Count)
-                        return false;
 
-                    for (var i = 0; i < projection.Bindings.Count; i++)
-                    {
-                        if (projection.Bindings[i] is not MemberAssignment { Member: PropertyInfo property } assignment
-                            || !IsProjectedColumn(row, assignment.Expression, property.Name, preparedColumns, i))
-                            return false;
-                    }
-
-                    return true;
-                }
+                return true;
             }
-        }
+            case MemberInitExpression { NewExpression.Arguments.Count: 0, Bindings.Count: >= 2 and <= MaxProjectionColumns } projection:
+            {
+                if (preparedColumns is not null && preparedColumns.Length != projection.Bindings.Count)
+                    return false;
 
-        return IsSupported(row, body);
+                for (var i = 0; i < projection.Bindings.Count; i++)
+                {
+                    if (projection.Bindings[i] is not MemberAssignment { Member: PropertyInfo property } assignment
+                        || !IsProjectedColumn(row, assignment.Expression, property.Name, preparedColumns, i))
+                        return false;
+                }
+
+                return true;
+            }
+            default:
+                return IsSupported(row, body);
+        }
     }
 
     // Constructor parameters and initializer members determine the output names. Verify that
     // preparation kept that layout: the shape uses those symbols, not a mutable select list.
     private static bool IsProjectedColumn(
         ParameterExpression row, Expression expression, string? name, SelectExpression[]? preparedColumns, int index)
-        => expression is MemberExpression { Member: PropertyInfo property }
-            && IsScalar(expression.Type) && IsColumn(row, expression)
+        => IsScalar(expression.Type) && IsColumn(row, expression)
             && (preparedColumns is null || (preparedColumns[index] is
                 {
                     Converter: null, ProjectionItem: null, IsProjectionOutputReference: false,
-                    Expression: MemberExpression { Expression: ParameterExpression owner, Member: PropertyInfo selected },
+                    Expression: { } selected,
                 } prepared
-                && ReferenceEquals(owner, row) && selected == property
-                && prepared.PropertyType == expression.Type && prepared.PropertyName == name));
+                && prepared.PropertyType == expression.Type && prepared.PropertyName == name
+                && MatchesColumn(row, expression, selected)));
+
+    private static bool MatchesColumn(ParameterExpression row, Expression expression, Expression selected)
+        => (expression, selected) switch
+        {
+            (MemberExpression expected, MemberExpression actual)
+                => ReferenceEquals(row, actual.Expression) && expected.Member == actual.Member,
+            (MethodCallExpression { Arguments: [ConstantExpression { Value: string name }] } expected,
+                MethodCallExpression { Arguments: [ConstantExpression { Value: string selectedName }] } actual)
+                => ReferenceEquals(row, actual.Object) && expected.Method == actual.Method && name == selectedName,
+            _ => false,
+        };
 
     private static bool IsSupported(ParameterExpression row, Expression node, bool comparisonOperand = false)
     {
@@ -113,11 +120,25 @@ internal static class BatchReadExpression
         {
             MemberExpression { Member: PropertyInfo property, Expression: var owner }
                 => ReferenceEquals(owner, row) && property.DeclaringType == row.Type,
-            MethodCallExpression { Object: var source, Arguments: [ConstantExpression { Value: string }] } call
+            MethodCallExpression { Object: var source, Arguments: [ConstantExpression { Value: string name }] } call
                 => ReferenceEquals(source, row) && call.Method.DeclaringType == typeof(TableAlias)
-                    && TableAliasAccessors.IsAccessor(call.Method.Name),
+                    && IsPlainIdentifier(name) && TableAliasAccessors.IsAccessor(call.Method.Name),
             _ => false,
         };
+
+    // An accessor can emit its argument unquoted. Only plain identifiers prove a direct column;
+    // punctuation, qualification, and raw SQL fragments stay on the regular rendering path.
+    private static bool IsPlainIdentifier(string name)
+    {
+        if (name.Length == 0 || (name[0] != '_' && !char.IsAsciiLetter(name[0])))
+            return false;
+
+        for (var i = 1; i < name.Length; i++)
+            if (name[i] != '_' && !char.IsAsciiLetterOrDigit(name[i]))
+                return false;
+
+        return true;
+    }
 
     private static bool IsScalar(Type type)
         => type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(byte)

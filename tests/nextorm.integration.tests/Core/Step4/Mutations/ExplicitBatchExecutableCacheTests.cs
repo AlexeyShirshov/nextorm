@@ -552,6 +552,68 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void FlatTempProjectionRequiresTheSameProducerAndOrderedResults()
+    {
+        using var context = OpenDatabase();
+        using (var update = context.CreateCommand("UPDATE batch_cache_419 SET score = id * 10, revision = id * 100"))
+        {
+            update.ExecuteNonQuery();
+        }
+        const string table = "batch_cache_419_flat_temp";
+
+        QueryCommand<ProjectedRow> Consume(int id) => context.From(table).Where(row => row.GetInt32("id") == id)
+            .Select(row => new ProjectedRow(row.GetInt32("id"), row.GetInt32("score")));
+        BatchBuilder Build(int id, bool useRevision = false)
+        {
+            var rows = context.From<Row>().Where(row => row.Id == id);
+            var producer = useRevision
+                ? rows.Select(row => new { id = row.Id, score = row.Revision })
+                : rows.Select(row => new { id = row.Id, score = row.Score });
+            return context.CreateBatchBuilder().CreateTempTable(table, producer)
+                .AddQuery(Consume(id));
+        }
+        void DropTemp()
+        {
+            using var drop = context.CreateCommand("DROP TABLE temp.batch_cache_419_flat_temp");
+            drop.ExecuteNonQuery();
+        }
+
+        var cold = Build(1).AddQuery(Read(context, 2)).Execute();
+        cold.Read<ProjectedRow>().Should().Equal(new ProjectedRow(1, 10));
+        cold.Read<int>().Should().Equal(2);
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        context.BatchExecutableCacheHits.Should().Be(0);
+        DropTemp();
+
+        var warm = Build(2).AddQuery(Read(context, 1)).Execute();
+        warm.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 20));
+        warm.Read<int>().Should().Equal(1);
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        DropTemp();
+
+        var changedTail = Build(1).AddQuery(context.From<Row>().Where(row => row.Id == 2).Select(row => row.Id + 7)).Execute();
+        changedTail.Read<ProjectedRow>().Should().Equal(new ProjectedRow(1, 10));
+        changedTail.Read<int>().Should().Equal(9);
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        DropTemp();
+
+        var changedProducer = Build(2, useRevision: true).AddQuery(Read(context, 1)).Execute();
+        changedProducer.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 200));
+        changedProducer.Read<int>().Should().Equal(1);
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        for (var i = 0; i < 2; i++)
+        {
+            context.CreateBatchBuilder().Query(Consume(2)).ToList().Should().Equal(new ProjectedRow(2, 200));
+        }
+        context.BatchReadTemplateHits.Should().Be(0, "a named consumer must never publish a standalone template");
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+    }
+
+    [Fact]
     public void VerbatimTempProducerBypassesBothCaches()
     {
         using var context = OpenDatabase();
@@ -771,6 +833,44 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         var templates = context.BatchReadTemplateHits;
         (await Run(2)).Should().Be((2, 20));
         context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task NativeBatchReusesTheFlatTempConsumerWithCurrentRows()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        using (var update = context.CreateCommand("UPDATE batch_cache_419 SET score = id * 10"))
+        {
+            update.ExecuteNonQuery();
+        }
+
+        const string table = "batch_cache_419_flat_temp";
+        var token = TestContext.Current.CancellationToken;
+        async Task<(int Key, int Points)> Run(int id)
+        {
+            var producer = context.From<Row>().Where(row => row.Id == id)
+                .Select(row => new { id = row.Id, score = row.Score });
+            var consumer = context.From(table).Where(row => row.GetInt32("id") == id)
+                .Select(row => new { Key = row.GetInt32("id"), Points = row.GetInt32("score") });
+            var rows = await context.CreateBatchBuilder().CreateTempTable(table, producer)
+                .Query(consumer).ToListAsync(token);
+            var row = rows.Should().ContainSingle().Which;
+            return (row.Key, row.Points);
+        }
+
+        (await Run(1)).Should().Be((1, 10));
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        using (var drop = context.CreateCommand("DROP TABLE pg_temp.batch_cache_419_flat_temp"))
+        {
+            drop.ExecuteNonQuery();
+        }
+
+        (await Run(2)).Should().Be((2, 20));
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(0);
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
