@@ -53,6 +53,9 @@ internal static class BatchReadExpression
 
                 return true;
             }
+            case MemberExpression { Member: PropertyInfo property } when IsAdditionalMappedProjectionType(body.Type):
+                return (preparedColumns is null or { Length: 1 })
+                    && IsProjectedColumn(row, body, property.Name, preparedColumns, 0);
             default:
                 return IsSupported(row, body);
         }
@@ -78,7 +81,14 @@ internal static class BatchReadExpression
         => type == typeof(string) || type == typeof(decimal) || type == typeof(decimal?);
 
     private static bool MatchesColumn(ParameterExpression row, Expression expression, Expression selected)
-        => (expression, selected) switch
+    {
+        // Preparation retains the entire selector for a scalar projection.
+        if (selected is LambdaExpression { Parameters: [var parameter] } selector && ReferenceEquals(row, parameter))
+        {
+            selected = selector.Body;
+        }
+
+        return (expression, selected) switch
         {
             (MemberExpression expected, MemberExpression actual)
                 => ReferenceEquals(row, actual.Expression) && expected.Member == actual.Member,
@@ -87,6 +97,7 @@ internal static class BatchReadExpression
                 => ReferenceEquals(row, actual.Object) && expected.Method == actual.Method && name == selectedName,
             _ => false,
         };
+    }
 
     private static bool IsSupported(ParameterExpression row, Expression node, bool comparisonOperand = false)
     {

@@ -619,6 +619,28 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void ScalarTextProjectionReusesBothCachesButComputedTextDoesNotReuseL1()
+    {
+        using var context = OpenDatabase();
+        BatchCacheMappedProjection.Seed(context);
+        List<string?> Run(int id, bool computed = false) => context.CreateBatchBuilder()
+            .Query(BatchCacheMappedProjection.ReadLabel(context, id, computed)).ToList();
+
+        Run(1).Should().Equal("first");
+        var templates = context.BatchReadTemplateHits;
+        Run(2).Should().ContainSingle().Which.Should().BeNull();
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Run(1, computed: true).Should().Equal("first!");
+        using var update = context.CreateCommand("UPDATE batch_cache_419_projection SET label = 'changed' WHERE id = 2");
+        update.ExecuteNonQuery();
+        Run(2, computed: true).Should().Equal("changed!");
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
     public void ContextCacheOptOutBypassesBothLevels()
     {
         using var cached = OpenDatabase();
@@ -1120,6 +1142,30 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchReusesBothScalarDecimalProjectionsWithCurrentValuesAndNulls()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        BatchCacheMappedProjection.Seed(context);
+        Task<BatchResult> Run(int id) => context.CreateBatchBuilder()
+            .AddQuery(BatchCacheMappedProjection.ReadAmount(context, id))
+            .AddQuery(BatchCacheMappedProjection.ReadRebate(context, id))
+            .ExecuteAsync(TestContext.Current.CancellationToken);
+
+        var cold = await Run(1);
+        cold.Read<decimal>().Should().Equal(12.50m);
+        cold.Read<decimal?>().Should().ContainSingle().Which.Should().BeNull();
+        var templates = context.BatchReadTemplateHits;
+
+        var warm = await Run(2);
+        warm.Read<decimal>().Should().Equal(28.25m);
+        warm.Read<decimal?>().Should().Equal((decimal?)2.50m);
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public async Task NativeBatchReusesTheFlatTempConsumerWithCurrentRows()
     {
         using var context = OpenDatabase();
@@ -1290,6 +1336,18 @@ internal static class BatchCacheMappedProjection
 
     internal static QueryCommand<Result> Read(DataContext context, int id)
         => context.From<Row>().Where(row => row.Id == id).Select(row => new Result(row.Id, row.Label, row.Amount, row.Rebate));
+
+    internal static QueryCommand<string?> ReadLabel(DataContext context, int id, bool computed)
+    {
+        var rows = context.From<Row>().Where(row => row.Id == id);
+        return computed ? rows.Select<string?>(row => row.Label + "!") : rows.Select(row => row.Label);
+    }
+
+    internal static QueryCommand<decimal> ReadAmount(DataContext context, int id)
+        => context.From<Row>().Where(row => row.Id == id).Select(row => row.Amount);
+
+    internal static QueryCommand<decimal?> ReadRebate(DataContext context, int id)
+        => context.From<Row>().Where(row => row.Id == id).Select(row => row.Rebate);
 
     internal sealed record Result(int Id, string? Label, decimal Amount, decimal? Rebate);
 
