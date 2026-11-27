@@ -220,6 +220,20 @@ public sealed class ExplicitBatchCaptureCacheTests
     }
 
     [Fact]
+    public void NegatedBitColumnUsesTheExistingPredicateRenderingOnReuse()
+    {
+        using var context = OpenFlaggedDatabase();
+        List<int> Run(int minimumId) => context.CreateBatchBuilder()
+            .Query(context.From<FlaggedRow>().Where(row => !row.Active && row.Id >= minimumId).Select(row => row.Id)).ToList();
+
+        Run(1).Should().Equal(2);
+        var templates = context.BatchReadTemplateHits;
+        Run(3).Should().BeEmpty();
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public void ComputedUpdateCaptureBypassesScopedTemplatesAndStillExecutesOnL2Reuse()
     {
         using var context = OpenDatabase();

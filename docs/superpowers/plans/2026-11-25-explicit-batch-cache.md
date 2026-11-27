@@ -25,6 +25,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Boolean mutation predicates.** Admit `==` and `!=` between a mapped `bool` column and a directly captured `bool` in `UPDATE` and `DELETE`. Leave nullable comparisons, computed operands, and read eligibility unchanged.
 - [x] **Boolean read predicates.** Admit direct mapped `bool` comparisons against a captured `bool` in `WHERE`, including leaves joined by `&&` or `||`. Keep nullable comparisons, computed operands, Boolean captures in projections, and name-only accessors on their existing paths.
 - [x] **Native executable identity.** Observe the PostgreSQL batch factory and check that a compatible repeat keeps the exact `DbBatch` and every child. A different batch shape must create its own batch and children.
+- [x] **Negated Boolean columns in read predicates.** Reuse L1 for `!row.Flag` in `WHERE`, including in a compound condition. Keep negated comparisons, computed operands, and negated projections on their existing paths.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -176,3 +177,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - For single-row and multi-row inserts on PostgreSQL 17, a compatible repeat kept the original `DbBatch` and all three child commands. It returned the current result sets and inserted new rows. A shortened batch created a different `DbBatch` with its own child, while the original inserts remained visible on the same connection.
 - The final targeted run passed both theory cases, reconciled by native xUnit ID. The other 16 PostgreSQL cases passed on the earlier test build; only the two identity cases changed between builds, and the core and provider binaries matched.
+
+## Negated Boolean read predicate evidence
+
+- SQLite reused both caches with a new bound threshold. Moving the read preserved the L1 hit and returned recently updated rows. A negated comparison that reused the same capture outside the negation bypassed L1 and still returned current results on the L2 hit.
+- PostgreSQL verified a template hit for each of three reads in the reused native batch. SQL Server reused the joined command for `!row.Active` over a `bit` column, returning the rows for the current threshold.
+- The core built for `net10.0` and `net11.0`. One frozen build passed 62 SQLite, 18 PostgreSQL 17, two MySQL 8.4, and 11 SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.

@@ -18,7 +18,22 @@ internal static class BatchReadExpression
 
     internal static bool IsSupportedPredicate(Type entityType, LambdaExpression predicate)
         => predicate.Parameters is { Count: 1 } && predicate.Parameters[0].Type == entityType
-            && IsSupported(predicate.Parameters[0], predicate.Body, allowBooleanCapture: true);
+            && IsSupportedPredicate(predicate.Parameters[0], predicate.Body);
+
+    private static bool IsSupportedPredicate(ParameterExpression row, Expression node)
+        => node switch
+        {
+            BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse } logical
+                => IsSupportedPredicate(row, logical.Left) && IsSupportedPredicate(row, logical.Right),
+            BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.Equal or ExpressionType.NotEqual } comparison
+                when IsMappedBooleanCaptureComparison(row, comparison.Left, comparison.Right)
+                    || IsMappedBooleanCaptureComparison(row, comparison.Right, comparison.Left) => true,
+            // The nested predicate renderer needs no placeholders for a direct Boolean column.
+            // Keep negated comparisons and other computed operands on the original path.
+            UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: MemberExpression column }
+                when column.Type == typeof(bool) => IsColumn(row, column),
+            _ => IsSupported(row, node),
+        };
 
     private static bool IsSupportedProjection(ParameterExpression row, Expression body, SelectExpression[]? preparedColumns)
     {
@@ -99,8 +114,7 @@ internal static class BatchReadExpression
         };
     }
 
-    private static bool IsSupported(
-        ParameterExpression row, Expression node, bool comparisonOperand = false, bool allowBooleanCapture = false)
+    private static bool IsSupported(ParameterExpression row, Expression node, bool comparisonOperand = false)
     {
         if (!IsScalar(node.Type))
             return false;
@@ -116,17 +130,10 @@ internal static class BatchReadExpression
                 when binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
                     or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
                     or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
-                 => (allowBooleanCapture
-                        && (IsMappedBooleanCaptureComparison(row, binary.Left, binary.Right)
-                            || IsMappedBooleanCaptureComparison(row, binary.Right, binary.Left)))
-                    || (IsSupported(row, binary.Left, IsColumn(row, binary.Right))
-                        && IsSupported(row, binary.Right, IsColumn(row, binary.Left))),
+                => IsSupported(row, binary.Left, IsColumn(row, binary.Right))
+                    && IsSupported(row, binary.Right, IsColumn(row, binary.Left)),
             BinaryExpression { Method: null, Conversion: null } binary
-                when binary.NodeType is ExpressionType.AndAlso or ExpressionType.OrElse
-                => IsSupported(row, binary.Left, allowBooleanCapture: allowBooleanCapture)
-                    && IsSupported(row, binary.Right, allowBooleanCapture: allowBooleanCapture),
-            BinaryExpression { Method: null, Conversion: null } binary
-                when binary.NodeType is ExpressionType.Add or ExpressionType.Subtract
+                when binary.NodeType is ExpressionType.AndAlso or ExpressionType.OrElse or ExpressionType.Add or ExpressionType.Subtract
                     or ExpressionType.Multiply or ExpressionType.Divide or ExpressionType.Modulo
                 => IsSupported(row, binary.Left) && IsSupported(row, binary.Right),
             UnaryExpression { NodeType: ExpressionType.Convert, Method: null } convert
