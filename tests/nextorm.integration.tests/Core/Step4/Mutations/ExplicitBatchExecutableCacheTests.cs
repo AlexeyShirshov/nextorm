@@ -339,11 +339,11 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     public void BooleanMutationPredicatesRebindTrueAndFalseOnExecutableReuse()
     {
         using var context = OpenDatabase();
-        BatchCacheBooleanMutation.Seed(context);
+        BatchCacheFlags.Seed(context);
         List<int> Run(bool updateActive, int score, bool keepActive) => context.CreateBatchBuilder()
-            .Update(BatchCacheBooleanMutation.Update(context, updateActive, score))
-            .Delete(BatchCacheBooleanMutation.Delete(context, keepActive))
-            .Query(BatchCacheBooleanMutation.Scores(context)).ToList();
+            .Update(BatchCacheFlags.Update(context, updateActive, score))
+            .Delete(BatchCacheFlags.Delete(context, keepActive))
+            .Query(BatchCacheFlags.Scores(context)).ToList();
 
         Run(true, 11, false).Should().Equal(11, 0, 0);
         var updates = context.BatchUpdateTemplateHits;
@@ -352,23 +352,68 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         context.BatchUpdateTemplateHits.Should().Be(updates + 1);
         context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
-        context.From<BatchCacheBooleanMutation.Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2);
+        context.From<BatchCacheFlags.Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2);
     }
 
     [Fact]
     public void NullableBooleanMutationPredicatesKeepTheExistingNullSemanticsWithoutL1()
     {
         using var context = OpenDatabase();
-        BatchCacheBooleanMutation.Seed(context);
+        BatchCacheFlags.Seed(context);
         List<int> Run(bool? active, int score) => context.CreateBatchBuilder()
-            .Update(context.CreateUpdateBuilder<BatchCacheBooleanMutation.Row>()
+            .Update(context.CreateUpdateBuilder<BatchCacheFlags.Row>()
                 .Where(row => row.OptionalActive == active).Set(row => row.Score, score))
-            .Query(BatchCacheBooleanMutation.Scores(context)).ToList();
+            .Query(BatchCacheFlags.Scores(context)).ToList();
 
         Run(true, 10).Should().Equal(0, 0, 10, 10);
         Run(false, 20).Should().Equal(0, 20, 10, 10);
         Run(null, 30).Should().Equal(30, 20, 10, 10);
         context.BatchUpdateTemplateHits.Should().Be(0);
+    }
+
+    [Fact]
+    public void BooleanReadPredicateRebindsInASingleStatementAndAfterMoving()
+    {
+        using var context = OpenDatabase();
+        BatchCacheFlags.Seed(context);
+        List<int> Run(bool active) => context.CreateBatchBuilder().Query(BatchCacheFlags.ReadId(context, active)).ToList();
+
+        Run(true).Should().Equal(1);
+        var templates = context.BatchReadTemplateHits;
+        Run(false).Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        using var changeFlags = context.CreateCommand("UPDATE batch_cache_419_flags SET active = NOT active WHERE id <= 2");
+        changeFlags.ExecuteNonQuery();
+        var moved = context.CreateBatchBuilder().AddQuery(BatchCacheFlags.Scores(context))
+            .AddQuery(BatchCacheFlags.ReadId(context, false)).Execute();
+        moved.Read<int>().Should().Equal(0, 0, 0, 0);
+        moved.Read<int>().Should().Equal(1);
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public void NullableAndComputedBooleanPredicatesAndBooleanProjectionsStayOffL1()
+    {
+        using var context = OpenDatabase();
+        BatchCacheFlags.Seed(context);
+        List<int> ReadNullable(bool? active) => context.CreateBatchBuilder()
+            .Query(context.From<BatchCacheFlags.Row>().Where(row => row.OptionalActive == active).Select(row => row.Id)).ToList();
+        List<int> ReadComputed(bool active) => context.CreateBatchBuilder()
+            .Query(context.From<BatchCacheFlags.Row>().Where(row => row.Active == !active).Select(row => row.Id)).ToList();
+        List<bool> ReadProjection(bool active) => context.CreateBatchBuilder()
+            .Query(context.From<BatchCacheFlags.Row>().Where(row => row.Id == 1).Select(row => row.Active == active)).ToList();
+
+        ReadNullable(true).Should().BeEquivalentTo(new[] { 3, 4 });
+        ReadNullable(false).Should().Equal(2);
+        ReadNullable(null).Should().Equal(1);
+        ReadComputed(true).Should().BeEquivalentTo(new[] { 2, 4 });
+        ReadComputed(false).Should().BeEquivalentTo(new[] { 1, 3 });
+        ReadProjection(true).Should().Equal(true);
+        ReadProjection(false).Should().Equal(false);
+        context.BatchReadTemplateHits.Should().Be(0);
     }
 
     [Fact]
@@ -1193,11 +1238,11 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         using var context = OpenDatabase();
         context.GetConnection().CanCreateBatch.Should().BeTrue();
         context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
-        BatchCacheBooleanMutation.Seed(context);
+        BatchCacheFlags.Seed(context);
         Task<List<int>> Run(bool updateActive, int score, bool keepActive) => context.CreateBatchBuilder()
-            .Update(BatchCacheBooleanMutation.Update(context, updateActive, score))
-            .Delete(BatchCacheBooleanMutation.Delete(context, keepActive))
-            .Query(BatchCacheBooleanMutation.Scores(context)).ToListAsync(TestContext.Current.CancellationToken);
+            .Update(BatchCacheFlags.Update(context, updateActive, score))
+            .Delete(BatchCacheFlags.Delete(context, keepActive))
+            .Query(BatchCacheFlags.Scores(context)).ToListAsync(TestContext.Current.CancellationToken);
 
         (await Run(true, 11, false)).Should().Equal(11, 0, 0);
         var updates = context.BatchUpdateTemplateHits;
@@ -1205,6 +1250,29 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         (await Run(false, 22, true)).Should().Equal(11, 22);
         context.BatchUpdateTemplateHits.Should().Be(updates + 1);
         context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task NativeBatchRebindsBooleanReadPredicatesForBothResults()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        BatchCacheFlags.Seed(context);
+        Task<BatchResult> Run(bool active) => context.CreateBatchBuilder()
+            .AddQuery(BatchCacheFlags.ReadId(context, active))
+            .AddQuery(BatchCacheFlags.ReadId(context, active, negated: true))
+            .ExecuteAsync(TestContext.Current.CancellationToken);
+
+        var cold = await Run(true);
+        cold.Read<int>().Should().Equal(1);
+        cold.Read<int>().Should().Equal(2);
+        var templates = context.BatchReadTemplateHits;
+        var warm = await Run(false);
+        warm.Read<int>().Should().Equal(2);
+        warm.Read<int>().Should().Equal(1);
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
@@ -1433,7 +1501,7 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 }
 
-internal static class BatchCacheBooleanMutation
+internal static class BatchCacheFlags
 {
     internal static void Seed(DataContext context)
     {
@@ -1461,6 +1529,16 @@ internal static class BatchCacheBooleanMutation
 
     internal static QueryCommand<int> Scores(DataContext context)
         => context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score);
+
+    internal static QueryCommand<int> ReadId(DataContext context, bool active, bool negated = false)
+    {
+        var lastId = 2;
+        var rows = context.From<Row>();
+        return (negated
+            ? rows.Where(row => active != row.Active && row.Id <= lastId)
+            : rows.Where(row => row.Active == active && row.Id <= lastId))
+            .Select(row => row.Id);
+    }
 
     [Table("batch_cache_419_flags")]
     internal sealed class Row

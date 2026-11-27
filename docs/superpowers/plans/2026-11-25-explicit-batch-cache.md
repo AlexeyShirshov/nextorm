@@ -23,6 +23,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Single-column text and decimal projections.** Reuse direct mapped reads of `string`, `decimal`, and `decimal?` when the prepared select list has one matching column. Keep computed scalar expressions and untyped accessors outside this eligibility rule.
 - [x] **Mutation comparisons with a capture on the left.** Admit a direct numeric capture on either side of a mapped column comparison in `UPDATE` and `DELETE`, including capture producers. Keep the operand order in the key and preserve the existing comparison limit.
 - [x] **Boolean mutation predicates.** Admit `==` and `!=` between a mapped `bool` column and a directly captured `bool` in `UPDATE` and `DELETE`. Leave nullable comparisons, computed operands, and read eligibility unchanged.
+- [x] **Boolean read predicates.** Admit direct mapped `bool` comparisons against a captured `bool` in `WHERE`, including leaves joined by `&&` or `||`. Keep nullable comparisons, computed operands, Boolean captures in projections, and name-only accessors on their existing paths.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -163,3 +164,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - SQLite and PostgreSQL confirmed both mutation template hits and complete executable reuse when the `bool` inputs changed. The update and delete affected different rows on each execution. SQLite also confirmed that `bool?` comparisons bypass L1 and keep the existing behavior for `true`, `false`, and `NULL`.
 - SQL Server confirmed scoped read and executable reuse with a new `bit` value in an `UPDATE ... OUTPUT INTO` producer. The captured rows and persisted scores reflected the current inputs.
 - The core built for `net10.0` and `net11.0`. One frozen integration build passed 58 SQLite, 17 PostgreSQL 17, two MySQL 8.4, and nine SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.
+
+## Boolean read predicate evidence
+
+- SQLite verified single-statement L1 and L2 reuse with a different Boolean and an L1 hit after moving the read. The moved read returned the row matching the updated flags. Nullable comparisons, computed operands, and Boolean captures in projections returned the expected results without L1 hits.
+- PostgreSQL verified native executable reuse with two result sets, fresh Boolean bindings, and both comparison orientations. SQL Server verified single-statement L1 and L2 reuse with a new `bit` value on the joined route.
+- The core built for `net10.0` and `net11.0`. One frozen integration build passed 60 SQLite, 18 PostgreSQL 17, two MySQL 8.4, and 10 SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.

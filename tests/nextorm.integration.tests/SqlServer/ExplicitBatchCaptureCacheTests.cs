@@ -186,19 +186,7 @@ public sealed class ExplicitBatchCaptureCacheTests
     [Fact]
     public void BooleanUpdateCaptureReusesTheScopedReadWithTheCurrentBitParameter()
     {
-        using var context = OpenDatabase();
-        using (var seed = context.CreateCommand("""
-            ALTER TABLE #nextorm_batch_cache_419 ADD active bit NOT NULL;
-            """))
-        {
-            seed.ExecuteNonQuery();
-        }
-        using (var seed = context.CreateCommand("""
-            INSERT INTO #nextorm_batch_cache_419 (id, score, active) VALUES (1, 10, 1), (2, 20, 0);
-            """))
-        {
-            seed.ExecuteNonQuery();
-        }
+        using var context = OpenFlaggedDatabase();
 
         List<CapturedRow> Run(bool active, int score, int id)
         {
@@ -215,6 +203,20 @@ public sealed class ExplicitBatchCaptureCacheTests
         context.BatchScopedReadTemplateHits.Should().Be(scoped + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
         context.From<FlaggedRow>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(11, 22);
+    }
+
+    [Fact]
+    public void BitReadPredicateRebindsWithoutRerenderingTheStatement()
+    {
+        using var context = OpenFlaggedDatabase();
+        List<int> Run(bool active) => context.CreateBatchBuilder()
+            .Query(context.From<FlaggedRow>().Where(row => row.Active == active).Select(row => row.Id)).ToList();
+
+        Run(true).Should().Equal(1);
+        var templates = context.BatchReadTemplateHits;
+        Run(false).Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
     }
 
     [Fact]
@@ -241,13 +243,21 @@ public sealed class ExplicitBatchCaptureCacheTests
     }
 
     private static DataContext OpenDatabase()
+        => OpenDatabase("CREATE TABLE #nextorm_batch_cache_419 (id int PRIMARY KEY, score int NOT NULL)");
+
+    private static DataContext OpenFlaggedDatabase() => OpenDatabase("""
+        CREATE TABLE #nextorm_batch_cache_419 (id int PRIMARY KEY, score int NOT NULL, active bit NOT NULL);
+        INSERT INTO #nextorm_batch_cache_419 (id, score, active) VALUES (1, 10, 1), (2, 20, 0);
+        """);
+
+    private static DataContext OpenDatabase(string sql)
     {
         Assert.SkipUnless(SqlServerContainer.IsAvailable, SqlServerContainer.Failure ?? "SQL Server is unavailable.");
         var context = new SqlServerDataContext(SqlServerContainer.ConnectionString, new DataContextBuilder());
         try
         {
             context.EnsureConnectionOpen();
-            using var setup = context.CreateCommand("CREATE TABLE #nextorm_batch_cache_419 (id int PRIMARY KEY, score int NOT NULL)");
+            using var setup = context.CreateCommand(sql);
             setup.ExecuteNonQuery();
             return context;
         }
