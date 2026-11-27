@@ -184,7 +184,7 @@ internal sealed class BatchCaptureStep
         Mutation = mutation;
         VariableName = variableName;
         ColumnDefinitions = columnDefinitions;
-        HasPlainColumnDefinitions = HasPlainIntColumns(columnDefinitions, mutation.ReturningColumns?.Count ?? 0);
+        HasPlainColumnDefinitions = HasPlainIntegerColumns(columnDefinitions, mutation.ReturningColumns?.Count ?? 0);
     }
 
     /// <summary>The DML command whose returning columns form the captured rows.</summary>
@@ -198,9 +198,9 @@ internal sealed class BatchCaptureStep
 
     internal bool HasPlainColumnDefinitions { get; }
 
-    // This is a cache eligibility check, not a SQL validator. Anything outside a list of
-    // unquoted `name int` columns follows the fresh path and the existing SQL renderer.
-    private static bool HasPlainIntColumns(ReadOnlySpan<char> definitions, int columnCount)
+    // This is a cache eligibility check, not a SQL validator. A declaration with anything besides
+    // unquoted names and the types int or bigint follows the existing uncached path.
+    private static bool HasPlainIntegerColumns(ReadOnlySpan<char> definitions, int columnCount)
     {
         if (definitions.Length > 1024 || columnCount is < 1 or > 32)
             return false;
@@ -209,8 +209,13 @@ internal sealed class BatchCaptureStep
         {
             var column = definitions[range].Trim();
             var separator = column.IndexOfAny(" \t\r\n");
-            if (columnCount-- == 0 || separator < 0 || !BatchReadExpression.IsPlainIdentifier(column[..separator])
-                || !column[(separator + 1)..].Trim().Equals("int", StringComparison.OrdinalIgnoreCase))
+            if (columnCount-- == 0 || separator < 0 || !BatchReadExpression.IsPlainIdentifier(column[..separator]))
+            {
+                return false;
+            }
+
+            var type = column[(separator + 1)..].Trim();
+            if (!type.Equals("int", StringComparison.OrdinalIgnoreCase) && !type.Equals("bigint", StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }

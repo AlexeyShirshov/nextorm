@@ -2396,7 +2396,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         foreach (var column in returning)
         {
-            if (column.Converter is not null || column.PropertyInfo.PropertyType != typeof(int))
+            var type = column.PropertyInfo.PropertyType;
+            if (column.Converter is not null || (type != typeof(int) && type != typeof(long)))
             {
                 return false;
             }
@@ -2426,7 +2427,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
             foreach (var value in column.Values)
             {
-                if (value is not { IsDefault: false, IsColumn: false, Constant: int })
+                if (value is not { IsDefault: false, IsColumn: false, Constant: int or long })
                 {
                     return false;
                 }

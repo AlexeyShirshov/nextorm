@@ -30,6 +30,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Decimal read predicates.** Admit built-in comparisons between a direct mapped `decimal` column and a directly captured `decimal` in `WHERE`, including under `NOT`. Leave nullable and computed operands, untyped accessors, and mutation eligibility on their existing paths.
 - [x] **Decimal mutation predicates.** Reuse the same direct mapped `decimal` comparison proof for `UPDATE` and `DELETE`, including SQL Server capture producers. Keep the existing comparison budget and assignment rules.
 - [x] **Decimal write values.** Admit directly bound `decimal` values in `INSERT ... VALUES` and constant `UPDATE ... SET` assignments. Keep the existing limits and continue to bypass L1 for null values, converters, and computed assignments.
+- [x] **Bigint table-variable captures.** Admit plain `name bigint` columns alongside `name int` in SQL Server capture declarations and support directly bound `long` insert cells and mapped `long` output columns. Keep declarations with constraints or other syntax on the uncached path.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -212,3 +213,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - SQLite and PostgreSQL reused the multi-row insert template, update template, and complete executable with new decimal values and scales. Each execution inserted two rows and updated the requested row. Readback confirmed that values stayed paired with their row IDs.
 - SQL Server reused the scoped read and joined executable with a new decimal `SET` value in the `UPDATE ... OUTPUT INTO` producer. The capture returned fresh rows, and the decimal assignments persisted.
 - The core built for `net10.0` and `net11.0`. One frozen build passed 67 SQLite, 21 PostgreSQL 17, two MySQL 8.4, and 13 SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.
+
+## Bigint capture evidence
+
+- SQL Server returned and persisted current values above `Int32.MaxValue` across multi-row inserts. An equivalent batch reused the scoped read and complete joined executable. Changing the declaration text missed both caches; `bigint NOT NULL` bypassed both on repeated executions.
+- The core built for `net10.0` and `net11.0`. On the frozen integration build, 67 SQLite, 21 PostgreSQL 17, two MySQL 8.4, and 13 SQL Server 2025 cases passed on the initial run. Two existing SQL Server cases failed during the pre-login handshake. Both passed on the same binaries after endpoint verification, with an exact native xUnit ID match to the failures. All 105 selected cases passed without skips across the initial runs and targeted retry.

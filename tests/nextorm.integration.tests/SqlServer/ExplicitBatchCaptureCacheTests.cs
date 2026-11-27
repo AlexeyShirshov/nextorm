@@ -11,6 +11,7 @@ public sealed class ExplicitBatchCaptureCacheTests
 {
     private const string CaptureName = "@captured";
     private const string PlainDefinition = "id int, score int";
+    private const string WideDefinition = "id int, total bigint";
 
     [Fact]
     public void CaptureReadIsScopedToTheCompleteBatchAndUsesTheCurrentRows()
@@ -122,6 +123,44 @@ public sealed class ExplicitBatchCaptureCacheTests
         context.BatchScopedReadTemplateHits.Should().Be(scoped + expectedHits);
         context.BatchExecutableCacheHits.Should().Be(1);
         context.From<Row>().Count().Should().Be(2 * rowCount);
+    }
+
+    [Fact]
+    public void BigIntCaptureReusesBothCachesAndKeysOnTheExactDeclaration()
+    {
+        using var context = OpenWideDatabase();
+        const long firstTotal = (long)int.MaxValue + 1;
+        var cold = RunWideCapture(context, 1, firstTotal, WideDefinition);
+        cold.Should().Equal(new CapturedWideRow(2, firstTotal + 1));
+        var scoped = context.BatchScopedReadTemplateHits;
+
+        var warm = RunWideCapture(context, 3, firstTotal + 10, WideDefinition);
+        warm.Should().Equal(new CapturedWideRow(4, firstTotal + 11));
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        var changed = RunWideCapture(context, 5, firstTotal + 20, "id int, total BIGINT");
+        changed.Should().Equal(new CapturedWideRow(6, firstTotal + 21));
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchInsertTemplateHits.Should().Be(0);
+        context.From<WideRow>().OrderBy(row => row.Id).Select(row => row.Total).ToList()
+            .Should().Equal(firstTotal, firstTotal + 1, firstTotal + 10, firstTotal + 11, firstTotal + 20, firstTotal + 21);
+    }
+
+    [Fact]
+    public void BigIntCaptureWithAConstraintExecutesWithoutEitherCache()
+    {
+        using var context = OpenWideDatabase();
+        const string constrained = "id int, total bigint NOT NULL";
+        const long firstTotal = 3_000_000_000;
+
+        RunWideCapture(context, 1, firstTotal, constrained).Should().Equal(new CapturedWideRow(2, firstTotal + 1));
+        RunWideCapture(context, 3, firstTotal + 10, constrained).Should().Equal(new CapturedWideRow(4, firstTotal + 11));
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        context.BatchExecutableCacheHits.Should().Be(0);
+        context.From<WideRow>().Count().Should().Be(4);
     }
 
     [Theory]
@@ -304,6 +343,9 @@ public sealed class ExplicitBatchCaptureCacheTests
         INSERT INTO #nextorm_batch_cache_419 (id, score, active) VALUES (1, 10, 1), (2, 20, 0);
         """);
 
+    private static DataContext OpenWideDatabase()
+        => OpenDatabase("CREATE TABLE #nextorm_batch_cache_419_wide (id int PRIMARY KEY, total bigint NOT NULL)");
+
     private static DataContext OpenDatabase(string sql)
     {
         Assert.SkipUnless(SqlServerContainer.IsAvailable, SqlServerContainer.Failure ?? "SQL Server is unavailable.");
@@ -336,7 +378,19 @@ public sealed class ExplicitBatchCaptureCacheTests
         => batch.FromOutputTable(name).Where(row => row.GetInt32("id") == id)
             .Select(row => new CapturedRow(row.GetInt32("id"), row.GetInt32("score")));
 
+    private static List<CapturedWideRow> RunWideCapture(DataContext context, int firstId, long firstTotal, string definition)
+    {
+        var batch = context.CreateBatchBuilder().OutputIntoTableVariable(context.CreateInsertBuilder<WideRow>()
+            .Values(row => row.Id, new[] { firstId, firstId + 1 })
+            .Values(row => row.Total, new[] { firstTotal, firstTotal + 1 })
+            .Returning(row => new { row.Id, row.Total }), CaptureName, definition);
+        var minimum = firstTotal + 1;
+        return batch.Query(batch.FromOutputTable(CaptureName).Where(row => row.GetInt64("total") >= minimum)
+            .Select(row => new CapturedWideRow(row.GetInt32("id"), row.GetInt64("total")))).ToList();
+    }
+
     private sealed record CapturedRow(int Id, int Score);
+    private sealed record CapturedWideRow(int Id, long Total);
 
     [Table("#nextorm_batch_cache_419")]
     private sealed class Row
@@ -372,5 +426,15 @@ public sealed class ExplicitBatchCaptureCacheTests
 
         [Column("amount")]
         public decimal Amount { get; set; }
+    }
+
+    [Table("#nextorm_batch_cache_419_wide")]
+    private sealed class WideRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("total")]
+        public long Total { get; set; }
     }
 }
