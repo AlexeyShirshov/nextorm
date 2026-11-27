@@ -847,6 +847,25 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void DecimalValuesAndAssignmentsRebindAndPersistOnExecutableReuse()
+    {
+        using var context = OpenDatabase();
+        BatchCacheMappedProjection.Seed(context);
+
+        BatchCacheMappedProjection.WriteAmounts(context, 3, [40.500m, 51.2500m], 1, 13.750m)
+            .ToList().Should().Equal(13.75m, 28.25m, 40.5m, 51.25m);
+        var inserts = context.BatchInsertTemplateHits;
+        var updates = context.BatchUpdateTemplateHits;
+        BatchCacheMappedProjection.WriteAmounts(context, 5, [62.75m, 73.5m], 2, 29.5m)
+            .ToList().Should().Equal(13.75m, 29.5m, 40.5m, 51.25m, 62.75m, 73.5m);
+        context.BatchInsertTemplateHits.Should().Be(inserts + 1);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        BatchCacheMappedProjection.ReadAmount(context, 2).ToList().Should().Equal(29.5m);
+        BatchCacheMappedProjection.ReadAmount(context, 6).ToList().Should().Equal(73.5m);
+    }
+
+    [Fact]
     public void NullableAndComputedDecimalReadPredicatesStayOffL1()
     {
         using var context = OpenDatabase();
@@ -1532,6 +1551,27 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchRebindsWrittenDecimalAmountsOnReuse()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        BatchCacheMappedProjection.Seed(context);
+        var token = TestContext.Current.CancellationToken;
+
+        var first = await BatchCacheMappedProjection.WriteAmounts(context, 3, [40.500m, 51.2500m], 1, 13.750m).ToListAsync(token);
+        first.Should().Equal(13.75m, 28.25m, 40.5m, 51.25m);
+        var inserts = context.BatchInsertTemplateHits;
+        var updates = context.BatchUpdateTemplateHits;
+
+        var second = await BatchCacheMappedProjection.WriteAmounts(context, 5, [62.75m, 73.5m], 2, 29.5m).ToListAsync(token);
+        second.Should().Equal(13.75m, 29.5m, 40.5m, 51.25m, 62.75m, 73.5m);
+        context.BatchInsertTemplateHits.Should().Be(inserts + 1);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public async Task NativeBatchReusesBothScalarDecimalProjectionsWithCurrentValuesAndNulls()
     {
         using var context = OpenDatabase();
@@ -1867,6 +1907,13 @@ internal static class BatchCacheMappedProjection
 
     internal static QueryCommand<int> ReadIds(DataContext context)
         => context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id);
+
+    internal static BatchQuery<decimal> WriteAmounts(DataContext context, int firstId, decimal[] amounts, int updatedId, decimal newAmount)
+        => context.CreateBatchBuilder()
+            .Insert(context.CreateInsertBuilder<Row>()
+                .Values(row => row.Id, Enumerable.Range(firstId, amounts.Length)).Values(row => row.Amount, amounts))
+            .Update(context.CreateUpdateBuilder<Row>().Where(row => row.Id == updatedId).Set(row => row.Amount, newAmount))
+            .Query(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Amount));
 
     internal sealed record Result(int Id, string? Label, decimal Amount, decimal? Rebate);
 

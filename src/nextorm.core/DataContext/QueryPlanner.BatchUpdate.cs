@@ -116,7 +116,7 @@ internal sealed partial class QueryPlanner
             if (assignment is not
                 {
                     Kind: UpdateValueKind.Constant,
-                    Constant: int or long or short or byte or bool,
+                    Constant: int or long or short or byte or bool or decimal,
                     Property: { Converter: null, RangeColumns: null },
                 })
             {

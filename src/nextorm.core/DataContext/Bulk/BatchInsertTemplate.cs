@@ -87,7 +87,7 @@ internal static class BatchInsertTemplate
             }
 
             var firstValue = column.Values[0].Constant;
-            if (firstValue is not (int or long or short or byte or bool))
+            if (firstValue is not (int or long or short or byte or bool or decimal))
             {
                 return null;
             }

@@ -255,21 +255,22 @@ public sealed class ExplicitBatchCaptureCacheTests
             INSERT INTO #nextorm_batch_cache_419 VALUES (1, 10, 12.50), (2, 20, 28.25);
             """);
 
-        List<CapturedRow> Run(decimal amount, int score, int id)
+        List<CapturedRow> Run(decimal amount, decimal newAmount, int score, int id)
         {
             var batch = context.CreateBatchBuilder().OutputIntoTableVariable(
                 context.CreateUpdateBuilder<PricedRow>().Where(row => row.Amount == amount)
-                    .Set(row => row.Score, score).Returning(row => new { row.Id, row.Score }),
+                    .Set(row => row.Amount, newAmount).Set(row => row.Score, score).Returning(row => new { row.Id, row.Score }),
                 CaptureName, PlainDefinition);
             return batch.Query(ReadCapture(batch, id)).ToList();
         }
 
-        Run(12.500m, 11, 1).Should().Equal(new CapturedRow(1, 11));
+        Run(12.500m, 13.750m, 11, 1).Should().Equal(new CapturedRow(1, 11));
         var scoped = context.BatchScopedReadTemplateHits;
-        Run(28.25m, 22, 2).Should().Equal(new CapturedRow(2, 22));
+        Run(28.25m, 29.5m, 22, 2).Should().Equal(new CapturedRow(2, 22));
         context.BatchScopedReadTemplateHits.Should().Be(scoped + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
         context.From<PricedRow>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(11, 22);
+        context.From<PricedRow>().OrderBy(row => row.Id).Select(row => row.Amount).ToList().Should().Equal(13.75m, 29.5m);
     }
 
     [Fact]
