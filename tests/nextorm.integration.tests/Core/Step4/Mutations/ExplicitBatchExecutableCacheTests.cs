@@ -806,6 +806,48 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void DecimalReadPredicateRebindsDifferentScalesAndReusesTheTemplateAfterMoving()
+    {
+        using var context = OpenDatabase();
+        BatchCacheMappedProjection.Seed(context);
+        List<int> Run(decimal minimum) => context.CreateBatchBuilder()
+            .Query(BatchCacheMappedProjection.ReadIdsByAmount(context, minimum)).ToList();
+
+        Run(28.250m).Should().Equal(2);
+        var templates = context.BatchReadTemplateHits;
+        Run(30m).Should().BeEmpty();
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        using var update = context.CreateCommand("UPDATE batch_cache_419_projection SET amount = 30.50 WHERE id = 1");
+        update.ExecuteNonQuery();
+        var moved = context.CreateBatchBuilder()
+            .AddQuery(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id))
+            .AddQuery(BatchCacheMappedProjection.ReadIdsByAmount(context, 30m)).Execute();
+        moved.Read<int>().Should().Equal(1, 2);
+        moved.Read<int>().Should().Equal(1);
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public void NullableAndComputedDecimalReadPredicatesStayOffL1()
+    {
+        using var context = OpenDatabase();
+        BatchCacheMappedProjection.Seed(context);
+        List<int> ReadRebate(decimal? rebate) => context.CreateBatchBuilder()
+            .Query(BatchCacheMappedProjection.ReadIdsByRebate(context, rebate)).ToList();
+        List<int> ReadAdjusted(decimal minimum) => context.CreateBatchBuilder()
+            .Query(BatchCacheMappedProjection.ReadIdsByAdjustedAmount(context, minimum)).ToList();
+
+        ReadRebate(2.50m).Should().Equal(2);
+        ReadRebate(null).Should().Equal(1);
+        ReadAdjusted(20m).Should().Equal(2);
+        ReadAdjusted(5m).Should().BeEquivalentTo(new[] { 1, 2 });
+        context.BatchReadTemplateHits.Should().Be(0);
+    }
+
+    [Fact]
     public void ScalarTextProjectionReusesBothCachesButComputedTextDoesNotReuseL1()
     {
         using var context = OpenDatabase();
@@ -1428,6 +1470,30 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchRebindsDirectAndNegatedDecimalComparisons()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        BatchCacheMappedProjection.Seed(context);
+        Task<BatchResult> Run(decimal minimum) => context.CreateBatchBuilder()
+            .AddQuery(BatchCacheMappedProjection.ReadIdsByAmount(context, minimum))
+            .AddQuery(BatchCacheMappedProjection.ReadIdsByAmount(context, minimum, negated: true))
+            .ExecuteAsync(TestContext.Current.CancellationToken);
+
+        var first = await Run(12.500m);
+        first.Read<int>().Should().BeEquivalentTo(new[] { 1, 2 });
+        first.Read<int>().Should().BeEquivalentTo(new[] { 1, 2 });
+        var templates = context.BatchReadTemplateHits;
+
+        var second = await Run(28.25m);
+        second.Read<int>().Should().Equal(2);
+        second.Read<int>().Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public async Task NativeBatchReusesBothScalarDecimalProjectionsWithCurrentValuesAndNulls()
     {
         using var context = OpenDatabase();
@@ -1731,6 +1797,19 @@ internal static class BatchCacheMappedProjection
 
     internal static QueryCommand<decimal?> ReadRebate(DataContext context, int id)
         => context.From<Row>().Where(row => row.Id == id).Select(row => row.Rebate);
+
+    internal static QueryCommand<int> ReadIdsByAmount(DataContext context, decimal minimum, bool negated = false)
+    {
+        var rows = context.From<Row>();
+        return (negated ? rows.Where(row => !(minimum > row.Amount)) : rows.Where(row => row.Amount >= minimum))
+            .Select(row => row.Id);
+    }
+
+    internal static QueryCommand<int> ReadIdsByRebate(DataContext context, decimal? rebate)
+        => context.From<Row>().Where(row => row.Rebate == rebate).Select(row => row.Id);
+
+    internal static QueryCommand<int> ReadIdsByAdjustedAmount(DataContext context, decimal minimum)
+        => context.From<Row>().Where(row => row.Amount >= minimum + 5m).Select(row => row.Id);
 
     internal sealed record Result(int Id, string? Label, decimal Amount, decimal? Rebate);
 

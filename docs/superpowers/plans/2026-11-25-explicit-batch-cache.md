@@ -27,6 +27,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Native executable identity.** Observe the PostgreSQL batch factory and check that a compatible repeat keeps the exact `DbBatch` and every child. A different batch shape must create its own batch and children.
 - [x] **Negated Boolean columns in read predicates.** Reuse L1 for `!row.Flag` in `WHERE`, including in a compound condition. Keep negated comparisons, computed operands, and negated projections on their existing paths.
 - [x] **Negated direct comparisons in read predicates.** Reuse L1 for a negated comparison between a direct mapped column and a captured non-nullable integer or `bool`. Record the nested placeholder at its final offset, including when the same capture also appears outside `NOT`. Keep negated computed operands outside L1.
+- [x] **Decimal read predicates.** Admit built-in comparisons between a direct mapped `decimal` column and a directly captured `decimal` in `WHERE`, including under `NOT`. Leave nullable and computed operands, untyped accessors, and mutation eligibility on their existing paths.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -191,3 +192,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - PostgreSQL verified four read-template hits and one native executable hit on a repeat with changed bindings. SQL Server verified both cache hits with a negated comparison against a captured `bit` parameter.
 - The core built for `net10.0` and `net11.0`. One frozen build passed 63 SQLite, 18 PostgreSQL 17, two MySQL 8.4, and 12 SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.
 - The same core binary passed all 50 selected unit cases for parameter occurrences, command template reuse, and nullable comparison behavior, reconciled by native xUnit ID without skips.
+
+## Decimal read predicate evidence
+
+- SQLite reused both caches after changing the value and scale of a decimal threshold. Moving the read preserved the L1 hit and returned the row updated since the previous execution. Nullable and computed decimal comparisons returned the expected results without L1 hits.
+- PostgreSQL reused both read templates and the complete native executable with a new decimal value and scale. The two results covered a direct comparison and a negated comparison with the captured value on the left.
+- The core built for `net10.0` and `net11.0`. One frozen build passed 65 SQLite, 19 PostgreSQL 17, two MySQL 8.4, and 12 SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.
