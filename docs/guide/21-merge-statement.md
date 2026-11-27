@@ -184,6 +184,38 @@ PostgreSQL 15+, which has no capture); `THEN DO NOTHING` does not exist on SQL S
 `WHEN NOT MATCHED BY SOURCE` condition may reference only the target row; a matched branch may not rewrite
 the match key; and a database-generated column cannot be an assignment target.
 
+## Return explicit MERGE row images on PostgreSQL 18
+
+Use [raw SQL](14-raw-sql.md) with PostgreSQL 18 `MERGE ... RETURNING old.column, new.column` to request both target images. UPDATE has both images; INSERT has SQL NULL for the missing old image; DELETE has SQL NULL for the missing new image. Map both values to nullable properties when the statement can take different actions. The ordinary builder `Returning` API is unchanged. Raw SQL does not apply NextORM global filters: include the predicates the operation requires and bind input through `ProcedureParameter`:
+
+```csharp
+using var result = context.ExecuteRaw(
+    """
+    MERGE INTO orders AS t
+    USING (VALUES (@id, @amount, @remove)) AS s(id, amount, remove_row)
+    ON t.id = s.id
+    WHEN MATCHED AND s.remove_row THEN DELETE
+    WHEN MATCHED THEN UPDATE SET amount = s.amount
+    WHEN NOT MATCHED AND NOT s.remove_row THEN INSERT (id, amount) VALUES (s.id, s.amount)
+    RETURNING s.id, old.amount AS before_amount, new.amount AS after_amount
+    """, new ProcedureParameter("id", 1), new ProcedureParameter("amount", 15),
+    new ProcedureParameter("remove", false));
+var images = result.Read<MergeImages>();
+```
+
+```csharp
+public sealed class MergeImages
+{
+    public int Id { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int? BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int? AfterAmount { get; set; }
+}
+```
+
 ## Column assignments (expressions)
 
 Both forms accept an explicit assignment set instead of the default "every non-key column, from the same-named source column" rule. A selector must be an anonymous initializer or a typed initializer assignable to the entity; a bare member, an empty initializer or a non-initializer body is rejected with `ArgumentException` (parameter `assignments`) before any SQL is built.
