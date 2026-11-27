@@ -1,10 +1,14 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Data;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using NextORM.Core;
+using NextORM.Postgres;
 using NextORM.Sqlite;
+using Npgsql;
 
 namespace NextORM.Integration.Tests;
 
@@ -1136,13 +1140,21 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     [InlineData(2)]
     public async Task NativeBatchRebindsEveryChildBeforeItsNextExecution(int insertCount)
     {
-        using var context = OpenDatabase();
+        var provider = PostgresTestProvider.Instance;
+        Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
+        using var database = new NpgsqlConnection(PostgresContainer.ConnectionString);
+        using var connection = new BatchTrackingConnection(database);
+        using var context = SeedDatabase(new PostgresDataContext(connection, new DataContextBuilder()));
         context.GetConnection().CanCreateBatch.Should().BeTrue();
         context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
 
         var first = await Run(context, 1, 3, insertCount);
         first.Read<int>().Should().Equal(1);
         first.Read<int>().Should().Equal(3);
+        connection.BatchesCreated.Should().Be(1);
+        DbBatch original = connection.LastBatch.Should().BeOfType<NpgsqlBatch>().Which;
+        original.BatchCommands.Count.Should().Be(3);
+        DbBatchCommand[] children = [original.BatchCommands[0], original.BatchCommands[1], original.BatchCommands[2]];
         context.BatchExecutableCacheHits.Should().Be(0);
         var templates = context.BatchReadTemplateHits;
         var inserts = context.BatchInsertTemplateHits;
@@ -1150,10 +1162,33 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         var second = await Run(context, 2, 3 + insertCount, insertCount);
         second.Read<int>().Should().Equal(2);
         second.Read<int>().Should().Equal(3 + insertCount);
+        connection.BatchesCreated.Should().Be(1);
+        connection.LastBatch.Should().BeSameAs(original);
+        for (var i = 0; i < children.Length; i++)
+        {
+            original.BatchCommands[i].Should().BeSameAs(children[i]);
+        }
         context.BatchExecutableCacheHits.Should().Be(1);
         context.BatchReadTemplateHits.Should().Be(templates + 2);
         context.BatchInsertTemplateHits.Should().Be(inserts + 1);
-        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList()
+
+        var shortened = await context.CreateBatchBuilder().Query(Read(context, 3 + insertCount))
+            .ToListAsync(TestContext.Current.CancellationToken);
+        shortened.Should().Equal(3 + insertCount);
+        connection.BatchesCreated.Should().Be(2);
+        DbBatch replacement = connection.LastBatch.Should().BeOfType<NpgsqlBatch>().Which;
+        replacement.Should().NotBeSameAs(original);
+        replacement.BatchCommands.Count.Should().Be(1);
+        var replacementChild = replacement.BatchCommands[0];
+        foreach (var child in children)
+        {
+            replacementChild.Should().NotBeSameAs(child);
+        }
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        // A prepared Npgsql command needs the real connection when it rebinds.
+        using var verification = new PostgresDataContext(database, new DataContextBuilder());
+        verification.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList()
             .Should().Equal(Enumerable.Range(1, 2 + 2 * insertCount));
     }
 
@@ -1464,7 +1499,11 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     {
         var provider = PostgresTestProvider.Instance;
         Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
-        var context = (DataContext)provider.CreateContext();
+        return SeedDatabase((DataContext)provider.CreateContext());
+    }
+
+    private static DataContext SeedDatabase(DataContext context)
+    {
         try
         {
             context.EnsureConnectionOpen();
@@ -1489,6 +1528,40 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
 
     private static QueryCommand<int> Read(DataContext context, int id)
         => context.From<Row>().Where(row => row.Id == id).Select(row => row.Id);
+
+    // Observe construction at the provider boundary while executing real Npgsql batches.
+    private sealed class BatchTrackingConnection(NpgsqlConnection database) : DbConnection
+    {
+        internal int BatchesCreated { get; private set; }
+        internal DbBatch? LastBatch { get; private set; }
+
+        [AllowNull]
+        public override string ConnectionString
+        {
+            get => database.ConnectionString;
+            set => database.ConnectionString = value;
+        }
+
+        public override string Database => database.Database;
+        public override string DataSource => database.DataSource;
+        public override string ServerVersion => database.ServerVersion;
+        public override ConnectionState State => database.State;
+        public override bool CanCreateBatch => database.CanCreateBatch;
+
+        public override void ChangeDatabase(string databaseName) => database.ChangeDatabase(databaseName);
+        public override void Close() => database.Close();
+        public override void Open() => database.Open();
+        public override Task OpenAsync(CancellationToken cancellationToken) => database.OpenAsync(cancellationToken);
+
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => database.BeginTransaction(isolationLevel);
+        protected override DbCommand CreateDbCommand() => database.CreateCommand();
+
+        protected override DbBatch CreateDbBatch()
+        {
+            BatchesCreated++;
+            return LastBatch = database.CreateBatch();
+        }
+    }
 
     [Table("batch_cache_419")]
     private sealed class Row
