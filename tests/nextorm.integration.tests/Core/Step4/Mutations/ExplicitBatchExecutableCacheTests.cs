@@ -423,15 +423,38 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
-    public void NegatedComparisonWithARepeatedCaptureStaysOffL1()
+    public void NegatedComparisonRebindsEveryOccurrenceAfterTheStepMoves()
+    {
+        using var context = OpenDatabase();
+        QueryCommand<int> ReadBelow(int limit) => context.From<Row>()
+            .Where(row => row.Id <= limit && !(row.Id == limit)).Select(row => row.Id);
+        List<int> Run(int limit) => context.CreateBatchBuilder().Query(ReadBelow(limit)).ToList();
+
+        Run(1).Should().BeEmpty();
+        var templates = context.BatchReadTemplateHits;
+        Run(2).Should().Equal(1);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        var moved = context.CreateBatchBuilder()
+            .AddQuery(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id))
+            .AddQuery(ReadBelow(3)).Execute();
+        moved.Read<int>().Should().Equal(1, 2);
+        moved.Read<int>().Should().BeEquivalentTo(new[] { 1, 2 });
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public void NegatedComputedComparisonKeepsTheExistingPath()
     {
         using var context = OpenDatabase();
         List<int> Run(int limit) => context.CreateBatchBuilder()
-            .Query(context.From<Row>().Where(row => row.Id <= limit && !(row.Id == limit)).Select(row => row.Id))
+            .Query(context.From<Row>().Where(row => row.Id <= limit && !(row.Id * 2 == limit)).Select(row => row.Id))
             .ToList();
 
-        Run(1).Should().BeEmpty();
-        Run(2).Should().Equal(1);
+        Run(2).Should().Equal(2);
+        Run(4).Should().Equal(1);
         context.BatchReadTemplateHits.Should().Be(0);
         context.BatchExecutableCacheHits.Should().Be(1);
     }
@@ -1333,22 +1356,29 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         context.GetConnection().CanCreateBatch.Should().BeTrue();
         context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
         BatchCacheFlags.Seed(context);
-        Task<BatchResult> Run(bool active) => context.CreateBatchBuilder()
-            .AddQuery(BatchCacheFlags.ReadId(context, active))
-            .AddQuery(BatchCacheFlags.ReadId(context, active, negated: true))
-            .AddQuery(BatchCacheFlags.ReadInactiveId(context, active ? 2 : 3))
-            .ExecuteAsync(TestContext.Current.CancellationToken);
+        Task<BatchResult> Run(bool active)
+        {
+            var limit = active ? 1 : 2;
+            return context.CreateBatchBuilder()
+                .AddQuery(BatchCacheFlags.ReadId(context, active))
+                .AddQuery(BatchCacheFlags.ReadId(context, active, negated: true))
+                .AddQuery(BatchCacheFlags.ReadInactiveId(context, limit + 1))
+                .AddQuery(context.From<Row>().Where(row => !(row.Id <= limit)).Select(row => row.Id))
+                .ExecuteAsync(TestContext.Current.CancellationToken);
+        }
 
         var cold = await Run(true);
         cold.Read<int>().Should().Equal(1);
         cold.Read<int>().Should().Equal(2);
         cold.Read<int>().Should().BeEquivalentTo(new[] { 2, 4 });
+        cold.Read<int>().Should().Equal(2);
         var templates = context.BatchReadTemplateHits;
         var warm = await Run(false);
         warm.Read<int>().Should().Equal(2);
         warm.Read<int>().Should().Equal(1);
         warm.Read<int>().Should().Equal(4);
-        context.BatchReadTemplateHits.Should().Be(templates + 3);
+        warm.Read<int>().Should().BeEmpty();
+        context.BatchReadTemplateHits.Should().Be(templates + 4);
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 

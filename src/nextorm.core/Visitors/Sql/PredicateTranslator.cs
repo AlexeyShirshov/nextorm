@@ -84,7 +84,26 @@ internal static class PredicateTranslator
         }
 
         visitor.NeedAliasForColumn = true;
-        visitor.Builder!.Append(visitor.Dialect.MakeBooleanPredicate($"{visitor.Kw("not")} ({RenderPredicate(visitor, node.Operand)})", visitor.IsPredicateContext));
+        var not = visitor.Kw("not");
+        var operand = RenderPredicate(visitor, node.Operand, out var operandRecorder);
+        var predicate = $"{not} ({operand})";
+        var sql = visitor.Dialect.MakeBooleanPredicate(predicate, visitor.IsPredicateContext);
+        var builder = visitor.Builder!;
+        if (operandRecorder is { OccurrenceCount: > 0 })
+        {
+            // Locate the predicate only within this dialect wrapper. The same text or binding
+            // may appear elsewhere in the parent's builder.
+            var offset = sql.IndexOf(predicate, StringComparison.Ordinal);
+            if (offset < 0 || offset != sql.LastIndexOf(predicate, StringComparison.Ordinal))
+            {
+                visitor.Capture!.NotifyUnresolved();
+            }
+            else
+            {
+                visitor.Recorder!.AppendOccurrences(operandRecorder, builder.Length + offset + not.Length + 2);
+            }
+        }
+        builder.Append(sql);
 
         return node;
     }
@@ -130,7 +149,11 @@ internal static class PredicateTranslator
     /// (e.g. EXISTS/ANY/ALL) instead of a scalar one.
     /// </summary>
     internal static string RenderPredicate(BaseExpressionVisitor visitor, Expression expression)
+        => RenderPredicate(visitor, expression, out _);
+
+    private static string RenderPredicate(BaseExpressionVisitor visitor, Expression expression, out SqlParameterTemplateRecorder? recorder)
     {
+        recorder = null;
         // A bare boolean value (a bit column, a CASE, a method call) is not a predicate on a dialect
         // without a boolean type, so it is rendered as a value and the dialect turns it into one.
         if (!visitor.IsParamMode && TypeFacts.IsBoolean(expression.Type) && !TypeFacts.IsPredicate(expression))
@@ -144,7 +167,9 @@ internal static class PredicateTranslator
         using var whereVisitor = new WhereExpressionVisitor(visitor.Options with { DontNeedAlias = false });
         whereVisitor.Visit(expression);
 
-        return whereVisitor.ToString();
+        var sql = whereVisitor.ToString();
+        recorder = whereVisitor.Recorder;
+        return sql;
     }
 
     /// <summary>

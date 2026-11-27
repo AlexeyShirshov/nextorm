@@ -234,6 +234,20 @@ public sealed class ExplicitBatchCaptureCacheTests
     }
 
     [Fact]
+    public void NegatedBitComparisonReusesBothCachesWithTheCurrentBinding()
+    {
+        using var context = OpenFlaggedDatabase();
+        List<int> Run(bool active) => context.CreateBatchBuilder()
+            .Query(context.From<FlaggedRow>().Where(row => !(row.Active == active)).Select(row => row.Id)).ToList();
+
+        Run(true).Should().Equal(2);
+        var templates = context.BatchReadTemplateHits;
+        Run(false).Should().Equal(1);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public void ComputedUpdateCaptureBypassesScopedTemplatesAndStillExecutesOnL2Reuse()
     {
         using var context = OpenDatabase();

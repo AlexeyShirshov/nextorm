@@ -26,12 +26,19 @@ internal static class BatchReadExpression
             BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse } logical
                 => IsSupportedPredicate(row, logical.Left) && IsSupportedPredicate(row, logical.Right),
             BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.Equal or ExpressionType.NotEqual } comparison
-                when IsMappedBooleanCaptureComparison(row, comparison.Left, comparison.Right)
-                    || IsMappedBooleanCaptureComparison(row, comparison.Right, comparison.Left) => true,
-            // The nested predicate renderer needs no placeholders for a direct Boolean column.
-            // Keep negated comparisons and other computed operands on the original path.
+                when IsMappedCaptureComparison(row, comparison.Left, comparison.Right)
+                    || IsMappedCaptureComparison(row, comparison.Right, comparison.Left) => true,
             UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: MemberExpression column }
                 when column.Type == typeof(bool) => IsColumn(row, column),
+            UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: BinaryExpression comparison }
+                => comparison is
+                {
+                    Method: null, Conversion: null,
+                    NodeType: ExpressionType.Equal or ExpressionType.NotEqual
+                        or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
+                        or ExpressionType.LessThan or ExpressionType.LessThanOrEqual,
+                } && (IsMappedCaptureComparison(row, comparison.Left, comparison.Right)
+                    || IsMappedCaptureComparison(row, comparison.Right, comparison.Left)),
             _ => IsSupported(row, node),
         };
 
@@ -142,10 +149,9 @@ internal static class BatchReadExpression
         };
     }
 
-    // Only a direct mapped Boolean column in a WHERE comparison is eligible. Do not widen
-    // scalar SELECT expressions or name-only accessors to include Boolean captures.
-    private static bool IsMappedBooleanCaptureComparison(ParameterExpression row, Expression column, Expression value)
-        => column is MemberExpression && column.Type == typeof(bool) && value.Type == typeof(bool)
+    // Neither a computed operand nor a name-only accessor proves this mapped comparison shape.
+    private static bool IsMappedCaptureComparison(ParameterExpression row, Expression column, Expression value)
+        => column is MemberExpression && column.Type == value.Type
             && IsColumn(row, column) && IsDirectScalarCapture(value);
 
     internal static bool IsDirectScalarCapture(Expression node)
