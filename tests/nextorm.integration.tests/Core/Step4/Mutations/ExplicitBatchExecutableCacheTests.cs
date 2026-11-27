@@ -831,6 +831,22 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void DecimalMutationPredicatesRebindChangingValuesAndScales()
+    {
+        using var context = OpenDatabase();
+        BatchCacheMappedProjection.SeedMutationRows(context);
+
+        BatchCacheMappedProjection.MutateAndReadIds(context, 12.500m, 10, 40.500m).ToList().Should().Equal(2, 4, 10);
+        var updates = context.BatchUpdateTemplateHits;
+        var deletes = context.BatchDeleteTemplateHits;
+        BatchCacheMappedProjection.MutateAndReadIds(context, 28.25m, 20, 51.25m).ToList().Should().Equal(10, 20);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 1);
+        context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        BatchCacheMappedProjection.ReadIds(context).ToList().Should().Equal(10, 20);
+    }
+
+    [Fact]
     public void NullableAndComputedDecimalReadPredicatesStayOffL1()
     {
         using var context = OpenDatabase();
@@ -1494,6 +1510,28 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchRebindsDecimalPredicatesInBothMutations()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        BatchCacheMappedProjection.SeedMutationRows(context);
+        var token = TestContext.Current.CancellationToken;
+
+        var first = await BatchCacheMappedProjection.MutateAndReadIds(context, 12.500m, 10, 40.500m).ToListAsync(token);
+        first.Should().Equal(2, 4, 10);
+        var updates = context.BatchUpdateTemplateHits;
+        var deletes = context.BatchDeleteTemplateHits;
+
+        var second = await BatchCacheMappedProjection.MutateAndReadIds(context, 28.25m, 20, 51.25m).ToListAsync(token);
+        second.Should().Equal(10, 20);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 1);
+        context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        BatchCacheMappedProjection.ReadIds(context).ToList().Should().Equal(10, 20);
+    }
+
+    [Fact]
     public async Task NativeBatchReusesBothScalarDecimalProjectionsWithCurrentValuesAndNulls()
     {
         using var context = OpenDatabase();
@@ -1810,6 +1848,25 @@ internal static class BatchCacheMappedProjection
 
     internal static QueryCommand<int> ReadIdsByAdjustedAmount(DataContext context, decimal minimum)
         => context.From<Row>().Where(row => row.Amount >= minimum + 5m).Select(row => row.Id);
+
+    internal static void SeedMutationRows(DataContext context)
+    {
+        Seed(context);
+        using var setup = context.CreateCommand("""
+            INSERT INTO batch_cache_419_projection (id, amount) VALUES (3, 40.50), (4, 51.25);
+            """);
+        setup.ExecuteNonQuery();
+    }
+
+    internal static BatchQuery<int> MutateAndReadIds(DataContext context, decimal updatedAmount, int newId, decimal deletedAmount)
+        => context.CreateBatchBuilder()
+            .Update(context.CreateUpdateBuilder<Row>()
+                .Where(row => row.Amount >= updatedAmount && updatedAmount >= row.Amount).Set(row => row.Id, newId))
+            .Delete(context.CreateDeleteBuilder<Row>().Where(row => deletedAmount == row.Amount))
+            .Query(ReadIds(context));
+
+    internal static QueryCommand<int> ReadIds(DataContext context)
+        => context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id);
 
     internal sealed record Result(int Id, string? Label, decimal Amount, decimal? Rebate);
 

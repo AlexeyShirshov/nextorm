@@ -248,6 +248,31 @@ public sealed class ExplicitBatchCaptureCacheTests
     }
 
     [Fact]
+    public void DecimalUpdateCaptureReusesTheScopedReadWithCurrentBindings()
+    {
+        using var context = OpenDatabase("""
+            CREATE TABLE #nextorm_batch_cache_419 (id int PRIMARY KEY, score int NOT NULL, amount decimal(12,2) NOT NULL);
+            INSERT INTO #nextorm_batch_cache_419 VALUES (1, 10, 12.50), (2, 20, 28.25);
+            """);
+
+        List<CapturedRow> Run(decimal amount, int score, int id)
+        {
+            var batch = context.CreateBatchBuilder().OutputIntoTableVariable(
+                context.CreateUpdateBuilder<PricedRow>().Where(row => row.Amount == amount)
+                    .Set(row => row.Score, score).Returning(row => new { row.Id, row.Score }),
+                CaptureName, PlainDefinition);
+            return batch.Query(ReadCapture(batch, id)).ToList();
+        }
+
+        Run(12.500m, 11, 1).Should().Equal(new CapturedRow(1, 11));
+        var scoped = context.BatchScopedReadTemplateHits;
+        Run(28.25m, 22, 2).Should().Equal(new CapturedRow(2, 22));
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<PricedRow>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(11, 22);
+    }
+
+    [Fact]
     public void ComputedUpdateCaptureBypassesScopedTemplatesAndStillExecutesOnL2Reuse()
     {
         using var context = OpenDatabase();
@@ -333,5 +358,18 @@ public sealed class ExplicitBatchCaptureCacheTests
 
         [Column("active")]
         public bool Active { get; set; }
+    }
+
+    [Table("#nextorm_batch_cache_419")]
+    private sealed class PricedRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("score")]
+        public int Score { get; set; }
+
+        [Column("amount")]
+        public decimal Amount { get; set; }
     }
 }

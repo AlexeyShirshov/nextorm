@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -130,12 +129,12 @@ internal sealed partial class QueryPlanner
     // compared to a live bindable value; never infer bindability from emitted SQL.
     private static int CountBatchMutationComparisons(ParameterExpression row, Expression node, int budget)
     {
-        if (budget == 0 || node is not BinaryExpression { Method: null, Conversion: null } binary)
+        if (budget == 0 || node is not BinaryExpression { Conversion: null } binary)
         {
             return 0;
         }
 
-        if (binary.NodeType is ExpressionType.AndAlso or ExpressionType.OrElse)
+        if (binary is { Method: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse })
         {
             var left = CountBatchMutationComparisons(row, binary.Left, budget - 1);
             if (left == 0)
@@ -146,19 +145,6 @@ internal sealed partial class QueryPlanner
             return right == 0 ? 0 : left + right;
         }
 
-        return binary is
-        {
-            NodeType: ExpressionType.Equal or ExpressionType.NotEqual
-                or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
-                or ExpressionType.LessThan or ExpressionType.LessThanOrEqual,
-        } && binary.Left.Type == binary.Right.Type
-            && (IsBatchMutationComparison(row, binary.Left, binary.Right)
-                || IsBatchMutationComparison(row, binary.Right, binary.Left))
-            ? 1 : 0;
+        return BatchReadExpression.IsMappedCaptureComparison(row, binary) ? 1 : 0;
     }
-
-    private static bool IsBatchMutationComparison(ParameterExpression row, Expression column, Expression value)
-        => column is MemberExpression { Member: PropertyInfo property, Expression: var source }
-            && ReferenceEquals(source, row) && property.DeclaringType == row.Type
-            && BatchReadExpression.IsDirectScalarCapture(value);
 }

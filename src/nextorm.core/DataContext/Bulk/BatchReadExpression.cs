@@ -123,7 +123,7 @@ internal static class BatchReadExpression
         return node switch
         {
             ConstantExpression { Value: not null } => true,
-            MemberExpression when comparisonOperand => node.Type != typeof(bool) && IsDirectScalarCapture(node),
+            MemberExpression when comparisonOperand => node.Type != typeof(bool) && IsDirectCapture(node),
             BinaryExpression { Method: null, Conversion: null } binary
                 when binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
                     or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
@@ -140,7 +140,7 @@ internal static class BatchReadExpression
         };
     }
 
-    private static bool IsMappedCaptureComparison(ParameterExpression row, BinaryExpression comparison)
+    internal static bool IsMappedCaptureComparison(ParameterExpression row, BinaryExpression comparison)
         => comparison is
         {
             Conversion: null, IsLifted: false,
@@ -154,13 +154,10 @@ internal static class BatchReadExpression
             || IsMappedCaptureComparison(row, comparison.Right, comparison.Left));
 
     // Neither a computed operand nor a name-only accessor proves a direct mapped comparison.
-    // Decimal captures are only eligible for this predicate path, not as scalar expressions or mutation bindings.
+    // Decimal captures are eligible here as predicate operands, not as scalar expressions.
     private static bool IsMappedCaptureComparison(ParameterExpression row, Expression column, Expression value)
         => column is MemberExpression && column.Type == value.Type
             && IsColumn(row, column) && (IsScalar(value.Type) || value.Type == typeof(decimal)) && IsDirectCapture(value);
-
-    internal static bool IsDirectScalarCapture(Expression node)
-        => IsScalar(node.Type) && IsDirectCapture(node);
 
     private static bool IsDirectCapture(Expression node)
         => node is MemberExpression { Member: FieldInfo { IsStatic: false } field, Expression: ConstantExpression closure }

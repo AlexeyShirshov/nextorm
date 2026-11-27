@@ -28,6 +28,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Negated Boolean columns in read predicates.** Reuse L1 for `!row.Flag` in `WHERE`, including in a compound condition. Keep negated comparisons, computed operands, and negated projections on their existing paths.
 - [x] **Negated direct comparisons in read predicates.** Reuse L1 for a negated comparison between a direct mapped column and a captured non-nullable integer or `bool`. Record the nested placeholder at its final offset, including when the same capture also appears outside `NOT`. Keep negated computed operands outside L1.
 - [x] **Decimal read predicates.** Admit built-in comparisons between a direct mapped `decimal` column and a directly captured `decimal` in `WHERE`, including under `NOT`. Leave nullable and computed operands, untyped accessors, and mutation eligibility on their existing paths.
+- [x] **Decimal mutation predicates.** Reuse the same direct mapped `decimal` comparison proof for `UPDATE` and `DELETE`, including SQL Server capture producers. Keep the existing comparison budget and assignment rules.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -198,3 +199,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - SQLite reused both caches after changing the value and scale of a decimal threshold. Moving the read preserved the L1 hit and returned the row updated since the previous execution. Nullable and computed decimal comparisons returned the expected results without L1 hits.
 - PostgreSQL reused both read templates and the complete native executable with a new decimal value and scale. The two results covered a direct comparison and a negated comparison with the captured value on the left.
 - The core built for `net10.0` and `net11.0`. One frozen build passed 65 SQLite, 19 PostgreSQL 17, two MySQL 8.4, and 12 SQL Server 2025 cases. Each selected native xUnit case ID had exactly one passing outcome and no skips.
+
+## Decimal mutation predicate evidence
+
+- SQLite and PostgreSQL reused both mutation templates and the executable after changing the value and scale of each decimal binding. The update rebound both occurrences of its threshold, the delete used the new amount, and the final persisted IDs matched the current writes.
+- SQL Server reused the scoped read and joined executable for an `UPDATE ... OUTPUT INTO` filtered by a different decimal amount. Both the captured output and the persisted scores reflected the new assignments.
+- The core built for `net10.0` and `net11.0`. A frozen integration build passed 66 SQLite, 20 PostgreSQL 17, and 13 SQL Server 2025 cases. A WSL interop failure prevented the two selected MySQL 8.4 cases from starting; both passed after verifying the endpoint and rerunning the identical roster and binaries. All 101 selected native xUnit case IDs had one passing outcome and no skips.
