@@ -278,6 +278,14 @@ internal static class ExtendedScalarFunctionTranslator
             return true;
         }
 
+        if (node.Method.DeclaringType == typeof(PostgresFunctions)
+            && name is (nameof(PostgresFunctions.crc32) or nameof(PostgresFunctions.crc32c))
+            && visitor.Dialect.ScalarFunctions?.Supports(name) == true)
+        {
+            EmitCastArgument(visitor, name, node.Arguments, 0, "bytea");
+            return true;
+        }
+
         ThrowIfRefused(node);
 
         if (name == nameof(PostgresFunctions.error_on_null))

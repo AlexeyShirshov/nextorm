@@ -1012,23 +1012,22 @@ namespace NextORM.Core;
         public long? bit_count(byte[]? bytes) => default!;
 
         /// <summary>
-        /// <c>crc32(bytea)</c> is refused: it was introduced in PostgreSQL 18 and does not exist on the
-        /// pinned 17.11 server (absent from <c>pg_proc</c>; the name fails with <c>42883</c>), so no SQL
-        /// that executes on the target server can be emitted.
+        /// Translates to native <c>crc32(bytea)</c> on explicitly configured PostgreSQL 18 or later.
+        /// Older and unversioned PostgreSQL dialects refuse the call during query preparation.
         /// </summary>
-        /// <returns>Never returns; the call is refused when the query is translated.</returns>
-        public int? crc32(byte[]? bytes) =>
+        /// <returns>The unsigned 32-bit checksum as a <see cref="long"/>, or <see langword="null"/> for SQL NULL.</returns>
+        public long? crc32(byte[]? bytes) =>
             throw new NotSupportedException(
                 "The crc32 function is refused: it was introduced in PostgreSQL 18 and does not exist on " +
                 "the pinned 17.11 server (absent from pg_proc; the name fails with 42883), so no SQL that " +
                 "executes on the target server can be emitted.");
 
         /// <summary>
-        /// <c>crc32c(bytea)</c> is refused for the same reason as <see cref="crc32(byte[])"/>: it is a
-        /// PostgreSQL 18 function absent from the pinned 17.11 server.
+        /// Translates to native <c>crc32c(bytea)</c> on explicitly configured PostgreSQL 18 or later.
+        /// Older and unversioned PostgreSQL dialects refuse the call during query preparation.
         /// </summary>
-        /// <returns>Never returns; the call is refused when the query is translated.</returns>
-        public int? crc32c(byte[]? bytes) =>
+        /// <returns>The unsigned 32-bit checksum as a <see cref="long"/>, or <see langword="null"/> for SQL NULL.</returns>
+        public long? crc32c(byte[]? bytes) =>
             throw new NotSupportedException(
                 "The crc32c function is refused: it was introduced in PostgreSQL 18 and does not exist on " +
                 "the pinned 17.11 server (absent from pg_proc; the name fails with 42883), so no SQL that " +
