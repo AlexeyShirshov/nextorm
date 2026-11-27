@@ -849,6 +849,15 @@ To read a system view, you can supply your own query through the generic raw SQL
 
 For runtime settings, `current_setting` reads a value, `set_config` sets it for the transaction or session, and `pg_settings_get_flags` reports flags for a named setting. These helpers do not manage persistent server configuration. PostgreSQL planner, I/O, and foreign-key check improvements do not require a new NextORM API.
 
+### PostgreSQL 19: WAIT FOR LSN
+
+If your application writes to a PostgreSQL 19 primary and reads from an asynchronous standby, use PostgreSQL's [WAIT command](https://www.postgresql.org/docs/19/sql-wait.html) to understand the replay requirement. NextORM's `ExecuteRaw` and `ExecuteRawAsync` send caller-written SQL through the connection used by the data context. They don't choose a standby, capture the write position, or manage retries or failover. The general raw SQL API isn't evidence of a verified NextORM standby integration.
+
+1. After the write commits on the primary, capture and retain a target log sequence number (LSN) at or after the end of the relevant commit record.
+2. Select the PostgreSQL 19 standby connection yourself. On the standby that will serve the read, issue `WAIT FOR LSN` as a top-level command before the read takes its snapshot or acquires locks. Run the wait outside a transaction block or as its first statement. The default `standby_replay` mode waits for the standby to apply the write-ahead log (WAL) through the target; write or flush alone doesn't establish replay.
+3. Set a positive server `TIMEOUT` to bound the wait; zero or an omitted timeout waits indefinitely on the server. Treat timeout or promotion before reaching the target as an unsuccessful wait, not a signal to read. With `NO_THROW`, check the returned status for `success`, `timeout`, or `not in recovery`; without it, PostgreSQL raises an error for timeout or promotion during the wait. Other errors can still occur.
+4. Read from the selected standby only after success and with a fresh snapshot. If the wait fails or the server role or timeline changes, recheck the destination and whether the target LSN still applies before retrying or choosing a fallback. PostgreSQL compares numeric LSNs, not timelines; your application is responsible for timeline validation when needed.
+
 ## See also
 
 * [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md) - the `PrepareOptions` / `storeInCache` trade-offs.
