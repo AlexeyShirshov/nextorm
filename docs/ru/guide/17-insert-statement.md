@@ -533,6 +533,29 @@ var rows = ctx.CreateInsertBuilder<Order>()
 может вернуть всю строку как [интерфейсную сущность со сгенерированной реализацией](../getting-started/03-entities-and-metadata.md#запросите-интерфейсную-сущность).
 Если нужны только отдельные столбцы, используйте проекцию, например `Returning(x => new { x.Id, x.Name })`.
 
+## Явный возврат образов строки в PostgreSQL 18
+
+При обычной вставке новой строки в PostgreSQL 18 используйте [raw SQL](14-raw-sql.md) с `INSERT ... RETURNING old.column, new.column`. Прежней строки нет, поэтому `old.column` возвращает SQL NULL. Образ `new` содержит вставленные значения. Сопоставьте прежнее значение со свойством, допускающим `null`. Обычный `Returning` билдера по-прежнему возвращает вставленные значения. Raw SQL не применяет глобальные фильтры NextORM: задайте необходимые ограничения в команде и передайте значения через `ProcedureParameter`:
+
+```csharp
+using var result = context.ExecuteRaw(
+    "INSERT INTO orders (id, amount) VALUES (@id, @amount) " +
+    "RETURNING old.amount AS before_amount, new.amount AS after_amount",
+    new ProcedureParameter("id", 1), new ProcedureParameter("amount", 15));
+var images = result.Read<InsertImages>();
+```
+
+```csharp
+public sealed class InsertImages
+{
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int? BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int AfterAmount { get; set; }
+}
+```
+
 ## Запись изменённых строк в таблицу (`OUTPUT INTO`)
 
 SQL Server умеет записывать изменённые строки в существующую таблицу вместо (или в дополнение к)

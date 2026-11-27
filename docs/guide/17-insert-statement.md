@@ -529,6 +529,29 @@ input order of a multi-row insert (SQLite documents the output order as arbitrar
 return the whole row as a [generated interface entity](../getting-started/03-entities-and-metadata.md#query-an-interface-entity).
 If you only need selected columns, use a projection such as `Returning(x => new { x.Id, x.Name })`.
 
+## Return explicit row images on PostgreSQL 18
+
+For a plain insert of a new row on PostgreSQL 18, use [raw SQL](14-raw-sql.md) with `INSERT ... RETURNING old.column, new.column`. There is no previous row: `old.column` is SQL NULL. The `new` image contains the inserted values. Map the old value to a nullable property. Ordinary builder `Returning` still returns the inserted values. Raw SQL does not apply NextORM global query filters; include any required constraints in the statement and bind values with `ProcedureParameter`:
+
+```csharp
+using var result = context.ExecuteRaw(
+    "INSERT INTO orders (id, amount) VALUES (@id, @amount) " +
+    "RETURNING old.amount AS before_amount, new.amount AS after_amount",
+    new ProcedureParameter("id", 1), new ProcedureParameter("amount", 15));
+var images = result.Read<InsertImages>();
+```
+
+```csharp
+public sealed class InsertImages
+{
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int? BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int AfterAmount { get; set; }
+}
+```
+
 ## Writing the modified rows into a table (`OUTPUT INTO`)
 
 SQL Server can write the modified rows into an existing table instead of (or in addition to) returning
