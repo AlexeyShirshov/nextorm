@@ -43,16 +43,16 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         => entities.Where(x => x.Id > floor).Select(x => x.Id);
 
     // Two textual call sites compile into two distinct display classes, which the plan key includes.
-    private static QueryCommand<long> ComplexAboveAtSiteA(EntityBuilder<IComplexEntity> entities)
+    private static QueryCommand<long> ComplexAboveAtSiteA(EntityBuilder<IComplexEntity> entities, long floor)
     {
-        var floor = 1L;
-        return entities.Where(x => x.Id > floor).Select(x => x.Id);
+        var captured = floor;
+        return entities.Where(x => x.Id > captured).Select(x => x.Id);
     }
 
-    private static QueryCommand<long> ComplexAboveAtSiteB(EntityBuilder<IComplexEntity> entities)
+    private static QueryCommand<long> ComplexAboveAtSiteB(EntityBuilder<IComplexEntity> entities, long floor)
     {
-        var floor = 1L;
-        return entities.Where(x => x.Id > floor).Select(x => x.Id);
+        var captured = floor;
+        return entities.Where(x => x.Id > captured).Select(x => x.Id);
     }
 
     private static QueryCommand<long> ComplexByString(EntityBuilder<IComplexEntity> entities, string? name)
@@ -73,7 +73,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         Rows(first).Should().Equal(1L, 2L, 3L);
 
         var second = Prepare(ComplexAbove(_sut.ComplexEntity, 1));
-        second.Should().BeSameAs(first, "a captured value is not part of the plan key");
+        second.PlanOf().Should().BeSameAs(first.PlanOf(), "a captured value is not part of the plan key");
         Rows(second).Should().Equal(2L, 3L);
     }
 
@@ -82,20 +82,27 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var siteA = ComplexAboveAtSiteA(_sut.ComplexEntity);
-        var siteB = ComplexAboveAtSiteB(_sut.ComplexEntity);
+        var siteA = ComplexAboveAtSiteA(_sut.ComplexEntity, 1);
+        var siteB = ComplexAboveAtSiteB(_sut.ComplexEntity, 1);
 
         var preparedA = Prepare(siteA);
         Rows(preparedA).Should().Equal(2L, 3L);
 
         var preparedB = Prepare(siteB);
-        preparedB.Should().NotBeSameAs(preparedA,
+        preparedB.PlanOf().Should().NotBeSameAs(preparedA.PlanOf(),
             "each closure site owns a distinct display-class type in the key");
 
         siteA.GetQueryPlanEqualityComparer().Equals(siteA, siteB).Should()
             .BeFalse("distinct closure sites are distinct plans even when the shape is identical");
 
         Rows(preparedB).Should().Equal(2L, 3L);
+
+        var warmA = Prepare(ComplexAboveAtSiteA(_sut.ComplexEntity, 2));
+        var warmB = Prepare(ComplexAboveAtSiteB(_sut.ComplexEntity, 0));
+        warmA.PlanOf().Should().BeSameAs(preparedA.PlanOf());
+        warmB.PlanOf().Should().BeSameAs(preparedB.PlanOf());
+        Rows(warmA).Should().Equal(3L);
+        Rows(warmB).Should().Equal(1L, 2L, 3L);
     }
 
     [Fact]
@@ -103,12 +110,26 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var first = Prepare(_sut.ComplexEntity.Where(x => x.Id > 1).Select(x => x.Id));
+        var low = 1L;
+        var high = 3L;
+        var greaterQuery = _sut.ComplexEntity.Where(x => x.Id > low).OrderBy(x => x.Id).Select(x => x.Id);
+        var betweenQuery = _sut.ComplexEntity.Where(x => x.Id >= low + 1 && x.Id <= high)
+            .OrderBy(x => x.Id).Select(x => x.Id);
+        var first = Prepare(greaterQuery);
         Rows(first).Should().Equal(2L, 3L);
 
-        var changed = Prepare(_sut.ComplexEntity.Where(x => x.Id >= 2 && x.Id <= 3).Select(x => x.Id));
-        changed.Should().NotBeSameAs(first, "a different predicate shape is a different plan");
+        var changed = Prepare(betweenQuery);
+        changed.PlanOf().Should().NotBeSameAs(first.PlanOf(), "a different predicate shape is a different plan");
         Rows(changed).Should().Equal(2L, 3L);
+
+        low = 2;
+        high = 2;
+        var warmGreater = Prepare(greaterQuery);
+        var warmBetween = Prepare(betweenQuery);
+        warmGreater.PlanOf().Should().BeSameAs(first.PlanOf());
+        warmBetween.PlanOf().Should().BeSameAs(changed.PlanOf());
+        Rows(warmGreater).Should().Equal(3L);
+        Rows(warmBetween).Should().BeEmpty();
     }
 
     [Fact]
@@ -120,7 +141,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         Rows(first).Should().Equal(1L, 2L, 3L);
 
         var projected = Prepare(_sut.ComplexEntity.OrderBy(x => x.Id).Select(x => new { x.Id, x.Int }));
-        projected.Should().NotBeSameAs(first, "a scalar projection and an anonymous projection are different plans");
+        projected.PlanOf().Should().NotBeSameAs(first.PlanOf(), "a scalar projection and an anonymous projection are different plans");
 
         var rows = Rows(projected);
         rows.Should().HaveCount(3);
@@ -136,7 +157,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         Rows(first).Should().Equal(null, 1, 1);
 
         var coalesced = Prepare(_sut.ComplexEntity.OrderBy(x => x.Id).Select(x => x.Int ?? -1));
-        coalesced.Should().NotBeSameAs(first, "a nullable and a non-nullable projection are different plans");
+        coalesced.PlanOf().Should().NotBeSameAs(first.PlanOf(), "a nullable and a non-nullable projection are different plans");
         Rows(coalesced).Should().Equal(-1, 1, 1);
     }
 
@@ -149,7 +170,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         Rows(first).Should().Equal(1L, 2L, 3L);
 
         var descending = Prepare(_sut.ComplexEntity.OrderByDescending(x => x.Id).Select(x => x.Id));
-        descending.Should().NotBeSameAs(first, "the sort direction is part of the plan");
+        descending.PlanOf().Should().NotBeSameAs(first.PlanOf(), "the sort direction is part of the plan");
         Rows(descending).Should().Equal(3L, 2L, 1L);
     }
 
@@ -162,7 +183,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         Rows(first).Should().Equal(1L, 2L, 3L);
 
         var reversed = Prepare(_sut.ComplexEntity.OrderBy(x => x.Int).OrderByDescending(x => x.Id).Select(x => x.Id));
-        reversed.Should().NotBeSameAs(first, "the appended ordering key participates in the plan");
+        reversed.PlanOf().Should().NotBeSameAs(first.PlanOf(), "the appended ordering key participates in the plan");
         Rows(reversed).Should().Equal(1L, 3L, 2L);
     }
 
@@ -181,7 +202,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
             .Where(s => s.Id <= 3)
             .LeftJoin(_sut.ComplexEntity, (s, c) => s.Id == c.Id)
             .Select(p => p.Item2.Id));
-        left.Should().NotBeSameAs(inner, "the join kind is part of the plan");
+        left.PlanOf().Should().NotBeSameAs(inner.PlanOf(), "the join kind is part of the plan");
         Rows(left).OrderBy(x => x).Should().Equal(1L, 2L, 3L);
     }
 
@@ -190,16 +211,27 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var inclusive = Prepare(_sut.ComplexEntity
+        var shift = 0L;
+        var inclusiveQuery = _sut.ComplexEntity
             .OrderBy(x => x.Id)
-            .Select(x => new { x.Id, Cnt = _sut.SimpleEntity.Where(s => s.Id <= x.Id).Count() }));
+            .Select(x => new { x.Id, Cnt = _sut.SimpleEntity.Where(s => s.Id <= x.Id + shift).Count() });
+        var shiftedQuery = _sut.ComplexEntity
+            .OrderBy(x => x.Id)
+            .Select(x => new { x.Id, Cnt = _sut.SimpleEntity.Where(s => s.Id < x.Id + 1 + shift).Count() });
+        var inclusive = Prepare(inclusiveQuery);
         Rows(inclusive).Select(r => r.Cnt).Should().Equal(1, 2, 3);
 
-        var shifted = Prepare(_sut.ComplexEntity
-            .OrderBy(x => x.Id)
-            .Select(x => new { x.Id, Cnt = _sut.SimpleEntity.Where(s => s.Id < x.Id + 1).Count() }));
-        shifted.Should().NotBeSameAs(inclusive, "the correlated subquery predicate is part of the plan");
+        var shifted = Prepare(shiftedQuery);
+        shifted.PlanOf().Should().NotBeSameAs(inclusive.PlanOf(), "the correlated subquery predicate is part of the plan");
         Rows(shifted).Select(r => r.Cnt).Should().Equal(1, 2, 3);
+
+        shift = 2;
+        var warmInclusive = Prepare(inclusiveQuery);
+        var warmShifted = Prepare(shiftedQuery);
+        warmInclusive.PlanOf().Should().BeSameAs(inclusive.PlanOf());
+        warmShifted.PlanOf().Should().BeSameAs(shifted.PlanOf());
+        Rows(warmInclusive).Select(r => r.Cnt).Should().Equal(3, 4, 5);
+        Rows(warmShifted).Select(r => r.Cnt).Should().Equal(3, 4, 5);
     }
 
     [Fact]
@@ -218,7 +250,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         var distinctKeys = Prepare(_sut.ComplexEntity
             .GroupBy(x => new { x.Int, x.String })
             .Select(g => new { g.Int, Count = SqlFunctions.Sql.count() }));
-        distinctKeys.Should().NotBeSameAs(scalar, "a grouping key with an extra member is a different plan");
+        distinctKeys.PlanOf().Should().NotBeSameAs(scalar.PlanOf(), "a grouping key with an extra member is a different plan");
         var distinctRows = Rows(distinctKeys);
         distinctRows.Should().HaveCount(3);
         distinctRows.Should().OnlyContain(r => r.Count == 1);
@@ -237,7 +269,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         var summed = Prepare(_sut.ComplexEntity
             .GroupBy(x => x.Int)
             .Select(g => new { g.Int, Value = SqlFunctions.Sql.sum(g.Id) }));
-        summed.Should().NotBeSameAs(counted, "a different aggregate is a different plan");
+        summed.PlanOf().Should().NotBeSameAs(counted.PlanOf(), "a different aggregate is a different plan");
         var rows = Rows(summed);
         rows.Should().HaveCount(2);
         rows.Single(r => r.Int == null).Value.Should().Be(1L);
@@ -254,11 +286,11 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
             "a captured null uses the approved total comparison, so it matches the row whose string is NULL");
 
         var matched = Prepare(ComplexByString(_sut.ComplexEntity, "xxx"));
-        matched.Should().BeSameAs(first, "a null-to-value closure change keeps the same plan shape");
+        matched.PlanOf().Should().BeSameAs(first.PlanOf(), "a null-to-value closure change keeps the same plan shape");
         Rows(matched).Should().Equal(2L);
 
         var backToNull = Prepare(ComplexByString(_sut.ComplexEntity, null));
-        backToNull.Should().BeSameAs(first);
+        backToNull.PlanOf().Should().BeSameAs(first.PlanOf());
         Rows(backToNull).Should().Equal(3L);
     }
 
@@ -272,11 +304,11 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
             "a captured null uses the approved total comparison, so it matches the row whose int is NULL");
 
         var matched = Prepare(ComplexByNullableInt(_sut.ComplexEntity, 1));
-        matched.Should().BeSameAs(first, "a null-to-value closure change keeps the same plan shape");
+        matched.PlanOf().Should().BeSameAs(first.PlanOf(), "a null-to-value closure change keeps the same plan shape");
         Rows(matched).Should().Equal(2L, 3L);
 
         var other = Prepare(ComplexByNullableInt(_sut.ComplexEntity, 2));
-        other.Should().BeSameAs(first);
+        other.PlanOf().Should().BeSameAs(first.PlanOf());
         Rows(other).Should().BeEmpty();
     }
 
@@ -319,7 +351,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
             .OrderBy(o => o.Id)
             .LeftJoin(_sut.AliasPerson, (o, p) => o.BuyerId == p.Id)
             .Select(j => new { j.Item1.Id, j.Item2.Name }));
-        matches.Should().NotBeSameAs(noMatches, "a different join condition is a different plan");
+        matches.PlanOf().Should().NotBeSameAs(noMatches.PlanOf(), "a different join condition is a different plan");
 
         var names = Rows(matches).Select(r => r.Name).ToList();
         names.Should().Equal("Buyer", "Approver");
@@ -334,7 +366,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         Rows(first).Should().Equal(1, 2);
 
         var secondPage = Prepare(Page(_sut.SimpleEntityAsClass, 2, 2));
-        secondPage.Should().NotBeSameAs(first, "limit and offset are part of the plan key");
+        secondPage.PlanOf().Should().NotBeSameAs(first.PlanOf(), "limit and offset are part of the plan key");
         Rows(secondPage).Should().Equal(3, 4);
     }
 
@@ -355,7 +387,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
             .Where(x => SqlFunctions.Sql.@in(x.Id, ids))
             .OrderBy(x => x.Id)
             .Select(x => x.Id));
-        grown.Should().NotBeSameAs(first, "a changed IN cardinality is a different plan shape");
+        grown.PlanOf().Should().NotBeSameAs(first.PlanOf(), "a changed IN cardinality is a different plan shape");
         Rows(grown).Should().Equal(1L, 2L, 3L);
     }
 
@@ -370,7 +402,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
 
         ids[0] = 3;
         var rebound = Prepare(_sut.ComplexEntity.Where(x => SqlFunctions.Sql.@in(x.Id, ids)).Select(x => x.Id));
-        rebound.Should().BeSameAs(first, "an unchanged IN cardinality is the same plan shape");
+        rebound.PlanOf().Should().BeSameAs(first.PlanOf(), "an unchanged IN cardinality is the same plan shape");
         Rows(rebound).Should().Equal(3L);
     }
 
@@ -386,7 +418,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         Rows(preparedFirst).Should().Equal(1L, 2L, 3L);
 
         var preparedSecond = Prepare(second);
-        preparedSecond.Should().BeSameAs(preparedFirst);
+        preparedSecond.PlanOf().Should().BeSameAs(preparedFirst.PlanOf());
         Rows(preparedSecond).Should().Equal(3L);
 
         var comparer = first.GetQueryPlanEqualityComparer();
@@ -406,7 +438,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         Rows(preparedScalar).Should().Equal(1L, 2L, 3L);
 
         var preparedAnonymous = Prepare(anonymous);
-        preparedAnonymous.Should().NotBeSameAs(preparedScalar);
+        preparedAnonymous.PlanOf().Should().NotBeSameAs(preparedScalar.PlanOf());
         Rows(preparedAnonymous).Should().HaveCount(3);
 
         anonymous.GetQueryPlanEqualityComparer().Equals(anonymous, scalar).Should()

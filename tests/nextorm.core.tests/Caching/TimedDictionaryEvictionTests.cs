@@ -34,6 +34,34 @@ public class TimedDictionaryEvictionTests
     /// <summary>Key marker for the untimed-semantics control; used by no other scenario.</summary>
     private sealed class UntimedEntryMarker;
 
+    private sealed class FluentShardKeyRow
+    {
+        public int TenantId { get; set; }
+    }
+
+    [Fact]
+    public void Expiration_ShouldNotDropAFluentShardKey()
+    {
+        var previous = WithWindow();
+        try
+        {
+            var router = new ShardRouter(new ShardTopology(8));
+            using var context = new InMemoryDataContext();
+            context.From<FluentShardKeyRow>(map => map.HasShardKey(x => x.TenantId));
+
+            DataContextCache.ExpireTimedEntriesForTesting();
+
+            router.IsSharded(typeof(FluentShardKeyRow)).Should().BeTrue();
+            router.GetShardKey(typeof(FluentShardKeyRow)).Select(property => property.Name)
+                .Should().Equal(nameof(FluentShardKeyRow.TenantId));
+        }
+        finally
+        {
+            DataContextCache.Metadata.Remove(typeof(FluentShardKeyRow));
+            DataContextCache.CacheSlidingExpiration = previous;
+        }
+    }
+
     private sealed record FiveCacheKeys(
         Type MetadataKey,
         Type TvpKey,
@@ -263,7 +291,7 @@ public class TimedDictionaryEvictionTests
         var filterAccessors = (IDictionary<string, Func<IDataContext, object>>)typeof(DataContextCache)
             .GetField("_queryFilterContextAccessors", PrivateStatic)!
             .GetValue(null)!;
-        var generationField = typeof(QueryPlanStore).GetField("_generation", PrivateStatic)!;
+        var storeField = typeof(QueryPlanStore).GetField("_store", PrivateStatic)!;
 
         var accessor = (Func<IDataContext, object>)(_ => new object());
         plainMetadata.Clear();
@@ -273,7 +301,7 @@ public class TimedDictionaryEvictionTests
 
         var plainMetadataCount = plainMetadata.Count;
         var filterAccessorsCount = filterAccessors.Count;
-        var generationBefore = (long)generationField.GetValue(null)!;
+        var storeBefore = storeField.GetValue(null);
 
         var previous = WithWindow();
         try
@@ -293,7 +321,7 @@ public class TimedDictionaryEvictionTests
             filterAccessors["sentinel"].Should().BeSameAs(accessor);
 
             // QueryPlanStore is not invalidated by the hook.
-            ((long)generationField.GetValue(null)!).Should().Be(generationBefore);
+            storeField.GetValue(null).Should().BeSameAs(storeBefore);
 
             // The hook delegates only to the five timed stores (DataContextCache.cs:151-155).
         }

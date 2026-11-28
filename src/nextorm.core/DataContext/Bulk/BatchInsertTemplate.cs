@@ -110,6 +110,7 @@ internal static class BatchInsertTemplate
 
         var settings = new BatchTemplateCache.Settings(BatchTemplateCache.Stamp(dialect), null, naming is not null,
             command.TableName, command.TableSchema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Insert);
-        return new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, new ShapeKey(tokens, [], hash.ToHashCode())), null, 0);
+        var shape = new ShapeKey(default, tokens, [], hash.ToHashCode());
+        return new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, shape), null, 0);
     }
 }

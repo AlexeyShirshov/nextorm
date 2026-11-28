@@ -101,7 +101,7 @@ internal sealed partial class QueryPlanner
         }
 
         if (source.EntityType != entityType || (source.From is not null && !ReferenceEquals(source.From, from))
-            || source.ReferencedQueries is { Count: > 0 } || source.HasUnkeyedScalarInValues
+            || source.ReferencedQueries is { Count: > 0 } || source.HasUnkeyedSqlShape
             || source.HasUnkeyedTupleInValues || source.HasTopLevelInValues
             || source.ResolvedQuoteIdentifiers != quoteIdentifiers || source.ResolvedKeywordCase != keywordCase
             || !ReferenceEquals(source.ResolvedNamingConvention, naming)

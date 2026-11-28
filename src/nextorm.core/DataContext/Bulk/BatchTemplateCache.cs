@@ -50,6 +50,7 @@ internal static class BatchTemplateCache
         internal ShapeKey Shape => _shape;
 
         public bool Equals(Key other) => _settings == other._settings && _shape.Hash == other._shape.Hash
+            && _shape.Header == other._shape.Header
             && _shape.Tokens.AsSpan().SequenceEqual(other._shape.Tokens);
 
         public override bool Equals(object? obj) => obj is Key other && Equals(other);

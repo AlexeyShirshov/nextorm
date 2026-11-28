@@ -1431,7 +1431,7 @@ public class SqlGenerationTests
         QueryCommand<long[]> Build() => e.Select(x => SqlFunctions.ClickHouse.top_k(k, x.Id));
 
         _ = ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
-        var second = (DbPreparedQueryCommand<long[]>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        var second = BoundQueryInvocation<long[]>.GetPlan(ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None))!;
 
         Normalize(second.DbCommand.CommandText).Should().Contain("cast(topK(@k)(id) as Array(Int64))");
     }
@@ -1448,7 +1448,7 @@ public class SqlGenerationTests
             .Select(x => SqlFunctions.ClickHouse.quantiles(new[] { 0.5 }, x.Id));
 
         _ = ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
-        var second = (DbPreparedQueryCommand<double[]>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        var second = BoundQueryInvocation<double[]>.GetPlan(ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None))!;
 
         Normalize(second.DbCommand.CommandText).Should().Contain("quantiles(0.5)(id)");
     }
@@ -1690,11 +1690,11 @@ public class SqlGenerationTests
 
         _ = ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
         dict = "dict2";
-        var second = (DbPreparedQueryCommand<ulong[]>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        var second = (BoundQueryInvocation<ulong[]>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
 
-        Normalize(second.DbCommand.CommandText).Should().Contain("dictGetHierarchy(@dict, id)");
-        second.DbCommand.Parameters.Count.Should().Be(1);
-        second.DbCommand.Parameters["dict"].Value.Should().Be("dict2");
+        Normalize(second.Plan.CommandText).Should().Contain("dictGetHierarchy(@dict, id)");
+        second.Plan.DbCommandParams[0].ParameterName.Should().Be("dict");
+        second.Values.Should().Equal(["dict2"]);
     }
 
     [Fact]
@@ -2608,7 +2608,7 @@ public class SqlGenerationTests
         QueryCommand<Tuple<int, int>> Build() => e.Select(x => Tuple.Create(x.Id, extra));
 
         _ = ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
-        var second = (DbPreparedQueryCommand<Tuple<int, int>>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        var second = BoundQueryInvocation<Tuple<int, int>>.GetPlan(ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None))!;
 
         Normalize(second.DbCommand.CommandText).Should().Contain("tuple(id, @extra)");
     }
@@ -2623,7 +2623,7 @@ public class SqlGenerationTests
         QueryCommand<int> Build() => e.Where(x => x.Id > min).Select(x => x.Pair.Item1);
 
         _ = ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
-        var second = (DbPreparedQueryCommand<int>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        var second = BoundQueryInvocation<int>.GetPlan(ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None))!;
 
         Normalize(second.DbCommand.CommandText).Should().Contain("tupleElement(pair, 1)");
     }
@@ -2845,6 +2845,25 @@ public class SqlGenerationTests
 
         SqlOf(ctx, e.ArrayJoin(x => x.Tags).Select(x => new { x.Id }))
             .Should().Contain(" array join tags");
+    }
+
+    [Fact]
+    public void ArrayJoinClause_ShouldRetainItsExpressionsInTheCachedPlanKey()
+    {
+        using var ctx = ClickHouseTestContext.Create();
+        var entity = ctx.From<IArrayEntity>();
+
+        DbPreparedQueryCommand<T> Plan<T>(QueryCommand<T> query)
+            => BoundQueryInvocation<T>.GetPlan(ctx.GetPreparedQueryCommand(query, false, true, CancellationToken.None))!;
+
+        var tags = Plan(entity.ArrayJoin(x => x.Tags).Select(x => x.Id));
+        var sameTags = Plan(entity.ArrayJoin(x => x.Tags).Select(x => x.Id));
+        var numbers = Plan(entity.ArrayJoin(x => x.Nums).Select(x => x.Id));
+
+        sameTags.Should().BeSameAs(tags);
+        numbers.Should().NotBeSameAs(tags);
+        tags.CommandText.Should().Contain(" array join tags");
+        numbers.CommandText.Should().Contain(" array join nums");
     }
 
     [Fact]

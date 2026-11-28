@@ -48,10 +48,16 @@ public class D199ScalarInPlanCacheTests
     }
 
     private static DbPreparedQueryCommand<T> Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
-        => (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, Ct);
+        => PlanOf(PrepareInvocation(ctx, cmd));
 
-    private static int ParamCount<T>(DbPreparedQueryCommand<T> command)
-        => command.DbCommandParams.Cast<DbParameter>().Count();
+    private static IPreparedQueryCommand<T> PrepareInvocation<T>(IDataContext ctx, QueryCommand<T> cmd)
+        => ctx.GetPreparedQueryCommand(cmd, false, true, Ct);
+
+    private static DbPreparedQueryCommand<T> PlanOf<T>(IPreparedQueryCommand<T> command)
+        => BoundQueryInvocation<T>.GetPlan(command)!;
+
+    private static int ParamCount<T>(IPreparedQueryCommand<T> command)
+        => PlanOf(command).DbCommandParams.Count;
 
     // ------------------------------------------------------------------ scalar captured-collection builders
 
@@ -191,11 +197,8 @@ public class D199ScalarInPlanCacheTests
         }
     }
 
-    // A captured scalar list in HAVING / JOIN ON / SELECT / a nested referenced subquery is not folded
-    // into the plan key. Changing the captured contents between equivalent executions must rebuild the
-    // SQL and follow the current values; the persistent command policy must stay enabled.
     [Fact]
-    public void UnkeyedCapturedScalarIn_ShouldBypassCacheAndReflectChangedValues()
+    public void CapturedScalarInOutsideRootWhere_ShouldCacheByRenderedShape()
     {
         var (ctx, path) = CreateDb();
         try
@@ -208,49 +211,51 @@ public class D199ScalarInPlanCacheTests
             // HAVING
             _values = [1, 3];
             var havingCmd1 = HavingFieldScalar(e);
-            var having1 = Prepare(ctx, havingCmd1);
+            var having1 = PrepareInvocation(ctx, havingCmd1);
             ParamCount(having1).Should().Be(2);
             ctx.ToList(having1).OrderBy(x => x).Should().Equal(1L, 3L);
 
             _values = [2];
             var havingCmd2 = HavingFieldScalar(e);
-            var having2 = Prepare(ctx, havingCmd2);
+            var having2 = PrepareInvocation(ctx, havingCmd2);
             ParamCount(having2).Should().Be(1);
             ctx.ToList(having2).Should().Equal(2L);
-            ReferenceEquals(having1, having2).Should().BeFalse(
-                "a scalar IN in HAVING is not folded into the plan key");
-            havingCmd2.Cache.Should().BeTrue(
-                "the call-local bypass must not flip the persistent command policy");
+            PlanOf(having2).Should().NotBeSameAs(PlanOf(having1), "a different list length changes the SQL");
+            havingCmd2.Cache.Should().BeTrue();
 
             // JOIN ON
             _values = [1, 3];
-            var join1 = Prepare(ctx, JoinFieldScalar(simple, complex));
+            var join1 = PrepareInvocation(ctx, JoinFieldScalar(simple, complex));
             ctx.ToList(join1).OrderBy(x => x).Should().Equal(1, 3);
 
             _values = [2];
             var joinCmd2 = JoinFieldScalar(simple, complex);
-            var join2 = Prepare(ctx, joinCmd2);
+            var join2 = PrepareInvocation(ctx, joinCmd2);
             ctx.ToList(join2).Should().Equal(2);
-            ReferenceEquals(join1, join2).Should().BeFalse(
-                "a scalar IN in a JOIN condition is not folded into the plan key");
+            PlanOf(join2).Should().NotBeSameAs(PlanOf(join1));
             joinCmd2.Cache.Should().BeTrue();
 
             // SELECT
             _values = [1, 3];
-            var select1 = Prepare(ctx, SelectFieldScalar(e));
+            var select1 = PrepareInvocation(ctx, SelectFieldScalar(e));
             ctx.ToList(select1).Should().Equal(true, false, true);
 
             _values = [2];
             var selectCmd2 = SelectFieldScalar(e);
-            var select2 = Prepare(ctx, selectCmd2);
+            var select2 = PrepareInvocation(ctx, selectCmd2);
             ctx.ToList(select2).Should().Equal(false, true, false);
-            ReferenceEquals(select1, select2).Should().BeFalse(
-                "a scalar IN in a SELECT column is not folded into the plan key");
+            PlanOf(select2).Should().NotBeSameAs(PlanOf(select1));
             selectCmd2.Cache.Should().BeTrue();
+
+            _values = [2, 3];
+            var select3 = PrepareInvocation(ctx, SelectFieldScalar(e));
+            PlanOf(select3).Should().BeSameAs(PlanOf(select1));
+            ctx.ToList(select3).Should().Equal(false, true, true);
+            ctx.ToList(select1).Should().Equal(true, false, true);
 
             // nested referenced subquery: the scalar list sits in the referenced command's HAVING
             _values = [1, 3];
-            var nested1 = Prepare(ctx, NestedHavingFieldScalar(e, ctx));
+            var nested1 = PrepareInvocation(ctx, NestedHavingFieldScalar(e, ctx));
             ParamCount(nested1).Should().Be(2, "the referenced HAVING shape has two values");
             var nestedResult1 = ctx.ToList(nested1);
             nestedResult1.Should().HaveCount(3);
@@ -259,10 +264,9 @@ public class D199ScalarInPlanCacheTests
 
             _values = [2];
             var nestedCmd2 = NestedHavingFieldScalar(e, ctx);
-            var nested2 = Prepare(ctx, nestedCmd2);
+            var nested2 = PrepareInvocation(ctx, nestedCmd2);
             ParamCount(nested2).Should().Be(1, "the changed referenced HAVING shape has one value");
-            ReferenceEquals(nested1, nested2).Should().BeFalse(
-                "a scalar IN in a nested referenced HAVING is not folded into the owning plan key");
+            PlanOf(nested2).Should().NotBeSameAs(PlanOf(nested1));
             ctx.ToList(nested2).Distinct().Should().Equal(2L);
             nestedCmd2.Cache.Should().BeTrue();
         }
@@ -286,28 +290,31 @@ public class D199ScalarInPlanCacheTests
 
             _values = [1, 3];
             var list1 = Prepare(ctx, WhereFieldScalar(e));
-            var list2 = Prepare(ctx, WhereFieldScalar(e));
-            ReferenceEquals(list1, list2).Should().BeTrue(
+            var list2 = PrepareInvocation(ctx, WhereFieldScalar(e));
+            var list2Plan = BoundQueryInvocation<long>.GetPlan(list2);
+            list2Plan.Should().BeSameAs(list1,
                 "a captured scalar list in WHERE is shape-keyed and cacheable");
             ctx.ToList(list2).OrderBy(x => x).Should().Equal(1L, 3L);
 
             _array = [2L, 3L];
             var array1 = Prepare(ctx, WhereFieldArray(e));
-            var array2 = Prepare(ctx, WhereFieldArray(e));
-            ReferenceEquals(array1, array2).Should().BeTrue(
+            var array2 = PrepareInvocation(ctx, WhereFieldArray(e));
+            var array2Plan = BoundQueryInvocation<long>.GetPlan(array2);
+            array2Plan.Should().BeSameAs(array1,
                 "a captured scalar array in WHERE is shape-keyed and cacheable");
             ctx.ToList(array2).OrderBy(x => x).Should().Equal(2L, 3L);
 
             _values = [2];
-            var list3 = Prepare(ctx, WhereFieldScalar(e));
-            ReferenceEquals(list2, list3).Should().BeFalse(
+            var list3 = PrepareInvocation(ctx, WhereFieldScalar(e));
+            var list3Plan = BoundQueryInvocation<long>.GetPlan(list3)!;
+            ReferenceEquals(list2Plan, list3Plan).Should().BeFalse(
                 "a changed captured scalar WHERE shape re-keys the plan");
-            list3.DbCommand.CommandText.Replace("\r\n", "\n").Should().Contain(" in (");
+            list3Plan.CommandText.Replace("\r\n", "\n").Should().Contain(" in (");
             ctx.ToList(list3).Should().Equal(2L);
 
             _array = [2L, 3L, 99L];
-            var array3 = Prepare(ctx, WhereFieldArray(e));
-            ReferenceEquals(array2, array3).Should().BeFalse(
+            var array3 = PrepareInvocation(ctx, WhereFieldArray(e));
+            ReferenceEquals(array2Plan, BoundQueryInvocation<long>.GetPlan(array3)).Should().BeFalse(
                 "a changed captured scalar array shape re-keys the plan");
             ctx.ToList(array3).OrderBy(x => x).Should().Equal(2L, 3L);
         }
@@ -332,7 +339,7 @@ public class D199ScalarInPlanCacheTests
 
             var select = e.Select(x => new long[] { 1, 3 }.Contains(x.Id));
             var select1 = Prepare(ctx, select);
-            select.HasUnkeyedScalarInValues.Should().BeFalse(
+            select.HasUnkeyedSqlShape.Should().BeFalse(
                 "an inline array is part of the expression shape and must not trigger call-local suppression");
             select.Cache.Should().BeTrue();
             ctx.ToList(select1).Should().Equal(true, false, true);
@@ -343,7 +350,7 @@ public class D199ScalarInPlanCacheTests
 
             var where = e.Where(x => new long[] { 1, 3 }.Contains(x.Id)).Select(x => x.Id);
             var where1 = Prepare(ctx, where);
-            where.HasUnkeyedScalarInValues.Should().BeFalse(
+            where.HasUnkeyedSqlShape.Should().BeFalse(
                 "an inline array in WHERE is keyed and stays cacheable");
             where.Cache.Should().BeTrue();
             ctx.ToList(where1).OrderBy(x => x).Should().Equal(1L, 3L);
@@ -423,31 +430,31 @@ public class D199ScalarInPlanCacheTests
 
             var command = HavingFieldScalar(e);
             Prepare(ctx, command);
-            command.HasUnkeyedScalarInValues.Should().BeTrue(
+            command.HasUnkeyedSqlShape.Should().BeTrue(
                 "a captured scalar list in HAVING is not folded into the plan key");
             command.Cache.Should().BeTrue();
 
             var clone = command.Clone();
-            clone.HasUnkeyedScalarInValues.Should().BeTrue(
+            clone.HasUnkeyedSqlShape.Should().BeTrue(
                 "a clone copies the computed unkeyed scalar flag");
             clone.Cache.Should().BeTrue("a clone copies the persistent cache policy");
 
             command.ResetPreparation();
-            command.HasUnkeyedScalarInValues.Should().BeFalse(
+            command.HasUnkeyedSqlShape.Should().BeFalse(
                 "ResetPreparation clears the unkeyed scalar flag");
             Prepare(ctx, command);
-            command.HasUnkeyedScalarInValues.Should().BeTrue(
+            command.HasUnkeyedSqlShape.Should().BeTrue(
                 "re-preparation recomputes the unkeyed scalar flag from the current command graph");
             command.Cache.Should().BeTrue();
 
             // unkeyed shared command -> ordinary replacement restores cache-hit capability
             var unkeyed = ctx.From<IComplexEntity>().Where(x => _values.Contains(x.Id)).Any();
             unkeyed.Should().BeTrue();
-            ctx.AnyCommand!.Value.HasUnkeyedScalarInValues.Should().BeTrue(
+            ctx.AnyCommand!.Value.HasUnkeyedSqlShape.Should().BeTrue(
                 "the shared Any command is flagged for the referenced scalar WHERE");
 
             var ordinaryFirst = PrepareSharedAny(ctx);
-            ctx.AnyCommand.Value.HasUnkeyedScalarInValues.Should().BeFalse(
+            ctx.AnyCommand.Value.HasUnkeyedSqlShape.Should().BeFalse(
                 "replacing the referenced query with an ordinary WHERE recomputes the flag");
             var ordinarySecond = PrepareSharedAny(ctx);
             ReferenceEquals(ordinaryFirst, ordinarySecond).Should().BeTrue(
@@ -460,11 +467,8 @@ public class D199ScalarInPlanCacheTests
         }
     }
 
-    // The scalar value-list SqlFunctions.Sql.@in entry point (not Contains) in an unkeyed clause must be
-    // classified exactly like a captured Contains: the call-local cache is bypassed and the persistent
-    // command policy survives.
     [Fact]
-    public void UnkeyedScalarInViaSqlFunctionsIn_ShouldPreservePolicyAndBypassCache()
+    public void CapturedSqlFunctionsInOutsideRootWhere_ShouldCacheByRenderedShape()
     {
         var (ctx, path) = CreateDb();
         try
@@ -474,33 +478,30 @@ public class D199ScalarInPlanCacheTests
 
             // SELECT projection: a scalar @in is not folded into the plan key.
             _values = [1, 3];
-            var select1 = Prepare(ctx, e.Select(x => SqlFunctions.Sql.@in(x.Id, _values)));
+            var select1 = PrepareInvocation(ctx, e.Select(x => SqlFunctions.Sql.@in(x.Id, _values)));
             ParamCount(select1).Should().Be(2, "the scalar @in shape has two values");
             ctx.ToList(select1).Should().Equal(true, false, true);
 
             _values = [2];
             var selectCmd2 = e.Select(x => SqlFunctions.Sql.@in(x.Id, _values));
-            var select2 = Prepare(ctx, selectCmd2);
+            var select2 = PrepareInvocation(ctx, selectCmd2);
             ParamCount(select2).Should().Be(1, "the changed scalar @in shape has one value");
             ctx.ToList(select2).Should().Equal(false, true, false);
-            ReferenceEquals(select1, select2).Should().BeFalse(
-                "a scalar @in in a SELECT column is not folded into the plan key");
-            selectCmd2.Cache.Should().BeTrue(
-                "the call-local bypass must not flip the persistent command policy");
+            PlanOf(select2).Should().NotBeSameAs(PlanOf(select1));
+            selectCmd2.Cache.Should().BeTrue();
 
             // HAVING: the same entry point is unkeyed there too.
             _values = [1, 3];
-            var having1 = Prepare(ctx, e.GroupBy(x => x.Id).Having(x => SqlFunctions.Sql.@in(x.Id, _values)).Select(x => x.Id));
+            var having1 = PrepareInvocation(ctx, e.GroupBy(x => x.Id).Having(x => SqlFunctions.Sql.@in(x.Id, _values)).Select(x => x.Id));
             ParamCount(having1).Should().Be(2);
             ctx.ToList(having1).OrderBy(x => x).Should().Equal(1L, 3L);
 
             _values = [2];
             var havingCmd2 = e.GroupBy(x => x.Id).Having(x => SqlFunctions.Sql.@in(x.Id, _values)).Select(x => x.Id);
-            var having2 = Prepare(ctx, havingCmd2);
+            var having2 = PrepareInvocation(ctx, havingCmd2);
             ParamCount(having2).Should().Be(1);
             ctx.ToList(having2).Should().Equal(2L);
-            ReferenceEquals(having1, having2).Should().BeFalse(
-                "a scalar @in in HAVING is not folded into the plan key");
+            PlanOf(having2).Should().NotBeSameAs(PlanOf(having1));
             havingCmd2.Cache.Should().BeTrue();
         }
         finally
@@ -510,11 +511,8 @@ public class D199ScalarInPlanCacheTests
         }
     }
 
-    // A captured scalar array (a field, not an inline new[] literal) in an unkeyed clause: the plan key
-    // does not see the array, so changed contents must not be served from a stale plan while the policy
-    // survives.
     [Fact]
-    public void CapturedScalarArrayInUnkeyedClause_ShouldBypassCacheAndPreservePolicy()
+    public void CapturedScalarArrayOutsideRootWhere_ShouldCacheByRenderedShape()
     {
         var (ctx, path) = CreateDb();
         try
@@ -523,30 +521,28 @@ public class D199ScalarInPlanCacheTests
             var e = ctx.From<IComplexEntity>();
 
             _array = [1L, 3L];
-            var select1 = Prepare(ctx, e.Select(x => _array.Contains(x.Id)));
+            var select1 = PrepareInvocation(ctx, e.Select(x => _array.Contains(x.Id)));
             ParamCount(select1).Should().Be(2);
             ctx.ToList(select1).Should().Equal(true, false, true);
 
             _array = [2L];
             var selectCmd2 = e.Select(x => _array.Contains(x.Id));
-            var select2 = Prepare(ctx, selectCmd2);
+            var select2 = PrepareInvocation(ctx, selectCmd2);
             ParamCount(select2).Should().Be(1);
             ctx.ToList(select2).Should().Equal(false, true, false);
-            ReferenceEquals(select1, select2).Should().BeFalse(
-                "a captured scalar array in SELECT is not folded into the plan key");
+            PlanOf(select2).Should().NotBeSameAs(PlanOf(select1));
             selectCmd2.Cache.Should().BeTrue();
 
             // nested referenced subquery: the array sits in the referenced command's HAVING
             _array = [1L, 3L];
-            var nested1 = Prepare(ctx, NestedHavingFieldArray(e, ctx));
+            var nested1 = PrepareInvocation(ctx, NestedHavingFieldArray(e, ctx));
             ParamCount(nested1).Should().Be(2, "the referenced HAVING shape has two values");
 
             _array = [2L];
             var nestedCmd2 = NestedHavingFieldArray(e, ctx);
-            var nested2 = Prepare(ctx, nestedCmd2);
+            var nested2 = PrepareInvocation(ctx, nestedCmd2);
             ParamCount(nested2).Should().Be(1, "the changed referenced HAVING shape has one value");
-            ReferenceEquals(nested1, nested2).Should().BeFalse(
-                "a captured scalar array in a nested referenced HAVING is not folded into the owning plan key");
+            PlanOf(nested2).Should().NotBeSameAs(PlanOf(nested1));
             ctx.ToList(nested2).Distinct().Should().Equal(2L);
             nestedCmd2.Cache.Should().BeTrue();
         }
@@ -569,18 +565,17 @@ public class D199ScalarInPlanCacheTests
             var e = ctx.From<IComplexEntity>();
 
             _values = [0L, 1L, 1L, 3L];
-            var select1 = Prepare(ctx, e.Select(x => _values.Contains(x.Id)));
+            var select1 = PrepareInvocation(ctx, e.Select(x => _values.Contains(x.Id)));
             ParamCount(select1).Should().Be(4, "duplicates and default(T) each materialise as a value");
             ctx.ToList(select1).Should().Equal(true, false, true);
 
             // A changed unkeyed shape must rebuild (0 is a value, not a null/skip marker) and keep the policy.
             _values = [0L, 2L];
             var selectCmd2 = e.Select(x => _values.Contains(x.Id));
-            var select2 = Prepare(ctx, selectCmd2);
+            var select2 = PrepareInvocation(ctx, selectCmd2);
             ParamCount(select2).Should().Be(2);
             ctx.ToList(select2).Should().Equal(false, true, false);
-            ReferenceEquals(select1, select2).Should().BeFalse(
-                "a captured scalar list with duplicates/default in SELECT is not folded into the plan key");
+            PlanOf(select2).Should().NotBeSameAs(PlanOf(select1));
             selectCmd2.Cache.Should().BeTrue(
                 "duplicates/default in an unkeyed scalar collection must not mutate the cache policy");
         }

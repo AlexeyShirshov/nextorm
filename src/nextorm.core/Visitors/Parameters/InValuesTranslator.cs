@@ -5,17 +5,16 @@ namespace NextORM.Core;
 /// <summary>
 /// Renders value-list membership tests (<c>column in (v1, ...)</c>): a captured
 /// <c>Enumerable.Contains</c>/instance <c>Contains</c>, or the value-list
-/// <see cref="CommonFunctions.@in{T}(T, IEnumerable{T})"/> overload. Extracted from
-/// <see cref="BaseExpressionVisitor"/>; the visitor walk, the emitted SQL and the parameter order are
-/// unchanged.
+/// <see cref="CommonFunctions.@in{T}(T, IEnumerable{T})"/> overload. Dialects that bind arrays
+/// can render scalar <c>Contains</c> as <c>= ANY</c> and <c>not_in</c> as <c>&lt;&gt; ALL</c>
+/// with a single parameter.
 /// </summary>
 internal static class InValuesTranslator
 {
     /// <summary>
     /// Translates a captured-collection membership test (<c>Enumerable.Contains</c> or an instance
-    /// <c>Contains</c>) into the same <c>in (...)</c> predicate as the value-list
-    /// <see cref="CommonFunctions.@in{T}(T, IEnumerable{T})"/> overload. Only collections that do not
-    /// depend on the query parameter (captured locals/fields/constants) are translated.
+    /// <c>Contains</c>). Only collections that do not depend on the query parameter
+    /// (captured locals, fields, or constants) are translated.
     /// </summary>
     internal static bool TryTranslateCollectionContains(BaseExpressionVisitor visitor, MethodCallExpression node)
     {
@@ -23,7 +22,9 @@ internal static class InValuesTranslator
             || isGlobal)
             return false;
 
-        TranslateInValues(visitor, columnExp, valuesExp, elementType);
+        TranslateInValues(visitor, columnExp, valuesExp, elementType,
+            negated: node.Method.Name == nameof(CommonFunctions.not_in),
+            useArray: node.Method.Name == nameof(Enumerable.Contains));
         return true;
     }
 
@@ -32,13 +33,13 @@ internal static class InValuesTranslator
     /// the query stays injection safe; an empty list becomes an always-false condition and a list that
     /// can contain null keeps the C# <c>Contains</c> semantics by adding an <c>is null</c> branch.
     /// <paramref name="global"/> renders the ClickHouse distributed <c>GLOBAL IN</c> form instead of
-    /// the plain <c>IN</c>.
+    /// the plain <c>IN</c>. <paramref name="negated"/> renders the inverse membership predicate.
     /// </summary>
-    internal static void TranslateInValues(BaseExpressionVisitor visitor, Expression columnExp, Expression valuesExp, Type elementType, bool global = false)
+    internal static void TranslateInValues(BaseExpressionVisitor visitor, Expression columnExp, Expression valuesExp, Type elementType, bool global = false, bool negated = false, bool useArray = false)
     {
         if (TypeFacts.IsTupleFamily(elementType))
         {
-            TranslateTupleInValues(visitor, columnExp, valuesExp, elementType, global);
+            TranslateTupleInValues(visitor, columnExp, valuesExp, elementType, global, negated);
             return;
         }
 
@@ -66,6 +67,9 @@ internal static class InValuesTranslator
         var hasNull = partition.HasNull;
         var nullableAware = !elementType.IsValueType || Nullable.GetUnderlyingType(elementType) is not null;
         var converter = MemberTranslator.ResolveConverter(visitor, columnExp)?.Converter;
+        var arrayElementType = converter?.ProviderType ?? Nullable.GetUnderlyingType(elementType) ?? elementType;
+        useArray = (useArray || negated) && nonNull.Count > 0 && visitor.Dialect is SqlDialectBase dialect
+            && dialect.SupportsMembershipArray(Nullable.GetUnderlyingType(arrayElementType) ?? arrayElementType);
 
         // An inline list (new[] { ... } of constants) is part of the expression shape, so its values
         // are fixed for a cached plan and do not have to be re-extracted on every execution. A captured
@@ -76,17 +80,26 @@ internal static class InValuesTranslator
         {
             visitor.Visit(columnExp);
 
-            for (var i = 0; i < nonNull.Count; i++)
-                visitor.Params.Add(new Parameter(visitor.ParameterProvider.GetParamName(), BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i])) { Stable = stableValues });
+            if (useArray)
+                AddMembershipArray(visitor, nonNull, arrayElementType, converter);
+            else
+            {
+                for (var i = 0; i < nonNull.Count; i++)
+                    visitor.Params.Add(new Parameter(visitor.ParameterProvider.GetParamName(), BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i])) { Stable = stableValues });
+            }
 
             return;
         }
 
         var column = visitor.VisitToString(columnExp);
+        if (negated)
+            visitor.NeedAliasForColumn = true;
 
         if (nonNull.Count == 0)
         {
-            var emptyPredicate = nullableAware && hasNull ? $"{column} {visitor.Kw("is null")}" : "1 = 0";
+            var emptyPredicate = nullableAware && hasNull
+                ? column + visitor.Kw(negated ? " is not null" : " is null")
+                : negated ? "1 = 1" : "1 = 0";
             visitor.Builder!.Append(visitor.Dialect.MakeBooleanPredicate(emptyPredicate, visitor.IsPredicateContext));
             return;
         }
@@ -97,24 +110,32 @@ internal static class InValuesTranslator
             if (nullableAware && hasNull)
                 inBuilder.Append('(');
 
-            inBuilder.Append(column).Append(global ? visitor.Kw(" global in (") : visitor.Kw(" in ("));
-            for (var i = 0; i < nonNull.Count; i++)
+            inBuilder.Append(column);
+            if (useArray)
             {
-                var paramName = visitor.ParameterProvider.GetParamName();
-                var parameter = new Parameter(paramName, BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i])) { Stable = stableValues };
-                visitor.Params.Add(parameter);
+                inBuilder.Append(visitor.Kw(negated ? " <> all(" : " = any("));
+                visitor.EmitParameter(inBuilder, null, AddMembershipArray(visitor, nonNull, arrayElementType, converter));
+            }
+            else
+            {
+                inBuilder.Append(visitor.Kw(MembershipOperator(global, negated))).Append('(');
+                for (var i = 0; i < nonNull.Count; i++)
+                {
+                    var paramName = visitor.ParameterProvider.GetParamName();
+                    var parameter = new Parameter(paramName, BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i])) { Stable = stableValues };
+                    visitor.Params.Add(parameter);
 
-                if (i > 0)
-                    inBuilder.Append(", ");
+                    if (i > 0)
+                        inBuilder.Append(", ");
 
-                // The single emission funnel. This value-list builder is not a tracked fragment yet, so
-                // no recorder is passed; the placeholder text and its position are unchanged.
-                visitor.EmitParameter(inBuilder, null, parameter);
+                    visitor.EmitParameter(inBuilder, null, parameter);
+                }
             }
             inBuilder.Append(')');
 
             if (nullableAware && hasNull)
-                inBuilder.Append(visitor.Kw(" or ")).Append(column).Append(visitor.Kw(" is null)"));
+                inBuilder.Append(visitor.Kw(negated ? " and " : " or ")).Append(column)
+                    .Append(visitor.Kw(negated ? " is not null)" : " is null)"));
 
             visitor.Builder!.Append(visitor.Dialect.MakeBooleanPredicate(inBuilder.ToString(), visitor.IsPredicateContext));
         }
@@ -122,6 +143,17 @@ internal static class InValuesTranslator
         {
             visitor.BuilderPool.Return(inBuilder);
         }
+    }
+
+    private static Parameter AddMembershipArray(BaseExpressionVisitor visitor, List<object?> values, Type elementType, IPropertyValueConverter? converter)
+    {
+        var array = Array.CreateInstance(elementType, values.Count);
+        for (var i = 0; i < values.Count; i++)
+            array.SetValue(BaseExpressionVisitor.ConvertToProviderValue(converter, values[i]), i);
+
+        var parameter = new Parameter(visitor.ParameterProvider.GetParamName(), array);
+        visitor.Params.Add(parameter);
+        return parameter;
     }
 
     /// <summary>
@@ -133,7 +165,7 @@ internal static class InValuesTranslator
     /// rows that contain a null use explicit OR-of-AND component arms. An empty list is <c>1 = 0</c>. SQL
     /// Server has no row-value form and rejects the predicate before any empty-list folding.
     /// </summary>
-    private static void TranslateTupleInValues(BaseExpressionVisitor visitor, Expression columnExp, Expression valuesExp, Type elementType, bool global)
+    private static void TranslateTupleInValues(BaseExpressionVisitor visitor, Expression columnExp, Expression valuesExp, Type elementType, bool global, bool negated)
     {
         // SQL Server exposes no ITupleRenderer, so the whole tuple surface is unsupported there. The
         // rejection is deliberately first: it must fire before the empty-list fold below.
@@ -186,6 +218,9 @@ internal static class InValuesTranslator
         for (var i = 0; i < arity; i++)
             lhs[i] = visitor.VisitToString(components[i]);
 
+        if (negated)
+            visitor.NeedAliasForColumn = true;
+
         var arms = new List<string>();
 
         // Non-null rows: one native row-IN list, guarded on every nullable LHS component so a null LHS
@@ -205,18 +240,19 @@ internal static class InValuesTranslator
 
         if (rhsRows.Count > 0)
         {
-            var inClause = global ? visitor.Kw(" global in ") : visitor.Kw(" in ");
+            var inClause = visitor.Kw(MembershipOperator(global, negated));
             var arm = tupleRenderer.RenderConstructor(lhs) + inClause + tupleRenderer.RenderInValues(rhsRows);
 
             List<string>? guards = null;
             for (var i = 0; i < arity; i++)
             {
                 if (IsNullableComponent(components[i].Type))
-                    (guards ??= []).Add(lhs[i] + visitor.Kw(" is not null"));
+                    (guards ??= []).Add(lhs[i] + visitor.Kw(negated ? " is null" : " is not null"));
             }
 
             arms.Add(guards is { Count: > 0 }
-                ? "(" + string.Join(visitor.Kw(" and "), guards) + visitor.Kw(" and ") + arm + ")"
+                ? "(" + string.Join(visitor.Kw(negated ? " or " : " and "), guards)
+                    + visitor.Kw(negated ? " or " : " and ") + arm + ")"
                 : "(" + arm + ")");
         }
 
@@ -240,18 +276,21 @@ internal static class InValuesTranslator
                 }
             }
 
-            arms.Add("(" + string.Join(visitor.Kw(" and "), parts) + ")");
+            arms.Add((negated ? visitor.Kw("not (") : "(") + string.Join(visitor.Kw(" and "), parts) + ")");
         }
 
         var predicate = arms.Count switch
         {
-            0 => "1 = 0",
+            0 => negated ? "1 = 1" : "1 = 0",
             1 => arms[0],
-            _ => "(" + string.Join(visitor.Kw(" or "), arms) + ")",
+            _ => "(" + string.Join(visitor.Kw(negated ? " and " : " or "), arms) + ")",
         };
 
         visitor.Builder!.Append(visitor.Dialect.MakeBooleanPredicate(predicate, visitor.IsPredicateContext));
     }
+
+    private static string MembershipOperator(bool global, bool negated)
+        => global ? " global in " : negated ? " not in " : " in ";
 
     // Non-null rows first, then rows containing a null, in source order; within a row, component order,
     // skipping null cells (which have no parameter). This mirrors the render arm order exactly so the

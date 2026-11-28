@@ -12,6 +12,12 @@ Use this documentation if you build .NET applications and want to query a databa
 
 Already have a working project? Use the documentation catalog below to open a topic directly.
 
+Splitting data across database servers? See [Sharding and horizontal partitioning](guide/35-sharding-and-horizontal-partitioning.md)
+to route reads and writes by shard key.
+
+Building semantic search? See [AI and vector search](guide/36-ai-and-vector-search.md) to store
+embeddings and find nearest neighbors in PostgreSQL with pgvector or SQL Server 2025+.
+
 ## Documentation
 
 ### Getting started
@@ -156,8 +162,7 @@ In-memory provider is built-in in core library.
 ## Query reuse
 
 There are two independent ways to avoid re-building a query plan on every execution: the implicit plan
-cache (used automatically by [`EntityBuilder`](xref:NextORM.Core.EntityBuilder)/[`QueryCommand`](xref:NextORM.Core.QueryCommand) terminals) and explicit [`Prepare`](xref:NextORM.Core.EntityBuilderExtensions.Prepare``1(NextORM.Core.EntityBuilder{``0},NextORM.Core.PrepareOptions,System.Threading.CancellationToken)) returning an
-[`IPreparedQueryCommand<TResult>`](xref:NextORM.Core.IPreparedQueryCommand`1).
+cache (used automatically by [`EntityBuilder`](xref:NextORM.Core.EntityBuilder)/[`QueryCommand`](xref:NextORM.Core.QueryCommand) terminals) and explicit query preparation with `PrepareBuffered()` or `PrepareStreaming()`.
 
 They differ in cost, lifetime and thread-safety rules. Which one to use, what each one costs per call and
 its limitations are covered in the [plan cache and reuse guide](engine/03-plan-cache-and-reuse.md).

@@ -39,6 +39,9 @@ internal sealed class QueryCommandPreparedState
     public Expression? PreparedPreWhere;
     /// <summary>Shape hash of any captured value-list in <see cref="PreparedPreWhere"/>.</summary>
     public int PreWhereShapeHash;
+    // Immutable shapes can travel to the cache key; the evaluated partitions below are for rendering.
+    public InValuesShape? WhereValueListShape;
+    public InValuesShape? PreWhereValueListShape;
     /// <summary>Whether <see cref="PreparedPreWhere"/> carries a top-level value list.</summary>
     public bool HasPreWhereInValues;
     /// <summary>The evaluated value-list partitions keyed by collection expression.</summary>
@@ -53,8 +56,8 @@ internal sealed class QueryCommandPreparedState
     public bool ShapeValuesStable;
     /// <summary>Whether an unkeyed tuple-valued <c>IN</c> appears in the query.</summary>
     public bool HasUnkeyedTupleInValues;
-    /// <summary>Whether an unkeyed scalar <c>IN</c> appears in the query.</summary>
-    public bool HasUnkeyedScalarInValues;
+    /// <summary>Whether rendering depends on an invocation value absent from the plan key.</summary>
+    public bool HasUnkeyedSqlShape;
     /// <summary>The commands referenced by correlated subqueries, in registration order.</summary>
     public List<QueryCommand>? ReferencedQueries;
     /// <summary>The outer expressions captured by a correlated subquery.</summary>

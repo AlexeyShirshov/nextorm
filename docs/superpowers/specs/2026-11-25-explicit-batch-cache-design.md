@@ -1,6 +1,6 @@
 # Two-level caching for explicit SQL batches
 
-**Status:** Written spec approved 2026-11-25. See the [implementation plan](../plans/2026-11-25-explicit-batch-cache.md) for the work in progress.
+**Status:** Written spec approved 2026-11-25. See the [implementation plan](../plans/2026-11-25-explicit-batch-cache.md) for supported shapes and verification results.
 
 **Tracking:** [#419 — Cache explicit SQL batches: static step plans and per-connection batch commands](https://github.com/AlexeyShirshov/nextorm/issues/419) (open), milestone [1.0.12](https://github.com/AlexeyShirshov/nextorm/milestone/10).
 

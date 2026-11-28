@@ -30,6 +30,24 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void CachedJoinedCommandChecksTheCurrentConnectionParameterLimit()
+    {
+        using var context = OpenDatabase();
+        var connection = (SqliteConnection)context.GetConnection();
+        Batch(context, 1).ToList().Should().Equal(1);
+
+        const int category = SQLitePCL.raw.SQLITE_LIMIT_VARIABLE_NUMBER;
+        var previousLimit = SQLitePCL.raw.sqlite3_limit(connection.Handle!, category, 0);
+        FluentActions.Invoking(() => Batch(context, 2).ToList()).Should().Throw<InvalidOperationException>()
+            .WithMessage("*1 parameters*SqliteDialect limit of 0*");
+        context.BatchExecutableCacheHits.Should().Be(0);
+
+        SQLitePCL.raw.sqlite3_limit(connection.Handle!, category, previousLimit);
+        Batch(context, 2).ToList().Should().Equal(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public async Task OrderedShapeKeepsTwoResultSetsAndTheirCurrentBindings()
     {
         using var context = OpenDatabase();

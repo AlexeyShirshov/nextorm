@@ -99,7 +99,7 @@ internal sealed partial class QueryPlanner
 
         var settings = new BatchTemplateCache.Settings(BatchTemplateCache.Stamp(dialect), predicate.Metadata,
             naming is not null, command.TableName, command.TableSchema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Update);
-        var shape = new ShapeKey(tokens, predicate.Shape.Captures, hash.ToHashCode());
+        var shape = new ShapeKey(predicate.Shape.Header, tokens, predicate.Shape.Captures, hash.ToHashCode());
         var key = new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, shape), null, 0);
         return (key, assignments.Count + predicate.Comparisons);
     }

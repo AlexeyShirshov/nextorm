@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Text;
 
@@ -12,6 +13,12 @@ namespace NextORM.Core;
 public abstract class SqlDialectBase : ISqlDialect
 {
     internal virtual bool SupportsWindowNullTreatment => false;
+
+    internal virtual bool SupportsMembershipArray(Type elementType) => false;
+
+    internal virtual int GetParameterLimit(DbConnection connection) => int.MaxValue;
+
+    internal virtual bool HasPerStatementParameterLimit => false;
 
     /// <inheritdoc/>
     public virtual string ConcatStringOperator => "+";
@@ -333,6 +340,11 @@ public abstract class SqlDialectBase : ISqlDialect
     /// unsigned <c>numbers</c> column to a type the row reader supports.
     /// </summary>
     public virtual string WrapTableFunction(string name, string call) => call;
+
+    /// <summary>Renders a TVF source with the appended server-generated ordinality column.</summary>
+    internal virtual string RenderTableFunctionWithOrdinality(string name, string call, IReadOnlyList<string> arguments,
+        string? columnDefinitions, bool builtIn, KeywordCase keywordCase)
+        => throw new NotSupportedException("WITH ORDINALITY on a table function is not supported by this provider.");
 
     /// <summary>
     /// Wraps the rendered table-function call with its structured, already-rendered arguments, or

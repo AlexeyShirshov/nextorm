@@ -5,10 +5,9 @@ using NextORM.Sqlite;
 namespace NextORM.Core.Tests.PreparedCommands;
 
 /// <summary>
-/// AC07 — the parameterless <c>Prepare()</c> and the explicit <c>Prepare(default)</c> must produce an
+/// The parameterless <c>PrepareBuffered()</c> and explicit <c>PrepareBuffered(default)</c> produce an
 /// equivalent prepared command: the same SQL, the same reader behavior, the same buffered execution and
-/// the same rows. A buffered preparation must not build a streaming enumerator (the removed
-/// <c>nonStreamUsing</c> boolean used to be inverted; the option now has one positive meaning).
+/// the same rows. A buffered preparation must not support streaming, which is requested explicitly.
 /// </summary>
 [Trait("PDCA", "T333")]
 public class PrepareEquivalenceTests
@@ -24,8 +23,10 @@ public class PrepareEquivalenceTests
             var command = ctx.From<PreparedCommandHarness.PreparedProbeRow>().OrderBy(x => x.Id).Select(x => x.Id);
             var cancellationToken = TestContext.Current.CancellationToken;
 
-            var byDefault = (DbPreparedQueryCommand<int>)command.Prepare(cancellationToken: cancellationToken);
-            var explicitDefault = (DbPreparedQueryCommand<int>)command.Prepare(default, cancellationToken);
+            var buffered = command.PrepareBuffered(cancellationToken: cancellationToken);
+            var byDefault = (DbPreparedQueryCommand<int>)((PreparedBufferedQueryCommand<int>)buffered).Command;
+            var explicitDefault = (DbPreparedQueryCommand<int>)((PreparedBufferedQueryCommand<int>)
+                command.PrepareBuffered(default, cancellationToken)).Command;
 
             byDefault.SqlStmt.Should().NotBeNullOrWhiteSpace();
             byDefault.SqlStmt.Should().Be(explicitDefault.SqlStmt, "both preparation forms compile the same SQL");
@@ -33,12 +34,12 @@ public class PrepareEquivalenceTests
             byDefault.CachePolicy.Should().Be(PreparedCommandCache.Connection);
             explicitDefault.CachePolicy.Should().Be(PreparedCommandCache.Connection);
 
-            byDefault.StreamingEnabled.Should().BeFalse("a buffered preparation never builds a streaming enumerator");
+            byDefault.StreamingEnabled.Should().BeFalse();
             explicitDefault.StreamingEnabled.Should().BeFalse();
-            byDefault.EnumeratorFactory.Should().BeNull("Prepare() must not create the row enumerator");
-            explicitDefault.EnumeratorFactory.Should().BeNull();
 
             var executor = PreparedCommandHarness.CreateExecutor(new ProbeHarnessContext(), new ProbeConnectionManager(connection));
+            FluentActions.Invoking(() => executor.CreateAsyncEnumerator(byDefault, null, cancellationToken))
+                .Should().Throw<InvalidOperationException>().WithMessage("*PrepareStreaming()*");
             ExecuteIds(executor, byDefault).Should().Equal(new[] { 1, 2 });
             ExecuteIds(executor, explicitDefault).Should().Equal(new[] { 1, 2 });
         }
@@ -49,7 +50,7 @@ public class PrepareEquivalenceTests
     }
 
     [Fact]
-    public void StreamingPrepare_IsTheOnlyFormThatBuildsAnEnumerator()
+    public async Task StreamingPrepare_EnablesFreshEnumeratorsForEachExecution()
     {
         var path = PreparedCommandHarness.CreateSeededFile();
         try
@@ -58,12 +59,11 @@ public class PrepareEquivalenceTests
             using var ctx = new SqliteDataContext(connection, new DataContextBuilder());
             var command = ctx.From<PreparedCommandHarness.PreparedProbeRow>().OrderBy(x => x.Id).Select(x => x.Id);
 
-            var streaming = (DbPreparedQueryCommand<int>)command.Prepare(
-                new PrepareOptions { Streaming = true },
-                TestContext.Current.CancellationToken);
-
-            streaming.StreamingEnabled.Should().BeTrue("the positive Streaming option requests the enumerator");
-            streaming.EnumeratorFactory.Should().NotBeNull();
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var streaming = command.PrepareStreaming(cancellationToken: cancellationToken);
+            await using var first = streaming.CreateAsyncEnumerator(ctx, cancellationToken);
+            await using var second = streaming.CreateAsyncEnumerator(ctx, cancellationToken);
+            first.Should().NotBeSameAs(second);
         }
         finally
         {

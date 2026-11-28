@@ -284,21 +284,14 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         set => Prepared.HasUnkeyedTupleInValues = value;
     }
     /// <summary>
-    /// Whether a scalar-valued (non-tuple) captured-collection <c>IN</c>/<c>Contains</c> appears in a
-    /// clause whose captured-collection shape is <b>not</b> folded into the plan key, including the
-    /// WHERE/PREWHERE of a descendant command rendered through this one (for example the referenced query
-    /// swapped into the context-shared <c>Any</c>/<c>Count</c> command). The rendered SQL of such a clause
-    /// depends on the collection's current shape, so reusing a cached plan built for another shape would be
-    /// wrong; the planner reads this flag and suppresses the call-local cache instead of mutating the
-    /// sticky <see cref="Cache"/> flag. It is set during preparation, recomputed when a shared command's
-    /// referenced query is swapped (<see cref="ReplaceCommand"/>) and cleared by
-    /// <see cref="ResetPreparation"/>. A false positive only forgoes caching (harmless); a false negative
-    /// would be a wrong result.
+    /// Whether SQL or its validation depends on an invocation value absent from the expression key.
+    /// The planner renders these statements before checking the plan cache.
+    /// Recomputed when <see cref="ReplaceCommand"/> swaps the shared terminal's referenced query.
     /// </summary>
-    internal bool HasUnkeyedScalarInValues
+    internal bool HasUnkeyedSqlShape
     {
-        get => Prep?.HasUnkeyedScalarInValues ?? false;
-        set => Prepared.HasUnkeyedScalarInValues = value;
+        get => Prep?.HasUnkeyedSqlShape ?? false;
+        set => Prepared.HasUnkeyedSqlShape = value;
     }
     private QueryPlanEqualityComparer? _queryPlanComparer;
     private ExpressionPlanEqualityComparer? _expressionPlanComparer;
@@ -421,10 +414,10 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         // rewrite a source's or sibling's joins. The cache clone deep-clones instead.
         _joins = forCache ? CloneForCache(source._joins) : CloneJoinArray(source._joins);
         Paging = source.Paging;
-        _sorting = source._sorting;
+        _sorting = forCache ? CloneJoinArray(source._sorting) : source._sorting;
         _groupExp = forCache ? null : source._groupExp;
         _having = source._having;
-        Logger = source.Logger;
+        Logger = forCache ? null : source.Logger;
         IsDistinct = source.IsDistinct;
         // Effective preparation state travels with both clones (it is preparation-derived identity,
         // not raw source state), so a cache clone keeps the packaged component's effective shape.
@@ -1638,6 +1631,8 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             preparedState.PreparedHaving = null;
             preparedState.PreparedPreWhere = null;
             preparedState.PreWhereShapeHash = 0;
+            preparedState.WhereValueListShape = null;
+            preparedState.PreWhereValueListShape = null;
             preparedState.HasPreWhereInValues = false;
             preparedState.InValuesPartitions = null;
             preparedState.HasTopLevelInValues = false;
@@ -1645,7 +1640,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             preparedState.ShapeScanned = false;
             preparedState.ShapeValuesStable = false;
             preparedState.HasUnkeyedTupleInValues = false;
-            preparedState.HasUnkeyedScalarInValues = false;
+            preparedState.HasUnkeyedSqlShape = false;
             preparedState.ReferencedQueries = null;
             preparedState.OuterRefs = null;
             preparedState.OuterRefBindings = null;
@@ -1688,11 +1683,9 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         if (_referencedQueries is null) throw new InvalidOperationException("Referenced queries must be initialized");
 
         _referencedQueries[idx] = cmd;
-        // The scalar unkeyed flag was computed against the previous referenced graph. A swapped-in
-        // referenced query can add or remove a scalar captured Contains in its WHERE/PREWHERE, which is
-        // not re-keyed by the swap, so recompute the flag now to keep the planner's call-local suppression
-        // in step with the current graph.
-        HasUnkeyedScalarInValues = QueryPreparer.ScanUnkeyedScalarInValues(this);
+        // The replacement can change which invocation values affect rendering.
+        // Recompute cache eligibility for the current referenced graph.
+        HasUnkeyedSqlShape = QueryPreparer.ScanUnkeyedSqlShape(this);
         // The shared Any/Count command swaps its referenced subquery in place between executions
         // without resetting: the plan key it was prepared under no longer describes the query.
         InvalidatePlanKey();

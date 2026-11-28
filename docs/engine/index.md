@@ -1,6 +1,6 @@
 # How the engine works
 
-> A query moves from description to result: you build its shape, NextORM prepares and renders provider-specific SQL, the executor runs it, and the chosen terminal shapes the result. This section explains those stages and the two ways to reuse preparation: the implicit plan cache and explicit `Prepare`. For step-by-step usage, see the [Guide](../guide/03-filtering-where.md); for caching rules, see [Plan cache and reuse](03-plan-cache-and-reuse.md).
+> A query moves from description to result: you build its shape, NextORM prepares and renders provider-specific SQL, the executor runs it, and the chosen terminal shapes the result. This section explains those stages and the two ways to reuse preparation: the implicit plan cache and explicit `PrepareBuffered`. For step-by-step usage, see the [Guide](../guide/03-filtering-where.md); for caching rules, see [Plan cache and reuse](03-plan-cache-and-reuse.md).
 
 **Prerequisites:** [Quickstart](../getting-started/02-quickstart.md) · [Entities and metadata](../getting-started/03-entities-and-metadata.md).
 
@@ -23,7 +23,7 @@ Use this map to see which component handles each part of the route:
 | [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1) | The query builder: fluent LINQ surface (`Where`, `Join`, `Select`, ...), created by a `From*` factory. |
 | [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1) | The built query — source, projection, filters, joins, sorting, hints — and its terminals. |
 | `QueryPreparer` | Turns the expression tree into prepared clause pieces and plan hashes (via expression visitors). |
-| `QueryPlan` / `QueryPlanStore` | The structural plan key and the per-thread implicit plan cache. |
+| `QueryPlan` / `QueryPlanStore` | The structural plan key and the process-wide implicit SQL plan cache. |
 | `SqlBuilder` + `ISqlDialect` | Renders the dialect-specific SQL text and the parameter list. |
 | `RowMapperFactory` / `RowMaterializer` | Compiles the row mapper (`IDataRecord` → entity / DTO). |
 | `DbCommand` (via `DataContext.CreateCommand`) | The provider command carrying the SQL text and the bound parameters. |
@@ -54,17 +54,17 @@ The diagram traces the query from the fluent builder through plan lookup and SQL
 
 ![Command execution path: EntityBuilder → QueryCommand → QueryPlan → plan-cache lookup → QueryExecutor → DbDataReader → RowMapperFactory → buffered/streamed/scalar/serializing/raw terminals; on a cache miss QueryPreparer → SqlBuilder generate the SQL, and QueryPlanStore backs the lookup.](../assets/diagrams/nextorm-command-execution.svg)
 
-## Explicit `Prepare()`
+## Explicit `PrepareBuffered()`
 
-The second diagram shows explicit reuse: the query is compiled once into an [`IPreparedQueryCommand<TResult>`](xref:NextORM.Core.IPreparedQueryCommand`1), which you can execute repeatedly without using the implicit plan cache:
+The second diagram shows explicit reuse: the query is compiled once into an [`IPreparedBufferedQueryCommand<TResult>`](xref:NextORM.Core.IPreparedBufferedQueryCommand`1), which you can execute repeatedly without using the implicit plan cache:
 
-![Explicit Prepare: EntityBuilder → QueryCommand.Prepare() → GetPreparedQueryCommand → QueryPreparer → SqlBuilder, which forks into RowMapperFactory and CreateCommand, both merged into IPreparedQueryCommand<TResult>; the compiled command is then executed N times through prepared.ToList(db)/First(db) → QueryExecutor → DbDataReader → result rows, while QueryPlanStore is bypassed.](../assets/diagrams/nextorm-command-execution-prepared.svg)
+![Explicit Prepare: EntityBuilder → QueryCommand.PrepareBuffered() → GetPreparedQueryCommand → QueryPreparer → SqlBuilder, which forks into RowMapperFactory and CreateCommand, both merged into IPreparedBufferedQueryCommand<TResult>; the compiled command is then executed N times through prepared.ToList(db)/First(db) → QueryExecutor → DbDataReader → result rows, while QueryPlanStore is bypassed.](../assets/diagrams/nextorm-command-execution-prepared.svg)
 
 ## In this section
 
 * [Query pipeline: fluent to SQL](01-query-pipeline.md) — trace query intent through preparation, the plan key, and SQL generation.
 * [Execution and rows](02-execution-and-rows.md) — follow command execution and choose how to consume its result.
-* [Plan cache and reuse: `Prepare`](03-plan-cache-and-reuse.md) — compare automatic plan reuse with explicit prepared commands.
+* [Plan cache and reuse: `PrepareBuffered`](03-plan-cache-and-reuse.md) — compare automatic plan reuse with explicit prepared commands.
 
 ## See also
 

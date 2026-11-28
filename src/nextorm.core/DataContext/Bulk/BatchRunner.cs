@@ -192,6 +192,7 @@ internal sealed class BatchRunner
 
         var connection = manager.GetConnection();
         var native = !plan.UseJoinedCommand && connection.CanCreateBatch;
+        GuardParameterCounts(connection, plan, joined: !native);
         bucket = null;
         var cached = plan.CacheExecutable ? _executables.Take(connection, plan, native, out bucket) : null;
         var executable = cached ?? CreateExecutable(connection, plan, native, bucket is not null);
@@ -291,6 +292,19 @@ internal sealed class BatchRunner
             return false;
         }
         return _executables.TryReturn(bucket, executable, plan);
+    }
+
+    private void GuardParameterCounts(DbConnection connection, BatchPlan plan, bool joined)
+    {
+        var dialect = _dialect();
+        if (joined && dialect is SqlDialectBase { HasPerStatementParameterLimit: false })
+        {
+            CommandParameterLimit.Validate(dialect, connection, plan.Statements.Sum(statement => statement.Parameters.Count));
+            return;
+        }
+
+        foreach (var statement in plan.Statements)
+            CommandParameterLimit.Validate(dialect, connection, statement.Parameters.Count);
     }
 
     private void LogBatch(BatchPlan plan)
