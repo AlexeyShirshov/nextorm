@@ -21,6 +21,11 @@ with no change tracking and no mandatory entity class.
 * **Rich projection targets** — classes, interfaces, records, anonymous types, tuples, scalars and nested projections.
 * **No change tracking** — lean, allocation-conscious materialization built for read-heavy data access.
 * **Six database engines** — SQLite, SQL Server, PostgreSQL, MySQL, MariaDB, ClickHouse, plus a built-in in-memory provider.
+* **Sharding** — [route reads and writes by shard key](https://alexeyshirshov.github.io/nextorm/guide/35-sharding-and-horizontal-partitioning.html)
+  to tables or schemas across database servers.
+* **Vector search** — use the same [`VectorSearch` API](https://alexeyshirshov.github.io/nextorm/guide/36-ai-and-vector-search.html)
+  for nearest-neighbor queries on PostgreSQL with pgvector and SQL Server 2025+, with exact
+  and approximate modes depending on your database setup.
 * **Native extreme-row selection** — [`SelectWhereMax`/`SelectWhereMin`](https://alexeyshirshov.github.io/nextorm/advanced/select-where-extrema-native.html)
   automatically use PostgreSQL `DISTINCT ON`/`LIMIT 1` and ClickHouse `argMin`/`argMax`, with a
   portable window-function fallback elsewhere.

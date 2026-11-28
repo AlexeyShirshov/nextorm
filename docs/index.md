@@ -12,6 +12,12 @@ Use this documentation if you build .NET applications and want to query a databa
 
 Already have a working project? Use the documentation catalog below to open a topic directly.
 
+Splitting data across database servers? See [Sharding and horizontal partitioning](guide/35-sharding-and-horizontal-partitioning.md)
+to route reads and writes by shard key.
+
+Building semantic search? See [AI and vector search](guide/36-ai-and-vector-search.md) to store
+embeddings and find nearest neighbors in PostgreSQL with pgvector or SQL Server 2025+.
+
 ## Documentation
 
 ### Getting started
