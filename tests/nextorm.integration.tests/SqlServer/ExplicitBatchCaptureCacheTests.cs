@@ -23,38 +23,48 @@ public sealed class ExplicitBatchCaptureCacheTests
         {
             var batch = Capture(context, id, score, definition);
             var read = ReadCapture(batch, id);
+            var independent = context.From<Row>().Where(row => row.Id == id).Select(row => row.Id);
             var rows = context.From<Row>().Where(row => row.Id == id);
-            return batch.AddQuery(read).AddQuery(changeTail ? rows.Select(row => row.Score) : rows.Select(row => row.Id))
-                .Execute();
+            return changeTail
+                ? batch.AddQuery(independent).AddQuery(rows.Select(row => row.Score + 1)).AddQuery(read).Execute()
+                : batch.AddQuery(read).AddQuery(independent).AddQuery(rows.Select(row => row.Score)).Execute();
         }
 
         var cold = Run(1, 10);
         cold.Read<CapturedRow>().Should().Equal(new CapturedRow(1, 10));
         cold.Read<int>().Should().Equal(1);
+        cold.Read<int>().Should().Equal(10);
         context.BatchScopedReadTemplateHits.Should().Be(0);
         context.BatchExecutableCacheHits.Should().Be(0);
+        var independent = context.BatchReadTemplateHits;
 
         var warm = Run(2, 20);
         warm.Read<CapturedRow>().Should().Equal(new CapturedRow(2, 20));
         warm.Read<int>().Should().Equal(2);
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        warm.Read<int>().Should().Equal(20);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(independent + 2);
         context.BatchExecutableCacheHits.Should().Be(1);
 
         var changedTail = Run(3, 30, changeTail: true);
+        changedTail.Read<int>().Should().Equal(3);
+        changedTail.Read<int>().Should().Equal(31);
         changedTail.Read<CapturedRow>().Should().Equal(new CapturedRow(3, 30));
-        changedTail.Read<int>().Should().Equal(30);
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(independent + 3);
         context.BatchExecutableCacheHits.Should().Be(1);
 
         var changedDefinition = Run(4, 40, "id INT, score int");
         changedDefinition.Read<CapturedRow>().Should().Equal(new CapturedRow(4, 40));
         changedDefinition.Read<int>().Should().Equal(4);
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        changedDefinition.Read<int>().Should().Equal(40);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(independent + 5);
         context.BatchExecutableCacheHits.Should().Be(1);
 
         var outside = ReadCapture(Capture(context, 5, 50, PlainDefinition), 5);
         FluentActions.Invoking(() => outside.ToList()).Should().Throw<NotSupportedException>().WithMessage("*batch output source*");
-        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchReadTemplateHits.Should().Be(independent + 5);
         context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2, 3, 4);
     }
 
@@ -62,15 +72,20 @@ public sealed class ExplicitBatchCaptureCacheTests
     public void CaptureWithAnUnprovenDeclarationRendersAndExecutesWithoutEitherCache()
     {
         using var context = OpenDatabase();
-        List<CapturedRow> Run(int id)
+        IReadOnlyList<CapturedRow> Run(int id)
         {
             var batch = Capture(context, id, id * 10, "id int NOT NULL, score int");
-            return batch.Query(ReadCapture(batch, id)).ToList();
+            var result = batch.AddQuery(ReadCapture(batch, id))
+                .AddQuery(context.From<Row>().Where(row => row.Id == id).Select(row => row.Id)).Execute();
+            var captured = result.Read<CapturedRow>();
+            result.Read<int>().Should().Equal(id);
+            return captured;
         }
 
         Run(1).Should().Equal(new CapturedRow(1, 10));
         Run(2).Should().Equal(new CapturedRow(2, 20));
         context.BatchScopedReadTemplateHits.Should().Be(0);
+        context.BatchReadTemplateHits.Should().Be(0);
         context.BatchExecutableCacheHits.Should().Be(0);
     }
 

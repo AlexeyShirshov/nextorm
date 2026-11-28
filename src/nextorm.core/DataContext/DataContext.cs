@@ -2167,6 +2167,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         var cacheExecutable = explicitBatch && QueryCacheEnabled;
         var cacheIndependentSteps = cacheExecutable && CanCacheIndependentBatchSteps(steps);
         var batchProducers = cacheExecutable && !cacheIndependentSteps ? DescribeBatchTempProducers(steps) : null;
+        var tableVariablesOnly = batchProducers?.Values.All(static producer => producer.TableVariable) == true;
         BatchReadScope? readScope = null;
         var scopeStart = -1;
         var hasDeferredTableDrop = false;
@@ -2276,6 +2277,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 BatchTemplateCache.EntryKey? readKey = readScope?.Entry(i - scopeStart);
                 if (cacheIndependentSteps && _planner.DescribeBatchRead(step.Query!, null) is { } independent)
                     readKey = new BatchTemplateCache.EntryKey(independent, null, 0);
+                // Keep the mapped read's shape in the ordered scope for dependent siblings, but
+                // give the read itself a standalone entry when no producer can shadow its table.
+                else if (tableVariablesOnly && readKey is { Step.IsPlainMappedTable: true } scoped)
+                    readKey = new BatchTemplateCache.EntryKey(scoped.Step, null, 0);
 
                 if (readKey is { } key && _planner.TryRenderBatchRead(
                     step.Query!, provider, BatchParameterPrefix(i), key, out var hit) is { } statement)
