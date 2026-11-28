@@ -14,6 +14,7 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
     public QueryCommand QueryCommand;
     private readonly string? _sql;
     private readonly ReadOnlyMemory<string> _rawParameterNames;
+    private readonly RenderedSqlPlanShape? _renderedShape;
     private QueryPlanEqualityComparer _comparer;
     // QueryPlan is used as a dictionary key (DataContext.QueryPlanCache, InMemoryDataContext._cmdIdx).
     // The hash is captured from the state at construction and then frozen: GetCacheVersion() swaps
@@ -50,11 +51,13 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
     {
     }
 
-    internal QueryPlan(QueryCommand cmd, string? sql, ReadOnlyMemory<string> rawParameterNames)
+    internal QueryPlan(QueryCommand cmd, string? sql, ReadOnlyMemory<string> rawParameterNames,
+        RenderedSqlPlanShape? renderedShape = null)
     {
         QueryCommand = cmd;
         _sql = sql;
         _rawParameterNames = rawParameterNames;
+        _renderedShape = renderedShape;
         _comparer = cmd.GetQueryPlanEqualityComparer();
         _mapping = cmd.PlanMapping;
         _dialect = cmd.PlanDialect;
@@ -123,6 +126,8 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
                         hash.Add(component.GetHashCode());
                 }
                 hash.Add(sql);
+                if (_renderedShape is not null)
+                    hash.Add(_renderedShape.GetHashCode());
                 foreach (var name in _rawParameterNames.Span)
                 {
                     hash.Add(name);
@@ -164,6 +169,7 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         if (obj is null) return false;
 
         return _sql == obj._sql
+            && Equals(_renderedShape, obj._renderedShape)
             && HasRawParameterNames(obj._rawParameterNames)
             && _mapping == obj._mapping
             && Equals(_dialect, obj._dialect)
@@ -175,6 +181,8 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
 
     internal bool HasRawParameterNames(ReadOnlyMemory<string> names)
         => _rawParameterNames.Equals(names) || _rawParameterNames.Span.SequenceEqual(names.Span);
+
+    internal bool HasRenderedShape(RenderedSqlPlanShape? shape) => Equals(_renderedShape, shape);
 
     /// <summary>
     /// Replaces <see cref="QueryCommand"/> with an equal clone whose build-time state has been

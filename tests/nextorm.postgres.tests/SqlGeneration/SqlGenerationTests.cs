@@ -53,17 +53,20 @@ public class SqlGenerationTests
         var column = "label";
 
         QueryCommand<string> BuildQuery() => ctx.From("issue_424_reused").Select(row => (string)row.GetColumn(column));
-        string ReadSql(QueryCommand<string> query)
-        {
-            var prepared = (DbPreparedQueryCommand<string>)ctx.GetPreparedQueryCommand(query, false, true, CancellationToken.None);
-            return Normalize(prepared.DbCommand.CommandText);
-        }
+        DbPreparedQueryCommand<string> PrepareCached(QueryCommand<string> query)
+            => BoundQueryInvocation<string>.GetPlan(ctx.GetPreparedQueryCommand(query, false, true, CancellationToken.None))!;
 
         var query = BuildQuery();
-        ReadSql(query).Should().Be("select label\n from issue_424_reused");
+        var label = PrepareCached(query);
+        Normalize(label.CommandText).Should().Be("select label\n from issue_424_reused");
         column = "vec";
-        ReadSql(BuildQuery()).Should().Be("select vec\n from issue_424_reused");
-        ReadSql(query).Should().Be("select vec\n from issue_424_reused");
+        var vec = PrepareCached(BuildQuery());
+        Normalize(vec.CommandText).Should().Be("select vec\n from issue_424_reused");
+        vec.Should().NotBeSameAs(label);
+        PrepareCached(query).Should().BeSameAs(vec);
+
+        column = "label";
+        PrepareCached(query).Should().BeSameAs(label);
     }
 
     [Fact]

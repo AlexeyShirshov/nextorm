@@ -910,9 +910,7 @@ internal sealed class QueryPlanner : IQueryPlanner
         if (!queryCommand.IsPrepared) queryCommand.PrepareCommand(!storeInCache, cancellationToken);
         else queryCommand.RefreshInValuesShape();
 
-        // Some values can change the SQL or its validation without changing the plan key.
-        // Skip lookup and publication without mutating the shared command's Cache flag.
-        if (queryCommand.HasUnkeyedTupleInValues || queryCommand.HasUnkeyedSqlShape)
+        if (queryCommand.HasUnkeyedTupleInValues)
             storeInCache = false;
 
         // A row enumeration that projects a live Stream/TextReader member needs the same sequential
@@ -938,14 +936,29 @@ internal sealed class QueryPlanner : IQueryPlanner
             storeInCache = false;
         }
 
+        List<Parameter>? renderedParameters = null;
+        RenderedSqlPlanShape? renderedShape = null;
         if (queryCommand.Cache && storeInCache)
         {
-            queryPlan = queryCommand.GetOrCreatePlanKey(ext?.ManualSql);
+            // A runtime SQL argument can change the statement or require validation even when the
+            // expression tree is unchanged. Render once to get the exact SQL and binding layout;
+            // cache the resulting plan without putting invocation parameters into its key or factory.
+            if (ext is null && queryCommand.HasUnkeyedSqlShape)
+            {
+                var (sql, parameters, capture) = MakeSelectInternal();
+                renderedParameters = parameters;
+                var factory = new PreparedCommandFactory(sql!, queryCommand.ResolvedCommandTimeout,
+                    parameters, requiresInvocationValues: parameters.Count > 0);
+                renderedShape = new RenderedSqlPlanShape(factory, capture!.Finalize(sql!, parameters), sequentialAccess);
+            }
+
+            var planSql = renderedShape?.Factory.CommandText ?? ext?.ManualSql;
+            queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape);
             if (QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out var storedPlan))
             {
                 // Remember the cached instance so the next lookup of this command can match it by
                 // reference rather than re-comparing the whole expression tree.
-                queryCommand.CacheStoredPlanKey(storedPlan!, ext?.ManualSql);
+                queryCommand.CacheStoredPlanKey(storedPlan!, planSql);
             }
         }
 
@@ -953,7 +966,16 @@ internal sealed class QueryPlanner : IQueryPlanner
         object?[]? boundValues = planCache is not null ? ext?.ReadValues() : null;
         if (ext is null && planCache is DbPreparedQueryCommand<TRow> { NeedsParamRefresh: true } hit)
         {
-            boundValues = ReadInvocationValues(queryCommand, hit);
+            if (renderedParameters is not null)
+            {
+                boundValues = new object?[renderedParameters.Count];
+                CopyInvocationValues(renderedParameters, boundValues);
+            }
+            else
+            {
+                boundValues = ReadInvocationValues(queryCommand, hit);
+            }
+
             if (boundValues is null)
             {
                 // The rendered parameter layout disagrees with this candidate. Build an execution-
@@ -1005,7 +1027,9 @@ internal sealed class QueryPlanner : IQueryPlanner
 
             // A planner-rendered statement captures its own parameter occurrences; caller-owned text
             // (RawSqlOverride) has no planner-owned emission and therefore never gets a template.
-            var (sql, @params, capture) = ext is null
+            var (sql, @params, capture) = renderedShape is not null
+                ? (renderedShape.Factory.CommandText, renderedParameters, null)
+                : ext is null
                 ? MakeSelectInternal()
                 : (ext.ManualSql, ext.MakeParams(), null);
 
@@ -1025,8 +1049,8 @@ internal sealed class QueryPlanner : IQueryPlanner
             var planMapper = useInvocationMapper ? null : map;
             var generatedImplicitPlan = publish && ext is null;
             var noParams = !(@params?.Count > 0);
-            var needsParamRefresh = false;
-            if (!noParams)
+            var needsParamRefresh = renderedShape is not null && !noParams;
+            if (!noParams && renderedShape is null)
             {
                 var parameterList = @params!;
                 for (var i = 0; i < parameterList.Count; i++)
@@ -1051,7 +1075,8 @@ internal sealed class QueryPlanner : IQueryPlanner
             }
 
             var commandTimeout = queryCommand.ResolvedCommandTimeout;
-            var factory = new PreparedCommandFactory(sql!, commandTimeout, @params, requiresInvocationValues);
+            var factory = renderedShape?.Factory
+                ?? new PreparedCommandFactory(sql!, commandTimeout, @params, requiresInvocationValues);
             var planParameters = factory.CreatePlanParameters(_createParamSimple);
 
             // Some drivers (ClickHouse) turn CommandBehavior.SingleRow into an extra LIMIT 1. The
@@ -1076,14 +1101,16 @@ internal sealed class QueryPlanner : IQueryPlanner
             // also selects the PostgreSQL final-value guard on every checkout (D5); caller-owned text
             // (`RawSqlOverride`) keeps no template because it carries no planner-owned emission.
             compiledQuery.SetParameterTemplate(
-                ext is null && capture is not null && sql is not null && @params is not null
+                renderedShape is not null
+                    ? renderedShape.Template
+                    : ext is null && capture is not null && sql is not null && @params is not null
                     ? capture.Finalize(sql, @params)
                     : null,
                 SqlStringLiteralPolicies.For(_dialect()));
 
             // Build the immutable guarded refresh recipe once, on the miss. Unsupported shapes leave it
             // null and keep the original ExtractParams refresh on every hit.
-            if (ext is null && needsParamRefresh)
+            if (ext is null && needsParamRefresh && renderedShape is null)
                 compiledQuery.SetParamRecipe(ParamRefreshRecipe.TryCreate(queryCommand, @params!));
 
             if (createEnumerator)
@@ -1092,7 +1119,7 @@ internal sealed class QueryPlanner : IQueryPlanner
             if (publish)
             {
                 var (storedKey, holder) = QueryPlanStore.Set(_contextType, queryPlan!.GetSqlCacheVersion(), compiledQuery);
-                queryCommand.CacheStoredPlanKey(storedKey, ext?.ManualSql);
+                queryCommand.CacheStoredPlanKey(storedKey, renderedShape?.Factory.CommandText ?? ext?.ManualSql);
                 if (!ReferenceEquals(holder, compiledQuery))
                 {
                     // This invocation already rendered its own values. Reuse them with the winning

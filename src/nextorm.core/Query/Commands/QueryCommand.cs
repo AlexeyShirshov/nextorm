@@ -284,8 +284,8 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         set => Prepared.HasUnkeyedTupleInValues = value;
     }
     /// <summary>
-    /// Whether SQL or its validation depends on an invocation value that the plan key does not capture.
-    /// The planner suppresses caching for this execution without changing <see cref="Cache"/>.
+    /// Whether SQL or its validation depends on an invocation value absent from the expression key.
+    /// The planner renders these statements before checking the plan cache.
     /// Recomputed when <see cref="ReplaceCommand"/> swaps the shared terminal's referenced query.
     /// </summary>
     internal bool HasUnkeyedSqlShape

@@ -42,8 +42,18 @@ public class RuntimeSqlShapeTests
         QueryCommand<double> Build(double fraction) => source
             .Select(row => SqlFunctions.Postgres.percentile_cont(fraction, () => (double)row.Id));
 
-        PrepareSql(context, Build(0.25), useQueryCache).Should().Contain("percentile_cont(");
-        PrepareSql(context, Build(0.75), useQueryCache).Should().Contain("percentile_cont(");
+        var first = context.GetPreparedQueryCommand(Build(0.25), false, useQueryCache, CancellationToken.None);
+        var second = context.GetPreparedQueryCommand(Build(0.75), false, useQueryCache, CancellationToken.None);
+        var firstPlan = BoundQueryInvocation<double>.GetPlan(first)!;
+        var secondPlan = BoundQueryInvocation<double>.GetPlan(second)!;
+        firstPlan.CommandText.Should().Contain("percentile_cont(");
+        secondPlan.CommandText.Should().Be(firstPlan.CommandText);
+        if (useQueryCache)
+        {
+            secondPlan.Should().BeSameAs(firstPlan);
+            first.Should().BeOfType<BoundQueryInvocation<double>>().Which.Values.Should().Equal(0.25);
+            second.Should().BeOfType<BoundQueryInvocation<double>>().Which.Values.Should().Equal(0.75);
+        }
         FluentActions.Invoking(() => PrepareSql(context, Build(1.5), useQueryCache))
             .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("fraction");
     }

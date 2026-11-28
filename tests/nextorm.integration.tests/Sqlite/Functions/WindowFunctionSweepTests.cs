@@ -132,12 +132,27 @@ public sealed class WindowFunctionSweepTests : ProviderTestSuite
         using var context = Provider.CreateContext(new DataContextBuilder().UseQueryCache(useQueryCache));
         var source = context.From<IComplexEntity>();
 
-        List<long> Read(WindowFrame frame) => source.OrderBy(row => row.Id)
-            .Select(row => SqlFunctions.Sql.sum_over(row.Id).Over(SqlFunctions.Sql.asc(() => row.Id), frame))
-            .ToList();
+        var frame = WindowFrame.Rows(1, 0);
+        var query = source.OrderBy(row => row.Id)
+            .Select(row => SqlFunctions.Sql.sum_over(row.Id).Over(SqlFunctions.Sql.asc(() => row.Id), frame));
+        IPreparedQueryCommand<long> Prepare() => context.GetPreparedQueryCommand(
+            query, false, useQueryCache, TestContext.Current.CancellationToken);
 
-        Read(WindowFrame.Rows(1, 0)).Should().Equal(1L, 3L, 5L);
-        Read(WindowFrame.Rows(2, 0)).Should().Equal(1L, 3L, 6L);
+        var first = Prepare();
+        context.ToList(first).Should().Equal(1L, 3L, 5L);
+
+        frame = WindowFrame.Rows(2, 0);
+        var second = Prepare();
+        second.PlanOf().Should().NotBeSameAs(first.PlanOf());
+        context.ToList(second).Should().Equal(1L, 3L, 6L);
+
+        frame = WindowFrame.Rows(1, 0);
+        var restored = Prepare();
+        context.ToList(restored).Should().Equal(1L, 3L, 5L);
+        if (useQueryCache)
+            restored.PlanOf().Should().BeSameAs(first.PlanOf());
+        else
+            restored.PlanOf().Should().NotBeSameAs(first.PlanOf());
     }
 
     [Theory]

@@ -42,20 +42,22 @@ public partial class QueryCommand
     /// and its value-list shape has not changed since the key was built.
     /// </summary>
     /// <param name="sql">The raw-SQL override of the command, or <see langword="null"/>.</param>
+    /// <param name="renderedShape">The parameter layout when <paramref name="sql"/> was rendered for lookup.</param>
     /// <returns>The plan key to look up or store.</returns>
-    internal QueryPlan GetOrCreatePlanKey(string? sql)
+    internal QueryPlan GetOrCreatePlanKey(string? sql, RenderedSqlPlanShape? renderedShape = null)
     {
         var rawParameterNames = sql is not null && CustomData is RawSqlOverride raw ? raw.ParameterNames : default;
         if (_planKey is { } plan
             && _planKeySql == sql
             && plan.HasRawParameterNames(rawParameterNames)
+            && plan.HasRenderedShape(renderedShape)
             && _planKeyInValuesShapeHash == InValuesShapeHash
             && _planKeyPreWhereShapeHash == PreWhereShapeHash
             && Equals(_planKeyWhereValueListShape, Prep?.WhereValueListShape)
             && Equals(_planKeyPreWhereValueListShape, Prep?.PreWhereValueListShape))
             return plan;
 
-        var created = new QueryPlan(this, sql, rawParameterNames);
+        var created = new QueryPlan(this, sql, rawParameterNames, renderedShape);
         CacheStoredPlanKey(created, sql);
         return created;
     }

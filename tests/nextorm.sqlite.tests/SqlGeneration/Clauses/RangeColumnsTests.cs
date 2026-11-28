@@ -240,14 +240,29 @@ public class RangeColumnsTests
         using var ctx = new SqliteDataContext(conn, new DataContextBuilder().UseQueryCache(useQueryCache));
         Seed(ctx);
 
-        List<int> Read(Range<int> range) => ctx.From<ReservationEntity>()
+        QueryCommand<int> Build(Range<int> range) => ctx.From<ReservationEntity>()
             .Where(row => SqlFunctions.Postgres.overlaps(row.During, range))
-            .OrderBy(row => row.Id).Select(row => row.Id).ToList();
+            .OrderBy(row => row.Id).Select(row => row.Id);
+        IPreparedQueryCommand<int> Prepare(Range<int> range)
+            => ctx.GetPreparedQueryCommand(Build(range), false, useQueryCache, CancellationToken.None);
 
-        Read(new Range<int>(5, 20, true, true)).Should().Equal(1, 2);
-        Read(new Range<int>(5, 20, true, false)).Should().Equal(1);
-        Read(new Range<int>(15, 0, true, false, false, true)).Should().Equal(2);
-        FluentActions.Invoking(() => Read(default)).Should().Throw<NotSupportedException>()
+        var inclusive = Prepare(new Range<int>(5, 20, true, true));
+        var exclusive = Prepare(new Range<int>(5, 20, true, false));
+        var unbounded = Prepare(new Range<int>(15, 0, true, false, false, true));
+        var otherBounds = Prepare(new Range<int>(16, 19, true, true));
+
+        ctx.ToList(inclusive).Should().Equal(1, 2);
+        ctx.ToList(exclusive).Should().Equal(1);
+        ctx.ToList(unbounded).Should().Equal(2);
+        ctx.ToList(otherBounds).Should().BeEmpty();
+        if (useQueryCache)
+        {
+            var plan = BoundQueryInvocation<int>.GetPlan(inclusive)!;
+            BoundQueryInvocation<int>.GetPlan(otherBounds).Should().BeSameAs(plan);
+            BoundQueryInvocation<int>.GetPlan(exclusive).Should().NotBeSameAs(plan);
+            BoundQueryInvocation<int>.GetPlan(unbounded).Should().NotBeSameAs(plan);
+        }
+        FluentActions.Invoking(() => Prepare(default)).Should().Throw<NotSupportedException>()
             .WithMessage("*empty range*");
     }
 
