@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using NextORM.Core;
@@ -14,6 +15,9 @@ public sealed class SqlServerDialect : SqlDialectBase
     public static readonly SqlServerDialect Instance = new();
 
     internal override bool SupportsBoundedDelete => true;
+
+    // SqlClient sends parameterized text through sp_executesql, which uses two RPC slots itself.
+    internal override int GetParameterLimit(DbConnection connection) => 2100 - 2;
 
     /// <summary>
     /// SQL Server supports <c>SAVE TRANSACTION</c> and <c>ROLLBACK TRANSACTION &lt;name&gt;</c>; its ADO.NET

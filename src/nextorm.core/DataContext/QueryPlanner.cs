@@ -1094,6 +1094,7 @@ internal sealed class QueryPlanner : IQueryPlanner
                 MappingVariant = queryCommand.MappingVariant,
                 RouteEntityType = queryCommand.RouteEntityType,
                 RouteSources = CommandRouteSources.Collect(queryCommand),
+                ParameterLimitDialect = _dialect(),
             };
 
             // Attach the policy the planning dialect resolved and, when the statement is planner-rendered,

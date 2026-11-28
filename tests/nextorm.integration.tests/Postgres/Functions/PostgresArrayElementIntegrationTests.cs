@@ -8,6 +8,35 @@ public sealed class PostgresArrayElementIntegrationTests : ProviderTestSuite
     protected override ITestProvider Provider => PostgresTestProvider.Instance;
 
     [Fact]
+    public void CapturedContainsReadsCurrentArrayAndPreservesNullMembership()
+    {
+        using var context = Provider.CreateContext();
+        int?[] ids = [.. Enumerable.Range(1, 1000).Select(id => (int?)id), null];
+        var source = context.FromSql("select id from (values (42), (1001), (null::integer)) as rows(id)");
+
+        source.Where(x => ids.Contains(SqlFunctions.Column<int?>(x, "id")))
+            .Select(x => SqlFunctions.Column<int?>(x, "id")).ToList()
+            .Should().BeEquivalentTo(new int?[] { 42, null });
+
+        ids = [1001];
+        source.Where(x => ids.Contains(SqlFunctions.Column<int?>(x, "id")))
+            .Select(x => SqlFunctions.Column<int?>(x, "id")).ToList()
+            .Should().Equal(1001);
+    }
+
+    [Fact]
+    public void NotInExcludesCurrentArrayValuesAndNulls()
+    {
+        using var context = Provider.CreateContext();
+        int?[] ids = [.. Enumerable.Range(1, 1000).Select(id => (int?)id), null];
+        var source = context.FromSql("select id from (values (42), (1001), (null::integer)) as rows(id)");
+
+        source.Where(x => SqlFunctions.Sql.not_in(SqlFunctions.Column<int?>(x, "id"), ids))
+            .Select(x => SqlFunctions.Column<int?>(x, "id")).ToList()
+            .Should().Equal(1001);
+    }
+
+    [Fact]
     public void ReadsScalarAndPreservesNativeBoundsAndNulls()
     {
         using var context = Provider.CreateContext();

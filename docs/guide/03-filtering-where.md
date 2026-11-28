@@ -513,6 +513,9 @@ select id
  from complex_entity where id not in ($p0, $p1)
 ```
 
+For supported element types, PostgreSQL binds the non-null values in the list as one array
+parameter and emits `id <> all(@p0)`.
+
 An empty collection excludes no rows. For a nullable column, a collection containing `null`
 adds an `IS NOT NULL` check instead of binding `NULL` into the list. With a subquery, the
 database applies its own `NOT IN` null semantics.

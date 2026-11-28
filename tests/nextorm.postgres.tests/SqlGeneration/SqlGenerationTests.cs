@@ -1225,7 +1225,7 @@ public class SqlGenerationTests
     }
 
     [Fact]
-    public void Contains_CapturedList_ShouldRenderInPredicate()
+    public void Contains_CapturedList_ShouldBindOneArray()
     {
         using var ctx = PostgresTestContext.Create();
         var e = ctx.From<IComplexEntity>();
@@ -1233,23 +1233,47 @@ public class SqlGenerationTests
 
         var command = Prepare(ctx, e.Where(x => values.Contains(x.Id)).Select(x => new { x.Id }));
 
-        Normalize(command.DbCommand.CommandText).Should().Contain("id in (@p0, @p1)");
-        command.DbCommandParams.Cast<DbParameter>().Select(p => p.ParameterName)
-            .Should().Equal("p0", "p1");
+        Normalize(command.DbCommand.CommandText).Should().Contain("id = any(@p0)");
+        command.DbCommandParams.Cast<DbParameter>().Should().ContainSingle()
+            .Which.Value.Should().BeOfType<long[]>().Which.Should().Equal(values);
     }
 
     [Fact]
-    public void Contains_CapturedArray_ShouldRenderInPredicate()
+    public void Contains_CapturedArrayOf1000Ids_ShouldBindOneArray()
     {
         using var ctx = PostgresTestContext.Create();
         var e = ctx.From<IComplexEntity>();
-        var values = new long[] { 1, 2 };
+        var values = Enumerable.Range(1, 1000).Select(id => (long)id).ToArray();
 
         var command = Prepare(ctx, e.Where(x => values.Contains(x.Id)).Select(x => new { x.Id }));
 
-        Normalize(command.DbCommand.CommandText).Should().Contain("id in (@p0, @p1)");
-        command.DbCommandParams.Cast<DbParameter>().Select(p => p.ParameterName)
-            .Should().Equal("p0", "p1");
+        Normalize(command.DbCommand.CommandText).Should().Contain("id = any(@p0)");
+        command.DbCommandParams.Cast<DbParameter>().Should().ContainSingle()
+            .Which.Value.Should().BeOfType<long[]>().Which.Should().Equal(values);
+    }
+
+    [Fact]
+    public void NotIn_CapturedNullableArray_ShouldBindOneArrayAndPreserveNullHandling()
+    {
+        using var ctx = PostgresTestContext.Create();
+        var source = ctx.From<IComplexEntity>();
+        var ids = Enumerable.Range(1, 1000).ToArray();
+
+        var command = PrepareNotIn([.. ids.Select(id => (int?)id), null]);
+        Normalize(command.DbCommand.CommandText).Should().Contain("(nullableint <> all(@p0) and nullableint is not null)");
+        command.DbCommandParams.Cast<DbParameter>().Should().ContainSingle()
+            .Which.Value.Should().BeOfType<int[]>().Which.Should().Equal(ids);
+
+        var empty = PrepareNotIn([]);
+        Normalize(empty.DbCommand.CommandText).Should().Contain("1 = 1");
+        empty.DbCommandParams.Count.Should().Be(0);
+
+        var allNull = PrepareNotIn([null]);
+        Normalize(allNull.DbCommand.CommandText).Should().Contain("nullableint is not null");
+        allNull.DbCommandParams.Count.Should().Be(0);
+
+        DbPreparedQueryCommand<long> PrepareNotIn(int?[] values)
+            => Prepare(ctx, source.Where(x => SqlFunctions.Sql.not_in(x.Int, values)).Select(x => x.Id));
     }
 
     [Fact]

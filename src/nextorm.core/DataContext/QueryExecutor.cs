@@ -369,6 +369,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
                 cmd.CommandTimeout = commandTimeout;
 
             bindParameters(cmd, state);
+            if (state is MutationParameterState)
+                CommandParameterLimit.Validate(_dialect(), conn, cmd.Parameters.Count);
 
             // Raw/procedure commands bind caller descriptors straight onto the command, so this is their
             // final-value seam: ExecuteRaw/ExecuteProcedure (sync and async) fail deterministically here

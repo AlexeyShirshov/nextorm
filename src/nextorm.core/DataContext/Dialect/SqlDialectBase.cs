@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Text;
 
@@ -12,6 +13,12 @@ namespace NextORM.Core;
 public abstract class SqlDialectBase : ISqlDialect
 {
     internal virtual bool SupportsWindowNullTreatment => false;
+
+    internal virtual bool SupportsMembershipArray(Type elementType) => false;
+
+    internal virtual int GetParameterLimit(DbConnection connection) => int.MaxValue;
+
+    internal virtual bool HasPerStatementParameterLimit => false;
 
     /// <inheritdoc/>
     public virtual string ConcatStringOperator => "+";

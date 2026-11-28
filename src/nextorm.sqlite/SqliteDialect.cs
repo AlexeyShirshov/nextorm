@@ -1,4 +1,6 @@
+using System.Data.Common;
 using System.Text;
+using Microsoft.Data.Sqlite;
 using NextORM.Core;
 
 namespace NextORM.Sqlite;
@@ -19,6 +21,13 @@ public sealed class SqliteDialect : SqlDialectBase
     internal override bool SupportsTempTableWithoutRowId => true;
 
     internal override bool SupportsBoundedDelete => true;
+
+    internal override int GetParameterLimit(DbConnection connection)
+        => connection is SqliteConnection { Handle: { } handle }
+            ? SQLitePCL.raw.sqlite3_limit(handle, SQLitePCL.raw.SQLITE_LIMIT_VARIABLE_NUMBER, -1)
+            : base.GetParameterLimit(connection);
+
+    internal override bool HasPerStatementParameterLimit => true;
 
     /// <summary>SQLite supports <c>SAVEPOINT</c>/<c>ROLLBACK TO</c>/<c>RELEASE</c> inside a transaction.</summary>
     public override bool SupportsSavepoints => true;

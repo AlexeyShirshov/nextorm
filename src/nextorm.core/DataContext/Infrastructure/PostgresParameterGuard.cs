@@ -62,6 +62,10 @@ internal static class PostgresParameterGuard
                 if (character == '\0')
                     throw SqlLiteral.PostgresNul();
                 break;
+            case string[] strings:
+                foreach (var item in strings)
+                    ValidateValue(item);
+                break;
         }
     }
 }

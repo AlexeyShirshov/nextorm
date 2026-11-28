@@ -251,7 +251,7 @@ ctx.PurgeQueryCache();    // clear shared SQL plans and local query artifacts
 
 ## Captured `in`/`Contains` collections
 
-An `in` list or a `Contains` call over a captured collection becomes a parameterized `IN` predicate. The plan key tracks the collection's *shape*—the evaluated item count and whether it contains `null`—not its *values*. This distinction determines when NextORM can reuse a plan:
+For a parameterized `IN` list, NextORM tracks the collection's *shape*—the evaluated item count and whether it contains `null`—rather than its *values*. This distinction determines when NextORM can reuse a plan:
 
 * Builds with the same collection length and the same `null` presence share one plan, even from different call sites.
 * If you grow or reassign the collection between executions, the shape hash changes. NextORM creates a plan with the new parameter count and reads the current values through the cached accessor.
@@ -278,7 +278,9 @@ The two-value query uses these parameters:
 id in ($p0, $p1)
 ```
 
-`values.Contains(c.Id)` is handled the same way. A `null` element adds an `is null` branch (for example `(nullableint in ($p0) or nullableint is null)`), and an empty or all-null collection folds to a constant (`1 = 0` / `is null`) with no parameters.
+`values.Contains(c.Id)` uses a parameterized `IN` unless the PostgreSQL provider can bind the element type as a native array. In that case, PostgreSQL uses `id = any(@p0)` and binds one array parameter for all non-null values. A `null` element adds an `is null` branch in either form. An empty or all-null collection uses no parameters (`1 = 0` or `is null`, respectively). For `SqlFunctions.Sql.not_in(c.Id, values)`, PostgreSQL uses the same array binding with `id <> all(@p0)`.
+
+When a command exceeds the provider's parameter limit, NextORM rejects it before execution. The count includes the other parameters in the command, not just those from the collection. SQLite uses the limit configured on the executing connection.
 
 A captured collection indexed by a query expression (`dict[column]`) folds the same way: the entry count is part of the plan key, so the generated `CASE` is rebuilt when the collection changes. See [Filtering (WHERE)](../guide/03-filtering-where.md).
 

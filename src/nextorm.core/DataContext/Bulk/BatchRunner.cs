@@ -229,6 +229,7 @@ internal sealed class BatchRunner
     private DbBatch CreateBatch(DbConnection conn, BatchPlan plan, IConnectionManager connectionManager)
     {
         GuardPostgresParameters(plan);
+        GuardParameterCounts(conn, plan, joined: false);
 
         var batch = conn.CreateBatch();
         if (_currentTransaction(connectionManager) is { } transaction)
@@ -260,6 +261,7 @@ internal sealed class BatchRunner
     private DbCommand CreateJoinedCommand(DbConnection conn, BatchPlan plan, IConnectionManager connectionManager)
     {
         GuardPostgresParameters(plan);
+        GuardParameterCounts(conn, plan, joined: true);
 
         var cmd = conn.CreateCommand();
         cmd.CommandText = plan.ToSql();
@@ -280,6 +282,19 @@ internal sealed class BatchRunner
         if (_logParams) LogBatch(plan);
 
         return cmd;
+    }
+
+    private void GuardParameterCounts(DbConnection connection, BatchPlan plan, bool joined)
+    {
+        var dialect = _dialect();
+        if (joined && dialect is SqlDialectBase { HasPerStatementParameterLimit: false })
+        {
+            CommandParameterLimit.Validate(dialect, connection, plan.Statements.Sum(statement => statement.Parameters.Count));
+            return;
+        }
+
+        foreach (var statement in plan.Statements)
+            CommandParameterLimit.Validate(dialect, connection, statement.Parameters.Count);
     }
 
     private void LogBatch(BatchPlan plan)

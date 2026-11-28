@@ -126,6 +126,8 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     /// </summary>
     internal PreparedCommandCache CachePolicy => _cachePolicy;
 
+    internal ISqlDialect? ParameterLimitDialect { get; init; }
+
     /// <summary>
     /// Sets the immutable parameter-occurrence template and the string-literal policy the statement was
     /// planned with. Called exactly once, by the planner at plan construction, for a statement the ORM
@@ -384,6 +386,8 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
 
         if (ParameterTemplate is { } template && ReferenceEquals(_stringLiteralPolicy, SqlStringLiteralPolicy.MySql))
             SpecializeMySql(template, command, bookkeeping);
+
+        CommandParameterLimit.Validate(ParameterLimitDialect, connection, command.Parameters.Count);
     }
 
     private void ApplyPlanValues(DbCommand command, CommandState state, object?[]? boundValues)

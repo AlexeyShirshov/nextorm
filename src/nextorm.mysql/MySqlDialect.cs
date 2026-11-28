@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text;
 using NextORM.Core;
 
@@ -13,6 +14,8 @@ namespace NextORM.MySql;
 /// </summary>
 public class MySqlDialect : SqlDialectBase
 {
+    internal override int GetParameterLimit(DbConnection connection) => ushort.MaxValue;
+
     /// <summary>Gets the shared MySQL dialect instance.</summary>
     public static readonly MySqlDialect Instance = new();
 

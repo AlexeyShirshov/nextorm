@@ -5,17 +5,16 @@ namespace NextORM.Core;
 /// <summary>
 /// Renders value-list membership tests (<c>column in (v1, ...)</c>): a captured
 /// <c>Enumerable.Contains</c>/instance <c>Contains</c>, or the value-list
-/// <see cref="CommonFunctions.@in{T}(T, IEnumerable{T})"/> overload. Extracted from
-/// <see cref="BaseExpressionVisitor"/>; the visitor walk, the emitted SQL and the parameter order are
-/// unchanged.
+/// <see cref="CommonFunctions.@in{T}(T, IEnumerable{T})"/> overload. Dialects that bind arrays
+/// can render scalar <c>Contains</c> as <c>= ANY</c> and <c>not_in</c> as <c>&lt;&gt; ALL</c>
+/// with a single parameter.
 /// </summary>
 internal static class InValuesTranslator
 {
     /// <summary>
     /// Translates a captured-collection membership test (<c>Enumerable.Contains</c> or an instance
-    /// <c>Contains</c>) into the same <c>in (...)</c> predicate as the value-list
-    /// <see cref="CommonFunctions.@in{T}(T, IEnumerable{T})"/> overload. Only collections that do not
-    /// depend on the query parameter (captured locals/fields/constants) are translated.
+    /// <c>Contains</c>). Only collections that do not depend on the query parameter
+    /// (captured locals, fields, or constants) are translated.
     /// </summary>
     internal static bool TryTranslateCollectionContains(BaseExpressionVisitor visitor, MethodCallExpression node)
     {
@@ -23,7 +22,9 @@ internal static class InValuesTranslator
             || isGlobal)
             return false;
 
-        TranslateInValues(visitor, columnExp, valuesExp, elementType, negated: node.Method.Name == nameof(CommonFunctions.not_in));
+        TranslateInValues(visitor, columnExp, valuesExp, elementType,
+            negated: node.Method.Name == nameof(CommonFunctions.not_in),
+            useArray: node.Method.Name == nameof(Enumerable.Contains));
         return true;
     }
 
@@ -34,7 +35,7 @@ internal static class InValuesTranslator
     /// <paramref name="global"/> renders the ClickHouse distributed <c>GLOBAL IN</c> form instead of
     /// the plain <c>IN</c>. <paramref name="negated"/> renders the inverse membership predicate.
     /// </summary>
-    internal static void TranslateInValues(BaseExpressionVisitor visitor, Expression columnExp, Expression valuesExp, Type elementType, bool global = false, bool negated = false)
+    internal static void TranslateInValues(BaseExpressionVisitor visitor, Expression columnExp, Expression valuesExp, Type elementType, bool global = false, bool negated = false, bool useArray = false)
     {
         if (TypeFacts.IsTupleFamily(elementType))
         {
@@ -66,6 +67,9 @@ internal static class InValuesTranslator
         var hasNull = partition.HasNull;
         var nullableAware = !elementType.IsValueType || Nullable.GetUnderlyingType(elementType) is not null;
         var converter = MemberTranslator.ResolveConverter(visitor, columnExp)?.Converter;
+        var arrayElementType = converter?.ProviderType ?? Nullable.GetUnderlyingType(elementType) ?? elementType;
+        useArray = (useArray || negated) && nonNull.Count > 0 && visitor.Dialect is SqlDialectBase dialect
+            && dialect.SupportsMembershipArray(Nullable.GetUnderlyingType(arrayElementType) ?? arrayElementType);
 
         // An inline list (new[] { ... } of constants) is part of the expression shape, so its values
         // are fixed for a cached plan and do not have to be re-extracted on every execution. A captured
@@ -76,8 +80,13 @@ internal static class InValuesTranslator
         {
             visitor.Visit(columnExp);
 
-            for (var i = 0; i < nonNull.Count; i++)
-                visitor.Params.Add(new Parameter(visitor.ParameterProvider.GetParamName(), BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i])) { Stable = stableValues });
+            if (useArray)
+                AddMembershipArray(visitor, nonNull, arrayElementType, converter);
+            else
+            {
+                for (var i = 0; i < nonNull.Count; i++)
+                    visitor.Params.Add(new Parameter(visitor.ParameterProvider.GetParamName(), BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i])) { Stable = stableValues });
+            }
 
             return;
         }
@@ -101,19 +110,26 @@ internal static class InValuesTranslator
             if (nullableAware && hasNull)
                 inBuilder.Append('(');
 
-            inBuilder.Append(column).Append(visitor.Kw(MembershipOperator(global, negated))).Append('(');
-            for (var i = 0; i < nonNull.Count; i++)
+            inBuilder.Append(column);
+            if (useArray)
             {
-                var paramName = visitor.ParameterProvider.GetParamName();
-                var parameter = new Parameter(paramName, BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i])) { Stable = stableValues };
-                visitor.Params.Add(parameter);
+                inBuilder.Append(visitor.Kw(negated ? " <> all(" : " = any("));
+                visitor.EmitParameter(inBuilder, null, AddMembershipArray(visitor, nonNull, arrayElementType, converter));
+            }
+            else
+            {
+                inBuilder.Append(visitor.Kw(MembershipOperator(global, negated))).Append('(');
+                for (var i = 0; i < nonNull.Count; i++)
+                {
+                    var paramName = visitor.ParameterProvider.GetParamName();
+                    var parameter = new Parameter(paramName, BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i])) { Stable = stableValues };
+                    visitor.Params.Add(parameter);
 
-                if (i > 0)
-                    inBuilder.Append(", ");
+                    if (i > 0)
+                        inBuilder.Append(", ");
 
-                // The single emission funnel. This value-list builder is not a tracked fragment yet, so
-                // no recorder is passed; the placeholder text and its position are unchanged.
-                visitor.EmitParameter(inBuilder, null, parameter);
+                    visitor.EmitParameter(inBuilder, null, parameter);
+                }
             }
             inBuilder.Append(')');
 
@@ -127,6 +143,17 @@ internal static class InValuesTranslator
         {
             visitor.BuilderPool.Return(inBuilder);
         }
+    }
+
+    private static Parameter AddMembershipArray(BaseExpressionVisitor visitor, List<object?> values, Type elementType, IPropertyValueConverter? converter)
+    {
+        var array = Array.CreateInstance(elementType, values.Count);
+        for (var i = 0; i < values.Count; i++)
+            array.SetValue(BaseExpressionVisitor.ConvertToProviderValue(converter, values[i]), i);
+
+        var parameter = new Parameter(visitor.ParameterProvider.GetParamName(), array);
+        visitor.Params.Add(parameter);
+        return parameter;
     }
 
     /// <summary>
