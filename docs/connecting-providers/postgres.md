@@ -544,6 +544,18 @@ This imports from the client via native text/CSV `COPY FROM STDIN`; it is not `W
 
 NextORM does not provide native CLR mappings for these types with Npgsql 10.0.3. The driver rejects reading an uncast `oid8` as `ulong` or `string`, and an uncast `regdatabase` as `uint` or `string`. It also rejects the corresponding numeric or string parameters when their `DataTypeName` is set directly to `oid8` or `regdatabase`. A mapping for ordinary `oid` does not imply support for either of these types.
 
+Those direct Npgsql observations are separate from the following NextORM results on PostgreSQL 19.0
+(`server_version_num` 190000), with Npgsql 10.0.3 loaded in the same process:
+
+| Type | Native field via `ExecuteRaw` and `ProcedureResult.Read<T>()` | Input via `ExecuteRaw` with a default `ProcedureParameter` |
+| --- | --- | --- |
+| `oid8` | `Read<ulong>()` failed with `InvalidCastException`: the driver reported that reading the field as `System.Object` isn't supported. | `4294967297UL` was rejected without `NpgsqlDbType` or `DataTypeName`. No server parameter type was observed. |
+| `regdatabase` | `Read<uint>()` failed with `InvalidCastException`: the driver reported that reading the field as `System.Object` isn't supported. | `5U` reached PostgreSQL as `xid` with value `5`, not as `regdatabase`. |
+
+The read queries explicitly produced fields of the two native SQL types. The input queries inspected
+the type PostgreSQL received without casting the input to either target type. These results describe
+only the calls and descriptors shown, not other mapping or parameter APIs.
+
 At the SQL boundary, cast the result to `text` to read it as a string. For input, bind a normal string parameter and cast it on the server. For example, use `CAST(@value AS text)::oid8` with a decimal string such as `4294967297`, or `CAST(@value AS text)::regdatabase` with a database name such as `postgres`. The server still validates the input; these casts do not add native type mappings.
 
 ## Tuple ID accessors (PostgreSQL 19+)
