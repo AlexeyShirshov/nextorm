@@ -104,13 +104,15 @@ internal interface IBatchExecutor
 /// </summary>
 internal sealed class BatchStepSpec
 {
-    private BatchStepSpec(QueryCommand? query, CreateTableAsCommand? createTableAs, MutationCommand? mutation, string? rawSql, BatchCaptureStep? capture)
+    private BatchStepSpec(QueryCommand? query, CreateTableAsCommand? createTableAs, MutationCommand? mutation, string? rawSql,
+        BatchCaptureStep? capture, (CreateTableAsCommand Create, string Sql)? deferredTableDrop = null)
     {
         Query = query;
         CreateTableAs = createTableAs;
         Mutation = mutation;
         RawSql = rawSql;
         Capture = capture;
+        DeferredTableDrop = deferredTableDrop;
     }
 
     /// <summary>The result-bearing read query, or <see langword="null"/> for a non-result step.</summary>
@@ -122,8 +124,13 @@ internal sealed class BatchStepSpec
     /// <summary>The side-effecting DML command of the step, or <see langword="null"/> for a result, materialisation, capture or raw step.</summary>
     public MutationCommand? Mutation { get; }
 
-    /// <summary>The verbatim SQL of a raw side-effecting step (for example <c>DROP TABLE IF EXISTS</c>), or <see langword="null"/> for the other step kinds.</summary>
+    /// <summary>The verbatim SQL supplied by a caller, or <see langword="null"/> for the other step kinds.</summary>
     public string? RawSql { get; }
+
+    internal (CreateTableAsCommand Create, string Sql)? DeferredTableDrop { get; }
+
+    internal static BatchStepSpec ForDeferredTableDrop(CreateTableAsCommand create, string sql)
+        => new(null, null, null, null, null, (create, sql));
 
     /// <summary>The capture descriptor of the step — the DML command, its normalised table-variable name and the caller's column definitions — or <see langword="null"/> for the other step kinds.</summary>
     public BatchCaptureStep? Capture { get; }
@@ -177,6 +184,7 @@ internal sealed class BatchCaptureStep
         Mutation = mutation;
         VariableName = variableName;
         ColumnDefinitions = columnDefinitions;
+        HasPlainColumnDefinitions = HasPlainIntegerColumns(columnDefinitions, mutation.ReturningColumns?.Count ?? 0);
     }
 
     /// <summary>The DML command whose returning columns form the captured rows.</summary>
@@ -187,6 +195,34 @@ internal sealed class BatchCaptureStep
 
     /// <summary>The caller-supplied, trusted column definitions of the <c>DECLARE @t TABLE (...)</c> text.</summary>
     public string ColumnDefinitions { get; }
+
+    internal bool HasPlainColumnDefinitions { get; }
+
+    // This is a cache eligibility check, not a SQL validator. A declaration with anything besides
+    // unquoted names and the types int or bigint follows the existing uncached path.
+    private static bool HasPlainIntegerColumns(ReadOnlySpan<char> definitions, int columnCount)
+    {
+        if (definitions.Length > 1024 || columnCount is < 1 or > 32)
+            return false;
+
+        foreach (var range in definitions.Split(','))
+        {
+            var column = definitions[range].Trim();
+            var separator = column.IndexOfAny(" \t\r\n");
+            if (columnCount-- == 0 || separator < 0 || !BatchReadExpression.IsPlainIdentifier(column[..separator]))
+            {
+                return false;
+            }
+
+            var type = column[(separator + 1)..].Trim();
+            if (!type.Equals("int", StringComparison.OrdinalIgnoreCase) && !type.Equals("bigint", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return columnCount == 0;
+    }
 }
 
 /// <summary>
@@ -266,7 +302,8 @@ internal sealed class BatchPlan
     /// <param name="route">The host the batch runs on.</param>
     /// <param name="useJoinedCommand">When <see langword="true"/>, execute the statements as one <c>;</c>-joined command even if the connection exposes a <see cref="System.Data.Common.DbBatch"/>.</param>
     /// <param name="multiline">When <see langword="true"/>, <see cref="ToSql"/> places each statement on its own line.</param>
-    public BatchPlan(IReadOnlyList<BatchStatement> statements, IReadOnlyList<BatchResultSpec> results, BatchRoute route, bool useJoinedCommand, bool multiline = false)
+    /// <param name="cacheExecutable">Whether execution may check out a compatible connection-local executable.</param>
+    public BatchPlan(IReadOnlyList<BatchStatement> statements, IReadOnlyList<BatchResultSpec> results, BatchRoute route, bool useJoinedCommand, bool multiline = false, bool cacheExecutable = false)
     {
         Statements = statements;
         Results = results;
@@ -275,6 +312,7 @@ internal sealed class BatchPlan
         ResultSql = results[0].Sql;
         UseJoinedCommand = useJoinedCommand;
         Multiline = multiline;
+        CacheExecutable = cacheExecutable;
     }
 
     /// <summary>The host the batch runs on, resolved while it was rendered.</summary>
@@ -297,6 +335,8 @@ internal sealed class BatchPlan
 
     /// <summary>When <see langword="true"/>, <see cref="ToSql"/> separates statements with a newline instead of a space.</summary>
     public bool Multiline { get; }
+
+    internal bool CacheExecutable { get; }
 
     /// <summary>Renders the whole batch as one <c>;</c>-joined SQL string (statements separated by <c>"; "</c>, or <c>";\n"</c> when <see cref="Multiline"/>), for inspection.</summary>
     /// <returns>The joined SQL.</returns>
