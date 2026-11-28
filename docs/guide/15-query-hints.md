@@ -256,6 +256,13 @@ query. Re-executing already-prepared SQL might still use the old plan, even afte
 advice or switch stashes. Reuse of a NextORM prepared-query object does not show whether PostgreSQL
 replanned the statement.
 
+For `pg_plan_advice`, use the same PostgreSQL session for setting `pg_plan_advice.advice` and running
+the query through NextORM's `ExecuteRaw`. The module must already be loaded in that session. On
+PostgreSQL 19.0, a prepared query retained its index-only scan after the session advice changed.
+After deallocating and preparing the statement again, it used the requested sequential scan and
+reported the advice as matched. Verify the plan in your session rather than relying on a setting
+change to invalidate a cached plan. This example does not verify `pg_stash_advice` integration.
+
 ## Join, subquery and tables-in-scope hints
 
 `Hint(...)` applies to the whole statement. Use the following builder methods when a hint must target a
