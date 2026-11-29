@@ -87,19 +87,6 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
         CreateFixture();
         try
         {
-            // Probe: an extreme-row command (SelectWhereMax) rejects paging before any dialect renderer
-            // runs, so that dispatch cannot smuggle ties + offset past the pager.
-            var extreme = ((DataContext)_sut.DataProvider).From<Ss16Tie>()
-                .Offset(1)
-                .Limit(2)
-                .WithTies()
-                .SelectWhereMaxOld(x => x.Score)
-                .ToCommand();
-
-            FluentActions.Invoking(() => Prepare((DataContext)_sut.DataProvider, extreme))
-                .Should().Throw<BuildSqlCommandException>()
-                .WithMessage("*SelectWhereMax/SelectWhereMin cannot be combined with paging*");
-
             AssertRefusedAtPreparation(
                 "Page(2, 1).WithTies()",
                 context => context.From<Ss16Tie>().OrderBy(x => x.Score).Page(2, 1).WithTies().Select(x => x.Id));

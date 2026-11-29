@@ -14,90 +14,76 @@ public abstract partial class CommonTestSuite
 {
     private EntityBuilder<ExtremaEntity> ExternalExtrema => _sut.DataProvider.From<ExtremaEntity>();
 
-    private static void SameIds(IEnumerable<ExtremaEntity> builtIn, IEnumerable<ExtremaEntity> external)
-        => external.Select(e => e.Id).OrderBy(id => id).Should().Equal(builtIn.Select(e => e.Id).OrderBy(id => id));
+    private static void AssertIds(IEnumerable<ExtremaEntity> rows, params int[] ids)
+        => rows.Select(e => e.Id).OrderBy(id => id).Should().Equal(ids);
 
     [Fact]
-    public void QueryComponents_MinOne_MaxAll_ShouldMatchBuiltIn()
+    public void QueryComponents_MinOne_MaxAll_ShouldSelectExtremeRows()
     {
-        var builtMin = ExternalExtrema.SelectWhereMinOld(e => e.Score).ToList();
         var externalMin = ExternalExtrema.ExternalSelectWhereMin(e => e.Score).ToList();
-        externalMin.Select(e => e.Score).Should().Equal(builtMin.Select(e => e.Score));
+        externalMin.Select(e => e.Score).Should().Equal(1);
 
-        var builtMax = ExternalExtrema.SelectWhereMaxOld(e => e.Score, ExtremeRowTies.All).ToList();
         var externalMax = ExternalExtrema.ExternalSelectWhereMax(e => e.Score, ExtremeRowTies.All).ToList();
-        SameIds(builtMax, externalMax);
+        AssertIds(externalMax, 3, 4);
     }
 
     [Fact]
-    public void QueryComponents_CompositeValue_ShouldMatchBuiltIn()
+    public void QueryComponents_CompositeValue_ShouldCompareLexicographically()
     {
-        var built = ExternalExtrema.SelectWhereMinOld(e => new { e.Category, e.Score }).ToList();
         var external = ExternalExtrema.ExternalSelectWhereMin(e => new { e.Category, e.Score }).ToList();
-        SameIds(built, external);
+        AssertIds(external, 2);
 
-        var builtMax = ExternalExtrema.SelectWhereMaxOld(e => new { e.Category, e.Score }, ExtremeRowTies.All).ToList();
         var externalMax = ExternalExtrema.ExternalSelectWhereMax(e => new { e.Category, e.Score }, ExtremeRowTies.All).ToList();
-        SameIds(builtMax, externalMax);
+        AssertIds(externalMax, 9);
     }
 
     [Fact]
-    public void QueryComponents_GroupedSingleAndComposite_ShouldMatchBuiltIn()
+    public void QueryComponents_GroupedSingleAndComposite_ShouldPartitionByKey()
     {
-        var built = ExternalExtrema.SelectWhereMaxOld(e => e.Score, ExtremeRowTies.All, e => e.Category).ToList();
         var external = ExternalExtrema.ExternalSelectWhereMax(e => e.Score, ExtremeRowTies.All, e => e.Category).ToList();
-        SameIds(built, external);
+        AssertIds(external, 3, 4, 5, 8, 9);
 
-        var builtComposite = ExternalExtrema.SelectWhereMinOld(e => e.Score, ExtremeRowTies.One, e => new { e.Category, e.Label }).ToList();
         var externalComposite = ExternalExtrema.ExternalSelectWhereMin(e => e.Score, ExtremeRowTies.One, e => new { e.Category, e.Label }).ToList();
-        SameIds(builtComposite, externalComposite);
+        AssertIds(externalComposite, 2, 3, 4, 5, 6, 8, 9, 10);
     }
 
     [Fact]
-    public void QueryComponents_NullValueAndNullGroup_ShouldMatchBuiltIn()
+    public void QueryComponents_NullValueAndNullGroup_ShouldExcludeOnlyNullValues()
     {
-        var built = ExternalExtrema.SelectWhereMaxOld(e => e.Score, ExtremeRowTies.All, e => e.Category).ToList();
         var external = ExternalExtrema.ExternalSelectWhereMax(e => e.Score, ExtremeRowTies.All, e => e.Category).ToList();
-        SameIds(built, external);
+        AssertIds(external, 3, 4, 5, 8, 9);
         external.Should().NotContain(e => e.Category == "d");
         external.Should().Contain(e => e.Category == null);
     }
 
     [Fact]
-    public void QueryComponents_CapturedFilter_ShouldMatchBuiltInAndApplyBeforeRanking()
+    public void QueryComponents_CapturedFilter_ShouldApplyBeforeRanking()
     {
         int threshold = 3;
-        var built = ExternalExtrema.Where(e => e.Score > threshold).SelectWhereMinOld(e => e.Score).ToList();
         var external = ExternalExtrema.Where(e => e.Score > threshold).ExternalSelectWhereMin(e => e.Score).ToList();
-        SameIds(built, external);
         external.Should().ContainSingle();
         external[0].Score.Should().Be(4);
     }
 
     [Fact]
-    public void QueryComponents_Projection_ShouldMatchBuiltInAndHideRank()
+    public void QueryComponents_Projection_ShouldHideRank()
     {
-        var built = ExternalExtrema.SelectWhereMinOld(e => e.Score, e => new ExtremaProjectionDto { Id = e.Id, Label = e.Label }, ExtremeRowTies.All).ToList();
         var external = ExternalExtrema.ExternalSelectWhereMin(e => e.Score, e => new ExtremaProjectionDto { Id = e.Id, Label = e.Label }, ExtremeRowTies.All).ToList();
-        external.Select(x => (x.Id, x.Label)).OrderBy(x => x.Id).Should().Equal(built.Select(x => (x.Id, x.Label)).OrderBy(x => x.Id));
+        external.Select(x => (x.Id, x.Label)).OrderBy(x => x.Id).Should().Equal((6, "six"), (10, "ten"));
     }
 
     [Fact]
-    public void QueryComponents_OuterOrder_ShouldMatchBuiltIn()
+    public void QueryComponents_OuterOrder_ShouldSortSurvivors()
     {
-        var built = ExternalExtrema.SelectWhereMinOld(e => e.Score, ExtremeRowTies.All).OrderBy(e => e.Id).ThenBy(e => e.Label).ToList();
         var external = ExternalExtrema.ExternalSelectWhereMin(e => e.Score, ExtremeRowTies.All).OrderBy(e => e.Id).ThenBy(e => e.Label).ToList();
-        external.Select(e => e.Id).Should().Equal(built.Select(e => e.Id));
+        external.Select(e => e.Id).Should().Equal(6, 10);
     }
 
     [Fact]
-    public void QueryComponents_Paging_ShouldMatchBuiltInRejection()
+    public void QueryComponents_Paging_ShouldBeRejected()
     {
-        var built = Record.Exception(() => ExternalExtrema.SelectWhereMinOld(e => e.Score).Limit(1).ToList());
-        var external = Record.Exception(() => ExternalExtrema.ExternalSelectWhereMin(e => e.Score).Limit(1).ToList());
-        built.Should().NotBeNull();
-        external.Should().NotBeNull();
-        external!.GetType().Should().Be(built!.GetType());
+        FluentActions.Invoking(() => ExternalExtrema.ExternalSelectWhereMin(e => e.Score).Limit(1).ToList())
+            .Should().Throw<BuildSqlCommandException>().WithMessage("*cannot be combined with paging*");
     }
 
     [Fact]
@@ -107,8 +93,7 @@ public abstract partial class CommonTestSuite
             .ExternalSelectWhereMin(e => e.Score)
             .ExternalSelectWhereMax(e => e.Score, ExtremeRowTies.All)
             .ToList();
-        var built = ExternalExtrema.SelectWhereMaxOld(e => e.Score, ExtremeRowTies.All).ToList();
-        SameIds(built, replaced);
+        AssertIds(replaced, 3, 4);
 
         var conflicting = ExternalExtrema
             .WithComponent(new ExternalSelectWhereComponent<ExtremaEntity>(

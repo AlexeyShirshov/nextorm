@@ -1,3 +1,5 @@
 #nullable enable
 NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDb(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+
+*REMOVED*override NextORM.MariaDb.MariaDbDialect.SupportsSelectWhereMinMax.get -> bool

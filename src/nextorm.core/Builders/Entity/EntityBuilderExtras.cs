@@ -18,8 +18,6 @@ internal sealed class EntityBuilderExtras<TEntity>
     public LimitByClause? LimitBy;
     /// <summary>The <c>DISTINCT ON</c> clause.</summary>
     public DistinctOnClause? DistinctOn;
-    /// <summary>The extreme-row (<c>SelectWhereMin/Max</c>) clause.</summary>
-    public ExtremeRowClause? ExtremeRow;
     /// <summary>The attached query-component state (one component or a list).</summary>
     public object? ComponentState;
     /// <summary>The table-sample clause.</summary>

@@ -1,4 +1,3 @@
-using NextORM.ClickHouse;
 using NextORM.Core;
 using NextORM.Extensions.ProviderTests;
 
@@ -6,9 +5,9 @@ namespace NextORM.ClickHouse.Tests.QueryComponents;
 
 public sealed class SelectGroupSqlGenerationTests : SelectGroupSqlGenerationTestsBase
 {
-    protected override IDataContext CreateContext() => new ForcedPortableClickHouseContext(ClickHouseTestContext.CreateClickHouse());
+    protected override IDataContext CreateContext() => ClickHouseTestContext.CreateClickHouse();
 
-    protected override IDataContext CreateQuotedContext() => new ForcedPortableClickHouseContext((ClickHouseDataContext)ClickHouseTestContext.CreateQuoted(), quoted: true);
+    protected override IDataContext CreateQuotedContext() => ClickHouseTestContext.CreateQuoted();
 
     protected override SelectGroupSqlExpectations Expected { get; } = new(
         ThreeKeyGroupBy: """
@@ -57,22 +56,4 @@ select Category, toInt32(count(Id)) as `Total`
  order by Category
 """
     );
-
-    private sealed class ForcedPortableClickHouseContext : ClickHouseDataContext
-    {
-        private readonly ISqlDialect _dialect;
-
-        public ForcedPortableClickHouseContext(ClickHouseDataContext source, bool quoted = false)
-            : base(GetConnectionString(source), quoted ? new DataContextBuilder().UseQuotedIdentifiers() : new DataContextBuilder())
-            => _dialect = new ForcedPortableDialect();
-
-        public override ISqlDialect Dialect => _dialect;
-
-        private static string GetConnectionString(ClickHouseDataContext source) => source.ConnectionString;
-    }
-
-    private sealed class ForcedPortableDialect : ClickHouseDialect
-    {
-        public override IExtremeRowRenderer? ExtremeRowRenderer => null;
-    }
 }

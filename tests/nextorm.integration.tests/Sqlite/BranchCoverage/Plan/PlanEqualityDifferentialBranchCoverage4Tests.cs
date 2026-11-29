@@ -1,3 +1,4 @@
+using NextORM.QueryComponents;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq.Expressions;
@@ -624,11 +625,11 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
         comparer.Equals(plainIds, distinctOn).Should().BeFalse(
             "a DISTINCT ON clause present on one side only is a different plan key");
 
-        var extremeRow = Context.From<Pd4Marker>().SelectWhereMinOld<int?, long>(x => x.Score, x => x.Id);
+        var extremeRow = Context.From<Pd4Marker>().ExternalSelectWhereMin(x => x.Score, x => x.Id);
         Resolve(extremeRow);
 
         comparer.Equals(plainIds, extremeRow).Should().BeFalse(
-            "an ExtremeRow (SelectWhereMin) clause present on one side only is a different plan key");
+            "a SelectWhereMin component present on one side only is a different plan key");
         comparer.GetHashCode(plainIds).Should().NotBe(comparer.GetHashCode(extremeRow));
     }
 

@@ -108,9 +108,6 @@ public sealed class MariaDbDialect : MySqlDialect
     /// <summary>MariaDB 10.3+ renders <c>PERCENTILE_CONT</c>/<c>PERCENTILE_DISC</c> as window functions.</summary>
     public override bool SupportsPercentileWindow => true;
 
-    /// <summary>MariaDB 10.2+ renders <c>SelectWhereMax</c>/<c>SelectWhereMin</c> with a window function.</summary>
-    public override bool SupportsSelectWhereMinMax => true;
-
     /// <summary>
     /// The MariaDB dialect does not support <c>any_agg</c>. MariaDB 10.4–12.x does not provide <c>ANY_VALUE</c>.
     /// </summary>

@@ -221,20 +221,19 @@ public partial class QueryCommand
         => shape.Joins is null
             && shape.Group is null && shape.Having is null && shape.PreWhere is null
             && shape.PerParentPartition is null && shape.ArrayJoins is null
-            && shape.LimitBy is null && shape.DistinctOn is null && shape.ExtremeRow is null
+            && shape.LimitBy is null && shape.DistinctOn is null
             && IsPlainRecipeSource(shape.From) && IsPlainRecipeSource(_from)
             && _joins is null
             && OuterRegistry is null
             && NavigationPaths is null && NavigationChain is null && JunctionChildFilter is null
             && _groupExp is null && _having is null && _preWhere is null && PerParentPartition is null
-            && _arrayJoins is null && LimitBy is null && DistinctOn is null && ExtremeRow is null
+            && _arrayJoins is null && LimitBy is null && DistinctOn is null
             && (NamingConvention is null or SnakeCaseNamingConvention)
             && (ResolvedNamingConvention is null or SnakeCaseNamingConvention)
             && Prep is
             {
                 ReferencedQueries: null, OuterRefs: null, OuterRefBindings: null,
                 LimitByColumns: null or { Length: 0 }, DistinctOnColumns: null or { Length: 0 },
-                ExtremeRowColumns: null or { Length: 0 }, ExtremeRowGroupByColumns: null or { Length: 0 },
                 PerParentPartitionColumns: null or { Length: 0 }, PreparedArrayJoin: null, PreparedHaving: null,
                 PreparedPreWhere: null, LookupPartitions: null, WhereValueListShape: null,
                 PreWhereValueListShape: null

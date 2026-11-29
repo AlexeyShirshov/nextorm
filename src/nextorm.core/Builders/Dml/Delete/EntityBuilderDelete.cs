@@ -39,7 +39,7 @@ public partial class EntityBuilder<TEntity>
             throw new InvalidOperationException("Query DELETE requires an explicit Where predicate or a positive limit.");
 
         if (Paging.Offset > 0 || Paging.HasWithTies || _group is not null || _having is not null ||
-            _componentState is not null || _extremeRow is not null || _extras?.SubQueryHint is not null ||
+            _componentState is not null || _extras?.SubQueryHint is not null ||
             IsDistinct || DistinctOnClause is not null || ArrayJoins is { Count: > 0 } ||
             LoadSpecs is { Count: > 0 } || JoinIntos is { Count: > 0 } ||
             LimitByClause is not null || GroupByWithTotals || Windows is { Count: > 0 } ||

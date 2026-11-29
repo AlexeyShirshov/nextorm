@@ -17,9 +17,9 @@ using Perfolizer.Horology;
 namespace NextORM.Benchmark;
 
 /// <summary>
-/// #365 AC6 paired benchmark configuration. Mirrors T362Config: pins the artifacts root through
+/// Benchmark configuration for extreme-row components. Pins the artifacts root through
 /// <see cref="BenchmarkArtifacts"/> (honors the BDN <c>--artifacts</c> override), in-process toolchain,
-/// raised iteration count so the 99% confidence interval of the candidate/baseline ratio is conclusive.
+/// and increased iteration counts for the optional precision run.
 /// </summary>
 internal sealed class T365Config : ManualConfig
 {
@@ -80,35 +80,25 @@ internal static class T365Scenarios
 }
 
 /// <summary>
-/// Builds the two arms of every scenario. Both arms attach exactly one operator to the same source
-/// builder, so a measured difference is the operator's own cost, not a different query shape.
+/// Builds the packaged extreme-row queries and the no-component control.
 /// </summary>
 internal static class T365Queries
 {
-    internal static EntityBuilder<ComplexEntity> Legacy(
-        DataContext context,
-        ExtremeKind kind,
-        ExtremeRowTies ties,
-        bool grouped,
-        bool composite)
-        => Attach(context.From<ComplexEntity>(), kind, ties, grouped, composite, external: false);
-
     internal static EntityBuilder<ComplexEntity> Ext(
         DataContext context,
         ExtremeKind kind,
         ExtremeRowTies ties,
         bool grouped,
         bool composite)
-        => Attach(context.From<ComplexEntity>(), kind, ties, grouped, composite, external: true);
+        => Attach(context.From<ComplexEntity>(), kind, ties, grouped, composite);
 
     internal static QueryCommand<ComplexEntity> Command(
         DataContext context,
         ExtremeKind kind,
         ExtremeRowTies ties,
         bool grouped,
-        bool composite,
-        bool external)
-        => Attach(context.From<ComplexEntity>(), kind, ties, grouped, composite, external);
+        bool composite)
+        => Attach(context.From<ComplexEntity>(), kind, ties, grouped, composite);
 
     internal static EntityBuilder<ComplexEntity> Control(DataContext context)
         => context.From<ComplexEntity>().Where(e => e.Id > SqlFunctions.Parameter<int>(0));
@@ -118,35 +108,20 @@ internal static class T365Queries
         ExtremeKind kind,
         ExtremeRowTies ties,
         bool grouped,
-        bool composite,
-        bool external)
+        bool composite)
     {
         Expression<Func<ComplexEntity, object?>>? groupBy = grouped ? (e => e.String) : null;
 
         if (composite)
         {
-            if (external)
-            {
-                return kind == ExtremeKind.Min
-                    ? ExtremeRowExtensions.SelectWhereMin(builder, e => new { e.Int, e.String }, ties, groupBy)
-                    : ExtremeRowExtensions.SelectWhereMax(builder, e => new { e.Int, e.String }, ties, groupBy);
-            }
-
             return kind == ExtremeKind.Min
-                ? builder.SelectWhereMinOld(e => new { e.Int, e.String }, ties, groupBy)
-                : builder.SelectWhereMaxOld(e => new { e.Int, e.String }, ties, groupBy);
-        }
-
-        if (external)
-        {
-            return kind == ExtremeKind.Min
-                ? ExtremeRowExtensions.SelectWhereMin(builder, e => e.Int, ties, groupBy)
-                : ExtremeRowExtensions.SelectWhereMax(builder, e => e.Int, ties, groupBy);
+                ? builder.SelectWhereMin(e => new { e.Int, e.String }, ties, groupBy)
+                : builder.SelectWhereMax(e => new { e.Int, e.String }, ties, groupBy);
         }
 
         return kind == ExtremeKind.Min
-            ? builder.SelectWhereMinOld(e => e.Int, ties, groupBy)
-            : builder.SelectWhereMaxOld(e => e.Int, ties, groupBy);
+            ? builder.SelectWhereMin(e => e.Int, ties, groupBy)
+            : builder.SelectWhereMax(e => e.Int, ties, groupBy);
     }
 }
 
@@ -155,27 +130,6 @@ internal static class T365Queries
 public class T365ExtensionsConstructionBenchmark
 {
     private readonly SqliteDataContext _ctx = new($"Data Source={BenchDb.FilePath}", new DataContextBuilder());
-
-    [Benchmark]
-    [BenchmarkCategory("T365", "query-components")]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, false, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, false, true)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, true, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, true, true)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, false, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, false, true)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, true, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, true, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, false, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, false, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, true, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, true, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, false, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, false, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, true, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, true, true)]
-    public void Construct_Legacy(ExtremeKind kind, ExtremeRowTies ties, bool grouped, bool composite)
-        => GC.KeepAlive(T365Queries.Legacy(_ctx, kind, ties, grouped, composite));
 
     [Benchmark]
     [BenchmarkCategory("T365", "query-components")]
@@ -228,34 +182,9 @@ public class T365ExtensionsColdPrepareBenchmark
     [Arguments(ExtremeKind.Max, ExtremeRowTies.All, false, true)]
     [Arguments(ExtremeKind.Max, ExtremeRowTies.All, true, false)]
     [Arguments(ExtremeKind.Max, ExtremeRowTies.All, true, true)]
-    public void ColdPrepare_Legacy(ExtremeKind kind, ExtremeRowTies ties, bool grouped, bool composite)
-        => GC.KeepAlive(_ctx.GetPreparedQueryCommand(
-            T365Queries.Command(_ctx, kind, ties, grouped, composite, external: false),
-            createEnumerator: false,
-            storeInCache: false,
-            CancellationToken.None));
-
-    [Benchmark]
-    [BenchmarkCategory("T365", "query-components")]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, false, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, false, true)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, true, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, true, true)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, false, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, false, true)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, true, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, true, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, false, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, false, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, true, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, true, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, false, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, false, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, true, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, true, true)]
     public void ColdPrepare_Ext(ExtremeKind kind, ExtremeRowTies ties, bool grouped, bool composite)
         => GC.KeepAlive(_ctx.GetPreparedQueryCommand(
-            T365Queries.Command(_ctx, kind, ties, grouped, composite, external: true),
+            T365Queries.Command(_ctx, kind, ties, grouped, composite),
             createEnumerator: false,
             storeInCache: false,
             CancellationToken.None));
@@ -277,9 +206,7 @@ public class T365ExtensionsWarmBenchmark
     private const int ScenarioCount = 16;
 
     private readonly SqliteDataContext _ctx = new($"Data Source={BenchDb.FilePath}", new DataContextBuilder());
-    private readonly QueryCommand<ComplexEntity>[] _legacyCommands = new QueryCommand<ComplexEntity>[ScenarioCount];
     private readonly QueryCommand<ComplexEntity>[] _extCommands = new QueryCommand<ComplexEntity>[ScenarioCount];
-    private readonly IPreparedQueryCommand<ComplexEntity>[] _legacyPrepared = new IPreparedQueryCommand<ComplexEntity>[ScenarioCount];
     private readonly IPreparedQueryCommand<ComplexEntity>[] _extPrepared = new IPreparedQueryCommand<ComplexEntity>[ScenarioCount];
     private QueryCommand<ComplexEntity> _controlCommand = null!;
     private IPreparedQueryCommand<ComplexEntity> _controlPrepared = null!;
@@ -299,15 +226,11 @@ public class T365ExtensionsWarmBenchmark
                     {
                         var index = T365Scenarios.Index(kind, ties, grouped, composite);
 
-                        _legacyCommands[index] = T365Queries.Command(_ctx, kind, ties, grouped, composite, external: false);
-                        _legacyPrepared[index] = _ctx.GetPreparedQueryCommand(
-                            _legacyCommands[index], createEnumerator: true, storeInCache: true, CancellationToken.None);
 
-                        _extCommands[index] = T365Queries.Command(_ctx, kind, ties, grouped, composite, external: true);
+                        _extCommands[index] = T365Queries.Command(_ctx, kind, ties, grouped, composite);
                         _extPrepared[index] = _ctx.GetPreparedQueryCommand(
                             _extCommands[index], createEnumerator: true, storeInCache: true, CancellationToken.None);
 
-                        rows += _ctx.ToList(_legacyPrepared[index], default).Count;
                         rows += _ctx.ToList(_extPrepared[index], default).Count;
                     }
                 }
@@ -324,27 +247,6 @@ public class T365ExtensionsWarmBenchmark
 
         Console.WriteLine($"T365 warm setup: {ScenarioCount} legacy + {ScenarioCount} ext scenarios prepared, {rows} rows observed.");
     }
-
-    [Benchmark]
-    [BenchmarkCategory("T365", "query-components")]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, false, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, false, true)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, true, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.One, true, true)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, false, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, false, true)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, true, false)]
-    [Arguments(ExtremeKind.Min, ExtremeRowTies.All, true, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, false, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, false, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, true, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.One, true, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, false, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, false, true)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, true, false)]
-    [Arguments(ExtremeKind.Max, ExtremeRowTies.All, true, true)]
-    public void Warm_Legacy(ExtremeKind kind, ExtremeRowTies ties, bool grouped, bool composite)
-        => _ctx.ToList(_legacyPrepared[T365Scenarios.Index(kind, ties, grouped, composite)], default);
 
     [Benchmark]
     [BenchmarkCategory("T365", "query-components")]

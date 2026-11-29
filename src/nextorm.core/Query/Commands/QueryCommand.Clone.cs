@@ -46,8 +46,6 @@ public partial class QueryCommand
             preparedTarget.GroupingList = prepared.GroupingList;
             preparedTarget.LimitByColumns = prepared.LimitByColumns;
             preparedTarget.DistinctOnColumns = prepared.DistinctOnColumns;
-            preparedTarget.ExtremeRowColumns = prepared.ExtremeRowColumns;
-            preparedTarget.ExtremeRowGroupByColumns = prepared.ExtremeRowGroupByColumns;
             preparedTarget.PerParentPartitionColumns = prepared.PerParentPartitionColumns;
             preparedTarget.PreparedArrayJoin = prepared.PreparedArrayJoin;
             preparedTarget.PreparedCondition = prepared.PreparedCondition;
@@ -149,7 +147,6 @@ public partial class QueryCommand
         // The inferred SelectGroup state is derived at preparation, but `_isPrepared` travels with the
         dst.LimitBy = LimitBy;
         dst.DistinctOn = DistinctOn;
-        dst.ExtremeRow = ExtremeRow;
         // #368: component state is stored flat; share the immutable component/prepared lists and views,
         // and drop the render-scoped shape on the clone (it belongs to the source instance).
         dst._components = _components;
@@ -235,8 +232,6 @@ public partial class QueryCommand
             prepared.GroupingList = CopyColumns(prepared.GroupingList);
             prepared.LimitByColumns = CopyColumns(prepared.LimitByColumns);
             prepared.DistinctOnColumns = CopyColumns(prepared.DistinctOnColumns);
-            prepared.ExtremeRowColumns = CopyColumns(prepared.ExtremeRowColumns);
-            prepared.ExtremeRowGroupByColumns = CopyColumns(prepared.ExtremeRowGroupByColumns);
             prepared.PerParentPartitionColumns = CopyColumns(prepared.PerParentPartitionColumns);
         }
 
@@ -417,15 +412,6 @@ public partial class QueryCommand
             if (!ReferenceEquals(selector, distinctOn.Expression))
                 DistinctOn = distinctOn with { Expression = selector };
         }
-        if (ExtremeRow is { } extreme)
-        {
-            var value = (LambdaExpression)rewriter.Visit(extreme.ValueSelector);
-            var group = (LambdaExpression?)rewriter.Visit(extreme.GroupBy);
-            var projection = (LambdaExpression?)rewriter.Visit(extreme.Projection);
-            if (!ReferenceEquals(value, extreme.ValueSelector) || !ReferenceEquals(group, extreme.GroupBy)
-                || !ReferenceEquals(projection, extreme.Projection))
-                ExtremeRow = extreme with { ValueSelector = value, GroupBy = group, Projection = projection };
-        }
         PerParentPartition = (LambdaExpression?)rewriter.Visit(PerParentPartition);
         if (_arrayJoins is { Length: > 0 } arrayJoins)
             _arrayJoins = Array.ConvertAll(arrayJoins, expression => (LambdaExpression)rewriter.Visit(expression));
@@ -453,8 +439,6 @@ public partial class QueryCommand
             RewriteColumns(prepared.GroupingList);
             RewriteColumns(prepared.LimitByColumns);
             RewriteColumns(prepared.DistinctOnColumns);
-            RewriteColumns(prepared.ExtremeRowColumns);
-            RewriteColumns(prepared.ExtremeRowGroupByColumns);
             RewriteColumns(prepared.PerParentPartitionColumns);
             if (prepared.PreparedComponents is { Count: > 0 } descriptors)
             {

@@ -14,20 +14,15 @@ namespace NextORM.Integration.Tests;
 ///
 /// <para>
 /// Targeted surface: <c>src/nextorm.core/Builders/Entity/EntityBuilder.cs</c>
-/// <c>SelectWhereMax</c>/<c>SelectWhereMin</c> and their projection overloads (2044-2099 ->
-/// <c>SelectWhereExtreme</c> 2101-2133); <c>src/nextorm.core/Builders/Entity/EntityBuilderEagerLoading.cs</c>
 /// <c>Execute</c>/<c>ExecuteLoadedChildren</c>/<c>ExecuteLoadedChildrenAsync</c> (893/918/952),
 /// <c>HasPerParentTopN</c> (974), <c>ValidatePerParentPagingChild</c> (1000-1025),
 /// <c>ValidateLoadWithForJoinInto</c> (1051-1070) and <c>PlanSingleQuery</c> (338-403).
 /// </para>
 /// <para>
-/// Overlap avoided (read and deliberately not repeated): <c>CommonTestSuite.SelectWhereExtrema</c> owns
-/// the seeded <c>extrema_entity</c> shapes (global/grouped, projection, composite value selector, null
-/// semantics, empty source); <c>EagerModeBranchCoverage2Tests</c> owns Default/SingleQuery/SplitQuery/Auto
+/// <c>EagerModeBranchCoverage2Tests</c> owns Default/SingleQuery/SplitQuery/Auto
 /// equivalence, the per-parent top-N with strictly increasing child ids, the nested two-level graph, the
 /// Correlated / non-list-terminal / WithTies / without-OrderBy guards and the SingleQuery fold guards.
-/// This class adds the filtered and strongly-typed extrema shapes and the eager combinations that remain
-/// uncovered: the mode-dependent child ORDER, the all-tied per-parent page with a childless parent, the
+/// This class adds the mode-dependent child ORDER, the all-tied per-parent page with a childless parent, the
 /// LoadWith+JoinInto combination with its per-parent top-N rejection and the loader plumbing guards.
 /// </para>
 /// </summary>
@@ -100,116 +95,6 @@ public sealed class ExtremaEagerBranchCoverage3Tests : ProviderTestSuite
     }
 
     private IDataContext Context => _sut.DataProvider;
-
-    // ---------------------------------------------------------------------------------------------
-    // 1. Extrema over the nullable value column, without a predicate
-    // ---------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void Extrema_NullableColumnWithoutPredicate_ShouldReturnTiedExtremes()
-    {
-        var marker = Context.From<Pb3eMarker>();
-
-        var maxAll = marker.SelectWhereMaxOld(e => e.Score, ExtremeRowTies.All).OrderBy(e => e.Id).ToList();
-        maxAll.Select(r => r.Id).Should().Equal(3, 4);
-        maxAll.Should().OnlyContain(r => r.Score == 9);
-
-        var minOne = marker.SelectWhereMinOld(e => e.Score).ToList();
-        minOne.Should().ContainSingle();
-        minOne[0].Score.Should().Be(3);
-        minOne[0].Id.Should().BeOneOf(5, 6);
-
-        var minAll = marker.SelectWhereMinOld(e => e.Score, ExtremeRowTies.All).OrderBy(e => e.Id).ToList();
-        minAll.Select(r => r.Id).Should().Equal(5, 6);
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // 2. Extrema over a filtered subset and a non-nullable value column
-    // ---------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void Extrema_WithPredicateAndNonNullableColumn_ShouldSelectInsideTheFilteredSubset()
-    {
-        var nonNullableMax = Context.From<Pb3eMarker>()
-            .Where(e => e.Grade >= 30)
-            .SelectWhereMaxOld(e => e.Grade, ExtremeRowTies.All)
-            .ToList();
-        nonNullableMax.Should().ContainSingle();
-        nonNullableMax[0].Id.Should().Be(7);
-        nonNullableMax[0].Grade.Should().Be(70);
-
-        var nonNullableMin = Context.From<Pb3eMarker>()
-            .Where(e => e.Grade >= 30)
-            .SelectWhereMinOld(e => e.Grade)
-            .ToList();
-        nonNullableMin.Should().ContainSingle();
-        nonNullableMin[0].Id.Should().Be(3);
-        nonNullableMin[0].Grade.Should().Be(30);
-
-        var nullableMin = Context.From<Pb3eMarker>()
-            .Where(e => e.Grade >= 30)
-            .SelectWhereMinOld(e => e.Score)
-            .ToList();
-        nullableMin.Should().ContainSingle();
-        nullableMin[0].Score.Should().Be(3);
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // 3. The projection overloads with a tie set
-    // ---------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void Extrema_ProjectionOverload_ShouldProjectTiedExtremeRows()
-    {
-        var projectedMax = Context.From<Pb3eMarker>()
-            .SelectWhereMaxOld(e => e.Score, e => new { e.Id, e.Grade, e.Label }, ExtremeRowTies.All)
-            .ToList();
-
-        projectedMax.Select(r => (r.Id, r.Grade, r.Label)).Should()
-            .BeEquivalentTo(new[] { (3, 30, "three"), (4, 40, "four") });
-
-        var projectedMin = Context.From<Pb3eMarker>()
-            .SelectWhereMinOld(e => e.Score, e => new { e.Id, e.Label }, ExtremeRowTies.All)
-            .ToList();
-
-        projectedMin.Select(r => r.Id).Should().BeEquivalentTo(new[] { 5, 6 });
-        projectedMin.Select(r => r.Label).Should().BeEquivalentTo(new[] { "five", "six" });
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // 4. An empty filtered source against a live counterpart of the same shape
-    // ---------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void Extrema_EmptyVersusNonEmptyFilteredSource_ShouldYieldNoRowsOnlyWhenNothingMatches()
-    {
-        Context.From<Pb3eMarker>()
-            .Where(e => e.Grade > 1000)
-            .SelectWhereMaxOld(e => e.Score, ExtremeRowTies.All)
-            .ToList()
-            .Should().BeEmpty();
-
-        Context.From<Pb3eMarker>()
-            .Where(e => e.Grade > 1000)
-            .SelectWhereMinOld(e => e.Score)
-            .ToList()
-            .Should().BeEmpty();
-
-        var liveMax = Context.From<Pb3eMarker>()
-            .Where(e => e.Grade <= 20)
-            .SelectWhereMaxOld(e => e.Score)
-            .ToList();
-        liveMax.Should().ContainSingle();
-        liveMax[0].Id.Should().Be(2);
-        liveMax[0].Score.Should().Be(5);
-
-        var liveMin = Context.From<Pb3eMarker>()
-            .Where(e => e.Grade <= 20)
-            .SelectWhereMinOld(e => e.Score)
-            .ToList();
-        liveMin.Should().ContainSingle();
-        liveMin[0].Id.Should().Be(2);
-    }
 
     // ---------------------------------------------------------------------------------------------
     // 5. The two eager modes order the same child collection differently

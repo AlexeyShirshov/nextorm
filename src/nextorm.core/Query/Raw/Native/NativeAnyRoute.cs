@@ -154,7 +154,6 @@ internal static class NativeAnyRoute
             || builder.SampleRatio is not null
             || builder.LimitByClause is not null
             || builder.DistinctOnClause is not null
-            || builder.ExtremeRowClause is not null
             || builder.TableSampleClause is not null
             || builder.TemporalClause is not null
             || builder.RowLockClause is not null

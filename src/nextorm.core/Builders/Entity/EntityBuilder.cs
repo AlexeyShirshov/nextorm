@@ -64,20 +64,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             (_extras ??= new()).DistinctOn = value;
         }
     }
-    private ExtremeRowClause? _extremeRow
-    {
-        get => _extras?.ExtremeRow;
-        set
-        {
-            if (value is null)
-            {
-                if (_extras is not null) _extras.ExtremeRow = null;
-                return;
-            }
-
-            (_extras ??= new()).ExtremeRow = value;
-        }
-    }
     // #362 AC7: the attached components live in one reference field, never two: null means none, a
     // single `IQueryComponent` means exactly one (the common case, no list), and a
     // `List<IQueryComponent>` means two or more. Keeping the no-component builder at one added
@@ -608,8 +594,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     internal LimitByClause? LimitByClause { get => _limitBy; set => _limitBy = value; }
     /// <summary>The <c>DISTINCT ON (expr, ...)</c> clause (PostgreSQL), or <c>null</c> when there is none.</summary>
     internal DistinctOnClause? DistinctOnClause { get => _distinctOn; set => _distinctOn = value; }
-    /// <summary>The <c>SelectWhereMax</c>/<c>SelectWhereMin</c> clause, or <c>null</c> when there is none.</summary>
-    internal ExtremeRowClause? ExtremeRowClause { get => _extremeRow; set => _extremeRow = value; }
     /// <summary>The <c>TABLESAMPLE</c> table modifier, or <c>null</c> when there is none.</summary>
     internal TableSampleClause? TableSampleClause { get => _tablesample; set => _tablesample = value; }
     /// <summary>The <c>FOR SYSTEM_TIME</c> temporal-table clause, or <c>null</c> when there is none.</summary>
@@ -819,7 +803,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         cmd.GroupByWithTotals = GroupByWithTotals;
         cmd.LimitBy = LimitByClause;
         cmd.DistinctOn = _distinctOn;
-        cmd.ExtremeRow = _extremeRow;
         // #368: forward the component state without allocating a one-element array or a holder.
         // A single component is stored as-is; lists are shared (never mutated in place).
         cmd.SetComponents(_componentState switch
@@ -2348,9 +2331,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (source.DistinctOn is not null)
             shapes.Add("DistinctOn");
 
-        if (source.ExtremeRow is not null)
-            shapes.Add("SelectWhereExtreme");
-
         if (source.LimitBy is not null)
             shapes.Add("LimitBy");
 
@@ -2447,9 +2427,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (_distinctOn is not null)
             shapes.Add("DistinctOn");
 
-        if (_extremeRow is not null)
-            shapes.Add("SelectWhereExtreme");
-
         if (_limitBy is not null)
             shapes.Add("LimitBy");
 
@@ -2508,7 +2485,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// Whether this builder carries no SQL-affecting modifier at all, i.e. it is a plain entity source
     /// with no predicate, filter scope, join (including <c>JoinInto</c>) or eager-load state, grouping,
     /// ordering, paging, distinct/final/sample, provider clause (settings, prewhere, array join, window,
-    /// limit-by, distinct-on, extreme row, table sample, temporal, row/source lock), derived or overridden
+    /// limit-by, distinct-on, table sample, temporal, row/source lock), derived or overridden
     /// source, CTE, table/index/in-scope hint or identifier/keyword/tag/timeout override.
     /// <para>
     /// The context-owned immutable scalar fast path executes a warm plan directly from the invocation's
@@ -2526,7 +2503,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             && _group is null
             && _limitBy is null
             && _distinctOn is null
-            && _extremeRow is null
             && _tablesample is null
             && _temporal is null
             && _rowLock is null
@@ -3269,105 +3245,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         return b;
     }
     /// <summary>
-    /// Selects the row(s) with the maximum <paramref name="valueSelector"/> value, optionally per
-    /// <paramref name="groupBy"/> group. Requires a dialect that supports it (see
-    /// <see cref="ISqlDialect.SupportsSelectWhereMinMax"/>).
-    /// </summary>
-    /// <typeparam name="TValue">The value type compared for the extremum.</typeparam>
-    /// <param name="valueSelector">The value whose maximum is compared.</param>
-    /// <param name="ties">Whether to keep a single row or every tied row.</param>
-    /// <param name="groupBy">Optional grouping key; <c>null</c> selects across the whole result.</param>
-    public EntityBuilder<TEntity> SelectWhereMaxOld<TValue>(
-        Expression<Func<TEntity, TValue>> valueSelector,
-        ExtremeRowTies ties = ExtremeRowTies.One,
-        Expression<Func<TEntity, object?>>? groupBy = null)
-        => SelectWhereExtreme(ExtremeKind.Max, valueSelector, ties, groupBy);
-
-    /// <summary>
-    /// Selects the row(s) with the minimum <paramref name="valueSelector"/> value, optionally per
-    /// <paramref name="groupBy"/> group. Requires a dialect that supports it (see
-    /// <see cref="ISqlDialect.SupportsSelectWhereMinMax"/>).
-    /// </summary>
-    /// <typeparam name="TValue">The value type compared for the extremum.</typeparam>
-    /// <param name="valueSelector">The value whose minimum is compared.</param>
-    /// <param name="ties">Whether to keep a single row or every tied row.</param>
-    /// <param name="groupBy">Optional grouping key; <c>null</c> selects across the whole result.</param>
-    public EntityBuilder<TEntity> SelectWhereMinOld<TValue>(
-        Expression<Func<TEntity, TValue>> valueSelector,
-        ExtremeRowTies ties = ExtremeRowTies.One,
-        Expression<Func<TEntity, object?>>? groupBy = null)
-        => SelectWhereExtreme(ExtremeKind.Min, valueSelector, ties, groupBy);
-
-    /// <summary>
-    /// Selects the row(s) with the maximum <paramref name="valueSelector"/> value and projects each with
-    /// <paramref name="projection"/>, optionally per <paramref name="groupBy"/> group. Requires a dialect
-    /// that supports it (see <see cref="ISqlDialect.SupportsSelectWhereMinMax"/>).
-    /// </summary>
-    /// <typeparam name="TValue">The value type compared for the extremum.</typeparam>
-    /// <typeparam name="TResult">The projection type.</typeparam>
-    /// <param name="valueSelector">The value whose maximum is compared.</param>
-    /// <param name="projection">The projection applied to the surviving row(s).</param>
-    /// <param name="ties">Whether to keep a single row or every tied row.</param>
-    /// <param name="groupBy">Optional grouping key; <c>null</c> selects across the whole result.</param>
-    public QueryCommand<TResult> SelectWhereMaxOld<TValue, TResult>(
-        Expression<Func<TEntity, TValue>> valueSelector,
-        Expression<Func<TEntity, TResult>> projection,
-        ExtremeRowTies ties = ExtremeRowTies.One,
-        Expression<Func<TEntity, object?>>? groupBy = null)
-        => SelectWhereExtreme(ExtremeKind.Max, valueSelector, projection, ties, groupBy);
-
-    /// <summary>
-    /// Selects the row(s) with the minimum <paramref name="valueSelector"/> value and projects each with
-    /// <paramref name="projection"/>, optionally per <paramref name="groupBy"/> group. Requires a dialect
-    /// that supports it (see <see cref="ISqlDialect.SupportsSelectWhereMinMax"/>).
-    /// </summary>
-    /// <typeparam name="TValue">The value type compared for the extremum.</typeparam>
-    /// <typeparam name="TResult">The projection type.</typeparam>
-    /// <param name="valueSelector">The value whose minimum is compared.</param>
-    /// <param name="projection">The projection applied to the surviving row(s).</param>
-    /// <param name="ties">Whether to keep a single row or every tied row.</param>
-    /// <param name="groupBy">Optional grouping key; <c>null</c> selects across the whole result.</param>
-    public QueryCommand<TResult> SelectWhereMinOld<TValue, TResult>(
-        Expression<Func<TEntity, TValue>> valueSelector,
-        Expression<Func<TEntity, TResult>> projection,
-        ExtremeRowTies ties = ExtremeRowTies.One,
-        Expression<Func<TEntity, object?>>? groupBy = null)
-        => SelectWhereExtreme(ExtremeKind.Min, valueSelector, projection, ties, groupBy);
-
-    private EntityBuilder<TEntity> SelectWhereExtreme<TValue>(
-        ExtremeKind kind,
-        Expression<Func<TEntity, TValue>> valueSelector,
-        ExtremeRowTies ties,
-        Expression<Func<TEntity, object?>>? groupBy)
-    {
-        ArgumentNullException.ThrowIfNull(valueSelector);
-
-        var b = Clone();
-        b._extremeRow = new ExtremeRowClause(kind, valueSelector, ties, groupBy, null);
-
-        return b;
-    }
-
-    private QueryCommand<TResult> SelectWhereExtreme<TValue, TResult>(
-        ExtremeKind kind,
-        Expression<Func<TEntity, TValue>> valueSelector,
-        Expression<Func<TEntity, TResult>> projection,
-        ExtremeRowTies ties,
-        Expression<Func<TEntity, object?>>? groupBy)
-    {
-        ArgumentNullException.ThrowIfNull(valueSelector);
-        ArgumentNullException.ThrowIfNull(projection);
-
-        var b = Clone();
-        b._extremeRow = new ExtremeRowClause(kind, valueSelector, ties, groupBy, projection);
-
-        // Build the projection command over the same source so the command's select list is the
-        // user projection and the extreme-row clause rides on that same command. Wrapping it in a
-        // derived query would leave the outer command with a null select list, which the preparer
-        // rejects ("Select must return new anonymous type").
-        return b.Select(projection);
-    }
-    /// <summary>
     /// Declares a named window <c>w AS (PARTITION BY ... ORDER BY ... frame)</c> on this query. Window
     /// functions reference it with <c>Over("w")</c>; every declared window renders in a single
     /// <c>WINDOW</c> clause after <c>GROUP BY</c>/<c>HAVING</c>. Requires a dialect that supports named
@@ -3662,7 +3539,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         dst.GroupByWithTotals = GroupByWithTotals;
         dst.LimitByClause = LimitByClause;
         dst.DistinctOnClause = DistinctOnClause;
-        dst.ExtremeRowClause = ExtremeRowClause;
         // The component state is immutable by convention: WithComponent copies before it writes, so a
         // fork may share the reference and a later attach never reaches the parent's state.
         dst._componentState = _componentState;
@@ -3742,7 +3618,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         || _loadSpecs is { Count: > 0 }
         || _limitBy is not null
         || _distinctOn is not null
-        || _extremeRow is not null
         || _componentState is not null
         || _preWhere is not null
         || _arrayJoins is { Count: > 0 }

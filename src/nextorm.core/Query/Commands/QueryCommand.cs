@@ -369,7 +369,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         GroupByWithTotals = definition.GroupByWithTotals;
         LimitBy = definition.LimitBy;
         DistinctOn = definition.DistinctOn;
-        ExtremeRow = definition.ExtremeRow;
         TableSample = definition.TableSample;
         Temporal = definition.Temporal;
         RowLock = definition.RowLock;
@@ -434,7 +433,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         GroupByWithTotals = source.GroupByWithTotals;
         LimitBy = source.LimitBy;
         DistinctOn = source.DistinctOn;
-        ExtremeRow = source.ExtremeRow;
         TableSample = source.TableSample;
         Temporal = source.Temporal;
         RowLock = source.RowLock;
@@ -526,7 +524,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             GroupByWithTotals = GroupByWithTotals,
             LimitBy = LimitBy,
             DistinctOn = DistinctOn,
-            ExtremeRow = ExtremeRow,
             TableSample = TableSample,
             Temporal = Temporal,
             RowLock = RowLock,
@@ -829,22 +826,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     }
     /// <summary>The prepared key columns of <see cref="DistinctOn"/>, or <c>null</c> when there is none.</summary>
     internal SelectExpression[]? DistinctOnColumns => Prep?.DistinctOnColumns;
-    /// <summary>
-    /// The <c>SelectWhereMax</c>/<c>SelectWhereMin</c> row-selection clause, or <c>null</c> when the query
-    /// has none. A dialect that does not support it rejects the command when its SQL is built.
-    /// </summary>
-    internal ExtremeRowClause? ExtremeRow
-    {
-        get => _rawOptions?.ExtremeRow;
-        set
-        {
-            if (value is not null)
-                (_rawOptions ??= new QueryCommandRawOptions()).ExtremeRow = value;
-            else if (_rawOptions is not null)
-                _rawOptions.ExtremeRow = null;
-        }
-    }
-
     /// <summary>Sets the prepared projection columns. Engine-owned structural primitive for query components.</summary>
     public void SetComponentSelectList(SelectExpression[]? value) => _selectList = value;
 
@@ -1019,10 +1000,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         set => _componentRenderShape = value;
     }
 
-    /// <summary>The prepared value-selector columns of <see cref="ExtremeRow"/>, or <c>null</c> when there is none.</summary>
-    internal SelectExpression[]? ExtremeRowColumns => Prep?.ExtremeRowColumns;
-    /// <summary>The prepared group-by columns of <see cref="ExtremeRow"/>, or <c>null</c> when the clause has no group.</summary>
-    internal SelectExpression[]? ExtremeRowGroupByColumns => Prep?.ExtremeRowGroupByColumns;
     /// <summary>
     /// Whether this command is the child query of an eager load that carries a per-parent
     /// <c>Limit</c>/<c>Offset</c>/<c>Page</c>. When set, the builder lowers the command to a
@@ -1622,8 +1599,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             preparedState.GroupingList = null;
             preparedState.LimitByColumns = null;
             preparedState.DistinctOnColumns = null;
-            preparedState.ExtremeRowColumns = null;
-            preparedState.ExtremeRowGroupByColumns = null;
             preparedState.PerParentPartitionColumns = null;
             preparedState.PreparedArrayJoin = null;
             preparedState.WhereBasePlanHash = 0;

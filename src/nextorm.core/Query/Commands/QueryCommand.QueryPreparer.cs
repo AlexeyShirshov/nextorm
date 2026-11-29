@@ -253,7 +253,6 @@ public partial class QueryCommand
             var (groupingList, groupingPlanHash) = PrepareGrouping(cmd, dontCalculateHash, cancellationToken);
             var limitByColumns = PrepareLimitBy(cmd, cancellationToken);
             var distinctOnColumns = PrepareDistinctOn(cmd, cancellationToken);
-            var (extremeRowColumns, extremeRowGroupByColumns) = PrepareExtremeRow(cmd, cancellationToken);
             var perParentPartitionColumns = PreparePerParentPartition(cmd, cancellationToken);
             PrepareWindows(cmd, dontCalculateHash);
             var sortingPlanHash = PrepareSorting(cmd, selectList, dontCalculateHash, cancellationToken);
@@ -275,8 +274,6 @@ public partial class QueryCommand
             preparedColumns.GroupingList = groupingList ?? [];
             preparedColumns.LimitByColumns = limitByColumns ?? [];
             preparedColumns.DistinctOnColumns = distinctOnColumns ?? [];
-            preparedColumns.ExtremeRowColumns = extremeRowColumns ?? [];
-            preparedColumns.ExtremeRowGroupByColumns = extremeRowGroupByColumns ?? [];
             preparedColumns.PerParentPartitionColumns = perParentPartitionColumns ?? [];
             cmd._srcType = srcType;
             cmd._from = from;
@@ -1277,19 +1274,6 @@ public partial class QueryCommand
                                             columnsPlanHash = columnsPlanHash * 13 + selectList[i].PlanHashCode;
                                     }
                                 }
-
-                                // #315: a projection-less extreme-row query returns whole entity rows, so the
-                                // source must carry mapped metadata. Without it the whole-row shape yields no
-                                // columns and the generic anonymous-projection error below would misreport the
-                                // contract; report the mapped-source requirement instead. The explicitly
-                                // projected overloads supply _exp and never reach this branch.
-                                var unmappedExtremeRowSource = cmd.ExtremeRow is not null
-                                    && cmd._exp is null
-                                    && cmd._dataContext!.NeedMapping
-                                    && cmd._srcType is not null
-                                    && (entityMeta is null || entityMeta.Properties.Count == 0);
-                                if (unmappedExtremeRowSource)
-                                    throw new BuildSqlCommandException(ExtremeRowCompatibility.MappedEntitySourceMessage);
 
                                 if (!(selectList?.Length > 0))
                                 {
@@ -3306,7 +3290,7 @@ public partial class QueryCommand
         /// Scans every clause whose captured-collection shape is <b>not</b> folded into the plan key for a
         /// tuple <c>IN</c>/<c>Contains</c> and returns <see langword="true"/> when one exists. The SELECT
         /// projection, HAVING, JOIN conditions and derived join sources, GROUP BY, ORDER BY, ARRAY JOIN,
-        /// LIMIT BY / DISTINCT ON / extreme-row selectors, named windows, outer references, the FROM
+        /// LIMIT BY / DISTINCT ON selectors, named windows, outer references, the FROM
         /// derived table / PIVOT source, set-operation operands, CTE bodies and recursively referenced
         /// subqueries are all unkeyed; only WHERE and PREWHERE fold <c>InValuesShapeHash</c> into the key
         /// and are deliberately excluded. A false positive only forgoes caching (harmless); a false
@@ -3388,18 +3372,6 @@ public partial class QueryCommand
 
             if (cmd.DistinctOn?.Expression is { } distinctOn && InValues.ContainsTupleInValues(distinctOn))
                 return true;
-
-            if (cmd.ExtremeRow is { } extremeRow)
-            {
-                if (InValues.ContainsTupleInValues(extremeRow.ValueSelector))
-                    return true;
-
-                if (extremeRow.GroupBy is { } extremeGroupBy && InValues.ContainsTupleInValues(extremeGroupBy))
-                    return true;
-
-                if (extremeRow.Projection is { } extremeProjection && InValues.ContainsTupleInValues(extremeProjection))
-                    return true;
-            }
 
             // Named windows (WINDOW ... AS (PARTITION BY ... ORDER BY ...)) are not shape-keyed.
             if (cmd._windows is { Count: > 0 } windows)
@@ -3643,18 +3615,6 @@ public partial class QueryCommand
             if (cmd.PerParentPartition is { } partition && InValues.ContainsUnkeyedSqlShape(partition))
                 return true;
 
-            if (cmd.ExtremeRow is { } extremeRow)
-            {
-                if (InValues.ContainsUnkeyedSqlShape(extremeRow.ValueSelector))
-                    return true;
-
-                if (extremeRow.GroupBy is { } extremeGroupBy && InValues.ContainsUnkeyedSqlShape(extremeGroupBy))
-                    return true;
-
-                if (extremeRow.Projection is { } extremeProjection && InValues.ContainsUnkeyedSqlShape(extremeProjection))
-                    return true;
-            }
-
             // Named windows (WINDOW ... AS (PARTITION BY ... ORDER BY ...)) are not shape-keyed.
             if (cmd._windows is { Count: > 0 } windows)
             {
@@ -3896,28 +3856,6 @@ public partial class QueryCommand
                 columns = BuildKeyColumns(distinctOn.Expression, "DISTINCT ON", cancellationToken);
 
             return columns;
-        }
-
-        /// <summary>
-        /// Prepares the value-selector (and optional group-by) key columns of a
-        /// <c>SelectWhereMax</c>/<c>SelectWhereMin</c> clause. Rendering is provider-specific and happens
-        /// later; this only resolves the clause lambdas into select expressions.
-        /// </summary>
-        private static (SelectExpression[]? ValueColumns, SelectExpression[]? GroupByColumns) PrepareExtremeRow(QueryCommand cmd, CancellationToken cancellationToken)
-        {
-            var valueColumns = cmd.Prep?.ExtremeRowColumns;
-            var groupByColumns = cmd.Prep?.ExtremeRowGroupByColumns;
-
-            if (cmd.ExtremeRow is { } extremeRow)
-            {
-                if (valueColumns is null)
-                    valueColumns = BuildKeyColumns(extremeRow.ValueSelector, "SelectWhereMax/Min", cancellationToken);
-
-                if (extremeRow.GroupBy is { } groupBy && groupByColumns is null)
-                    groupByColumns = BuildKeyColumns(groupBy, "SelectWhereMax/Min GROUP BY", cancellationToken);
-            }
-
-            return (valueColumns, groupByColumns);
         }
 
         /// <summary>
@@ -4167,7 +4105,6 @@ public partial class QueryCommand
         internal LockClause? RowLock, SourceLockClause;
         internal LimitByClause? LimitBy;
         internal DistinctOnClause? DistinctOn;
-        internal ExtremeRowClause? ExtremeRow;
         internal IReadOnlyList<WindowDefinition>? Windows;
         internal QueryFilterScope? FilterScope;
         // The seven raw settings whose Resolved* counterparts an apply overwrites (so the post-apply
@@ -4459,7 +4396,7 @@ public partial class QueryCommand
             if (!Equals(ForJsonClause, other.ForJsonClause) || !Equals(ForXmlClause, other.ForXmlClause)) return false;
             if (!Equals(TableSample, other.TableSample) || !Equals(Temporal, other.Temporal)) return false;
             if (!Equals(RowLock, other.RowLock) || !Equals(SourceLockClause, other.SourceLockClause)) return false;
-            if (!Equals(LimitBy, other.LimitBy) || !Equals(DistinctOn, other.DistinctOn) || !Equals(ExtremeRow, other.ExtremeRow)) return false;
+            if (!Equals(LimitBy, other.LimitBy) || !Equals(DistinctOn, other.DistinctOn)) return false;
             if (!ComponentsMatch(other, comparerSource)) return false;
             if (!ClosureIdentitiesEqual(Closures, other.Closures)) return false;
             if (!FilterScopeEqual(FilterScope, other.FilterScope)) return false;
@@ -4781,7 +4718,6 @@ public partial class QueryCommand
             SourceLockClause = cmd.SourceLockClause,
             LimitBy = cmd.LimitBy,
             DistinctOn = cmd.DistinctOn,
-            ExtremeRow = cmd.ExtremeRow,
             Windows = cmd._windows,
             FilterScope = cmd._filterScope,
             QuoteIdentifiers = cmd.QuoteIdentifiers,
@@ -4852,7 +4788,6 @@ public partial class QueryCommand
             && cmd._windows is not { Count: > 0 }
             && cmd.LimitBy is null
             && cmd.DistinctOn is null
-            && cmd.ExtremeRow is null
             && cmd.Paging.Limit == 0
             && cmd.Paging.Offset == 0
             && !cmd.Paging.HasWithTies
@@ -5140,9 +5075,6 @@ public partial class QueryCommand
             Scan(cmd.PerParentPartition);
             Scan(cmd.LimitBy?.Expression);
             Scan(cmd.DistinctOn?.Expression);
-            Scan(cmd.ExtremeRow?.ValueSelector);
-            Scan(cmd.ExtremeRow?.GroupBy);
-            Scan(cmd.ExtremeRow?.Projection);
 
             if (cmd._arrayJoins is { Length: > 0 } arrayJoins)
             {
@@ -5453,7 +5385,6 @@ public partial class QueryCommand
             hash.Add(cmd.SourceLockClause?.GetHashCode() ?? 0);
             hash.Add(cmd.LimitBy?.GetHashCode() ?? 0);
             hash.Add(cmd.DistinctOn?.GetHashCode() ?? 0);
-            hash.Add(cmd.ExtremeRow?.GetHashCode() ?? 0);
 
             AddLambda(ref hash, cmd._exp, exp);
             AddLambda(ref hash, cmd._condition, exp);

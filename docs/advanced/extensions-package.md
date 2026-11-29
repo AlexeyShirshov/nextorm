@@ -1,6 +1,6 @@
 # Extensions package (`nextorm.extensions`)
 
-> `nextorm.extensions` is a separate package with two families of query-component operators: extreme-row selection (`SelectWhereMin` / `SelectWhereMax`) and grouping inferred from a projection (`SelectGroup` / `SelectGroupHaving`). Both use the public query-component layer and sit alongside the frozen built-in `SelectWhereMin` / `SelectWhereMax`.
+> `nextorm.extensions` is a separate package with two families of query-component operators: extreme-row selection (`SelectWhereMin` / `SelectWhereMax`) and grouping inferred from a projection (`SelectGroup` / `SelectGroupHaving`). Both use the public query-component layer.
 
 **Prerequisites:** [Grouping and aggregates](../guide/05-grouping-and-aggregates.md) (including [keeping the extreme row](../guide/05-grouping-and-aggregates.md#keeping-the-extreme-row-selectwheremax--selectwheremin)) · [Extensibility: custom SQL dialects and renderers](extensibility.md) · [API quick reference](api-reference.md)
 
@@ -8,9 +8,7 @@
 
 `nextorm.extensions` is its own NuGet package. It references `nextorm.core` only: no provider package, no `InternalsVisibleTo`, no raw SQL and no global handler registration. Everything it does goes through the public query-component surface ([`IQueryComponent`](xref:NextORM.Core.IQueryComponent) and [`EntityBuilder<TEntity>.WithComponent`](xref:NextORM.Core.EntityBuilder`1.WithComponent(NextORM.Core.IQueryComponent))).
 
-It exposes two families of ordinary extension methods on an entity builder, plus the component wiring they attach: the extreme-row filters `SelectWhereMin` / `SelectWhereMax`, and the inferred-grouping projections `SelectGroup` / `SelectGroupHaving`. The extreme-row pair is a **row filter, not an aggregate**: a surviving row keeps every column, exactly like the built-in operator. The grouping pair is the opposite shape — an aggregate projection whose `GROUP BY` keys are inferred from the projection itself, so no explicit `GroupBy` call is needed.
-
-The built-in [`SelectWhereMin`](xref:NextORM.Core.EntityBuilder`1.SelectWhereMinOld``1(System.Linq.Expressions.Expression{System.Func{`0,``0}},NextORM.Core.ExtremeRowTies,System.Linq.Expressions.Expression{System.Func{`0,System.Object}})) / [`SelectWhereMax`](xref:NextORM.Core.EntityBuilder`1.SelectWhereMaxOld``1(System.Linq.Expressions.Expression{System.Func{`0,``0}},NextORM.Core.ExtremeRowTies,System.Linq.Expressions.Expression{System.Func{`0,System.Object}})) are **not changed, wrapped or reimplemented** by this package. They stay the compatibility path and the performance baseline; the extensions package is an independent, public-layer alternative that renders its own query shape.
+It exposes two families of ordinary extension methods on an entity builder, plus the component wiring they attach: the extreme-row filters `SelectWhereMin` / `SelectWhereMax`, and the inferred-grouping projections `SelectGroup` / `SelectGroupHaving`. The extreme-row pair is a **row filter, not an aggregate**: a surviving row keeps every column. The grouping pair is the opposite shape — an aggregate projection whose `GROUP BY` keys are inferred from the projection itself, so no explicit `GroupBy` call is needed.
 
 ## Install
 
@@ -75,7 +73,7 @@ The whole-entity overloads return the builder, so `.Select(...)`, `.Distinct()` 
 
 [`ExtremeRowTies`](xref:NextORM.Core.ExtremeRowTies) controls ties and is passed straight through:
 
-- [`ExtremeRowTies.One`](xref:NextORM.Core.ExtremeRowTies.One) (the default) keeps exactly **one** row per partition — one row globally, or one row per group. Which row wins a tie is unspecified, exactly as with the built-in operator; there is no tie-break API.
+- [`ExtremeRowTies.One`](xref:NextORM.Core.ExtremeRowTies.One) (the default) keeps exactly **one** row per partition — one row globally, or one row per group. Which row wins a tie is unspecified; there is no tie-break API.
 - [`ExtremeRowTies.All`](xref:NextORM.Core.ExtremeRowTies.All) keeps **every** row tied on the extreme value — all of them globally, or all of them per group.
 
 Ties are decided by the selector only: `All` returns the complete tied set, `One` returns one arbitrary member of it.
@@ -95,7 +93,7 @@ var best = dataContext.From<Player>()
 
 ### NULL behaviour
 
-The contract matches the built-in operator:
+The operators handle `null` as follows:
 
 - a row whose extreme-key component is `null` never wins the extremum and never appears in the result;
 - a group whose key values are all `null` yields no rows at all, and the global form returns nothing when every value is `null`;
@@ -107,13 +105,13 @@ The contract matches the built-in operator:
 - **Input `Where`** applied before the operator is kept and combined with the selection (captured and positional parameters included).
 - **Projections** — entity rows, scalar, DTO or anonymous type — work both through the projection overloads and through a `.Select(...)` after the whole-entity overloads; the projection shapes the result only and never participates in winner selection.
 - **Outer ordering** — `.OrderBy(...)` / `.ThenBy(...)` sorts the surviving rows; it never participates in winner selection.
-- **`Distinct`** — accepted like on the built-in path; duplicates of the projected tuple are removed by the shared builder after the reshape.
+- **`Distinct`** — duplicates of the projected tuple are removed by the shared builder after the reshape.
 - **Multiple components** — an independent component (for example an additional filter) composes. The extreme-row operator occupies one stable slot: a second `SelectWhereMin`/`SelectWhereMax` on the same builder **replaces** it in place (`Min → Max`, `Max → Min`, no nesting), and a foreign component claiming the same exclusive reshape slot is rejected during preparation.
 - **Hidden column names** — the component's internal helper column is a private alias (`__nextorm_ext_rn` and suffixes), chosen so it cannot collide with a user column of the same name (`rn`, `rank`, …). The alias never leaks into the result.
 
 ### Rejection boundaries
 
-The component refuses the same shapes as the built-in operator, at preparation/build time, instead of silently producing a different answer:
+The component rejects the following shapes during query preparation or SQL generation:
 
 | Rejected | Notes |
 |---|---|
@@ -124,15 +122,13 @@ The component refuses the same shapes as the built-in operator, at preparation/b
 | `TABLESAMPLE`, `FOR SYSTEM_TIME`, row locking, query/table/index/tables-in-scope hints | Statement-level modifiers. |
 | `FINAL`, `SAMPLE`, `SETTINGS`, `FOR JSON` / `FOR XML` | Row/statement modifiers. |
 | aggregates (`min`, `max`, `sum`, `avg`, `count`, …) in the select list | The hidden rank column would be aggregated over reshaped rows; rejected explicitly. |
-| the in-memory provider | `NotSupportedException`; use the built-in operator or a real database. |
+| the in-memory provider | `NotSupportedException`; use a SQL provider. |
 
-The whole-entity overloads require a **mapped entity source** (`From<TEntity>()`); a name-addressed raw source has no mapped columns to materialise, so it is rejected the same way the built-in operator rejects it.
+The whole-entity overloads require a **mapped entity source**, such as `From<TEntity>()`.
 
-### Relation to the built-in operator
+### Plan caching
 
-`SelectWhereMin` / `SelectWhereMax` implement the same observable contract as `SelectWhereMin` / `SelectWhereMax` — `One`/`All`, scalar/composite keys, global/grouped, NULL keys, input `Where`, projections, outer ordering and the rejection boundaries above — and are verified against them with paired execution on the same database. They are *not* an internal alias: they attach a public query component, produce their own SQL shape and share no code with the frozen `ExtremeRow*` implementation.
-
-The built-in operator stays the default and the baseline. The extension component builds its query once per plan (on the cache miss; a confirmed warm hit reuses the cached plan without rebuilding), so the two operators can be compared and mixed in the same application without changing either one's behaviour.
+The component builds SQL on a cache miss and reuses the prepared plan on a cache hit.
 
 ## Inferred grouping (`SelectGroup` / `SelectGroupHaving`)
 
@@ -230,7 +226,7 @@ public sealed class Player
 
 using var db = new SqliteDataContext("Data Source=app.db", new DataContextBuilder());
 
-// Whole-entity rows: global top scorer (one row; ties resolved by the provider, as with the built-in operator).
+// Whole-entity rows: global top scorer (one row; ties resolved by the provider).
 var top = db.From<Player>()
     .Where(p => p.Season == 2026)
     .SelectWhereMax(p => p.Score)
@@ -268,6 +264,5 @@ var byTeam = db.From<Player>()
 
 - [Keeping the extreme row (`SelectWhereMax` / `SelectWhereMin`)](../guide/05-grouping-and-aggregates.md#keeping-the-extreme-row-selectwheremax--selectwheremin) — the shared result contract
 - [Grouping and aggregates](../guide/05-grouping-and-aggregates.md) — the inference rules behind `SelectGroup` / `SelectGroupHaving`
-- [Native extreme-row strategies](select-where-extrema-native.md) — how the built-in operator renders `One` natively on some providers
 - [Extensibility: custom SQL dialects and renderers](extensibility.md)
 - [API quick reference](api-reference.md)

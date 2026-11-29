@@ -160,50 +160,6 @@ public sealed class Cycle7SqlBuilderTests : ProviderTestSuite
     }
 
     /// <summary>
-    /// Distinguishing arm: the portable extremum lowering with a NULL value selector. The NULL key is
-    /// excluded by the injected <c>IS NOT NULL</c> filter, <c>All</c> keeps both rows tied on the
-    /// maximum and the plain <c>One</c> form keeps a single winner.
-    /// </summary>
-    [Fact]
-    public void SelectWhereMaxAll_WithNullsAndNoFilter_ShouldKeepEveryTiedWinner()
-    {
-        var ties = Context.From<Sq7Marker>()
-            .SelectWhereMaxOld(x => x.Score, ExtremeRowTies.All)
-            .OrderBy(x => x.Id)
-            .ToList();
-
-        ties.Select(x => x.Id).Should().Equal(new[] { 1, 3 },
-            "rows 1 and 3 tie on the maximum 10 and the NULL row 2 is not a candidate");
-        ties.Select(x => x.Score).Should().Equal(new int?[] { 10, 10 });
-
-        var one = Context.From<Sq7Marker>()
-            .SelectWhereMaxOld(x => x.Score)
-            .ToList();
-
-        one.Should().ContainSingle("ExtremeRowTies.One keeps a single extreme row");
-        one[0].Score.Should().Be(10);
-        one[0].Id.Should().BeOneOf(1, 3);
-    }
-
-    /// <summary>
-    /// Distinguishing arm: the grouped portable lowering builds one <c>rank()</c> partition per group;
-    /// <c>All</c> over a group key returns the winner of every group and drops the NULL-valued row.
-    /// </summary>
-    [Fact]
-    public void SelectWhereMaxAll_Grouped_ShouldReturnOneWinnerPerGroup()
-    {
-        var rows = Context.From<Sq7Marker>()
-            .SelectWhereMaxOld(x => x.Score, ExtremeRowTies.All, x => x.Grp)
-            .OrderBy(x => x.Id)
-            .ToList();
-
-        rows.Select(x => x.Id).Should().Equal(new[] { 1, 3 },
-            "group 1 peaks at marker 1 and group 2 at marker 3; the NULL score is excluded");
-        rows.Select(x => x.Grp).Should().Equal(new[] { 1, 2 });
-        rows.Select(x => x.Score).Should().Equal(new int?[] { 10, 10 });
-    }
-
-    /// <summary>
     /// Distinguishing arm: a named window with a <c>GROUPS</c> frame plus partition and order keys.
     /// SQLite sorts NULL first, so the frame counts the preceding peer group and the current one:
     /// the first group of a partition has one row, the second accumulates both.

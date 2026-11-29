@@ -12,6 +12,10 @@ Use this documentation if you build .NET applications and want to query a databa
 
 Already have a working project? Use the documentation catalog below to open a topic directly.
 
+Processing a large result set? [Read it row by row](engine/02-execution-and-rows.md#terminals-and-their-output-shapes)
+instead of buffering the full result. For exports, [stream directly to JSON or CSV](guide/30-streaming-data.md)
+without creating a result object for each row.
+
 Splitting data across database servers? See [Sharding and horizontal partitioning](guide/35-sharding-and-horizontal-partitioning.md)
 to route reads and writes by shard key.
 
@@ -114,7 +118,7 @@ embeddings and find nearest neighbors in PostgreSQL with pgvector or SQL Server 
 - [Global query filters](advanced/query-filters.md)
 - [Entity Framework Core integration](advanced/integration-efcore.md)
 - [Limitations and out-of-scope features](advanced/limitations.md)
-- [Native extreme-row strategies](advanced/select-where-extrema-native.md)
+- [Migrate from the built-in extreme-row operators](advanced/select-where-extrema-native.md)
 - [Extensibility: custom SQL dialects and renderers](advanced/extensibility.md)
 - [API reference](advanced/api-reference.md)
 

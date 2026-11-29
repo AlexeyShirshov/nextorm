@@ -2,33 +2,9 @@ using System.Linq.Expressions;
 
 namespace NextORM.Core;
 
-/// <summary>
-/// Fail-closed validation shared by the SQL lowering (<c>SqlBuilder</c>) and the in-memory
-/// evaluator (<see cref="InMemoryExtremeRow"/>) of <c>SelectWhereMax</c>/<c>SelectWhereMin</c>.
-/// <para>
-/// The window-ranked lowering can express a single physical source with a WHERE condition and a
-/// projection only. Every other query modifier would be silently dropped (or applied at the wrong
-/// stage), so it is rejected here, before any SQL is assembled or any row is produced. The same
-/// checks run in the SQL and the parameter pass, and in the in-memory path, so no provider can
-/// diverge on which combinations are accepted.
-/// </para>
-/// </summary>
-internal static class ExtremeRowCompatibility
+/// <summary>Rejects modifiers that an exclusive row-source query component cannot preserve.</summary>
+internal static class ExclusiveRowSourceCompatibility
 {
-    /// <summary>
-    /// The user-visible contract for a projection-less <c>SelectWhereMax</c>/<c>SelectWhereMin</c> over
-    /// a source without mapped entity metadata: the whole-row result has no columns to materialise.
-    /// Shared by the preparation guard (<c>QueryPreparer</c>) and the render-time guard
-    /// (<c>SqlBuilder</c>) so both throw sites report the same message.
-    /// </summary>
-    internal const string MappedEntitySourceMessage =
-        "SelectWhereMax/SelectWhereMin requires a mapped entity source.";
-
-    /// <summary>
-    /// Throws a <see cref="BuildSqlCommandException"/> for every modifier carried by
-    /// <paramref name="cmd"/> that the extreme-row lowering cannot express. State-only: it reads the
-    /// command, never the SQL text, so it is safe in both the SQL and the parameter pass.
-    /// </summary>
     public static void EnsureModifiersCompatible(QueryCommand cmd)
     {
         if (cmd.Ctes is { Count: > 0 })
@@ -105,11 +81,11 @@ internal static class ExtremeRowCompatibility
     }
 
     private static BuildSqlCommandException NotCompatible(string modifier)
-        => new($"SelectWhereMax/SelectWhereMin cannot be combined with {modifier}.");
+        => new($"An exclusive row-source component cannot be combined with {modifier}.");
 
     /// <summary>
     /// True when any declared join carries a source-level row lock. Mirrors the primary-source
-    /// <c>SourceLockClause</c> check so a source-only lock cannot bypass the extreme-row restriction
+    /// <c>SourceLockClause</c> check so a source-only lock cannot bypass the row-source restriction
     /// through a null <c>RowLock</c>.
     /// </summary>
     private static bool HasJoinSourceLock(QueryCommand cmd)
@@ -128,7 +104,7 @@ internal static class ExtremeRowCompatibility
 
     /// <summary>
     /// True when any prepared select column projects a <see cref="WindowFunction{T}"/> call (an
-    /// <c>OVER</c> clause). The lowering computes its own row numbering over the source; a user window
+    /// <c>OVER</c> clause). The component reshapes the source; a user window
     /// function would silently be evaluated over the already-filtered derived table instead, so it is
     /// rejected rather than moved.
     /// </summary>

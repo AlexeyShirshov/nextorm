@@ -378,39 +378,6 @@ public sealed class PreparerBatteryBranchCoverage4Tests : ProviderTestSuite
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 7. Extreme-row clause: the ties mode and the max/min direction are descriptor dimensions
-    // ---------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void ExtremeRowBattery_TiesAndDirectionArms_ShouldCompareAndReadLiveRows()
-    {
-        ResetPlanCache();
-
-        QueryCommand<Pb4Main> MaxAll() => Context.From<Pb4Main>()
-            .SelectWhereMaxOld(x => x.Score!, ExtremeRowTies.All, x => x.Grp);
-        QueryCommand<Pb4Main> MaxOne() => Context.From<Pb4Main>()
-            .SelectWhereMaxOld(x => x.Score!, ExtremeRowTies.One, x => x.Grp);
-        QueryCommand<Pb4Main> MinAll() => Context.From<Pb4Main>()
-            .SelectWhereMinOld(x => x.Score!, ExtremeRowTies.All, x => x.Grp);
-
-        var maxAll = MaxAll();
-        var maxOne = MaxOne();
-        var minAll = MinAll();
-
-        Shape(maxAll).Should().NotBeNull("an extreme-row descriptor over a plain table is describable");
-
-        Shape(maxOne)!.Matches(Shape(maxAll)!, maxOne).Should()
-            .BeFalse("the ties mode is part of the extreme-row descriptor");
-        Shape(minAll)!.Matches(Shape(maxAll)!, minAll).Should()
-            .BeFalse("a max clause compared with a min clause differs in the extreme-row descriptor");
-
-        // Live: per group the maximal score is 5 (group 1: two tied rows) and 9 (group 2: one row).
-        var rows = Run(maxAll);
-        rows.Select(r => r.Id).OrderBy(x => x).Should().Equal(1, 2, 3);
-        rows.Should().OnlyContain(r => r.Grp == 1 || r.Grp == 2);
-    }
-
-    // ---------------------------------------------------------------------------------------------
     // 8. Source lock attachment: the prepare-time rejection arms on a dialect without source locks
     // ---------------------------------------------------------------------------------------------
 

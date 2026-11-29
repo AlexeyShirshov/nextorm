@@ -1315,35 +1315,6 @@ public class SqlGenerationTests
         return end < 0 ? sql[start..] : sql[start..end];
     }
 
-    [Fact]
-    public void SelectWhereMax_GlobalOne_ShouldRenderRowNumberFilteredToTheSingleExtreme()
-    {
-        using var ctx = MySqlTestContext.Create();
-        var e = ctx.From<IComplexEntity>();
-
-        var norm = Dequoted(SqlOf(ctx, e.SelectWhereMaxOld(x => x.Int).Select(x => new { x.Id })));
-
-        norm.Should().Contain("row_number() over (order by nullableint desc)");
-        norm.Should().Contain("= 1");
-        norm.Should().Contain("nullableint is not null");
-        OuterSelectList(norm).Should().NotContain("__nextorm_rn");
-    }
-
-    [Fact]
-    public void SelectWhereMax_Projection_ShouldProjectTheExtremeRowAndDropTheRank()
-    {
-        using var ctx = MySqlTestContext.Create();
-        var e = ctx.From<IComplexEntity>();
-
-        var norm = Dequoted(SqlOf(ctx, e.SelectWhereMaxOld(x => x.Int, x => new { x.Id, x.String })));
-
-        norm.Should().Contain("row_number() over (order by nullableint desc)");
-        norm.Should().Contain("= 1");
-        norm.Should().Contain("nullableint is not null");
-        OuterSelectList(norm).Should().Contain("id").And.Contain("somestring");
-        OuterSelectList(norm).Should().NotContain("__nextorm_rn");
-    }
-
     // ---- Tuple / row constructor: the flat ANSI "(a, b)" form (#126) ----
     // MySQL/MariaDB have no server-side row type, so a constructor is allowed only as a direct
     // comparison operand in a predicate clause; .ItemN on an inline constructor folds to its argument.

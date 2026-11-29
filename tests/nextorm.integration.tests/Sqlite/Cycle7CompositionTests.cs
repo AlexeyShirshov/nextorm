@@ -33,7 +33,7 @@ namespace NextORM.Integration.Tests;
 ///
 /// <para>
 /// Overlap avoided (read and deliberately not repeated): <c>EagerBuilderBranchCoverage6Tests</c> owns the
-/// Join/SelectWhereExtreme/derived-As/Distinct+GroupBy/Window child shapes, the m:n and two-collection
+/// Join/derived-As/Distinct+GroupBy/Window child shapes, the m:n and two-collection
 /// pair commands at the sync and async terminals, the filtered and empty derived pair sources, the
 /// IgnoreFilters/extreme/table-hint/temporal/index/source-lock/table-sample binding states and the live
 /// reference/collection/inherited/nullable bindings. <c>EagerBuilderBranchCoverage5Tests</c> owns the

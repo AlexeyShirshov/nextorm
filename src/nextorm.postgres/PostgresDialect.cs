@@ -7,14 +7,6 @@ namespace NextORM.Postgres;
 /// PostgreSQL dialect: <c>||</c> concatenation, <c>@name</c> parameters, double-quoted identifiers,
 /// <c>limit/offset</c> paging and the aggregate name mapping (<c>stdev</c> -> <c>stddev</c>, ...).
 /// </summary>
-/// <remarks>
-/// The type is deliberately not <see langword="sealed"/>. Subclassing it and overriding
-/// <see cref="ExtremeRowRenderer"/> is the supported external extension boundary (a public
-/// compatibility commitment), so an assembly without <c>InternalsVisibleTo</c> can install its own
-/// public <see cref="IExtremeRowRenderer"/>. The built-in renderer is <c>internal</c> and is not part
-/// of that contract. The public constructors and the shared <see cref="Instance"/> are preserved;
-/// returning <see langword="null"/> from an override keeps the portable window-function lowering.
-/// </remarks>
 public class PostgresDialect : SqlDialectBase
 {
     internal override string TemporaryViewSchema => "pg_temp";
@@ -631,17 +623,6 @@ public class PostgresDialect : SqlDialectBase
 
     /// <summary>PostgreSQL supports the <c>SELECT DISTINCT ON (expr, ...)</c> modifier.</summary>
     public override IDistinctOnRenderer DistinctOn => PostgresDistinctOnRenderer.Instance;
-
-    /// <summary>
-    /// PostgreSQL renders eligible <c>SelectWhereMax</c>/<c>SelectWhereMin</c> with <c>DISTINCT ON</c>/<c>ORDER BY ... LIMIT 1</c>; the rest falls back to the portable window function.
-    /// The property is <see langword="virtual"/> so a derived dialect can override it with a custom
-    /// <see cref="IExtremeRowRenderer"/>; returning <see langword="null"/> keeps the portable
-    /// window-function lowering. The built-in renderer is <c>internal</c> and is not a public contract.
-    /// </summary>
-    public override IExtremeRowRenderer? ExtremeRowRenderer => PostgresExtremeRowRenderer.Instance;
-
-    /// <summary>PostgreSQL supports the <c>SelectWhereMax</c>/<c>SelectWhereMin</c> feature (native or portable).</summary>
-    public override bool SupportsSelectWhereMinMax => true;
 
     /// <summary>PostgreSQL supports the <c>TABLESAMPLE</c> table modifier (both <c>SYSTEM</c> and <c>BERNOULLI</c>).</summary>
     public override ITableSampleMethods TableSample => PostgresTableSampleMethods.Instance;

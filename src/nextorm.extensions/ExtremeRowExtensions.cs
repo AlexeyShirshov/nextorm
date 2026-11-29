@@ -270,8 +270,8 @@ public sealed class ExtremeRowComponent<[DynamicallyAccessedMembers(DynamicallyA
 
     private static void ValidateCompatibility(QueryCommand cmd)
     {
-        // The engine enforces the complete built-in rejection boundary for every exclusive row-source
-        // reshape (QueryComponentCompatibility → ExtremeRowCompatibility), including the state the
+        // The engine enforces the modifier compatibility checks for every exclusive row-source
+        // reshape (QueryComponentCompatibility → ExclusiveRowSourceCompatibility), including the state the
         // public surface does not expose (prepared HAVING, LIMIT BY, ARRAY JOIN, DISTINCT ON,
         // TABLESAMPLE, temporal clauses, prepared array joins and source-level locks). The checks below
         // are the subset a consumer can reproduce itself; they keep the component honest when it is
@@ -338,7 +338,7 @@ public sealed class ExtremeRowComponent<[DynamicallyAccessedMembers(DynamicallyA
             throw new NotSupportedException("SelectWhereMin/Max is not supported by the in-memory provider.");
 
         // The ties value is validated here rather than at construction: attaching a component must stay
-        // as cheap as attaching the built-in clause (AC7 construction phase), while an unsupported
+        // cheap, while an unsupported
         // value is still rejected explicitly during preparation.
         if (_ties is not (ExtremeRowTies.One or ExtremeRowTies.All))
             throw new ArgumentOutOfRangeException(nameof(_ties), _ties, "Unknown ExtremeRowTies value.");
@@ -395,8 +395,7 @@ public sealed class ExtremeRowComponent<[DynamicallyAccessedMembers(DynamicallyA
         // evaluated over the reshaped rows instead of the projected ones, so it is refused explicitly.
         // The clone shares the select list instance, so one walk covers both.
         EnsureNoAggregates(cmd.SelectList);
-        // The built-in portable lowering excludes rows with a NULL in any value key. Apply the same
-        // filter inside the ranked derived source, before the window is evaluated.
+        // Exclude rows with a NULL in any value key before evaluating the window.
         Expression? innerFilter = null;
         for (var i = 0; i < valueComponents.Length; i++)
         {

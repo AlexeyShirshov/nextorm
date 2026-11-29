@@ -3343,48 +3343,6 @@ public class SqlGenerationTests
         return end < 0 ? sql[start..] : sql[start..end];
     }
 
-    [Fact]
-    public void SelectWhereMax_GlobalOne_ShouldRenderRowNumberFilteredToTheSingleExtreme()
-    {
-        using var ctx = SqliteTestContext.Create();
-        var e = ctx.From<IComplexEntity>();
-
-        var norm = Dequoted(SqlOf(ctx, e.SelectWhereMaxOld(x => x.Int).Select(x => new { x.Id })));
-
-        norm.Should().Contain("row_number() over (order by nullableint desc)");
-        norm.Should().Contain("= 1");
-        norm.Should().Contain("nullableint is not null");
-        OuterSelectList(norm).Should().NotContain("__nextorm_rn");
-    }
-
-    [Fact]
-    public void SelectWhereMax_GlobalOne_ShouldQualifyTheRankFilterThroughTheDerivedSource()
-    {
-        using var ctx = SqliteTestContext.Create();
-        var e = ctx.From<IComplexEntity>();
-
-        var norm = Dequoted(SqlOf(ctx, e.SelectWhereMaxOld(x => x.Int).Select(x => new { x.Id })));
-
-        // #302 S5: the outer statement is rendered by the common pipeline over an opaque derived
-        // fragment, so its rank predicate must be qualified by the derived table's alias.
-        norm.Should().Contain(".__nextorm_rn = 1");
-    }
-
-    [Fact]
-    public void SelectWhereMax_Projection_ShouldProjectTheExtremeRowAndDropTheRank()
-    {
-        using var ctx = SqliteTestContext.Create();
-        var e = ctx.From<IComplexEntity>();
-
-        var norm = Dequoted(SqlOf(ctx, e.SelectWhereMaxOld(x => x.Int, x => new { x.Id, x.String })));
-
-        norm.Should().Contain("row_number() over (order by nullableint desc)");
-        norm.Should().Contain("= 1");
-        norm.Should().Contain("nullableint is not null");
-        OuterSelectList(norm).Should().Contain("id").And.Contain("somestring");
-        OuterSelectList(norm).Should().NotContain("__nextorm_rn");
-    }
-
     // ---- Tuple / row constructor: the flat ANSI "(a, b)" form (#126) ----
 
     [Fact]

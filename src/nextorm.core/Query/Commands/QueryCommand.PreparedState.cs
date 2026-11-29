@@ -23,10 +23,6 @@ internal sealed class QueryCommandPreparedState
     public SelectExpression[]? LimitByColumns;
     /// <summary>The prepared <c>DISTINCT ON</c> columns.</summary>
     public SelectExpression[]? DistinctOnColumns;
-    /// <summary>The prepared extreme-row value columns.</summary>
-    public SelectExpression[]? ExtremeRowColumns;
-    /// <summary>The prepared extreme-row grouping columns.</summary>
-    public SelectExpression[]? ExtremeRowGroupByColumns;
     /// <summary>The prepared per-parent partition columns.</summary>
     public SelectExpression[]? PerParentPartitionColumns;
     /// <summary>The prepared <c>ARRAY JOIN</c> expressions.</summary>

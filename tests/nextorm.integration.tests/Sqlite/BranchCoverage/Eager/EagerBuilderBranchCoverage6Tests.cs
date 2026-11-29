@@ -1,3 +1,4 @@
+using NextORM.QueryComponents;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq.Expressions;
@@ -16,8 +17,7 @@ namespace NextORM.Integration.Tests;
 ///
 /// <para>
 /// Targeted arms: <c>Builders/EntityBuilder.cs</c> - <c>UnsupportedChildShapes</c> (:1207) through child
-/// factories that carry a <c>JoinInto</c> declaration (<c>Join</c>), a <c>SelectWhereMax</c> terminal
-/// (<c>SelectWhereExtreme</c>), a derived <c>As</c> source (<c>derived (As) source</c>), a
+/// factories that carry a <c>JoinInto</c> declaration (<c>Join</c>), a derived <c>As</c> source, a
 /// <c>Distinct</c>+<c>GroupBy</c> combination and a named <c>Window</c>;
 /// <c>CreatePairCommand</c> (:1527) over a many-to-many multi-key declaration, two collections on one
 /// parent through the async terminal, a filtered child source and an empty child source;
@@ -262,12 +262,10 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
     // 2. UnsupportedChildShapes: a child factory carrying an aggregate/Select terminal
     // ---------------------------------------------------------------------------------------------
     /// <summary>
-    /// Distinguishing arm: a child factory whose terminal is <c>SelectWhereMax</c> carries the
-    /// <c>SelectWhereExtreme</c> shape (:1229) - an aggregate/Select terminal the single-query fold
-    /// cannot render. The split-mode companion of the same three-level source returns exact rows.
+    /// Split loading applies the child filter and ordering independently for each parent.
     /// </summary>
     [Fact]
-    public void LoadWith_ChildWithAggregateTerminalInSingleQuery_ShouldRejectExtremeRowWithLiveCompanion()
+    public void LoadWith_FilteredChildInSplitQuery_ShouldReturnOrderedChildren()
     {
         var live = Context.From<Eb6Parent>()
             .Where(p => p.Id >= 9601 && p.Id <= 9603)
@@ -281,20 +279,8 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
             .ToList();
 
         Bindings(live).Should().Equal(new[] { "9601:9611[]|9612[]", "9602:9621[]", "9603:" },
-            "the split companion runs the same child source without the aggregate terminal");
+            "the split query keeps children that match the child filter in sort order");
 
-        var rejected = () => Context.From<Eb6Parent>()
-            .Where(p => p.Id == 9601)
-            .LoadWith(
-                p => p.Children,
-                c => c.From<Eb6Child>().SelectWhereMaxOld(x => x.SortKey),
-                p => p.Id,
-                c => c.ParentId,
-                EagerLoadMode.SingleQuery)
-            .ToList();
-
-        rejected.Should().Throw<NotSupportedException>()
-            .WithMessage("*cannot fold the child query's SelectWhereExtreme*");
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -571,7 +557,7 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
 
         FluentActions
             .Invoking(() => Context.From("eb6_parent")
-                .SelectWhereMaxOld(t => t["id"].AsInt)
+                .ExternalSelectWhereMax(t => t["id"].AsInt)
                 .BindEntity<Eb6Flat>(new[] { "id", "name" }))
             .Should().Throw<InvalidOperationException>();
 

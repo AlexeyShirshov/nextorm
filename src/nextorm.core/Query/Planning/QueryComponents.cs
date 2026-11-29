@@ -153,15 +153,12 @@ public sealed class QueryComponentContext : IQueryComponentPrepareContext, IQuer
 }
 
 /// <summary>
-/// Engine-side compatibility gate for query components. An exclusive row-source reshape produces the
-/// same ranked-derived-source shape as the built-in <c>SelectWhereMin/Max</c> lowering, so the exact set
-/// of query modifiers that lowering cannot express is rejected for every such component, independently
-/// of which checks a component can express through the public surface.
+/// Rejects query modifiers that exclusive row-source components cannot preserve.
 /// </summary>
 internal static class QueryComponentCompatibility
 {
     /// <summary>
-    /// Applies <see cref="ExtremeRowCompatibility.EnsureModifiersCompatible"/> when the command carries
+    /// Applies <see cref="ExclusiveRowSourceCompatibility.EnsureModifiersCompatible"/> when the command carries
     /// an exclusive row-source reshape component. A command with only additive components is untouched.
     /// </summary>
     /// <param name="cmd">The command being prepared or rendered.</param>
@@ -174,7 +171,7 @@ internal static class QueryComponentCompatibility
         {
             if (prepared[i].Contribution == QueryComponentContribution.ExclusiveRowSource)
             {
-                ExtremeRowCompatibility.EnsureModifiersCompatible(cmd);
+                ExclusiveRowSourceCompatibility.EnsureModifiersCompatible(cmd);
                 return;
             }
         }

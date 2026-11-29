@@ -11,11 +11,6 @@ namespace NextORM.ClickHouse;
 /// standard-deviation/variance aggregate names. ClickHouse has no recursive CTE support, so the
 /// <c>recursive</c> modifier is omitted.
 /// </summary>
-/// <remarks>
-/// Derive from this type and override <see cref="ExtremeRowRenderer"/> to provide a custom
-/// <see cref="IExtremeRowRenderer"/>. Return <see langword="null"/> to use the portable window-function
-/// lowering. The built-in renderer is internal; the shared <see cref="Instance"/> remains unchanged.
-/// </remarks>
 public class ClickHouseDialect : SqlDialectBase
 {
     /// <summary>
@@ -518,17 +513,6 @@ public class ClickHouseDialect : SqlDialectBase
 
     /// <summary>ClickHouse declares named windows (<c>WINDOW w AS (...)</c>) and references them with <c>OVER w</c>.</summary>
     public override bool SupportsNamedWindows => true;
-
-    /// <summary>ClickHouse 21+ renders <c>SelectWhereMax</c>/<c>SelectWhereMin</c> with a window function.</summary>
-    public override bool SupportsSelectWhereMinMax => true;
-
-    /// <summary>
-    /// ClickHouse renders eligible <c>SelectWhereMax</c>/<c>SelectWhereMin</c> with <c>argMin</c>/<c>argMax</c> over a payload tuple; the rest falls back to the portable window function.
-    /// The property is <see langword="virtual"/> so a derived dialect can override it with a custom
-    /// <see cref="IExtremeRowRenderer"/>; returning <see langword="null"/> keeps the portable
-    /// window-function lowering. The built-in renderer is <c>internal</c> and is not a public contract.
-    /// </summary>
-    public override IExtremeRowRenderer? ExtremeRowRenderer => ClickHouseExtremeRowRenderer.Instance;
 
     /// <summary>ClickHouse supports the <c>GROUPS</c> window frame unit.</summary>
     public override bool SupportsWindowFrameGroups => true;

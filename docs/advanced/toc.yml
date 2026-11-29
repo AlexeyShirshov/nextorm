@@ -4,7 +4,7 @@
   href: integration-efcore.md
 - name: Limitations and out-of-scope features
   href: limitations.md
-- name: Native extreme-row strategies
+- name: Migrate from the built-in extreme-row operators
   href: select-where-extrema-native.md
 - name: "Extensibility"
   href: extensibility.md

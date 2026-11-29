@@ -255,7 +255,6 @@ internal static class NativeProjectionRoute
             && command.TablesInScopeHints is null
             && command.LimitBy is null
             && command.DistinctOn is null
-            && command.ExtremeRow is null
             && command.TableSample is null
             && command.Temporal is null
             && command.RowLock is null

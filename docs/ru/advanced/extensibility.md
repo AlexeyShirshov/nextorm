@@ -11,15 +11,15 @@
 - **Правила данных на уровне приложения** — предикат, применяемый к каждому запросу по сущности (изоляция арендаторов, мягкое удаление, ограничение строк). Используйте глобальные фильтры запросов.
 - **Хранение пользовательских CLR-типов и отображение** — `enum`, хранящийся как текст, строго типизированное значение, хранящееся как `decimal`, перевод идентификаторов в написание БД, CLR-метод, вызывающий функцию БД. Используйте преобразователи значений, соглашения об именовании и SQL-функции.
 - **Повторно используемые операторы запросов без форка ядра** — новый оператор, меняющий генерируемый SQL (добавленный предикат, перестроенный источник строк), сохраняя при этом кэш планов, привязку параметров и провайдеронезависимость обычного запроса. Используйте компоненты запроса.
-- **Инструментирование и провайдер-специфичный SQL** — наблюдение за командами и соединениями, либо переопределение диалекта провайдера и его нативного рендерера экстремальной строки. Используйте перехватчики и пользовательские диалекты.
+- **Инструментирование и провайдер-специфичный SQL** — наблюдение за командами и соединениями, либо переопределение диалекта провайдера. Используйте перехватчики и пользовательские диалекты.
 
 Точки расширения делятся на три семейства:
 
 - **Конфигурационные хуки** — декларативные, на контекст, запрос или свойство. Они меняют то, как обрабатываются имена, значения, фильтры и команды; некоторые добавляют предикаты в генерируемый SQL, но структуру SQL-запроса формирует ядро.
 - **Структурные плагины запросов** — компоненты запроса. Они меняют структуру запроса; ни реестра, ни глобального состояния нет: компонент — это объект, прикреплённый к одному неизменяемому построителю.
-- **Глубокая работа с диалектом** — переопределение диалекта провайдера (и, для PostgreSQL и ClickHouse, его нативного рендерера экстремальной строки) для формирования провайдер-специфичного SQL. Это самая глубокая точка и единственная, где пишется текст SQL.
+- **Глубокая работа с диалектом** — переопределение диалекта провайдера для формирования провайдер-специфичного SQL. Это самая глубокая точка и единственная, где пишется текст SQL.
 
-`BaseExpressionVisitor` публичен, но это не зарегистрированный хук: реестра трансляторов и регистрации плагинов материализатора нет. Некоторые диалекты `sealed` (`SqliteDialect`, `SqlServerDialect`, `MariaDbDialect`); `MySqlDialect` намеренно не sealed, чтобы `MariaDbDialect` мог его переиспользовать. Публичные члены `SqlDialectBase` существуют для реализаций провайдеров; поддерживаемый внешний контракт покрывает рендерер экстремальной строки на PostgreSQL и ClickHouse.
+`BaseExpressionVisitor` публичен, но это не зарегистрированный хук: реестра трансляторов и регистрации плагинов материализатора нет. Некоторые диалекты `sealed` (`SqliteDialect`, `SqlServerDialect`, `MariaDbDialect`); `MySqlDialect` намеренно не sealed, чтобы `MariaDbDialect` мог его переиспользовать. Публичные члены `SqlDialectBase` существуют для реализаций провайдеров.
 
 ## Карта публичных хуков
 
@@ -31,7 +31,7 @@
 | `HasQueryFilter` | `EntityMetadataBuilder<T>` | планировщик запросов | каждый запрос по сущности (с учётом флагов обхода) | [Глобальные фильтры запросов](#глобальные-фильтры-запросов-hasqueryfilter) |
 | `IQueryInterceptor` / `IConnectionInterceptor` | `DataContextBuilder.AddInterceptor` / `DataContext.AddInterceptor` | исполнитель команд и управление соединением | жизненный цикл команды и соединения | [Перехватчики](#перехватчики-iqueryinterceptor--iconnectioninterceptor) |
 | `IQueryComponent` (+ дескриптор, необязательная форма) | `EntityBuilder.WithComponent` | планировщик + `SqlBuilder` | подготовка (возможно, несколько раз) и рендеринг (только промах) | [Расширение построения запросов компонентами запроса](#расширение-построения-запросов-компонентами-запроса) |
-| `ISqlDialect` / `SqlDialectBase` (+ `IExtremeRowRenderer`) | подкласс контекста провайдера | SQL-строитель повсюду | каждый фрагмент SQL | [Продвинутое: пользовательские SQL-диалекты и рендереры](#продвинутое-пользовательские-sql-диалекты-и-рендереры) |
+| `ISqlDialect` / `SqlDialectBase` | подкласс контекста провайдера | SQL-строитель повсюду | каждый фрагмент SQL | [Продвинутое: пользовательские SQL-диалекты и рендереры](#продвинутое-пользовательские-sql-диалекты-и-рендереры) |
 
 ## Типы, используемые в примерах
 
@@ -314,7 +314,7 @@ var rows = ctx.From<Player>()
     .ToList();
 ```
 
-Пакет реализует полное перестроение (производный источник, вспомогательная колонка, подготовленный предикат, очищенная сортировка) на публичном контракте компонентов. См. [Пакет расширений](extensions-package.md) и [Нативные стратегии выбора экстремальной строки](select-where-extrema-native.md).
+Пакет реализует полное перестроение (производный источник, вспомогательная колонка, подготовленный предикат, очищенная сортировка) на публичном контракте компонентов. См. [Пакет расширений](extensions-package.md).
 
 `ExclusiveGrouping` — соседний эксклюзивный режим: компонент владеет группировкой команды и вносит ключи и `HAVING` декларативно, а не перестраивает строки. Готовый пример из того же пакета — `SelectGroup`/`SelectGroupHaving`:
 
@@ -347,7 +347,7 @@ var rows = ctx.From<Order>()
 
 ## Продвинутое: пользовательские SQL-диалекты и рендереры
 
-`ISqlDialect` предоставляет возможности; `SqlDialectBase` даёт виртуальные значения по умолчанию. Диалекты PostgreSQL и ClickHouse намеренно не `sealed` и предоставляют публичные конструкторы, общий синглтон `Instance` и виртуальный `ExtremeRowRenderer`. Диалекты SQLite, SQL Server и MariaDB — `sealed`.
+`ISqlDialect` предоставляет возможности; `SqlDialectBase` даёт виртуальные значения по умолчанию. Диалекты PostgreSQL и ClickHouse намеренно не `sealed` и предоставляют публичные конструкторы и общий экземпляр `Instance`. Диалекты SQLite, SQL Server и MariaDB — `sealed`.
 
 ### Установка пользовательского диалекта
 
@@ -357,17 +357,12 @@ var rows = ctx.From<Order>()
 using NextORM.Core;
 using NextORM.Postgres;
 
-public sealed class MyPostgresDialect : PostgresDialect
-{
-    public override IExtremeRowRenderer? ExtremeRowRenderer => MyRenderer.Instance;
-}
-
 public sealed class MyPostgresDataContext : PostgresDataContext
 {
-    private readonly ISqlDialect _dialect = new MyPostgresDialect();
+    private readonly ISqlDialect _dialect;
 
-    public MyPostgresDataContext(string connectionString, DataContextBuilder builder)
-        : base(connectionString, builder) { }
+    public MyPostgresDataContext(string connectionString, DataContextBuilder builder, ISqlDialect dialect)
+        : base(connectionString, builder) => _dialect = dialect;
 
     public override ISqlDialect Dialect => _dialect;
 }
@@ -375,62 +370,25 @@ public sealed class MyPostgresDataContext : PostgresDataContext
 ```
 
 ```csharp example
-using var ctx = new MyPostgresDataContext(connectionString, new DataContextBuilder());
+using var ctx = new MyPostgresDataContext(connectionString, new DataContextBuilder(), customDialect);
 ```
 
 Кэш планов ключуется по типу контекста, поэтому заводите отдельный подкласс `DataContext` на каждый диалект. Та же форма работает для `MyClickHouseDataContext : ClickHouseDataContext`.
 
-### Нативный рендерер экстремальной строки (специализированно, устаревшие операторы)
-
-`IExtremeRowRenderer` — хук нативной стратегии для **устаревших** операторов `SelectWhereMaxOld`/`SelectWhereMinOld`. Рекомендуемые `SelectWhereMax`/`SelectWhereMin` из `nextorm.extensions` построены на компонентах запроса и **не** вызывают этот рендерер. Хук остаётся поддерживаемым для legacy-пути.
-
-`CanRender(ExtremeRowDescription)` — решение без побочных эффектов, принимаемое до сборки любого SQL; только положительный ответ ведёт к `Render(ExtremeRowRenderRequest)`, возвращающему источник строки-победителя. Рендерер `null` (или `CanRender == false`) сохраняет переносимый SQL с оконной функцией. У `Render` нет позднего отката: ошибка рендеринга распространяется. Колбэки происходят во время генерации SQL, а не при каждом переиспользовании кэшированного SQL; повторный рендеринг для обновления параметров может вызвать их снова. Встроенный нативный путь доступен только для формы `ExtremeRowTies.One` по отображённой форме сущности; остальные режимы обработки равных значений остаются на переносимом SQL с оконной функцией.
-
-Декоратор, добавляющий инструментирование без написания SQL:
-
-```csharp declarations
-using System;
-using NextORM.Core;
-using NextORM.Postgres;
-
-public sealed class MyRenderer : IExtremeRowRenderer
-{
-    public static readonly MyRenderer Instance = new();
-
-    private readonly IExtremeRowRenderer? _inner =
-        PostgresDialect.Instance.ExtremeRowRenderer;
-
-    public bool CanRender(ExtremeRowDescription description)
-        => _inner?.CanRender(description) ?? false;
-
-    public string Render(ExtremeRowRenderRequest request)
-    {
-        if (_inner is null)
-            throw new NotSupportedException("Внутренний рендерер отсутствует.");
-        Console.WriteLine("Нативный рендеринг экстремальной строки.");
-        return _inner.Render(request);
-    }
-}
-```
-
-Три DTO (`ExtremeRowRenderColumn`, `ExtremeRowDescription`, `ExtremeRowRenderRequest`) несут только факты формы (CLR-тип, nullable, признаки прямой отображённости и конвертера, подготовленный источник и алиасы), но никогда — выражение или контекст построения. Они предоставляют публичные конструкторы, принимающие готовые коллекции для сборок без friend-доступа; коллекции заимствуются, не копируются. Встроенные рендереры (`PostgresExtremeRowRenderer`, `ClickHouseExtremeRowRenderer`) `internal` и в контракт не входят.
-
 ### Прочие возможности диалекта
 
-`SqlDialectBase` предоставляет множество виртуальных членов (`Iif`, `MultiIf`, `Tuple`, `Lock`, `DistinctOn`, `LimitBy`, `IndexHints`, `StringSplit`, `ArrayJoin`, `DateConversion`, `Pivot`, рендереры агрегатов, ...). Они публичны для реализаций провайдеров; поддерживаемый внешний контракт покрывает рендерер экстремальной строки на PostgreSQL и ClickHouse. Переопределяйте их только при создании диалекта для нового провайдера.
+`SqlDialectBase` предоставляет множество виртуальных членов (`Iif`, `MultiIf`, `Tuple`, `Lock`, `DistinctOn`, `LimitBy`, `IndexHints`, `StringSplit`, `ArrayJoin`, `DateConversion`, `Pivot`, рендереры агрегатов, ...). Они публичны для реализаций провайдеров. Переопределяйте их только при создании диалекта для нового провайдера.
 
 ## Ограничения
 
 - Нет публичного реестра трансляторов и нет регистрации плагинов материализатора.
 - Запечатанные диалекты (`SqliteDialect`, `SqlServerDialect`, `MariaDbDialect`) нельзя унаследовать; `MySqlDialect` — точка расширения для MariaDB.
 - Компоненты не имеют поддержки in-memory, если не реализовать её явно; эксклюзивные компоненты-источники строк наследуют проверку совместимости модификаторов.
-- У `Render` нет позднего отката к переносимому пути.
 - Перехватчики не вызываются провайдером in-memory.
 - Кэш планов ключуется по типу контекста; один диалект на подкласс контекста.
 
 ## См. также
 
-- [Нативные стратегии выбора экстремальной строки](select-where-extrema-native.md)
 - [Пакет расширений](extensions-package.md)
 - [Пользовательские функции](../guide/12-user-defined-functions.md)
 - [Сущности и метаданные](../getting-started/03-entities-and-metadata.md)

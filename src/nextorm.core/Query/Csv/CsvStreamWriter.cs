@@ -499,8 +499,7 @@ internal static class CsvStreamWriter
     /// carries a projected parameter/expression has a different provenance and <c>GetBytes</c> on it can
     /// abort the provider natively. A stored column's producing expression is a member read over the
     /// entity — a bare <see cref="MemberExpression"/> (an anonymous/DTO projection) or an entity-select
-    /// lambda whose body is one — and the member must be a mapped, non-computed property (the same
-    /// metadata test the native extreme-row renderer uses). A column with no producing expression (the
+    /// lambda whose body is one — and the member must be a mapped, non-computed property. A column with no producing expression (the
     /// hand-built mapper seam) is admitted only on positive evidence that it is a genuinely mapped,
     /// non-computed stored column: its mapped physical column name, plus the mapped property's metadata
     /// when that property is available. Every other expression shape (a <c>SqlFunctions.Parameter&lt;T&gt;</c>

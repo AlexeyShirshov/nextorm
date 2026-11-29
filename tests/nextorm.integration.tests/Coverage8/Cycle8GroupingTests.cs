@@ -250,61 +250,6 @@ public sealed class Cycle8GroupingTests
                 .WithMessage("Grouping set index -1 is out of range 0..1.");
         });
 
-    /// <summary>
-    /// The cached portable extreme-row plan must rebind changed captures, both for a whole-entity
-    /// projection sorted by expression and for an explicit projection sorted by ordinal.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(Engines))]
-    public void ExtremeRowAll_OnAWarmedPlan_ShouldRebindTheCapturedThreshold(string engine)
-        => OnEngine(engine, context =>
-        {
-            ResetCachedPathCounters();
-            ((DataContext)context).PurgeQueryCache();
-
-            List<int> MaxIds(int floor)
-            {
-                var threshold = floor;
-                return context.From<C8gMarker>()
-                    .Where(x => x.Num >= threshold)
-                    .SelectWhereMaxOld(x => x.Num, ExtremeRowTies.All)
-                    .OrderBy(x => x.Id)
-                    .ToList()
-                    .Select(row => row.Id)
-                    .ToList();
-            }
-
-            MaxIds(0).Should().Equal(new[] { 3, 4 }, "rows 3 and 4 tie at the maximum 20");
-            (QueryPlanner.FallbackRefreshes + ParamRefreshRecipe.FastBindHits).Should().Be(0,
-                "the cold render enters no refresh path");
-
-            MaxIds(21).Should().BeEmpty(
-                "the cache hit re-binds the changed capture: no row reaches the maximum when the threshold excludes the maximum 20");
-            (QueryPlanner.FallbackRefreshes + ParamRefreshRecipe.FastBindHits).Should().Be(1,
-                "the warm maximum query must use a cached binding path");
-
-            ResetCachedPathCounters();
-            ((DataContext)context).PurgeQueryCache();
-
-            List<int> MinIds(int ceiling)
-            {
-                var limit = ceiling;
-                return context.From<C8gMarker>()
-                    .Where(x => x.Num <= limit)
-                    .SelectWhereMinOld(x => x.Num, x => new { x.Id, x.Num }, ExtremeRowTies.All)
-                    .OrderBy(1, OrderDirection.Asc)
-                    .ToList()
-                    .Select(row => row.Id)
-                    .ToList();
-            }
-
-            MinIds(100).Should().Equal(new[] { 1, 2 }, "rows 1 and 2 tie at the minimum 10");
-            MinIds(9).Should().BeEmpty(
-                "the cache hit re-binds the second capture: nothing is below the minimum 10");
-            (QueryPlanner.FallbackRefreshes + ParamRefreshRecipe.FastBindHits).Should().Be(1,
-                "the warm minimum query must use a cached binding path");
-        });
-
     private static void ResetCachedPathCounters()
     {
         QueryPlanner.ResetCounters();

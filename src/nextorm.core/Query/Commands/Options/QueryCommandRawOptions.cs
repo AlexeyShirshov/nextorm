@@ -39,8 +39,6 @@ internal sealed class QueryCommandRawOptions
     public LimitByClause? LimitBy;
     /// <summary>The <c>DISTINCT ON</c> clause.</summary>
     public DistinctOnClause? DistinctOn;
-    /// <summary>The extreme-row (<c>SelectWhereMin/Max</c>) clause.</summary>
-    public ExtremeRowClause? ExtremeRow;
     /// <summary>The member paths the in-memory navigation expansion materializes.</summary>
     public IReadOnlyDictionary<ParameterExpression, string>? NavigationPaths;
     /// <summary>The child filter of an in-memory junction expansion.</summary>

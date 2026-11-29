@@ -1,3 +1,4 @@
+using NextORM.QueryComponents;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using FluentAssertions;
@@ -213,11 +214,11 @@ public sealed class ClickHouseRenderingBranchCoverage5Tests : ProviderTestSuite
 
             var extreme = () => Context.From<Ch5rMarker>()
                 .LimitBy(1, x => x.Grp)
-                .SelectWhereMaxOld(x => x.Num)
+                .ExternalSelectWhereMax(x => x.Num)
                 .Select(x => x.Id)
                 .ToList();
             extreme.Should().Throw<BuildSqlCommandException>()
-                .WithMessage("*SelectWhereMax/SelectWhereMin cannot be combined with LIMIT BY*");
+                .WithMessage("*cannot be combined with LIMIT BY*");
         }
         finally
         {

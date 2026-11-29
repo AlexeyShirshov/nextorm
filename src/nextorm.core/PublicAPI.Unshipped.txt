@@ -1110,3 +1110,58 @@ static NextORM.Core.EntityBuilderExtensions.PrepareBuffered<TEntity>(this NextOR
 static NextORM.Core.EntityBuilderExtensions.PrepareStreaming<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.PrepareOptions options = default(NextORM.Core.PrepareOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> NextORM.Core.IPreparedStreamingQueryCommand<TEntity>!
 static NextORM.Core.RepositoryExtensions.PrepareBuffered<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, NextORM.Core.PrepareOptions options = default(NextORM.Core.PrepareOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> NextORM.Core.IPreparedBufferedQueryCommand<TEntity>!
 static NextORM.Core.RepositoryExtensions.PrepareStreaming<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, NextORM.Core.PrepareOptions options = default(NextORM.Core.PrepareOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> NextORM.Core.IPreparedStreamingQueryCommand<TEntity>!
+
+*REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMaxOld<TValue, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.QueryCommand<TResult>!
+*REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMaxOld<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.EntityBuilder<TEntity>!
+*REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMinOld<TValue, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.QueryCommand<TResult>!
+*REMOVED*NextORM.Core.EntityBuilder<TEntity>.SelectWhereMinOld<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.EntityBuilder<TEntity>!
+
+*REMOVED*NextORM.Core.ExtremeRowDescription
+*REMOVED*NextORM.Core.ExtremeRowDescription.<Clone>$() -> NextORM.Core.ExtremeRowDescription!
+*REMOVED*NextORM.Core.ExtremeRowDescription.Equals(NextORM.Core.ExtremeRowDescription? other) -> bool
+*REMOVED*NextORM.Core.ExtremeRowDescription.ExtremeRowDescription(bool isMax, System.Collections.Generic.IReadOnlyList<NextORM.Core.ExtremeRowRenderColumn!>! keys, System.Collections.Generic.IReadOnlyList<NextORM.Core.ExtremeRowRenderColumn!>! groups, System.Collections.Generic.IReadOnlyList<NextORM.Core.ExtremeRowRenderColumn!>! payload) -> void
+*REMOVED*NextORM.Core.ExtremeRowDescription.Groups.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.ExtremeRowRenderColumn!>!
+*REMOVED*NextORM.Core.ExtremeRowDescription.IsMax.get -> bool
+*REMOVED*NextORM.Core.ExtremeRowDescription.Keys.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.ExtremeRowRenderColumn!>!
+*REMOVED*NextORM.Core.ExtremeRowDescription.Payload.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.ExtremeRowRenderColumn!>!
+*REMOVED*NextORM.Core.ExtremeRowRenderColumn
+*REMOVED*NextORM.Core.ExtremeRowRenderColumn.<Clone>$() -> NextORM.Core.ExtremeRowRenderColumn!
+*REMOVED*NextORM.Core.ExtremeRowRenderColumn.ClrType.get -> System.Type!
+*REMOVED*NextORM.Core.ExtremeRowRenderColumn.Equals(NextORM.Core.ExtremeRowRenderColumn? other) -> bool
+*REMOVED*NextORM.Core.ExtremeRowRenderColumn.ExtremeRowRenderColumn(System.Type! clrType, bool isNullable, bool isDirectMappedColumn, bool usesConverter) -> void
+*REMOVED*NextORM.Core.ExtremeRowRenderColumn.IsDirectMappedColumn.get -> bool
+*REMOVED*NextORM.Core.ExtremeRowRenderColumn.IsNullable.get -> bool
+*REMOVED*NextORM.Core.ExtremeRowRenderColumn.UsesConverter.get -> bool
+*REMOVED*NextORM.Core.ExtremeRowRenderRequest
+*REMOVED*NextORM.Core.ExtremeRowRenderRequest.<Clone>$() -> NextORM.Core.ExtremeRowRenderRequest!
+*REMOVED*NextORM.Core.ExtremeRowRenderRequest.Equals(NextORM.Core.ExtremeRowRenderRequest? other) -> bool
+*REMOVED*NextORM.Core.ExtremeRowRenderRequest.ExtremeRowRenderRequest(string! sourceSql, bool isMax, System.Collections.Generic.IReadOnlyList<string!>! payloadAliases, System.Collections.Generic.IReadOnlyList<string!>! keyAliases, System.Collections.Generic.IReadOnlyList<NextORM.Core.ExtremeRowRenderColumn!>! keyColumns, System.Collections.Generic.IReadOnlyList<string!>! groupAliases, NextORM.Core.KeywordCase keywordCase) -> void
+*REMOVED*NextORM.Core.ExtremeRowRenderRequest.GroupAliases.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*NextORM.Core.ExtremeRowRenderRequest.IsMax.get -> bool
+*REMOVED*NextORM.Core.ExtremeRowRenderRequest.KeyAliases.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*NextORM.Core.ExtremeRowRenderRequest.KeyColumns.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.ExtremeRowRenderColumn!>!
+*REMOVED*NextORM.Core.ExtremeRowRenderRequest.KeywordCase.get -> NextORM.Core.KeywordCase
+*REMOVED*NextORM.Core.ExtremeRowRenderRequest.PayloadAliases.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*NextORM.Core.ExtremeRowRenderRequest.SourceSql.get -> string!
+*REMOVED*NextORM.Core.IExtremeRowRenderer
+*REMOVED*NextORM.Core.IExtremeRowRenderer.CanRender(NextORM.Core.ExtremeRowDescription! description) -> bool
+*REMOVED*NextORM.Core.IExtremeRowRenderer.Render(NextORM.Core.ExtremeRowRenderRequest! request) -> string!
+*REMOVED*NextORM.Core.ISqlDialect.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
+*REMOVED*NextORM.Core.ISqlDialect.SupportsSelectWhereMinMax.get -> bool
+*REMOVED*override NextORM.Core.ExtremeRowDescription.Equals(object? obj) -> bool
+*REMOVED*override NextORM.Core.ExtremeRowDescription.GetHashCode() -> int
+*REMOVED*override NextORM.Core.ExtremeRowDescription.ToString() -> string!
+*REMOVED*override NextORM.Core.ExtremeRowRenderColumn.Equals(object? obj) -> bool
+*REMOVED*override NextORM.Core.ExtremeRowRenderColumn.GetHashCode() -> int
+*REMOVED*override NextORM.Core.ExtremeRowRenderColumn.ToString() -> string!
+*REMOVED*override NextORM.Core.ExtremeRowRenderRequest.Equals(object? obj) -> bool
+*REMOVED*override NextORM.Core.ExtremeRowRenderRequest.GetHashCode() -> int
+*REMOVED*override NextORM.Core.ExtremeRowRenderRequest.ToString() -> string!
+*REMOVED*static NextORM.Core.ExtremeRowDescription.operator !=(NextORM.Core.ExtremeRowDescription? left, NextORM.Core.ExtremeRowDescription? right) -> bool
+*REMOVED*static NextORM.Core.ExtremeRowDescription.operator ==(NextORM.Core.ExtremeRowDescription? left, NextORM.Core.ExtremeRowDescription? right) -> bool
+*REMOVED*static NextORM.Core.ExtremeRowRenderColumn.operator !=(NextORM.Core.ExtremeRowRenderColumn? left, NextORM.Core.ExtremeRowRenderColumn? right) -> bool
+*REMOVED*static NextORM.Core.ExtremeRowRenderColumn.operator ==(NextORM.Core.ExtremeRowRenderColumn? left, NextORM.Core.ExtremeRowRenderColumn? right) -> bool
+*REMOVED*static NextORM.Core.ExtremeRowRenderRequest.operator !=(NextORM.Core.ExtremeRowRenderRequest? left, NextORM.Core.ExtremeRowRenderRequest? right) -> bool
+*REMOVED*static NextORM.Core.ExtremeRowRenderRequest.operator ==(NextORM.Core.ExtremeRowRenderRequest? left, NextORM.Core.ExtremeRowRenderRequest? right) -> bool
+*REMOVED*virtual NextORM.Core.SqlDialectBase.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
+*REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool

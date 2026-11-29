@@ -300,43 +300,4 @@ public class T287NullOrderingTests
             "an unplaced outer order must stay byte-identical to the pre-change rendering");
         controlSql.Should().NotContain("CASE").And.NotContain("NULLS");
     }
-
-    /// <summary>
-    /// V31: the extreme-row lowering (<c>SelectWhereMax</c> with <c>ExtremeRowTies.All</c>, i.e. the
-    /// aggregate join-back path a global scalar key takes) must carry an explicit placement into the outer
-    /// <c>ORDER BY</c> rendered by <c>SqlBuilder.AppendOrderBy</c>. A command that only decorated the
-    /// projection - or that dropped the placement between the derived table and the outer statement -
-    /// would pass the in-memory case and silently ignore the request on SQL providers.
-    /// </summary>
-    [Fact]
-    public void T287NullOrdering_ExtremeRowOuter_ShouldCarryThePlacement()
-    {
-        using var ctx = SqlServerTestContext.Create();
-
-        foreach (var (direction, placement, _, _, extreme) in PlacementCells)
-        {
-            var sql = SqlOf(ctx, ctx.From<IT287ExtremeProbe>()
-                .SelectWhereMaxOld(x => x.Score, ExtremeRowTies.All)
-                .OrderBy(x => x.Key, direction, placement)
-                .ThenBy(x => x.Id)
-                .Select(x => new { x.Id, x.Key }));
-
-            sql.Should().Contain("max(").And.Contain("__nextorm_ext_1_0",
-                "the global Ties.All extreme-row command must take the aggregate join-back lowering whose outer ordering is under test");
-            sql.Should().NotContain("rank()").And.NotContain("__nextorm_rn");
-            sql.Should().EndWith(extreme,
-                $"the outer order of the surviving rows for {direction}/{placement} must carry the placement");
-        }
-
-        // Control: the Default placement keeps the plain direction-only outer rendering.
-        var controlSql = SqlOf(ctx, ctx.From<IT287ExtremeProbe>()
-            .SelectWhereMaxOld(x => x.Score, ExtremeRowTies.All)
-            .OrderBy(x => x.Key)
-            .ThenBy(x => x.Id)
-            .Select(x => new { x.Id, x.Key }));
-
-        controlSql.Should().EndWith("order by t1.k, t1.id",
-            "an unplaced extreme-row outer order must stay byte-identical to the pre-change rendering");
-        controlSql.Should().NotContain("CASE").And.NotContain("NULLS");
-    }
 }

@@ -11,15 +11,15 @@ Reach for an extension point when you need one of these:
 - **Application-wide data rules** — a predicate that applies to every query over an entity (tenant isolation, soft delete, row-level security). Use global query filters.
 - **Custom CLR storage and mapping** — an `enum` stored as text, a strong-typed value stored as `decimal`, identifiers translated to the database's spelling, a CLR method that calls a database function. Use value converters, naming conventions and SQL functions.
 - **Reusable query operators without forking the core** — a new operator that changes the generated SQL (an added predicate, a reshaped row source) while keeping the plan cache, parameter binding and provider independence of an ordinary query. Use query components.
-- **Instrumentation and provider-specific SQL** — observe commands and connections, or override a provider dialect and its native extreme-row renderer. Use interceptors and custom dialects.
+- **Instrumentation and provider-specific SQL** — observe commands and connections, or override a provider dialect. Use interceptors and custom dialects.
 
 Extension points fall into three families:
 
 - **Configuration hooks** — declarative, per context, query or property. They change how names, values, filters and commands are handled; some add predicates to the generated SQL, but the statement shape stays the engine's.
 - **Structural query plugins** — query components. They change the statement itself, with no registry and no global state: a component is an object attached to one immutable builder.
-- **Advanced dialect work** — overriding a provider dialect (and, for PostgreSQL and ClickHouse, its native extreme-row renderer) to emit provider-specific SQL. This is the deepest point and the only one that writes SQL text.
+- **Advanced dialect work** — overriding a provider dialect to emit provider-specific SQL. This is the deepest point and the only one that writes SQL text.
 
-`BaseExpressionVisitor` is public but it is not a registered hook: there is no translator registry and no materializer-plugin registration. Several dialects are `sealed` (`SqliteDialect`, `SqlServerDialect`, `MariaDbDialect`); `MySqlDialect` is intentionally left unsealed so `MariaDbDialect` can reuse it. Public members of `SqlDialectBase` exist for provider implementations; the documented external compatibility promise covers the extreme-row renderer on PostgreSQL and ClickHouse only.
+`BaseExpressionVisitor` is public but it is not a registered hook: there is no translator registry and no materializer-plugin registration. Several dialects are `sealed` (`SqliteDialect`, `SqlServerDialect`, `MariaDbDialect`); `MySqlDialect` is intentionally left unsealed so `MariaDbDialect` can reuse it. Public members of `SqlDialectBase` exist for provider implementations only.
 
 ## Map of public hooks
 
@@ -31,7 +31,7 @@ Extension points fall into three families:
 | `HasQueryFilter` | `EntityMetadataBuilder<T>` | query planner | every query over the entity (subject to bypass flags) | [Global query filters](#global-query-filters-hasqueryfilter) |
 | `IQueryInterceptor` / `IConnectionInterceptor` | `DataContextBuilder.AddInterceptor` / `DataContext.AddInterceptor` | command executor and connection manager | command and connection lifecycle | [Interceptors](#interceptors-iqueryinterceptor--iconnectioninterceptor) |
 | `IQueryComponent` (+ descriptor, optional shape) | `EntityBuilder.WithComponent` | planner + `SqlBuilder` | prepare (possibly more than once) and render (miss only) | [Extending query construction with query components](#extending-query-construction-with-query-components) |
-| `ISqlDialect` / `SqlDialectBase` (+ `IExtremeRowRenderer`) | subclass provider context | SQL builder throughout | every SQL fragment | [Advanced: custom SQL dialects and renderers](#advanced-custom-sql-dialects-and-renderers) |
+| `ISqlDialect` / `SqlDialectBase` | subclass provider context | SQL builder throughout | every SQL fragment | [Advanced: custom SQL dialects and renderers](#advanced-custom-sql-dialects-and-renderers) |
 
 ## Example types used below
 
@@ -314,7 +314,7 @@ var rows = ctx.From<Player>()
     .ToList();
 ```
 
-The package implements the full reshape (derived source, auxiliary column, prepared condition, cleared sorting) on the public component contract. See [Extensions package](extensions-package.md) and [Native extreme-row strategies](select-where-extrema-native.md).
+The package implements the full reshape (derived source, auxiliary column, prepared condition, cleared sorting) on the public component contract. See [Extensions package](extensions-package.md).
 
 `ExclusiveGrouping` is the sibling exclusive mode: the component owns the grouping of the command and contributes keys and `HAVING` declaratively instead of reshaping rows. `SelectGroup`/`SelectGroupHaving` from the same package are its shipped example:
 
@@ -347,7 +347,7 @@ for you. The returned node no longer requires a generic type to be constructed a
 
 ## Advanced: custom SQL dialects and renderers
 
-`ISqlDialect` exposes capabilities; `SqlDialectBase` provides virtual defaults. PostgreSQL and ClickHouse dialects are deliberately not `sealed` and expose public constructors, a shared `Instance` singleton and a virtual `ExtremeRowRenderer`. SQLite, SQL Server and MariaDB dialects are `sealed`.
+`ISqlDialect` exposes capabilities; `SqlDialectBase` provides virtual defaults. PostgreSQL and ClickHouse dialects are deliberately not `sealed` and expose public constructors, and a shared `Instance` singleton. SQLite, SQL Server and MariaDB dialects are `sealed`.
 
 ### Installing a custom dialect
 
@@ -357,17 +357,12 @@ There is no `DataContextBuilder.UseDialect`. `DataContext.Dialect` is abstract; 
 using NextORM.Core;
 using NextORM.Postgres;
 
-public sealed class MyPostgresDialect : PostgresDialect
-{
-    public override IExtremeRowRenderer? ExtremeRowRenderer => MyRenderer.Instance;
-}
-
 public sealed class MyPostgresDataContext : PostgresDataContext
 {
-    private readonly ISqlDialect _dialect = new MyPostgresDialect();
+    private readonly ISqlDialect _dialect;
 
-    public MyPostgresDataContext(string connectionString, DataContextBuilder builder)
-        : base(connectionString, builder) { }
+    public MyPostgresDataContext(string connectionString, DataContextBuilder builder, ISqlDialect dialect)
+        : base(connectionString, builder) => _dialect = dialect;
 
     public override ISqlDialect Dialect => _dialect;
 }
@@ -375,62 +370,25 @@ public sealed class MyPostgresDataContext : PostgresDataContext
 ```
 
 ```csharp example
-using var ctx = new MyPostgresDataContext(connectionString, new DataContextBuilder());
+using var ctx = new MyPostgresDataContext(connectionString, new DataContextBuilder(), customDialect);
 ```
 
 The plan cache is keyed by context type, so derive a distinct `DataContext` subclass per dialect. The same shape works for `MyClickHouseDataContext : ClickHouseDataContext`.
 
-### Native extreme-row renderer (specialized, legacy operators)
-
-`IExtremeRowRenderer` is the native strategy hook for the **legacy** operators `SelectWhereMaxOld`/`SelectWhereMinOld`. The recommended `SelectWhereMax`/`SelectWhereMin` from `nextorm.extensions` are built on query components and do **not** call this renderer. The hook remains supported for the legacy path.
-
-`CanRender(ExtremeRowDescription)` is a side-effect-free decision taken before any SQL is assembled; only a positive answer leads to `Render(ExtremeRowRenderRequest)`, which returns the winning-row source. A `null` renderer (or `CanRender == false`) keeps the portable window-function lowering. `Render` has no late fallback: a rendering failure propagates. Callbacks occur during SQL generation, not on every reuse of cached SQL; a parameter-refresh re-render may invoke them again. The built-in native path is only eligible for the `ExtremeRowTies.One` form over a mapped entity shape; other tie modes stay on the portable lowering.
-
-A decorator that adds instrumentation without writing SQL:
-
-```csharp declarations
-using System;
-using NextORM.Core;
-using NextORM.Postgres;
-
-public sealed class MyRenderer : IExtremeRowRenderer
-{
-    public static readonly MyRenderer Instance = new();
-
-    private readonly IExtremeRowRenderer? _inner =
-        PostgresDialect.Instance.ExtremeRowRenderer;
-
-    public bool CanRender(ExtremeRowDescription description)
-        => _inner?.CanRender(description) ?? false;
-
-    public string Render(ExtremeRowRenderRequest request)
-    {
-        if (_inner is null)
-            throw new NotSupportedException("No inner renderer.");
-        Console.WriteLine("Rendering extreme row natively.");
-        return _inner.Render(request);
-    }
-}
-```
-
-The three DTOs (`ExtremeRowRenderColumn`, `ExtremeRowDescription`, `ExtremeRowRenderRequest`) carry only shape facts (CLR type, nullability, direct-mapped/converter flags, prepared source/aliases), never the expression or build context. They expose public eager constructors for assemblies without friend access; collections are borrowed, not copied. Built-in renderers (`PostgresExtremeRowRenderer`, `ClickHouseExtremeRowRenderer`) are `internal` and are not part of the contract.
-
 ### Other dialect capabilities
 
-`SqlDialectBase` exposes many virtual members (`Iif`, `MultiIf`, `Tuple`, `Lock`, `DistinctOn`, `LimitBy`, `IndexHints`, `StringSplit`, `ArrayJoin`, `DateConversion`, `Pivot`, aggregate renderers, ...). They are public for provider implementations; the documented external compatibility promise covers the extreme-row renderer on PostgreSQL and ClickHouse. Override them only when deriving a dialect for a new provider.
+`SqlDialectBase` exposes many virtual members (`Iif`, `MultiIf`, `Tuple`, `Lock`, `DistinctOn`, `LimitBy`, `IndexHints`, `StringSplit`, `ArrayJoin`, `DateConversion`, `Pivot`, aggregate renderers, ...). They are public for provider implementations. Override them only when deriving a dialect for a new provider.
 
 ## Limitations
 
 - No public translator registry and no materializer-plugin registration.
 - Sealed dialects (`SqliteDialect`, `SqlServerDialect`, `MariaDbDialect`) cannot be subclassed; `MySqlDialect` is the extension point for MariaDB.
 - Components have no in-memory support unless implemented explicitly; exclusive row-source components inherit the modifier compatibility gate.
-- `Render` has no late fallback to the portable path.
 - Interceptors are not raised by the in-memory provider.
 - The plan cache is keyed by context type; one dialect per context subclass.
 
 ## See also
 
-- [Native extreme-row strategies](select-where-extrema-native.md)
 - [Extensions package](extensions-package.md)
 - [User-defined functions](../guide/12-user-defined-functions.md)
 - [Entities and metadata](../getting-started/03-entities-and-metadata.md)

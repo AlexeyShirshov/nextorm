@@ -402,10 +402,7 @@ internal static class SqlSourceRenderer
     // provider dialect is identified by its runtime type name — the existing core convention (see
     // AdvancedAggregateTranslator.ProviderLabel's dialect-name switch and SqlStringLiteralPolicies'
     // exact-type map). A user dialect is never mistaken for the built-in one unless it carries the
-    // same type name. The base-type walk covers a dialect that derives from the shipped one (for
-    // example a test double that keeps ClickHouse rendering but disables the optional native
-    // extreme-row renderer): it is still the ClickHouse dialect, so the ClickHouse-specific decisions
-    // must apply to it as well.
+    // same type name. The base-type walk also covers custom dialects derived from the shipped ClickHouse dialect.
     internal static bool IsClickHouseDialect(ISqlDialect dialect)
     {
         for (var type = dialect.GetType(); type is not null; type = type.BaseType)
@@ -692,7 +689,7 @@ internal static class SqlSourceRenderer
     }
 
     // An APPLY source is rewritten only when its body is the projection and nothing else: no join, CTE,
-    // filter, grouping, ordering, paging, set operation, array join, prewhere or extreme-row lowering,
+    // filter, grouping, ordering, paging, set operation, array join, or prewhere,
     // all of which would be dropped with the wrapper.
     private static bool IsBareColumnProjection(QueryCommand cmd)
         => cmd.SelectList is { Length: > 0 }
@@ -706,7 +703,6 @@ internal static class SqlSourceRenderer
             && cmd.DistinctOnColumns is not { Length: > 0 }
             && cmd.UnionQuery is null
             && cmd.LimitByColumns is not { Length: > 0 }
-            && cmd.ExtremeRow is null
             && cmd.ArrayJoinExpressions is not { Count: > 0 }
             && cmd.PreWhere is null
             && cmd.Paging.IsEmpty;
