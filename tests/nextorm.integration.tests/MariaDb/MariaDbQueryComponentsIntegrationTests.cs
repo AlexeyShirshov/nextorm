@@ -62,7 +62,8 @@ insert into extrema_entity (id, score, category, label) values
     public void QueryComponents_MariaDb_CompositeAndGrouped_SelectsExtremeRows()
     {
         var ext = E.ExternalSelectWhereMax(e => new { e.Category, e.Score }, ExtremeRowTies.All, e => new { e.Category, e.Label }).ToList();
-        ext.Select(e => e.Id).OrderBy(x => x).Should().Equal(2, 3, 4, 5, 6, 8, 9, 10);
+        ext.Select(e => e.Id).OrderBy(x => x).Should().Equal([2, 3, 4, 5, 6, 9, 10],
+            "a null grouping key is allowed, but null in any component of the comparison key excludes the row");
     }
 
     [Fact]

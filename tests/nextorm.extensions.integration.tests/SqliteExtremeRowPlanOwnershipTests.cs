@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
 using System.Runtime.CompilerServices;
 using FluentAssertions;
@@ -12,6 +13,30 @@ namespace NextORM.Integration.Tests;
 [Collection("Query plan cache")]
 public sealed class SqliteExtremeRowPlanOwnershipTests
 {
+    [Fact]
+    public void RankedProjection_CanSortByAnUnprojectedMappedColumn()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using (var seed = connection.CreateCommand())
+        {
+            seed.CommandText = """
+                create table ranked_projection (id integer not null, sort_key integer, score integer not null);
+                insert into ranked_projection values (1, null, 9), (2, 7, 9), (3, 2, 9), (4, 0, 1);
+                """;
+            seed.ExecuteNonQuery();
+        }
+
+        using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        var rows = context.From<RankedProjectionRow>()
+            .SelectWhereMax(row => (double)row.Score, ExtremeRowTies.All)
+            .OrderBy(row => row.SortKey, OrderDirection.Asc, NullsPosition.Last)
+            .Select(row => new { row.Id })
+            .ToList();
+
+        rows.Select(row => row.Id).Should().Equal(3, 2, 1);
+    }
+
     [Fact]
     public void NormalizedPlan_RebindsRankingWithoutRetainingTheFirstCommand()
     {
@@ -73,5 +98,18 @@ public sealed class SqliteExtremeRowPlanOwnershipTests
     public sealed class RankRow
     {
         public int Id { get; set; }
+    }
+
+    [SqlTable("ranked_projection")]
+    public sealed class RankedProjectionRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("sort_key")]
+        public int? SortKey { get; set; }
+
+        [Column("score")]
+        public int Score { get; set; }
     }
 }

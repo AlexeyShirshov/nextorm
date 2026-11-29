@@ -459,16 +459,36 @@ public sealed class ExtremeRowComponent<[DynamicallyAccessedMembers(DynamicallyA
             orderArray,
             Expression.Constant(null, typeof(WindowFrame)));
 
+        var sourceSelects = inner.SelectList;
+        if (inner.From is { Table: not null } or { SourceType: not null }
+            && DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+        {
+            // The outer projection and sort still address the original entity columns.
+            var naming = (cmd.DataContext as DataContext)?.NamingConvention;
+            sourceSelects = metadata.Properties
+                .Where(property => !property.IsDynamicColumnsStore)
+                .SelectMany(property => property.RangeColumns is { } range
+                    ? new[] { range.LowerColumn, range.UpperColumn }
+                    : new[] { (property.IsColumnNameAuto ? naming?.ColumnName(property.ColumnName) : null) ?? property.ColumnName })
+                .Distinct(StringComparer.Ordinal)
+                .Select((name, index) => new SelectExpression(typeof(int))
+                {
+                    Index = index,
+                    PropertyName = name,
+                    Expression = Expression.Call(null, ExtremeRowReflection.ColumnOfInt, entityParam, Expression.Constant(name)),
+                })
+                .ToArray();
+        }
+
         var rankSelect = new SelectExpression(typeof(int))
         {
-            Index = inner.SelectList?.Length ?? 0,
+            Index = sourceSelects?.Length ?? 0,
             PropertyName = rankAlias,
             Expression = rankExpression
         };
 
         // Exact-size copy: the previous LINQ chain allocated an iterator plus an intermediate array on
         // every cold build, which is pure overhead on the prepare path the component already pays for.
-        var sourceSelects = inner.SelectList;
         var innerSelects = sourceSelects is null
             ? new[] { rankSelect }
             : new SelectExpression[sourceSelects.Length + 1];
