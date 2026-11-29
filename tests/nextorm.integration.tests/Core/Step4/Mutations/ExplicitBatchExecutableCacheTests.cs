@@ -1090,6 +1090,64 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void QualifiedMainReadReusesItsTemplateBesideATempTableWithTheSameName()
+    {
+        using var context = OpenDatabase();
+        using (var setup = context.CreateCommand("UPDATE main.batch_cache_419 SET score = id * 10, revision = id * 100"))
+        {
+            setup.ExecuteNonQuery();
+        }
+
+        BatchResult Run(int tempId, int mainId, bool moveMainRead = false)
+        {
+            var source = context.From<MainRow>(configEntity: static mapping => mapping.Schema("main"))
+                .Where(row => row.Id == tempId)
+                .Select(row => new { id = row.Id, score = row.Revision });
+            var batch = context.CreateBatchBuilder().CreateTempTable("batch_cache_419", source);
+            var main = context.From<MainRow>().Where(row => row.Id == mainId).Select(row => row.Score);
+            var named = context.From("batch_cache_419").Where(row => row.GetInt32("id") == tempId)
+                .Select(row => row.GetInt32("score"));
+
+            return moveMainRead
+                ? batch.AddQuery(main)
+                    .AddQuery(context.From<Row>().Where(row => row.Id == tempId).Select(row => row.Score + 1))
+                    .AddQuery(named).Execute()
+                : batch.AddQuery(named).AddQuery(ReadScore(context, tempId)).AddQuery(main).Execute();
+        }
+
+        using var dropTemp = context.CreateCommand("DROP TABLE temp.batch_cache_419");
+        var cold = Run(1, 2);
+        cold.Read<int>().Should().Equal(100);
+        cold.Read<int>().Should().Equal(100);
+        cold.Read<int>().Should().Equal(20);
+        var independent = context.BatchReadTemplateHits;
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        dropTemp.ExecuteNonQuery();
+
+        var warm = Run(2, 1);
+        warm.Read<int>().Should().Equal(200);
+        warm.Read<int>().Should().Equal(200);
+        warm.Read<int>().Should().Equal(10);
+        context.BatchReadTemplateHits.Should().Be(independent + 1);
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        dropTemp.ExecuteNonQuery();
+
+        using (var update = context.CreateCommand("UPDATE main.batch_cache_419 SET score = 25 WHERE id = 2"))
+        {
+            update.ExecuteNonQuery();
+        }
+
+        var moved = Run(1, 2, moveMainRead: true);
+        moved.Read<int>().Should().Equal(25);
+        moved.Read<int>().Should().Equal(101);
+        moved.Read<int>().Should().Equal(100);
+        context.BatchReadTemplateHits.Should().Be(independent + 2);
+        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public void DeferredTableIsRebuiltOnExplicitHitsAndTheImplicitPathStaysUncached()
     {
         using var context = OpenDatabase();
@@ -1302,6 +1360,19 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     private sealed record ProjectedRow(int Key, int Points);
+
+    [Table("batch_cache_419")]
+    private sealed class MainRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("score")]
+        public int Score { get; set; }
+
+        [Column("revision")]
+        public int Revision { get; set; }
+    }
 
     private sealed class AliasedRow
     {

@@ -1183,6 +1183,10 @@ public abstract class SqlDialectBase : ISqlDialect
 
     internal virtual string? TemporaryViewSchema => null;
 
+    // A qualified read is independent if the backend keeps batch-created temporary
+    // tables and views out of this schema.
+    internal virtual bool IsBatchReadSchemaIsolatedFromTemporarySources(string schema) => false;
+
     internal virtual bool SupportsEmptyTempTables => false;
 
     internal virtual bool SupportsTempTableWithoutRowId => false;

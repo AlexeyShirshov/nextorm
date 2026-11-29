@@ -49,12 +49,14 @@ internal static class BatchTemplateCache
         private readonly ShapeKey _shape = shape;
         internal ShapeKey Shape => _shape;
 
-        // A plain mapped table (including an existing SQL Server local temp table) cannot refer
-        // to a batch's @variable. Exclude names that could contain an unquoted SQL fragment.
-        internal bool IsPlainMappedTable
+        // A plain mapped table cannot refer to a batch's @variable. A schema-qualified name
+        // can also be isolated from temporary tables and views, if the dialect can prove it.
+        internal bool IsIndependentOfBatchProducers(bool tableVariablesOnly, ISqlDialect dialect)
             => _settings.Metadata is not null && _settings.Table is { Length: > 0 } table
                 && BatchReadExpression.IsPlainIdentifier(table.AsSpan(table[0] == '#' ? 1 : 0))
-                && (_settings.Schema is null || BatchReadExpression.IsPlainIdentifier(_settings.Schema));
+                && (_settings.Schema is null || BatchReadExpression.IsPlainIdentifier(_settings.Schema))
+                && (tableVariablesOnly || (_settings.Schema is { } schema && dialect is SqlDialectBase sql
+                    && sql.IsBatchReadSchemaIsolatedFromTemporarySources(schema)));
 
         public bool Equals(Key other) => _settings == other._settings && _shape.Hash == other._shape.Hash
             && _shape.Header == other._shape.Header

@@ -38,6 +38,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Negated groups in mutation predicates.** Admit `NOT` over groups of proven comparisons joined by `AND` or `OR` in `UPDATE` and `DELETE`. Count each inner comparison toward the existing limit and retain the `NOT` and grouping in the template key.
 - [x] **Negated groups in read predicates.** Admit `NOT` over `AND` or `OR` when the group passes the existing read-predicate proof. Keep unsupported operands and computed captures on the regular rendering path.
 - [x] **Decimal table-variable captures.** Admit plain `decimal(p,s)` declarations with explicit precision and scale, direct decimal insert values, and direct `GetDecimal` result projections. Use the exact declaration in the cache key. Declarations with constraints stay uncached.
+- [x] **SQLite `main` reads beside temporary objects.** Reuse a plain, explicitly mapped `main` read independently in a proven batch even if a temporary table or view has the same name. Keep unqualified reads and named temporary consumers scoped to the full batch.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -263,3 +264,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - SQL Server reused the scoped templates for both a record and a scalar `GetDecimal` result and reused the joined executable. The repeat rounded the current values to the declared scale while the source table retained its original precision. Changing only the scale missed both caches. Adding `NOT NULL` bypassed both caches.
 - The core built for `net10.0` and `net11.0`. The frozen integration build passed 59 SQLite, 21 PostgreSQL 17, 25 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## SQLite `main` read evidence
+
+- A batch created `temp.batch_cache_419` beside `main.batch_cache_419`. Both unqualified reads returned the current temporary rows and reused their scoped templates only when the full ordered batch matched. The read mapped with `Schema("main")` hit its standalone template after moving beside a changed sibling and returned the updated persisted value. The changed batch did not reuse the joined executable.
+- The SQLite provider and core built for `net10.0` and `net11.0`. The frozen integration build passed 60 SQLite, 21 PostgreSQL 17, 25 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.

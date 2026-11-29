@@ -2279,7 +2279,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     readKey = new BatchTemplateCache.EntryKey(independent, null, 0);
                 // Keep the mapped read's shape in the ordered scope for dependent siblings, but
                 // give the read itself a standalone entry when no producer can shadow its table.
-                else if (tableVariablesOnly && readKey is { Step.IsPlainMappedTable: true } scoped)
+                else if (readKey is { } scoped && scoped.Step.IsIndependentOfBatchProducers(tableVariablesOnly, Dialect))
                     readKey = new BatchTemplateCache.EntryKey(scoped.Step, null, 0);
 
                 if (readKey is { } key && _planner.TryRenderBatchRead(
