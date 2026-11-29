@@ -37,6 +37,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Smallint and tinyint table-variable captures.** Admit plain `smallint` and `tinyint` columns in SQL Server capture declarations. Bind direct `short` and `byte` insert values and read captured columns through their corresponding typed accessors.
 - [x] **Negated groups in mutation predicates.** Admit `NOT` over groups of proven comparisons joined by `AND` or `OR` in `UPDATE` and `DELETE`. Count each inner comparison toward the existing limit and retain the `NOT` and grouping in the template key.
 - [x] **Negated groups in read predicates.** Admit `NOT` over `AND` or `OR` when the group passes the existing read-predicate proof. Keep unsupported operands and computed captures on the regular rendering path.
+- [x] **Decimal table-variable captures.** Admit plain `decimal(p,s)` declarations with explicit precision and scale, direct decimal insert values, and direct `GetDecimal` result projections. Use the exact declaration in the cache key. Declarations with constraints stay uncached.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -257,3 +258,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - SQLite reused a read template after the step moved, rebinding a value used both inside and outside a negated group. A comparison of a computed column expression to a capture still missed L1, and repeating the equivalent executable used the current parameter.
 - SQL Server reused both caches for a negated group of mapped `bit` and integer comparisons and returned the row for the current bindings.
 - The core built for `net10.0` and `net11.0`. The frozen integration build passed 59 SQLite, 21 PostgreSQL 17, 23 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## Decimal capture evidence
+
+- SQL Server reused the scoped templates for both a record and a scalar `GetDecimal` result and reused the joined executable. The repeat rounded the current values to the declared scale while the source table retained its original precision. Changing only the scale missed both caches. Adding `NOT NULL` bypassed both caches.
+- The core built for `net10.0` and `net11.0`. The frozen integration build passed 59 SQLite, 21 PostgreSQL 17, 25 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.

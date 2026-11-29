@@ -419,6 +419,49 @@ public sealed class ExplicitBatchCaptureCacheTests
         context.From<PricedRow>().OrderBy(row => row.Id).Select(row => row.Amount).ToList().Should().Equal(13.75m, 29.5m);
     }
 
+    [Theory]
+    [InlineData("amount DECIMAL (12, 2), id int", "amount DECIMAL (12, 3), id int", 1)]
+    [InlineData("amount decimal(12,2) NOT NULL, id int", "amount decimal(12,3) NOT NULL, id int", 0)]
+    public void DecimalCaptureKeysOnScaleAndReadsCurrentRoundedValues(string definition, string changedDefinition, int expectedHits)
+    {
+        using var context = OpenDatabase("""
+            CREATE TABLE #nextorm_batch_cache_419 (id int PRIMARY KEY, score int NOT NULL, amount decimal(12,3) NOT NULL);
+            """);
+
+        BatchResult Run(int id, decimal amount, string declaration)
+        {
+            var batch = context.CreateBatchBuilder().OutputIntoTableVariable(context.CreateInsertBuilder<PricedRow>()
+                .Value(row => row.Id, id).Value(row => row.Score, 0).Value(row => row.Amount, amount)
+                .Returning(row => new { row.Amount, row.Id }), CaptureName, declaration);
+
+            return batch.AddQuery(batch.FromOutputTable(CaptureName).Where(row => row.GetInt32("id") == id)
+                    .Select(row => new CapturedAmount(row.GetInt32("id"), row.GetDecimal("amount"))))
+                .AddQuery(batch.FromOutputTable(CaptureName).Where(row => row.GetInt32("id") == id)
+                    .Select(row => row.GetDecimal("amount")))
+                .Execute();
+        }
+
+        var cold = Run(1, 12.345m, definition);
+        cold.Read<CapturedAmount>().Should().Equal(new CapturedAmount(1, 12.35m));
+        cold.Read<decimal>().Should().Equal(12.35m);
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+
+        var warm = Run(2, -28.127m, definition);
+        warm.Read<CapturedAmount>().Should().Equal(new CapturedAmount(2, -28.13m));
+        warm.Read<decimal>().Should().Equal(-28.13m);
+        context.BatchScopedReadTemplateHits.Should().Be(2 * expectedHits);
+        context.BatchExecutableCacheHits.Should().Be(expectedHits);
+
+        var changedScale = Run(3, 8.125m, changedDefinition);
+        changedScale.Read<CapturedAmount>().Should().Equal(new CapturedAmount(3, 8.125m));
+        changedScale.Read<decimal>().Should().Equal(8.125m);
+        context.BatchScopedReadTemplateHits.Should().Be(2 * expectedHits);
+        context.BatchExecutableCacheHits.Should().Be(expectedHits);
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.From<PricedRow>().OrderBy(row => row.Id).Select(row => row.Amount).ToList()
+            .Should().Equal(12.345m, -28.127m, 8.125m);
+    }
+
     [Fact]
     public void ComputedUpdateCaptureBypassesScopedTemplatesAndStillExecutesOnL2Reuse()
     {
@@ -500,6 +543,7 @@ public sealed class ExplicitBatchCaptureCacheTests
     private sealed record CapturedWideRow(int Id, long Total);
     private sealed record CapturedFlag(int Id, bool Active);
     private sealed record CapturedNarrowRow(int Id, short Delta, byte Priority);
+    private sealed record CapturedAmount(int Id, decimal Amount);
 
     [Table("#nextorm_batch_cache_419")]
     private sealed class Row

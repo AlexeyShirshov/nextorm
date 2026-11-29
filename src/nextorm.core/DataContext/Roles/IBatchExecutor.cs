@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Data;
 using System.Data.Common;
+using System.Globalization;
 
 namespace NextORM.Core;
 
@@ -198,24 +199,42 @@ internal sealed class BatchCaptureStep
 
     internal bool HasPlainColumnDefinitions { get; }
 
-    // This is a cache eligibility check, not a SQL validator. A declaration with anything besides
-    // unquoted names and the types int, bigint, smallint, tinyint, or bit follows the uncached path.
+    // This is a cache eligibility check, not a SQL validator. Allow unquoted names and
+    // a small set of built-in types, with explicit precision and scale for decimal.
     private static bool IsPlainColumnList(ReadOnlySpan<char> definitions, int columnCount)
     {
         if (definitions.Length > 1024 || columnCount is < 1 or > 32)
             return false;
 
-        foreach (var range in definitions.Split(','))
+        for (var i = 0; i < columnCount; i++)
         {
-            var column = definitions[range].Trim();
-            var separator = column.IndexOfAny(" \t\r\n");
-            if (columnCount-- == 0 || separator < 0 || !BatchReadExpression.IsPlainIdentifier(column[..separator]))
+            definitions = definitions.TrimStart();
+            var nameEnd = definitions.IndexOfAny(" \t\r\n");
+            if (nameEnd < 0 || !BatchReadExpression.IsPlainIdentifier(definitions[..nameEnd]))
             {
                 return false;
             }
 
-            var type = column[(separator + 1)..].Trim();
-            if (!type.Equals("int", StringComparison.OrdinalIgnoreCase)
+            definitions = definitions[(nameEnd + 1)..].TrimStart();
+            var typeEnd = definitions.IndexOfAny(',', '(');
+            if (typeEnd < 0)
+                typeEnd = definitions.Length;
+
+            var type = definitions[..typeEnd].TrimEnd();
+            definitions = definitions[typeEnd..];
+            if (type.Equals("decimal", StringComparison.OrdinalIgnoreCase))
+            {
+                if (definitions.IsEmpty || definitions[0] != '(')
+                    return false;
+
+                var arguments = definitions[1..];
+                var close = arguments.IndexOf(')');
+                if (close < 0 || !IsPlainDecimalSize(arguments[..close]))
+                    return false;
+
+                definitions = arguments[(close + 1)..].TrimStart();
+            }
+            else if (!type.Equals("int", StringComparison.OrdinalIgnoreCase)
                 && !type.Equals("bigint", StringComparison.OrdinalIgnoreCase)
                 && !type.Equals("smallint", StringComparison.OrdinalIgnoreCase)
                 && !type.Equals("tinyint", StringComparison.OrdinalIgnoreCase)
@@ -223,9 +242,32 @@ internal sealed class BatchCaptureStep
             {
                 return false;
             }
+
+            if (i < columnCount - 1)
+            {
+                if (definitions.IsEmpty || definitions[0] != ',')
+                    return false;
+                definitions = definitions[1..];
+            }
         }
 
-        return columnCount == 0;
+        return definitions.IsEmpty;
+    }
+
+    private static bool IsPlainDecimalSize(ReadOnlySpan<char> arguments)
+    {
+        var comma = arguments.IndexOf(',');
+        if (comma < 0)
+            return false;
+
+        var precisionText = arguments[..comma].Trim();
+        var scaleText = arguments[(comma + 1)..].Trim();
+        return precisionText.IndexOfAnyExceptInRange('0', '9') < 0
+            && scaleText.IndexOfAnyExceptInRange('0', '9') < 0
+            && int.TryParse(precisionText, NumberStyles.None, CultureInfo.InvariantCulture, out var precision)
+            && precision is >= 1 and <= DecimalPrecisionRules.MaxPrecision
+            && int.TryParse(scaleText, NumberStyles.None, CultureInfo.InvariantCulture, out var scale)
+            && scale >= 0 && scale <= precision;
     }
 }
 

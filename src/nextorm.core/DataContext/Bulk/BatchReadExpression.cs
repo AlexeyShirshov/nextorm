@@ -74,6 +74,9 @@ internal static class BatchReadExpression
             case MemberExpression { Member: PropertyInfo property } when IsAdditionalMappedProjectionType(body.Type):
                 return (preparedColumns is null or { Length: 1 })
                     && IsProjectedColumn(row, body, property.Name, preparedColumns, 0);
+            case MethodCallExpression accessor when IsNamedDecimalProjection(accessor):
+                return (preparedColumns is null or { Length: 1 })
+                    && IsProjectedColumn(row, accessor, preparedColumns?[0].PropertyName, preparedColumns, 0);
             default:
                 return IsSupported(row, body);
         }
@@ -83,7 +86,8 @@ internal static class BatchReadExpression
     // preparation kept that layout: the shape uses those symbols, not a mutable select list.
     private static bool IsProjectedColumn(
         ParameterExpression row, Expression expression, string? name, SelectExpression[]? preparedColumns, int index)
-        => (IsScalar(expression.Type) || expression is MemberExpression && IsAdditionalMappedProjectionType(expression.Type))
+        => (IsScalar(expression.Type) || expression is MemberExpression && IsAdditionalMappedProjectionType(expression.Type)
+                || IsNamedDecimalProjection(expression))
             && IsColumn(row, expression)
             && (preparedColumns is null || (preparedColumns[index] is
                 {
@@ -94,9 +98,13 @@ internal static class BatchReadExpression
                 && MatchesColumn(row, expression, selected)));
 
     // A direct mapped projection doesn't bind these values or run comparison/literal lowering.
-    // Keep them out of the predicate grammar and out of untyped named accessors.
+    // A named decimal projection passes the same direct-column check separately.
     private static bool IsAdditionalMappedProjectionType(Type type)
         => type == typeof(string) || type == typeof(decimal) || type == typeof(decimal?);
+
+    private static bool IsNamedDecimalProjection(Expression expression)
+        => expression is MethodCallExpression { Method.Name: nameof(TableAlias.GetDecimal) }
+            && expression.Type == typeof(decimal);
 
     private static bool MatchesColumn(ParameterExpression row, Expression expression, Expression selected)
     {
