@@ -1091,28 +1091,44 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
 
     [Fact]
     public void QualifiedMainReadReusesItsTemplateBesideATempTableWithTheSameName()
+        => ExerciseQualifiedDatabaseRead<MainDatabase>("main", attach: false);
+
+    [Fact]
+    public void QualifiedAttachedReadReusesItsTemplateBesideATempTableWithTheSameName()
+        => ExerciseQualifiedDatabaseRead<ArchiveDatabase>("archive", attach: true);
+
+    private static void ExerciseQualifiedDatabaseRead<TDatabase>(string database, bool attach)
     {
         using var context = OpenDatabase();
-        using (var setup = context.CreateCommand("UPDATE main.batch_cache_419 SET score = id * 10, revision = id * 100"))
+        if (attach)
+        {
+            using var attachDatabase = context.CreateCommand($"""
+                ATTACH DATABASE ':memory:' AS {database};
+                CREATE TABLE {database}.batch_cache_419 AS SELECT * FROM main.batch_cache_419;
+                """);
+            attachDatabase.ExecuteNonQuery();
+        }
+
+        using (var setup = context.CreateCommand($"UPDATE {database}.batch_cache_419 SET score = id * 10, revision = id * 100"))
         {
             setup.ExecuteNonQuery();
         }
 
-        BatchResult Run(int tempId, int mainId, bool moveMainRead = false)
+        BatchResult Run(int tempId, int persistedId, bool movePersistedRead = false)
         {
-            var source = context.From<MainRow>(configEntity: static mapping => mapping.Schema("main"))
+            var source = context.From<QualifiedRow<TDatabase>>(configEntity: mapping => mapping.Schema(database))
                 .Where(row => row.Id == tempId)
                 .Select(row => new { id = row.Id, score = row.Revision });
             var batch = context.CreateBatchBuilder().CreateTempTable("batch_cache_419", source);
-            var main = context.From<MainRow>().Where(row => row.Id == mainId).Select(row => row.Score);
+            var persisted = context.From<QualifiedRow<TDatabase>>().Where(row => row.Id == persistedId).Select(row => row.Score);
             var named = context.From("batch_cache_419").Where(row => row.GetInt32("id") == tempId)
                 .Select(row => row.GetInt32("score"));
 
-            return moveMainRead
-                ? batch.AddQuery(main)
+            return movePersistedRead
+                ? batch.AddQuery(persisted)
                     .AddQuery(context.From<Row>().Where(row => row.Id == tempId).Select(row => row.Score + 1))
                     .AddQuery(named).Execute()
-                : batch.AddQuery(named).AddQuery(ReadScore(context, tempId)).AddQuery(main).Execute();
+                : batch.AddQuery(named).AddQuery(ReadScore(context, tempId)).AddQuery(persisted).Execute();
         }
 
         using var dropTemp = context.CreateCommand("DROP TABLE temp.batch_cache_419");
@@ -1133,17 +1149,44 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(1);
         dropTemp.ExecuteNonQuery();
 
-        using (var update = context.CreateCommand("UPDATE main.batch_cache_419 SET score = 25 WHERE id = 2"))
+        using (var update = context.CreateCommand($"UPDATE {database}.batch_cache_419 SET score = 25 WHERE id = 2"))
         {
             update.ExecuteNonQuery();
         }
 
-        var moved = Run(1, 2, moveMainRead: true);
+        var moved = Run(1, 2, movePersistedRead: true);
         moved.Read<int>().Should().Equal(25);
         moved.Read<int>().Should().Equal(101);
         moved.Read<int>().Should().Equal(100);
         context.BatchReadTemplateHits.Should().Be(independent + 2);
         context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
+    public void QualifiedTempReadHasNoStandaloneTemplate()
+    {
+        using var context = OpenDatabase();
+        const string table = "batch_cache_419_temp";
+        List<int> Run(int id)
+        {
+            var source = context.From<Row>().Where(row => row.Id == id)
+                .Select(row => new { id = row.Id, score = row.Score, revision = row.Revision });
+            var consumer = context.From<QualifiedRow<TemporaryDatabase>>(configEntity: static mapping =>
+                mapping.Table(table).Schema("TEMP")).Where(row => row.Id == id).Select(row => row.Id);
+            return context.CreateBatchBuilder().CreateTempTable(table, source).Query(consumer).ToList();
+        }
+
+        Run(1).Should().Equal(1);
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        using (var drop = context.CreateCommand($"DROP TABLE temp.{table}"))
+        {
+            drop.ExecuteNonQuery();
+        }
+
+        Run(2).Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
@@ -1362,7 +1405,7 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     private sealed record ProjectedRow(int Key, int Points);
 
     [Table("batch_cache_419")]
-    private sealed class MainRow
+    private sealed class QualifiedRow<TDatabase>
     {
         [Column("id")]
         public int Id { get; set; }
@@ -1373,6 +1416,11 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         [Column("revision")]
         public int Revision { get; set; }
     }
+
+    // Explicit database mappings are cached by CLR type.
+    private sealed class MainDatabase { }
+    private sealed class ArchiveDatabase { }
+    private sealed class TemporaryDatabase { }
 
     private sealed class AliasedRow
     {
