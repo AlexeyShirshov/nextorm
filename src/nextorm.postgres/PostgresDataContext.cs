@@ -181,7 +181,8 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
         // In Npgsql oid/cid are also uint, but nextorm binds every uint as xid by design (for xmin).
         if (value is uint)
             parameter.NpgsqlDbType = NpgsqlDbType.Xid;
-        else if (value is uint[] or uint?[])
+        // CLR array type tests also match the signed equivalent (int[] as uint[]).
+        else if (value?.GetType() == typeof(uint[]) || value?.GetType() == typeof(uint?[]))
             parameter.NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Xid;
 
         return parameter;
