@@ -372,16 +372,23 @@ public sealed class ExplicitBatchCaptureCacheTests
             .Should().Equal(new CapturedNarrowRow(1, 0, 10), low, new CapturedNarrowRow(3, 0, 10), high);
     }
 
-    [Fact]
-    public void NegatedBitComparisonReusesBothCachesWithTheCurrentBinding()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NegatedBitComparisonReusesBothCachesWithTheCurrentBinding(bool grouped)
     {
         using var context = OpenFlaggedDatabase();
-        List<int> Run(bool active) => context.CreateBatchBuilder()
-            .Query(context.From<FlaggedRow>().Where(row => !(row.Active == active)).Select(row => row.Id)).ToList();
+        List<int> Run(bool active, int maximumId)
+        {
+            Expression<Func<FlaggedRow, bool>> predicate = grouped
+                ? row => !(row.Active == active || row.Id > maximumId)
+                : row => !(row.Active == active);
+            return context.CreateBatchBuilder().Query(context.From<FlaggedRow>().Where(predicate).Select(row => row.Id)).ToList();
+        }
 
-        Run(true).Should().Equal(2);
+        Run(true, 2).Should().Equal(2);
         var templates = context.BatchReadTemplateHits;
-        Run(false).Should().Equal(1);
+        Run(false, 1).Should().Equal(1);
         context.BatchReadTemplateHits.Should().Be(templates + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
     }

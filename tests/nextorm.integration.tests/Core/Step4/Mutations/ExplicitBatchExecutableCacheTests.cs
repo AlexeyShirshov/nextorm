@@ -475,12 +475,20 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
-    [Fact]
-    public void NegatedComparisonRebindsEveryOccurrenceAfterTheStepMoves()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NegatedComparisonRebindsEveryOccurrenceAfterTheStepMoves(bool grouped)
     {
         using var context = OpenDatabase();
-        QueryCommand<int> ReadBelow(int limit) => context.From<Row>()
-            .Where(row => row.Id <= limit && !(row.Id == limit)).Select(row => row.Id);
+        QueryCommand<int> ReadBelow(int limit)
+        {
+            var lower = limit - 2;
+            Expression<Func<Row, bool>> predicate = grouped
+                ? row => row.Id <= limit && !(row.Id == limit || row.Id < lower)
+                : row => row.Id <= limit && !(row.Id == limit);
+            return context.From<Row>().Where(predicate).Select(row => row.Id);
+        }
         List<int> Run(int limit) => context.CreateBatchBuilder().Query(ReadBelow(limit)).ToList();
 
         Run(1).Should().BeEmpty();
@@ -498,13 +506,19 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
-    [Fact]
-    public void NegatedComputedComparisonKeepsTheExistingPath()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NegatedComputedComparisonKeepsTheExistingPath(bool grouped)
     {
         using var context = OpenDatabase();
-        List<int> Run(int limit) => context.CreateBatchBuilder()
-            .Query(context.From<Row>().Where(row => row.Id <= limit && !(row.Id * 2 == limit)).Select(row => row.Id))
-            .ToList();
+        List<int> Run(int limit)
+        {
+            Expression<Func<Row, bool>> predicate = grouped
+                ? row => row.Id <= limit && !(row.Id * 2 == limit || row.Id > limit)
+                : row => row.Id <= limit && !(row.Id * 2 == limit);
+            return context.CreateBatchBuilder().Query(context.From<Row>().Where(predicate).Select(row => row.Id)).ToList();
+        }
 
         Run(2).Should().Equal(2);
         Run(4).Should().Equal(1);

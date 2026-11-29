@@ -28,6 +28,11 @@ internal static class BatchReadExpression
             BinaryExpression comparison when IsMappedCaptureComparison(row, comparison) => true,
             UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: MemberExpression column }
                 when column.Type == typeof(bool) => IsColumn(row, column),
+            UnaryExpression
+            {
+                NodeType: ExpressionType.Not, Method: null,
+                Operand: BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse } group,
+            } => IsSupportedPredicate(row, group),
             UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: BinaryExpression comparison }
                 => IsMappedCaptureComparison(row, comparison),
             _ => IsSupported(row, node),

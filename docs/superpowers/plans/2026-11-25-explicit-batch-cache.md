@@ -36,6 +36,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Bit table-variable captures.** Admit plain `name bit` columns in SQL Server capture declarations. Bind direct Boolean insert values and read captured bit columns in flat result projections. Keep declarations with constraints on the uncached path.
 - [x] **Smallint and tinyint table-variable captures.** Admit plain `smallint` and `tinyint` columns in SQL Server capture declarations. Bind direct `short` and `byte` insert values and read captured columns through their corresponding typed accessors.
 - [x] **Negated groups in mutation predicates.** Admit `NOT` over groups of proven comparisons joined by `AND` or `OR` in `UPDATE` and `DELETE`. Count each inner comparison toward the existing limit and retain the `NOT` and grouping in the template key.
+- [x] **Negated groups in read predicates.** Admit `NOT` over `AND` or `OR` when the group passes the existing read-predicate proof. Keep unsupported operands and computed captures on the regular rendering path.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -250,3 +251,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - SQLite reused both mutation templates and the joined executable with a comparison group under `NOT`. The repeat rebound all occurrences of the captured values, including one used both inside and outside the group. Readback confirmed the updated and deleted rows.
 - SQL Server reused the scoped read template and joined executable with a negated group of Boolean and integer comparisons in an `UPDATE ... OUTPUT INTO` producer. The captured rows and persisted scores reflected the current update.
 - The core built for `net10.0` and `net11.0`. The frozen integration build passed 57 SQLite, 21 PostgreSQL 17, 22 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## Negated read group evidence
+
+- SQLite reused a read template after the step moved, rebinding a value used both inside and outside a negated group. A comparison of a computed column expression to a capture still missed L1, and repeating the equivalent executable used the current parameter.
+- SQL Server reused both caches for a negated group of mapped `bit` and integer comparisons and returned the row for the current bindings.
+- The core built for `net10.0` and `net11.0`. The frozen integration build passed 59 SQLite, 21 PostgreSQL 17, 23 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.
