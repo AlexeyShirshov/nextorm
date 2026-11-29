@@ -2405,8 +2405,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         foreach (var column in returning)
         {
-            var type = column.PropertyInfo.PropertyType;
-            if (column.Converter is not null || (type != typeof(int) && type != typeof(long) && type != typeof(bool)))
+            if (column.Converter is not null || !BatchReadExpression.IsScalar(column.PropertyInfo.PropertyType))
             {
                 return false;
             }
@@ -2436,7 +2435,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
             foreach (var value in column.Values)
             {
-                if (value is not { IsDefault: false, IsColumn: false, Constant: int or long or bool })
+                if (value is not { IsDefault: false, IsColumn: false, Constant: int or long or short or byte or bool })
                 {
                     return false;
                 }

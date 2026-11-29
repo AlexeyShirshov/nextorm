@@ -199,7 +199,7 @@ internal sealed class BatchCaptureStep
     internal bool HasPlainColumnDefinitions { get; }
 
     // This is a cache eligibility check, not a SQL validator. A declaration with anything besides
-    // unquoted names and the types int, bigint, or bit follows the existing uncached path.
+    // unquoted names and the types int, bigint, smallint, tinyint, or bit follows the uncached path.
     private static bool IsPlainColumnList(ReadOnlySpan<char> definitions, int columnCount)
     {
         if (definitions.Length > 1024 || columnCount is < 1 or > 32)
@@ -217,6 +217,8 @@ internal sealed class BatchCaptureStep
             var type = column[(separator + 1)..].Trim();
             if (!type.Equals("int", StringComparison.OrdinalIgnoreCase)
                 && !type.Equals("bigint", StringComparison.OrdinalIgnoreCase)
+                && !type.Equals("smallint", StringComparison.OrdinalIgnoreCase)
+                && !type.Equals("tinyint", StringComparison.OrdinalIgnoreCase)
                 && !type.Equals("bit", StringComparison.OrdinalIgnoreCase))
             {
                 return false;

@@ -191,7 +191,7 @@ internal static class BatchReadExpression
         return true;
     }
 
-    private static bool IsScalar(Type type)
+    internal static bool IsScalar(Type type)
         => type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(byte)
             || type == typeof(bool);
 }

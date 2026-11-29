@@ -332,6 +332,42 @@ public sealed class ExplicitBatchCaptureCacheTests
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("id int, delta SMALLINT, priority tinyint", 1)]
+    [InlineData("id int, delta smallint, priority tinyint NOT NULL", 0)]
+    public void NarrowIntegerCapturesRebindAndReturnValuesAtTheTypeLimits(string definition, int expectedHits)
+    {
+        using var context = OpenDatabase("""
+            CREATE TABLE #nextorm_batch_cache_419_narrow (
+                id int PRIMARY KEY, delta smallint NOT NULL, priority tinyint NOT NULL);
+            """);
+
+        List<CapturedNarrowRow> Run(int firstId, short delta, byte priority)
+        {
+            var batch = context.CreateBatchBuilder().OutputIntoTableVariable(context.CreateInsertBuilder<NarrowRow>()
+                .Values(row => row.Id, new[] { firstId, firstId + 1 })
+                .Values(row => row.Delta, new short[] { 0, delta })
+                .Values(row => row.Priority, new byte[] { 10, priority })
+                .Returning(row => new { row.Id, row.Delta, row.Priority }), CaptureName, definition);
+            var minimum = firstId + 1;
+            return batch.Query(batch.FromOutputTable(CaptureName).Where(row => row.GetInt32("id") >= minimum)
+                .Select(row => new CapturedNarrowRow(row.GetInt32("id"), row.GetInt16("delta"), row.GetByte("priority")))).ToList();
+        }
+
+        var low = new CapturedNarrowRow(2, short.MinValue, byte.MaxValue);
+        var high = new CapturedNarrowRow(4, short.MaxValue, byte.MinValue);
+        Run(1, low.Delta, low.Priority).Should().Equal(low);
+        var scoped = context.BatchScopedReadTemplateHits;
+        Run(3, high.Delta, high.Priority).Should().Equal(high);
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + expectedHits);
+        context.BatchExecutableCacheHits.Should().Be(expectedHits);
+        context.BatchReadTemplateHits.Should().Be(0);
+
+        context.From<NarrowRow>().OrderBy(row => row.Id)
+            .Select(row => new CapturedNarrowRow(row.Id, row.Delta, row.Priority)).ToList()
+            .Should().Equal(new CapturedNarrowRow(1, 0, 10), low, new CapturedNarrowRow(3, 0, 10), high);
+    }
+
     [Fact]
     public void NegatedBitComparisonReusesBothCachesWithTheCurrentBinding()
     {
@@ -452,6 +488,7 @@ public sealed class ExplicitBatchCaptureCacheTests
     private sealed record CapturedRow(int Id, int Score);
     private sealed record CapturedWideRow(int Id, long Total);
     private sealed record CapturedFlag(int Id, bool Active);
+    private sealed record CapturedNarrowRow(int Id, short Delta, byte Priority);
 
     [Table("#nextorm_batch_cache_419")]
     private sealed class Row
@@ -497,5 +534,18 @@ public sealed class ExplicitBatchCaptureCacheTests
 
         [Column("total")]
         public long Total { get; set; }
+    }
+
+    [Table("#nextorm_batch_cache_419_narrow")]
+    private sealed class NarrowRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("delta")]
+        public short Delta { get; set; }
+
+        [Column("priority")]
+        public byte Priority { get; set; }
     }
 }
