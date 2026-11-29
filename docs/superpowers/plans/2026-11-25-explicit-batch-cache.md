@@ -33,6 +33,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Bigint table-variable captures.** Admit plain `name bigint` columns alongside `name int` in SQL Server capture declarations and support directly bound `long` insert cells and mapped `long` output columns. Keep declarations with constraints or other syntax on the uncached path.
 - [x] **Independent mapped reads beside table-variable captures.** In a fully proven batch whose only producers are table-variable captures, reuse plain mapped reads independently when a sibling changes or moves. Keep variable consumers scoped to the full batch and keep opaque captures and table/view shadowing on their existing paths.
 - [x] **Negated direct comparisons in mutation predicates.** Admit `NOT` over a proven mapped column and capture comparison in `UPDATE` and `DELETE`, including under `AND` or `OR` and in SQL Server capture producers. Keep the comparison budget and render the inner predicate with the outer statement's table alias settings.
+- [x] **Bit table-variable captures.** Admit plain `name bit` columns in SQL Server capture declarations. Bind direct Boolean insert values and read captured bit columns in flat result projections. Keep declarations with constraints on the uncached path.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -231,3 +232,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - The first live run found an unbound table alias inside `NOT` on SQLite and SQL Server. After the renderer carried the outer alias settings into the nested predicate, SQLite reused both mutation templates and the joined command, rebinding comparisons inside and outside `NOT`. Readback confirmed the updated scores and the deletion of the requested rows.
 - SQL Server reused a scoped read template and the joined command with a changed `bit` binding in an `UPDATE ... OUTPUT INTO` producer. Both captured and persisted values reflected the current update.
 - The core built for `net10.0` and `net11.0`. The frozen integration build passed 56 SQLite, 21 PostgreSQL 17, 16 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## Bit capture evidence
+
+- SQL Server reused the scoped read and joined executable for `INSERT` and `UPDATE` with `OUTPUT INTO` and plain `bit` declarations. Each capture returned the current Boolean value, and readback confirmed the persisted values. Repeats with `bit NOT NULL` executed without hits in either cache.
+- The core built for `net10.0` and `net11.0`. The frozen integration build passed 56 SQLite, 21 PostgreSQL 17, 19 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.

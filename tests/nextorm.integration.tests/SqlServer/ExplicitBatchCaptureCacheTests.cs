@@ -278,6 +278,46 @@ public sealed class ExplicitBatchCaptureCacheTests
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false, "id int, active bit", 1)]
+    [InlineData(true, "id int, active BIT", 1)]
+    [InlineData(false, "id int, active bit NOT NULL", 0)]
+    public void BitCaptureReturnsCurrentValuesAndReusesOnlyPlainDeclarations(bool insert, string definition, int expectedHits)
+    {
+        using var context = OpenFlaggedDatabase();
+
+        List<CapturedFlag> Run(int id, bool active)
+        {
+            var batch = context.CreateBatchBuilder();
+            if (insert)
+            {
+                batch.OutputIntoTableVariable(context.CreateInsertBuilder<FlaggedRow>()
+                    .Value(row => row.Id, id).Value(row => row.Score, 0).Value(row => row.Active, active)
+                    .Returning(row => new { row.Id, row.Active }), CaptureName, definition);
+            }
+            else
+            {
+                batch.OutputIntoTableVariable(context.CreateUpdateBuilder<FlaggedRow>()
+                    .Where(row => row.Id == id).Set(row => row.Active, active)
+                    .Returning(row => new { row.Id, row.Active }), CaptureName, definition);
+            }
+
+            return batch.Query(batch.FromOutputTable(CaptureName).Where(row => row.GetInt32("id") == id)
+                .Select(row => new CapturedFlag(row.GetInt32("id"), row.GetBoolean("active")))).ToList();
+        }
+
+        var firstId = insert ? 3 : 1;
+        var secondId = firstId + 1;
+        Run(firstId, false).Should().Equal(new CapturedFlag(firstId, false));
+        var scoped = context.BatchScopedReadTemplateHits;
+        Run(secondId, true).Should().Equal(new CapturedFlag(secondId, true));
+        context.BatchScopedReadTemplateHits.Should().Be(scoped + expectedHits);
+        context.BatchExecutableCacheHits.Should().Be(expectedHits);
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.From<FlaggedRow>().Where(row => row.Id >= firstId).OrderBy(row => row.Id)
+            .Select(row => row.Active).ToList().Should().Equal(false, true);
+    }
+
     [Fact]
     public void NegatedBitColumnUsesTheExistingPredicateRenderingOnReuse()
     {
@@ -411,6 +451,7 @@ public sealed class ExplicitBatchCaptureCacheTests
 
     private sealed record CapturedRow(int Id, int Score);
     private sealed record CapturedWideRow(int Id, long Total);
+    private sealed record CapturedFlag(int Id, bool Active);
 
     [Table("#nextorm_batch_cache_419")]
     private sealed class Row

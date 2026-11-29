@@ -184,7 +184,7 @@ internal sealed class BatchCaptureStep
         Mutation = mutation;
         VariableName = variableName;
         ColumnDefinitions = columnDefinitions;
-        HasPlainColumnDefinitions = HasPlainIntegerColumns(columnDefinitions, mutation.ReturningColumns?.Count ?? 0);
+        HasPlainColumnDefinitions = IsPlainColumnList(columnDefinitions, mutation.ReturningColumns?.Count ?? 0);
     }
 
     /// <summary>The DML command whose returning columns form the captured rows.</summary>
@@ -199,8 +199,8 @@ internal sealed class BatchCaptureStep
     internal bool HasPlainColumnDefinitions { get; }
 
     // This is a cache eligibility check, not a SQL validator. A declaration with anything besides
-    // unquoted names and the types int or bigint follows the existing uncached path.
-    private static bool HasPlainIntegerColumns(ReadOnlySpan<char> definitions, int columnCount)
+    // unquoted names and the types int, bigint, or bit follows the existing uncached path.
+    private static bool IsPlainColumnList(ReadOnlySpan<char> definitions, int columnCount)
     {
         if (definitions.Length > 1024 || columnCount is < 1 or > 32)
             return false;
@@ -215,7 +215,9 @@ internal sealed class BatchCaptureStep
             }
 
             var type = column[(separator + 1)..].Trim();
-            if (!type.Equals("int", StringComparison.OrdinalIgnoreCase) && !type.Equals("bigint", StringComparison.OrdinalIgnoreCase))
+            if (!type.Equals("int", StringComparison.OrdinalIgnoreCase)
+                && !type.Equals("bigint", StringComparison.OrdinalIgnoreCase)
+                && !type.Equals("bit", StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
