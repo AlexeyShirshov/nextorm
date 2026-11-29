@@ -357,18 +357,28 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2, 5, 7, 9);
     }
 
-    [Fact]
-    public void NegatedMutationComparisonsRebindEveryOccurrenceOnReuse()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NegatedMutationComparisonsRebindEveryOccurrenceOnReuse(bool grouped)
     {
         using var context = OpenDatabase();
         using var setup = context.CreateCommand("INSERT INTO batch_cache_419 (id) VALUES (3), (4)");
         setup.ExecuteNonQuery();
 
-        List<int> Run(int updateId, int score, int deleteId) => context.CreateBatchBuilder()
-            .Update(context.CreateUpdateBuilder<Row>().Where(row => !(row.Id < updateId) && row.Id <= updateId)
-                .Set(row => row.Score, score))
-            .Delete(context.CreateDeleteBuilder<Row>().Where(row => !(deleteId > row.Id) && row.Id <= deleteId))
-            .Query(ReadScore(context, updateId)).ToList();
+        List<int> Run(int updateId, int score, int deleteId)
+        {
+            Expression<Func<Row, bool>> matchUpdate = grouped
+                ? row => !(row.Id < updateId || row.Id > updateId)
+                : row => !(row.Id < updateId) && row.Id <= updateId;
+            Expression<Func<Row, bool>> matchDelete = grouped
+                ? row => !(deleteId > row.Id || deleteId < row.Id) && row.Id <= deleteId
+                : row => !(deleteId > row.Id) && row.Id <= deleteId;
+            return context.CreateBatchBuilder()
+                .Update(context.CreateUpdateBuilder<Row>().Where(matchUpdate).Set(row => row.Score, score))
+                .Delete(context.CreateDeleteBuilder<Row>().Where(matchDelete))
+                .Query(ReadScore(context, updateId)).ToList();
+        }
 
         Run(2, 20, 1).Should().Equal(20);
         var updates = context.BatchUpdateTemplateHits;

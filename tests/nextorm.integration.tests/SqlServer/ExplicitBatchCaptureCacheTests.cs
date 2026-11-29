@@ -238,17 +238,21 @@ public sealed class ExplicitBatchCaptureCacheTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void BooleanUpdateCaptureReusesTheScopedReadWithTheCurrentBitParameter(bool negate)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void BooleanUpdateCaptureReusesTheScopedReadWithTheCurrentBitParameter(bool negate, bool grouped)
     {
         using var context = OpenFlaggedDatabase();
 
         List<CapturedRow> Run(bool active, int score, int id)
         {
-            Expression<Func<FlaggedRow, bool>> predicate = negate
-                ? row => !(row.Active == active)
-                : row => row.Active == active;
+            Expression<Func<FlaggedRow, bool>> predicate = (negate, grouped) switch
+            {
+                (true, true) => row => !(row.Active == active || row.Id != id),
+                (true, false) => row => !(row.Active == active),
+                _ => row => row.Active == active,
+            };
             var batch = context.CreateBatchBuilder().OutputIntoTableVariable(
                 context.CreateUpdateBuilder<FlaggedRow>().Where(predicate)
                     .Set(row => row.Score, score).Returning(row => new { row.Id, row.Score }),

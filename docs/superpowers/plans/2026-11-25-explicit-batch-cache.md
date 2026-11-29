@@ -35,6 +35,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Negated direct comparisons in mutation predicates.** Admit `NOT` over a proven mapped column and capture comparison in `UPDATE` and `DELETE`, including under `AND` or `OR` and in SQL Server capture producers. Keep the comparison budget and render the inner predicate with the outer statement's table alias settings.
 - [x] **Bit table-variable captures.** Admit plain `name bit` columns in SQL Server capture declarations. Bind direct Boolean insert values and read captured bit columns in flat result projections. Keep declarations with constraints on the uncached path.
 - [x] **Smallint and tinyint table-variable captures.** Admit plain `smallint` and `tinyint` columns in SQL Server capture declarations. Bind direct `short` and `byte` insert values and read captured columns through their corresponding typed accessors.
+- [x] **Negated groups in mutation predicates.** Admit `NOT` over groups of proven comparisons joined by `AND` or `OR` in `UPDATE` and `DELETE`. Count each inner comparison toward the existing limit and retain the `NOT` and grouping in the template key.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -243,3 +244,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - SQL Server reused the scoped read and the joined command for repeated multi-row inserts with `OUTPUT INTO`. Each capture returned the current `smallint` and `tinyint` boundary values; readback confirmed all four rows. A `tinyint NOT NULL` declaration executed without hits in either cache.
 - The core built for `net10.0` and `net11.0`. The frozen integration build passed 56 SQLite, 21 PostgreSQL 17, 21 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## Negated group evidence
+
+- SQLite reused both mutation templates and the joined executable with a comparison group under `NOT`. The repeat rebound all occurrences of the captured values, including one used both inside and outside the group. Readback confirmed the updated and deleted rows.
+- SQL Server reused the scoped read template and joined executable with a negated group of Boolean and integer comparisons in an `UPDATE ... OUTPUT INTO` producer. The captured rows and persisted scores reflected the current update.
+- The core built for `net10.0` and `net11.0`. The frozen integration build passed 57 SQLite, 21 PostgreSQL 17, 22 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.
