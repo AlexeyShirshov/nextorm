@@ -19,6 +19,9 @@ public class PostgresDialect : SqlDialectBase
 {
     internal override string TemporaryViewSchema => "pg_temp";
 
+    internal override bool IsBatchReadSchemaIsolatedFromTemporarySources(string schema)
+        => GetType() == typeof(PostgresDialect) && schema.Equals("public", StringComparison.Ordinal);
+
     internal override bool SupportsEmptyTempTables => true;
 
     internal override bool SupportsBoundedDelete => true;

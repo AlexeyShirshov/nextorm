@@ -1772,6 +1772,71 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task QualifiedPublicReadReusesItsTemplateBesideATempTableWithTheSameName()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        var token = TestContext.Current.CancellationToken;
+        await using var transaction = await ((ITransactionManager)context).BeginTransactionAsync(token);
+        await using (var setup = context.CreateCommand("""
+            CREATE TABLE public.batch_cache_419_shadow (id integer PRIMARY KEY, score integer NOT NULL);
+            INSERT INTO public.batch_cache_419_shadow VALUES (1, 10), (2, 20);
+            UPDATE pg_temp.batch_cache_419 SET score = id * 100;
+            """))
+        {
+            await setup.ExecuteNonQueryAsync(token);
+        }
+
+        const string table = "batch_cache_419_shadow";
+        Task<BatchResult> Run(int tempId, int publicId, bool movePublicRead = false)
+        {
+            var source = context.From<Row>().Where(row => row.Id == tempId).Select(row => new { id = row.Id, score = row.Score });
+            var batch = context.CreateBatchBuilder().CreateTempTable(table, source);
+            var persisted = context.From<PublicShadowRow>(configEntity: static mapping => mapping.Schema("public"))
+                .Where(row => row.Id == publicId).Select(row => row.Score);
+            var temporary = context.From(table).Where(row => row.GetInt32("id") == tempId);
+            return movePublicRead
+                ? batch.AddQuery(persisted).AddQuery(temporary.Select(row => row.GetInt32("score") + 1)).ExecuteAsync(token)
+                : batch.AddQuery(temporary.Select(row => row.GetInt32("score"))).AddQuery(persisted).ExecuteAsync(token);
+        }
+
+        await using var dropTemp = context.CreateCommand("DROP TABLE pg_temp.batch_cache_419_shadow");
+        var cold = await Run(1, 2);
+        cold.Read<int>().Should().Equal(100);
+        cold.Read<int>().Should().Equal(20);
+        var independent = context.BatchReadTemplateHits;
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        await dropTemp.ExecuteNonQueryAsync(token);
+
+        var warm = await Run(2, 1);
+        warm.Read<int>().Should().Equal(200);
+        warm.Read<int>().Should().Equal(10);
+        context.BatchReadTemplateHits.Should().Be(independent + 1);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        await dropTemp.ExecuteNonQueryAsync(token);
+
+        await using (var update = context.CreateCommand("UPDATE public.batch_cache_419_shadow SET score = 25 WHERE id = 2"))
+        {
+            await update.ExecuteNonQueryAsync(token);
+        }
+        var moved = await Run(1, 2, movePublicRead: true);
+        moved.Read<int>().Should().Equal(25);
+        moved.Read<int>().Should().Equal(101);
+        context.BatchReadTemplateHits.Should().Be(independent + 2);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        await transaction.RollbackAsync(token);
+        await using var cleanup = context.GetConnection().CreateCommand();
+        cleanup.CommandText = """
+            SELECT to_regclass('public.batch_cache_419_shadow') IS NULL
+               AND to_regclass('pg_temp.batch_cache_419_shadow') IS NULL;
+            """;
+        (await cleanup.ExecuteScalarAsync(token)).Should().Be(true);
+    }
+
+    [Fact]
     public async Task NativeBatchReusesTheDeferredViewReadAndExecutesCleanup()
     {
         using var context = OpenDatabase();
@@ -1914,6 +1979,16 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
             BatchesCreated++;
             return LastBatch = database.CreateBatch();
         }
+    }
+
+    [Table("batch_cache_419_shadow")]
+    private sealed class PublicShadowRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("score")]
+        public int Score { get; set; }
     }
 
     [Table("batch_cache_419")]
