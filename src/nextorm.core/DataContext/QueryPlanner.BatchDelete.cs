@@ -129,22 +129,25 @@ internal sealed partial class QueryPlanner
     // compared to a live bindable value; never infer bindability from emitted SQL.
     private static int CountBatchMutationComparisons(ParameterExpression row, Expression node, int budget)
     {
-        if (budget == 0 || node is not BinaryExpression { Conversion: null } binary)
+        if (budget == 0)
         {
             return 0;
         }
 
-        if (binary is { Method: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse })
+        if (node is BinaryExpression { Conversion: null, Method: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse } logical)
         {
-            var left = CountBatchMutationComparisons(row, binary.Left, budget - 1);
+            var left = CountBatchMutationComparisons(row, logical.Left, budget - 1);
             if (left == 0)
             {
                 return 0;
             }
-            var right = CountBatchMutationComparisons(row, binary.Right, budget - left);
+            var right = CountBatchMutationComparisons(row, logical.Right, budget - left);
             return right == 0 ? 0 : left + right;
         }
 
-        return BatchReadExpression.IsMappedCaptureComparison(row, binary) ? 1 : 0;
+        var comparison = node is UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: BinaryExpression operand }
+            ? operand
+            : node as BinaryExpression;
+        return comparison is not null && BatchReadExpression.IsMappedCaptureComparison(row, comparison) ? 1 : 0;
     }
 }

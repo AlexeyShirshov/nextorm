@@ -358,6 +358,31 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void NegatedMutationComparisonsRebindEveryOccurrenceOnReuse()
+    {
+        using var context = OpenDatabase();
+        using var setup = context.CreateCommand("INSERT INTO batch_cache_419 (id) VALUES (3), (4)");
+        setup.ExecuteNonQuery();
+
+        List<int> Run(int updateId, int score, int deleteId) => context.CreateBatchBuilder()
+            .Update(context.CreateUpdateBuilder<Row>().Where(row => !(row.Id < updateId) && row.Id <= updateId)
+                .Set(row => row.Score, score))
+            .Delete(context.CreateDeleteBuilder<Row>().Where(row => !(deleteId > row.Id) && row.Id <= deleteId))
+            .Query(ReadScore(context, updateId)).ToList();
+
+        Run(2, 20, 1).Should().Equal(20);
+        var updates = context.BatchUpdateTemplateHits;
+        var deletes = context.BatchDeleteTemplateHits;
+        Run(4, 40, 3).Should().Equal(40);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 1);
+        context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(2, 4);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(20, 40);
+    }
+
+    [Fact]
     public void BooleanMutationPredicatesRebindTrueAndFalseOnExecutableReuse()
     {
         using var context = OpenDatabase();

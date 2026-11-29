@@ -85,7 +85,8 @@ internal static class PredicateTranslator
 
         visitor.NeedAliasForColumn = true;
         var not = visitor.Kw("not");
-        var operand = RenderPredicate(visitor, node.Operand, out var operandRecorder);
+        // A single-table mutation has no table alias for the nested predicate to reference.
+        var operand = RenderPredicate(visitor, node.Operand, out var operandRecorder, dontNeedAlias: visitor.Options.DontNeedAlias);
         var predicate = $"{not} ({operand})";
         var sql = visitor.Dialect.MakeBooleanPredicate(predicate, visitor.IsPredicateContext);
         var builder = visitor.Builder!;
@@ -151,7 +152,8 @@ internal static class PredicateTranslator
     internal static string RenderPredicate(BaseExpressionVisitor visitor, Expression expression)
         => RenderPredicate(visitor, expression, out _);
 
-    private static string RenderPredicate(BaseExpressionVisitor visitor, Expression expression, out SqlParameterTemplateRecorder? recorder)
+    private static string RenderPredicate(BaseExpressionVisitor visitor, Expression expression,
+        out SqlParameterTemplateRecorder? recorder, bool dontNeedAlias = false)
     {
         recorder = null;
         // A bare boolean value (a bit column, a CASE, a method call) is not a predicate on a dialect
@@ -164,7 +166,7 @@ internal static class PredicateTranslator
             return visitor.Dialect.MakeBooleanValuePredicate(valueVisitor.ToString());
         }
 
-        using var whereVisitor = new WhereExpressionVisitor(visitor.Options with { DontNeedAlias = false });
+        using var whereVisitor = new WhereExpressionVisitor(visitor.Options with { DontNeedAlias = dontNeedAlias });
         whereVisitor.Visit(expression);
 
         var sql = whereVisitor.ToString();

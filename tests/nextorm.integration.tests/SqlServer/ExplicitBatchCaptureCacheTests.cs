@@ -237,23 +237,28 @@ public sealed class ExplicitBatchCaptureCacheTests
         context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(11, 33, 55);
     }
 
-    [Fact]
-    public void BooleanUpdateCaptureReusesTheScopedReadWithTheCurrentBitParameter()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BooleanUpdateCaptureReusesTheScopedReadWithTheCurrentBitParameter(bool negate)
     {
         using var context = OpenFlaggedDatabase();
 
         List<CapturedRow> Run(bool active, int score, int id)
         {
+            Expression<Func<FlaggedRow, bool>> predicate = negate
+                ? row => !(row.Active == active)
+                : row => row.Active == active;
             var batch = context.CreateBatchBuilder().OutputIntoTableVariable(
-                context.CreateUpdateBuilder<FlaggedRow>().Where(row => row.Active == active)
+                context.CreateUpdateBuilder<FlaggedRow>().Where(predicate)
                     .Set(row => row.Score, score).Returning(row => new { row.Id, row.Score }),
                 CaptureName, PlainDefinition);
             return batch.Query(ReadCapture(batch, id)).ToList();
         }
 
-        Run(true, 11, 1).Should().Equal(new CapturedRow(1, 11));
+        Run(!negate, 11, 1).Should().Equal(new CapturedRow(1, 11));
         var scoped = context.BatchScopedReadTemplateHits;
-        Run(false, 22, 2).Should().Equal(new CapturedRow(2, 22));
+        Run(negate, 22, 2).Should().Equal(new CapturedRow(2, 22));
         context.BatchScopedReadTemplateHits.Should().Be(scoped + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
         context.From<FlaggedRow>().OrderBy(row => row.Id).Select(row => row.Score).ToList().Should().Equal(11, 22);

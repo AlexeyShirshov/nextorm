@@ -32,6 +32,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Decimal write values.** Admit directly bound `decimal` values in `INSERT ... VALUES` and constant `UPDATE ... SET` assignments. Keep the existing limits and continue to bypass L1 for null values, converters, and computed assignments.
 - [x] **Bigint table-variable captures.** Admit plain `name bigint` columns alongside `name int` in SQL Server capture declarations and support directly bound `long` insert cells and mapped `long` output columns. Keep declarations with constraints or other syntax on the uncached path.
 - [x] **Independent mapped reads beside table-variable captures.** In a fully proven batch whose only producers are table-variable captures, reuse plain mapped reads independently when a sibling changes or moves. Keep variable consumers scoped to the full batch and keep opaque captures and table/view shadowing on their existing paths.
+- [x] **Negated direct comparisons in mutation predicates.** Admit `NOT` over a proven mapped column and capture comparison in `UPDATE` and `DELETE`, including under `AND` or `OR` and in SQL Server capture producers. Keep the comparison budget and render the inner predicate with the outer statement's table alias settings.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -224,3 +225,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - SQL Server 2025 confirmed that a plain mapped read reuses its standalone template after moving next to a changed sibling while the capture read misses its scoped entry. Changing the declaration also misses the scoped entry. An opaque declaration bypasses both caches.
 - The core built for `net10.0` and `net11.0`. On one frozen integration build after bringing in `1.0.12`, 55 SQLite, 22 PostgreSQL 17, 15 SQL Server 2025, and two MySQL 8.4 cases passed. There were no skipped or missing results. Two separate PostgreSQL membership-array tests failed on both the feature build and a fresh build of the base branch.
+
+## Negated mutation predicates
+
+- The first live run found an unbound table alias inside `NOT` on SQLite and SQL Server. After the renderer carried the outer alias settings into the nested predicate, SQLite reused both mutation templates and the joined command, rebinding comparisons inside and outside `NOT`. Readback confirmed the updated scores and the deletion of the requested rows.
+- SQL Server reused a scoped read template and the joined command with a changed `bit` binding in an `UPDATE ... OUTPUT INTO` producer. Both captured and persisted values reflected the current update.
+- The core built for `net10.0` and `net11.0`. The frozen integration build passed 56 SQLite, 21 PostgreSQL 17, 16 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.
