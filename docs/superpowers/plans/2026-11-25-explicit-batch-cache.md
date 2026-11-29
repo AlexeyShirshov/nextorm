@@ -40,6 +40,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Decimal table-variable captures.** Admit plain `decimal(p,s)` declarations with explicit precision and scale, direct decimal insert values, and direct `GetDecimal` result projections. Use the exact declaration in the cache key. Declarations with constraints stay uncached.
 - [x] **SQLite `main` reads beside temporary objects.** Reuse a plain, explicitly mapped `main` read independently in a proven batch even if a temporary table or view has the same name. Keep unqualified reads and named temporary consumers scoped to the full batch.
 - [x] **PostgreSQL `public` reads beside temporary objects.** Reuse a plain, explicitly mapped `public` read independently in a proven batch using the built-in PostgreSQL dialect. Keep unqualified reads and named temporary consumers scoped to the full batch.
+- [x] **PostgreSQL application-schema reads beside temporary objects.** Apply the same proof to plain, explicitly mapped schemas outside the reserved `pg_` namespace. Keep `pg_temp` reads scoped to the full batch.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -275,3 +276,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - A native PostgreSQL batch created a temporary table with the same name as a table in `public`. The unqualified read returned fresh temporary rows and reused its scoped template only when the complete ordered batch matched. The `public` read reused its standalone template after moving beside a changed temporary read and returned the updated persisted value. The changed batch did not reuse the native executable.
 - After rollback, the same connection confirmed that neither test relation remained. The PostgreSQL provider and core built for `net10.0` and `net11.0`. The frozen integration build passed 22 PostgreSQL 17, 60 SQLite, 25 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## PostgreSQL application-schema read evidence
+
+- A read from an explicitly mapped application schema reused its standalone template after moving beside a changed temporary read, even with a same-named temporary table. A typed read explicitly qualified with `pg_temp` instead reused only its scoped template and returned the current temporary rows. Rollback removed both test relations and the application schema.
+- The PostgreSQL provider and core built for `net10.0` and `net11.0`. The frozen integration build passed 24 PostgreSQL 17, 60 SQLite, 25 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.

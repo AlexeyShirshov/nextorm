@@ -1772,36 +1772,49 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
-    public async Task QualifiedPublicReadReusesItsTemplateBesideATempTableWithTheSameName()
+    public Task QualifiedPublicReadReusesItsTemplateBesideATempTableWithTheSameName()
+        => ExerciseQualifiedSchemaRead<PublicSchema>("public", createSchema: false);
+
+    [Fact]
+    public Task QualifiedApplicationSchemaReadReusesItsTemplateBesideATempTableWithTheSameName()
+        => ExerciseQualifiedSchemaRead<ApplicationSchema>("nextorm_419_app", createSchema: true);
+
+    private static async Task ExerciseQualifiedSchemaRead<TSchema>(string schema, bool createSchema)
     {
         using var context = OpenDatabase();
         context.GetConnection().CanCreateBatch.Should().BeTrue();
         context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
         var token = TestContext.Current.CancellationToken;
         await using var transaction = await ((ITransactionManager)context).BeginTransactionAsync(token);
-        await using (var setup = context.CreateCommand("""
-            CREATE TABLE public.batch_cache_419_shadow (id integer PRIMARY KEY, score integer NOT NULL);
-            INSERT INTO public.batch_cache_419_shadow VALUES (1, 10), (2, 20);
+        if (createSchema)
+        {
+            await using var schemaCommand = context.CreateCommand($"CREATE SCHEMA {schema}");
+            await schemaCommand.ExecuteNonQueryAsync(token);
+        }
+
+        const string table = "batch_cache_419_shadow";
+        await using (var setup = context.CreateCommand($"""
+            CREATE TABLE {schema}.{table} (id integer PRIMARY KEY, score integer NOT NULL);
+            INSERT INTO {schema}.{table} VALUES (1, 10), (2, 20);
             UPDATE pg_temp.batch_cache_419 SET score = id * 100;
             """))
         {
             await setup.ExecuteNonQueryAsync(token);
         }
 
-        const string table = "batch_cache_419_shadow";
-        Task<BatchResult> Run(int tempId, int publicId, bool movePublicRead = false)
+        Task<BatchResult> Run(int tempId, int persistedId, bool movePersistedRead = false)
         {
             var source = context.From<Row>().Where(row => row.Id == tempId).Select(row => new { id = row.Id, score = row.Score });
             var batch = context.CreateBatchBuilder().CreateTempTable(table, source);
-            var persisted = context.From<PublicShadowRow>(configEntity: static mapping => mapping.Schema("public"))
-                .Where(row => row.Id == publicId).Select(row => row.Score);
+            var persisted = context.From<ShadowRow<TSchema>>(configEntity: mapping => mapping.Schema(schema))
+                .Where(row => row.Id == persistedId).Select(row => row.Score);
             var temporary = context.From(table).Where(row => row.GetInt32("id") == tempId);
-            return movePublicRead
+            return movePersistedRead
                 ? batch.AddQuery(persisted).AddQuery(temporary.Select(row => row.GetInt32("score") + 1)).ExecuteAsync(token)
                 : batch.AddQuery(temporary.Select(row => row.GetInt32("score"))).AddQuery(persisted).ExecuteAsync(token);
         }
 
-        await using var dropTemp = context.CreateCommand("DROP TABLE pg_temp.batch_cache_419_shadow");
+        await using var dropTemp = context.CreateCommand($"DROP TABLE pg_temp.{table}");
         var cold = await Run(1, 2);
         cold.Read<int>().Should().Equal(100);
         cold.Read<int>().Should().Equal(20);
@@ -1817,11 +1830,11 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(1);
         await dropTemp.ExecuteNonQueryAsync(token);
 
-        await using (var update = context.CreateCommand("UPDATE public.batch_cache_419_shadow SET score = 25 WHERE id = 2"))
+        await using (var update = context.CreateCommand($"UPDATE {schema}.{table} SET score = 25 WHERE id = 2"))
         {
             await update.ExecuteNonQueryAsync(token);
         }
-        var moved = await Run(1, 2, movePublicRead: true);
+        var moved = await Run(1, 2, movePersistedRead: true);
         moved.Read<int>().Should().Equal(25);
         moved.Read<int>().Should().Equal(101);
         context.BatchReadTemplateHits.Should().Be(independent + 2);
@@ -1829,11 +1842,44 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         context.BatchExecutableCacheHits.Should().Be(1);
         await transaction.RollbackAsync(token);
         await using var cleanup = context.GetConnection().CreateCommand();
-        cleanup.CommandText = """
-            SELECT to_regclass('public.batch_cache_419_shadow') IS NULL
-               AND to_regclass('pg_temp.batch_cache_419_shadow') IS NULL;
+        cleanup.CommandText = $"""
+            SELECT to_regclass('{schema}.{table}') IS NULL
+               AND to_regclass('pg_temp.{table}') IS NULL;
             """;
         (await cleanup.ExecuteScalarAsync(token)).Should().Be(true);
+        if (createSchema)
+        {
+            cleanup.CommandText = $"SELECT to_regnamespace('{schema}') IS NULL";
+            (await cleanup.ExecuteScalarAsync(token)).Should().Be(true);
+        }
+    }
+
+    [Fact]
+    public async Task QualifiedPgTempReadHasNoStandaloneTemplate()
+    {
+        using var context = OpenDatabase();
+        var token = TestContext.Current.CancellationToken;
+        const string table = "batch_cache_419_shadow";
+        Task<List<int>> Run(int id)
+        {
+            var source = context.From<Row>().Where(row => row.Id == id).Select(row => new { id = row.Id, score = row.Score });
+            return context.CreateBatchBuilder().CreateTempTable(table, source)
+                .Query(context.From<ShadowRow<TemporarySchema>>(configEntity: static mapping => mapping.Schema("pg_temp"))
+                    .Where(row => row.Id == id).Select(row => row.Id))
+                .ToListAsync(token);
+        }
+
+        (await Run(1)).Should().Equal(1);
+        context.BatchScopedReadTemplateHits.Should().Be(0);
+        await using (var drop = context.CreateCommand($"DROP TABLE pg_temp.{table}"))
+        {
+            await drop.ExecuteNonQueryAsync(token);
+        }
+
+        (await Run(2)).Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchExecutableCacheHits.Should().Be(1);
     }
 
     [Fact]
@@ -1982,7 +2028,7 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Table("batch_cache_419_shadow")]
-    private sealed class PublicShadowRow
+    private sealed class ShadowRow<TSchema>
     {
         [Column("id")]
         public int Id { get; set; }
@@ -1990,6 +2036,11 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         [Column("score")]
         public int Score { get; set; }
     }
+
+    // Each schema uses its own CLR type because the default mapping is cached per type.
+    private sealed class PublicSchema { }
+    private sealed class ApplicationSchema { }
+    private sealed class TemporarySchema { }
 
     [Table("batch_cache_419")]
     private sealed class Row
