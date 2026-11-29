@@ -558,6 +558,24 @@ only the calls and descriptors shown, not other mapping or parameter APIs.
 
 At the SQL boundary, cast the result to `text` to read it as a string. For input, bind a normal string parameter and cast it on the server. For example, use `CAST(@value AS text)::oid8` with a decimal string such as `4294967297`, or `CAST(@value AS text)::regdatabase` with a database name such as `postgres`. The server still validates the input; these casts do not add native type mappings.
 
+## Stored plan advice (PostgreSQL 19)
+
+PostgreSQL's [`pg_stash_advice`](https://www.postgresql.org/docs/19/pgstashadvice.html) stores plan
+advice by query identifier. Before using it, have your database administrator make the module and
+its `pg_plan_advice` dependency available, create the extension in the database used to manage
+stashes, and confirm that query identifiers are enabled. The module must be loaded in each
+session that applies stashed advice. Use a role authorized to manage the stash.
+NextORM does not install the modules or manage the stash for you. `Hint()` for `pg_hint_plan` is
+separate.
+
+Use the same PostgreSQL session to select the stash (`pg_stash_advice.stash_name`) and execute
+caller-written SQL through NextORM's `ExecuteRaw`. Determine the query identifier from
+`EXPLAIN (VERBOSE)` and verify that the plan reports matched advice without a failure. Do not assume
+that changing the selected stash replans a prepared statement. In a PostgreSQL 19.0 test, the
+existing server-prepared statement retained an index-only scan after stash selection. Deallocating
+and preparing the same SQL again produced the requested sequential scan with matched advice.
+This verifies the raw SQL path for that case, not NextORM-generated SQL or its query cache.
+
 ## Tuple ID accessors (PostgreSQL 19+)
 
 On a context configured for PostgreSQL 19 or later, pass a `PgTid` to `SqlFunctions.Postgres.tid_block` and `tid_offset`. They return `long?` and `int?`, respectively; a NULL tuple identifier returns NULL. The zero-based block and normally one-based line-pointer number are stored fields, not byte offsets. These functions do not validate whether the location represents an existing row. A physical tuple identifier can change after updates or table rewrites; do not use it as a stable key.
