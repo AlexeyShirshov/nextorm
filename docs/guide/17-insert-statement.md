@@ -817,8 +817,8 @@ var result = db.CreateInsertBuilder<Account>()
     .Value(a => a.Email, email)
     .Value(a => a.Enabled, true)
     .Returning(a => new { a.Id, a.Email })
-    .OnConflictDoSelect(a => a.Email, a => a.Enabled, ConflictSelectLock.KeyShare)
+    .OnConflictDoSelect(a => a.Email)
     .ToList();
 ```
 
-The condition applies only to the existing row. If the condition is false or NULL, the conflict returns no rows; use `ToList()` when an empty result is expected. Pass `null` for no condition. Lock modes are `None`, `Update`, `NoKeyUpdate`, `Share`, and `KeyShare`. A requested lock can be taken even when the condition prevents returning the row. Targets with global query filters are rejected rather than risking exposure of a hidden row.
+To return only enabled accounts on conflict, pass `a => a.Enabled` as the second argument. The condition applies only to the existing row. If the condition is false or NULL, the conflict returns no rows; use `ToList()` when an empty result is expected. Lock modes are `None`, `Update`, `NoKeyUpdate`, `Share`, and `KeyShare`. PostgreSQL can take a requested lock even when the condition prevents returning the row. Nextorm rejects targets with global query filters to avoid exposing a hidden row.

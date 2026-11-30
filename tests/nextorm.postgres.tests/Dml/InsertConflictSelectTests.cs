@@ -5,6 +5,19 @@ namespace NextORM.Postgres.Tests;
 
 public sealed class InsertConflictSelectTests
 {
+    [Fact]
+    public void RendersConflictSelectWithOnlyConflictKey()
+    {
+        using var context = PostgresTestContext.CreateVersioned<Postgres19Marker>(new Version(19, 0));
+        var sql = context.CreateInsertBuilder<IInsertEntity>()
+            .Value(row => row.Name, "new")
+            .Returning(row => row.Name)
+            .OnConflictDoSelect(row => row.Name)
+            .ToSql();
+
+        sql.Should().EndWith("on conflict (name) do select returning name");
+    }
+
     [Theory]
     [InlineData(ConflictSelectLock.None, "")]
     [InlineData(ConflictSelectLock.Update, " for update")]
