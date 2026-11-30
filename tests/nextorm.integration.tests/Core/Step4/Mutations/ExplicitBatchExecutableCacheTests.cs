@@ -1010,6 +1010,30 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void NullableDateTimeProjectionReusesItsTemplateAfterMoving()
+    {
+        using var context = OpenDatabase();
+        BatchCacheTimestamps.Seed(context);
+        QueryCommand<DateTime?> ReadTimestamp(int id) => context.From<BatchCacheTimestamps.Row>()
+            .Where(row => row.Id == id).Select(row => row.OptionalTimestamp);
+
+        context.CreateBatchBuilder().Query(ReadTimestamp(1)).ToList().Should().Equal(new DateTime?[] { null });
+        var templates = context.BatchReadTemplateHits;
+        context.CreateBatchBuilder().Query(ReadTimestamp(2)).ToList().Should().Equal(new DateTime(2026, 2, 3, 4, 5, 6));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        using var update = context.CreateCommand("UPDATE batch_cache_419_timestamps SET optional_timestamp = NULL WHERE id = 2");
+        update.ExecuteNonQuery();
+        var sibling = context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id);
+        var moved = context.CreateBatchBuilder().AddQuery(sibling).AddQuery(ReadTimestamp(2)).Execute();
+        moved.Read<int>().Should().Equal(1, 2);
+        moved.Read<DateTime?>().Should().Equal(new DateTime?[] { null });
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public void DecimalReadPredicateRebindsDifferentScalesAndReusesTheTemplateAfterMoving()
     {
         using var context = OpenDatabase();
@@ -1885,6 +1909,31 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchReusesTheDateTimeProjectionWithCurrentValuesAndNulls()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        BatchCacheTimestamps.Seed(context);
+        var token = TestContext.Current.CancellationToken;
+        async Task<(DateTime Timestamp, DateTime? OptionalTimestamp)> Run(int id)
+        {
+            var rows = await context.CreateBatchBuilder()
+                .Query(context.From<BatchCacheTimestamps.Row>().Where(row => row.Id == id)
+                    .Select(row => new { row.Timestamp, row.OptionalTimestamp }))
+                .ToListAsync(token);
+            var row = rows.Should().ContainSingle().Which;
+            return (row.Timestamp, row.OptionalTimestamp);
+        }
+
+        (await Run(1)).Should().Be((new DateTime(2026, 1, 2, 3, 4, 5), (DateTime?)null));
+        var templates = context.BatchReadTemplateHits;
+        (await Run(2)).Should().Be((new DateTime(2026, 2, 3, 0, 0, 0), (DateTime?)new DateTime(2026, 2, 3, 4, 5, 6)));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public async Task NativeBatchRebindsDirectAndNegatedDecimalComparisons()
     {
         using var context = OpenDatabase();
@@ -2351,6 +2400,35 @@ internal static class BatchCacheFlags
 
         [Column("optional_active")]
         public bool? OptionalActive { get; set; }
+    }
+}
+
+internal static class BatchCacheTimestamps
+{
+    internal static void Seed(DataContext context)
+    {
+        using var setup = context.CreateCommand("""
+            CREATE TEMP TABLE batch_cache_419_timestamps (
+                id INTEGER PRIMARY KEY, recorded_timestamp TIMESTAMP NOT NULL, optional_timestamp TIMESTAMP
+            );
+            INSERT INTO batch_cache_419_timestamps VALUES
+                (1, '2026-01-02 03:04:05', NULL),
+                (2, '2026-02-03 00:00:00', '2026-02-03 04:05:06');
+            """);
+        setup.ExecuteNonQuery();
+    }
+
+    [Table("batch_cache_419_timestamps")]
+    internal sealed class Row
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("recorded_timestamp")]
+        public DateTime Timestamp { get; set; }
+
+        [Column("optional_timestamp")]
+        public DateTime? OptionalTimestamp { get; set; }
     }
 }
 
