@@ -166,6 +166,7 @@ internal sealed partial class QueryPlanner
             return 1;
         }
 
-        return BatchReadExpression.IsMappedNullCheck(row, binary) ? 1 : 0;
+        return (BatchReadExpression.IsMappedNullCheck(row, binary)
+            || BatchReadExpression.IsMappedColumnComparison(row, binary)) ? 1 : 0;
     }
 }

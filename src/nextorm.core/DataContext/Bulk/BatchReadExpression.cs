@@ -41,6 +41,16 @@ internal static class BatchReadExpression
     internal static bool IsMappedBooleanColumn(ParameterExpression row, Expression node)
         => node is MemberExpression && node.Type == typeof(bool) && IsColumn(row, node);
 
+    internal static bool IsMappedColumnComparison(ParameterExpression row, BinaryExpression comparison)
+        => comparison is
+        {
+            Method: null, Conversion: null, IsLifted: false,
+            NodeType: ExpressionType.Equal or ExpressionType.NotEqual
+                or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
+                or ExpressionType.LessThan or ExpressionType.LessThanOrEqual,
+            Left: MemberExpression left, Right: MemberExpression right,
+        } && left.Type == right.Type && IsScalar(left.Type) && IsColumn(row, left) && IsColumn(row, right);
+
     // A literal null fixes the SQL's null-test shape. A nullable capture can change that shape.
     internal static bool IsMappedNullCheck(ParameterExpression row, BinaryExpression comparison)
     {

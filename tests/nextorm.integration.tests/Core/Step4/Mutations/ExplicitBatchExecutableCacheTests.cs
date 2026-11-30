@@ -461,6 +461,37 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void ColumnComparisonMutationPredicatesReuseTemplatesAndReadCurrentValues()
+    {
+        using var context = OpenDatabase();
+        using (var setup = context.CreateCommand("""
+            UPDATE batch_cache_419 SET revision = id * 10;
+            INSERT INTO batch_cache_419 (id, score, revision) VALUES (3, 70, 30), (4, 40, 40);
+            """))
+        {
+            setup.ExecuteNonQuery();
+        }
+        var scores = context.From<Row>().OrderBy(row => row.Id).Select(row => row.Score);
+        List<int> Run(int id, int score) => context.CreateBatchBuilder()
+            .Update(context.CreateUpdateBuilder<Row>()
+                .Where(row => row.Score < row.Revision && row.Id == id).Set(row => row.Score, score))
+            .Delete(context.CreateDeleteBuilder<Row>().Where(row => row.Score > row.Revision))
+            .Query(scores).ToList();
+
+        Run(1, 8).Should().Equal(8, 0, 40);
+        var updates = context.BatchUpdateTemplateHits;
+        var deletes = context.BatchDeleteTemplateHits;
+        using var update = context.CreateCommand("UPDATE batch_cache_419 SET score = 41 WHERE id = 4");
+        update.ExecuteNonQuery();
+
+        Run(2, 18).Should().Equal(8, 18);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 1);
+        context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2);
+    }
+
+    [Fact]
     public void NullableBooleanMutationPredicatesKeepTheExistingNullSemanticsWithoutL1()
     {
         using var context = OpenDatabase();

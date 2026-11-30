@@ -57,6 +57,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Literal null read predicates on text and decimal columns.** Admit the built-in `== null` and `!= null` comparisons on direct mapped `string` and `decimal?` columns, including under `NOT`. Keep custom operators and captured nullable values on the existing path.
 - [x] **Literal null mutation predicates.** Admit the same mapped null checks in `UPDATE` and `DELETE`, including checks without any bindable operands. Count them toward the comparison budget without expecting placeholders. Keep captured nullable values on the existing path.
 - [x] **Direct Boolean mutation predicates.** Admit a direct mapped `bool` column and its negation in `UPDATE` and `DELETE`, including in compound predicates. Count each column check toward the predicate budget without expecting placeholders. Keep computed and nullable operands on the existing path.
+- [x] **Column-to-column mutation comparisons.** Admit built-in comparisons between two direct mapped columns of the same supported integer or Boolean type in `UPDATE` and `DELETE`. Count them toward the predicate budget without expecting placeholders. Keep computed, nullable, and mixed-type operands on the existing path.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -378,3 +379,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - SQLite reused L1 for an update combining a direct Boolean column with a bound ID and for a delete with a negated Boolean column alone. The warm execution reused L2, updated another row, and deleted the false row inserted between runs.
 - The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 137 selected cases: 81 SQLite, 28 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and three MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## Column-to-column mutation comparison evidence
+
+- SQLite reused L1 for an update combining a column comparison with a bound ID and for a delete with a column comparison alone. The repeat reused L2, updated the row matched by the new ID, and deleted the row whose column values changed between runs.
+- The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 138 selected cases: 82 SQLite, 28 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and three MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips.
