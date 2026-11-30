@@ -2169,6 +2169,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         var batchProducers = cacheExecutable && !cacheIndependentSteps ? DescribeBatchTempProducers(steps) : null;
         var tableVariablesOnly = batchProducers?.Values.All(static producer => producer.TableVariable) == true;
         BatchReadScope? readScope = null;
+        HashSet<string>? comparableTempNames = null;
         var scopeStart = -1;
         var hasDeferredTableDrop = false;
 
@@ -2272,6 +2273,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 {
                     scopeStart = i;
                     readScope = DescribeBatchReadScope(steps, scopeStart, batchProducers, route, statements, cleanup);
+                    if (readScope is not null && !tableVariablesOnly
+                        && Dialect is SqlDialectBase { BatchTemporaryNameComparer: { } comparer })
+                    {
+                        comparableTempNames = DescribeComparableBatchTempNames(batchProducers, comparer);
+                    }
                 }
 
                 BatchTemplateCache.EntryKey? readKey = readScope?.Entry(i - scopeStart);
@@ -2279,7 +2285,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     readKey = new BatchTemplateCache.EntryKey(independent, null, 0);
                 // Keep the mapped read's shape in the ordered scope for dependent siblings, but
                 // give the read itself a standalone entry when no producer can shadow its table.
-                else if (readKey is { } scoped && scoped.Step.IsIndependentOfBatchProducers(tableVariablesOnly, Dialect))
+                else if (readKey is { } scoped && scoped.Step.IsIndependentOfBatchProducers(tableVariablesOnly, Dialect, comparableTempNames))
                     readKey = new BatchTemplateCache.EntryKey(scoped.Step, null, 0);
 
                 if (readKey is { } key && _planner.TryRenderBatchRead(
@@ -2458,6 +2464,22 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             reads[i] = key;
         }
         return new BatchReadScope(route, Dialect.BatchUsesJoinedCommand, statements, reads, cleanup);
+    }
+
+    private static HashSet<string>? DescribeComparableBatchTempNames(
+        Dictionary<string, (QueryCommand? Definition, bool TableVariable)> producers, StringComparer comparer)
+    {
+        var names = new HashSet<string>(producers.Count, comparer);
+        foreach (var (name, producer) in producers)
+        {
+            if (producer.TableVariable)
+                continue;
+            if (!BatchReadExpression.IsPlainIdentifier(name))
+                return null;
+            names.Add(name);
+        }
+
+        return names;
     }
 
     private static bool CanCacheIndependentBatchSteps(IReadOnlyList<BatchStepSpec> steps)

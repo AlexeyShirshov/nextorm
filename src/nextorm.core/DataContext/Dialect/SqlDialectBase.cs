@@ -1187,6 +1187,10 @@ public abstract class SqlDialectBase : ISqlDialect
     // tables and views out of this schema.
     internal virtual bool IsBatchReadSchemaIsolatedFromTemporarySources(string schema) => false;
 
+    // Supply a comparer only when plain ASCII identifiers undergo no name normalization
+    // that the comparer does not account for, such as truncation.
+    internal virtual StringComparer? BatchTemporaryNameComparer => null;
+
     internal virtual bool SupportsEmptyTempTables => false;
 
     internal virtual bool SupportsTempTableWithoutRowId => false;

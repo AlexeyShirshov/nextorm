@@ -38,10 +38,11 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Negated groups in mutation predicates.** Admit `NOT` over groups of proven comparisons joined by `AND` or `OR` in `UPDATE` and `DELETE`. Count each inner comparison toward the existing limit and retain the `NOT` and grouping in the template key.
 - [x] **Negated groups in read predicates.** Admit `NOT` over `AND` or `OR` when the group passes the existing read-predicate proof. Keep unsupported operands and computed captures on the regular rendering path.
 - [x] **Decimal table-variable captures.** Admit plain `decimal(p,s)` declarations with explicit precision and scale, direct decimal insert values, and direct `GetDecimal` result projections. Use the exact declaration in the cache key. Declarations with constraints stay uncached.
-- [x] **SQLite `main` reads beside temporary objects.** Reuse a plain, explicitly mapped `main` read independently in a proven batch even if a temporary table or view has the same name. Keep unqualified reads and named temporary consumers scoped to the full batch.
+- [x] **SQLite `main` reads beside temporary objects.** Reuse a plain, explicitly mapped `main` read independently in a proven batch even if a temporary table or view has the same name. Keep named temporary consumers scoped to the full batch.
 - [x] **PostgreSQL `public` reads beside temporary objects.** Reuse a plain, explicitly mapped `public` read independently in a proven batch using the built-in PostgreSQL dialect. Keep unqualified reads and named temporary consumers scoped to the full batch.
 - [x] **PostgreSQL application-schema reads beside temporary objects.** Apply the same proof to plain, explicitly mapped schemas outside the reserved `pg_` namespace. Keep `pg_temp` reads scoped to the full batch.
 - [x] **SQLite attached-database reads beside temporary objects.** Reuse plain mapped reads from an explicitly named attached database. Match SQLite's case-insensitive `temp` qualifier and keep those reads scoped to the full batch.
+- [x] **SQLite unqualified reads beside differently named temporary objects.** Reuse a mapped read independently when all relevant temporary names are plain identifiers and none matches the read's table name case-insensitively. Keep reads scoped if a name matches or the mapping can normalize the table name.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -287,3 +288,9 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - A read qualified with `archive` reused its standalone template after moving beside a changed temporary read, even when the temporary table had the same name. It returned the current attached-database value. A mapped read qualified with uppercase `TEMP` reused only its scoped template and returned the current temporary rows.
 - The SQLite provider and core built for `net10.0` and `net11.0`. The frozen integration build passed 62 SQLite, 24 PostgreSQL 17, 25 SQL Server 2025, and two MySQL 8.4 cases. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## SQLite unqualified read evidence
+
+- A mapped read reused its standalone template after moving beside a changed temporary consumer. The dependent template and joined executable hit on an equivalent repeat and missed when the batch order and sibling changed. An uppercase temporary table name also shadowed its lowercase mapped name: the unqualified read returned current temporary rows and reused only the scoped template.
+- With deferred tables and views, the temporary consumer hit scoped L1 and the unrelated mapped read hit standalone L1. Implicit runs did not increment either counter.
+- The SQLite provider and core built for `net10.0` and `net11.0`. The frozen integration build passed all 73 selected in-process SQLite cases, with one passing outcome per native xUnit case ID and no skips. The PostgreSQL, SQL Server, and MySQL `wslc` containers were stopped, so those groups were not rerun for this change.

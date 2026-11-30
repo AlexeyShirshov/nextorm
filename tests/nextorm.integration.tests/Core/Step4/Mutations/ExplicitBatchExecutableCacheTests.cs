@@ -994,37 +994,42 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
-    public void TempConsumerHitsOnlyForTheSameCompleteBatch()
+    public void UnqualifiedReadIsIndependentOfADifferentlyNamedTempTable()
     {
         using var context = OpenDatabase();
         const string table = "batch_cache_419_temp";
-        BatchBuilder Build(int id) => context.CreateBatchBuilder().CreateTempTable(table, Read(context, id))
-            .AddQuery(ReadTemp(context, table, id));
+        BatchBuilder Build(int id) => context.CreateBatchBuilder().CreateTempTable(table, Read(context, id));
 
-        var first = Build(1).AddQuery(Read(context, 2)).Execute();
+        var first = Build(1).AddQuery(ReadTemp(context, table, 1)).AddQuery(Read(context, 2)).Execute();
         first.Read<int>().Should().Equal(1);
         first.Read<int>().Should().Equal(2);
+        var independent = context.BatchReadTemplateHits;
         using (var drop = context.CreateCommand("DROP TABLE temp.batch_cache_419_temp"))
             drop.ExecuteNonQuery();
         context.BatchScopedReadTemplateHits.Should().Be(0);
 
-        var exactRepeat = Build(2).AddQuery(Read(context, 1)).Execute();
+        var exactRepeat = Build(2).AddQuery(ReadTemp(context, table, 2)).AddQuery(Read(context, 1)).Execute();
         exactRepeat.Read<int>().Should().Equal(2);
         exactRepeat.Read<int>().Should().Equal(1);
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(independent + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
         using (var drop = context.CreateCommand("DROP TABLE temp.batch_cache_419_temp"))
             drop.ExecuteNonQuery();
 
-        var changedTail = Build(1)
-            .AddQuery(context.From<Row>().Where(row => row.Id == 2).Select(row => row.Id + 10))
+        var id = 1;
+        var moved = Build(id).AddQuery(Read(context, 2))
+            .AddQuery(context.From(table).Where(row => row.GetInt32("id") == id).Select(row => row.GetInt32("id") + 10))
             .Execute();
-        changedTail.Read<int>().Should().Equal(1);
-        changedTail.Read<int>().Should().Equal(12);
-        context.BatchScopedReadTemplateHits.Should().Be(2, "the changed tail makes the whole batch a different shape");
+        moved.Read<int>().Should().Equal(2);
+        moved.Read<int>().Should().Equal(11);
+        context.BatchScopedReadTemplateHits.Should().Be(1, "the changed tail makes the whole batch a different shape");
+        context.BatchReadTemplateHits.Should().Be(independent + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
 
         context.CreateBatchBuilder().Query(ReadTemp(context, table, 1)).ToList().Should().Equal(1);
-        context.BatchReadTemplateHits.Should().Be(0, "the consumer has no standalone template");
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchReadTemplateHits.Should().Be(independent + 2, "the consumer has no standalone template");
+        context.BatchScopedReadTemplateHits.Should().Be(1);
     }
 
     [Fact]
@@ -1059,34 +1064,37 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         cold.Read<int>().Should().Equal(2);
         context.BatchScopedReadTemplateHits.Should().Be(0);
         context.BatchExecutableCacheHits.Should().Be(0);
+        var independent = context.BatchReadTemplateHits;
         DropTemp();
 
         var warm = Build(2).AddQuery(Read(context, 1)).Execute();
         warm.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 20));
         warm.Read<int>().Should().Equal(1);
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(independent + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
         DropTemp();
 
         var changedTail = Build(1).AddQuery(context.From<Row>().Where(row => row.Id == 2).Select(row => row.Id + 7)).Execute();
         changedTail.Read<ProjectedRow>().Should().Equal(new ProjectedRow(1, 10));
         changedTail.Read<int>().Should().Equal(9);
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
         context.BatchExecutableCacheHits.Should().Be(1);
         DropTemp();
 
         var changedProducer = Build(2, useRevision: true).AddQuery(Read(context, 1)).Execute();
         changedProducer.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 200));
         changedProducer.Read<int>().Should().Equal(1);
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
         context.BatchExecutableCacheHits.Should().Be(1);
 
+        var beforeNamedOnly = context.BatchReadTemplateHits;
         for (var i = 0; i < 2; i++)
         {
             context.CreateBatchBuilder().Query(Consume(2)).ToList().Should().Equal(new ProjectedRow(2, 200));
         }
-        context.BatchReadTemplateHits.Should().Be(0, "a named consumer must never publish a standalone template");
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchReadTemplateHits.Should().Be(beforeNamedOnly, "a named consumer must never publish a standalone template");
+        context.BatchScopedReadTemplateHits.Should().Be(1);
     }
 
     [Fact]
@@ -1114,14 +1122,15 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
             setup.ExecuteNonQuery();
         }
 
+        var tempTable = attach ? "BATCH_CACHE_419" : "batch_cache_419";
         BatchResult Run(int tempId, int persistedId, bool movePersistedRead = false)
         {
             var source = context.From<QualifiedRow<TDatabase>>(configEntity: mapping => mapping.Schema(database))
                 .Where(row => row.Id == tempId)
                 .Select(row => new { id = row.Id, score = row.Revision });
-            var batch = context.CreateBatchBuilder().CreateTempTable("batch_cache_419", source);
+            var batch = context.CreateBatchBuilder().CreateTempTable(tempTable, source);
             var persisted = context.From<QualifiedRow<TDatabase>>().Where(row => row.Id == persistedId).Select(row => row.Score);
-            var named = context.From("batch_cache_419").Where(row => row.GetInt32("id") == tempId)
+            var named = context.From(tempTable).Where(row => row.GetInt32("id") == tempId)
                 .Select(row => row.GetInt32("score"));
 
             return movePersistedRead
@@ -1204,6 +1213,7 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         cold.Read<ProjectedRow>().Should().Equal(new ProjectedRow(1, 0));
         cold.Read<int>().Should().Equal(2);
         context.BatchScopedReadTemplateHits.Should().Be(0);
+        var independent = context.BatchReadTemplateHits;
 
         using (var update = context.CreateCommand("UPDATE batch_cache_419 SET score = 20 WHERE id = 2"))
         {
@@ -1213,20 +1223,22 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         var warm = context.CreateBatchBuilder().AddQuery(Consume(2)).AddQuery(Read(context, 1)).Execute();
         warm.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 20));
         warm.Read<int>().Should().Equal(1);
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(independent + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
 
         var different = context.CreateBatchBuilder().AddQuery(Consume(2)).AddQuery(ReadScore(context, 2)).Execute();
         different.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 20));
         different.Read<int>().Should().Equal(20);
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
         context.BatchExecutableCacheHits.Should().Be(1);
 
+        var beforeImplicit = context.BatchReadTemplateHits;
         minimum = 1;
         Consume(1).ToList().Should().Equal(new ProjectedRow(1, 0));
         Consume(1).ToList().Should().Equal(new ProjectedRow(1, 0));
-        context.BatchScopedReadTemplateHits.Should().Be(2);
-        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(beforeImplicit);
         context.BatchExecutableCacheHits.Should().Be(1);
     }
 
@@ -1274,6 +1286,7 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         cold.Read<ProjectedRow>().Should().Equal(new ProjectedRow(1, 0));
         cold.Read<int>().Should().Equal(2);
         context.BatchScopedReadTemplateHits.Should().Be(0);
+        var independent = context.BatchReadTemplateHits;
         AssertDropped();
 
         using (var update = context.CreateCommand("UPDATE batch_cache_419 SET score = 60 WHERE id = 2"))
@@ -1284,7 +1297,8 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         var warm = context.CreateBatchBuilder().AddQuery(Consume(2)).AddQuery(Read(context, 1)).Execute();
         warm.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 60));
         warm.Read<int>().Should().Equal(1);
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(independent + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
         AssertDropped();
 
@@ -1292,14 +1306,15 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
             .AddQuery(context.From<Row>().Where(row => row.Id == 1).Select(row => row.Id + 11)).Execute();
         changed.Read<ProjectedRow>().Should().Equal(new ProjectedRow(2, 60));
         changed.Read<int>().Should().Equal(12);
-        context.BatchScopedReadTemplateHits.Should().Be(2);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
         context.BatchExecutableCacheHits.Should().Be(1);
         AssertDropped();
 
+        var beforeImplicit = context.BatchReadTemplateHits;
         Consume(1).ToList().Should().Equal(new ProjectedRow(1, 0));
         Consume(2).ToList().Should().Equal(new ProjectedRow(2, 60));
-        context.BatchScopedReadTemplateHits.Should().Be(2);
-        context.BatchReadTemplateHits.Should().Be(0);
+        context.BatchScopedReadTemplateHits.Should().Be(1);
+        context.BatchReadTemplateHits.Should().Be(beforeImplicit);
         context.BatchExecutableCacheHits.Should().Be(1);
         AssertDropped();
     }

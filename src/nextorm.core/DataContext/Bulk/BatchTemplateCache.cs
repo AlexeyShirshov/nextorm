@@ -51,12 +51,25 @@ internal static class BatchTemplateCache
 
         // A plain mapped table cannot refer to a batch's @variable. A schema-qualified name
         // can also be isolated from temporary tables and views, if the dialect can prove it.
-        internal bool IsIndependentOfBatchProducers(bool tableVariablesOnly, ISqlDialect dialect)
-            => _settings.Metadata is not null && _settings.Table is { Length: > 0 } table
-                && BatchReadExpression.IsPlainIdentifier(table.AsSpan(table[0] == '#' ? 1 : 0))
-                && (_settings.Schema is null || BatchReadExpression.IsPlainIdentifier(_settings.Schema))
-                && (tableVariablesOnly || (_settings.Schema is { } schema && dialect is SqlDialectBase sql
-                    && sql.IsBatchReadSchemaIsolatedFromTemporarySources(schema)));
+        internal bool IsIndependentOfBatchProducers(bool tableVariablesOnly, ISqlDialect dialect, HashSet<string>? comparableTempNames)
+        {
+            if (_settings.Metadata is null || _settings.Table is not { Length: > 0 } table
+                || !BatchReadExpression.IsPlainIdentifier(table.AsSpan(table[0] == '#' ? 1 : 0)))
+            {
+                return false;
+            }
+
+            if (_settings.Schema is { } schema)
+            {
+                return BatchReadExpression.IsPlainIdentifier(schema)
+                    && (tableVariablesOnly || dialect is SqlDialectBase sql
+                        && sql.IsBatchReadSchemaIsolatedFromTemporarySources(schema));
+            }
+
+            // An auto-mapped name can still be changed by the naming convention during rendering.
+            return tableVariablesOnly || (comparableTempNames is not null && table[0] != '#'
+                && !(_settings.AutoMapped && _settings.SnakeCase) && !comparableTempNames.Contains(table));
+        }
 
         public bool Equals(Key other) => _settings == other._settings && _shape.Hash == other._shape.Hash
             && _shape.Header == other._shape.Header

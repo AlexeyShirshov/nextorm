@@ -19,6 +19,8 @@ public sealed class SqliteDialect : SqlDialectBase
     internal override bool IsBatchReadSchemaIsolatedFromTemporarySources(string schema)
         => !schema.Equals(TemporaryViewSchema, StringComparison.OrdinalIgnoreCase);
 
+    internal override StringComparer BatchTemporaryNameComparer => StringComparer.OrdinalIgnoreCase;
+
     internal override bool SupportsEmptyTempTables => true;
 
     internal override bool SupportsTempTableWithoutRowId => true;
