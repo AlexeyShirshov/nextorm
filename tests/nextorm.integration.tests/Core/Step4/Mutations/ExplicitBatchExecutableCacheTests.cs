@@ -2035,6 +2035,52 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchReusesDateTimeOffsetProjectionsAndPreservesUtcValues()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        var token = TestContext.Current.CancellationToken;
+        await using (var setup = context.CreateCommand("""
+            CREATE TEMP TABLE batch_cache_419_offsets (
+                id INTEGER PRIMARY KEY, recorded_at TIMESTAMPTZ NOT NULL, optional_at TIMESTAMPTZ
+            );
+            INSERT INTO batch_cache_419_offsets VALUES
+                (1, '2026-01-02 03:04:05+02:00', NULL),
+                (2, '2026-02-03 04:05:06-05:00', '2026-02-03 07:08:09+03:00');
+            """))
+        {
+            await setup.ExecuteNonQueryAsync(token);
+        }
+
+        async Task<(DateTimeOffset Recorded, DateTimeOffset? Optional)> ReadBoth(int id)
+        {
+            var rows = await context.CreateBatchBuilder()
+                .Query(context.From<OffsetRow>().Where(row => row.Id == id).Select(row => new { row.Recorded, row.Optional }))
+                .ToListAsync(token);
+            var row = rows.Should().ContainSingle().Which;
+            return (row.Recorded, row.Optional);
+        }
+
+        (await ReadBoth(1)).Should().Be((new DateTimeOffset(2026, 1, 2, 1, 4, 5, TimeSpan.Zero), (DateTimeOffset?)null));
+        var templates = context.BatchReadTemplateHits;
+        var second = await ReadBoth(2);
+        second.Recorded.Should().Be(new DateTimeOffset(2026, 2, 3, 9, 5, 6, TimeSpan.Zero));
+        second.Recorded.Offset.Should().Be(TimeSpan.Zero);
+        second.Optional.Should().Be(new DateTimeOffset(2026, 2, 3, 4, 8, 9, TimeSpan.Zero));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Task<List<DateTimeOffset?>> ReadOptional(int id) => context.CreateBatchBuilder()
+            .Query(context.From<OffsetRow>().Where(row => row.Id == id).Select(row => row.Optional))
+            .ToListAsync(token);
+        (await ReadOptional(2)).Should().Equal(new DateTimeOffset(2026, 2, 3, 4, 8, 9, TimeSpan.Zero));
+        (await ReadOptional(1)).Should().Equal(new DateTimeOffset?[] { null });
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
     public async Task NativeBatchRebindsDirectAndNegatedDecimalComparisons()
     {
         using var context = OpenDatabase();
@@ -2435,6 +2481,19 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     private sealed class TemporarySchema { }
 
     private sealed record TimeProjection(TimeOnly RecordedTime, TimeOnly? OptionalTime);
+
+    [Table("batch_cache_419_offsets")]
+    private sealed class OffsetRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("recorded_at")]
+        public DateTimeOffset Recorded { get; set; }
+
+        [Column("optional_at")]
+        public DateTimeOffset? Optional { get; set; }
+    }
 
     [Table("batch_cache_419_guids")]
     private sealed class GuidRow
