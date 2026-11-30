@@ -48,6 +48,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Mapped floating-point projections.** Reuse direct `float`, `double`, `float?`, and `double?` columns in scalar and flat mapped projections. Keep floating-point comparisons, arithmetic, and name-only accessors on the existing path.
 - [x] **Mapped timestamp projections.** Reuse direct `DateTime` and `DateTime?` columns in scalar and flat mapped projections. Keep timestamp comparisons, computed projections, and name-only accessors on the existing path.
 - [x] **Mapped GUID projections.** Reuse direct `Guid` and `Guid?` columns in scalar and flat mapped projections. Keep GUID comparisons, computed projections, and name-only accessors on the existing path.
+- [x] **Mapped time-of-day projections.** When the provider supports them, reuse direct `TimeOnly` and `TimeOnly?` columns in flat mapped projections and `TimeOnly?` in scalar projections. Keep bare scalar `TimeOnly`, `DateOnly`, comparisons, computed projections, and name-only accessors on the existing path.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -324,3 +325,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - PostgreSQL reused the L1 template and the complete native batch for scalar and flat UUID projections. The repeat selected a different row, returned its current UUID, and distinguished `Guid.Empty` from `NULL`.
 - The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 127 selected cases: 77 SQLite, 23 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and two MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## Mapped time-of-day projection evidence
+
+- PostgreSQL reused L1 and the complete native batch for flat time-of-day and scalar nullable time-of-day projections. The repeat preserved microsecond precision and distinguished midnight from `NULL`. SQLite rejected the nullable projection with its existing provider error and recorded no L1 hits.
+- The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 129 selected cases: 78 SQLite, 24 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and two MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips.

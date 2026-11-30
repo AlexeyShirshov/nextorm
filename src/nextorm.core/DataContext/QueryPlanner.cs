@@ -236,8 +236,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         }
 
         var entityType = source.EntityType ?? projection.Parameters[0].Type;
+        var allowTimeOnly = _context is DataContext { TimeOnlyProjectionRefusalValue: null };
         if (entityType.IsInterface || projection.Parameters[0].Type != entityType
-            || !BatchReadExpression.IsSupported(entityType, source.Condition, projection))
+            || !BatchReadExpression.IsSupported(entityType, source.Condition, projection, allowTimeOnly))
         {
             return null;
         }
@@ -292,7 +293,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             || source.ResolvedNamingConvention is not (null or SnakeCaseNamingConvention)
             || source.ReferencedQueries is { Count: > 0 } || source.HasUnkeyedSqlShape
             || source.HasUnkeyedTupleInValues || source.HasTopLevelInValues
-            || !BatchReadExpression.IsSupported(entityType, condition, projection, source.SelectList ?? []))
+            || !BatchReadExpression.IsSupported(entityType, condition, projection, allowTimeOnly, source.SelectList ?? []))
         {
             return null;
         }

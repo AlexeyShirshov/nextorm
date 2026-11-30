@@ -11,10 +11,10 @@ internal static class BatchReadExpression
     private const int MaxProjectionColumns = 32;
 
     internal static bool IsSupported(
-        Type entityType, Expression? condition, LambdaExpression projection, SelectExpression[]? preparedColumns = null)
+        Type entityType, Expression? condition, LambdaExpression projection, bool allowTimeOnly, SelectExpression[]? preparedColumns = null)
         => (condition is null || condition is LambdaExpression filter && IsSupportedPredicate(entityType, filter))
             && projection.Parameters is { Count: 1 } && projection.Parameters[0].Type == entityType
-            && IsSupportedProjection(projection.Parameters[0], projection.Body, preparedColumns);
+            && IsSupportedProjection(projection.Parameters[0], projection.Body, allowTimeOnly, preparedColumns);
 
     internal static bool IsSupportedPredicate(Type entityType, LambdaExpression predicate)
         => predicate.Parameters is { Count: 1 } && predicate.Parameters[0].Type == entityType
@@ -38,7 +38,7 @@ internal static class BatchReadExpression
             _ => IsSupported(row, node),
         };
 
-    private static bool IsSupportedProjection(ParameterExpression row, Expression body, SelectExpression[]? preparedColumns)
+    private static bool IsSupportedProjection(ParameterExpression row, Expression body, bool allowTimeOnly, SelectExpression[]? preparedColumns)
     {
         switch (body)
         {
@@ -51,7 +51,7 @@ internal static class BatchReadExpression
 
                 for (var i = 0; i < projection.Arguments.Count; i++)
                 {
-                    if (!IsProjectedColumn(row, projection.Arguments[i], parameters?[i].Name, preparedColumns, i))
+                    if (!IsProjectedColumn(row, projection.Arguments[i], parameters?[i].Name, allowTimeOnly, preparedColumns, i))
                         return false;
                 }
 
@@ -65,18 +65,18 @@ internal static class BatchReadExpression
                 for (var i = 0; i < projection.Bindings.Count; i++)
                 {
                     if (projection.Bindings[i] is not MemberAssignment { Member: PropertyInfo property } assignment
-                        || !IsProjectedColumn(row, assignment.Expression, property.Name, preparedColumns, i))
+                        || !IsProjectedColumn(row, assignment.Expression, property.Name, allowTimeOnly, preparedColumns, i))
                         return false;
                 }
 
                 return true;
             }
-            case MemberExpression { Member: PropertyInfo property } when IsAdditionalMappedProjectionType(body.Type):
-                return (preparedColumns is null or { Length: 1 })
-                    && IsProjectedColumn(row, body, property.Name, preparedColumns, 0);
+            case MemberExpression { Member: PropertyInfo property } when IsAdditionalMappedProjectionType(body.Type, allowTimeOnly):
+                return TypeFacts.IsSingleColumnProjection(body.Type) && (preparedColumns is null or { Length: 1 })
+                    && IsProjectedColumn(row, body, property.Name, allowTimeOnly, preparedColumns, 0);
             case MethodCallExpression accessor when IsNamedDecimalProjection(accessor):
                 return (preparedColumns is null or { Length: 1 })
-                    && IsProjectedColumn(row, accessor, preparedColumns?[0].PropertyName, preparedColumns, 0);
+                    && IsProjectedColumn(row, accessor, preparedColumns?[0].PropertyName, allowTimeOnly, preparedColumns, 0);
             default:
                 return IsSupported(row, body);
         }
@@ -85,8 +85,8 @@ internal static class BatchReadExpression
     // Constructor parameters and initializer members determine the output names. Verify that
     // preparation kept that layout: the shape uses those symbols, not a mutable select list.
     private static bool IsProjectedColumn(
-        ParameterExpression row, Expression expression, string? name, SelectExpression[]? preparedColumns, int index)
-        => (IsScalar(expression.Type) || expression is MemberExpression && IsAdditionalMappedProjectionType(expression.Type)
+        ParameterExpression row, Expression expression, string? name, bool allowTimeOnly, SelectExpression[]? preparedColumns, int index)
+        => (IsScalar(expression.Type) || expression is MemberExpression && IsAdditionalMappedProjectionType(expression.Type, allowTimeOnly)
                 || IsNamedDecimalProjection(expression))
             && IsColumn(row, expression)
             && (preparedColumns is null || (preparedColumns[index] is
@@ -99,13 +99,14 @@ internal static class BatchReadExpression
 
     // A direct mapped projection doesn't bind these values or run comparison/literal lowering.
     // A named decimal projection passes the same direct-column check separately.
-    private static bool IsAdditionalMappedProjectionType(Type type)
+    private static bool IsAdditionalMappedProjectionType(Type type, bool allowTimeOnly)
     {
         var underlying = Nullable.GetUnderlyingType(type);
         var valueType = underlying ?? type;
         return valueType == typeof(string) || valueType == typeof(decimal)
             || valueType == typeof(float) || valueType == typeof(double)
             || valueType == typeof(DateTime) || valueType == typeof(Guid)
+            || (allowTimeOnly && valueType == typeof(TimeOnly))
             || (underlying is not null && IsScalar(underlying));
     }
 

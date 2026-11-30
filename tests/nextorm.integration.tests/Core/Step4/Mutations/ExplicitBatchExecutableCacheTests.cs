@@ -1034,6 +1034,25 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void TimeOnlyProjectionKeepsTheSqliteProviderRefusal()
+    {
+        using var context = OpenDatabase();
+        using var setup = context.CreateCommand("""
+            CREATE TABLE batch_cache_419_times (id INTEGER PRIMARY KEY, recorded_time TEXT, optional_time TEXT);
+            INSERT INTO batch_cache_419_times VALUES (1, '12:34:56', NULL);
+            """);
+        setup.ExecuteNonQuery();
+
+        for (var i = 0; i < 2; i++)
+        {
+            FluentActions.Invoking(() => context.CreateBatchBuilder()
+                .Query(context.From<BatchCacheTimeRow>().Select(row => row.OptionalTime)).ToList())
+                .Should().Throw<NotSupportedException>().WithMessage("TimeOnly projection refused for SQLite:*");
+        }
+        context.BatchReadTemplateHits.Should().Be(0);
+    }
+
+    [Fact]
     public void DecimalReadPredicateRebindsDifferentScalesAndReusesTheTemplateAfterMoving()
     {
         using var context = OpenDatabase();
@@ -1978,6 +1997,44 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchReusesTimeOnlyProjectionsWithCurrentValuesAndNulls()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        var token = TestContext.Current.CancellationToken;
+        await using (var setup = context.CreateCommand("""
+            CREATE TEMP TABLE batch_cache_419_times (
+                id INTEGER PRIMARY KEY, recorded_time TIME NOT NULL, optional_time TIME
+            );
+            INSERT INTO batch_cache_419_times VALUES
+                (1, '03:04:05.123456', '00:00:00'),
+                (2, '23:59:59.987654', NULL);
+            """))
+        {
+            await setup.ExecuteNonQueryAsync(token);
+        }
+
+        Task<List<TimeProjection>> ReadBoth(int id) => context.CreateBatchBuilder()
+            .Query(context.From<BatchCacheTimeRow>().Where(row => row.Id == id)
+                .Select(row => new TimeProjection(row.RecordedTime, row.OptionalTime)))
+            .ToListAsync(token);
+        (await ReadBoth(1)).Should().Equal(new TimeProjection(new TimeOnly(3, 4, 5, 123, 456), TimeOnly.MinValue));
+        var templates = context.BatchReadTemplateHits;
+        (await ReadBoth(2)).Should().Equal(new TimeProjection(new TimeOnly(23, 59, 59, 987, 654), null));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Task<List<TimeOnly?>> ReadOptionalTime(int id) => context.CreateBatchBuilder()
+            .Query(context.From<BatchCacheTimeRow>().Where(row => row.Id == id).Select(row => row.OptionalTime))
+            .ToListAsync(token);
+        (await ReadOptionalTime(1)).Should().Equal(TimeOnly.MinValue);
+        (await ReadOptionalTime(2)).Should().Equal(new TimeOnly?[] { null });
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
     public async Task NativeBatchRebindsDirectAndNegatedDecimalComparisons()
     {
         using var context = OpenDatabase();
@@ -2377,6 +2434,8 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     private sealed class ApplicationSchema { }
     private sealed class TemporarySchema { }
 
+    private sealed record TimeProjection(TimeOnly RecordedTime, TimeOnly? OptionalTime);
+
     [Table("batch_cache_419_guids")]
     private sealed class GuidRow
     {
@@ -2399,6 +2458,19 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         [Column("score")]
         public int Score { get; set; }
     }
+}
+
+[Table("batch_cache_419_times")]
+internal sealed class BatchCacheTimeRow
+{
+    [Column("id")]
+    public int Id { get; set; }
+
+    [Column("recorded_time")]
+    public TimeOnly RecordedTime { get; set; }
+
+    [Column("optional_time")]
+    public TimeOnly? OptionalTime { get; set; }
 }
 
 internal static class BatchCacheFlags
