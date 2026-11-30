@@ -2,6 +2,7 @@
 
 ## Build & toolchain
 - .NET 11 SDK (pinned in `global.json`, `rollForward: latestFeature`); production and test projects target `net11.0` (the source generator targets `netstandard2.0`). Published packages multi-target `net10.0;net11.0` — `NextormSupportedTargetFrameworks` in the root `Directory.Build.props` — while `tests/`, `benchmarks/` and `examples/` use the single host TFM `NextormHostTargetFramework`.
+- **Local build memory gate (Linux/WSL):** Immediately before each command that can build (including `dotnet test` or `dotnet run` without `--no-build`), read `MemAvailable` from `/proc/meminfo`. Start only if it is at least 2.5 GiB (`2621440 kB`). Below that threshold, report the measured amount and suggest closing unused IDE/browser sessions, waiting for other builds to finish, or stopping unused containers. Recheck before retrying.
 - Central Package Management: reference packages as `<PackageReference Include="X" />` (no `Version`); add/update the version in `Directory.Packages.props`.
 - `TreatWarningsAsErrors=true` for every project and configuration — nullable and analyzer warnings fail the build. Fix them or suppress explicitly via `NoWarn`.
 - `Directory.Build.props` redirects build output into per-host-OS dirs: `bin/<linux|windows>/`, `obj/<linux|windows>/`, so WSL and Windows builds coexist. Look there for artifacts; there is no shared `obj/`.
