@@ -2131,7 +2131,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     BatchPlan IBatchExecutor.RenderBatch(IReadOnlyList<BatchStepSpec> steps)
         => RenderBatch(steps, null);
 
-    private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources)
+    private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources, IConnectionManager? resolvedManager = null)
     {
         if (!Dialect.SupportsBatch)
             throw new NotSupportedException(
@@ -2174,7 +2174,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             steps = PrependTemporarySourceSteps(steps, firstResult, sources);
 
         var kind = BatchKind(steps);
-        var route = ResolveBatchRoute(steps, kind);
+        var route = resolvedManager is null ? ResolveBatchRoute(steps, kind) : BatchRoute.OnContext(kind);
 
         var provider = new DefaultParameterProvider();
         var accumulator = new List<Parameter>();
@@ -2236,9 +2236,33 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
             else
             {
-                var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(step.Query!, provider, accumulator, null, BatchParameterPrefix(i));
+                var query = step.Query!;
+                var memberPrefix = BatchParameterPrefix(i);
+                string? generatedPrefix = null;
+                IParameterProvider statementProvider = provider;
+                if (resolvedManager is not null)
+                {
+                    var variantPrefix = query.MappingVariant.ParameterPrefix;
+                    memberPrefix += variantPrefix;
+                    // Keep generated names separate from captured members, including a member named p0.
+                    generatedPrefix = "v" + variantPrefix;
+                    statementProvider = new PrefixedParameterProvider(provider, generatedPrefix);
+                }
+
+                var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(query, statementProvider, accumulator, parameterNamePrefix: memberPrefix);
+                if (generatedPrefix is not null)
+                {
+                    for (var p = start; p < accumulator.Count; p++)
+                    {
+                        var name = accumulator[p].Name;
+                        if (!name.StartsWith(memberPrefix, StringComparison.Ordinal) &&
+                            !name.StartsWith(generatedPrefix, StringComparison.Ordinal))
+                            throw new NotSupportedException("A shard read batch cannot rename caller-supplied SQL parameters.");
+                    }
+                }
+
                 sql = AppendMaxRecursionStmt(withSql is null ? sourceSql : withSql + sourceSql, maxRecursionStmt);
-                results.Add(new BatchResultSpec(step.Query!, sql));
+                results.Add(new BatchResultSpec(query, sql));
             }
 
             var count = accumulator.Count - start;
@@ -2252,7 +2276,61 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 statements.Add(cleanup[i]);
         }
 
-        return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql);
+        return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql, resolvedManager);
+    }
+
+    // The public batch can share session state across its steps. Only the independent SELECTs
+    // of shard fan-out can bypass its common-variant rule, after checking the actual connections.
+    internal bool CanBatchShardReads => Dialect.SupportsBatch && _interceptors.QueryInterceptors.Length == 0;
+
+    internal BatchPlan? TryRenderShardReadBatch(IReadOnlyList<BatchStepSpec> steps, CancellationToken cancellationToken)
+    {
+        IConnectionManager? manager = null;
+        foreach (var step in steps)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (step.Query is not { CommandTimeout: null, Tag: null } query)
+                return null;
+
+            // Preparation discovers referenced subqueries. Resolve the full source graph, as the
+            // standalone execution path does, before deciding which connection can run the batch.
+            if (!query.IsPrepared)
+                query.PrepareCommand(false, cancellationToken);
+
+            if (query.HasTemporarySource() || query.HasDataModifyingCte)
+                return null;
+
+            var current = ManagerFor(query.MappingVariant, CommandRouteSources.Collect(query), CommandKind.Read);
+            if (manager is not null && !ReferenceEquals(manager, current))
+                return null;
+
+            manager = current;
+        }
+
+        if (manager is null)
+            return null;
+
+        BatchPlan plan;
+        try
+        {
+            plan = RenderBatch(steps, null, manager);
+        }
+        catch (NotSupportedException)
+        {
+            // The batch renderer has stricter rules than the standalone query renderer.
+            // Nothing has run yet, so let the usual path handle the unsupported shape.
+            return null;
+        }
+
+        if (Dialect is SqlDialectBase { HasPerStatementParameterLimit: false } dialect)
+        {
+            var connection = manager.GetConnection();
+            if ((plan.UseJoinedCommand || !connection.CanCreateBatch) &&
+                plan.Statements.Sum(static statement => (long)statement.Parameters.Count) > dialect.GetParameterLimit(connection))
+                return null;
+        }
+
+        return plan;
     }
 
     /// <summary>

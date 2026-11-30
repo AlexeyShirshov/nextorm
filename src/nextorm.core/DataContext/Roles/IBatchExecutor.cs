@@ -266,7 +266,8 @@ internal sealed class BatchPlan
     /// <param name="route">The host the batch runs on.</param>
     /// <param name="useJoinedCommand">When <see langword="true"/>, execute the statements as one <c>;</c>-joined command even if the connection exposes a <see cref="System.Data.Common.DbBatch"/>.</param>
     /// <param name="multiline">When <see langword="true"/>, <see cref="ToSql"/> places each statement on its own line.</param>
-    public BatchPlan(IReadOnlyList<BatchStatement> statements, IReadOnlyList<BatchResultSpec> results, BatchRoute route, bool useJoinedCommand, bool multiline = false)
+    /// <param name="resolvedManager">The common connection already verified for an internal shard read batch.</param>
+    public BatchPlan(IReadOnlyList<BatchStatement> statements, IReadOnlyList<BatchResultSpec> results, BatchRoute route, bool useJoinedCommand, bool multiline = false, IConnectionManager? resolvedManager = null)
     {
         Statements = statements;
         Results = results;
@@ -275,10 +276,14 @@ internal sealed class BatchPlan
         ResultSql = results[0].Sql;
         UseJoinedCommand = useJoinedCommand;
         Multiline = multiline;
+        ResolvedManager = resolvedManager;
     }
 
     /// <summary>The host the batch runs on, resolved while it was rendered.</summary>
     public BatchRoute Route { get; }
+
+    /// <summary>The pre-resolved connection for an internal shard read batch, if any.</summary>
+    internal IConnectionManager? ResolvedManager { get; }
 
     /// <summary>The rendered statements, in execution order.</summary>
     public IReadOnlyList<BatchStatement> Statements { get; }

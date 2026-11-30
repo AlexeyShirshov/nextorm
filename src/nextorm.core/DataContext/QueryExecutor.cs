@@ -677,7 +677,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <param name="plan">The rendered batch.</param>
     /// <returns>The connection manager that executes it, with its transaction.</returns>
     private IConnectionManager BatchManager(BatchPlan plan)
-        => _managerFor(plan.Route.Scope, plan.Route.Sources, plan.Route.Kind);
+        => plan.ResolvedManager ?? _managerFor(plan.Route.Scope, plan.Route.Sources, plan.Route.Kind);
 
     /// <summary>Executes a rendered batch in one round trip and materialises its result rows.</summary>
     public List<TResult> RunBatch<TResult>(BatchPlan plan, Func<IDataRecord, TResult> mapper)

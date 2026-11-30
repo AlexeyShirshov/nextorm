@@ -417,7 +417,11 @@ materialize every bucket at once.
 
 The fan-out groups buckets by their owning shard:
 
-- buckets that share a shard run **sequentially** on that shard's single connection;
+- `ToList` and `ToArray` (including their async versions) batch eligible queries that share a
+  shard connection when the provider supports it. Each bucket still has its own result set.
+  Generated parameter names include the bucket's mapping variant. When batching doesn't apply,
+  for example because a query uses caller-supplied SQL parameter names that can't be scoped to the
+  bucket, queries run sequentially on that shard;
 - different shards run **in parallel**, up to a limit that defaults to the number of shards;
 - `AcrossBuckets(parallelism: 1)` serializes the whole fan-out; the value is clamped to
   `[1, shardCount]`.
@@ -465,8 +469,9 @@ The topology name sharding rules refer to is `"sharding"`.
 A batch and a lazy temporary table are one session each, so they are routed as a unit: a batch whose
 steps all belong to one bucket runs on that bucket's shard, and a temporary-table read of bucket `b`
 must give its source query the variant `b` as well — the `CREATE ... AS SELECT` and the read then share the
-shard ([One batch, one topology](34-routing-data-to-topologies.md#one-batch-one-topology)). A batch
-that would span two buckets is rejected; run one batch per bucket.
+shard ([One batch, one topology](34-routing-data-to-topologies.md#one-batch-one-topology)).
+When you build a batch with `CreateBatchBuilder()`, run one batch per bucket: the builder rejects
+steps from different buckets.
 
 ## Limitations
 

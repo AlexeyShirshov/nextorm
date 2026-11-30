@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using NextORM.Core;
 using NextORM.Sqlite;
 
@@ -127,6 +129,54 @@ public sealed class SqliteShardingLiveTests : IDisposable
     }
 
     [Fact]
+    public async Task BufferedFanOut_ShouldBatchEachShardAndPreserveBucketPositions()
+    {
+        var topology = CreateTopology();
+        var logs = new BatchLog();
+        using var loggerFactory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Debug).AddProvider(logs));
+        using var context = CreateContext(topology, loggerFactory);
+        Seed(topology);
+
+        var (tenant, bucket) = FindTenant(topology, "shard-2");
+        context.CreateInsertBuilder<ShardedRow>()
+            .Values(new ShardedRow { Id = 2, Tenant = tenant, Name = "kept" }).Insert();
+        context.CreateInsertBuilder<ShardedRow>()
+            .Values(new ShardedRow { Id = 1, Tenant = tenant, Name = "filtered" }).Insert();
+
+        var batchesPerRead = Enumerable.Range(0, BucketCount)
+            .GroupBy(context.GetShardRouter().GetShard)
+            .Count(group => group.Count() > 1);
+        batchesPerRead.Should().BePositive();
+
+        var minimumId = 2;
+        int[] allowedIds = [1, 2];
+        var fanOut = context.From<ShardedRow>().AcrossBuckets()
+            .Where(row => row.Id >= minimumId && allowedIds.Contains(row.Id));
+        var names = fanOut.Select(row => row.Name).ToList();
+        names.Should().HaveCount(BucketCount);
+        names[bucket].Should().Equal("kept");
+        names.Where((_, index) => index != bucket).Should().OnlyContain(rows => rows.Count == 0);
+        logs.Batches.Should().HaveCount(batchesPerRead);
+        var bucketsByShard = fanOut.Buckets.GroupBy(context.GetShardRouter().GetShard);
+        foreach (var group in bucketsByShard.Where(group => group.Count() > 1))
+        {
+            var batch = logs.Batches.Single(sql => sql.Contains($"ShardedRow_{group.First()}", StringComparison.Ordinal));
+            var step = 0;
+            foreach (var member in group)
+            {
+                batch.Should().Contain($"$b{step}_{member}_minimumId").And.Contain($"$v{member}_p");
+                step++;
+            }
+        }
+
+        var rows = await fanOut.ToArrayAsync(TestContext.Current.CancellationToken);
+        rows.Should().HaveCount(BucketCount);
+        rows[bucket].Select(row => row.Name).Should().Equal("kept");
+        rows.Where((_, index) => index != bucket).Should().OnlyContain(vector => vector.Length == 0);
+        logs.Batches.Should().HaveCount(2 * batchesPerRead);
+    }
+
+    [Fact]
     public async Task AcrossBucketsAsync_ShouldStreamOneVectorPerBucket()
     {
         var topology = CreateTopology();
@@ -196,11 +246,15 @@ public sealed class SqliteShardingLiveTests : IDisposable
         }
     }
 
-    private SqliteDataContext CreateContext(ShardTopology topology)
+    private static SqliteDataContext CreateContext(ShardTopology topology, ILoggerFactory? loggerFactory = null)
     {
-        var context = new SqliteDataContext(new DataContextBuilder()
+        var builder = new DataContextBuilder()
             .UseSharding(topology)
-            .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:")));
+            .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
+        if (loggerFactory is not null)
+            builder.UseLoggerFactory(loggerFactory);
+
+        var context = new SqliteDataContext(builder);
         context.EnsureConnectionOpen();
         return context;
     }
@@ -264,6 +318,27 @@ public sealed class SqliteShardingLiveTests : IDisposable
         context.EnsureConnectionOpen();
         using var command = context.CreateCommand(sql);
         return command.ExecuteScalar();
+    }
+
+    private sealed class BatchLog : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<string> Batches { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Debug;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            var message = formatter(state, exception);
+            if (message.StartsWith("Executing batch:", StringComparison.Ordinal))
+                Batches.Enqueue(message);
+        }
+
+        public void Dispose() { }
     }
 
     private sealed class FluentRow
