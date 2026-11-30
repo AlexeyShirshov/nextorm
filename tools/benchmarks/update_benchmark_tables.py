@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate comparison tables in ``readme.md`` and the benchmark articles.
+"""Regenerate comparison tables in ``readme.md`` and the documentation.
 
 The article tables are *derived* data: every cell comes from a committed BenchmarkDotNet report
 under ``benchmarks/BenchmarkDotNet.Artifacts/results``.  This script reads those reports and
@@ -9,11 +9,13 @@ rewrites the generated blocks in place, so a benchmark run cannot leave the pros
     <!-- benchmarks:e2e:start -->        ... <!-- benchmarks:e2e:end -->
     <!-- benchmarks:allocations:start -->... <!-- benchmarks:allocations:end -->
     <!-- benchmarks:category-b:start --> ... <!-- benchmarks:category-b:end -->
+    <!-- benchmarks:postgres-batch:start --> ... <!-- benchmarks:postgres-batch:end -->
+    <!-- benchmarks:prepared-batch:start --> ... <!-- benchmarks:prepared-batch:end -->
 
 Targets:
 
-* ``readme.md`` — conditions + end-to-end (time) table, extended with the basic-feature rows of
-  the Category A suite; every row also carries a ``Code`` link to the benchmark source it measures;
+* ``readme.md`` — conditions, end-to-end and Category A feature rows, and prepared batch results;
+* ``docs/index.md`` and ``docs/ru/index.md`` — prepared batch results;
 * ``docs/comparisons/benchmarks.md`` — conditions + end-to-end + allocations + Categories A/B + Tier-1;
 * ``docs/ru/comparisons/benchmarks.md`` — the Russian mirror of the same.
 
@@ -59,6 +61,18 @@ CATEGORY_A_CLASS = "SqliteBenchmarkFeaturesFair"
 CATEGORY_A_LOGICAL_OPS = 10
 CATEGORY_B_CLASS = "SqliteBenchmarkFeaturesFairCached"
 CATEGORY_B_LOGICAL_OPS = 10
+POSTGRES_BATCH_CLASS = "PostgresBatchExecutionBenchmark"
+SQLITE_BATCH_CLASS = "SqliteBatchExecutionBenchmark"
+PREPARED_BATCH_METHOD = "Nextorm_Batch_Prepared"
+POSTGRES_BATCH_SCENARIOS = {
+    PREPARED_BATCH_METHOD: ("Prepared typed batch", "Подготовленный типизированный батч"),
+    "Nextorm_Batch_Cached": ("Typed batch, warm cache", "Типизированный батч, прогретый кэш"),
+    "Nextorm_Batch_Uncached": ("Typed batch, cache disabled", "Типизированный батч, кэш отключён"),
+    "Nextorm_Separate_Cached": ("Two separate LINQ queries", "Два отдельных LINQ-запроса"),
+    "Linq2Db_Separate_Cached": ("Two separate LINQ queries", "Два отдельных LINQ-запроса"),
+    "EFCore_Separate_Cached": ("Two separate LINQ queries", "Два отдельных LINQ-запроса"),
+    "Dapper_RawSql_Batch": ("Batch with handwritten SQL", "Батч с готовым SQL"),
+}
 
 # Tier-1 tables use the same committed BDN CSV/Markdown pairs as the other generated tables. The
 # companion run metadata binds the published snapshot date and execution context to the exact
@@ -237,6 +251,8 @@ CATEGORY_B = tuple((f"B_{key}", en, ru) for key, en, ru in FEATURE_CATEGORIES)
 SUITE_RUN_DATE_CLASSES = tuple(row.class_name for row in E2E_ROWS) + (
     CATEGORY_A_CLASS,
     CATEGORY_B_CLASS,
+    POSTGRES_BATCH_CLASS,
+    SQLITE_BATCH_CLASS,
 )
 
 _BLOCK_RE = re.compile(
@@ -265,7 +281,7 @@ TARGETS = (
         "readme",
         REPO_ROOT / "readme.md",
         "en",
-        ("conditions", "e2e"),
+        ("conditions", "e2e", "prepared-batch"),
         feature_rows=True,
         code_links=True,
     ),
@@ -273,14 +289,16 @@ TARGETS = (
         "docs",
         REPO_ROOT / "docs" / "comparisons" / "benchmarks.md",
         "en",
-        ("conditions", "e2e", "allocations", "category-a", "category-b", *TIER1_BLOCKS),
+        ("conditions", "e2e", "allocations", "category-a", "prepared-batch", "category-b", "postgres-batch", *TIER1_BLOCKS),
     ),
     Target(
         "docs-ru",
         REPO_ROOT / "docs" / "ru" / "comparisons" / "benchmarks.md",
         "ru",
-        ("conditions", "e2e", "allocations", "category-a", "category-b", *TIER1_BLOCKS),
+        ("conditions", "e2e", "allocations", "category-a", "prepared-batch", "category-b", "postgres-batch", *TIER1_BLOCKS),
     ),
+    Target("home", REPO_ROOT / "docs" / "index.md", "en", ("prepared-batch",)),
+    Target("home-ru", REPO_ROOT / "docs" / "ru" / "index.md", "ru", ("prepared-batch",)),
 )
 
 
@@ -480,6 +498,59 @@ def _category_source_url(class_name: str, category: str) -> str:
         rf'BenchmarkCategory\("{re.escape(category)}"\)',
         f'BenchmarkCategory("{category}")',
     )
+
+
+def _read_batch_measurements(results_dir: Path, class_name: str) -> list[Measurement]:
+    csv_path, _ = report_paths(results_dir, class_name)
+    measurements = read_measurements(csv_path)
+    actual = {row.method for row in measurements}
+    expected = set(POSTGRES_BATCH_SCENARIOS)
+    if actual != expected or len(measurements) != len(expected):
+        raise TableError(
+            f"{class_name}: expected exactly one row per batch scenario; "
+            f"missing={sorted(expected - actual)}, unexpected={sorted(actual - expected)}"
+        )
+
+    return measurements
+
+
+def build_prepared_batch_table(results_dir: Path, lang: str) -> str:
+    if lang == "en":
+        header = "| Database | Mean per batch | Allocated per batch | Benchmark report |"
+        providers = ("SQLite (in-memory)", "PostgreSQL (TCP)")
+    else:
+        header = "| База данных | Среднее время на батч | Аллокации на батч | Отчёт бенчмарка |"
+        providers = ("SQLite (в памяти)", "PostgreSQL (TCP)")
+
+    lines = [header, "|---|---:|---:|---|"]
+    rows = []
+    for provider, class_name in zip(providers, (SQLITE_BATCH_CLASS, POSTGRES_BATCH_CLASS)):
+        measurements = _read_batch_measurements(results_dir, class_name)
+        prepared = next(row for row in measurements if row.method == PREPARED_BATCH_METHOD)
+        date = report_date(results_dir, class_name)
+        report = f"[{date}]({_report_url(class_name)})"
+        rows.append((prepared.time_ns, f"| {provider} | {prepared.time_raw} | {prepared.alloc_raw} | {report} |"))
+
+    lines.extend(line for _, line in sorted(rows))
+    return "\n".join(lines)
+
+
+def build_postgres_batch_table(results_dir: Path, lang: str) -> str:
+    measurements = _read_batch_measurements(results_dir, POSTGRES_BATCH_CLASS)
+    date = report_date(results_dir, POSTGRES_BATCH_CLASS)
+    report_url = _report_url(POSTGRES_BATCH_CLASS)
+    source_url = _class_source_url("BatchExecutionBenchmark")
+    if lang == "en":
+        intro = f"As of **{date}**. [Benchmark report]({report_url}) · [Benchmark code]({source_url})."
+        header = "| Library | Scenario | Mean per operation | Allocated per operation |"
+    else:
+        intro = f"Замер от **{date}**. [Отчёт бенчмарка]({report_url}) · [Код бенчмарка]({source_url})."
+        header = "| Библиотека | Сценарий | Среднее время на операцию | Аллокации на операцию |"
+    lines = [intro, "", header, "|---|---|---:|---:|"]
+    for row in sorted(measurements, key=lambda item: item.time_ns):
+        scenario = POSTGRES_BATCH_SCENARIOS[row.method][0 if lang == "en" else 1]
+        lines.append(f"| {library_of(row.method)} | {scenario} | {row.time_raw} | {row.alloc_raw} |")
+    return "\n".join(lines)
 
 
 def build_e2e_table(
@@ -805,7 +876,7 @@ def _parse_run_date(value: str, label: str) -> str:
 
 def _parse_run_version(value: str, label: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(
-        r"(?:[0-9]+(?:\.[0-9]+){2,3}(?:[-+][0-9A-Za-z]+(?:[.+-][0-9A-Za-z]+)*)?|[0-9a-f]{7,40})",
+        r"(?:[0-9]+(?:\.[0-9]+){1,3}(?:[-+][0-9A-Za-z]+(?:[.+-][0-9A-Za-z]+)*)?|[0-9a-f]{7,40})",
         value,
     ):
         raise TableError(f"{label}: expected a release version or Git source revision, got {value!r}")
@@ -969,23 +1040,23 @@ def build_conditions(target: Target, results_dir: Path, date: str) -> str:
         )
     elif target.lang == "en":
         text = (
-            "Benchmark conditions: provider SQLite (`Microsoft.Data.Sqlite`) for every participant; async "
+            "SQLite benchmark conditions: provider `Microsoft.Data.Sqlite` for every participant; async "
             "queries; each cell is the **fastest method** for that library in the linked BenchmarkDotNet "
             f"report. Machine: {machine}, .NET {conditions['runtime']}, "
             f"BenchmarkDotNet {conditions['bdn']} (`{conditions['job']}` + "
             f"`{conditions['toolchain']}`). As of **{date}** for the end-to-end and allocations tables; "
-            f"Category B was run on **{report_date(results_dir, CATEGORY_B_CLASS)}**. Category A and "
+            f"the SQLite Category B run started on **{report_date(results_dir, CATEGORY_B_CLASS)}**. Category A and "
             "Tier-1 keep the dates of their own runs. In each row the "
             "leading cell is **bold** — the fastest in the time tables and the smallest allocation in the "
             "allocations table."
         )
     else:
         text = (
-            "Условия: провайдер SQLite (`Microsoft.Data.Sqlite`) у всех участников; асинхронные запросы; "
+            "Условия для SQLite: провайдер `Microsoft.Data.Sqlite` у всех участников; асинхронные запросы; "
             "в ячейке — **самый быстрый метод** этой библиотеки в связанном отчёте BenchmarkDotNet. "
             f"Машина: {machine}, .NET {conditions['runtime']}, BenchmarkDotNet {conditions['bdn']} "
             f"(`{conditions['job']}` + `{conditions['toolchain']}`). На **{date}** для таблиц сквозных "
-            f"сценариев и аллокаций; категория B запущена **{report_date(results_dir, CATEGORY_B_CLASS)}**. "
+            f"сценариев и аллокаций; категория B на SQLite запущена **{report_date(results_dir, CATEGORY_B_CLASS)}**. "
             "Категория A и раздел tier-1 сохраняют даты своих прогонов. В каждой строке лидирующая ячейка "
             "выделена **полужирным** — быстрейшая в таблицах времени и с наименьшей аллокацией в таблице "
             "аллокаций."
@@ -1611,8 +1682,12 @@ def render_target(target: Target, results_dir: Path, date: str) -> str:
             blocks[name] = build_allocations_table(results_dir, target.lang)
         elif name == "category-a":
             blocks[name] = build_category_a_table(results_dir, target.lang)
+        elif name == "prepared-batch":
+            blocks[name] = build_prepared_batch_table(results_dir, target.lang)
         elif name == "category-b":
             blocks[name] = build_category_b_table(results_dir, target.lang)
+        elif name == "postgres-batch":
+            blocks[name] = build_postgres_batch_table(results_dir, target.lang)
         elif name in tier1_blocks:
             blocks[name] = tier1_blocks[name]
         else:

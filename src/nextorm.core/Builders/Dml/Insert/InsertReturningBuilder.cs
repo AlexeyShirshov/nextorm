@@ -32,6 +32,12 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
 
     /// <summary>Returns the inserted row or the existing row matching the specified unique columns on PostgreSQL 19 or later.</summary>
     /// <param name="keys">Selects the mapped columns of a unique index.</param>
+    /// <returns>A new terminal that returns matching rows without a condition or an explicit row lock.</returns>
+    public InsertReturningBuilder<TEntity, TResult> OnConflictDoSelect(Expression<Func<TEntity, object?>> keys)
+        => OnConflictDoSelect(keys, condition: null);
+
+    /// <summary>Returns the inserted row or the existing row matching the specified unique columns on PostgreSQL 19 or later.</summary>
+    /// <param name="keys">Selects the mapped columns of a unique index.</param>
     /// <param name="condition">An optional condition on the existing row, evaluated only on conflict.</param>
     /// <param name="lockMode">The row lock to request on conflict.</param>
     /// <returns>A new terminal with the same returning projection and a conflict-select action.</returns>

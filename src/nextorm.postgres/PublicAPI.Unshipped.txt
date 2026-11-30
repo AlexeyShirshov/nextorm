@@ -63,5 +63,10 @@ static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(
 *REMOVED*override NextORM.Postgres.PostgresDialect.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*override NextORM.Postgres.PostgresDialect.SupportsSelectWhereMinMax.get -> bool
 NextORM.Postgres.PostgresDataContext.CopyJson(string! schema, string! table, System.IO.TextWriter! destination, bool forceArray, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+NextORM.Postgres.PostgresCopyExtensions
+static NextORM.Postgres.PostgresCopyExtensions.CopyJson<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.IO.Stream! destination) -> System.Threading.Tasks.Task!
+static NextORM.Postgres.PostgresCopyExtensions.CopyJson<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.IO.Stream! destination, bool forceArray, System.Threading.CancellationToken cancellationToken, params object?[]! parameters) -> System.Threading.Tasks.Task!
+static NextORM.Postgres.PostgresCopyExtensions.CopyJson<TResult>(this NextORM.Core.QueryCommand<TResult>! query, System.IO.Stream! destination) -> System.Threading.Tasks.Task!
+static NextORM.Postgres.PostgresCopyExtensions.CopyJson<TResult>(this NextORM.Core.QueryCommand<TResult>! query, System.IO.Stream! destination, bool forceArray, System.Threading.CancellationToken cancellationToken, params object?[]! parameters) -> System.Threading.Tasks.Task!
 NextORM.Postgres.PostgresDataContext.CopyText(string! schema, string! table, System.IO.TextReader! source, bool csv, int headerLines, bool setNullOnConversionError, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 NextORM.Postgres.PostgresDataContext.CopyTextWithRejectLimit(string! schema, string! table, System.IO.TextReader! source, bool csv, long rejectLimit, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!

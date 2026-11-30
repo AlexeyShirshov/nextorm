@@ -82,6 +82,24 @@
         "NextORM.Benchmark.SqliteBenchmarkFeaturesFairCached-report.csv": "a5085b62b24bab39f1683a820a9ead8d5e004e2307bc264da4cc40803912b8a5",
         "NextORM.Benchmark.SqliteBenchmarkFeaturesFairCached-report-github.md": "f24f63d8bd3705507a02cd6e8c3fd0a3c98af78aac5a6e2bdd4a85b233164ae5"
       }
+    },
+    "PostgresBatchExecutionBenchmark": {
+      "asOfDate": "2026-11-30",
+      "sourceVersion": "2cb054946007",
+      "sourceEvidence": "Local Release run on the working tree based on 2cb054946007 with the prepared batch implementation and seven benchmark scenarios. PostgreSQL 17.12 over TCP; 10 warmup and 20 measurement iterations, 256 invocations per iteration. Source reports: NextORM.Benchmark.PostgresBatchExecutionBenchmark-report.csv and -report-github.md.",
+      "reportsSha256": {
+        "NextORM.Benchmark.PostgresBatchExecutionBenchmark-report.csv": "fadfb354fc666e314c64e33efa513a2092ee8fd6b08a03a8f2eb06d56f74a4cc",
+        "NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md": "297c07fceca2bc5121bffe9953290f7d379867aa274c1ca54362432039ec1c33"
+      }
+    },
+    "SqliteBatchExecutionBenchmark": {
+      "asOfDate": "2026-11-30",
+      "sourceVersion": "2cb054946007",
+      "sourceEvidence": "Local Release run on the working tree based on 2cb054946007 with the prepared batch implementation and seven benchmark scenarios. SQLite in memory; 10 warmup and 20 measurement iterations, 16384 invocations per iteration. Source reports: NextORM.Benchmark.SqliteBatchExecutionBenchmark-report.csv and -report-github.md.",
+      "reportsSha256": {
+        "NextORM.Benchmark.SqliteBatchExecutionBenchmark-report.csv": "fadd8d4bd94a256b435ad81522d290ac4c66f4d136c0970323351ab2564cefc6",
+        "NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md": "cdb8dda8b9ac1f890a1d48e5160a28cd7dbc57e8ac35aba8d7ea6360fb3ad9a7"
+      }
     }
   }
 }

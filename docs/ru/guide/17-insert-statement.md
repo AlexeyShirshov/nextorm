@@ -816,15 +816,81 @@ SQL Server дополнительно записывает изменённые 
 
 ## PostgreSQL 19: вставка или возврат существующей строки
 
-Настройте диалект PostgreSQL на версию 19 или новее. В качестве ключа конфликта укажите столбцы существующего уникального индекса. Одна команда атомарно вставляет строку или выбирает существующую без фиктивного UPDATE.
+Используйте `OnConflictDoSelect`, чтобы получить `Id` и `Email` аккаунта
+одной командой: если такого `email` ещё нет, PostgreSQL вставит строку;
+если аккаунт уже существует, вернёт его без обновления. Настройте диалект
+PostgreSQL на версию 19 или новее и создайте уникальный индекс на `email`.
 
 ```csharp
 var result = db.CreateInsertBuilder<Account>()
     .Value(a => a.Email, email)
     .Value(a => a.Enabled, true)
     .Returning(a => new { a.Id, a.Email })
-    .OnConflictDoSelect(a => a.Email, a => a.Enabled, ConflictSelectLock.KeyShare)
+    .OnConflictDoSelect(a => a.Email)
     .ToList();
 ```
 
-Условие применяется только к существующей строке. Если оно ложно или равно NULL, конфликт не возвращает строку; используйте `ToList()`, если допустим пустой результат. Для отсутствия условия передайте `null`. Режимы блокировки: `None`, `Update`, `NoKeyUpdate`, `Share` и `KeyShare`. Запрошенная блокировка может быть получена даже тогда, когда условие не позволяет вернуть строку. Цели с глобальными фильтрами отклоняются, чтобы не раскрыть скрытую строку.
+Если `Account` сопоставлен с таблицей `account` и столбцами `id`, `email` и `enabled`, запрос выглядит так (`@p0` — `email`, `@p1` — `true`):
+
+```sql
+insert into account as t1 (email, enabled) values (@p0, @p1)
+on conflict (email) do select
+returning id, email;
+```
+
+В этом примере `Enabled` задаёт значение для новой строки. Если нужно
+возвращать только активные существующие аккаунты, передайте вторым аргументом
+`a => a.Enabled`: Nextorm добавит `WHERE t1.enabled`
+к `DO SELECT`. Если у существующей строки `enabled` равен `false` или `NULL`,
+`ToList()` вернёт пустой список. На вставку новой строки условие не влияет.
+
+Режимы блокировки: `None`, `Update`, `NoKeyUpdate`, `Share` и `KeyShare`.
+PostgreSQL может заблокировать существующую строку, даже если условие не
+позволяет её вернуть. Nextorm отклоняет операцию для сущностей с глобальными
+фильтрами, чтобы не раскрыть скрытую строку.
+
+### PostgreSQL 9.5–18: `ON CONFLICT DO UPDATE`
+
+Используйте [key upsert](21-merge-statement.md#upsert-key-merge): Nextorm
+генерирует `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`. Для этого примера
+объявите `Account.Email` ключом в метаданных Nextorm для `OnKeys()`, создайте
+уникальный индекс на `email` в PostgreSQL и отметьте `Id` как `Identity`,
+если его генерирует база:
+
+```csharp
+var result = db.CreateMergeBuilder<Account>()
+    .Using(new Account { Email = email, Enabled = true })
+    .OnKeys()
+    .WhenMatchedUpdate((target, _) => new { Enabled = target.Enabled })
+    .WhenNotMatchedInsert()
+    .Returning(a => new { a.Id, a.Email })
+    .ToList();
+```
+
+Для того же отображения таблицы SQL выглядит так:
+
+```sql
+insert into account (email, enabled) values (@p0, @p1)
+on conflict (email) do update
+set enabled = account.enabled
+returning id, email;
+```
+
+При конфликте присваивание сохраняет текущее значение `enabled`, а `Returning`
+возвращает строку. PostgreSQL выполняет `UPDATE` даже при присваивании того же
+значения, поэтому могут сработать триггеры обновления.
+
+Key upsert выполняет обновление при любом конфликте по `email`. Если нужно
+пропустить обновление и не вернуть существующую строку при `enabled = false`
+или `NULL`, выполните через [`ExecuteRaw`](14-raw-sql.md) вариант с условием `WHERE`:
+
+```sql
+insert into account as t1 (email, enabled) values (@p0, @p1)
+on conflict (email) do update
+set enabled = t1.enabled
+where t1.enabled
+returning id, email;
+```
+
+Передайте `email` в `@p0` и `true` в `@p1`. `ExecuteRaw` не применяет глобальные
+фильтры Nextorm; если они нужны, явно задайте ограничения в SQL.

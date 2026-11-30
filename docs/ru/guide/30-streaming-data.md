@@ -6,7 +6,7 @@
 
 ## Обзор
 
-В nextorm есть два потоковых терминала *сохранения* — по одному на формат вывода. Оба читают проекцию запроса из провайдерского reader'а и записывают отформатированные строки прямо в предоставленный вами `Stream`; ни один не материализует весь набор результатов в список:
+`WriteJson` и `WriteCsv` записывают проекцию запроса прямо в предоставленный вами `Stream`, без материализации всего результата в список:
 
 * [`WriteJson`](xref:NextORM.Core.QueryCommand`1.WriteJson(System.IO.Stream)) / [`WriteJsonAsync`](xref:NextORM.Core.QueryCommand`1.WriteJsonAsync(System.IO.Stream,System.Threading.CancellationToken)) пишут каждую строку как значение JSON-массива или NDJSON, сериализуя на клиенте через `System.Text.Json`; живая память остаётся O(buffer).
 * `WriteCsv` / `WriteCsvAsync` пишут каждую строку как CSV по RFC 4180, читая каждую поддерживаемую колонку без боксинга; живая память остаётся O(строки). Прямой хранимый столбец `byte[]` стримится фиксированными чанками по 12 KiB у провайдеров с подтверждённым sequential access (PostgreSQL, SQL Server, SQLite); у MySQL/MariaDB/ClickHouse, а также для параметра/функции/expression-проекции, value-конвертера или typed mapping, заданного `ValueTransform` или диалекта с коллизией разделителя/NULL-маркера с Base64-обрамлением поле по-прежнему читается целиком.
@@ -21,10 +21,37 @@
 |---|---|
 | Один JSON-документ в режиме массива по умолчанию | `WriteJson` / `WriteJsonAsync` |
 | Одно JSON-значение на строку (NDJSON) | `WriteJson` / `WriteJsonAsync` с `new JsonStreamOptions { Mode = JsonStreamMode.NdJson }` |
+| JSON, сформированный на сервере PostgreSQL 19+ | [Нативный экспорт через `CopyJson`](#postgres-copy-json) |
 | Табличные строки CSV | `WriteCsv` / `WriteCsvAsync` |
 | Одно большое значение `byte[]` или `string`, а не весь набор результатов | [LOB-терминалы](28-large-objects.md) |
 
 ## JSON
+
+<a id="postgres-copy-json"></a>
+
+### Нативный экспорт JSON в PostgreSQL
+
+В PostgreSQL 19 и новее используйте расширение `CopyJson` из `NextORM.Postgres`, чтобы выгрузить результат запроса в UTF-8. Вызывайте его на том же запросе, что и `WriteJsonAsync`: PostgreSQL применит `Where`, выполнит `Select` и сформирует JSON через `COPY TO STDOUT`.
+
+```csharp
+using NextORM.Postgres;
+
+await using var file = File.Create("orders.json");
+await ctx.From<Order>()
+    .Where(o => o.CreatedAt >= from)
+    .Select(o => new { o.Id, o.CreatedAt, o.Total })
+    .CopyJson(file, forceArray: true, cancellationToken);
+```
+
+По умолчанию `CopyJson` пишет один JSON-объект на строку, даже для проекции из одного столбца. Укажите `forceArray: true`, чтобы получить один массив объектов. Для скалярных значений или параметров форматирования `JsonStreamOptions` используйте `WriteJson` / `WriteJsonAsync`.
+
+`COPY` принимает SQL без отдельно переданных параметров. PostgreSQL экранирует значения перед их подстановкой, но они могут попасть в журнал SQL-команд. Для запросов с чувствительными значениями используйте `WriteJsonAsync`, чтобы передать их отдельно от текста SQL.
+
+`CopyJson` работает с `SELECT`, который строит NextORM. Если запрос использует ленивую временную таблицу, материализуйте её перед экспортом. Если одна позиция `SqlFunctions.Parameter` используется несколько раз, выберите `WriteJsonAsync`.
+
+Для экспорта таблицы целиком см. [нативный экспорт из таблицы](../connecting-providers/postgres.md#нативный-экспорт-json-через-copy-postgresql-19).
+
+### `WriteJson` и `WriteJsonAsync`
 
 [`WriteJson`](xref:NextORM.Core.QueryCommand`1.WriteJson(System.IO.Stream)) / [`WriteJsonAsync`](xref:NextORM.Core.QueryCommand`1.WriteJsonAsync(System.IO.Stream,System.Threading.CancellationToken)) — единственная JSON-поверхность, общая для всех SQL-провайдеров. Терминал выполняет запрос, читает каждую строку типизированными аксессорами `DbDataReader` и пишет её в принадлежащий вызывающему `Stream` через `System.Text.Json` — он никогда не материализует `TResult` на строку, поэтому живая память остаётся O(buffer) независимо от размера набора результатов. Это делает его подходящим для передачи большого или неограниченного набора результатов в HTTP-ответ, файл или сетевой поток. Он **не** доступен провайдеру in-memory: там нет `DbDataReader` и нет управляемого запасного пути, поэтому оба метода бросают `NotSupportedException` до обращения к приёмнику.
 

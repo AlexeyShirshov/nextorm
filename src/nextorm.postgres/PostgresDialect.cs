@@ -17,6 +17,10 @@ public class PostgresDialect : SqlDialectBase
 
     internal override bool SupportsEmptyTempTables => true;
 
+    // Npgsql 10.0.3 appends to a batch command's internal positional parameter list whenever
+    // it rewrites named placeholders. Clearing the public Parameters collection leaves that list intact.
+    internal override bool RecreateParameterizedBatchCommandsOnReuse => true;
+
     internal override bool SupportsBoundedDelete => true;
 
     internal override bool SupportsWindowNullTreatment => _version is { Major: >= 19 };

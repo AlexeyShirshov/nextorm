@@ -536,6 +536,8 @@ Source: `tests/nextorm.postgres.tests/Dialect/PostgresDialectTests.cs:21,27,41,4
 
 ## Нативный экспорт JSON через COPY (PostgreSQL 19+)
 
+Чтобы выгрузить результат запроса с `Where` и `Select`, используйте [расширение `CopyJson`](../guide/30-streaming-data.md#postgres-copy-json).
+
 Метод `PostgresDataContext.CopyJson` передаёт таблицу через PostgreSQL `COPY TO STDOUT (FORMAT JSON)`. Передавайте имена схемы и таблицы отдельно, без кавычек. Партиционированная таблица экспортируется напрямую вместе с её секциями; клиентский запрос или объединение не нужны. При `forceArray: false` PostgreSQL выдаёт по одному JSON-объекту на строку, при `forceArray: true` — один JSON-массив.
 
 ```csharp

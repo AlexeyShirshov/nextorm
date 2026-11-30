@@ -517,6 +517,21 @@ public sealed class BatchBuilder
     }
 
     /// <summary>
+    /// Prepares the batch and its result mappers for repeated, buffered execution.
+    /// Captured values are evaluated during preparation; use indexed <see cref="SqlFunctions"/>
+    /// parameters in result queries for values that change between executions.
+    /// </summary>
+    /// <returns>A prepared batch bound to this data context.</returns>
+    /// <exception cref="InvalidOperationException">No result-bearing query was added, or the batch was ended with <see cref="Query{TResult}(QueryCommand{TResult})"/>.</exception>
+    /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
+    public PreparedBatch Prepare()
+    {
+        RequireExecutable();
+        var plan = _executor.RenderPreparedBatch(_steps);
+        return new PreparedBatch(_executor, plan, BuildMaterializers(plan));
+    }
+
+    /// <summary>
     /// Executes the batch and eagerly materialises every result set added with <see cref="AddQuery{TResult}"/>.
     /// The whole batch — all side-effecting statements and all result queries — runs as one network round
     /// trip; the result sets are fully buffered before this method returns.
@@ -1058,6 +1073,19 @@ public sealed class BatchQuery<TResult>
     /// <returns>The rendered SQL text.</returns>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public string ToSql() => Render().ToSql();
+
+    /// <summary>
+    /// Prepares the batch and its result mapper for repeated execution.
+    /// Captured values are evaluated during preparation; use indexed <see cref="SqlFunctions"/>
+    /// parameters in the result query for values that change between executions.
+    /// </summary>
+    /// <returns>A prepared batch query bound to this data context.</returns>
+    /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
+    public PreparedBatchQuery<TResult> Prepare()
+    {
+        var plan = _executor.RenderPreparedBatch(_steps);
+        return new PreparedBatchQuery<TResult>(_executor, plan, _executor.BuildBatchMapper<TResult>(plan));
+    }
 
     /// <summary>Executes the batch and materialises the result rows.</summary>
     /// <returns>The result rows, in result-set order.</returns>

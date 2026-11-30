@@ -19,8 +19,8 @@ The comparison has four parts:
 - **[Capabilities](capabilities.md)** — one construct-level matrix: what each library supports and where it
   does not.
 - **[Provider features](provider-features.md)** — per-engine API breadth against linq2db.
-- **[Benchmarks](benchmarks.md)** — the shipped SQLite scenarios, with links to the full BenchmarkDotNet
-  reports.
+- **[Benchmarks](benchmarks.md)** — SQLite query scenarios and PostgreSQL batch execution, with links
+  to the full BenchmarkDotNet reports.
 - **[Feature benchmarks](feature-benchmarks.md)** — per-feature results grouped by query shape. This
   view uses Nextorm's implicit plan cache, omits `Prepare()` runs, and puts the libraries in
   columns.
@@ -40,9 +40,8 @@ documentation is authoritative for that competitor.
 ## Scope and fairness
 
 - Capability marks describe the library, not a specific database. Per-provider restrictions are noted inline.
-- Benchmarks use one machine and one provider (SQLite). Treat them as a signal for the listed
-  scenarios, not a guarantee about another workload; see the [benchmarks](benchmarks.md) page for
-  methodology and caveats.
+- Benchmark results apply to the listed workloads and setups. See the [benchmarks](benchmarks.md)
+  page for methodology and caveats.
 - The comparison focuses on **overlap**. Relationship modelling and change tracking are deliberate
   boundaries in Nextorm, not missing implementations of features it claims to support.
 

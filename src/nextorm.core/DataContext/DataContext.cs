@@ -930,6 +930,20 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         return _executor.WriteJsonAsync(prepared, rowWriter, plan, output, options, @params, cancellationToken, native);
     }
 
+    internal Task CopyQuery<TResult>(QueryCommand<TResult> query, object?[]? parameters,
+        Func<DbCommand, SqlParameterTemplate?, CancellationToken, Task> copy, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, nameof(DataContext));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var temporarySource = query.From?.TemporarySource is not null ? query.From : null;
+        var command = CloneForJsonStream(query, temporarySource, jsonShapeMode: false);
+        var prepared = (DbPreparedQueryCommand<TResult>)GetPreparedQueryCommand(
+            command, createEnumerator: false, storeInCache: false, cache: PreparedCommandCache.None,
+            streamingRows: false, cancellationToken);
+        return _executor.CopyQuery(prepared, parameters, copy, cancellationToken);
+    }
+
     // A JSON stream needs the SQL rendered and the command attached, but no Func<IDataRecord,TResult>:
     // DocumentMode is the planner's existing no-mapper flag. It is set on a live clone so the caller's
     // command is never mutated (DocumentMode is part of the plan key and the sticky-state hazard is the
@@ -990,7 +1004,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     // no-mapper flag; JsonShapeMode captures the recursive projection shape while preparing the clone
     // only, so the caller's command and its shared select list/result shape are never mutated. A
     // temporary-table source is preserved so the executor's batch guard still fires.
-    private static QueryCommand<TResult> CloneForJsonStream<TResult>(QueryCommand<TResult> queryCommand, FromExpression? tempSource)
+    private static QueryCommand<TResult> CloneForJsonStream<TResult>(QueryCommand<TResult> queryCommand, FromExpression? tempSource,
+        bool jsonShapeMode = true)
     {
         var cmd = (QueryCommand<TResult>)queryCommand.Clone();
         cmd.DocumentMode = true;
@@ -998,7 +1013,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         if (tempSource is not null)
             cmd.From = tempSource;
 
-        cmd.JsonShapeMode = true;
+        cmd.JsonShapeMode = jsonShapeMode;
         cmd.JsonShape = null;
         return cmd;
     }
@@ -2131,8 +2146,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     BatchPlan IBatchExecutor.RenderBatch(IReadOnlyList<BatchStepSpec> steps)
         => RenderBatch(steps, null, explicitBatch: true);
 
+    BatchPlan IBatchExecutor.RenderPreparedBatch(IReadOnlyList<BatchStepSpec> steps)
+        => RenderBatch(steps, null, explicitBatch: true, prepare: true);
+
     private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources,
-        IConnectionManager? resolvedManager = null, bool explicitBatch = false)
+        IConnectionManager? resolvedManager = null, bool explicitBatch = false, bool prepare = false)
     {
         if (!Dialect.SupportsBatch)
             throw new NotSupportedException(
@@ -2307,7 +2325,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 else if (readKey is { } scoped && scoped.Step.IsIndependentOfBatchProducers(tableVariablesOnly, Dialect, comparableTempNames))
                     readKey = new BatchTemplateCache.EntryKey(scoped.Step, null, 0);
 
-                if (readKey is { } key && _planner.TryRenderBatchRead(
+                if (!prepare && readKey is { } key && _planner.TryRenderBatchRead(
                     query, provider, BatchParameterPrefix(i), key, out var hit) is { } statement)
                 {
                     if (hit)
@@ -2335,7 +2353,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     statementProvider = new PrefixedParameterProvider(provider, generatedPrefix);
                 }
 
-                var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(query, statementProvider, accumulator, parameterNamePrefix: memberPrefix);
+                var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(query, statementProvider, accumulator,
+                    parameterNamePrefix: memberPrefix, allowRuntimeParameters: prepare);
                 if (generatedPrefix is not null)
                 {
                     for (var p = start; p < accumulator.Count; p++)

@@ -29,6 +29,9 @@ internal interface IBatchExecutor
     /// </exception>
     BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps);
 
+    /// <summary>Renders an explicit batch once, retaining indexed runtime placeholders in result queries.</summary>
+    BatchPlan RenderPreparedBatch(IReadOnlyList<BatchStepSpec> steps);
+
     /// <summary>
     /// Renders the batch that creates the deferred temporary tables and views read by
     /// <paramref name="command"/>, executes the read, and drops the generated views.
@@ -350,8 +353,10 @@ internal sealed class BatchPlan
     /// <param name="multiline">When <see langword="true"/>, <see cref="ToSql"/> places each statement on its own line.</param>
     /// <param name="cacheExecutable">Whether execution may check out a compatible connection-local executable.</param>
     /// <param name="resolvedManager">The common connection already verified for an internal shard read batch.</param>
+    /// <param name="joinedParameterCount">The number of bindings in a joined command when it shares runtime placeholders.</param>
     public BatchPlan(IReadOnlyList<BatchStatement> statements, IReadOnlyList<BatchResultSpec> results, BatchRoute route,
-        bool useJoinedCommand, bool multiline = false, bool cacheExecutable = false, IConnectionManager? resolvedManager = null)
+        bool useJoinedCommand, bool multiline = false, bool cacheExecutable = false, IConnectionManager? resolvedManager = null,
+        int? joinedParameterCount = null)
     {
         Statements = statements;
         Results = results;
@@ -362,6 +367,7 @@ internal sealed class BatchPlan
         Multiline = multiline;
         CacheExecutable = cacheExecutable;
         ResolvedManager = resolvedManager;
+        JoinedParameterCount = joinedParameterCount;
     }
 
     /// <summary>The host the batch runs on, resolved while it was rendered.</summary>
@@ -389,6 +395,9 @@ internal sealed class BatchPlan
     public bool Multiline { get; }
 
     internal bool CacheExecutable { get; }
+
+    // A bound prepared batch can share an indexed placeholder across several statements.
+    internal int? JoinedParameterCount { get; }
 
     /// <summary>Renders the whole batch as one <c>;</c>-joined SQL string (statements separated by <c>"; "</c>, or <c>";\n"</c> when <see cref="Multiline"/>), for inspection.</summary>
     /// <returns>The joined SQL.</returns>

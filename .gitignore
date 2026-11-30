@@ -14,7 +14,7 @@ artifacts/
 # docs/comparisons/benchmarks.md) are generated from them by
 # tools/benchmarks/update_benchmark_tables.py, and docs/comparisons/feature-benchmarks.md cites
 # the feature suites directly. These are the classes the published pages link to.
-# .github/workflows/benchmarks.yml re-runs the nine that the generated tables read.
+# .github/workflows/benchmarks.yml refreshes the standard comparison suites.
 # Everything else BDN writes there - run logs, html/full-json output, scratch suites of other
 # cycles - stays local.
 /benchmarks/BenchmarkDotNet.Artifacts/*
@@ -38,6 +38,10 @@ artifacts/
 !/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report.csv
 !/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFairCached-report-github.md
 !/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFairCached-report.csv
+!/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md
+!/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report.csv
+!/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md
+!/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBatchExecutionBenchmark-report.csv
 !/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkProjection-report-github.md
 !/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkProjection-report.csv
 !/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkAggregates-report-github.md

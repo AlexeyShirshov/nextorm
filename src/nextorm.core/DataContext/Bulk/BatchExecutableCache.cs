@@ -217,14 +217,27 @@ internal sealed class BatchExecutableCache
         internal Task<DbDataReader> ExecuteReaderAsync(CancellationToken token)
             => Batch is { } batch ? batch.ExecuteReaderAsync(token) : Command!.ExecuteReaderAsync(token);
 
-        internal void ResetBindings()
+        internal void ResetBindings(bool recreateParameterizedBatchCommands)
         {
             if (Batch is { } batch)
             {
                 if (batch.Transaction is not null)
                     batch.Transaction = null;
-                foreach (var child in batch.BatchCommands)
-                    child.Parameters.Clear();
+                var commands = batch.BatchCommands;
+                for (var i = 0; i < commands.Count; i++)
+                {
+                    var child = commands[i];
+                    if (recreateParameterizedBatchCommands && child.Parameters.Count > 0)
+                    {
+                        var replacement = batch.CreateBatchCommand();
+                        replacement.CommandText = child.CommandText;
+                        commands[i] = replacement;
+                    }
+                    else
+                    {
+                        child.Parameters.Clear();
+                    }
+                }
             }
             else if (Command is { } command)
             {

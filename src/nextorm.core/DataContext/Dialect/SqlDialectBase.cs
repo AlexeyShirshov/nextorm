@@ -20,6 +20,8 @@ public abstract class SqlDialectBase : ISqlDialect
 
     internal virtual bool HasPerStatementParameterLimit => false;
 
+    internal virtual bool RecreateParameterizedBatchCommandsOnReuse => false;
+
     /// <inheritdoc/>
     public virtual string ConcatStringOperator => "+";
     /// <inheritdoc/>

@@ -273,7 +273,13 @@ internal sealed class BatchRunner
                 command.CommandTimeout = timeout;
             foreach (var statement in plan.Statements)
                 foreach (var parameter in statement.Parameters)
+                {
+                    if (plan.JoinedParameterCount.HasValue && NormParam.IsName(parameter.Name)
+                        && command.Parameters.Contains(parameter.Name))
+                        continue;
+
                     command.Parameters.Add(_createParamAware(command, parameter.Name, parameter.Value));
+                }
         }
     }
 
@@ -284,7 +290,8 @@ internal sealed class BatchRunner
 
         try
         {
-            executable.ResetBindings();
+            executable.ResetBindings(executable.Batch is not null
+                && _dialect() is SqlDialectBase { RecreateParameterizedBatchCommandsOnReuse: true });
         }
         catch
         {
@@ -299,7 +306,8 @@ internal sealed class BatchRunner
         var dialect = _dialect();
         if (joined && dialect is SqlDialectBase { HasPerStatementParameterLimit: false })
         {
-            CommandParameterLimit.Validate(dialect, connection, plan.Statements.Sum(statement => statement.Parameters.Count));
+            CommandParameterLimit.Validate(dialect, connection,
+                plan.JoinedParameterCount ?? plan.Statements.Sum(statement => statement.Parameters.Count));
             return;
         }
 

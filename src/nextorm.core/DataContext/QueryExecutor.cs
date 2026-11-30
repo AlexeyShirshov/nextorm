@@ -289,13 +289,13 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     /// <inheritdoc cref="AcquireLease{TResult}(DbPreparedQueryCommand{TResult}, ReadOnlySpan{object?}, object?[])"/>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Bug", "S2583:Conditionally executed code should be reachable", Justification = "A pooled connection may be open or closed depending on prior use, so the connection-state check is reachable on both sides; the analyzer cannot assume state across the pool.")]
-    private async ValueTask<CommandLease> AcquireLeaseAsync<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, object[]? @params, CancellationToken cancellationToken, object?[]? boundValues = null)
+    private async ValueTask<CommandLease> AcquireLeaseAsync<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, object?[]? @params, CancellationToken cancellationToken, object?[]? boundValues = null)
     {
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         await connectionManager.EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
         var conn = connectionManager.GetConnection();
 
-        var lease = compiledQuery.Acquire(conn, _createParam, @params, _currentTransaction(connectionManager), _raiseCommandInitialized, boundValues);
+        var lease = compiledQuery.Acquire(conn, _createParam, @params.AsSpan(), _currentTransaction(connectionManager), _raiseCommandInitialized, boundValues);
 
         if (_logParams) LogParams(lease.Command);
 
@@ -1538,6 +1538,31 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             {
                 await reader.DisposeAsync().ConfigureAwait(false);
             }
+        }
+        catch
+        {
+            lease.Fail();
+            throw;
+        }
+        finally
+        {
+            lease.Dispose();
+        }
+    }
+
+    internal async Task CopyQuery<TResult>(DbPreparedQueryCommand<TResult> prepared, object?[]? parameters,
+        Func<DbCommand, SqlParameterTemplate?, CancellationToken, Task> copy, CancellationToken cancellationToken)
+    {
+        if (prepared.PendingBatch is not null || prepared.SqlStmt is null)
+            throw new NotSupportedException("COPY requires a generated SELECT without a lazy temporary table.");
+
+        var lease = await AcquireLeaseAsync(prepared, parameters, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!string.Equals(lease.Command.CommandText, prepared.SqlStmt, StringComparison.Ordinal))
+                throw new NotSupportedException("COPY does not support SQL text modified by a command interceptor.");
+
+            await copy(lease.Command, prepared.ParameterTemplate, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
