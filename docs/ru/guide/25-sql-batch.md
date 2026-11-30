@@ -165,6 +165,9 @@ select id, status
 * `Query<TResult>(query)` добавляет единственный результат-несущий запрос и возвращает терминал; он должен быть последним. Второй `Query` или любой SQL-оператор после `Query` бросают `InvalidOperationException`. Чтобы пронести несколько наборов результатов, используйте `AddQuery<TResult>` и `Execute`/`ExecuteAsync` (см. [Несколько наборов результатов](#несколько-наборов-результатов)).
 * Каждый SQL-оператор должен быть построен на контексте самого батча; оператор, привязанный к другому `IDataContext`, отклоняется с `ArgumentException`.
 
+Примеры, в которых соединение определяет изменяемые строки, см. в разделе
+[Захват строк UPDATE или DELETE с JOIN](#захват-строк-update-или-delete-с-join).
+
 Чтобы настроить вставку или итоговый запрос прямо в батче, передайте лямбду. `Insert<TEntity>`
 передаёт в лямбду типизированный билдер вставки, а `Query` — контекст батча. C# выводит тип
 результата запроса, даже если проекция анонимная. Лямбды вызываются при добавлении шагов:
@@ -348,20 +351,90 @@ select id, status
 
 ### Захват строк UPDATE или DELETE с JOIN
 
-В SQL Server передайте `joined.CreateUpdateJoinBuilder().Set(...).Returning(p => new { p.Item1.Id })`
-или `joined.CreateDeleteJoinBuilder().Returning(p => new { p.Item1.Id })` в
-`batch.OutputIntoTableVariable(mutation, "@changed", "id int")`. Задайте соединение и фильтр
-для мутации, затем прочитайте `@changed` через `batch.FromOutputTable("@changed")` в том же батче.
-Типы и порядок объявленных колонок должны соответствовать проекции.
+Используйте захват в SQL Server, когда следующему запросу нужны именно те строки,
+которые затронула операция. Например, можно получить идентификаторы и новый
+статус обновлённых позиций заказа или составить отчёт о том, какие позиции удалили
+и какой статус у них был. После `DELETE` обычный `SELECT` из исходной таблицы
+уже не найдёт эти строки. Если нужно только число затронутых строк, захват не нужен.
 
-Укажите явную проекцию сопоставленных колонок первой таблицы (`Item1`). UPDATE захватывает
-новые значения из `inserted`, DELETE — значения до удаления из `deleted`. Остальные таблицы
-можно использовать для фильтрации и вычисления присваиваний UPDATE, но не для захвата колонок.
-Проекция всего результата JOIN и соединения, отличные от INNER JOIN, отклоняются до выполнения.
-Если присваивание UPDATE читает значение из присоединённой таблицы, обеспечьте не более одного
-совпадения для каждой целевой строки: иначе SQL Server не гарантирует, какое значение выберет.
-Порядок захваченных строк не гарантируется. Обычные JOIN-терминалы и CTE с мутациями PostgreSQL
-не меняются.
+`JOIN` и `Where` определяют, какие строки изменить. `Returning` задаёт колонки,
+которые нужно сохранить. `batch.OutputIntoTableVariable(...)` формирует SQL
+`OUTPUT ... INTO` и сохраняет эти значения в табличную переменную. Следующий
+запрос в том же батче читает её через `FromOutputTable(...)`. Сам шаг захвата
+не возвращает набор результатов. В примерах `batch.Query(...).ToList()`
+выполняет батч и возвращает строки последнего запроса.
+
+В обоих примерах `ctx` — контекст SQL Server с настроенным сопоставлением
+для `OrderLine` (`Id` и `OrderId` — `int`, `Status` — `nvarchar(30)`) и
+`Order` (`Id` — `int`, `Status` — строка). Первый источник `Join` — таблица,
+которую изменяем (`Item1`); второй — присоединённая таблица (`Item2`).
+
+#### Обновить позиции заказа и прочитать новый статус
+
+Присвойте позициям готовых заказов статус `Packed`, пропустив те, у которых
+он уже установлен. Затем прочитайте идентификаторы и новый статус изменённых
+позиций:
+
+```csharp
+var linesToPack = ctx.From<OrderLine>()
+    .Join(ctx.From<Order>(), (line, order) => line.OrderId == order.Id)
+    .Where(p => p.Item2.Status == "Ready" && p.Item1.Status != "Packed");
+var update = linesToPack.CreateUpdateJoinBuilder()
+    .Set(p => p.Item1.Status, "Packed")
+    .Returning(p => new { p.Item1.Id, p.Item1.Status });
+
+var batch = ctx.CreateBatchBuilder();
+batch.OutputIntoTableVariable(update, "@changed", "id int, status nvarchar(30)");
+
+var changed = batch.Query(batch.FromOutputTable("@changed")
+    .Select(t => new { Id = t["id"].AsInt, Status = t["status"].AsString }))
+    .ToList();
+```
+
+Если позиция `10` имела статус `Pending` и относится к готовому заказу,
+в `changed` попадёт `{ Id = 10, Status = "Packed" }`. Позицию со статусом
+`Packed` исключает `Where`. SQL Server берёт значения после обновления из
+`inserted`.
+
+#### Удалить позиции заказа и прочитать их прежний статус
+
+Удалите позиции отменённых заказов и прочитайте идентификаторы и статус,
+который у них был до удаления:
+
+```csharp
+var linesToDelete = ctx.From<OrderLine>()
+    .Join(ctx.From<Order>(), (line, order) => line.OrderId == order.Id)
+    .Where(p => p.Item2.Status == "Cancelled");
+var delete = linesToDelete.CreateDeleteJoinBuilder()
+    .Returning(p => new { p.Item1.Id, p.Item1.Status });
+
+var batch = ctx.CreateBatchBuilder();
+batch.OutputIntoTableVariable(delete, "@removed", "id int, status nvarchar(30)");
+
+var removed = batch.Query(batch.FromOutputTable("@removed")
+    .Select(t => new { Id = t["id"].AsInt, Status = t["status"].AsString }))
+    .ToList();
+```
+
+Если позиция `20` имела статус `Pending` и относится к отменённому заказу,
+в `removed` попадёт `{ Id = 20, Status = "Pending" }`, хотя в исходной таблице
+этой строки уже нет. SQL Server берёт значения до удаления из `deleted`.
+
+#### Ограничения проекции и соединения
+
+- Укажите SQL-типы и порядок колонок табличной переменной в соответствии с
+  `Returning`. В примерах `id int` получает значение `Id`, а
+  `status nvarchar(30)` — значение `Status`. При чтении используйте имена из
+  объявления переменной.
+- Используйте `INNER JOIN` и явно перечисляйте сопоставленные колонки `Item1`.
+  `Item2` можно использовать в `Where` и в присваиваниях `UPDATE`, но NextORM
+  отклоняет `Returning(p => new { p.Item1.Id, p.Item2.Status })` и
+  `Returning(p => p)`. Это ограничение батчевого захвата NextORM:
+  [собственный `OUTPUT INTO` SQL Server поддерживает колонки присоединённых таблиц](https://learn.microsoft.com/ru-ru/sql/t-sql/queries/output-clause-transact-sql#from_table_name).
+- Если `Set` берёт значение из присоединённой таблицы, обеспечьте не более
+  одного совпадения на целевую строку. Иначе SQL Server не гарантирует,
+  какое значение выберет.
+- Если порядок строк важен, добавьте `OrderBy` в итоговый запрос.
 
 ## Ограничения
 

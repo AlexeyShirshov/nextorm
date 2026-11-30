@@ -165,6 +165,9 @@ select id, status
 * `Query<TResult>(query)` adds the single result-bearing query and returns the terminal; it must be the last statement. A second `Query`, or any statement after `Query`, throws `InvalidOperationException`. To carry several result sets use `AddQuery<TResult>` and `Execute`/`ExecuteAsync` instead (see [Multiple result sets](#multiple-result-sets)).
 * Every statement must be built from the batch's own context; a statement bound to a different `IDataContext` is rejected with `ArgumentException`.
 
+For SQL Server examples using a join to select the rows to change, see
+[Capture rows from UPDATE or DELETE with JOIN](#capture-rows-from-update-or-delete-with-join).
+
 To build an insert or a final query inline, pass a lambda. `Insert<TEntity>` passes a typed
 insert builder to its lambda, and `Query` passes the batch's context. C# infers the result type
 from the query, even for an anonymous projection. The lambdas run when you add the steps, so
@@ -348,19 +351,87 @@ The capability is [`ISqlDialect.SupportsBatch`](xref:NextORM.Core.ISqlDialect.Su
 
 ### Capture rows from UPDATE or DELETE with JOIN
 
-On SQL Server, pass `joined.CreateUpdateJoinBuilder().Set(...).Returning(p => new { p.Item1.Id })`
-or `joined.CreateDeleteJoinBuilder().Returning(p => new { p.Item1.Id })` to
-`batch.OutputIntoTableVariable(mutation, "@changed", "id int")`. Apply the join and filter to the
-mutation, then read `@changed` using `batch.FromOutputTable("@changed")` inside the same batch.
-Match the column definitions to the SQL types and the projection order.
+Use this SQL Server feature when a follow-up query needs the exact rows that the
+mutation affected. For example, return the IDs and new status of the order lines
+you updated, or report the IDs and last status of the order lines you deleted.
+A `SELECT` from the original table after a `DELETE` cannot recover those rows.
+If you only need the affected-row count, you don't need to capture the rows.
 
-Use an explicit projection of mapped columns from the first table (`Item1`). UPDATE captures
-post-update values from `inserted`; DELETE captures pre-delete values from `deleted`. Other joined
-tables can filter rows and supply UPDATE assignments, but cannot supply captured columns.
-Whole join projections and non-INNER joins are rejected before execution. For UPDATE, ensure
-at most one source match per target row when an assignment reads a joined value; SQL Server
-does not guarantee which value is used otherwise. SQL Server does not guarantee output row order.
-Standalone JOIN terminals and PostgreSQL data-modifying CTEs are unchanged.
+The `JOIN` and `Where` select which rows to change. `Returning` selects which
+columns to capture. `batch.OutputIntoTableVariable(...)` emits `OUTPUT ... INTO`
+to write those values into a SQL Server table variable. `FromOutputTable(...)`
+lets a later query in the same batch read that variable. The capture step
+itself returns no result set; in these examples, `batch.Query(...).ToList()`
+executes the batch and returns the rows from its final query.
+
+Both examples assume that `ctx` is a SQL Server context with mappings for
+`OrderLine` (`Id` and `OrderId` as `int`, `Status` as `nvarchar(30)`) and
+`Order` (`Id` as `int`, `Status` as a string). The first input to `Join` is
+the mutation target (`Item1`); the second is the source (`Item2`).
+
+#### Update order lines and read their new status
+
+Mark the lines of ready orders as `Packed`, skipping lines already marked
+`Packed`, and read the IDs and new status of the lines that changed:
+
+```csharp
+var linesToPack = ctx.From<OrderLine>()
+    .Join(ctx.From<Order>(), (line, order) => line.OrderId == order.Id)
+    .Where(p => p.Item2.Status == "Ready" && p.Item1.Status != "Packed");
+var update = linesToPack.CreateUpdateJoinBuilder()
+    .Set(p => p.Item1.Status, "Packed")
+    .Returning(p => new { p.Item1.Id, p.Item1.Status });
+
+var batch = ctx.CreateBatchBuilder();
+batch.OutputIntoTableVariable(update, "@changed", "id int, status nvarchar(30)");
+
+var changed = batch.Query(batch.FromOutputTable("@changed")
+    .Select(t => new { Id = t["id"].AsInt, Status = t["status"].AsString }))
+    .ToList();
+```
+
+If line `10` was `Pending` and belongs to a ready order, `changed` includes
+`{ Id = 10, Status = "Packed" }`. A line already marked `Packed` is excluded
+by `Where`. SQL Server supplies the post-update values through `inserted`.
+
+#### Delete order lines and read their last status
+
+Delete the lines of cancelled orders and read the IDs and status they had
+before deletion:
+
+```csharp
+var linesToDelete = ctx.From<OrderLine>()
+    .Join(ctx.From<Order>(), (line, order) => line.OrderId == order.Id)
+    .Where(p => p.Item2.Status == "Cancelled");
+var delete = linesToDelete.CreateDeleteJoinBuilder()
+    .Returning(p => new { p.Item1.Id, p.Item1.Status });
+
+var batch = ctx.CreateBatchBuilder();
+batch.OutputIntoTableVariable(delete, "@removed", "id int, status nvarchar(30)");
+
+var removed = batch.Query(batch.FromOutputTable("@removed")
+    .Select(t => new { Id = t["id"].AsInt, Status = t["status"].AsString }))
+    .ToList();
+```
+
+If line `20` was `Pending` and belongs to a cancelled order, `removed`
+includes `{ Id = 20, Status = "Pending" }`, even though the line is no
+longer in the source table. SQL Server supplies those values through `deleted`.
+
+#### Projection and join limits
+
+- Match the table variable's SQL types and column order to `Returning`.
+  In these examples, `id int` receives `Id` and `status nvarchar(30)`
+  receives `Status`. Read each column by its declared name.
+- Use an `INNER JOIN` and explicitly list mapped columns from `Item1`.
+  You can use `Item2` in `Where` and in UPDATE assignments, but NextORM
+  rejects `Returning(p => new { p.Item1.Id, p.Item2.Status })` and
+  `Returning(p => p)`. This is a NextORM batch-capture limitation:
+  [SQL Server's native `OUTPUT INTO` supports joined source columns](https://learn.microsoft.com/en-us/sql/t-sql/queries/output-clause-transact-sql#from_table_name).
+- If `Set` reads a value from the joined source, make sure each target row
+  matches at most one source row. With multiple matches, SQL Server doesn't
+  guarantee which source value it uses.
+- If result order matters, add `OrderBy` to the final query.
 
 ## Limitations
 
