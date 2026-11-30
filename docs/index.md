@@ -22,6 +22,10 @@ to route reads and writes by shard key.
 Building semantic search? See [AI and vector search](guide/36-ai-and-vector-search.md) to store
 embeddings and find nearest neighbors in PostgreSQL with pgvector or SQL Server 2025+.
 
+Using PostgreSQL 19? [Insert or return an existing row](guide/17-insert-statement.md#postgresql-19-insert-or-return-an-existing-row),
+[control how window functions handle NULLs](guide/11-window-functions.md#postgresql-19-window-null-treatment),
+or [export JSON with native COPY](connecting-providers/postgres.md#native-json-copy-export-postgresql-19).
+
 ## Documentation
 
 ### Getting started

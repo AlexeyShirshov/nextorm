@@ -1,6 +1,6 @@
 # Next ORM
 
-[![NuGet](https://img.shields.io/nuget/vpre/nextorm?logo=nuget)](https://www.nuget.org/packages/nextorm)
+[![NuGet](https://img.shields.io/nuget/v/nextorm?logo=nuget)](https://www.nuget.org/packages/nextorm)
 [![Build](https://github.com/AlexeyShirshov/nextorm/actions/workflows/dotnet.yml/badge.svg)](https://github.com/AlexeyShirshov/nextorm/actions/workflows/dotnet.yml)
 [![Docs](https://github.com/AlexeyShirshov/nextorm/actions/workflows/docs.yml/badge.svg)](https://alexeyshirshov.github.io/nextorm/)
 [![License: MIT](https://img.shields.io/github/license/AlexeyShirshov/nextorm)](https://github.com/AlexeyShirshov/nextorm/blob/main/LICENSE)
@@ -25,6 +25,9 @@ without requiring an entity class.
   [stream JSON or CSV](https://alexeyshirshov.github.io/nextorm/guide/30-streaming-data.html)
   without creating a result object for each row.
 * **Six database engines** — SQLite, SQL Server, PostgreSQL, MySQL, MariaDB, ClickHouse, plus a built-in in-memory provider.
+* **PostgreSQL 19** — use [`INSERT … ON CONFLICT DO SELECT`](https://alexeyshirshov.github.io/nextorm/guide/17-insert-statement.html#postgresql-19-insert-or-return-an-existing-row)
+  to insert or return an existing row, set `IGNORE NULLS` or `RESPECT NULLS` on supported
+  window functions, and export JSON with native `COPY`.
 * **Sharding** — [route reads and writes by shard key](https://alexeyshirshov.github.io/nextorm/guide/35-sharding-and-horizontal-partitioning.html)
   to tables or schemas across database servers.
 * **Vector search** — use the same [`VectorSearch` API](https://alexeyshirshov.github.io/nextorm/guide/36-ai-and-vector-search.html)
@@ -45,8 +48,7 @@ dotnet add package nextorm
 dotnet add package nextorm.sqlite   # pick one provider
 ```
 
-Use `--prerelease` only if you want to install a preview. Package Manager Console equivalent:
-`Install-Package nextorm`.
+Package Manager Console equivalent: `Install-Package nextorm`.
 
 | Package | Provider | Driver |
 |---|---|---|
