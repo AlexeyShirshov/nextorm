@@ -25,7 +25,7 @@ internal static class BatchReadExpression
         {
             BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse } logical
                 => IsSupportedPredicate(row, logical.Left) && IsSupportedPredicate(row, logical.Right),
-            BinaryExpression comparison when IsMappedCaptureComparison(row, comparison) || IsMappedNullCheck(row, comparison) => true,
+            BinaryExpression comparison when IsSupportedMappedReadComparison(row, comparison) => true,
             UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: MemberExpression column }
                 => IsMappedBooleanColumn(row, column),
             UnaryExpression
@@ -34,9 +34,13 @@ internal static class BatchReadExpression
                 Operand: BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse } group,
             } => IsSupportedPredicate(row, group),
             UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: BinaryExpression comparison }
-                => IsMappedCaptureComparison(row, comparison) || IsMappedNullCheck(row, comparison),
+                => IsSupportedMappedReadComparison(row, comparison),
             _ => IsSupported(row, node),
         };
+
+    private static bool IsSupportedMappedReadComparison(ParameterExpression row, BinaryExpression comparison)
+        => IsMappedCaptureComparison(row, comparison) || IsMappedNullCheck(row, comparison)
+            || IsMappedColumnComparison(row, comparison);
 
     internal static bool IsMappedBooleanColumn(ParameterExpression row, Expression node)
         => node is MemberExpression && node.Type == typeof(bool) && IsColumn(row, node);

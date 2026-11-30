@@ -59,6 +59,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Direct Boolean mutation predicates.** Admit a direct mapped `bool` column and its negation in `UPDATE` and `DELETE`, including in compound predicates. Count each column check toward the predicate budget without expecting placeholders. Keep computed and nullable operands on the existing path.
 - [x] **Column-to-column mutation comparisons.** Admit built-in comparisons between two direct mapped columns of the same supported integer or Boolean type in `UPDATE` and `DELETE`. Count them toward the predicate budget without expecting placeholders. Keep computed, nullable, and mixed-type operands on the existing path.
 - [x] **Decimal column-to-column mutation comparisons.** Apply the same rule to two direct, nonnullable mapped `decimal` columns with a built-in comparison. Keep decimal arithmetic, nullable comparisons, and converters on the existing path.
+- [x] **Column-to-column read comparisons.** Use the same proof in read predicates to admit two direct, nonnullable mapped `decimal` columns and negation of a supported column comparison. Keep computed and nullable operands on the existing path for the new shapes.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -390,3 +391,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - SQLite reused both mutation templates and the complete executable. The update bound a different ID and decimal assignment. The delete compared current database values and removed the row whose ceiling had fallen below its amount since the first execution.
 - The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 139 selected cases: 83 SQLite, 28 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and three MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## Column-to-column read comparison evidence
+
+- SQLite used separate L1 templates and L2 executables for the direct and negated comparisons of mapped `decimal` columns. Repeat executions bound different ID thresholds and read updated table values. Moving the direct read after a sibling query reused its L1 template.
+- A local `net11.0` integration build passed without warnings. The same binaries passed all 139 selected cases: 68 SQLite explicit batch cache cases, 15 SQLite temporary table batch cases, 28 PostgreSQL 17.12 cases, 25 SQL Server 2025 (17.0.5065.9) cases, and three MySQL 8.4.11 cases. Every selected native xUnit case ID had one passing outcome and no skips.

@@ -495,16 +495,7 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     public void DecimalColumnMutationPredicatesReuseTemplatesAndReadCurrentValues()
     {
         using var context = OpenDatabase();
-        using (var setup = context.CreateCommand("""
-            CREATE TABLE batch_cache_419_decimal_limits (
-                id INTEGER PRIMARY KEY, amount DECIMAL(12,2) NOT NULL, ceiling DECIMAL(12,2) NOT NULL
-            );
-            INSERT INTO batch_cache_419_decimal_limits VALUES
-                (1, 1.50, 10.00), (2, 2.50, 20.00), (3, 30.25, 30.00), (4, 40.00, 40.00);
-            """))
-        {
-            setup.ExecuteNonQuery();
-        }
+        SeedDecimalLimits(context);
 
         List<decimal> Run(int id, decimal amount) => context.CreateBatchBuilder()
             .Update(context.CreateUpdateBuilder<DecimalLimitRow>()
@@ -523,6 +514,59 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
         context.From<DecimalLimitRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2);
+    }
+
+    [Fact]
+    public void DecimalColumnReadPredicatesReuseTemplatesAndKeepNegationDistinct()
+    {
+        using var context = OpenDatabase();
+        SeedDecimalLimits(context);
+
+        QueryCommand<int> ReadIds(int minimum, bool negated = false)
+        {
+            var rows = context.From<DecimalLimitRow>();
+            return (negated
+                ? rows.Where(row => !(row.Amount < row.Ceiling) && row.Id >= minimum)
+                : rows.Where(row => row.Amount < row.Ceiling && row.Id >= minimum))
+                .Select(row => row.Id);
+        }
+
+        List<int> Run(int minimum, bool negated = false) =>
+            context.CreateBatchBuilder().Query(ReadIds(minimum, negated)).ToList();
+
+        Run(2).Should().Equal(2);
+        var templates = context.BatchReadTemplateHits;
+        using var raiseCeiling = context.CreateCommand("UPDATE batch_cache_419_decimal_limits SET ceiling = 41 WHERE id = 4");
+        raiseCeiling.ExecuteNonQuery();
+        Run(4).Should().Equal(4);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Run(3, negated: true).Should().Equal(3);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        Run(4, negated: true).Should().BeEmpty();
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+
+        var sibling = context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id);
+        var moved = context.CreateBatchBuilder().AddQuery(sibling).AddQuery(ReadIds(4)).Execute();
+        moved.Read<int>().Should().Equal(1, 2);
+        moved.Read<int>().Should().Equal(4);
+        context.BatchReadTemplateHits.Should().Be(templates + 3);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    private static void SeedDecimalLimits(DataContext context)
+    {
+        using var setup = context.CreateCommand("""
+            CREATE TABLE batch_cache_419_decimal_limits (
+                id INTEGER PRIMARY KEY, amount DECIMAL(12,2) NOT NULL, ceiling DECIMAL(12,2) NOT NULL
+            );
+            INSERT INTO batch_cache_419_decimal_limits VALUES
+                (1, 1.50, 10.00), (2, 2.50, 20.00), (3, 30.25, 30.00), (4, 40.00, 40.00);
+            """);
+        setup.ExecuteNonQuery();
     }
 
     [Fact]
