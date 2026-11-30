@@ -45,8 +45,11 @@ and adds SQL Server change capture. Packages target .NET 10 and .NET 11.
 - Compatible implicit query plans can be shared across independent contexts. Repeated explicit
   batches reuse eligible SQL step templates and compatible executable commands on the same
   connection. Each execution binds fresh values and still runs every step.
-- Eligible `AcrossBuckets()` list and array reads are batched per shard on supported providers.
-  Each bucket still returns its own result. See the [sharding guide](docs/guide/35-sharding-and-horizontal-partitioning.md#execution-and-parallelism).
+- **Sharding:** Query plans, mapping metadata, and row materializers are cached separately for
+  each bucket's mapping variant. In this release, `AcrossBuckets()` also batches eligible list
+  and array reads per shard on supported providers while returning separate results for each bucket.
+  See [how the cache is scoped by bucket](docs/guide/35-sharding-and-horizontal-partitioning.md#cache-identity-and-rebalancing)
+  and [how reads are batched by shard](docs/guide/35-sharding-and-horizontal-partitioning.md#execution-and-parallelism).
 - ClickHouse integration tests now verify reads through `remote`, `cluster`, `file`, and `s3`.
   See the [tested table-function scenarios](docs/guide/provider-specific-sql/clickhouse.md#table-functions).
 
@@ -55,7 +58,7 @@ and adds SQL Server change capture. Packages target .NET 10 and .NET 11.
 - A computed name passed to `TableAlias.GetColumn` no longer reuses a cached plan for the
   previous column ([#424](https://github.com/AlexeyShirshov/nextorm/issues/424)).
 
-[Changes since 1.0.11](https://github.com/AlexeyShirshov/nextorm/compare/v1.0.11...v1.1.0)
+[Changes since 1.0.11](https://github.com/AlexeyShirshov/nextorm/compare/v1.0.11...v1.1)
 
 ## 1.0.11 — 2026-11-22
 
