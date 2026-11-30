@@ -68,10 +68,7 @@ public sealed class PostgresWindowNullTreatmentLiveTests
     [Fact]
     public void WindowNullTreatment_OnPg19_InlineMatrix()
     {
-        PostgresContainer.IsExternallyConfigured.Should().BeTrue("the PG19 test requires the private external endpoint");
-        using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
-        connection.Open();
-        connection.PostgreSqlVersion.Should().Be(new Version(19, 0));
+        using var connection = PostgresContainer.OpenExternalPostgres19();
         Seed(connection);
         using var context = new Pg19Context(connection);
         var e = context.From<D403WindowRow>();
@@ -114,10 +111,7 @@ public sealed class PostgresWindowNullTreatmentLiveTests
     [Fact]
     public void WindowNullTreatment_OnPg19_NamedMatrix()
     {
-        PostgresContainer.IsExternallyConfigured.Should().BeTrue("the PG19 test requires the private external endpoint");
-        using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
-        connection.Open();
-        connection.PostgreSqlVersion.Should().Be(new Version(19, 0));
+        using var connection = PostgresContainer.OpenExternalPostgres19();
         Seed(connection);
         using var context = new Pg19Context(connection);
         var e = context.From<D403WindowRow>();

@@ -11,9 +11,7 @@ public sealed class PostgresWindowPlanReuseLiveTests
     [Fact]
     public void Pg19_WindowPlanReuse_PreservesEachNullTreatment()
     {
-        using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
-        connection.Open();
-        connection.PostgreSqlVersion.Major.Should().Be(19);
+        using var connection = PostgresContainer.OpenExternalPostgres19();
         using (var seed = connection.CreateCommand())
         {
             seed.CommandText = """

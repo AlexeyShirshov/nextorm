@@ -103,21 +103,18 @@ public sealed class C01ConflictSelectLiveTests
 
         public Scenario()
         {
-            if (!PostgresContainer.IsExternallyConfigured)
-                throw new InvalidOperationException("C01 requires the explicitly configured external PostgreSQL 19 endpoint.");
-
+            using var connection = PostgresContainer.OpenExternalPostgres19();
             _external = PostgresContainer.ConnectionString;
-            using var connection = new NpgsqlConnection(_external);
-            connection.Open();
-            connection.PostgreSqlVersion.Should().Be(new Version(19, 0));
-            Execute($"""
+            using var command = connection.CreateCommand();
+            command.CommandText = $"""
                 CREATE SCHEMA {Schema};
                 CREATE TABLE {Schema}.c01_rows (row_key text PRIMARY KEY, payload text NOT NULL);
                 CREATE FUNCTION {Schema}.reject_update() RETURNS trigger LANGUAGE plpgsql
                 AS $$ BEGIN RAISE EXCEPTION 'C01 must not execute UPDATE'; END; $$;
                 CREATE TRIGGER reject_update BEFORE UPDATE ON {Schema}.c01_rows
                     FOR EACH ROW EXECUTE FUNCTION {Schema}.reject_update();
-                """);
+                """;
+            command.ExecuteNonQuery();
         }
 
         public C01Context OpenContext()
