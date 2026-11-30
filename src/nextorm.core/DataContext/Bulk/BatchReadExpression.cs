@@ -25,10 +25,7 @@ internal static class BatchReadExpression
         {
             BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse } logical
                 => IsSupportedPredicate(row, logical.Left) && IsSupportedPredicate(row, logical.Right),
-            BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.Equal or ExpressionType.NotEqual } nullCheck
-                when IsMappedNullCheck(row, nullCheck.Left, nullCheck.Right)
-                    || IsMappedNullCheck(row, nullCheck.Right, nullCheck.Left) => true,
-            BinaryExpression comparison when IsMappedCaptureComparison(row, comparison) => true,
+            BinaryExpression comparison when IsMappedCaptureComparison(row, comparison) || IsMappedNullCheck(row, comparison) => true,
             UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: MemberExpression column }
                 when column.Type == typeof(bool) => IsColumn(row, column),
             UnaryExpression
@@ -37,16 +34,41 @@ internal static class BatchReadExpression
                 Operand: BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse } group,
             } => IsSupportedPredicate(row, group),
             UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: BinaryExpression comparison }
-                => IsMappedCaptureComparison(row, comparison),
+                => IsMappedCaptureComparison(row, comparison) || IsMappedNullCheck(row, comparison),
             _ => IsSupported(row, node),
         };
 
     // A literal null fixes the SQL's null-test shape. A nullable capture can change that shape.
-    private static bool IsMappedNullCheck(ParameterExpression row, Expression column, Expression value)
-        => value is ConstantExpression { Value: null }
-            && column is MemberExpression && column.Type == value.Type
-            && Nullable.GetUnderlyingType(column.Type) is { } underlying && IsScalar(underlying)
-            && IsColumn(row, column);
+    private static bool IsMappedNullCheck(ParameterExpression row, BinaryExpression comparison)
+    {
+        if (comparison is not { Conversion: null, NodeType: ExpressionType.Equal or ExpressionType.NotEqual })
+            return false;
+
+        // String and decimal comparisons can carry their CLR operator. Exclude custom operators.
+        var method = comparison.Method;
+        if (method is not null && (!method.IsSpecialName
+            || method.Name != (comparison.NodeType == ExpressionType.Equal ? "op_Equality" : "op_Inequality")))
+        {
+            return false;
+        }
+
+        return IsMappedNullOperand(row, comparison.Left, comparison.Right, method?.DeclaringType)
+            || IsMappedNullOperand(row, comparison.Right, comparison.Left, method?.DeclaringType);
+    }
+
+    private static bool IsMappedNullOperand(ParameterExpression row, Expression column, Expression value, Type? operatorType)
+    {
+        if (value is not ConstantExpression { Value: null }
+            || column is not MemberExpression || column.Type != value.Type || !IsColumn(row, column))
+        {
+            return false;
+        }
+
+        var underlying = Nullable.GetUnderlyingType(column.Type);
+        var valueType = underlying ?? column.Type;
+        return (operatorType is null || operatorType == valueType)
+            && (valueType == typeof(string) || underlying is not null && (underlying == typeof(decimal) || IsScalar(underlying)));
+    }
 
     private static bool IsSupportedProjection(ParameterExpression row, Expression body, bool allowTimeOnly, SelectExpression[]? preparedColumns)
     {

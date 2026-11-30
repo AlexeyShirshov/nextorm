@@ -2212,6 +2212,29 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchReusesLiteralNullPredicatesOnTextAndDecimalColumns()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        BatchCacheMappedProjection.Seed(context);
+        var token = TestContext.Current.CancellationToken;
+        Task<List<int>> Run(int minimum) => context.CreateBatchBuilder()
+            .Query(BatchCacheMappedProjection.ReadIdsWithMissingValues(context, minimum)).ToListAsync(token);
+
+        (await Run(2)).Should().Equal(2);
+        var templates = context.BatchReadTemplateHits;
+        await using (var update = context.CreateCommand("UPDATE batch_cache_419_projection SET label = 'second' WHERE id = 2"))
+        {
+            await update.ExecuteNonQueryAsync(token);
+        }
+
+        (await Run(1)).Should().Equal(1);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
+    [Fact]
     public async Task NativeBatchRebindsDirectAndNegatedDecimalComparisons()
     {
         using var context = OpenDatabase();
@@ -2814,6 +2837,10 @@ internal static class BatchCacheMappedProjection
 
     internal static QueryCommand<int> ReadIdsByRebate(DataContext context, decimal? rebate)
         => context.From<Row>().Where(row => row.Rebate == rebate).Select(row => row.Id);
+
+    internal static QueryCommand<int> ReadIdsWithMissingValues(DataContext context, int minimum)
+        => context.From<Row>().Where(row => row.Id >= minimum && (row.Label == null || !(row.Rebate != null)))
+            .Select(row => row.Id);
 
     internal static QueryCommand<int> ReadIdsByAdjustedAmount(DataContext context, decimal minimum)
         => context.From<Row>().Where(row => row.Amount >= minimum + 5m).Select(row => row.Id);
