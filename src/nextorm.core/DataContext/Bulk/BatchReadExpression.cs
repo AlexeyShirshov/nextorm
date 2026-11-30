@@ -105,6 +105,7 @@ internal static class BatchReadExpression
         var valueType = underlying ?? type;
         return valueType == typeof(string) || valueType == typeof(decimal) || valueType == typeof(byte[])
             || valueType == typeof(float) || valueType == typeof(double)
+            || valueType == typeof(uint) || valueType == typeof(ulong)
             || valueType == typeof(DateTime) || valueType == typeof(DateTimeOffset) || valueType == typeof(Guid)
             || valueType == typeof(TimeSpan)
             || (allowTimeOnly && valueType == typeof(TimeOnly))

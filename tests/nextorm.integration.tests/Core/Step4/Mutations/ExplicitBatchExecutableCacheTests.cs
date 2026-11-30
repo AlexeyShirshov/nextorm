@@ -2826,6 +2826,44 @@ internal static class BatchCacheMappedProjection
 public sealed class MySqlExplicitBatchExecutableCacheTests
 {
     [Fact]
+    public void UnsignedProjectionsReuseTemplatesWithoutNarrowingOrLosingNulls()
+    {
+        var provider = MySqlTestProvider.Instance;
+        Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
+        using var context = (DataContext)provider.CreateContext();
+        context.EnsureConnectionOpen();
+        using (var setup = context.CreateCommand("""
+            CREATE TEMPORARY TABLE batch_cache_419_unsigned (
+                id INTEGER PRIMARY KEY, value32 INT UNSIGNED NOT NULL, value64 BIGINT UNSIGNED NOT NULL,
+                optional32 INT UNSIGNED, optional64 BIGINT UNSIGNED
+            );
+            INSERT INTO batch_cache_419_unsigned VALUES
+                (1, 0, 9223372036854775808, NULL, 0),
+                (2, 4294967295, 18446744073709551615, 4294967295, NULL);
+            """))
+        {
+            setup.ExecuteNonQuery();
+        }
+
+        List<UnsignedProjection> ReadValues(int id) => context.CreateBatchBuilder()
+            .Query(context.From<UnsignedRow>().Where(row => row.Id == id)
+                .Select(row => new UnsignedProjection(row.Value32, row.Value64, row.Optional32, row.Optional64)))
+            .ToList();
+        ReadValues(1).Should().Equal(new UnsignedProjection(0, 9_223_372_036_854_775_808UL, null, 0));
+        var templates = context.BatchReadTemplateHits;
+        ReadValues(2).Should().Equal(new UnsignedProjection(uint.MaxValue, ulong.MaxValue, uint.MaxValue, null));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        List<ulong?> ReadOptional(int id) => context.CreateBatchBuilder()
+            .Query(context.From<UnsignedRow>().Where(row => row.Id == id).Select(row => row.Optional64)).ToList();
+        ReadOptional(1).Should().Equal(0UL);
+        ReadOptional(2).Should().Equal(new ulong?[] { null });
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
     public void ChangedLoweredLiteralCannotReuseTheOldExecutable()
     {
         var provider = MySqlTestProvider.Instance;
@@ -2888,6 +2926,27 @@ public sealed class MySqlExplicitBatchExecutableCacheTests
         context.BatchUpdateTemplateHits.Should().Be(0);
         context.BatchExecutableCacheHits.Should().Be(1);
         context.From<Row>().OrderBy(row => row.Id).Select(row => row.Label).ToList().Should().Equal("two", "one");
+    }
+
+    private sealed record UnsignedProjection(uint Value32, ulong Value64, uint? Optional32, ulong? Optional64);
+
+    [Table("batch_cache_419_unsigned")]
+    private sealed class UnsignedRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("value32")]
+        public uint Value32 { get; set; }
+
+        [Column("value64")]
+        public ulong Value64 { get; set; }
+
+        [Column("optional32")]
+        public uint? Optional32 { get; set; }
+
+        [Column("optional64")]
+        public ulong? Optional64 { get; set; }
     }
 
     [Table("batch_cache_419_literal")]
