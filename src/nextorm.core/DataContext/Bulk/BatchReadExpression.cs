@@ -91,7 +91,7 @@ internal static class BatchReadExpression
             && IsColumn(row, expression)
             && (preparedColumns is null || (preparedColumns[index] is
                 {
-                    Converter: null, ProjectionItem: null, IsProjectionOutputReference: false,
+                     Converter: null, ProjectionItem: null, IsProjectionOutputReference: false, IsLobStreaming: false,
                     Expression: { } selected,
                 } prepared
                 && prepared.PropertyType == expression.Type && prepared.PropertyName == name
@@ -103,7 +103,7 @@ internal static class BatchReadExpression
     {
         var underlying = Nullable.GetUnderlyingType(type);
         var valueType = underlying ?? type;
-        return valueType == typeof(string) || valueType == typeof(decimal)
+        return valueType == typeof(string) || valueType == typeof(decimal) || valueType == typeof(byte[])
             || valueType == typeof(float) || valueType == typeof(double)
             || valueType == typeof(DateTime) || valueType == typeof(DateTimeOffset) || valueType == typeof(Guid)
             || (allowTimeOnly && valueType == typeof(TimeOnly))

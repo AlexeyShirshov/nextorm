@@ -2081,6 +2081,53 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchReusesBinaryProjectionsAndDistinguishesEmptyFromNull()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        var token = TestContext.Current.CancellationToken;
+        await using (var setup = context.CreateCommand("""
+            CREATE TEMP TABLE batch_cache_419_binary (
+                id INTEGER PRIMARY KEY, payload BYTEA NOT NULL, optional_payload BYTEA
+            );
+            INSERT INTO batch_cache_419_binary VALUES
+                (1, decode('00ff', 'hex'), NULL),
+                (2, decode('ff0001', 'hex'), decode('', 'hex'));
+            """))
+        {
+            await setup.ExecuteNonQueryAsync(token);
+        }
+
+        async Task<(byte[] Payload, byte[]? Optional)> ReadBoth(int id)
+        {
+            var rows = await context.CreateBatchBuilder()
+                .Query(context.From<BinaryRow>().Where(row => row.Id == id).Select(row => new { row.Payload, row.Optional }))
+                .ToListAsync(token);
+            var row = rows.Should().ContainSingle().Which;
+            return (row.Payload, row.Optional);
+        }
+
+        var first = await ReadBoth(1);
+        first.Payload.Should().Equal(0, 255);
+        first.Optional.Should().BeNull();
+        var templates = context.BatchReadTemplateHits;
+        var second = await ReadBoth(2);
+        second.Payload.Should().Equal(255, 0, 1);
+        second.Optional.Should().NotBeNull().And.BeEmpty();
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Task<List<byte[]?>> ReadOptional(int id) => context.CreateBatchBuilder()
+            .Query(context.From<BinaryRow>().Where(row => row.Id == id).Select(row => row.Optional))
+            .ToListAsync(token);
+        (await ReadOptional(2)).Should().ContainSingle().Which.Should().NotBeNull().And.BeEmpty();
+        (await ReadOptional(1)).Should().ContainSingle().Which.Should().BeNull();
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
     public async Task NativeBatchRebindsDirectAndNegatedDecimalComparisons()
     {
         using var context = OpenDatabase();
@@ -2481,6 +2528,19 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     private sealed class TemporarySchema { }
 
     private sealed record TimeProjection(TimeOnly RecordedTime, TimeOnly? OptionalTime);
+
+    [Table("batch_cache_419_binary")]
+    private sealed class BinaryRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("payload")]
+        public byte[] Payload { get; set; } = [];
+
+        [Column("optional_payload")]
+        public byte[]? Optional { get; set; }
+    }
 
     [Table("batch_cache_419_offsets")]
     private sealed class OffsetRow
