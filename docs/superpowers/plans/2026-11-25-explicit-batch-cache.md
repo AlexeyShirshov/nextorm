@@ -43,6 +43,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **PostgreSQL application-schema reads beside temporary objects.** Apply the same proof to plain, explicitly mapped schemas outside the reserved `pg_` namespace. Keep `pg_temp` reads scoped to the full batch.
 - [x] **SQLite attached-database reads beside temporary objects.** Reuse plain mapped reads from an explicitly named attached database. Match SQLite's case-insensitive `temp` qualifier and keep those reads scoped to the full batch.
 - [x] **SQLite unqualified reads beside differently named temporary objects.** Reuse a mapped read independently when all relevant temporary names are plain identifiers and none matches the read's table name case-insensitively. Keep reads scoped if a name matches or the mapping can normalize the table name.
+- [x] **Mapped nullable Boolean projections.** Reuse direct `bool?` columns in scalar and flat mapped projections. Preserve the existing paths for nullable Boolean predicates and computed projections.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -294,3 +295,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - A mapped read reused its standalone template after moving beside a changed temporary consumer. The dependent template and joined executable hit on an equivalent repeat and missed when the batch order and sibling changed. An uppercase temporary table name also shadowed its lowercase mapped name: the unqualified read returned current temporary rows and reused only the scoped template.
 - With deferred tables and views, the temporary consumer hit scoped L1 and the unrelated mapped read hit standalone L1. Implicit runs did not increment either counter.
 - The SQLite provider and core built for `net10.0` and `net11.0`. The frozen integration build passed all 73 selected in-process SQLite cases, with one passing outcome per native xUnit case ID and no skips. The PostgreSQL, SQL Server, and MySQL `wslc` containers were stopped, so those groups were not rerun for this change.
+
+## Mapped nullable Boolean projection evidence
+
+- A scalar `bool?` read reused L1 and L2 when the bound ID changed from a `NULL` row to a `false` row. After an update and a move to the second result, it reused L1, missed L2, and returned the current `NULL`. A flat projection also reused both caches and read the new `NULL`.
+- The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 122 selected cases: 74 SQLite, 21 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and two MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips. The server groups ran serially against authenticated endpoints on existing `wslc` containers.

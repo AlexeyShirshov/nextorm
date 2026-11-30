@@ -873,6 +873,46 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void NullableBooleanProjectionsReuseTemplatesAndReturnCurrentNulls()
+    {
+        using var context = OpenDatabase();
+        BatchCacheFlags.Seed(context);
+        QueryCommand<bool?> ReadFlag(int id) => context.From<BatchCacheFlags.Row>()
+            .Where(row => row.Id == id).Select(row => row.OptionalActive);
+        var cold = context.CreateBatchBuilder().Query(ReadFlag(1)).ToList();
+        cold.Should().Equal(new bool?[] { null });
+        var templates = context.BatchReadTemplateHits;
+        context.CreateBatchBuilder().Query(ReadFlag(2)).ToList().Should().Equal(false);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        var id = 2;
+        void CheckFlat(bool? expected)
+        {
+            var rows = context.CreateBatchBuilder()
+                .Query(context.From<BatchCacheFlags.Row>().Where(row => row.Id == id)
+                    .Select(row => new { row.Id, row.OptionalActive }))
+                .ToList();
+            rows.Should().ContainSingle().Which.OptionalActive.Should().Be(expected);
+        }
+
+        CheckFlat(false);
+
+        using var update = context.CreateCommand("UPDATE batch_cache_419_flags SET optional_active = NULL WHERE id = 2");
+        update.ExecuteNonQuery();
+        var sibling = context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id);
+        var moved = context.CreateBatchBuilder().AddQuery(sibling).AddQuery(ReadFlag(2)).Execute();
+        moved.Read<int>().Should().Equal(1, 2);
+        moved.Read<bool?>().Should().Equal(new bool?[] { null });
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        CheckFlat(null);
+        context.BatchReadTemplateHits.Should().Be(templates + 3);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
     public void DecimalReadPredicateRebindsDifferentScalesAndReusesTheTemplateAfterMoving()
     {
         using var context = OpenDatabase();
