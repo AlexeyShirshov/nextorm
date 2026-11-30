@@ -437,6 +437,30 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void DirectBooleanMutationPredicatesReuseTemplatesAndAffectCurrentRows()
+    {
+        using var context = OpenDatabase();
+        BatchCacheFlags.Seed(context);
+        List<int> Run(int id, int score) => context.CreateBatchBuilder()
+            .Update(context.CreateUpdateBuilder<BatchCacheFlags.Row>()
+                .Where(row => row.Active && row.Id == id).Set(row => row.Score, score))
+            .Delete(context.CreateDeleteBuilder<BatchCacheFlags.Row>().Where(row => !row.Active))
+            .Query(BatchCacheFlags.Scores(context)).ToList();
+
+        Run(1, 11).Should().Equal(11, 0);
+        var updates = context.BatchUpdateTemplateHits;
+        var deletes = context.BatchDeleteTemplateHits;
+        using var insert = context.CreateCommand("INSERT INTO batch_cache_419_flags VALUES (5, 0, FALSE, NULL)");
+        insert.ExecuteNonQuery();
+
+        Run(3, 33).Should().Equal(11, 33);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 1);
+        context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<BatchCacheFlags.Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 3);
+    }
+
+    [Fact]
     public void NullableBooleanMutationPredicatesKeepTheExistingNullSemanticsWithoutL1()
     {
         using var context = OpenDatabase();

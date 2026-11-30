@@ -43,7 +43,7 @@ internal sealed partial class QueryPlanner
         var (whereSql, bindings) = RenderPredicate(source, provider, null, prefix, lowering, capture: capture);
         var (sql, parametersOnMiss) = SqlMutationBuilder.MakeDelete(dialect, quoteIdentifiers, naming, command, whereSql, bindings,
             keywordCase, provider, MutationRenderKind.Batch, lowering, metadataProvider: _metadataProvider, capture: capture);
-        // Captured comparisons can share a slot, but each must emit a placeholder. Literal null checks emit none.
+        // Captured comparisons can share a slot, but each must emit a placeholder.
         if (capture.Finalize(sql, parametersOnMiss) is { } occurrences && occurrences.OccurrenceCount == predicate.Occurrences
             && BatchTemplateCache.Template.TryCreate(occurrences, parametersOnMiss, key.Step.Shape, prefix, position) is { } candidate)
         {
@@ -132,12 +132,15 @@ internal sealed partial class QueryPlanner
     private static int CountBatchMutationComparisons(ParameterExpression row, Expression node, int budget, out int occurrences)
     {
         occurrences = 0;
-        // A NOT wrapper does not emit another binding. Unwrap at most once per node for this
-        // eligibility walk; the original expression still determines the key and rendered SQL.
-        var binary = node is UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: BinaryExpression operand }
-            ? operand
-            : node as BinaryExpression;
-        if (budget == 0 || binary is not { Conversion: null })
+        if (budget == 0)
+            return 0;
+
+        // A NOT wrapper does not emit another binding. The original expression still determines the key and SQL.
+        var predicate = node is UnaryExpression { NodeType: ExpressionType.Not, Method: null } unary ? unary.Operand : node;
+        if (BatchReadExpression.IsMappedBooleanColumn(row, predicate))
+            return 1;
+
+        if (predicate is not BinaryExpression { Conversion: null } binary)
         {
             return 0;
         }

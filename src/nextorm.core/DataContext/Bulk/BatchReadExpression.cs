@@ -27,7 +27,7 @@ internal static class BatchReadExpression
                 => IsSupportedPredicate(row, logical.Left) && IsSupportedPredicate(row, logical.Right),
             BinaryExpression comparison when IsMappedCaptureComparison(row, comparison) || IsMappedNullCheck(row, comparison) => true,
             UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: MemberExpression column }
-                when column.Type == typeof(bool) => IsColumn(row, column),
+                => IsMappedBooleanColumn(row, column),
             UnaryExpression
             {
                 NodeType: ExpressionType.Not, Method: null,
@@ -37,6 +37,9 @@ internal static class BatchReadExpression
                 => IsMappedCaptureComparison(row, comparison) || IsMappedNullCheck(row, comparison),
             _ => IsSupported(row, node),
         };
+
+    internal static bool IsMappedBooleanColumn(ParameterExpression row, Expression node)
+        => node is MemberExpression && node.Type == typeof(bool) && IsColumn(row, node);
 
     // A literal null fixes the SQL's null-test shape. A nullable capture can change that shape.
     internal static bool IsMappedNullCheck(ParameterExpression row, BinaryExpression comparison)
