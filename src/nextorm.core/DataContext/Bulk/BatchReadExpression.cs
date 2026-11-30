@@ -42,14 +42,9 @@ internal static class BatchReadExpression
         => node is MemberExpression && node.Type == typeof(bool) && IsColumn(row, node);
 
     internal static bool IsMappedColumnComparison(ParameterExpression row, BinaryExpression comparison)
-        => comparison is
-        {
-            Method: null, Conversion: null, IsLifted: false,
-            NodeType: ExpressionType.Equal or ExpressionType.NotEqual
-                or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
-                or ExpressionType.LessThan or ExpressionType.LessThanOrEqual,
-            Left: MemberExpression left, Right: MemberExpression right,
-        } && left.Type == right.Type && IsScalar(left.Type) && IsColumn(row, left) && IsColumn(row, right);
+        => IsMappedComparison(comparison)
+            && comparison is { Left: MemberExpression left, Right: MemberExpression right }
+            && left.Type == right.Type && IsMappedComparisonType(left.Type) && IsColumn(row, left) && IsColumn(row, right);
 
     // A literal null fixes the SQL's null-test shape. A nullable capture can change that shape.
     internal static bool IsMappedNullCheck(ParameterExpression row, BinaryExpression comparison)
@@ -209,6 +204,11 @@ internal static class BatchReadExpression
     }
 
     internal static bool IsMappedCaptureComparison(ParameterExpression row, BinaryExpression comparison)
+        => IsMappedComparison(comparison)
+            && (IsMappedCaptureComparison(row, comparison.Left, comparison.Right)
+                || IsMappedCaptureComparison(row, comparison.Right, comparison.Left));
+
+    private static bool IsMappedComparison(BinaryExpression comparison)
         => comparison is
         {
             Conversion: null, IsLifted: false,
@@ -217,15 +217,15 @@ internal static class BatchReadExpression
                 or ExpressionType.LessThan or ExpressionType.LessThanOrEqual,
         } && (comparison.Method is null
             || comparison.Method is { IsSpecialName: true, DeclaringType: { } declaring } && declaring == typeof(decimal)
-                && comparison.Left.Type == typeof(decimal))
-        && (IsMappedCaptureComparison(row, comparison.Left, comparison.Right)
-            || IsMappedCaptureComparison(row, comparison.Right, comparison.Left));
+                 && comparison.Left.Type == typeof(decimal));
+
+    private static bool IsMappedComparisonType(Type type) => IsScalar(type) || type == typeof(decimal);
 
     // Neither a computed operand nor a name-only accessor proves a direct mapped comparison.
     // Decimal captures are eligible here as predicate operands, not as scalar expressions.
     private static bool IsMappedCaptureComparison(ParameterExpression row, Expression column, Expression value)
         => column is MemberExpression && column.Type == value.Type
-            && IsColumn(row, column) && (IsScalar(value.Type) || value.Type == typeof(decimal)) && IsDirectCapture(value);
+            && IsColumn(row, column) && IsMappedComparisonType(value.Type) && IsDirectCapture(value);
 
     private static bool IsDirectCapture(Expression node)
         => node is MemberExpression { Member: FieldInfo { IsStatic: false } field, Expression: ConstantExpression closure }

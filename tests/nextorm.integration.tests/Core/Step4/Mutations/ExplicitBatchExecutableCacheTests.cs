@@ -492,6 +492,40 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void DecimalColumnMutationPredicatesReuseTemplatesAndReadCurrentValues()
+    {
+        using var context = OpenDatabase();
+        using (var setup = context.CreateCommand("""
+            CREATE TABLE batch_cache_419_decimal_limits (
+                id INTEGER PRIMARY KEY, amount DECIMAL(12,2) NOT NULL, ceiling DECIMAL(12,2) NOT NULL
+            );
+            INSERT INTO batch_cache_419_decimal_limits VALUES
+                (1, 1.50, 10.00), (2, 2.50, 20.00), (3, 30.25, 30.00), (4, 40.00, 40.00);
+            """))
+        {
+            setup.ExecuteNonQuery();
+        }
+
+        List<decimal> Run(int id, decimal amount) => context.CreateBatchBuilder()
+            .Update(context.CreateUpdateBuilder<DecimalLimitRow>()
+                .Where(row => row.Amount < row.Ceiling && row.Id == id).Set(row => row.Amount, amount))
+            .Delete(context.CreateDeleteBuilder<DecimalLimitRow>().Where(row => row.Ceiling < row.Amount))
+            .Query(context.From<DecimalLimitRow>().OrderBy(row => row.Id).Select(row => row.Amount)).ToList();
+
+        Run(1, 3.25m).Should().Equal(3.25m, 2.50m, 40m);
+        var updates = context.BatchUpdateTemplateHits;
+        var deletes = context.BatchDeleteTemplateHits;
+        using var lowerCeiling = context.CreateCommand("UPDATE batch_cache_419_decimal_limits SET ceiling = 39.99 WHERE id = 4");
+        lowerCeiling.ExecuteNonQuery();
+
+        Run(2, 12.50m).Should().Equal(3.25m, 12.50m);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 1);
+        context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<DecimalLimitRow>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(1, 2);
+    }
+
+    [Fact]
     public void NullableBooleanMutationPredicatesKeepTheExistingNullSemanticsWithoutL1()
     {
         using var context = OpenDatabase();
@@ -1720,6 +1754,19 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     private sealed record ProjectedRow(int Key, int Points);
 
     private sealed record NullableIntegerProjection(int? OptionalInt, long? OptionalLong, short? OptionalShort, byte? OptionalByte);
+
+    [Table("batch_cache_419_decimal_limits")]
+    private sealed class DecimalLimitRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("amount")]
+        public decimal Amount { get; set; }
+
+        [Column("ceiling")]
+        public decimal Ceiling { get; set; }
+    }
 
     private sealed record FloatingPointProjection(float SingleValue, double DoubleValue, float? OptionalSingle, double? OptionalDouble);
 
