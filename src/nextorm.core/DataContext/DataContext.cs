@@ -1197,9 +1197,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             var resultType = source.Source.ResultType ?? typeof(object);
             if (source is ITempTableSource table)
             {
-                expanded.Add(BatchStepSpec.ForRaw(RenderDropTemporaryTable(read, table.Name)));
-                expanded.Add(BatchStepSpec.ForCreateTableAs(
-                    new CreateTableAsCommand(resultType, table.Name, temporary: true, table.Source, table.Options)));
+                var create = new CreateTableAsCommand(resultType, table.Name, temporary: true, table.Source, table.Options);
+                expanded.Add(BatchStepSpec.ForDeferredTableDrop(create, RenderDropTemporaryTable(read, table.Name)));
+                expanded.Add(BatchStepSpec.ForCreateTableAs(create));
             }
             else
             {
@@ -2129,9 +2129,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     // placeholder names never collide, which is what makes both the ;-joined SQLite fallback and the
     // per-command DbBatch parameters correct. The execution primitive lives on QueryExecutor.
     BatchPlan IBatchExecutor.RenderBatch(IReadOnlyList<BatchStepSpec> steps)
-        => RenderBatch(steps, null);
+        => RenderBatch(steps, null, explicitBatch: true);
 
-    private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources, IConnectionManager? resolvedManager = null)
+    private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources,
+        IConnectionManager? resolvedManager = null, bool explicitBatch = false)
     {
         if (!Dialect.SupportsBatch)
             throw new NotSupportedException(
@@ -2181,14 +2182,29 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         var statements = new List<BatchStatement>(steps.Count);
         var results = new List<BatchResultSpec>(resultCount);
         List<BatchStatement>? cleanup = null;
+        var cacheExecutable = explicitBatch && QueryCacheEnabled;
+        var cacheIndependentSteps = cacheExecutable && CanCacheIndependentBatchSteps(steps);
+        var batchProducers = cacheExecutable && !cacheIndependentSteps ? DescribeBatchTempProducers(steps) : null;
+        var tableVariablesOnly = batchProducers?.Values.All(static producer => producer.TableVariable) == true;
+        BatchReadScope? readScope = null;
+        HashSet<string>? comparableTempNames = null;
+        var scopeStart = -1;
+        var hasDeferredTableDrop = false;
 
         for (var i = 0; i < steps.Count; i++)
         {
             var step = steps[i];
+            if (cacheExecutable && !CanCacheBatchExecutable(step))
+                cacheExecutable = false;
             var start = accumulator.Count;
             string sql;
 
-            if (step.RawSql is { } rawSql)
+            if (step.DeferredTableDrop is { } deferredTableDrop)
+            {
+                hasDeferredTableDrop = true;
+                sql = deferredTableDrop.Sql;
+            }
+            else if (step.RawSql is { } rawSql)
             {
                 sql = rawSql;
             }
@@ -2231,12 +2247,82 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
             else if (step.Mutation is { } mutation)
             {
-                (sql, var mutationParameters) = BuildBatchMutationSql(mutation, provider, BatchParameterPrefix(i));
-                accumulator.AddRange(mutationParameters);
+                if (cacheIndependentSteps && mutation is InsertCommand insert
+                    && BatchInsertTemplate.TryRender(insert, Dialect, NamingConvention, QuoteIdentifiers, KeywordCase, provider, out var insertHit) is { } inserted)
+                {
+                    sql = inserted.Sql;
+                    accumulator.AddRange(inserted.Parameters);
+                    if (insertHit)
+                    {
+                        Interlocked.Increment(ref _batchInsertTemplateHits);
+                    }
+                }
+                else if (cacheIndependentSteps && mutation is DeleteCommand delete
+                    && _planner.TryRenderBatchDelete(delete, provider, BatchParameterPrefix(i), NamingConvention, QuoteIdentifiers, KeywordCase,
+                        out var deleteHit) is { } deleted)
+                {
+                    sql = deleted.Sql;
+                    accumulator.AddRange(deleted.Parameters);
+                    if (deleteHit)
+                    {
+                        Interlocked.Increment(ref _batchDeleteTemplateHits);
+                    }
+                }
+                else if (cacheIndependentSteps && mutation is UpdateCommand update
+                    && _planner.TryRenderBatchUpdate(update, provider, BatchParameterPrefix(i), NamingConvention, QuoteIdentifiers, KeywordCase,
+                        out var updateHit) is { } updated)
+                {
+                    sql = updated.Sql;
+                    accumulator.AddRange(updated.Parameters);
+                    if (updateHit)
+                    {
+                        Interlocked.Increment(ref _batchUpdateTemplateHits);
+                    }
+                }
+                else
+                {
+                    (sql, var mutationParameters) = BuildBatchMutationSql(mutation, provider, BatchParameterPrefix(i));
+                    accumulator.AddRange(mutationParameters);
+                }
             }
             else
             {
                 var query = step.Query!;
+                if (batchProducers is not null && scopeStart < 0)
+                {
+                    scopeStart = i;
+                    readScope = DescribeBatchReadScope(steps, scopeStart, batchProducers, route, statements, cleanup);
+                    if (readScope is not null && !tableVariablesOnly
+                        && Dialect is SqlDialectBase { BatchTemporaryNameComparer: { } comparer })
+                    {
+                        comparableTempNames = DescribeComparableBatchTempNames(batchProducers, comparer);
+                    }
+                }
+
+                BatchTemplateCache.EntryKey? readKey = readScope?.Entry(i - scopeStart);
+                if (cacheIndependentSteps && _planner.DescribeBatchRead(query, null) is { } independent)
+                    readKey = new BatchTemplateCache.EntryKey(independent, null, 0);
+                // Keep the mapped read's shape in the ordered scope for dependent siblings, but
+                // give the read itself a standalone entry when no producer can shadow its table.
+                else if (readKey is { } scoped && scoped.Step.IsIndependentOfBatchProducers(tableVariablesOnly, Dialect, comparableTempNames))
+                    readKey = new BatchTemplateCache.EntryKey(scoped.Step, null, 0);
+
+                if (readKey is { } key && _planner.TryRenderBatchRead(
+                    query, provider, BatchParameterPrefix(i), key, out var hit) is { } statement)
+                {
+                    if (hit)
+                    {
+                        if (key.Scope is null)
+                            Interlocked.Increment(ref _batchReadTemplateHits);
+                        else
+                            Interlocked.Increment(ref _batchScopedReadTemplateHits);
+                    }
+                    accumulator.AddRange(statement.Parameters);
+                    statements.Add(statement);
+                    results.Add(new BatchResultSpec(query, statement.Sql));
+                    continue;
+                }
+
                 var memberPrefix = BatchParameterPrefix(i);
                 string? generatedPrefix = null;
                 IParameterProvider statementProvider = provider;
@@ -2276,7 +2362,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 statements.Add(cleanup[i]);
         }
 
-        return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql, resolvedManager);
+        // A generated deferred-table DROP used to opt out as raw SQL. Enable L2 for this path
+        // only when both the drop/create pair and the complete set of reads were proven.
+        return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql,
+            cacheExecutable: cacheExecutable && (!hasDeferredTableDrop || readScope is not null),
+            resolvedManager: resolvedManager);
     }
 
     // The public batch can share session state across its steps. Only the independent SELECTs
@@ -2331,6 +2421,197 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         }
 
         return plan;
+    }
+
+    private int _batchReadTemplateHits;
+    private int _batchScopedReadTemplateHits;
+    private int _batchInsertTemplateHits;
+    private int _batchDeleteTemplateHits;
+    private int _batchUpdateTemplateHits;
+
+    internal int BatchReadTemplateHits => Volatile.Read(ref _batchReadTemplateHits);
+
+    internal int BatchScopedReadTemplateHits => Volatile.Read(ref _batchScopedReadTemplateHits);
+
+    internal int BatchInsertTemplateHits => Volatile.Read(ref _batchInsertTemplateHits);
+
+    internal int BatchDeleteTemplateHits => Volatile.Read(ref _batchDeleteTemplateHits);
+
+    internal int BatchUpdateTemplateHits => Volatile.Read(ref _batchUpdateTemplateHits);
+
+    private Dictionary<string, (QueryCommand? Definition, bool TableVariable)>? DescribeBatchTempProducers(IReadOnlyList<BatchStepSpec> steps)
+    {
+        Dictionary<string, (QueryCommand? Definition, bool TableVariable)>? producers = null;
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var step = steps[i];
+            if (!CanCacheBatchExecutable(step))
+                return null;
+            if (step.Query is not null)
+                continue;
+            // Admit typed definitions over proven plain sources. A deferred view must match the
+            // definition that was expanded into this batch, not just its generated name.
+            if (step.DeferredTableDrop is { } drop)
+            {
+                if (++i >= steps.Count || !ReferenceEquals(steps[i].CreateTableAs, drop.Create)
+                    || drop.Create is not { Temporary: true, Options.IfNotExists: false }
+                    || _planner.DescribeBatchRead(drop.Create.Source, null) is null)
+                {
+                    return null;
+                }
+
+                producers ??= new(StringComparer.Ordinal);
+                if (!producers.TryAdd(drop.Create.TargetName, (drop.Create.Source, false)))
+                    return null;
+                continue;
+            }
+
+            if (step.Capture is { } capture)
+            {
+                if (Dialect is not { SupportsOutputInto: true, BatchUsesJoinedCommand: true }
+                    || !IsPlainBatchCapture(capture))
+                {
+                    return null;
+                }
+
+                producers ??= new(StringComparer.Ordinal);
+                if (!producers.TryAdd(capture.VariableName, (null, true)))
+                    return null;
+                continue;
+            }
+
+            var (name, definition, deferred) = step switch
+            {
+                { CreateTableAs: { Temporary: true, Options.IfNotExists: false } table } => (table.TargetName, table.Source, false),
+                { Mutation: CreateTempViewCommand view } => (view.Name, view.Source, true),
+                _ => (null, null, false),
+            };
+            // An outer view can read an already-proven deferred view. The dictionary contains
+            // only earlier steps, and the planner checks both the dependency's name and definition.
+            // Do not infer a dependency from a name-only source in a producer.
+            if (name is null || definition is null
+                || _planner.DescribeBatchRead(definition, deferred && definition.From?.TemporarySource is not null ? producers : null) is null)
+                return null;
+            producers ??= new(StringComparer.Ordinal);
+            if (!producers.TryAdd(name, (deferred ? definition : null, false)))
+                return null;
+        }
+        return producers;
+    }
+
+    private bool IsPlainBatchCapture(BatchCaptureStep capture)
+    {
+        if (capture.Mutation.ReturningColumns is not { Count: > 0 } returning)
+        {
+            return false;
+        }
+
+        foreach (var column in returning)
+        {
+            var type = column.PropertyInfo.PropertyType;
+            if (column.Converter is not null || (type != typeof(decimal) && !BatchReadExpression.IsScalar(type)))
+            {
+                return false;
+            }
+        }
+
+        if (capture.Mutation is not InsertCommand insert)
+        {
+            return _planner.IsPlainBatchUpdateOrDelete(capture.Mutation, NamingConvention, QuoteIdentifiers, KeywordCase);
+        }
+
+        if (insert is not
+            {
+                RowCount: > 0, Columns.Count: > 0, Source: null, IdentityColumn: null,
+                OutputInto: null, DynamicColumns: null, IgnoreConflicts: false, KeepIdentity: false, IsBulkReturning: false,
+            } || insert.MappingVariant != MappingVariant.Default
+            || insert.RowCount > BatchInsertTemplate.MaxCachedBindings / insert.Columns.Count)
+        {
+            return false;
+        }
+
+        foreach (var column in insert.Columns)
+        {
+            if (column.Property.Converter is not null || column.Values.Count != insert.RowCount)
+            {
+                return false;
+            }
+
+            foreach (var value in column.Values)
+            {
+                if (value is not { IsDefault: false, IsColumn: false, Constant: int or long or short or byte or bool or decimal })
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private BatchReadScope? DescribeBatchReadScope(IReadOnlyList<BatchStepSpec> steps, int first,
+        Dictionary<string, (QueryCommand? Definition, bool TableVariable)> batchProducers, BatchRoute route,
+        List<BatchStatement> statements, List<BatchStatement>? cleanup)
+    {
+        var reads = new BatchTemplateCache.Key[steps.Count - first];
+        for (var i = 0; i < reads.Length; i++)
+        {
+            if (_planner.DescribeBatchRead(steps[first + i].Query!, batchProducers) is not { } key)
+                return null;
+            reads[i] = key;
+        }
+        return new BatchReadScope(route, Dialect.BatchUsesJoinedCommand, statements, reads, cleanup);
+    }
+
+    private static HashSet<string>? DescribeComparableBatchTempNames(
+        Dictionary<string, (QueryCommand? Definition, bool TableVariable)> producers, StringComparer comparer)
+    {
+        var names = new HashSet<string>(producers.Count, comparer);
+        foreach (var (name, producer) in producers)
+        {
+            if (producer.TableVariable)
+                continue;
+            if (!BatchReadExpression.IsPlainIdentifier(name))
+                return null;
+            names.Add(name);
+        }
+
+        return names;
+    }
+
+    private static bool CanCacheIndependentBatchSteps(IReadOnlyList<BatchStepSpec> steps)
+    {
+        foreach (var step in steps)
+        {
+            // Reject the whole standalone probe when a preceding step can create names or
+            // session state. Same-batch templates use a different key, not this store.
+            if (!CanCacheBatchExecutable(step) || step.CreateTableAs is not null || step.Capture is not null
+                || step.DeferredTableDrop is not null
+                || step.Mutation is not (null or InsertCommand or UpdateCommand or DeleteCommand)
+                || step.Mutation?.OutputInto is not null || step.Query?.HasDataModifyingCte == true)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool CanCacheBatchExecutable(BatchStepSpec step)
+    {
+        // Verbatim SQL can change session settings or command semantics outside this renderer.
+        if (step.RawSql is not null || step.Capture is { HasPlainColumnDefinitions: false }
+            || step.Query is { Cache: false } || step.CreateTableAs?.Source is { Cache: false })
+            return false;
+
+        return (step.Capture?.Mutation ?? step.Mutation) switch
+        {
+            null => true,
+            InsertCommand insert => insert.Source is not { Cache: false },
+            UpdateCommand update => update.Source.Cache,
+            DeleteCommand delete => delete.Condition is not { Cache: false },
+            CreateTempViewCommand view => view.Source.Cache,
+            _ => false, // Keep unclassified mutation sources on the fresh-executable path.
+        };
     }
 
     /// <summary>
@@ -2667,6 +2948,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // The disposable context also drops its owned scalar artifacts: they retain plan-cache keys, and
         // a disposed context must not keep anything alive through the fast path.
         _queryCache.ClearScalarArtifacts();
+        _executor.ClearBatchExecutableCache(disposing: true);
         _connectionManager.DisposeConnection();
         foreach (var hostManager in _hostConnectionManagers.Values)
             hostManager.DisposeConnection();
@@ -2864,8 +3146,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // The retained JSON writers reference no plan, but they belong to the same per-context cache
         // lifetime: a purge drops them so a disposed/purged context releases everything it compiled.
         _jsonRowWriters.Clear();
+        _executor.ClearBatchExecutableCache(disposing: false);
         _queryCache.PurgeQueryCache();
     }
+
+    internal int BatchExecutableCacheHits => _executor.BatchExecutableCacheHits;
 
     /// <summary>
     /// The context-owned compiled JSON row-writer cache. Test/evidence observability only: the cache is

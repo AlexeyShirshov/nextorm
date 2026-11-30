@@ -12,7 +12,7 @@ namespace NextORM.Sqlite;
 /// parameters, registers the SQLite function set on every connection and renders SQL through
 /// <c>SqliteDialect</c>.
 /// </summary>
-public class SqliteDataContext : DataContext, IBulkInsertPortableScope
+public class SqliteDataContext : DataContext, IBulkInsertPortableScope, IBatchTimeoutSource
 {
     /// <summary>
     /// Creates a SQLite context that owns a connection built lazily from
@@ -66,6 +66,10 @@ public class SqliteDataContext : DataContext, IBulkInsertPortableScope
         if (connection is SqliteConnection sqliteConnection)
             SQLiteFunctions.Register(sqliteConnection);
     }
+
+    // SqliteConnection.CreateCommand copies this value rather than referring to it on execution.
+    int? IBatchTimeoutSource.GetDefaultTimeout(DbConnection connection)
+        => (connection as SqliteConnection)?.DefaultTimeout;
 
     /// <inheritdoc/>
     public override ISqlDialect Dialect => SqliteDialect.Instance;

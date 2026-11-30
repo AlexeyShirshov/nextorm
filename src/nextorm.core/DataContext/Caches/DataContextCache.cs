@@ -158,6 +158,8 @@ public static class DataContextCache
         ProjectionAliasCache.Clear();
         QueryPlanner.ClearFromCache();
         QueryPlanStore.Clear();
+        BatchTemplateCache.Clear();
+        BatchExecutableCache.InvalidateAll();
         MemberInfoExtensions.ClearColumnNames();
         JoinIntoSpecHelpers.ClearIdentitySelectorCache();
     }

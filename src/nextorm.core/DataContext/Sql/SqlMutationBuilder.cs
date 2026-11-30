@@ -27,9 +27,10 @@ internal static class SqlMutationBuilder
     /// <param name="renderKind">How the statement is rendered. Only an ad-hoc or batch render lowers a text value into a literal (D4g); the default keeps the prepared path byte-identical.</param>
     /// <param name="captureInto">A batch-capture target: when set, the statement writes its returning columns into this table variable through <c>OUTPUT ... INTO</c> and emits no client output. <see langword="null"/> keeps every existing form unchanged.</param>
     /// <param name="metadataProvider">Resolves scope-specific metadata for the target and its columns.</param>
-    /// <returns>The rendered SQL and the parameters it references.</returns>
+    /// <param name="capture">Records planner-owned placeholders for an eligible plain VALUES batch step.</param>
     /// <param name="conflictPredicateSql">The translated conflict action condition, without the WHERE keyword.</param>
     /// <param name="conflictParameters">The parameters bound by the conflict action condition.</param>
+    /// <returns>The rendered SQL and the parameters it references.</returns>
     internal static (string Sql, List<Parameter> Parameters) MakeInsert(
         ISqlDialect dialect,
         bool quoteIdentifiers,
@@ -42,6 +43,7 @@ internal static class SqlMutationBuilder
         MutationRenderKind renderKind = MutationRenderKind.Prepared,
         OutputIntoClause? captureInto = null,
         IEntityMetadataProvider? metadataProvider = null,
+        SqlParameterTemplateCapture? capture = null,
         string? conflictPredicateSql = null,
         IReadOnlyList<Parameter>? conflictParameters = null)
     {
@@ -69,12 +71,20 @@ internal static class SqlMutationBuilder
 
             var returningColumns = RenderReturningColumns(dialect, quoteIdentifiers, namingConvention, command, command.MappingVariant, metadataProvider);
 
+            SqlParameterTemplateRecorder? recorder = null;
             if (command.Source is not null)
                 RenderSourceInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, sourceSql, sourceParameters, parameters, keywordCase, overrideIdentity, emitConflictDoNothing, captureInto, metadataProvider, conflictPredicateSql);
             else if (command.Columns.Count == 0 && command.DynamicColumns is null)
                 RenderDefaultValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, keywordCase, captureInto, metadataProvider, conflictPredicateSql);
             else
-                RenderValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, parameters, keywordCase, command.MappingVariant == MappingVariant.Default || parameterProvider is PrefixedParameterProvider ? parameterProvider : new PrefixedParameterProvider(parameterProvider ?? new DefaultParameterProvider(), command.MappingVariant.ParameterPrefix), overrideIdentity, emitConflictDoNothing, lowering, captureInto, metadataProvider, conflictPredicateSql);
+            {
+                // Captured offsets describe this writer, not a later batch or identity wrapper.
+                if (!command.KeepIdentity && command.OutputInto is null && command.DynamicColumns is null)
+                {
+                    recorder = capture?.CreateFragment();
+                }
+                RenderValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, parameters, keywordCase, command.MappingVariant == MappingVariant.Default || parameterProvider is PrefixedParameterProvider ? parameterProvider : new PrefixedParameterProvider(parameterProvider ?? new DefaultParameterProvider(), command.MappingVariant.ParameterPrefix), overrideIdentity, emitConflictDoNothing, lowering, captureInto, metadataProvider, recorder, conflictPredicateSql);
+            }
 
             if (conflictParameters is not null)
                 parameters.AddRange(conflictParameters);
@@ -86,7 +96,12 @@ internal static class SqlMutationBuilder
 
             sql = WrapTableVariableReadBack(sql, dialect, quoteIdentifiers, namingConvention, command.OutputInto, keywordCase, command.MappingVariant, metadataProvider);
 
-            return (sql, lowering.Project(parameters));
+            var bindings = lowering.Project(parameters);
+            if (recorder is not null && bindings.Count == parameters.Count)
+            {
+                capture!.RegisterFragment(sql, recorder);
+            }
+            return (sql, bindings);
         }
         finally
         {
@@ -180,6 +195,7 @@ internal static class SqlMutationBuilder
         MutationParameterLowering lowering,
         OutputIntoClause? captureInto,
         IEntityMetadataProvider? metadataProvider,
+        SqlParameterTemplateRecorder? recorder,
         string? conflictPredicateSql)
     {
         parameterProvider ??= new DefaultParameterProvider();
@@ -200,7 +216,7 @@ internal static class SqlMutationBuilder
 
         writer.Append(SqlKeywords.Of(keywordCase, " values "));
 
-        AppendValuesRows(writer, dialect, quoteIdentifiers, namingConvention, command.Columns, command.RowCount, parameters, keywordCase, parameterProvider, lowering, command.DynamicColumns);
+        AppendValuesRows(writer, dialect, quoteIdentifiers, namingConvention, command.Columns, command.RowCount, parameters, keywordCase, parameterProvider, lowering, command.DynamicColumns, recorder);
 
         if (emitConflictDoNothing)
             writer.Append(dialect.MakeOnConflictDoNothing(keywordCase));
@@ -355,6 +371,7 @@ internal static class SqlMutationBuilder
     /// <param name="metadataProvider">Resolves scope-specific metadata for the target and its columns.</param>
     /// <returns>The rendered SQL and the parameters it references.</returns>
     /// <param name="renderKeySelection">Renders the bounded key query with the supplied projection, when needed.</param>
+    /// <param name="capture">Carries the recorded predicate of a plain predicate-only batch delete.</param>
     internal static (string Sql, List<Parameter> Parameters) MakeDelete(
         ISqlDialect dialect,
         bool quoteIdentifiers,
@@ -368,7 +385,8 @@ internal static class SqlMutationBuilder
         MutationParameterLowering? lowering = null,
         OutputIntoClause? captureInto = null,
         IEntityMetadataProvider? metadataProvider = null,
-        Func<string, string>? renderKeySelection = null)
+        Func<string, string>? renderKeySelection = null,
+        SqlParameterTemplateCapture? capture = null)
     {
         lowering ??= MutationParameterLowering.For(dialect, renderKind);
         var writer = StringBuilderPool.Shared.Get();
@@ -448,9 +466,17 @@ internal static class SqlMutationBuilder
 
             // The key form still carries the target entity's global filter: it is appended after the key
             // equalities so the row is matched by key AND filter.
+            SqlParameterTemplateRecorder? recorder = null;
             if (!string.IsNullOrEmpty(whereSql))
             {
-                writer.Append(SqlKeywords.Of(keywordCase, wroteWhere ? " and " : " where ")).Append(whereSql);
+                writer.Append(SqlKeywords.Of(keywordCase, wroteWhere ? " and " : " where "));
+                if (capture is not null && command is { Keys: null, BoundedKeys: null, OutputInto: null }
+                    && captureInto is null && capture.TryGetFragment(whereSql, out var predicateRecorder))
+                {
+                    recorder = capture.CreateFragment();
+                    recorder.AppendOccurrences(predicateRecorder, writer.Length);
+                }
+                writer.Append(whereSql);
                 wroteWhere = true;
             }
 
@@ -466,7 +492,12 @@ internal static class SqlMutationBuilder
                 writer.Append(suffix);
 
             var deleteSql = WrapTableVariableReadBack(writer.ToString(), dialect, quoteIdentifiers, namingConvention, command.OutputInto, keywordCase, command.MappingVariant, metadataProvider);
-            return (deleteSql, lowering.Project(parameters));
+            var bindings = lowering.Project(parameters);
+            if (recorder is not null && bindings.Count == parameters.Count)
+            {
+                capture!.RegisterFragment(deleteSql, recorder);
+            }
+            return (deleteSql, bindings);
         }
         finally
         {
@@ -494,6 +525,7 @@ internal static class SqlMutationBuilder
     /// <param name="lowering">The lowering the statement's <c>SET</c>/<c>WHERE</c> fragments were rendered with, or <see langword="null"/> to resolve one from <paramref name="renderKind"/>. A caller that renders the fragments itself passes its instance so their occurrences and the key values accumulate on one projection.</param>
     /// <param name="captureInto">A batch-capture target: when set, the updated rows are written into this table variable through <c>OUTPUT ... INTO</c> and no client output or automatic read-back is emitted.</param>
     /// <param name="metadataProvider">Resolves scope-specific metadata for the target and its columns.</param>
+    /// <param name="capture">Carries the recorded assignments and predicate of a plain batch update.</param>
     /// <returns>The rendered SQL and the parameters it references.</returns>
     internal static (string Sql, List<Parameter> Parameters) MakeUpdate(
         ISqlDialect dialect,
@@ -508,7 +540,8 @@ internal static class SqlMutationBuilder
         MutationRenderKind renderKind = MutationRenderKind.Prepared,
         MutationParameterLowering? lowering = null,
         OutputIntoClause? captureInto = null,
-        IEntityMetadataProvider? metadataProvider = null)
+        IEntityMetadataProvider? metadataProvider = null,
+        SqlParameterTemplateCapture? capture = null)
     {
         lowering ??= MutationParameterLowering.For(dialect, renderKind);
         var writer = StringBuilderPool.Shared.Get();
@@ -520,6 +553,13 @@ internal static class SqlMutationBuilder
             var table = RenderTableReference(dialect, quoteIdentifiers, scopedMetadata?.TableName ?? command.TableName, scopedMetadata?.Schema ?? command.TableSchema, scopedMetadata is null && command.IsTableNameAuto, command.EntityType, namingConvention);
 
             writer.Append(dialect.MakeUpdateHead(table, keywordCase));
+            SqlParameterTemplateRecorder? recorder = null;
+            if (capture is not null && command is { Keys: null, OutputInto: null, ReturningColumns: null }
+                && captureInto is null && capture.TryGetFragment(setSql, out var setRecorder))
+            {
+                recorder = capture.CreateFragment();
+                recorder.AppendOccurrences(setRecorder, writer.Length);
+            }
             writer.Append(setSql);
 
             var returningColumns = RenderColumnsOrNull(dialect, quoteIdentifiers, namingConvention, command.ReturningColumns, mappingVariant, metadataProvider);
@@ -559,7 +599,19 @@ internal static class SqlMutationBuilder
             // equalities so the row is matched by key AND filter.
             if (!string.IsNullOrEmpty(whereSql))
             {
-                writer.Append(SqlKeywords.Of(keywordCase, wroteWhere ? " and " : " where ")).Append(whereSql);
+                writer.Append(SqlKeywords.Of(keywordCase, wroteWhere ? " and " : " where "));
+                if (recorder is not null)
+                {
+                    if (capture!.TryGetFragment(whereSql, out var predicateRecorder))
+                    {
+                        recorder.AppendOccurrences(predicateRecorder, writer.Length);
+                    }
+                    else
+                    {
+                        recorder = null;
+                    }
+                }
+                writer.Append(whereSql);
                 wroteWhere = true;
             }
 
@@ -575,7 +627,12 @@ internal static class SqlMutationBuilder
                 writer.Append(suffix);
 
             var updateSql = WrapTableVariableReadBack(writer.ToString(), dialect, quoteIdentifiers, namingConvention, command.OutputInto, keywordCase, mappingVariant, metadataProvider);
-            return (updateSql, lowering.Project(parameters));
+            var bindings = lowering.Project(parameters);
+            if (recorder is not null && bindings.Count == parameters.Count)
+            {
+                capture!.RegisterFragment(updateSql, recorder);
+            }
+            return (updateSql, bindings);
         }
         finally
         {
@@ -1559,7 +1616,8 @@ internal static class SqlMutationBuilder
         KeywordCase keywordCase,
         IParameterProvider parameterProvider,
         MutationParameterLowering lowering,
-        DynamicColumnSet? dynamicColumns = null)
+        DynamicColumnSet? dynamicColumns = null,
+        SqlParameterTemplateRecorder? recorder = null)
     {
         for (var r = 0; r < rowCount; r++)
         {
@@ -1594,7 +1652,8 @@ internal static class SqlMutationBuilder
                         parameters,
                         parameterProvider,
                         DurationStorage.ToParameterValue(value.Constant, columns[c].Property, dialect),
-                        lowering);
+                        lowering,
+                        recorder);
                 }
             }
 
@@ -1635,7 +1694,8 @@ internal static class SqlMutationBuilder
         List<Parameter> parameters,
         IParameterProvider parameterProvider,
         object? finalValue,
-        MutationParameterLowering lowering)
+        MutationParameterLowering lowering,
+        SqlParameterTemplateRecorder? recorder = null)
     {
         var name = parameterProvider.GetParamName();
         if (lowering.TryRender(name, finalValue, out var literal))
@@ -1644,8 +1704,14 @@ internal static class SqlMutationBuilder
             return;
         }
 
+        var placeholder = dialect.MakeParam(name);
+        if (recorder is not null)
+        {
+            recorder.AdvanceTo(writer.Length);
+            recorder.RecordPlaceholder(parameters.Count, SqlStringLiteralRole.Value, placeholder);
+        }
         parameters.Add(new Parameter(name, finalValue));
-        writer.Append(dialect.MakeParam(name));
+        writer.Append(placeholder);
     }
 
     internal static string ResolveTableName(string tableName, bool isTableNameAuto, Type entityType, INamingConvention? namingConvention)

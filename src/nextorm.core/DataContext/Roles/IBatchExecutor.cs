@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Data;
 using System.Data.Common;
+using System.Globalization;
 
 namespace NextORM.Core;
 
@@ -104,13 +105,15 @@ internal interface IBatchExecutor
 /// </summary>
 internal sealed class BatchStepSpec
 {
-    private BatchStepSpec(QueryCommand? query, CreateTableAsCommand? createTableAs, MutationCommand? mutation, string? rawSql, BatchCaptureStep? capture)
+    private BatchStepSpec(QueryCommand? query, CreateTableAsCommand? createTableAs, MutationCommand? mutation, string? rawSql,
+        BatchCaptureStep? capture, (CreateTableAsCommand Create, string Sql)? deferredTableDrop = null)
     {
         Query = query;
         CreateTableAs = createTableAs;
         Mutation = mutation;
         RawSql = rawSql;
         Capture = capture;
+        DeferredTableDrop = deferredTableDrop;
     }
 
     /// <summary>The result-bearing read query, or <see langword="null"/> for a non-result step.</summary>
@@ -122,8 +125,13 @@ internal sealed class BatchStepSpec
     /// <summary>The side-effecting DML command of the step, or <see langword="null"/> for a result, materialisation, capture or raw step.</summary>
     public MutationCommand? Mutation { get; }
 
-    /// <summary>The verbatim SQL of a raw side-effecting step (for example <c>DROP TABLE IF EXISTS</c>), or <see langword="null"/> for the other step kinds.</summary>
+    /// <summary>The verbatim SQL supplied by a caller, or <see langword="null"/> for the other step kinds.</summary>
     public string? RawSql { get; }
+
+    internal (CreateTableAsCommand Create, string Sql)? DeferredTableDrop { get; }
+
+    internal static BatchStepSpec ForDeferredTableDrop(CreateTableAsCommand create, string sql)
+        => new(null, null, null, null, null, (create, sql));
 
     /// <summary>The capture descriptor of the step — the DML command, its normalised table-variable name and the caller's column definitions — or <see langword="null"/> for the other step kinds.</summary>
     public BatchCaptureStep? Capture { get; }
@@ -177,6 +185,7 @@ internal sealed class BatchCaptureStep
         Mutation = mutation;
         VariableName = variableName;
         ColumnDefinitions = columnDefinitions;
+        HasPlainColumnDefinitions = IsPlainColumnList(columnDefinitions, mutation.ReturningColumns?.Count ?? 0);
     }
 
     /// <summary>The DML command whose returning columns form the captured rows.</summary>
@@ -187,6 +196,79 @@ internal sealed class BatchCaptureStep
 
     /// <summary>The caller-supplied, trusted column definitions of the <c>DECLARE @t TABLE (...)</c> text.</summary>
     public string ColumnDefinitions { get; }
+
+    internal bool HasPlainColumnDefinitions { get; }
+
+    // This is a cache eligibility check, not a SQL validator. Allow unquoted names and
+    // a small set of built-in types, with explicit precision and scale for decimal.
+    private static bool IsPlainColumnList(ReadOnlySpan<char> definitions, int columnCount)
+    {
+        if (definitions.Length > 1024 || columnCount is < 1 or > 32)
+            return false;
+
+        for (var i = 0; i < columnCount; i++)
+        {
+            definitions = definitions.TrimStart();
+            var nameEnd = definitions.IndexOfAny(" \t\r\n");
+            if (nameEnd < 0 || !BatchReadExpression.IsPlainIdentifier(definitions[..nameEnd]))
+            {
+                return false;
+            }
+
+            definitions = definitions[(nameEnd + 1)..].TrimStart();
+            var typeEnd = definitions.IndexOfAny(',', '(');
+            if (typeEnd < 0)
+                typeEnd = definitions.Length;
+
+            var type = definitions[..typeEnd].TrimEnd();
+            definitions = definitions[typeEnd..];
+            if (type.Equals("decimal", StringComparison.OrdinalIgnoreCase))
+            {
+                if (definitions.IsEmpty || definitions[0] != '(')
+                    return false;
+
+                var arguments = definitions[1..];
+                var close = arguments.IndexOf(')');
+                if (close < 0 || !IsPlainDecimalSize(arguments[..close]))
+                    return false;
+
+                definitions = arguments[(close + 1)..].TrimStart();
+            }
+            else if (!type.Equals("int", StringComparison.OrdinalIgnoreCase)
+                && !type.Equals("bigint", StringComparison.OrdinalIgnoreCase)
+                && !type.Equals("smallint", StringComparison.OrdinalIgnoreCase)
+                && !type.Equals("tinyint", StringComparison.OrdinalIgnoreCase)
+                && !type.Equals("bit", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (i < columnCount - 1)
+            {
+                if (definitions.IsEmpty || definitions[0] != ',')
+                    return false;
+                definitions = definitions[1..];
+            }
+        }
+
+        return definitions.IsEmpty;
+    }
+
+    private static bool IsPlainDecimalSize(ReadOnlySpan<char> arguments)
+    {
+        var comma = arguments.IndexOf(',');
+        if (comma < 0)
+            return false;
+
+        var precisionText = arguments[..comma].Trim();
+        var scaleText = arguments[(comma + 1)..].Trim();
+        return precisionText.IndexOfAnyExceptInRange('0', '9') < 0
+            && scaleText.IndexOfAnyExceptInRange('0', '9') < 0
+            && int.TryParse(precisionText, NumberStyles.None, CultureInfo.InvariantCulture, out var precision)
+            && precision is >= 1 and <= DecimalPrecisionRules.MaxPrecision
+            && int.TryParse(scaleText, NumberStyles.None, CultureInfo.InvariantCulture, out var scale)
+            && scale >= 0 && scale <= precision;
+    }
 }
 
 /// <summary>
@@ -266,8 +348,10 @@ internal sealed class BatchPlan
     /// <param name="route">The host the batch runs on.</param>
     /// <param name="useJoinedCommand">When <see langword="true"/>, execute the statements as one <c>;</c>-joined command even if the connection exposes a <see cref="System.Data.Common.DbBatch"/>.</param>
     /// <param name="multiline">When <see langword="true"/>, <see cref="ToSql"/> places each statement on its own line.</param>
+    /// <param name="cacheExecutable">Whether execution may check out a compatible connection-local executable.</param>
     /// <param name="resolvedManager">The common connection already verified for an internal shard read batch.</param>
-    public BatchPlan(IReadOnlyList<BatchStatement> statements, IReadOnlyList<BatchResultSpec> results, BatchRoute route, bool useJoinedCommand, bool multiline = false, IConnectionManager? resolvedManager = null)
+    public BatchPlan(IReadOnlyList<BatchStatement> statements, IReadOnlyList<BatchResultSpec> results, BatchRoute route,
+        bool useJoinedCommand, bool multiline = false, bool cacheExecutable = false, IConnectionManager? resolvedManager = null)
     {
         Statements = statements;
         Results = results;
@@ -276,6 +360,7 @@ internal sealed class BatchPlan
         ResultSql = results[0].Sql;
         UseJoinedCommand = useJoinedCommand;
         Multiline = multiline;
+        CacheExecutable = cacheExecutable;
         ResolvedManager = resolvedManager;
     }
 
@@ -302,6 +387,8 @@ internal sealed class BatchPlan
 
     /// <summary>When <see langword="true"/>, <see cref="ToSql"/> separates statements with a newline instead of a space.</summary>
     public bool Multiline { get; }
+
+    internal bool CacheExecutable { get; }
 
     /// <summary>Renders the whole batch as one <c>;</c>-joined SQL string (statements separated by <c>"; "</c>, or <c>";\n"</c> when <see cref="Multiline"/>), for inspection.</summary>
     /// <returns>The joined SQL.</returns>

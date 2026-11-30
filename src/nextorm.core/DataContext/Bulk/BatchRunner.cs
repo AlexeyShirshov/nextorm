@@ -3,6 +3,7 @@ using System.Collections;
 using System.Data;
 using System.Data.Common;
 using System.Runtime.CompilerServices;
+using static NextORM.Core.BatchExecutableCache;
 
 namespace NextORM.Core;
 
@@ -26,7 +27,9 @@ internal sealed class BatchRunner
     private readonly bool _logParams;
     private readonly bool _logSensitiveData;
     private readonly int? _commandTimeout;
+    private readonly IBatchTimeoutSource? _timeoutSource;
     private readonly Func<ISqlDialect> _dialect;
+    private readonly BatchExecutableCache _executables = new();
     private SqlStringLiteralPolicy? _stringLiteralPolicy;
 
     internal BatchRunner(
@@ -36,7 +39,8 @@ internal sealed class BatchRunner
         Func<bool> isDisposed,
         LoggingOptions logging,
         int? commandTimeout,
-        Func<ISqlDialect> dialect)
+        Func<ISqlDialect> dialect,
+        IBatchTimeoutSource? timeoutSource)
     {
         _createParamAware = createParamAware;
         _createParam = createParam;
@@ -46,6 +50,7 @@ internal sealed class BatchRunner
         _logParams = logging.LogParams;
         _logSensitiveData = logging.LogSensitiveData;
         _commandTimeout = commandTimeout;
+        _timeoutSource = timeoutSource;
         _dialect = dialect;
     }
 
@@ -66,41 +71,11 @@ internal sealed class BatchRunner
 
     /// <summary>Executes a rendered batch in one round trip and materialises its result rows.</summary>
     public List<TResult> Run<TResult>(BatchPlan plan, Func<IDataRecord, TResult> mapper, IConnectionManager connectionManager)
-    {
-        CheckDisposed();
-        connectionManager.EnsureConnectionOpen();
-        var conn = connectionManager.GetConnection();
-
-        if (!plan.UseJoinedCommand && conn.CanCreateBatch)
-        {
-            using var batch = CreateBatch(conn, plan, connectionManager);
-            using var reader = batch.ExecuteReader();
-            return Read(reader, mapper);
-        }
-
-        using var command = CreateJoinedCommand(conn, plan, connectionManager);
-        using var joinedReader = command.ExecuteReader();
-        return Read(joinedReader, mapper);
-    }
+        => RunReader(plan, connectionManager, mapper, static (reader, _, map) => Read(reader, map));
 
     /// <summary>Asynchronously executes a rendered batch in one round trip and materialises its result rows.</summary>
-    public async Task<List<TResult>> RunAsync<TResult>(BatchPlan plan, Func<IDataRecord, TResult> mapper, CancellationToken cancellationToken, IConnectionManager connectionManager)
-    {
-        CheckDisposed();
-        await connectionManager.EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
-        var conn = connectionManager.GetConnection();
-
-        if (!plan.UseJoinedCommand && conn.CanCreateBatch)
-        {
-            await using var batch = CreateBatch(conn, plan, connectionManager);
-            await using var reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            return await ReadAsync(reader, mapper, cancellationToken).ConfigureAwait(false);
-        }
-
-        await using var command = CreateJoinedCommand(conn, plan, connectionManager);
-        await using var joinedReader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        return await ReadAsync(joinedReader, mapper, cancellationToken).ConfigureAwait(false);
-    }
+    public Task<List<TResult>> RunAsync<TResult>(BatchPlan plan, Func<IDataRecord, TResult> mapper, CancellationToken cancellationToken, IConnectionManager connectionManager)
+        => RunReaderAsync(plan, connectionManager, mapper, static (reader, _, map, token) => ReadAsync(reader, map, token), cancellationToken);
 
     /// <summary>Executes a rendered batch in one round trip and eagerly materialises every result set.</summary>
     /// <param name="plan">The rendered batch.</param>
@@ -108,22 +83,7 @@ internal sealed class BatchRunner
     /// <param name="connectionManager">The connection the batch was routed to.</param>
     /// <returns>The eagerly materialised result sets.</returns>
     public BatchResult RunBatchMultiple(BatchPlan plan, IReadOnlyList<IBatchResultMaterializer> materializers, IConnectionManager connectionManager)
-    {
-        CheckDisposed();
-        connectionManager.EnsureConnectionOpen();
-        var conn = connectionManager.GetConnection();
-
-        if (!plan.UseJoinedCommand && conn.CanCreateBatch)
-        {
-            using var batch = CreateBatch(conn, plan, connectionManager);
-            using var reader = batch.ExecuteReader();
-            return ReadMultiple(reader, plan, materializers);
-        }
-
-        using var command = CreateJoinedCommand(conn, plan, connectionManager);
-        using var joinedReader = command.ExecuteReader();
-        return ReadMultiple(joinedReader, plan, materializers);
-    }
+        => RunReader(plan, connectionManager, materializers, ReadMultiple);
 
     /// <summary>Asynchronously executes a rendered batch in one round trip and eagerly materialises every result set.</summary>
     /// <param name="plan">The rendered batch.</param>
@@ -131,67 +91,65 @@ internal sealed class BatchRunner
     /// <param name="cancellationToken">Cancels execution.</param>
     /// <param name="connectionManager">The connection the batch was routed to.</param>
     /// <returns>A task producing the eagerly materialised result sets.</returns>
-    public async Task<BatchResult> RunBatchMultipleAsync(BatchPlan plan, IReadOnlyList<IBatchResultMaterializer> materializers, CancellationToken cancellationToken, IConnectionManager connectionManager)
-    {
-        CheckDisposed();
-        await connectionManager.EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
-        var conn = connectionManager.GetConnection();
-
-        if (!plan.UseJoinedCommand && conn.CanCreateBatch)
-        {
-            await using var batch = CreateBatch(conn, plan, connectionManager);
-            await using var reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            return await ReadMultipleAsync(reader, plan, materializers, cancellationToken).ConfigureAwait(false);
-        }
-
-        await using var command = CreateJoinedCommand(conn, plan, connectionManager);
-        await using var joinedReader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        return await ReadMultipleAsync(joinedReader, plan, materializers, cancellationToken).ConfigureAwait(false);
-    }
+    public Task<BatchResult> RunBatchMultipleAsync(BatchPlan plan, IReadOnlyList<IBatchResultMaterializer> materializers, CancellationToken cancellationToken, IConnectionManager connectionManager)
+        => RunReaderAsync(plan, connectionManager, materializers, ReadMultipleAsync, cancellationToken);
 
     /// <summary>Executes a rendered batch in one round trip and returns the first column of the result-bearing query's first row.</summary>
     /// <param name="plan">The rendered batch.</param>
     /// <param name="connectionManager">The connection the batch was routed to.</param>
     /// <returns>The scalar value, with <see cref="DBNull"/> normalized to <see langword="null"/>, or <see langword="null"/> when the query returns no rows.</returns>
     public object? RunScalar(BatchPlan plan, IConnectionManager connectionManager)
-    {
-        CheckDisposed();
-        connectionManager.EnsureConnectionOpen();
-        var conn = connectionManager.GetConnection();
-
-        if (!plan.UseJoinedCommand && conn.CanCreateBatch)
-        {
-            using var batch = CreateBatch(conn, plan, connectionManager);
-            using var reader = batch.ExecuteReader();
-            return ReadScalar(reader);
-        }
-
-        using var command = CreateJoinedCommand(conn, plan, connectionManager);
-        using var joinedReader = command.ExecuteReader();
-        return ReadScalar(joinedReader);
-    }
+        => RunReader(plan, connectionManager, false, static (reader, _, _) => ReadScalar(reader));
 
     /// <summary>Asynchronously executes a rendered batch in one round trip and returns the first column of the result-bearing query's first row.</summary>
     /// <param name="plan">The rendered batch.</param>
     /// <param name="cancellationToken">Cancels execution.</param>
     /// <param name="connectionManager">The connection the batch was routed to.</param>
     /// <returns>The scalar value, with <see cref="DBNull"/> normalized to <see langword="null"/>, or <see langword="null"/> when the query returns no rows.</returns>
-    public async Task<object?> RunScalarAsync(BatchPlan plan, CancellationToken cancellationToken, IConnectionManager connectionManager)
+    public Task<object?> RunScalarAsync(BatchPlan plan, CancellationToken cancellationToken, IConnectionManager connectionManager)
+        => RunReaderAsync(plan, connectionManager, false, static (reader, _, _, token) => ReadScalarAsync(reader, token), cancellationToken);
+
+    private TResult RunReader<TState, TResult>(BatchPlan plan, IConnectionManager manager, TState state, Func<DbDataReader, BatchPlan, TState, TResult> read)
     {
         CheckDisposed();
-        await connectionManager.EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
-        var conn = connectionManager.GetConnection();
-
-        if (!plan.UseJoinedCommand && conn.CanCreateBatch)
+        manager.EnsureConnectionOpen();
+        var executable = Acquire(manager, plan, out var bucket);
+        var completed = false;
+        try
         {
-            await using var batch = CreateBatch(conn, plan, connectionManager);
-            await using var reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            return await ReadScalarAsync(reader, cancellationToken).ConfigureAwait(false);
+            TResult result;
+            using (var reader = executable.ExecuteReader())
+                result = read(reader, plan, state);
+            completed = true;
+            return result;
         }
+        finally
+        {
+            if (!TryRecycle(bucket, executable, plan, completed))
+                executable.Dispose();
+        }
+    }
 
-        await using var command = CreateJoinedCommand(conn, plan, connectionManager);
-        await using var joinedReader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        return await ReadScalarAsync(joinedReader, cancellationToken).ConfigureAwait(false);
+    private async Task<TResult> RunReaderAsync<TState, TResult>(BatchPlan plan, IConnectionManager manager, TState state, Func<DbDataReader, BatchPlan, TState, CancellationToken, Task<TResult>> read, CancellationToken token)
+    {
+        CheckDisposed();
+        await manager.EnsureConnectionOpenAsync(token).ConfigureAwait(false);
+        var executable = Acquire(manager, plan, out var bucket);
+        var completed = false;
+        try
+        {
+            TResult result;
+            var reader = await executable.ExecuteReaderAsync(token).ConfigureAwait(false);
+            await using (reader.ConfigureAwait(false))
+                result = await read(reader, plan, state, token).ConfigureAwait(false);
+            completed = !token.IsCancellationRequested;
+            return result;
+        }
+        finally
+        {
+            if (!TryRecycle(bucket, executable, plan, completed))
+                await executable.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>Streams a rendered batch's result rows; the reader stays open for the whole batch.</summary>
@@ -204,84 +162,136 @@ internal sealed class BatchRunner
     {
         CheckDisposed();
         await connectionManager.EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
-        var conn = connectionManager.GetConnection();
-
-        if (!plan.UseJoinedCommand && conn.CanCreateBatch)
+        var executable = Acquire(connectionManager, plan, out var bucket);
+        var completed = false;
+        try
         {
-            await using var batch = CreateBatch(conn, plan, connectionManager);
-            await using var reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            await ResultSetNavigator.AdvanceToResultSetAsync(reader, cancellationToken).ConfigureAwait(false);
-
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                yield return mapper(reader);
-
-            yield break;
-        }
-
-        await using var command = CreateJoinedCommand(conn, plan, connectionManager);
-        await using var joinedReader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        await ResultSetNavigator.AdvanceToResultSetAsync(joinedReader, cancellationToken).ConfigureAwait(false);
-
-        while (await joinedReader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            yield return mapper(joinedReader);
-    }
-
-    private DbBatch CreateBatch(DbConnection conn, BatchPlan plan, IConnectionManager connectionManager)
-    {
-        GuardPostgresParameters(plan);
-        GuardParameterCounts(conn, plan, joined: false);
-
-        var batch = conn.CreateBatch();
-        if (_currentTransaction(connectionManager) is { } transaction)
-            batch.Transaction = transaction;
-
-        if (_commandTimeout is int timeout)
-            batch.Timeout = timeout;
-
-        for (var i = 0; i < plan.Statements.Count; i++)
-        {
-            var statement = plan.Statements[i];
-            var command = batch.CreateBatchCommand();
-            command.CommandText = statement.Sql;
-
-            for (var p = 0; p < statement.Parameters.Count; p++)
+            var reader = await executable.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            await using (reader.ConfigureAwait(false))
             {
-                var parameter = statement.Parameters[p];
-                command.Parameters.Add(_createParam(parameter.Name, parameter.Value));
+                await ResultSetNavigator.AdvanceToResultSetAsync(reader, cancellationToken).ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    yield return mapper(reader);
             }
-
-            batch.BatchCommands.Add(command);
+            completed = !cancellationToken.IsCancellationRequested;
         }
-
-        if (_logParams) LogBatch(plan);
-
-        return batch;
+        finally
+        {
+            if (!TryRecycle(bucket, executable, plan, completed))
+                await executable.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
-    private DbCommand CreateJoinedCommand(DbConnection conn, BatchPlan plan, IConnectionManager connectionManager)
+    internal void ClearCache(bool disposing) => _executables.Clear(disposing);
+
+    internal int ExecutableCacheHits => _executables.Hits;
+
+    private Executable Acquire(IConnectionManager manager, BatchPlan plan, out Bucket? bucket)
     {
         GuardPostgresParameters(plan);
-        GuardParameterCounts(conn, plan, joined: true);
 
-        var cmd = conn.CreateCommand();
-        cmd.CommandText = plan.ToSql();
-
-        if (_currentTransaction(connectionManager) is { } transaction)
-            cmd.Transaction = transaction;
-
-        if (_commandTimeout is int timeout)
-            cmd.CommandTimeout = timeout;
-
-        for (var i = 0; i < plan.Statements.Count; i++)
+        var connection = manager.GetConnection();
+        var native = !plan.UseJoinedCommand && connection.CanCreateBatch;
+        GuardParameterCounts(connection, plan, joined: !native);
+        bucket = null;
+        var cached = plan.CacheExecutable ? _executables.Take(connection, plan, native, out bucket) : null;
+        var executable = cached ?? CreateExecutable(connection, plan, native, bucket is not null);
+        try
         {
-            var parameters = plan.Statements[i].Parameters;
-            for (var p = 0; p < parameters.Count; p++)
-                cmd.Parameters.Add(_createParamAware(cmd, parameters[p].Name, parameters[p].Value));
+            // A fresh executable already has the driver's defaults. Refresh any mutable default only
+            // when reusing it, and leave the explicit context override in charge on either path.
+            var timeout = _commandTimeout ?? (cached is not null ? _timeoutSource?.GetDefaultTimeout(connection) : null);
+            Bind(executable, plan, _currentTransaction(manager), timeout);
+            if (_logParams) LogBatch(plan);
+            return executable;
+        }
+        catch
+        {
+            executable.Dispose();
+            throw;
+        }
+    }
+
+    private static Executable CreateExecutable(DbConnection connection, BatchPlan plan, bool native, bool cache)
+    {
+        if (native)
+        {
+            var batch = connection.CreateBatch();
+            try
+            {
+                foreach (var statement in plan.Statements)
+                {
+                    var child = batch.CreateBatchCommand();
+                    child.CommandText = statement.Sql;
+                    batch.BatchCommands.Add(child);
+                }
+                return new Executable(batch, null, cache ? plan : null);
+            }
+            catch
+            {
+                batch.Dispose();
+                throw;
+            }
         }
 
-        if (_logParams) LogBatch(plan);
+        var command = connection.CreateCommand();
+        try
+        {
+            command.CommandText = plan.ToSql();
+            return new Executable(null, command, cache ? plan : null);
+        }
+        catch
+        {
+            command.Dispose();
+            throw;
+        }
+    }
 
-        return cmd;
+    private void Bind(Executable executable, BatchPlan plan, DbTransaction? transaction, int? commandTimeout)
+    {
+        // Use the provider factories even on a hit: driver-specific metadata can be value-dependent
+        // (for example, a parameter can be a TVP). L2 reuses the commands, not their old bindings.
+        if (executable.Batch is { } batch)
+        {
+            if (transaction is not null)
+                batch.Transaction = transaction;
+            if (commandTimeout is int timeout)
+                batch.Timeout = timeout;
+
+            for (var i = 0; i < plan.Statements.Count; i++)
+            {
+                var child = batch.BatchCommands[i];
+                foreach (var parameter in plan.Statements[i].Parameters)
+                    child.Parameters.Add(_createParam(parameter.Name, parameter.Value));
+            }
+        }
+        else if (executable.Command is { } command)
+        {
+            if (transaction is not null)
+                command.Transaction = transaction;
+            if (commandTimeout is int timeout)
+                command.CommandTimeout = timeout;
+            foreach (var statement in plan.Statements)
+                foreach (var parameter in statement.Parameters)
+                    command.Parameters.Add(_createParamAware(command, parameter.Name, parameter.Value));
+        }
+    }
+
+    private bool TryRecycle(Bucket? bucket, Executable executable, BatchPlan plan, bool completed)
+    {
+        if (!completed || bucket is null)
+            return false;
+
+        try
+        {
+            executable.ResetBindings();
+        }
+        catch
+        {
+            // A provider that cannot reset this object can still use a fresh one on the next run.
+            return false;
+        }
+        return _executables.TryReturn(bucket, executable, plan);
     }
 
     private void GuardParameterCounts(DbConnection connection, BatchPlan plan, bool joined)

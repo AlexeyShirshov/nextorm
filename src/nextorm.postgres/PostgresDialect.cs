@@ -11,6 +11,10 @@ public class PostgresDialect : SqlDialectBase
 {
     internal override string TemporaryViewSchema => "pg_temp";
 
+    // Session-local relation schemas and their pg_temp alias use the reserved pg_ prefix.
+    internal override bool IsBatchReadSchemaIsolatedFromTemporarySources(string schema)
+        => GetType() == typeof(PostgresDialect) && !schema.StartsWith("pg_", StringComparison.OrdinalIgnoreCase);
+
     internal override bool SupportsEmptyTempTables => true;
 
     internal override bool SupportsBoundedDelete => true;
