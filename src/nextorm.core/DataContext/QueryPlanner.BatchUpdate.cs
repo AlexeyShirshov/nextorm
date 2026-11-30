@@ -15,7 +15,7 @@ internal sealed partial class QueryPlanner
                 UpdateCommand { Keys: null, DynamicColumns: null } update
                     => HasDirectBatchUpdateAssignments(update.Assignments)
                         && DescribeBatchMutationSource(update.EntityType, update.Source, naming, quoteIdentifiers, keywordCase) is { } predicate
-                        && update.Assignments.Count + predicate.Comparisons <= MaxCachedUpdateBindings,
+                        && update.Assignments.Count + predicate.Occurrences <= MaxCachedUpdateBindings,
                 _ => false,
             });
 
@@ -76,7 +76,7 @@ internal sealed partial class QueryPlanner
         var assignments = command.Assignments;
         if (!HasDirectBatchUpdateAssignments(assignments)
             || DescribeBatchMutationPredicate(command.EntityType, command.Source, naming, quoteIdentifiers, keywordCase) is not { } predicate
-            || assignments.Count + predicate.Comparisons > MaxCachedUpdateBindings)
+            || assignments.Count + predicate.Occurrences > MaxCachedUpdateBindings)
         {
             return null;
         }
@@ -101,7 +101,7 @@ internal sealed partial class QueryPlanner
             naming is not null, command.TableName, command.TableSchema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Update);
         var shape = new ShapeKey(predicate.Shape.Header, tokens, predicate.Shape.Captures, hash.ToHashCode());
         var key = new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, shape), null, 0);
-        return (key, assignments.Count + predicate.Comparisons);
+        return (key, assignments.Count + predicate.Occurrences);
     }
 
     private static bool HasDirectBatchUpdateAssignments(IReadOnlyList<UpdateAssignment> assignments)

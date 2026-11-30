@@ -413,6 +413,30 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void LiteralNullMutationPredicatesReuseTemplatesAndAffectCurrentRows()
+    {
+        using var context = OpenDatabase();
+        BatchCacheFlags.Seed(context);
+        List<int> Run(int id, int score) => context.CreateBatchBuilder()
+            .Update(context.CreateUpdateBuilder<BatchCacheFlags.Row>()
+                .Where(row => row.OptionalActive != null && row.Id == id).Set(row => row.Score, score))
+            .Delete(context.CreateDeleteBuilder<BatchCacheFlags.Row>().Where(row => row.OptionalActive == null))
+            .Query(BatchCacheFlags.Scores(context)).ToList();
+
+        Run(2, 20).Should().Equal(20, 0, 0);
+        var updates = context.BatchUpdateTemplateHits;
+        var deletes = context.BatchDeleteTemplateHits;
+        using var makeAnotherRowNull = context.CreateCommand("UPDATE batch_cache_419_flags SET optional_active = NULL WHERE id = 4");
+        makeAnotherRowNull.ExecuteNonQuery();
+
+        Run(3, 30).Should().Equal(20, 30);
+        context.BatchUpdateTemplateHits.Should().Be(updates + 1);
+        context.BatchDeleteTemplateHits.Should().Be(deletes + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        context.From<BatchCacheFlags.Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList().Should().Equal(2, 3);
+    }
+
+    [Fact]
     public void NullableBooleanMutationPredicatesKeepTheExistingNullSemanticsWithoutL1()
     {
         using var context = OpenDatabase();

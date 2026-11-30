@@ -43,8 +43,8 @@ internal sealed partial class QueryPlanner
         var (whereSql, bindings) = RenderPredicate(source, provider, null, prefix, lowering, capture: capture);
         var (sql, parametersOnMiss) = SqlMutationBuilder.MakeDelete(dialect, quoteIdentifiers, naming, command, whereSql, bindings,
             keywordCase, provider, MutationRenderKind.Batch, lowering, metadataProvider: _metadataProvider, capture: capture);
-        // Repeated comparisons can share one slot, but every leaf must emit its own placeholder.
-        if (capture.Finalize(sql, parametersOnMiss) is { } occurrences && occurrences.OccurrenceCount == predicate.Comparisons
+        // Captured comparisons can share a slot, but each must emit a placeholder. Literal null checks emit none.
+        if (capture.Finalize(sql, parametersOnMiss) is { } occurrences && occurrences.OccurrenceCount == predicate.Occurrences
             && BatchTemplateCache.Template.TryCreate(occurrences, parametersOnMiss, key.Step.Shape, prefix, position) is { } candidate)
         {
             BatchTemplateCache.Set(key, candidate);
@@ -53,7 +53,7 @@ internal sealed partial class QueryPlanner
         return new BatchStatement(sql, parametersOnMiss);
     }
 
-    private (object? Metadata, ShapeKey Shape, int Comparisons)? DescribeBatchMutationPredicate(
+    private (object? Metadata, ShapeKey Shape, int Occurrences)? DescribeBatchMutationPredicate(
         Type entityType, QueryCommand source, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
     {
         if (DescribeBatchMutationSource(entityType, source, naming, quoteIdentifiers, keywordCase) is not { } predicate)
@@ -62,11 +62,11 @@ internal sealed partial class QueryPlanner
         }
 
         var shape = ShapeIdentity.TryCreate(new ShapeHeader(entityType, null, _contextType, 0), predicate.Condition, null, null);
-        return shape is null ? null : (BatchTemplateCache.Stamp(predicate.Metadata), shape, predicate.Comparisons);
+        return shape is null ? null : (BatchTemplateCache.Stamp(predicate.Metadata), shape, predicate.Occurrences);
     }
 
     // Capture producers use this same proof but key on their freshly rendered SQL, not a predicate template.
-    private (IEntityMetadata Metadata, LambdaExpression Condition, int Comparisons)? DescribeBatchMutationSource(
+    private (IEntityMetadata Metadata, LambdaExpression Condition, int Occurrences)? DescribeBatchMutationSource(
         Type entityType, QueryCommand source, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
     {
         if (_metadataProvider is not DefaultEntityMetadataProvider || _scopeResolver is not DefaultEntityVariantResolver
@@ -74,7 +74,7 @@ internal sealed partial class QueryPlanner
             || source is not { Cache: true, CustomData: null, Joins: null or { Length: 0 }, Ctes: null or { Count: 0 }, HasDataModifyingCte: false }
             || source.MappingVariant != MappingVariant.Default
             || source.Condition is not LambdaExpression input
-            || CountBatchMutationComparisons(entityType, input) == 0
+            || CountBatchMutationComparisons(entityType, input, out _) == 0
             || QueryCommand.HasApplicableFiltersInCommandGraph(source, _context))
         {
             return null;
@@ -111,24 +111,27 @@ internal sealed partial class QueryPlanner
         }
 
         var condition = prepared as LambdaExpression ?? Expression.Lambda(input.Type, prepared, input.Parameters);
-        var comparisons = CountBatchMutationComparisons(entityType, condition);
-        if (comparisons == 0)
+        if (CountBatchMutationComparisons(entityType, condition, out var occurrences) == 0)
         {
             return null;
         }
 
-        return (metadata, condition, comparisons);
+        return (metadata, condition, occurrences);
     }
 
-    private static int CountBatchMutationComparisons(Type entityType, LambdaExpression predicate)
-        => predicate.Parameters is { Count: 1 } && predicate.Parameters[0].Type == entityType
-            ? CountBatchMutationComparisons(predicate.Parameters[0], predicate.Body, MaxCachedMutationComparisons)
-            : 0;
-
-    // Bound both the retained SQL and the tree walk. Each leaf must be a direct column
-    // compared to a live bindable value; never infer bindability from emitted SQL.
-    private static int CountBatchMutationComparisons(ParameterExpression row, Expression node, int budget)
+    private static int CountBatchMutationComparisons(Type entityType, LambdaExpression predicate, out int occurrences)
     {
+        if (predicate.Parameters is { Count: 1 } && predicate.Parameters[0].Type == entityType)
+            return CountBatchMutationComparisons(predicate.Parameters[0], predicate.Body, MaxCachedMutationComparisons, out occurrences);
+
+        occurrences = 0;
+        return 0;
+    }
+
+    // Bound the SQL and the tree walk by counting all leaves, even checks with no placeholder.
+    private static int CountBatchMutationComparisons(ParameterExpression row, Expression node, int budget, out int occurrences)
+    {
+        occurrences = 0;
         // A NOT wrapper does not emit another binding. Unwrap at most once per node for this
         // eligibility walk; the original expression still determines the key and rendered SQL.
         var binary = node is UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: BinaryExpression operand }
@@ -141,15 +144,25 @@ internal sealed partial class QueryPlanner
 
         if (binary is { Method: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse })
         {
-            var left = CountBatchMutationComparisons(row, binary.Left, budget - 1);
+            var left = CountBatchMutationComparisons(row, binary.Left, budget - 1, out var leftOccurrences);
             if (left == 0)
             {
                 return 0;
             }
-            var right = CountBatchMutationComparisons(row, binary.Right, budget - left);
-            return right == 0 ? 0 : left + right;
+            var right = CountBatchMutationComparisons(row, binary.Right, budget - left, out var rightOccurrences);
+            if (right == 0)
+                return 0;
+
+            occurrences = leftOccurrences + rightOccurrences;
+            return left + right;
         }
 
-        return BatchReadExpression.IsMappedCaptureComparison(row, binary) ? 1 : 0;
+        if (BatchReadExpression.IsMappedCaptureComparison(row, binary))
+        {
+            occurrences = 1;
+            return 1;
+        }
+
+        return BatchReadExpression.IsMappedNullCheck(row, binary) ? 1 : 0;
     }
 }

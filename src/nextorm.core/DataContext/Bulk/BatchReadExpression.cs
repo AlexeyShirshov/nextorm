@@ -39,7 +39,7 @@ internal static class BatchReadExpression
         };
 
     // A literal null fixes the SQL's null-test shape. A nullable capture can change that shape.
-    private static bool IsMappedNullCheck(ParameterExpression row, BinaryExpression comparison)
+    internal static bool IsMappedNullCheck(ParameterExpression row, BinaryExpression comparison)
     {
         if (comparison is not { Conversion: null, NodeType: ExpressionType.Equal or ExpressionType.NotEqual })
             return false;
