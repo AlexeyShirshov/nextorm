@@ -1,7 +1,7 @@
 name: benchmarks
 
-# Re-runs the SQLite comparison benchmarks (end-to-end + Category B warm-cache), regenerates the
-# tables in readme.md and docs/comparisons/benchmarks.md (EN + RU) and opens a pull request with the
+# Re-runs the SQLite comparisons and the SQLite and PostgreSQL batch benchmarks, regenerates the
+# tables in the README and documentation, and opens a pull request with the
 # refreshed reports. The tables are derived data: tools/benchmarks/update_benchmark_tables.py owns them, so a
 # refresh run cannot leave the prose behind.
 on:
@@ -34,6 +34,20 @@ jobs:
   refresh-tables:
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: benchmark
+          POSTGRES_PASSWORD: benchmark
+          POSTGRES_DB: benchmark
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U benchmark -d benchmark"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
 
     steps:
       - uses: actions/checkout@v7
@@ -50,6 +64,9 @@ jobs:
 
       - name: Run comparison benchmarks
         shell: bash
+        env:
+          NEXTORM_POSTGRES_CONNECTION: >-
+            Host=127.0.0.1;Port=${{ job.services.postgres.ports[5432] }};Database=benchmark;Username=benchmark;Password=benchmark
         run: |
           set -euo pipefail
           # Seed in a disposable copy: the tracked data/test.db must stay untouched.
@@ -76,6 +93,8 @@ jobs:
             SqliteBenchmarkSingle
             SqliteBenchmarkFeaturesFair
             SqliteBenchmarkFeaturesFairCached
+            SqliteBatchExecutionBenchmark
+            PostgresBatchExecutionBenchmark
           )
           filters=(
             "*SqliteBenchmarkIteration*"
@@ -87,15 +106,22 @@ jobs:
             "*SqliteBenchmarkSingle*"
             "*SqliteBenchmarkFeaturesFair.*"
             "*SqliteBenchmarkFeaturesFairCached*"
+            "*SqliteBatchExecutionBenchmark*"
+            "*PostgresBatchExecutionBenchmark*"
           )
           suite_dates=()
           for index in "${!filters[@]}"; do
             filter="${filters[$index]}"
             class="${classes[$index]}"
             suite_date="$(date -u +%F)"
+            job_args=()
+            case "$class" in
+              SqliteBatchExecutionBenchmark) job_args=(--warmupCount 10 --iterationCount 20 --invocationCount 16384) ;;
+              PostgresBatchExecutionBenchmark) job_args=(--warmupCount 10 --iterationCount 20 --invocationCount 256) ;;
+            esac
             echo "::group::${filter}"
             dotnet run --project benchmarks/nextorm.benchmark -c Release --no-build -- \
-              --filter "${filter}"
+              --filter "${filter}" "${job_args[@]}"
             echo "::endgroup::"
             suite_dates+=(--record-run-date "${class}=${suite_date}")
           done
@@ -104,15 +130,14 @@ jobs:
           # to have been rewritten by this job. Category A feeds the basic-feature rows of the
           # readme table, so it is as mandatory as the end-to-end classes.
           results="benchmarks/BenchmarkDotNet.Artifacts/results"
-          for class in SqliteBenchmarkIteration SqliteBenchmarkLargeIteration SqliteBenchmarkWhere \
-                       SqliteBenchmarkSimulateWork SqliteBenchmarkAny SqliteBenchmarkFirst \
-                       SqliteBenchmarkSingle SqliteBenchmarkFeaturesFair \
-                       SqliteBenchmarkFeaturesFairCached; do
-            report="${results}/NextORM.Benchmark.${class}-report-github.md"
-            if [ ! -f "$report" ] || [ "$report" -ot "$RUNNER_TEMP/bench-start" ]; then
-              echo "::error::${class} did not produce a fresh report"
-              exit 1
-            fi
+          for class in "${classes[@]}"; do
+            for suffix in report-github.md report.csv; do
+              report="${results}/NextORM.Benchmark.${class}-${suffix}"
+              if [ ! -f "$report" ] || [ "$report" -ot "$RUNNER_TEMP/bench-start" ]; then
+                echo "::error::${class} did not produce a fresh ${suffix}"
+                exit 1
+              fi
+            done
           done
 
           python3 tools/benchmarks/update_benchmark_tables.py \
@@ -144,9 +169,9 @@ jobs:
             - Machine: the GitHub Actions `ubuntu-latest` runner, **not** the Ryzen 7 5800HS used
               for earlier numbers. The conditions line in `readme.md` is regenerated from the report
               header, so the published machine/cores/runtime stay truthful.
-            - Suites: end-to-end comparison (7 classes), Category A (basic features — prepared vs
-              compiled vs raw) and Category B (warm cached vs regular). Category A feeds the
-              basic-feature rows of the readme table.
+            - Suites: SQLite end-to-end and feature comparisons, plus SQLite and PostgreSQL
+              batch execution. The prepared batch rows feed Category A, the README, and the
+              documentation home pages; the full PostgreSQL comparison feeds Category B.
             - Source of truth: the committed `NextORM.Benchmark.*-report-*` files under
               `benchmarks/BenchmarkDotNet.Artifacts/results/`.
 

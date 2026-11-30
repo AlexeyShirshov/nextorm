@@ -16,6 +16,51 @@ namespace NextORM.Integration.Tests;
 public sealed class SqliteExplicitBatchExecutableCacheTests
 {
     [Fact]
+    public async Task PreparedJoinedBatchSharesOneParameterAndKeepsItsOriginalQueries()
+    {
+        using var context = OpenDatabase();
+        var query = context.From<Row>()
+            .Where(row => row.Id == SqlFunctions.Parameter<int>(0)).Select(row => row.Id);
+        var builder = context.CreateBatchBuilder().AddQuery(query).AddQuery(query);
+        var prepared = builder.Prepare();
+        builder.AddQuery(query);
+
+        var connection = (SqliteConnection)context.GetConnection();
+        const int category = SQLitePCL.raw.SQLITE_LIMIT_VARIABLE_NUMBER;
+        SQLitePCL.raw.sqlite3_limit(connection.Handle!, category, 1);
+        var first = prepared.Execute(1);
+        first.Read<int>().Should().Equal(1);
+        first.Read<int>().Should().Equal(1);
+        var second = await prepared.ExecuteAsync([2], TestContext.Current.CancellationToken);
+        second.Read<int>().Should().Equal(2);
+        second.Read<int>().Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(0);
+    }
+
+    [Fact]
+    public void PreparedSingleResultDoesNotExecuteUntilCalledAndUsesTheCurrentTransaction()
+    {
+        using var context = OpenDatabase();
+        var id = 3;
+        var prepared = context.CreateBatchBuilder()
+            .Insert(context.CreateInsertBuilder<Row>().Value(row => row.Id, id))
+            .Query(context.From<Row>().Where(row => row.Id == id).Select(row => row.Id))
+            .Prepare();
+        id = 4;
+        Read(context, 3).ToList().Should().BeEmpty();
+
+        using (var transaction = ((ITransactionManager)context).BeginTransaction())
+        {
+            prepared.ToList().Should().Equal(3);
+            transaction.Rollback();
+        }
+
+        Read(context, 3).ToList().Should().BeEmpty();
+        prepared.ToList().Should().Equal(3);
+        Read(context, 4).ToList().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task CompatibleBatchRebindsThroughSyncAndAsyncTerminals()
     {
         using var context = OpenDatabase();
@@ -1911,6 +1956,27 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
 [Collection("Postgres")]
 public sealed class PostgresExplicitBatchExecutableCacheTests
 {
+    [Fact]
+    public async Task PreparedNativeBatchBindsValuesOnEveryExecution()
+    {
+        using var context = OpenDatabase();
+        var firstQuery = context.From<Row>()
+            .Where(row => row.Id == SqlFunctions.Parameter<int>(0)).Select(row => row.Id);
+        var secondQuery = context.From<Row>()
+            .Where(row => row.Id == SqlFunctions.Parameter<int>(1)).Select(row => row.Id);
+        var prepared = context.CreateBatchBuilder().AddQuery(firstQuery).AddQuery(secondQuery).Prepare();
+        FluentActions.Invoking(() => prepared.Execute(1)).Should().Throw<ArgumentException>()
+            .WithParameterName("parameters");
+
+        var first = prepared.Execute(1, 2);
+        first.Read<int>().Should().Equal(1);
+        first.Read<int>().Should().Equal(2);
+        var second = await prepared.ExecuteAsync([2, 1], TestContext.Current.CancellationToken);
+        second.Read<int>().Should().Equal(2);
+        second.Read<int>().Should().Equal(1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -1930,7 +1996,7 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         connection.BatchesCreated.Should().Be(1);
         DbBatch original = connection.LastBatch.Should().BeOfType<NpgsqlBatch>().Which;
         original.BatchCommands.Count.Should().Be(3);
-        DbBatchCommand[] children = [original.BatchCommands[0], original.BatchCommands[1], original.BatchCommands[2]];
+        DbBatchCommand[] nextChildren = [original.BatchCommands[0], original.BatchCommands[1], original.BatchCommands[2]];
         context.BatchExecutableCacheHits.Should().Be(0);
         var templates = context.BatchReadTemplateHits;
         var inserts = context.BatchInsertTemplateHits;
@@ -1940,9 +2006,9 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         second.Read<int>().Should().Equal(3 + insertCount);
         connection.BatchesCreated.Should().Be(1);
         connection.LastBatch.Should().BeSameAs(original);
-        for (var i = 0; i < children.Length; i++)
+        for (var i = 0; i < nextChildren.Length; i++)
         {
-            original.BatchCommands[i].Should().BeSameAs(children[i]);
+            original.BatchCommands[i].Should().NotBeSameAs(nextChildren[i]);
         }
         context.BatchExecutableCacheHits.Should().Be(1);
         context.BatchReadTemplateHits.Should().Be(templates + 2);
@@ -1956,7 +2022,7 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         replacement.Should().NotBeSameAs(original);
         replacement.BatchCommands.Count.Should().Be(1);
         var replacementChild = replacement.BatchCommands[0];
-        foreach (var child in children)
+        foreach (var child in nextChildren)
         {
             replacementChild.Should().NotBeSameAs(child);
         }
@@ -1968,7 +2034,7 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         repeated.Should().Equal(2);
         connection.BatchesCreated.Should().Be(2);
         connection.LastBatch.Should().BeSameAs(replacement);
-        replacement.BatchCommands[0].Should().BeSameAs(replacementChild);
+        replacement.BatchCommands[0].Should().NotBeSameAs(replacementChild);
         context.BatchReadTemplateHits.Should().Be(singleTemplateHits + 1);
         context.BatchExecutableCacheHits.Should().Be(2);
 
@@ -1976,6 +2042,36 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
         using var verification = new PostgresDataContext(database, new DataContextBuilder());
         verification.From<Row>().OrderBy(row => row.Id).Select(row => row.Id).ToList()
             .Should().Equal(Enumerable.Range(1, 2 + 2 * insertCount));
+    }
+
+    [Fact]
+    public void NativeBatchKeepsParameterlessChildrenWhenRecycled()
+    {
+        var provider = PostgresTestProvider.Instance;
+        Assert.SkipUnless(provider.IsAvailable, provider.SkipReason);
+        using var database = new NpgsqlConnection(PostgresContainer.ConnectionString);
+        using var connection = new BatchTrackingConnection(database);
+        using var context = SeedDatabase(new PostgresDataContext(connection, new DataContextBuilder()));
+
+        BatchResult Run(int id) => context.CreateBatchBuilder()
+            .AddQuery(context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id))
+            .AddQuery(Read(context, id))
+            .Execute();
+
+        var first = Run(1);
+        first.Read<int>().Should().Equal(1, 2);
+        first.Read<int>().Should().Equal(1);
+        var batch = connection.LastBatch.Should().BeOfType<NpgsqlBatch>().Which;
+        var unparameterized = batch.BatchCommands[0];
+        var parameterized = batch.BatchCommands[1];
+
+        var second = Run(2);
+        second.Read<int>().Should().Equal(1, 2);
+        second.Read<int>().Should().Equal(2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        connection.LastBatch.Should().BeSameAs(batch);
+        batch.BatchCommands[0].Should().BeSameAs(unparameterized);
+        batch.BatchCommands[1].Should().NotBeSameAs(parameterized);
     }
 
     [Fact]

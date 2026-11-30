@@ -2146,8 +2146,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     BatchPlan IBatchExecutor.RenderBatch(IReadOnlyList<BatchStepSpec> steps)
         => RenderBatch(steps, null, explicitBatch: true);
 
+    BatchPlan IBatchExecutor.RenderPreparedBatch(IReadOnlyList<BatchStepSpec> steps)
+        => RenderBatch(steps, null, explicitBatch: true, prepare: true);
+
     private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources,
-        IConnectionManager? resolvedManager = null, bool explicitBatch = false)
+        IConnectionManager? resolvedManager = null, bool explicitBatch = false, bool prepare = false)
     {
         if (!Dialect.SupportsBatch)
             throw new NotSupportedException(
@@ -2322,7 +2325,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 else if (readKey is { } scoped && scoped.Step.IsIndependentOfBatchProducers(tableVariablesOnly, Dialect, comparableTempNames))
                     readKey = new BatchTemplateCache.EntryKey(scoped.Step, null, 0);
 
-                if (readKey is { } key && _planner.TryRenderBatchRead(
+                if (!prepare && readKey is { } key && _planner.TryRenderBatchRead(
                     query, provider, BatchParameterPrefix(i), key, out var hit) is { } statement)
                 {
                     if (hit)
@@ -2350,7 +2353,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     statementProvider = new PrefixedParameterProvider(provider, generatedPrefix);
                 }
 
-                var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(query, statementProvider, accumulator, parameterNamePrefix: memberPrefix);
+                var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(query, statementProvider, accumulator,
+                    parameterNamePrefix: memberPrefix, allowRuntimeParameters: prepare);
                 if (generatedPrefix is not null)
                 {
                     for (var p = start; p < accumulator.Count; p++)

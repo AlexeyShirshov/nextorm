@@ -336,6 +336,38 @@ Because the batch is eager, the value is fixed when `Execute()` or `ExecuteAsync
 
 For a batch with a single result the `Query<TResult>` terminal still renders without executing through `BatchQuery<TResult>.ToSql()`, and the multi-result `AddQuery`/`Execute` form renders the whole batch without executing through `BatchBuilder.ToSql()` — both render the same text that execution runs, and `BatchBuilder.ToSql()` requires at least one result step (it throws `InvalidOperationException` otherwise).
 
+## Prepare a batch for repeated execution
+
+Call `Prepare()` after `AddQuery(...)` or on the `BatchQuery<TResult>` returned by `Query(...)`.
+Nextorm renders SQL and builds the row mappers once. Preparation sends no SQL to the database.
+Each execution runs all statements in the batch using the context's current transaction.
+
+Use `SqlFunctions.Parameter<T>(index)` in result queries to pass values that change between
+executions. Indices are zero-based and shared across the batch:
+
+```csharp
+var prepared = ctx.CreateBatchBuilder()
+    .AddQuery(ctx.From<IOrder>()
+        .Where(x => x.Id == SqlFunctions.Parameter<int>(0))
+        .Select(x => x.Id))
+    .AddQuery(ctx.From<IOrder>()
+        .Where(x => x.Id == SqlFunctions.Parameter<int>(1))
+        .Select(x => x.Total))
+    .Prepare();
+
+var results = await prepared.ExecuteAsync([firstOrderId, secondOrderId], ct);
+var ids = results.Read<int>();
+var totals = results.Read<decimal>();
+```
+
+Pass one value for each position through the highest index. Reusing an index passes the same value
+to every query that uses it. Nextorm evaluates captured values at `Prepare()` time; runtime
+placeholders are available only in result queries. For a single result, use `Query(...).Prepare()`
+with `ToList`, `ToListAsync`, or `ToAsyncEnumerable`.
+
+`Prepare()` reuses the plan in Nextorm and does not request server-side statement preparation.
+Keep the prepared batch within the lifetime of its data context.
+
 ## Provider support
 
 | Provider | Mechanism |
@@ -440,8 +472,8 @@ longer in the source table. SQL Server supplies those values through `deleted`.
 * A mutation added to a batch may not **return** rows to the client: `Returning()`/`ReturningIdentity()` terminals produce a different builder type and are not accepted by `Insert`/`Update`/`Delete`, which take only the non-returning builders. A returning builder is accepted only by the batch-scoped capture `OutputIntoTableVariable(...)`, which writes its rows into a table variable for the batch's own queries instead of returning them. Joined UPDATE, joined DELETE and MERGE can enter a batch through capture, not as standalone mutation steps. Raw SQL/DDL is expressible as a verbatim step through `Raw(sql)` — see [Raw steps](#raw-steps).
 * `ToSql()` shows the `;`-joined text without executing: on the single-result `BatchQuery<TResult>` terminal and on `BatchBuilder` for the multi-result `AddQuery`/`Execute` form (`BatchBuilder.ToSql()` renders the whole batch and requires at least one result step). On a `DbBatch` provider the statements are still sent as separate commands of one batch when the batch executes.
 * Batch execution is **not** routed through the query interceptors: their events carry a `DbCommand`, while a `DbBatch` command is a `DbBatchCommand`.
-* `SqlFunctions.Parameter` runtime placeholders cannot be used in a batched query; capture the value in a local variable instead (as in any query rendered as a source). Captured variables become parameters automatically.
-* Batch plans are not cached: each terminal call re-renders the batch.
+* Only prepared batch result queries accept `SqlFunctions.Parameter` runtime placeholders. Other steps can use captured variables.
+* Direct terminal calls assemble the batch plan each time. `Prepare()` assembles it once.
 * A batch is one session and one round trip, so it also runs on **one host**: the entity types of all its steps must resolve to one topology and one mapping variant. The first routed step selects the host, a step with no rule follows it, and a step that would need another topology or variant is rejected when the batch renders — see [One batch, one topology](34-routing-data-to-topologies.md#one-batch-one-topology).
 
 ## See also

@@ -301,7 +301,7 @@ class E2ETableTests(unittest.TestCase):
         ):
             text = tables.build_conditions(target, self.results, "2026-10-17")
 
-        self.assertIn("As of **2026-10-17**", text)
+        self.assertIn("As of **2026-10-17**", " ".join(text.split()))
         self.assertIn("2026-10-18", text)
 
 
@@ -471,6 +471,41 @@ class CategoryBTests(unittest.TestCase):
         )
         with self.assertRaises(tables.TableError):
             tables.build_category_b_table(self.results, "en")
+
+    def test_postgres_batch_requires_all_scenarios_and_keeps_per_operation_values(self):
+        rows = [
+            "Nextorm_Batch_Prepared,475 μs,5 KB,",
+            "Nextorm_Batch_Cached,600 μs,21 KB,",
+            "Nextorm_Batch_Uncached,500 μs,20 KB,",
+            "Nextorm_Separate_Cached,800 μs,6 KB,",
+            "Linq2Db_Separate_Cached,900 μs,9 KB,",
+            "EFCore_Separate_Cached,950 μs,16 KB,",
+            "Dapper_RawSql_Batch,450 μs,2 KB,",
+        ]
+        write_report(self.results, tables.POSTGRES_BATCH_CLASS, rows)
+        write_report(self.results, tables.SQLITE_BATCH_CLASS, [
+            "Nextorm_Batch_Prepared,4 μs,3 KB,",
+            *rows[1:],
+        ])
+        write_suite_run_date_metadata(
+            self.results, versions={tables.POSTGRES_BATCH_CLASS: "1.1-7-g2cb054946007"}
+        )
+        table = tables.build_postgres_batch_table(self.results, "en")
+        self.assertLess(table.index("| Dapper |"), table.index("| Nextorm |"))
+        self.assertIn("| Nextorm | Prepared typed batch | 475 μs | 5 KB |", table)
+        self.assertIn("| Nextorm | Typed batch, warm cache | 600 μs | 21 KB |", table)
+        self.assertIn("| linq2db | Two separate LINQ queries | 900 μs | 9 KB |", table)
+
+        prepared_table = tables.build_prepared_batch_table(self.results, "en")
+        self.assertIn("| SQLite (in-memory) | 4 μs | 3 KB |", prepared_table)
+        self.assertIn("| PostgreSQL (TCP) | 475 μs | 5 KB |", prepared_table)
+        self.assertLess(prepared_table.index("SQLite"), prepared_table.index("PostgreSQL"))
+        self.assertNotIn("450 μs", prepared_table)
+        self.assertNotIn("600 μs", prepared_table)
+
+        write_report(self.results, tables.POSTGRES_BATCH_CLASS, rows[:-1])
+        with self.assertRaisesRegex(tables.TableError, "Dapper_RawSql_Batch"):
+            tables.build_postgres_batch_table(self.results, "en")
 
 
 class Tier1TableTests(unittest.TestCase):

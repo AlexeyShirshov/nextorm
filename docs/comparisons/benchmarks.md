@@ -1,15 +1,15 @@
 # Benchmarks: Nextorm vs Dapper, linq2db and EF Core
 
-Use these results to compare the listed query shapes under the stated SQLite setup. They are
-evidence for these scenarios, not a prediction for every provider, workload, or machine.
+Use these results to compare the listed SQLite query shapes and PostgreSQL batch scenarios under
+their stated conditions. Results depend on the provider, workload, and machine.
 
 <!-- benchmarks:conditions:start -->
-Benchmark conditions: provider SQLite (`Microsoft.Data.Sqlite`) for every participant; async queries; each
-cell is the **fastest method** for that library in the linked BenchmarkDotNet report. Machine: AMD EPYC 7763
-(4 logical / 2 physical cores), .NET 11.0.0, BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`).
-As of **2026-11-30** for the end-to-end and allocations tables; Category B was run on **2026-11-30**. Category
-A and Tier-1 keep the dates of their own runs. In each row the leading cell is **bold** — the fastest in the
-time tables and the smallest allocation in the allocations table.
+SQLite benchmark conditions: provider `Microsoft.Data.Sqlite` for every participant; async queries; each cell
+is the **fastest method** for that library in the linked BenchmarkDotNet report. Machine: AMD EPYC 7763 (4
+logical / 2 physical cores), .NET 11.0.0, BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`). As
+of **2026-11-30** for the end-to-end and allocations tables; the SQLite Category B run started on
+**2026-11-30**. Category A and Tier-1 keep the dates of their own runs. In each row the leading cell is
+**bold** — the fastest in the time tables and the smallest allocation in the allocations table.
 <!-- benchmarks:conditions:end -->
 
 > **Feature-level view:** a per-feature, tiered comparison — no `Prepare()` arms, one table per tier,
@@ -48,7 +48,7 @@ Allocations for the same fastest method per library (BenchmarkDotNet `Allocated`
 ## Feature-level comparison (fair)
 
 The end-to-end table reports the fastest method for each library, but those methods use different
-query-reuse strategies. The feature comparison separates them into two categories:
+query-reuse strategies. The SQLite feature comparison separates them into two categories:
 
 - **Category A — prepared / compiled / raw:** Nextorm through `Prepare()` against the closest
   *compiled* form of the same query (`EF.CompileAsyncQuery`, `LinqToDB.CompiledQuery.Compile`) and
@@ -56,9 +56,10 @@ query-reuse strategies. The feature comparison separates them into two categorie
   compiled, with Dapper's raw-SQL path as its available arm.
 - **Category B — warm cached vs regular:** Nextorm through the implicit plan cache. Each call
   creates a fresh fluent command with constants, so the cached plan is the only reusable part. This
-  is compared with regular (non-compiled) EF Core and linq2db, and raw Dapper.
+  is compared with regular (non-compiled) EF Core and linq2db, and raw Dapper. Category B also
+  includes a [separate PostgreSQL batch comparison](#postgresql-batch-execution).
 
-Each feature method runs **10 queries**. The tables show per-query mean time and allocated memory:
+Each SQLite feature method runs **10 queries**. Its tables show per-query mean time and allocated memory:
 BenchmarkDotNet `Mean` and `Allocated` divided by 10. See the source reports:
 [Category A](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) ·
 [Category B](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFairCached-report-github.md).
@@ -87,6 +88,19 @@ As of **2026-11-30**.
 Nextorm prepared is the fastest on **every** feature and has the smallest allocation on 11 of 12 — IN-list is
 the exception, where Dapper's cached raw SQL allocates less. The exact ratios are in the table above; they move
 with the runner, so treat deltas below ~20 % as noise.
+
+#### Prepared batch execution
+
+Nextorm calls `Prepare()` once on the client, before timing starts. Each execution binds two keys,
+reads two rows, and buffers both results on one open connection. See [all PostgreSQL batch
+scenarios](#postgresql-batch-execution) for the comparison with direct execution and other libraries.
+
+<!-- benchmarks:prepared-batch:start -->
+| Database | Mean per batch | Allocated per batch | Benchmark report |
+|---|---:|---:|---|
+| SQLite (in-memory) | 4.178 μs | 3.09 KB | [2026-11-30](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md) |
+| PostgreSQL (TCP) | 462.3 μs | 3.06 KB | [2026-11-30](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) |
+<!-- benchmarks:prepared-batch:end -->
 
 ### Category B — warm cached vs regular
 
@@ -119,6 +133,29 @@ recursive CTE, `EXCEPT`, and `INTERSECT`.
 > **IN-list, Category B.** A captured collection disables the plan cache by design (each call re-renders the
 > SQL), so the captured variants pay a full build; the inline variants hit the cache. The four Nextorm
 > variants span 37.5–41.4 µs — this is the feature where Dapper's cached raw SQL is furthest ahead.
+
+#### PostgreSQL batch execution
+
+Each operation reads two rows by primary key and buffers the two results on one open PostgreSQL
+TCP connection. Nextorm sends two typed queries in a batch prepared once with `Prepare()`, or builds
+the batch on each call with the implicit cache enabled or disabled. The prepared measurement starts
+after preparation and uses client-side plan reuse. Nextorm, linq2db, and EF Core also run the two
+LINQ queries as separate commands with warm caches. Dapper sends a batch with handwritten SQL.
+Times and allocations are per pair of reads.
+
+<!-- benchmarks:postgres-batch:start -->
+As of **2026-11-30**. [Benchmark report](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) · [Benchmark code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Batch/BatchExecutionBenchmark.cs#L23).
+
+| Library | Scenario | Mean per operation | Allocated per operation |
+|---|---|---:|---:|
+| Dapper | Batch with handwritten SQL | 454.8 μs | 2.08 KB |
+| Nextorm | Prepared typed batch | 462.3 μs | 3.06 KB |
+| Nextorm | Typed batch, cache disabled | 554.1 μs | 20.38 KB |
+| Nextorm | Typed batch, warm cache | 653.4 μs | 21.35 KB |
+| Nextorm | Two separate LINQ queries | 851.0 μs | 5.93 KB |
+| linq2db | Two separate LINQ queries | 895.7 μs | 9.37 KB |
+| EF Core | Two separate LINQ queries | 956.0 μs | 16.12 KB |
+<!-- benchmarks:postgres-batch:end -->
 
 ## Tier-1 query-shape scenarios
 
@@ -343,17 +380,14 @@ see the [NativeAOT guide](../infrastructure/05-nativeaot.md).
 
 ## Reading the numbers
 
-- Every participant uses the same ADO.NET provider (`Microsoft.Data.Sqlite`), which controls for
-  provider differences. The SQLite database runs on tmpfs, so storage I/O does not mask the ORM.
+- Within a comparison, all libraries use the same ADO.NET driver: `Microsoft.Data.Sqlite` for
+  SQLite or `Npgsql` for PostgreSQL. The SQLite database runs on tmpfs.
 - Nextorm reports both reuse paths: the implicit plan cache and explicit `Prepare()`. For Nextorm,
   the end-to-end table shows the faster of its two reuse paths. See [Query reuse: cache vs
   Prepare](../engine/03-plan-cache-and-reuse.md).
-- The published results use `Job.Default` parameters with `InProcessEmitToolchain`; the in-process
-  run remains exploratory. Treat small differences as noise and
-  read the full report—including mean, error, standard deviation, and allocations—before drawing
-  conclusions.
-- These results cover one machine, SQLite, and a fixed set of scenarios. They do not establish
-  performance for every workload; reproduce them with your own data and hardware.
+- Each report records its BenchmarkDotNet job and toolchain. Treat small differences in the
+  in-process runs as noise and check the error and standard deviation before drawing conclusions.
+- Reproduce the scenarios with your own data and hardware to assess the impact on your workload.
 
 ## Reproducing
 
@@ -371,6 +405,15 @@ done
 # Feature-level fair comparison (Category A / B)
 dotnet run --project benchmarks/nextorm.benchmark -c Release -- --filter "*SqliteBenchmarkFeaturesFair.*"
 dotnet run --project benchmarks/nextorm.benchmark -c Release -- --filter "*SqliteBenchmarkFeaturesFairCached*"
+```
+
+To run the Category B batch comparison, set `NEXTORM_POSTGRES_CONNECTION` to a test database
+reachable over TCP. The benchmark creates a temporary table for its fixture. Run:
+
+```bash
+dotnet run --project benchmarks/nextorm.benchmark -c Release -- \
+  --filter "*PostgresBatchExecutionBenchmark*" \
+  --warmupCount 10 --iterationCount 20 --invocationCount 256
 ```
 
 Each linked report is the BenchmarkDotNet output committed under `benchmarks/BenchmarkDotNet.Artifacts/results/`.

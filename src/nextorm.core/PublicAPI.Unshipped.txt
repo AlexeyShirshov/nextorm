@@ -11,6 +11,23 @@ NextORM.Core.BatchBuilder.OutputInto(NextORM.Core.OutputIntoBuilder! mutation) -
 NextORM.Core.BatchBuilder.OutputIntoTableVariable<TProjection, TResult>(NextORM.Core.DeleteJoinReturningBuilder<TProjection, TResult>! mutation, string! variableName, string! columnDefinitions) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.OutputIntoTableVariable<TProjection, TResult>(NextORM.Core.UpdateJoinReturningBuilder<TProjection, TResult>! mutation, string! variableName, string! columnDefinitions) -> NextORM.Core.BatchBuilder!
 NextORM.Core.BatchBuilder.Query<TResult>(System.Func<NextORM.Core.IDataContext!, NextORM.Core.QueryCommand<TResult>!>! buildQuery) -> NextORM.Core.BatchQuery<TResult>!
+NextORM.Core.BatchBuilder.Prepare() -> NextORM.Core.PreparedBatch!
+NextORM.Core.BatchQuery<TResult>.Prepare() -> NextORM.Core.PreparedBatchQuery<TResult>!
+NextORM.Core.PreparedBatch
+NextORM.Core.PreparedBatch.Execute(params object?[]! parameters) -> NextORM.Core.BatchResult!
+NextORM.Core.PreparedBatch.ExecuteAsync() -> System.Threading.Tasks.Task<NextORM.Core.BatchResult!>!
+NextORM.Core.PreparedBatch.ExecuteAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Core.BatchResult!>!
+NextORM.Core.PreparedBatch.ExecuteAsync(object?[]! parameters, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<NextORM.Core.BatchResult!>!
+NextORM.Core.PreparedBatch.ToSql() -> string!
+NextORM.Core.PreparedBatchQuery<TResult>
+NextORM.Core.PreparedBatchQuery<TResult>.ToList(params object?[]! parameters) -> System.Collections.Generic.List<TResult>!
+NextORM.Core.PreparedBatchQuery<TResult>.ToListAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Core.PreparedBatchQuery<TResult>.ToListAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Core.PreparedBatchQuery<TResult>.ToListAsync(object?[]! parameters, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Core.PreparedBatchQuery<TResult>.ToAsyncEnumerable() -> System.Collections.Generic.IAsyncEnumerable<TResult>!
+NextORM.Core.PreparedBatchQuery<TResult>.ToAsyncEnumerable(System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<TResult>!
+NextORM.Core.PreparedBatchQuery<TResult>.ToAsyncEnumerable(object?[]! parameters, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<TResult>!
+NextORM.Core.PreparedBatchQuery<TResult>.ToSql() -> string!
 NextORM.Core.WindowFunction<T>.IgnoreNulls() -> NextORM.Core.WindowFunction<T>!
 NextORM.Core.WindowFunction<T>.RespectNulls() -> NextORM.Core.WindowFunction<T>!
 NextORM.Core.FromOptions.UseVariant(NextORM.Core.MappingVariant variant) -> NextORM.Core.FromOptions!
