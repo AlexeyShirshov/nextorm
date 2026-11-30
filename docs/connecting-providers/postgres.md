@@ -517,6 +517,8 @@ Source: `tests/nextorm.postgres.tests/Dialect/PostgresDialectTests.cs:21,27,41,4
 
 ## Native JSON COPY export (PostgreSQL 19+)
 
+To export a query with `Where` and `Select`, use the [`CopyJson` query extension](../guide/30-streaming-data.md#postgres-copy-json).
+
 Call `PostgresDataContext.CopyJson` to stream a table directly through PostgreSQL `COPY TO STDOUT (FORMAT JSON)`. Pass schema and table as separate, unquoted names. A partitioned table exports its partitions directly; no client query or union is needed. With `forceArray: false`, PostgreSQL emits one JSON object per line. With `forceArray: true`, it emits a single JSON array.
 
 ```csharp
