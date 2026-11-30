@@ -527,6 +527,47 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void LiteralNullPredicatesReuseTheirOwnTemplatesAndReadCurrentRows()
+    {
+        using var context = OpenDatabase();
+        BatchCacheFlags.Seed(context);
+
+        QueryCommand<int> ReadIds(int minimum, bool hasValue = false)
+        {
+            var source = context.From<BatchCacheFlags.Row>();
+            return (hasValue
+                ? source.Where(row => row.OptionalActive != null && row.Id >= minimum)
+                : source.Where(row => row.OptionalActive == null && row.Id >= minimum))
+                .Select(row => row.Id);
+        }
+
+        List<int> Run(int minimum, bool hasValue = false) =>
+            context.CreateBatchBuilder().Query(ReadIds(minimum, hasValue)).ToList();
+
+        Run(1).Should().Equal(1);
+        var templates = context.BatchReadTemplateHits;
+        using var update = context.CreateCommand("UPDATE batch_cache_419_flags SET optional_active = NULL WHERE id = 2");
+        update.ExecuteNonQuery();
+        Run(2).Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Run(4, hasValue: true).Should().Equal(4);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+        Run(3, hasValue: true).Should().BeEquivalentTo(new[] { 3, 4 });
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+
+        var sibling = context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id);
+        var moved = context.CreateBatchBuilder().AddQuery(sibling).AddQuery(ReadIds(2)).Execute();
+        moved.Read<int>().Should().Equal(1, 2);
+        moved.Read<int>().Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(templates + 3);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
     public void NullableAndComputedBooleanPredicatesAndBooleanProjectionsStayOffL1()
     {
         using var context = OpenDatabase();

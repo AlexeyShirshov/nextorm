@@ -25,6 +25,9 @@ internal static class BatchReadExpression
         {
             BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.AndAlso or ExpressionType.OrElse } logical
                 => IsSupportedPredicate(row, logical.Left) && IsSupportedPredicate(row, logical.Right),
+            BinaryExpression { Method: null, Conversion: null, NodeType: ExpressionType.Equal or ExpressionType.NotEqual } nullCheck
+                when IsMappedNullCheck(row, nullCheck.Left, nullCheck.Right)
+                    || IsMappedNullCheck(row, nullCheck.Right, nullCheck.Left) => true,
             BinaryExpression comparison when IsMappedCaptureComparison(row, comparison) => true,
             UnaryExpression { NodeType: ExpressionType.Not, Method: null, Operand: MemberExpression column }
                 when column.Type == typeof(bool) => IsColumn(row, column),
@@ -37,6 +40,13 @@ internal static class BatchReadExpression
                 => IsMappedCaptureComparison(row, comparison),
             _ => IsSupported(row, node),
         };
+
+    // A literal null fixes the SQL's null-test shape. A nullable capture can change that shape.
+    private static bool IsMappedNullCheck(ParameterExpression row, Expression column, Expression value)
+        => value is ConstantExpression { Value: null }
+            && column is MemberExpression && column.Type == value.Type
+            && Nullable.GetUnderlyingType(column.Type) is { } underlying && IsScalar(underlying)
+            && IsColumn(row, column);
 
     private static bool IsSupportedProjection(ParameterExpression row, Expression body, bool allowTimeOnly, SelectExpression[]? preparedColumns)
     {
