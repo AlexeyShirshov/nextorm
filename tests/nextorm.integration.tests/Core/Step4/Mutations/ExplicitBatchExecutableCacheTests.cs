@@ -913,6 +913,55 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void NullableIntegerProjectionsReuseTemplatesAndDistinguishZeroFromNull()
+    {
+        using var context = OpenDatabase();
+        using var setup = context.CreateCommand("""
+            CREATE TABLE batch_cache_419_nullable_integers (
+                id INTEGER PRIMARY KEY, optional_int INTEGER, optional_long BIGINT,
+                optional_short SMALLINT, optional_byte TINYINT
+            );
+            INSERT INTO batch_cache_419_nullable_integers VALUES
+                (1, NULL, 0, NULL, 0), (2, 0, NULL, -12, NULL);
+            """);
+        setup.ExecuteNonQuery();
+
+        QueryCommand<NullableIntegerProjection> ReadValues(int id) => context.From<NullableIntegerRow>()
+            .Where(row => row.Id == id)
+            .Select(row => new NullableIntegerProjection(row.OptionalInt, row.OptionalLong, row.OptionalShort, row.OptionalByte));
+
+        context.CreateBatchBuilder().Query(ReadValues(1)).ToList()
+            .Should().Equal(new NullableIntegerProjection(null, 0, null, 0));
+        var templates = context.BatchReadTemplateHits;
+        context.CreateBatchBuilder().Query(ReadValues(2)).ToList()
+            .Should().Equal(new NullableIntegerProjection(0, null, -12, null));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        using var update = context.CreateCommand("""
+            UPDATE batch_cache_419_nullable_integers
+            SET optional_int = NULL, optional_long = 3000000000, optional_byte = 255 WHERE id = 2
+            """);
+        update.ExecuteNonQuery();
+        var sibling = context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id);
+        var moved = context.CreateBatchBuilder().AddQuery(sibling).AddQuery(ReadValues(2)).Execute();
+        moved.Read<int>().Should().Equal(1, 2);
+        moved.Read<NullableIntegerProjection>().Should().Equal(new NullableIntegerProjection(null, 3_000_000_000L, -12, 255));
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        List<int?> ReadScalar(int id) => context.CreateBatchBuilder()
+            .Query(context.From<NullableIntegerRow>().Where(row => row.Id == id).Select(row => row.OptionalInt)).ToList();
+        ReadScalar(1).Should().Equal(new int?[] { null });
+        var beforeScalarRepeat = context.BatchReadTemplateHits;
+        update.CommandText = "UPDATE batch_cache_419_nullable_integers SET optional_int = 0 WHERE id = 2";
+        update.ExecuteNonQuery();
+        ReadScalar(2).Should().Equal(0);
+        context.BatchReadTemplateHits.Should().Be(beforeScalarRepeat + 1);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
     public void DecimalReadPredicateRebindsDifferentScalesAndReusesTheTemplateAfterMoving()
     {
         using var context = OpenDatabase();
@@ -1458,6 +1507,27 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     private sealed record ProjectedRow(int Key, int Points);
+
+    private sealed record NullableIntegerProjection(int? OptionalInt, long? OptionalLong, short? OptionalShort, byte? OptionalByte);
+
+    [Table("batch_cache_419_nullable_integers")]
+    private sealed class NullableIntegerRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("optional_int")]
+        public int? OptionalInt { get; set; }
+
+        [Column("optional_long")]
+        public long? OptionalLong { get; set; }
+
+        [Column("optional_short")]
+        public short? OptionalShort { get; set; }
+
+        [Column("optional_byte")]
+        public byte? OptionalByte { get; set; }
+    }
 
     [Table("batch_cache_419")]
     private sealed class QualifiedRow<TDatabase>
