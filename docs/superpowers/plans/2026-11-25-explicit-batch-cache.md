@@ -60,7 +60,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Column-to-column mutation comparisons.** Admit built-in comparisons between two direct mapped columns of the same supported integer or Boolean type in `UPDATE` and `DELETE`. Count them toward the predicate budget without expecting placeholders. Keep computed, nullable, and mixed-type operands on the existing path.
 - [x] **Decimal column-to-column mutation comparisons.** Apply the same rule to two direct, nonnullable mapped `decimal` columns with a built-in comparison. Keep decimal arithmetic, nullable comparisons, and converters on the existing path.
 - [x] **Column-to-column read comparisons.** Use the same proof in read predicates to admit two direct, nonnullable mapped `decimal` columns and negation of a supported column comparison. Keep computed and nullable operands on the existing path for the new shapes.
-- [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
+- [x] **Eligibility boundary.** Render unsupported shapes using the existing path. Reuse a complete executable only when its rendered identity and lifetime are safe. Further expansion of eligible shapes is outside this issue's acceptance criteria.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
 ## L1 implementation notes
@@ -396,3 +396,26 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - SQLite used separate L1 templates and L2 executables for the direct and negated comparisons of mapped `decimal` columns. Repeat executions bound different ID thresholds and read updated table values. Moving the direct read after a sibling query reused its L1 template.
 - A local `net11.0` integration build passed without warnings. The same binaries passed all 139 selected cases: 68 SQLite explicit batch cache cases, 15 SQLite temporary table batch cases, 28 PostgreSQL 17.12 cases, 25 SQL Server 2025 (17.0.5065.9) cases, and three MySQL 8.4.11 cases. Every selected native xUnit case ID had one passing outcome and no skips.
+
+## Acceptance matrix traceability
+
+The [integration tests](../../../tests/nextorm.integration.tests/Core/Step4/Mutations/ExplicitBatchExecutableCacheTests.cs) cover each scenario in the approved design:
+
+| Scenario | Test and observable result |
+| --- | --- |
+| Equivalent batch with new bindings | `JoinedCommandReuseHonorsTheCurrentConnectionTimeoutOrContextOverride` checks the same joined command with a new value. `OrderedShapeKeepsTwoResultSetsAndTheirCurrentBindings` verifies joined result order and L2 reuse. `NativeBatchRebindsEveryChildBeforeItsNextExecution` checks L1 hits and exact native batch and child identity for both one- and multiple-statement batches. |
+| Replace an independent sibling | `IndependentTemplateReadsCurrentPersistedRowsWhenTheTailChanges` checks the unchanged step's L1 hit, the complete L2 miss, and the new tail result. |
+| Move an independent step | `IndependentStepReusesItsTemplateAfterSiblingReplacementAndReorder` checks two steps with separate, same-named captures, one repeated within a step. Reversing the steps preserves their L1 hits and result order; the complete L2 executable misses. |
+| Use a separate live connection | `OptOutAndConnectionResetDoNotCheckOutAnOldExecutable` checks an L1 hit on the second open SQLite connection, an L2 miss, and the second connection's bound result. |
+| Repeat a batch-local consumer, then change the tail | `FlatTempProjectionRequiresTheSameProducerAndOrderedResults` checks scoped L1 and L2 hits on an equivalent CTAS batch. Replacing the tail misses both scoped L1 and L2; repeating the named consumer alone yields no standalone L1 hit. |
+| Change an opaque producer or its result schema | `VerbatimTempProducerBypassesBothCaches` checks equivalent raw batches with new bindings, a changed tail, and a different raw table schema and projection. The current SQL executes in all cases without cache hits. |
+| Read current persisted rows after changing a sibling | `IndependentTemplateReadsCurrentPersistedRowsWhenTheTailChanges` changes both the stored value and the bound ID and verifies the new value on an L1 hit. |
+| Change a value that requires different literal SQL | `ChangedLoweredLiteralCannotReuseTheOldExecutable` verifies distinct lowered MySQL SQL, an L2 miss for the changed literal, and the new text written and read back. |
+| Repeat actual writes and reads | `ARepeatRunsTheWriteAndUsesOnlyTheCurrentTransaction` checks write-template and executable reuse alongside fresh reads and persisted row IDs. The native test also verifies all rows written on both executions. |
+| Overlap and release a reader | `OverlappingReaderDoesNotShareTheLeasedExecutable` keeps a reader open while SQLite runs the same shape with different bindings. `EarlyStreamDisposalDoesNotRepublishTheLeasedExecutable`, `CancelledStreamDoesNotReturnTheLeasedExecutable`, and `FailedCheckoutDiscardsTheExecutable` verify that the next execution doesn't get the retired object and that a later completed execution can reuse its replacement. |
+| Refresh settings and transaction | `JoinedCommandReuseHonorsTheCurrentConnectionTimeoutOrContextOverride` observes the timeout on the same joined command. `ARepeatRunsTheWriteAndUsesOnlyTheCurrentTransaction` and `NativeBatchIsReusedBeforeDuringAndAfterATransaction` verify rollback and a subsequent hit outside the transaction. |
+| Disable caching with warm entries | `OptOutAndConnectionResetDoNotCheckOutAnOldExecutable` checks both hit counters on the opted-out query and confirms that a normal repeat can still reuse both caches. `ContextCacheOptOutBypassesBothLevels` also checks opted-out reads and inserts after equivalent templates have been warmed. |
+
+The final local `net11.0` verification passed all 139 selected cases on a single build: 83 SQLite, 28 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and three MySQL 8.4.11. The native xUnit results matched the discovery roster with no skips or duplicates. The integration assembly SHA-256 was `97718a10ac72c28a15bbb6cf99b2fa6dd5d6414947c070096c1dea292388266a`.
+
+The [last feature-branch CI run](https://github.com/AlexeyShirshov/nextorm/actions/runs/46418309940), at `95b3ce58`, failed 65 PostgreSQL integration cases with the same `Int32[]` parameter binding error. The failure also reproduced on the earlier `1.0.12` baseline. The fix (`e291d3c2`) is in the current `1.0.12`, whose [CI run passed](https://github.com/AlexeyShirshov/nextorm/actions/runs/46394934503). The feature branch still needs integration with the current `1.0.12` and verification of the combined candidate in CI.

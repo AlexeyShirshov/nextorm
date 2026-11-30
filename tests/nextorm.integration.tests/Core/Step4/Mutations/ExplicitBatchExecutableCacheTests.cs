@@ -829,12 +829,15 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         other.BatchReadTemplateHits.Should().Be(1);
         other.BatchExecutableCacheHits.Should().Be(0);
 
+        var templateHits = context.BatchReadTemplateHits;
         var optedOut = Read(context, 2);
         optedOut.Cache = false;
         context.CreateBatchBuilder().Query(optedOut).ToList().Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(templateHits);
         context.BatchExecutableCacheHits.Should().Be(0);
 
         Batch(context, 2).ToList().Should().Equal(2);
+        context.BatchReadTemplateHits.Should().Be(templateHits + 1);
         context.BatchExecutableCacheHits.Should().Be(1);
         context.GetConnection().Close();
         Seed(context);
@@ -946,6 +949,7 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
         reversed.Read<int>().Should().Equal(1);
         reversed.Read<int>().Should().Equal(2);
         context.BatchReadTemplateHits.Should().Be(before + 3);
+        context.BatchExecutableCacheHits.Should().Be(0, "the reversed statement order needs its own executable");
     }
 
     [Fact]
@@ -1957,6 +1961,16 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
             replacementChild.Should().NotBeSameAs(child);
         }
         context.BatchExecutableCacheHits.Should().Be(1);
+
+        var singleTemplateHits = context.BatchReadTemplateHits;
+        var repeated = await context.CreateBatchBuilder().Query(Read(context, 2))
+            .ToListAsync(TestContext.Current.CancellationToken);
+        repeated.Should().Equal(2);
+        connection.BatchesCreated.Should().Be(2);
+        connection.LastBatch.Should().BeSameAs(replacement);
+        replacement.BatchCommands[0].Should().BeSameAs(replacementChild);
+        context.BatchReadTemplateHits.Should().Be(singleTemplateHits + 1);
+        context.BatchExecutableCacheHits.Should().Be(2);
 
         // A prepared Npgsql command needs the real connection when it rebinds.
         using var verification = new PostgresDataContext(database, new DataContextBuilder());
