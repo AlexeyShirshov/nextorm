@@ -232,6 +232,29 @@ delete from simple_entity where id = 1 returning id, name, age
 
 Чтобы захватить удалённые строки для следующей инструкции того же батча вместо возврата клиенту, зарегистрируйте захват в рамках батча — колонки `deleted.*` **и есть** захваченные строки — и постройте поверх него запрос через `FromOutput<TResult>`/`FromOutputTable`: см. [Захват в рамках батча](17-insert-statement.md#захват-в-рамках-батча-batchbuilderoutputintotablevariable). Только SQL Server.
 
+## Явный возврат образов строки в PostgreSQL 18
+
+В PostgreSQL 18 используйте [raw SQL](14-raw-sql.md) с `DELETE ... RETURNING old.column, new.column`, чтобы явно запросить оба образа. `old` содержит значения удалённой строки; нового образа нет, поэтому `new.column` возвращает SQL NULL. Сопоставьте его со свойством, допускающим `null`. Обычный `Returning` билдера по-прежнему возвращает значения удалённой строки. Raw SQL не применяет глобальные фильтры NextORM: укажите необходимые условия и передавайте значения через `ProcedureParameter`:
+
+```csharp
+using var result = context.ExecuteRaw(
+    "DELETE FROM orders WHERE id = @id " +
+    "RETURNING old.amount AS before_amount, new.amount AS after_amount",
+    new ProcedureParameter("id", 1));
+var images = result.Read<DeleteImages>();
+```
+
+```csharp
+public sealed class DeleteImages
+{
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int? AfterAmount { get; set; }
+}
+```
+
 ## Очистка таблицы (`TRUNCATE`)
 
 Чтобы выполнить нативную команду провайдера `TRUNCATE TABLE`, вызовите

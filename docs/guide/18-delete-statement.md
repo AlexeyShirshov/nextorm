@@ -228,6 +228,29 @@ member-init). `Single()` throws when the delete removed no row or more than one.
 
 To capture the removed rows for a later statement of the same batch instead of returning them to the client, register a batch-scoped capture — the `deleted.*` columns **are** the captured rows — and compose a query over it with `FromOutput<TResult>`/`FromOutputTable`: see [Batch-scoped capture](17-insert-statement.md#batch-scoped-capture-batchbuilderoutputintotablevariable). SQL Server only.
 
+## Return explicit row images on PostgreSQL 18
+
+For PostgreSQL 18, use [raw SQL](14-raw-sql.md) with `DELETE ... RETURNING old.column, new.column` to request the two images explicitly. `old` contains the deleted row’s values; `new` has no row, so `new.column` is SQL NULL. Map it to a nullable property. Ordinary builder `Returning` still returns the deleted row’s values. Raw SQL does not apply NextORM global query filters: include the required predicates and bind values with `ProcedureParameter`:
+
+```csharp
+using var result = context.ExecuteRaw(
+    "DELETE FROM orders WHERE id = @id " +
+    "RETURNING old.amount AS before_amount, new.amount AS after_amount",
+    new ProcedureParameter("id", 1));
+var images = result.Read<DeleteImages>();
+```
+
+```csharp
+public sealed class DeleteImages
+{
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int? AfterAmount { get; set; }
+}
+```
+
 ## Truncating a table
 
 To run the provider's native `TRUNCATE TABLE`, call `Truncate()` or

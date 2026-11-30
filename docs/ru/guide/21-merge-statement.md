@@ -186,6 +186,38 @@ PostgreSQL 15+, где захвата нет); `THEN DO NOTHING` в SQL Server �
 `WHEN NOT MATCHED BY SOURCE` может ссылаться только на строку target; matched-ветка не может
 переписать ключ совпадения; генерируемая базой колонка не может быть целью присваивания.
 
+## Явный возврат образов MERGE в PostgreSQL 18
+
+Используйте [raw SQL](14-raw-sql.md) с `MERGE ... RETURNING old.column, new.column` в PostgreSQL 18, чтобы запросить оба образа целевой строки. UPDATE возвращает оба образа; INSERT возвращает SQL NULL для отсутствующего прежнего образа; DELETE возвращает SQL NULL для отсутствующего нового образа. Если возможны разные действия, сопоставьте оба значения со свойствами, допускающими `null`. Обычный API билдера `Returning` не меняется. Raw SQL не применяет глобальные фильтры NextORM: укажите необходимые условия и передавайте значения через `ProcedureParameter`:
+
+```csharp
+using var result = context.ExecuteRaw(
+    """
+    MERGE INTO orders AS t
+    USING (VALUES (@id, @amount, @remove)) AS s(id, amount, remove_row)
+    ON t.id = s.id
+    WHEN MATCHED AND s.remove_row THEN DELETE
+    WHEN MATCHED THEN UPDATE SET amount = s.amount
+    WHEN NOT MATCHED AND NOT s.remove_row THEN INSERT (id, amount) VALUES (s.id, s.amount)
+    RETURNING s.id, old.amount AS before_amount, new.amount AS after_amount
+    """, new ProcedureParameter("id", 1), new ProcedureParameter("amount", 15),
+    new ProcedureParameter("remove", false));
+var images = result.Read<MergeImages>();
+```
+
+```csharp
+public sealed class MergeImages
+{
+    public int Id { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int? BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int? AfterAmount { get; set; }
+}
+```
+
 ## Присваивания колонок (выражения)
 
 Обе формы принимают явный набор присваиваний вместо правила по умолчанию «каждая не-ключевая колонка — из одноимённой колонки источника». Селектор обязан быть анонимным инициализатором или типизированным инициализатором, присваиваемым сущности; голый член, пустой инициализатор или тело, не являющееся инициализатором, отклоняются с `ArgumentException` (параметр `assignments`) до построения любого SQL.

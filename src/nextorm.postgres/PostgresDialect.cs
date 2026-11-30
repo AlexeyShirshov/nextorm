@@ -16,6 +16,9 @@ public class PostgresDialect : SqlDialectBase
     internal override bool SupportsBoundedDelete => true;
 
     internal override bool SupportsWindowNullTreatment => _version is { Major: >= 19 };
+    internal override bool SupportsTemporalRandom => _version is { Major: >= 19 };
+    internal override bool SupportsTidAccessors => _version is { Major: >= 19 };
+    internal override bool SupportsErrorOnNull => _version is { Major: >= 19 };
 
     // DateTime scalar parameters can mix timestamp and timestamptz based on Kind. One array cannot.
     internal override bool SupportsMembershipArray(Type elementType)
@@ -110,6 +113,7 @@ public class PostgresDialect : SqlDialectBase
 
     /// <summary>PostgreSQL expresses a key upsert as <c>INSERT ... ON CONFLICT (&lt;keys&gt;) DO UPDATE SET ...</c> (9.5+).</summary>
     public override bool SupportsOnConflict => true;
+    internal override bool SupportsOnConflictDoSelect => _version is { Major: >= 19 };
 
     /// <summary>PostgreSQL has a native bulk path (<c>COPY ... FROM STDIN (FORMAT BINARY)</c>).</summary>
     public override bool SupportsBulkCopy => true;
@@ -357,7 +361,8 @@ public class PostgresDialect : SqlDialectBase
 
     /// <inheritdoc/>
     public override bool SupportsTableFunction(string name) =>
-        name is "generate_series" or "unnest"
+        (_version is { Major: >= 19 } && name is ("range_minus_multi" or "multirange_minus_multi"))
+        || name is "generate_series" or "unnest"
             or "regexp_matches" or "regexp_split_to_table" or "string_to_table"
             or "jsonb_array_elements" or "jsonb_array_elements_text"
             or "jsonb_each" or "jsonb_each_text" or "jsonb_object_keys"
@@ -460,6 +465,9 @@ public class PostgresDialect : SqlDialectBase
 
         return name switch
         {
+            "range_minus_multi" or "multirange_minus_multi" =>
+                _version is { Major: >= 19 } ? Project(name, call)
+                : throw new NotSupportedException("Set-returning range subtraction requires a PostgreSQL dialect configured for version 19 or later."),
             // The multi-array and WITH ORDINALITY forms of unnest are FROM-clause grammar: the server names
             // every output column `unnest` (measured: two such columns, ambiguous by name), so the rows are
             // built with ROWS FROM and the columns renamed through its alias column list, then restored in a
@@ -651,7 +659,8 @@ public class PostgresDialect : SqlDialectBase
     public override IUuidGenerators UuidGenerators => _uuidGenerators;
 
     /// <summary>PostgreSQL renders every cross-provider scalar function natively (<c>space</c> as <c>repeat(' ', n)</c>).</summary>
-    public override IScalarFunctions ScalarFunctions => PostgresScalarFunctions.Instance;
+    public override IScalarFunctions ScalarFunctions =>
+        _version is { Major: >= 18 } ? PostgresScalarFunctions.Pg18 : PostgresScalarFunctions.Instance;
 
     /// <summary>PostgreSQL encodes base64 through the core <c>encode</c> function.</summary>
     public override bool SupportsBase64Encode => true;
@@ -1065,12 +1074,13 @@ internal sealed class PostgresStringFormats : IStringFormatFunctions
 /// <c>json_objectagg</c> constructs and the <c>grouping</c> grouping function), each advertised by its
 /// own name.
 /// </summary>
-internal sealed class PostgresScalarFunctions : IScalarFunctions
+internal sealed class PostgresScalarFunctions(bool supportsPg18Functions = false) : IScalarFunctions
 {
     internal static readonly PostgresScalarFunctions Instance = new();
+    internal static readonly PostgresScalarFunctions Pg18 = new(true);
 
     /// <inheritdoc/>
-    public bool Supports(string name) => name is
+    public bool Supports(string name) => (supportsPg18Functions && name is ("crc32" or "crc32c" or "casefold")) || name is
         "left" or "right" or "lpad" or "rpad" or "repeat" or "reverse" or "space" or
         "concat_ws" or "translate" or "ascii" or "char" or
         "bit_length" or "octet_length" or "cot" or "degrees" or "radians" or "pi" or
@@ -1119,6 +1129,7 @@ internal sealed class PostgresScalarFunctions : IScalarFunctions
     /// <inheritdoc/>
     public string Render(string name, IReadOnlyList<string> args) => name switch
     {
+        "crc32" or "crc32c" or "casefold" when supportsPg18Functions => $"{name}({args[0]})",
         "left" => $"left({args[0]}, {args[1]})",
         "right" => $"right({args[0]}, {args[1]})",
         "lpad" => $"lpad({args[0]}, {args[1]}, {Pad(args)})",

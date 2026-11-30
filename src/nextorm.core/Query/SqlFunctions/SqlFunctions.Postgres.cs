@@ -538,8 +538,33 @@ namespace NextORM.Core;
         /// <summary>A pseudo-random value in the range 0.0 &lt;= x &lt; 1.0.</summary>
         public double? random() => default!;
 
+        /// <summary>PostgreSQL 19+: returns a random date between the inclusive bounds.</summary>
+        public DateOnly? random(DateOnly? min, DateOnly? max) => default;
+
+        /// <summary>PostgreSQL 19+: returns a random timestamp without time zone. Use unspecified-kind bounds.</summary>
+        public DateTime? random(DateTime? min, DateTime? max) => default;
+
+        /// <summary>PostgreSQL 19+: returns a random instant between the inclusive UTC bounds.</summary>
+        public DateTimeOffset? random(DateTimeOffset? min, DateTimeOffset? max) => default;
+
+        /// <summary>PostgreSQL 19+: extracts the stored block number from a tuple identifier.</summary>
+        /// <param name="tid">The tuple identifier.</param>
+        /// <returns>The block number, or NULL for a NULL identifier.</returns>
+        public long? tid_block(PgTid? tid) => default;
+
+        /// <summary>PostgreSQL 19+: extracts the stored line-pointer number from a tuple identifier.</summary>
+        /// <param name="tid">The tuple identifier.</param>
+        /// <returns>The line-pointer number, or NULL for a NULL identifier.</returns>
+        public int? tid_offset(PgTid? tid) => default;
+
+        /// <summary>PostgreSQL 19+: returns the typed SQL value unchanged, or raises an error if it is SQL NULL.</summary>
+        /// <typeparam name="T">The CLR type corresponding to the already typed SQL operand.</typeparam>
+        /// <param name="value">The operand, whose PostgreSQL type must be resolvable by the server.</param>
+        /// <returns>The unchanged non-NULL value.</returns>
+        public T error_on_null<T>(T value) => default!;
+
         /// <summary>
-        /// Sets the seed for subsequent <see cref="random"/> calls in the session (<c>setseed</c>).
+        /// Sets the seed for subsequent <see cref="random()"/> calls in the session (<c>setseed</c>).
         /// Requires a provider that supports it (see <see cref="ISqlDialect.SupportsRandomSeed"/>;
         /// PostgreSQL only). PostgreSQL's <c>setseed</c> returns <c>void</c>, so the projected value is
         /// always <c>null</c>; the call is made for its side effect.
@@ -987,27 +1012,32 @@ namespace NextORM.Core;
         public long? bit_count(byte[]? bytes) => default!;
 
         /// <summary>
-        /// <c>crc32(bytea)</c> is refused: it was introduced in PostgreSQL 18 and does not exist on the
-        /// pinned 17.11 server (absent from <c>pg_proc</c>; the name fails with <c>42883</c>), so no SQL
-        /// that executes on the target server can be emitted.
+        /// Translates to native <c>crc32(bytea)</c> on explicitly configured PostgreSQL 18 or later.
+        /// Older and unversioned PostgreSQL dialects refuse the call during query preparation.
         /// </summary>
-        /// <returns>Never returns; the call is refused when the query is translated.</returns>
-        public int? crc32(byte[]? bytes) =>
+        /// <returns>The unsigned 32-bit checksum as a <see cref="long"/>, or <see langword="null"/> for SQL NULL.</returns>
+        public long? crc32(byte[]? bytes) =>
             throw new NotSupportedException(
                 "The crc32 function is refused: it was introduced in PostgreSQL 18 and does not exist on " +
                 "the pinned 17.11 server (absent from pg_proc; the name fails with 42883), so no SQL that " +
                 "executes on the target server can be emitted.");
 
         /// <summary>
-        /// <c>crc32c(bytea)</c> is refused for the same reason as <see cref="crc32(byte[])"/>: it is a
-        /// PostgreSQL 18 function absent from the pinned 17.11 server.
+        /// Translates to native <c>crc32c(bytea)</c> on explicitly configured PostgreSQL 18 or later.
+        /// Older and unversioned PostgreSQL dialects refuse the call during query preparation.
         /// </summary>
-        /// <returns>Never returns; the call is refused when the query is translated.</returns>
-        public int? crc32c(byte[]? bytes) =>
+        /// <returns>The unsigned 32-bit checksum as a <see cref="long"/>, or <see langword="null"/> for SQL NULL.</returns>
+        public long? crc32c(byte[]? bytes) =>
             throw new NotSupportedException(
                 "The crc32c function is refused: it was introduced in PostgreSQL 18 and does not exist on " +
                 "the pinned 17.11 server (absent from pg_proc; the name fails with 42883), so no SQL that " +
                 "executes on the target server can be emitted.");
+
+        /// <summary>Returns PostgreSQL 18+'s CRC-32 as an unsigned 32-bit value represented by a nullable long.</summary>
+        public long? crc32_bigint(byte[]? bytes) => default;
+
+        /// <summary>Returns PostgreSQL 18+'s CRC-32C as an unsigned 32-bit value represented by a nullable long.</summary>
+        public long? crc32c_bigint(byte[]? bytes) => default;
 
         /// <summary>
         /// The Unicode normalization of <paramref name="value"/> in the form named by
@@ -1041,11 +1071,11 @@ namespace NextORM.Core;
         public TvfEntityBuilder<SqlFunctions.IStringToTableRow> string_to_table(string? value, string? delimiter, string? nullString) => new("string_to_table");
 
         /// <summary>
-        /// <c>casefold(text)</c> is refused: it was introduced in PostgreSQL 18 and does not exist on
-        /// the pinned 17.11 server (absent from <c>pg_proc</c>; the name fails with <c>42883</c>), so
-        /// any SQL emitted for it would be rejected by the target server.
+        /// Translates to <c>casefold(text)</c> on explicitly configured PostgreSQL 18 or later.
+        /// PostgreSQL applies the input collation. PostgreSQL 17 and unspecified versions are
+        /// refused during query preparation.
         /// </summary>
-        /// <returns>Never returns; the call is refused when the query is translated.</returns>
+        /// <returns>The server-folded text, or <see langword="null"/> for SQL NULL.</returns>
         public string? casefold(string? value) =>
             throw new NotSupportedException(
                 "The casefold function is refused: it was introduced in PostgreSQL 18 and does not exist on the pinned 17.11 server.");
@@ -2171,6 +2201,14 @@ namespace NextORM.Core;
         /// array is normally supplied through <c>SqlFunctions.Parameter&lt;T[]&gt;(idx)</c>.
         /// </summary>
         public TvfEntityBuilder<SqlFunctions.IUnnestRow<T>> unnest<T>(T[] array) => new("unnest");
+
+        /// <summary>PostgreSQL 19+: returns the nonempty pieces of a range subtraction as individual rows.</summary>
+        public TvfEntityBuilder<SqlFunctions.IRangeMinusMultiRow<T>> range_minus_multi<T>(Range<T> left, Range<T> right)
+            where T : struct, IComparable<T> => new("range_minus_multi");
+
+        /// <summary>PostgreSQL 19+: returns at most one row containing the nonempty result multirange.</summary>
+        public TvfEntityBuilder<SqlFunctions.IMultirangeMinusMultiRow<T>> multirange_minus_multi<T>(Range<T>[] left, Range<T>[] right)
+            where T : struct, IComparable<T> => new("multirange_minus_multi");
 
         /// <summary>
         /// <c>unnest(array1, array2)</c> as a FROM source: one row per position of the longest array, with

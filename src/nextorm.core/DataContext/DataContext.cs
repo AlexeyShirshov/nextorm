@@ -1791,6 +1791,23 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private (string Sql, List<Parameter> Parameters) BuildInsertSql(InsertCommand command, IParameterProvider parameterProvider, string parameterNamePrefix, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null)
     {
+        if (command.ConflictSelect is { Predicate: { } condition })
+        {
+            if (command.Source is not null || renderKind != MutationRenderKind.AdHoc)
+                throw new NotSupportedException("A conflict-select condition requires a standalone VALUES insert.");
+
+            var predicate = this.CreateCommand(command.EntityType, new QueryDefinition
+            {
+                SrcType = command.EntityType,
+                Condition = condition
+            });
+            predicate.MappingVariant = command.MappingVariant;
+            var (predicateSql, predicateParameters) = _planner.RenderPredicate(predicate, parameterProvider, null, qualifyTarget: true);
+            return SqlMutationBuilder.MakeInsert(Dialect, QuoteIdentifiers, NamingConvention, command, KeywordCase,
+                parameterProvider: parameterProvider, renderKind: renderKind, metadataProvider: EntityMetadataProvider,
+                conflictPredicateSql: predicateSql, conflictParameters: predicateParameters);
+        }
+
         if (command.Source is null)
             return SqlMutationBuilder.MakeInsert(Dialect, QuoteIdentifiers, NamingConvention, command, KeywordCase, parameterProvider: parameterProvider, renderKind: renderKind, captureInto: captureInto, metadataProvider: EntityMetadataProvider);
 

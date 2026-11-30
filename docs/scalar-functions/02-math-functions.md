@@ -292,3 +292,7 @@ provider throws `NotSupportedException`):
 `rand` without a seed is **non-deterministic** and evaluated by the server; a fixed integer seed makes
 the sequence reproducible. The PostgreSQL `random()`/`setseed()` equivalent is in the
 [extended math](#postgresql-extended-math) section above.
+
+### PostgreSQL 19 temporal bounds
+
+`SqlFunctions.Postgres.random(min, max)` supports `DateOnly?` (`date`), `DateTime?` (`timestamp`), and `DateTimeOffset?` (`timestamptz`) on a context configured for PostgreSQL 19+. Pass `DateTimeKind.Unspecified` for timestamps and UTC (zero offset) for instants. Bounds are inclusive; equal bounds return that value, and a NULL bound returns NULL. PostgreSQL rejects reversed or infinite bounds. Existing `random()` is unchanged.

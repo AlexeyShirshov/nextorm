@@ -835,3 +835,12 @@ Source: `src/nextorm.core/Builders/Tvf/TvfEntityBuilder.cs`, `src/nextorm.core/B
 `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfTests.cs`, `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfIdentityTests.cs`;
 `tests/nextorm.integration.tests/T320/T320MariaDbTvfTests.cs`;
 сгенерированный SQL: `tests/nextorm.sqlite.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.sqlserver.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.postgres.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.mysql.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.clickhouse.tests/T320/T320RuntimeTvfSqlTests.cs`.
+
+## Вычитание диапазонов с результатом SETOF в PostgreSQL 19
+
+Используйте контекст, настроенный на PostgreSQL 19+, и вызывайте эти функции как источники `From(() => ...)`. `range_minus_multi` принимает два диапазона одного типа и возвращает от нуля до двух строк со значением `Range<T>`. `multirange_minus_multi` принимает два мультидиапазона `Range<T>[]` и возвращает ноль или одну строку. Поле `Value` этой строки содержит весь результат `Range<T>[]`, даже если в нём несколько диапазонов. Пустой результат не возвращает строк. Эти функции не заменяют скалярный `range_difference`.
+
+```csharp
+var pieces = context.From(() => SqlFunctions.Postgres.range_minus_multi(left, cut))
+    .Select(row => row.Value).ToList();
+```

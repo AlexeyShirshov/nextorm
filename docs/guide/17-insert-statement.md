@@ -529,6 +529,29 @@ input order of a multi-row insert (SQLite documents the output order as arbitrar
 return the whole row as a [generated interface entity](../getting-started/03-entities-and-metadata.md#query-an-interface-entity).
 If you only need selected columns, use a projection such as `Returning(x => new { x.Id, x.Name })`.
 
+## Return explicit row images on PostgreSQL 18
+
+For a plain insert of a new row on PostgreSQL 18, use [raw SQL](14-raw-sql.md) with `INSERT ... RETURNING old.column, new.column`. There is no previous row: `old.column` is SQL NULL. The `new` image contains the inserted values. Map the old value to a nullable property. Ordinary builder `Returning` still returns the inserted values. Raw SQL does not apply NextORM global query filters; include any required constraints in the statement and bind values with `ProcedureParameter`:
+
+```csharp
+using var result = context.ExecuteRaw(
+    "INSERT INTO orders (id, amount) VALUES (@id, @amount) " +
+    "RETURNING old.amount AS before_amount, new.amount AS after_amount",
+    new ProcedureParameter("id", 1), new ProcedureParameter("amount", 15));
+var images = result.Read<InsertImages>();
+```
+
+```csharp
+public sealed class InsertImages
+{
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int? BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int AfterAmount { get; set; }
+}
+```
+
 ## Writing the modified rows into a table (`OUTPUT INTO`)
 
 SQL Server can write the modified rows into an existing table instead of (or in addition to) returning
@@ -784,3 +807,18 @@ same-batch table variable for a later statement of the same batch; see
 - [Limitations and out-of-scope features](../advanced/limitations.md)
 - [Provider overview](../connecting-providers/overview.md)
 - [API reference](../advanced/api-reference.md)
+
+## PostgreSQL 19: insert or return an existing row
+
+Configure the PostgreSQL dialect for version 19 or later. Select the columns of an existing unique index as the conflict key. The statement inserts or selects atomically; it never issues an UPDATE to retrieve the conflicting row.
+
+```csharp
+var result = db.CreateInsertBuilder<Account>()
+    .Value(a => a.Email, email)
+    .Value(a => a.Enabled, true)
+    .Returning(a => new { a.Id, a.Email })
+    .OnConflictDoSelect(a => a.Email, a => a.Enabled, ConflictSelectLock.KeyShare)
+    .ToList();
+```
+
+The condition applies only to the existing row. If the condition is false or NULL, the conflict returns no rows; use `ToList()` when an empty result is expected. Pass `null` for no condition. Lock modes are `None`, `Update`, `NoKeyUpdate`, `Share`, and `KeyShare`. A requested lock can be taken even when the condition prevents returning the row. Targets with global query filters are rejected rather than risking exposure of a hidden row.

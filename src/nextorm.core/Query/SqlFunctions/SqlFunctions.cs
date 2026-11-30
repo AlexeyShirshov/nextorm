@@ -107,6 +107,22 @@ public static partial class SqlFunctions
         T Value { get; set; }
     }
 
+    /// <summary>A single range from PostgreSQL's set-returning range subtraction.</summary>
+    public interface IRangeMinusMultiRow<T> where T : struct, IComparable<T>
+    {
+        /// <summary>The remaining range in this row.</summary>
+        [Column("range_minus_multi")]
+        Range<T> Value { get; set; }
+    }
+
+    /// <summary>A single multirange value from PostgreSQL's set-returning multirange subtraction.</summary>
+    public interface IMultirangeMinusMultiRow<T> where T : struct, IComparable<T>
+    {
+        /// <summary>The remaining multirange in this row.</summary>
+        [Column("multirange_minus_multi")]
+        Range<T>[] Value { get; set; }
+    }
+
     /// <summary>
     /// Row shape produced by <see cref="PostgresFunctions.unnest{T1,T2}(T1[], T2[])"/>: one column per
     /// array, named <c>value1</c>/<c>value2</c> after the position of the source array. Unequal array
