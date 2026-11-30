@@ -51,6 +51,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Mapped time-of-day projections.** When the provider supports them, reuse direct `TimeOnly` and `TimeOnly?` columns in flat mapped projections and `TimeOnly?` in scalar projections. Keep bare scalar `TimeOnly`, `DateOnly`, comparisons, computed projections, and name-only accessors on the existing path.
 - [x] **Mapped timestamp-with-offset projections.** Reuse direct `DateTimeOffset` and `DateTimeOffset?` columns in scalar and flat mapped projections without changing the provider's timestamp mapping. Keep comparisons, computed projections, and name-only accessors on the existing path.
 - [x] **Mapped binary projections.** Reuse direct, buffered `byte[]` columns in scalar and flat mapped projections. Keep streaming LOBs, comparisons, computed projections, and name-only accessors on the existing path.
+- [x] **Mapped duration projections.** Reuse direct `TimeSpan` and `TimeSpan?` columns in scalar and flat mapped projections. Preserve the provider's duration mapping and leave comparisons, computed projections, and name-only accessors on the existing path.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -342,3 +343,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - PostgreSQL reused the L1 template and complete native batch for scalar and flat `bytea` projections. Changing the bound ID returned different payload bytes, and the projections distinguished an empty array from `NULL`.
 - The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 131 selected cases: 78 SQLite, 26 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and two MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## Mapped duration projection evidence
+
+- PostgreSQL reused L1 and the complete native batch for scalar and flat interval projections. The flat projection preserved microseconds and returned the negative duration on the repeat. The scalar projection distinguished a zero interval from `NULL`.
+- The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 132 selected cases: 78 SQLite, 27 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and two MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips.

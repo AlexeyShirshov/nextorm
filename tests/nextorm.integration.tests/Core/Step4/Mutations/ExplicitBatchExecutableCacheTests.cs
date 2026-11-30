@@ -2128,6 +2128,49 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchReusesDurationProjectionsAndDistinguishesZeroFromNull()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        var token = TestContext.Current.CancellationToken;
+        await using (var setup = context.CreateCommand("""
+            CREATE TEMP TABLE batch_cache_419_durations (
+                id INTEGER PRIMARY KEY, duration INTERVAL NOT NULL, optional_duration INTERVAL
+            );
+            INSERT INTO batch_cache_419_durations VALUES
+                (1, INTERVAL '1.234567 seconds', NULL),
+                (2, INTERVAL '-51 hours', INTERVAL '0 seconds');
+            """))
+        {
+            await setup.ExecuteNonQueryAsync(token);
+        }
+
+        async Task<(TimeSpan Duration, TimeSpan? Optional)> ReadBoth(int id)
+        {
+            var rows = await context.CreateBatchBuilder()
+                .Query(context.From<DurationRow>().Where(row => row.Id == id).Select(row => new { row.Duration, row.Optional }))
+                .ToListAsync(token);
+            var row = rows.Should().ContainSingle().Which;
+            return (row.Duration, row.Optional);
+        }
+
+        (await ReadBoth(1)).Should().Be((TimeSpan.FromTicks(12_345_670), (TimeSpan?)null));
+        var templates = context.BatchReadTemplateHits;
+        (await ReadBoth(2)).Should().Be((TimeSpan.FromHours(-51), (TimeSpan?)TimeSpan.Zero));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        Task<List<TimeSpan?>> ReadOptional(int id) => context.CreateBatchBuilder()
+            .Query(context.From<DurationRow>().Where(row => row.Id == id).Select(row => row.Optional))
+            .ToListAsync(token);
+        (await ReadOptional(2)).Should().Equal(TimeSpan.Zero);
+        (await ReadOptional(1)).Should().Equal(new TimeSpan?[] { null });
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
     public async Task NativeBatchRebindsDirectAndNegatedDecimalComparisons()
     {
         using var context = OpenDatabase();
@@ -2528,6 +2571,19 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     private sealed class TemporarySchema { }
 
     private sealed record TimeProjection(TimeOnly RecordedTime, TimeOnly? OptionalTime);
+
+    [Table("batch_cache_419_durations")]
+    private sealed class DurationRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("duration")]
+        public TimeSpan Duration { get; set; }
+
+        [Column("optional_duration")]
+        public TimeSpan? Optional { get; set; }
+    }
 
     [Table("batch_cache_419_binary")]
     private sealed class BinaryRow

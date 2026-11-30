@@ -106,6 +106,7 @@ internal static class BatchReadExpression
         return valueType == typeof(string) || valueType == typeof(decimal) || valueType == typeof(byte[])
             || valueType == typeof(float) || valueType == typeof(double)
             || valueType == typeof(DateTime) || valueType == typeof(DateTimeOffset) || valueType == typeof(Guid)
+            || valueType == typeof(TimeSpan)
             || (allowTimeOnly && valueType == typeof(TimeOnly))
             || (underlying is not null && IsScalar(underlying));
     }
