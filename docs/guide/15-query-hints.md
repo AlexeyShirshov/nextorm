@@ -236,6 +236,33 @@ var my = dataContext.From<ISimpleEntity>()
 A provider opts in through [`SupportsQueryHints`](xref:NextORM.Core.ISqlDialect.SupportsQueryHints) and [`RenderQueryHints`](xref:NextORM.Core.ISqlDialect.RenderQueryHints(System.String,System.Collections.Generic.IReadOnlyList{System.String},System.String,NextORM.Core.KeywordCase)); the
 builder rejects a command that carries hints on a dialect that reports `false`.
 
+### PostgreSQL 19 plan advice
+
+On PostgreSQL, NextORM's `Hint()` emits a SQL comment for `pg_hint_plan`. It doesn't configure
+`pg_plan_advice` or `pg_stash_advice`. These PostgreSQL 19 modules work on the server:
+
+- [`pg_plan_advice`](https://www.postgresql.org/docs/19/pgplanadvice.html) lets you supply advice
+  that guides the planner. The server installation must provide the module, and it must be loaded
+  in the session that plans the query. PostgreSQL documents server preload, session preload, and
+  session-level `LOAD` as options.
+- [`pg_stash_advice`](https://www.postgresql.org/docs/19/pgstashadvice.html) stores advice by query
+  ID and applies it during planning. The server installation must provide the extension. Create
+  it in at least one database to access its management functions, load the module in sessions
+  that use it, enable query ID computation, and select the stash with `pg_stash_advice.stash_name`.
+
+Confirm module availability and configuration with your database administrator. These prerequisites
+do not establish a verified NextORM integration. PostgreSQL consults advice only when it plans a
+query. Re-executing already-prepared SQL might still use the old plan, even after you change the
+advice or switch stashes. Reuse of a NextORM prepared-query object does not show whether PostgreSQL
+replanned the statement.
+
+For `pg_plan_advice`, use the same PostgreSQL session for setting `pg_plan_advice.advice` and running
+the query through NextORM's `ExecuteRaw`. The module must already be loaded in that session. On
+PostgreSQL 19.0, a prepared query retained its index-only scan after the session advice changed.
+After deallocating and preparing the statement again, it used the requested sequential scan and
+reported the advice as matched. Verify the plan in your session rather than relying on a setting
+change to invalidate a cached plan. This example does not verify `pg_stash_advice` integration.
+
 ## Join, subquery and tables-in-scope hints
 
 `Hint(...)` applies to the whole statement. Use the following builder methods when a hint must target a

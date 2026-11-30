@@ -6,24 +6,30 @@
 [![License: MIT](https://img.shields.io/github/license/AlexeyShirshov/nextorm)](https://github.com/AlexeyShirshov/nextorm/blob/main/LICENSE)
 
 Nextorm is a high-performance, zero-SQL object-relational mapper for .NET. It generates typed SQL
-from LINQ-like expressions and maps rows back to classes, interfaces, anonymous types or tuples —
-with no change tracking and no mandatory entity class.
+from LINQ-like expressions and maps rows to classes, interfaces, anonymous types or tuples
+without requiring an entity class.
 
 > **Documentation: [alexeyshirshov.github.io/nextorm](https://alexeyshirshov.github.io/nextorm/)**
 
 ## Features
 
-* **Query compilation and parameterization** — SQL is built once and cached; values are bound as parameters.
-* **Two ways to reuse a query** — the implicit plan cache and the explicit
-  [`Prepare()`](https://alexeyshirshov.github.io/nextorm/engine/03-plan-cache-and-reuse.html).
-* **Entities are optional** — query tables and columns directly with
-  [`TableAlias`](https://alexeyshirshov.github.io/nextorm/guide/30-projections.html), or map with attributes / fluent API.
+* **Reusable, parameterized queries** — query tables directly with
+  [`TableAlias`](https://alexeyshirshov.github.io/nextorm/guide/01-query-sources.html)
+  or map entities with attributes or the fluent API. Nextorm binds values as parameters and reuses
+  compiled queries through the implicit plan cache or explicit
+  [`PrepareBuffered()`](https://alexeyshirshov.github.io/nextorm/engine/03-plan-cache-and-reuse.html).
 * **Rich projection targets** — classes, interfaces, records, anonymous types, tuples, scalars and nested projections.
-* **No change tracking** — lean, allocation-conscious materialization built for read-heavy data access.
+* **Streaming** — [iterate query results row by row](https://alexeyshirshov.github.io/nextorm/engine/02-execution-and-rows.html)
+  with `ToEnumerable()` or `ToAsyncEnumerable()` without buffering the full result set.
+* **Zero materialization** — read directly from a `DbDataReader` or
+  [stream JSON or CSV](https://alexeyshirshov.github.io/nextorm/guide/30-streaming-data.html)
+  without creating a result object for each row.
 * **Six database engines** — SQLite, SQL Server, PostgreSQL, MySQL, MariaDB, ClickHouse, plus a built-in in-memory provider.
-* **Native extreme-row selection** — [`SelectWhereMax`/`SelectWhereMin`](https://alexeyshirshov.github.io/nextorm/advanced/select-where-extrema-native.html)
-  automatically use PostgreSQL `DISTINCT ON`/`LIMIT 1` and ClickHouse `argMin`/`argMax`, with a
-  portable window-function fallback elsewhere.
+* **Sharding** — [route reads and writes by shard key](https://alexeyshirshov.github.io/nextorm/guide/35-sharding-and-horizontal-partitioning.html)
+  to tables or schemas across database servers.
+* **Vector search** — use the same [`VectorSearch` API](https://alexeyshirshov.github.io/nextorm/guide/36-ai-and-vector-search.html)
+  for nearest-neighbor queries on PostgreSQL with pgvector and SQL Server 2025+, with exact
+  and approximate modes depending on your database setup.
 * **Extensible without forking** — public query components (`IQueryComponent` + `WithComponent`),
   global query filters, value converters, SQL functions, interceptors, custom dialects and renderers.
   No `InternalsVisibleTo`, no translator registry and no global mutable state.
@@ -88,12 +94,15 @@ public interface ISimpleEntity
 The generated SQL is a plain `select id from simple_entity`. Continue with the
 [Quickstart guide](https://alexeyshirshov.github.io/nextorm/getting-started/02-quickstart.html).
 
+Already have a database? [Generate models and a repository context from its
+schema](https://alexeyshirshov.github.io/nextorm/getting-started/05-existing-database.html)
+with the separate Nextorm scaffolding tool.
+
 ## Query reuse
 
 Avoid rebuilding a query plan on every execution in two independent ways: the **implicit plan cache**
 (used automatically by the terminal methods) and the explicit
-[`Prepare`](https://alexeyshirshov.github.io/nextorm/api/NextORM.Core.EntityBuilder-1.html) returning an
-[`IPreparedQueryCommand<TResult>`](https://alexeyshirshov.github.io/nextorm/api/NextORM.Core.IPreparedQueryCommand-1.html).
+preparation methods `PrepareBuffered()` and `PrepareStreaming()`, which return separate interfaces.
 They differ in cost, lifetime and thread-safety rules — see
 [Query reuse: cache vs Prepare](https://alexeyshirshov.github.io/nextorm/engine/03-plan-cache-and-reuse.html).
 
@@ -124,8 +133,8 @@ registry and no global mutable state.
 
 - **Configuration hooks** — global query filters (tenant isolation, soft delete), value converters,
   naming conventions, `[SqlFunction]` declarations and query/connection interceptors.
-- **Custom dialects and renderers** — subclass a provider context and its dialect (and, on
-  PostgreSQL and ClickHouse, the native extreme-row renderer) when the emitted SQL itself must change.
+- **Custom dialects and renderers** — subclass a provider context and its dialect
+  when the emitted SQL itself must change.
 
 The complete guide — which hook to choose, who calls it and when, and a working example for each —
 is [Extensibility](https://alexeyshirshov.github.io/nextorm/advanced/extensibility.html).

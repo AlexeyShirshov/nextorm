@@ -50,7 +50,7 @@ public static IPreparedQueryCommand<TResult> PrepareFromSql<TResult>(this Entity
   параметрами в порядке свойств; имя свойства служит именем параметра.
 * `mode` — значение `[Flags]`. [`None`](xref:NextORM.Core.PrepareFromSqlMode.None) используется
   по умолчанию для буферизованного или скалярного выполнения. Это соответствует буферизованной форме,
-  которую выбирает `Prepare()` без аргументов. Для потокового (небуферизованного) чтения используйте
+  которую выбирает `PrepareBuffered()` без аргументов. Для потокового (небуферизованного) чтения используйте
   [`Streaming`](xref:NextORM.Core.PrepareFromSqlMode.Streaming). [`StoreInCache`](xref:NextORM.Core.PrepareFromSqlMode.StoreInCache)
   заполняет кэш планов. Все перегрузки по умолчанию используют `None`, поэтому подготовленный сырой
   SQL не попадает в кэш без явного запроса.
@@ -391,6 +391,18 @@ public static Task<ProcedureResult> ExecuteRawAsync(this IDataContext dataContex
 `ProcedureResult` удерживает команду и её читатель открытыми до освобождения. В SQL Server **без MARS** открытый читатель блокирует любые другие команды на том же соединении, поэтому освободите результат перед следующей командой в контексте. Итог провайдера по затронутым строкам фиксируется, когда этот читатель освобождается; см. [Затронутые строки (`RecordsAffected`)](#затронутые-строки-recordsaffected).
 
 ### Освобождение ресурсов
+
+Используйте `ExecuteSql`, если SQL не содержит недоверенных данных, не требует параметров и вам не
+нужен результат, например для `PRAGMA` в SQLite:
+
+```csharp
+await dataContext.ExecuteSql("PRAGMA cache_size = -16384", cancellationToken);
+```
+
+`ExecuteSql` вызывает `ExecuteRawAsync` с исходным SQL, пустым набором параметров и тем же токеном
+отмены. Метод не читает строки и не возвращает число затронутых строк. Он дожидается асинхронного
+освобождения результата и не подавляет ошибки выполнения или освобождения. Чтобы передать параметры
+или получить результат, используйте `ExecuteRawAsync`.
 
 `ProcedureResult` владеет командой ADO.NET и читателем до момента освобождения; соединение по-прежнему принадлежит контексту. Всегда освобождайте результат (`using`/`await using`), чтобы команда и читатель были освобождены, а соединение снова стало свободным. `Dispose`/`DisposeAsync` идемпотентны.
 
@@ -839,6 +851,23 @@ using (var result = dataContext.ExecuteRaw(
 | ClickHouse | Инструкция передаётся дословно; параметры `@name` (драйвер переписывает их в `{name:Type}`). |
 | In-memory | [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String)) и [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object)) не поддерживаются ([`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) бросает `NotSupportedException`); для необработанных инструкций используйте SQL-провайдер. |
 
+## Администрирование сервера PostgreSQL
+
+NextORM строит и выполняет запросы приложения и может отправлять SQL, написанный вызывающим кодом. В NextORM нет специализированных fluent-билдеров для `REPACK`, администрирования логической репликации или autovacuum. Если вы отправляете административную команду через `ExecuteRaw`, PostgreSQL определяет, доступна ли она и разрешена ли в этом сеансе и транзакции. Выполнение raw SQL не гарантирует поддержку конкретной команды. Серверные политики, например autovacuum, настраивайте средствами администрирования PostgreSQL.
+
+Для чтения системного представления можно передать собственный запрос через общий механизм raw SQL; это не специализированный API для системных представлений. В [примере с тегами запросов](15-query-hints.md) представление `pg_stat_activity` используется для поиска помеченных команд. Документированные [системные функции PostgreSQL](../scalar-functions/09-system-functions.md) — отдельный API: функции чтения `pg_*` не являются отображениями системных представлений.
+
+Для настроек времени выполнения `current_setting` читает значение, `set_config` задаёт его на время транзакции или сеанса, а `pg_settings_get_flags` возвращает флаги указанной настройки. Эти функции не управляют постоянной конфигурацией сервера. Улучшения планировщика, ввода-вывода и проверок внешних ключей в PostgreSQL не требуют нового API NextORM.
+
+### PostgreSQL 19: WAIT FOR LSN
+
+Если ваше приложение пишет на основной сервер PostgreSQL 19 и читает с асинхронной реплики, см. требования к применению журнала в описании [команды WAIT](https://www.postgresql.org/docs/19/sql-wait.html). Методы NextORM `ExecuteRaw` и `ExecuteRawAsync` отправляют написанный вами SQL через соединение контекста данных. Они не выбирают реплику, не фиксируют позицию записи и не управляют повторными попытками или переключением при отказе. Наличие общего API для raw SQL не подтверждает интеграцию NextORM с этим сценарием на реплике.
+
+1. После фиксации записи на основном сервере получите и сохраните целевую позицию в журнале (LSN) не раньше конца записи о фиксации нужной транзакции.
+2. Самостоятельно выберите соединение с репликой PostgreSQL 19. На реплике, которая будет обслуживать чтение, выполните `WAIT FOR LSN` как команду верхнего уровня до получения снимка или взятия блокировок запросом чтения. Выполняйте ожидание вне блока транзакции или первой командой в нём. Режим по умолчанию `standby_replay` ждёт применения журнала предзаписи (WAL) до целевой позиции; запись или сброс WAL на диск сами по себе не означают его применения.
+3. Задайте положительный серверный `TIMEOUT`, чтобы ограничить ожидание. Нулевое или отсутствующее значение означает неограниченное ожидание на сервере. При таймауте или повышении реплики до достижения цели считайте ожидание неуспешным и не переходите к чтению. С `NO_THROW` проверяйте возвращаемый статус: `success`, `timeout` или `not in recovery`. Без этой опции PostgreSQL сообщает об ошибке при таймауте или повышении реплики во время ожидания. Другие ошибки по-прежнему возможны.
+4. Читайте с выбранной реплики только после успешного ожидания и с новым снимком. Если ожидание не удалось либо роль сервера или временная шкала изменилась, перед повтором или выбором резервного варианта проверьте сервер назначения и актуальность целевого LSN. PostgreSQL сравнивает числовые значения LSN, а не временные шкалы; при необходимости приложение проверяет временную шкалу самостоятельно.
+
 ## См. также
 
 * [Переиспользование запросов: кэш против Prepare](../engine/03-plan-cache-and-reuse.md) — компромиссы `PrepareOptions` / `storeInCache`.
@@ -850,3 +879,14 @@ using (var result = dataContext.ExecuteRaw(
 Source: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs:7`, `src/nextorm.core/Builders/Entity/EntityExtensions.cs:5`, `src/nextorm.core/Query/RawSqlOverride.cs:3`, `src/nextorm.core/DataContext/InMemory/InMemoryDataContext.cs:634`, `src/nextorm.core/DataContext/DataContextExtensions.cs` (`FromSql`), `src/nextorm.core/DataContext/Sql/SqlSourceRenderer.cs` (`MakeRawSqlSource`);
 `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.SqlCommand.cs:671`, `:698`, `:713`;
 `src/nextorm.core/DataContext/Procedures/ProcedureParameter.cs`, `src/nextorm.core/DataContext/Procedures/ProcedureResult.cs`, `src/nextorm.core/DataContext/Roles/IRawCommandExecutor.cs` (`ExecuteRaw`/`ExecuteRawAsync`/`ExecuteProcedure`/`ExecuteProcedureAsync`, включая expanded-перегрузки с `params`), `src/nextorm.core/DataContext/DataContext.cs` (конкретные реализации тех же перегрузок сырых команд), `src/nextorm.core/DataContext/Dialect/ISqlDialect.cs` (`SupportsStoredProcedures`, `SupportsTableValuedParameters`), `tests/nextorm.sqlite.tests/Raw/RawCommandTests.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.Raw.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.StoredProcedures.cs`, `src/nextorm.core/DataContext/Parameters/TableParameterValue.cs`, `src/nextorm.core/DataContext/Parameters/TableParameterBinder.cs`, `src/nextorm.core/DataContext/Procedures/ProcedureParameter.cs` (`Table<T>`), `src/nextorm.sqlserver/SqlServerDataContext.cs`, `src/nextorm.postgres/PostgresDataContext.cs`, `src/nextorm.mysql/MySqlDataContext.cs`, `src/nextorm.sqlite/SqliteDataContext.cs`, `src/nextorm.clickhouse/ClickHouseDataContext.cs`, `tests/nextorm.clickhouse.tests/Raw/TableValuedParameterTests.cs`, `tests/nextorm.integration.tests/ClickHouse/ClickHouseTableValuedParameterTests.cs`.
+
+## PostgreSQL 19: EXPLAIN с данными ввода-вывода
+
+Чтобы получить план PostgreSQL 19 через `EXPLAIN (ANALYZE, IO)`, передайте собственную команду в `ExecuteRaw`. `ANALYZE` выполняет команду; для диагностики используйте доверенный `SELECT` только для чтения, если побочные эффекты не нужны. Формат JSON возвращает текст плана в одной строке результата. Поля ввода-вывода зависят от узла сканирования и фактической активности; `IO` не гарантирует ненулевых счётчиков.
+
+```csharp
+using var result = dataContext.ExecuteRaw("EXPLAIN (ANALYZE, IO, FORMAT JSON) SELECT 42");
+string plan = result.Read<string>()[0];
+```
+
+Этот вызов обходит планировщик и кэш планов NextORM. Он не дописывает опции к LINQ-запросу или уже подготовленной команде NextORM. Если в том же сеансе явно отправить `EXPLAIN ... EXECUTE` для подготовленной сервером команды, PostgreSQL может повторно использовать её план; это не доказывает новое планирование. `Hint()` остаётся отдельным путём комментариев для `pg_hint_plan`, а не опцией EXPLAIN.

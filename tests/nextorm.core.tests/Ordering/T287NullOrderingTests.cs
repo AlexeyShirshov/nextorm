@@ -1,4 +1,4 @@
-﻿using System.Linq.Expressions;
+using System.Linq.Expressions;
 using System.Reflection;
 using FluentAssertions;
 using NextORM.Core;
@@ -441,29 +441,6 @@ public class T287NullOrderingTests
         first.Select(x => x.Key).Should().Equal(null, 1, 2);
         first.Select(x => x.Count).Should().Equal(2, 1, 1);
         last.Select(x => x.Key).Should().Equal(1, 2, null);
-    }
-
-    [Fact]
-    public void T287_ExtremeRowOrdering_ShouldHonourExplicitPlacement()
-    {
-        using var ctx = new InMemoryDataContext();
-        ctx.From<T287ExtremeProbe>().WithData(
-        [
-            new T287ExtremeProbe { Id = 1, Key = null, Score = 9 },
-            new T287ExtremeProbe { Id = 2, Key = 2, Score = 9 },
-            new T287ExtremeProbe { Id = 3, Key = null, Score = 9 },
-            new T287ExtremeProbe { Id = 4, Key = -1, Score = 9 },
-            new T287ExtremeProbe { Id = 5, Key = 1, Score = 9 },
-        ]);
-
-        var rows = ctx.From<T287ExtremeProbe>()
-            .SelectWhereMaxOld(x => x.Score, ExtremeRowTies.All)
-            .OrderBy(x => x.Key, NullsPosition.First)
-            .ThenBy(x => x.Id)
-            .ToList();
-
-        rows.Select(x => x.Key).Should().Equal(AscFirstKeys);
-        rows.Select(x => x.Id).Should().Equal(1, 3, 4, 5, 2);
     }
 
     // ---- helpers ---------------------------------------------------------------------------

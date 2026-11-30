@@ -21,6 +21,9 @@
 [соглашения об именовании](#соглашения-об-именовании). Имена из атрибутов и настройки в коде
 используются дословно.
 
+Если схема уже существует, можно [сгенерировать классы с маппингом и контекст
+репозиториев](05-existing-database.md) вместо того, чтобы писать начальный маппинг вручную.
+
 При первом запросе типа через [`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String))
 NextORM разрешает его метаданные и кэширует их по типу в общем для процесса кэше
 [`Metadata`](xref:NextORM.Core.DataContextCache.Metadata). Это означает, что:
@@ -371,8 +374,8 @@ public interface IOrder
 
 Один класс сущности может обращаться к разным физическим таблицам, схемам или наборам колонок в
 зависимости от *варианта* времени выполнения — это механизм, на котором стоит multi-tenancy. Вариант
-выбирает `IEntityVariantResolver`, отображает на имена `IEntityMetadataProvider`, а для одной команды выбор
-переопределяется через `WithVariant(...)`:
+выбирает `IEntityVariantResolver`, отображает на имена `IEntityMetadataProvider`. Чтобы переопределить
+вариант для одного запроса, передайте его в `From<T>`:
 
 ```csharp
 var builder = new DataContextBuilder()
@@ -380,8 +383,7 @@ var builder = new DataContextBuilder()
     .UseEntityMetadataProvider(new TenantMetadataProvider());
 
 var rows = new SqliteDataContext(connectionString, builder)
-    .From<Order>()
-    .WithVariant(new MappingVariant("acme"))
+    .From<Order>(new MappingVariant("acme"))
     .ToList();
 ```
 

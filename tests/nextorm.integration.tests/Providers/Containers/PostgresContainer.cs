@@ -1,4 +1,5 @@
-﻿using Testcontainers.PostgreSql;
+﻿using Npgsql;
+using Testcontainers.PostgreSql;
 
 namespace NextORM.Integration.Tests;
 
@@ -63,6 +64,25 @@ internal static class PostgresContainer
         }
     }
 
+    internal static NpgsqlConnection OpenExternalPostgres19()
+    {
+        const string reason = "Requires PostgreSQL 19.";
+        // The default container is PostgreSQL 17. Never start it for an opt-in PG19 test.
+        Assert.SkipUnless(IsExternallyConfigured, reason);
+        var connection = new NpgsqlConnection(ConnectionString);
+        try
+        {
+            connection.Open();
+            Assert.SkipUnless(connection.PostgreSqlVersion.Major == 19, reason);
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
     internal static PostgreSqlContainer CreateOwned() =>
         new PostgreSqlBuilder(DefaultImage)
             .WithReuse(false)
@@ -70,7 +90,7 @@ internal static class PostgresContainer
 
     internal static void InitializeVector(PostgreSqlContainer container)
     {
-        using var connection = new Npgsql.NpgsqlConnection(container.GetConnectionString());
+        using var connection = new NpgsqlConnection(container.GetConnectionString());
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText = "create extension if not exists vector;";

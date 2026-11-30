@@ -20,6 +20,9 @@ to create result objects. Choose the mapping approach that fits your model:
 You can translate names derived by convention with a [naming convention](#naming-conventions).
 Names declared with attributes or a fluent mapping are always used verbatim.
 
+If the schema already exists, you can [generate the mapped classes and repository
+context](05-existing-database.md) instead of writing the initial mapping by hand.
+
 When you first query a type through [`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)),
 NextORM resolves its metadata and caches it by type in the process-wide
 [`Metadata`](xref:NextORM.Core.DataContextCache.Metadata) cache. As a result:
@@ -385,7 +388,7 @@ provider-side quoting instead.
 
 One entity class can address a different physical table, schema or column set per runtime *variant* — the
 mechanism behind multi-tenancy. Choose the variant with `IEntityVariantResolver`, map it with
-`IEntityMetadataProvider`, and override the choice for a single command with `WithVariant(...)`:
+`IEntityMetadataProvider`, and pass the variant to `From<T>` to override the choice for a single query:
 
 ```csharp
 var builder = new DataContextBuilder()
@@ -393,8 +396,7 @@ var builder = new DataContextBuilder()
     .UseEntityMetadataProvider(new TenantMetadataProvider());
 
 var rows = new SqliteDataContext(connectionString, builder)
-    .From<Order>()
-    .WithVariant(new MappingVariant("acme"))
+    .From<Order>(new MappingVariant("acme"))
     .ToList();
 ```
 

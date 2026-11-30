@@ -7,19 +7,30 @@ namespace NextORM.Postgres;
 /// PostgreSQL dialect: <c>||</c> concatenation, <c>@name</c> parameters, double-quoted identifiers,
 /// <c>limit/offset</c> paging and the aggregate name mapping (<c>stdev</c> -> <c>stddev</c>, ...).
 /// </summary>
-/// <remarks>
-/// The type is deliberately not <see langword="sealed"/>. Subclassing it and overriding
-/// <see cref="ExtremeRowRenderer"/> is the supported external extension boundary (a public
-/// compatibility commitment), so an assembly without <c>InternalsVisibleTo</c> can install its own
-/// public <see cref="IExtremeRowRenderer"/>. The built-in renderer is <c>internal</c> and is not part
-/// of that contract. The public constructors and the shared <see cref="Instance"/> are preserved;
-/// returning <see langword="null"/> from an override keeps the portable window-function lowering.
-/// </remarks>
 public class PostgresDialect : SqlDialectBase
 {
+    internal override string TemporaryViewSchema => "pg_temp";
+
+    // Session-local relation schemas and their pg_temp alias use the reserved pg_ prefix.
+    internal override bool IsBatchReadSchemaIsolatedFromTemporarySources(string schema)
+        => GetType() == typeof(PostgresDialect) && !schema.StartsWith("pg_", StringComparison.OrdinalIgnoreCase);
+
+    internal override bool SupportsEmptyTempTables => true;
+
     internal override bool SupportsBoundedDelete => true;
 
     internal override bool SupportsWindowNullTreatment => _version is { Major: >= 19 };
+    internal override bool SupportsTemporalRandom => _version is { Major: >= 19 };
+    internal override bool SupportsTidAccessors => _version is { Major: >= 19 };
+    internal override bool SupportsErrorOnNull => _version is { Major: >= 19 };
+
+    // DateTime scalar parameters can mix timestamp and timestamptz based on Kind. One array cannot.
+    internal override bool SupportsMembershipArray(Type elementType)
+        => elementType == typeof(short) || elementType == typeof(int) || elementType == typeof(long)
+        || elementType == typeof(uint) || elementType == typeof(bool) || elementType == typeof(decimal)
+        || elementType == typeof(float) || elementType == typeof(double) || elementType == typeof(string)
+        || elementType == typeof(Guid) || elementType == typeof(DateTimeOffset)
+        || elementType == typeof(DateOnly) || elementType == typeof(TimeOnly) || elementType == typeof(TimeSpan);
 
     // The first PostgreSQL release with the ANSI aggregate FILTER clause (SQL:2003 T612, 9.4).
     private static readonly Version AggregatesFilterMinVersion = new(9, 4);
@@ -51,8 +62,8 @@ public class PostgresDialect : SqlDialectBase
     /// <see cref="PostgresDialect"/>.
     /// </remarks>
     public PostgresDialect()
+        : this(null)
     {
-        _uuidGenerators = PostgresUuidGenerators.Instance;
     }
 
     /// <summary>
@@ -69,6 +80,8 @@ public class PostgresDialect : SqlDialectBase
     public PostgresDialect(Version? serverVersion)
     {
         _version = serverVersion;
+        if (GetType() == typeof(PostgresDialect))
+            PlanDialectIdentity.Register(this, (typeof(PostgresDialect), serverVersion));
         _uuidGenerators = serverVersion is null
             ? PostgresUuidGenerators.Instance
             : new PostgresUuidGenerators(serverVersion);
@@ -104,6 +117,7 @@ public class PostgresDialect : SqlDialectBase
 
     /// <summary>PostgreSQL expresses a key upsert as <c>INSERT ... ON CONFLICT (&lt;keys&gt;) DO UPDATE SET ...</c> (9.5+).</summary>
     public override bool SupportsOnConflict => true;
+    internal override bool SupportsOnConflictDoSelect => _version is { Major: >= 19 };
 
     /// <summary>PostgreSQL has a native bulk path (<c>COPY ... FROM STDIN (FORMAT BINARY)</c>).</summary>
     public override bool SupportsBulkCopy => true;
@@ -351,7 +365,8 @@ public class PostgresDialect : SqlDialectBase
 
     /// <inheritdoc/>
     public override bool SupportsTableFunction(string name) =>
-        name is "generate_series" or "unnest"
+        (_version is { Major: >= 19 } && name is ("range_minus_multi" or "multirange_minus_multi"))
+        || name is "generate_series" or "unnest"
             or "regexp_matches" or "regexp_split_to_table" or "string_to_table"
             or "jsonb_array_elements" or "jsonb_array_elements_text"
             or "jsonb_each" or "jsonb_each_text" or "jsonb_object_keys"
@@ -422,114 +437,104 @@ public class PostgresDialect : SqlDialectBase
     /// argument does not resolve from a text parameter. A function whose columns and arguments are all
     /// mappable is left alone and keeps its bare call.
     /// </summary>
-    public override string WrapTableFunction(string name, string call, IReadOnlyList<string> arguments) => name switch
+    public override string WrapTableFunction(string name, string call, IReadOnlyList<string> arguments)
+        => RenderTableFunction(name, call, arguments, null, null);
+
+    /// <inheritdoc/>
+    internal override string RenderTableFunctionWithOrdinality(string name, string call, IReadOnlyList<string> arguments,
+        string? columnDefinitions, bool builtIn, KeywordCase keywordCase)
     {
-        // The multi-array and WITH ORDINALITY forms of unnest are FROM-clause grammar: the server names
-        // every output column `unnest` (measured: two such columns, ambiguous by name), so the rows are
-        // built with ROWS FROM and the columns renamed through its alias column list, then restored in a
-        // one-column-per-array subquery. ROWS FROM keeps PostgreSQL's NULL padding of the shorter arrays.
-        // The arity is fixed by the overloads (one, two and three arrays); four or more are refused before
-        // rendering, so this arm never sees them.
-        "unnest" when arguments.Count >= 2 =>
-            "(select " + string.Join(", ", Enumerable.Range(1, arguments.Count).Select(i => $"value{i}"))
+        var ordinality = SqlKeywords.Of(keywordCase, " with ordinality");
+        if (!builtIn)
+            return columnDefinitions is null
+                ? call + ordinality
+                : SqlKeywords.Of(keywordCase, "rows from (") + call
+                    + SqlKeywords.Of(keywordCase, " as (") + columnDefinitions + "))" + ordinality;
+
+        if (name == "unnest_with_ordinality")
+            throw new NotSupportedException("The legacy unnest_with_ordinality source already includes WITH ORDINALITY.");
+
+        return RenderTableFunction(name, call, arguments, ordinality, columnDefinitions);
+    }
+
+    private string RenderTableFunction(string name, string call, IReadOnlyList<string> arguments,
+        string? ordinality, string? columnDefinitions)
+    {
+        string Source(string sql) => columnDefinitions is null
+            ? sql + ordinality
+            : $"rows from ({sql} as ({columnDefinitions})){ordinality}";
+
+        string Project(string columns, string sql)
+            => $"(select {columns}{(ordinality is null || columns == "*" ? "" : ", ordinality")}\n from {Source(sql)})";
+
+        return name switch
+        {
+            "range_minus_multi" or "multirange_minus_multi" =>
+                _version is { Major: >= 19 } ? Project(name, call)
+                : throw new NotSupportedException("Set-returning range subtraction requires a PostgreSQL dialect configured for version 19 or later."),
+            // The multi-array and WITH ORDINALITY forms of unnest are FROM-clause grammar: the server names
+            // every output column `unnest` (measured: two such columns, ambiguous by name), so the rows are
+            // built with ROWS FROM and the columns renamed through its alias column list, then restored in a
+            // one-column-per-array subquery. ROWS FROM keeps PostgreSQL's NULL padding of the shorter arrays.
+            // The arity is fixed by the overloads (one, two and three arrays); four or more are refused before
+            // rendering, so this arm never sees them.
+            "unnest" when arguments.Count >= 2 => RenderMultiArrayUnnest(arguments, ordinality),
+            "unnest_with_ordinality" when arguments.Count == 1 =>
+                "(select value, ordinality\n from rows from (unnest(" + arguments[0]
+                + ")) with ordinality as u(value, ordinality))",
+            "unnest_with_ordinality" =>
+                "(select " + string.Join(", ", Enumerable.Range(1, arguments.Count).Select(i => $"value{i}"))
+                + ", ordinality\n from rows from (" + string.Join(", ", arguments.Select(a => $"unnest({a})"))
+                + ") with ordinality as u("
+                + string.Join(", ", Enumerable.Range(1, arguments.Count).Select(i => $"value{i}"))
+                + ", ordinality))",
+            "json_array_elements" or "json_array_elements_text" or "json_each" or "json_each_text"
+                or "json_to_record" or "json_to_recordset" => Source($"{name}(cast({arguments[0]} as json))"),
+            "jsonb_path_query_tz" => Project("jsonb_path_query_tz",
+                $"jsonb_path_query_tz(cast({arguments[0]} as jsonb), cast({arguments[1]} as jsonpath), cast({arguments[2]} as jsonb), {arguments[3]})"),
+            "pg_control_recovery" => Project("min_recovery_end_lsn::text as min_recovery_end_lsn, min_recovery_end_timeline,"
+                + " backup_start_lsn::text as backup_start_lsn, backup_end_lsn::text as backup_end_lsn, end_of_backup_record_required", call),
+            "pg_control_checkpoint" => Project("checkpoint_lsn::text as checkpoint_lsn, redo_lsn::text as redo_lsn, redo_wal_file,"
+                + " timeline_id, prev_timeline_id, full_page_writes, next_xid, next_oid::text as next_oid,"
+                + " next_multixact_id, next_multi_offset, oldest_xid, oldest_xid_dbid::text as oldest_xid_dbid,"
+                + " oldest_active_xid, oldest_multi_xid, oldest_multi_dbid::text as oldest_multi_dbid,"
+                + " oldest_commit_ts_xid, newest_commit_ts_xid, checkpoint_time", call),
+            "pg_get_keywords" => Project("word, catcode::text as catcode, barelabel, catdesc, baredesc", call),
+            "pg_snapshot_xip" => Project("pg_snapshot_xip::text as pg_snapshot_xip", $"pg_snapshot_xip(cast({arguments[0]} as pg_snapshot))"),
+            "pg_tablespace_databases" => Project("pg_tablespace_databases::text as pg_tablespace_databases", $"pg_tablespace_databases(cast({arguments[0]} as oid))"),
+            "pg_get_catalog_foreign_keys" => Project("fktable::text as fktable, fkcols, pktable::text as pktable, pkcols, is_array, is_opt", call),
+            "pg_available_wal_summaries" => Project("tli, start_lsn::text as start_lsn, end_lsn::text as end_lsn", call),
+            "pg_get_multixact_members" => ordinality is null
+                ? $"(select * from pg_get_multixact_members(cast(cast({arguments[0]} as text) as xid)))"
+                : Source($"pg_get_multixact_members(cast(cast({arguments[0]} as text) as xid))"),
+            "pg_get_object_address" => Project("classid::text as classid, objid::text as objid, objsubid",
+                $"pg_get_object_address({arguments[0]}, cast({arguments[1]} as text[]), cast({arguments[2]} as text[]))"),
+            "pg_get_wal_summarizer_state" => Project("summarized_tli, summarized_lsn::text as summarized_lsn, pending_lsn::text as pending_lsn, summarizer_pid", call),
+            "pg_last_committed_xact" => Project("xid, timestamp, roident::text as roident", call),
+            "pg_identify_object" => $"(select * from pg_identify_object(cast({arguments[0]} as oid), cast({arguments[1]} as oid), {arguments[2]}){ordinality})",
+            "pg_identify_object_as_address" => $"(select * from pg_identify_object_as_address(cast({arguments[0]} as oid), cast({arguments[1]} as oid), {arguments[2]}){ordinality})",
+            "pg_wal_summary_contents" => Project("relfilenode::text as relfilenode, reltablespace::text as reltablespace, reldatabase::text as reldatabase, relforknumber, relblocknumber, is_limit_block",
+                $"pg_wal_summary_contents({arguments[0]}, cast({arguments[1]} as pg_lsn), cast({arguments[2]} as pg_lsn))"),
+            "pg_xact_commit_timestamp_origin" => Project("timestamp, roident::text as roident", $"pg_xact_commit_timestamp_origin(cast(cast({arguments[0]} as text) as xid))"),
+            "ts_debug" => Project("alias, description, token, dictionaries::text[] as dictionaries, dictionary::text as dictionary, lexemes",
+                $"ts_debug({arguments[0]})"),
+            // A FROM alias can replace the scalar output name; name both columns before
+            // the outer query aliases the derived source.
+            "generate_series" or "unnest" or "regexp_matches" or "regexp_split_to_table" or "string_to_table"
+                or "jsonb_object_keys" or "jsonb_path_query" or "pg_listening_channels" or "generate_subscripts"
+                when ordinality is not null =>
+                $"(select *\n from {Source(call)} as numbered({name}, ordinality))",
+            _ => ordinality is null ? WrapTableFunction(name, call) : Source(call)
+        };
+    }
+
+    private static string RenderMultiArrayUnnest(IReadOnlyList<string> arguments, string? ordinality)
+    {
+        var columns = string.Join(", ", Enumerable.Range(1, arguments.Count).Select(i => $"value{i}"));
+        return "(select " + columns + (ordinality is null ? "" : ", ordinality")
             + "\n from rows from (" + string.Join(", ", arguments.Select(a => $"unnest({a})"))
-            + ") as u("
-            + string.Join(", ", Enumerable.Range(1, arguments.Count).Select(i => $"value{i}")) + "))",
-        "unnest_with_ordinality" when arguments.Count == 1 =>
-            "(select value, ordinality\n from rows from (unnest(" + arguments[0]
-            + ")) with ordinality as u(value, ordinality))",
-        "unnest_with_ordinality" =>
-            "(select " + string.Join(", ", Enumerable.Range(1, arguments.Count).Select(i => $"value{i}"))
-            + ", ordinality\n from rows from (" + string.Join(", ", arguments.Select(a => $"unnest({a})"))
-            + ") with ordinality as u("
-            + string.Join(", ", Enumerable.Range(1, arguments.Count).Select(i => $"value{i}"))
-            + ", ordinality))",
-        "json_array_elements" or "json_array_elements_text" or "json_each" or "json_each_text"
-            or "json_to_record" or "json_to_recordset" =>
-            // The non-b JSON readers take a json value; a text parameter does not resolve the overload
-            // (json_array_elements(text) does not exist), so the document argument is cast — harmless for
-            // an inline JSON literal, load-bearing for a bound parameter.
-            $"{name}(cast({arguments[0]} as json))",
-        "jsonb_path_query_tz" =>
-            // A scalar set-returning function names its only column after the function, but aliasing the
-            // call in FROM renames that column to the alias, so the match column is restored in a
-            // one-column subquery. The document/path/vars arguments are cast: a text parameter resolves to
-            // none of jsonb/jsonpath.
-            "(select jsonb_path_query_tz\n from jsonb_path_query_tz("
-            + $"cast({arguments[0]} as jsonb), cast({arguments[1]} as jsonpath),"
-            + $" cast({arguments[2]} as jsonb), {arguments[3]}))",
-        "pg_control_recovery" =>
-            "(select min_recovery_end_lsn::text as min_recovery_end_lsn, min_recovery_end_timeline,"
-            + " backup_start_lsn::text as backup_start_lsn, backup_end_lsn::text as backup_end_lsn,"
-            + " end_of_backup_record_required"
-            + $"\n from {call})",
-        "pg_control_checkpoint" =>
-            "(select checkpoint_lsn::text as checkpoint_lsn, redo_lsn::text as redo_lsn, redo_wal_file,"
-            + " timeline_id, prev_timeline_id, full_page_writes, next_xid, next_oid::text as next_oid,"
-            + " next_multixact_id, next_multi_offset, oldest_xid, oldest_xid_dbid::text as oldest_xid_dbid,"
-            + " oldest_active_xid, oldest_multi_xid, oldest_multi_dbid::text as oldest_multi_dbid,"
-            + " oldest_commit_ts_xid, newest_commit_ts_xid, checkpoint_time"
-            + $"\n from {call})",
-        "pg_get_keywords" =>
-            "(select word, catcode::text as catcode, barelabel, catdesc, baredesc"
-            + $"\n from {call})",
-        "pg_snapshot_xip" =>
-            "(select pg_snapshot_xip::text as pg_snapshot_xip"
-            + $"\n from pg_snapshot_xip(cast({arguments[0]} as pg_snapshot)))",
-        "pg_tablespace_databases" =>
-            "(select pg_tablespace_databases::text as pg_tablespace_databases"
-            + $"\n from pg_tablespace_databases(cast({arguments[0]} as oid)))",
-        "pg_get_catalog_foreign_keys" =>
-            "(select fktable::text as fktable, fkcols, pktable::text as pktable, pkcols, is_array, is_opt"
-            + $"\n from {call})",
-        "pg_available_wal_summaries" =>
-            "(select tli, start_lsn::text as start_lsn, end_lsn::text as end_lsn"
-            + $"\n from {call})",
-        "pg_get_multixact_members" =>
-            // Same text bridge as the transaction-origin reader: a uint literal renders as an integer,
-            // and PostgreSQL has no integer-to-xid cast (42846).
-            $"(select * from pg_get_multixact_members(cast(cast({arguments[0]} as text) as xid)))",
-        "pg_get_object_address" =>
-            "(select classid::text as classid, objid::text as objid, objsubid"
-            + "\n from pg_get_object_address("
-            + string.Join(", ", new[]
-            {
-                arguments[0],
-                $"cast({arguments[1]} as text[])",
-                $"cast({arguments[2]} as text[])"
-            })
-            + "))",
-        "pg_get_wal_summarizer_state" =>
-            "(select summarized_tli, summarized_lsn::text as summarized_lsn,"
-            + " pending_lsn::text as pending_lsn, summarizer_pid"
-            + $"\n from {call})",
-        "pg_last_committed_xact" =>
-            "(select xid, timestamp, roident::text as roident"
-            + $"\n from {call})",
-        "pg_identify_object" =>
-            $"(select * from pg_identify_object(cast({arguments[0]} as oid), cast({arguments[1]} as oid), {arguments[2]}))",
-        "pg_identify_object_as_address" =>
-            $"(select * from pg_identify_object_as_address(cast({arguments[0]} as oid), cast({arguments[1]} as oid), {arguments[2]}))",
-        "pg_wal_summary_contents" =>
-            "(select relfilenode::text as relfilenode, reltablespace::text as reltablespace,"
-            + " reldatabase::text as reldatabase, relforknumber, relblocknumber, is_limit_block"
-            + "\n from pg_wal_summary_contents("
-            + $"{arguments[0]}, cast({arguments[1]} as pg_lsn), cast({arguments[2]} as pg_lsn)))",
-        "pg_xact_commit_timestamp_origin" =>
-            // The xid travels as text first: a uint literal renders as an integer, and PostgreSQL has
-            // no integer-to-xid cast (42846), while text-to-xid resolves for both the literal and the
-            // xid-bound parameter the driver sends.
-            "(select timestamp, roident::text as roident"
-            + $"\n from pg_xact_commit_timestamp_origin(cast(cast({arguments[0]} as text) as xid)))",
-        "ts_debug" =>
-            // The two dictionary columns are regdictionary/regdictionary[] — OID-alias types with no
-            // CLR mapping — so they are cast to text/text[] (the same bridge as the regclass/oid
-            // columns of the system-information readers). The token columns need no cast.
-            "(select alias, description, token, dictionaries::text[] as dictionaries,"
-            + " dictionary::text as dictionary, lexemes"
-            + $"\n from ts_debug({arguments[0]}))",
-        _ => WrapTableFunction(name, call)
-    };
+            + ")" + ordinality + " as u(" + columns + "))";
+    }
 
     // PostgreSQL has native json/jsonb types and the associated functions/operators.
     /// <inheritdoc/>
@@ -631,17 +636,6 @@ public class PostgresDialect : SqlDialectBase
     /// <summary>PostgreSQL supports the <c>SELECT DISTINCT ON (expr, ...)</c> modifier.</summary>
     public override IDistinctOnRenderer DistinctOn => PostgresDistinctOnRenderer.Instance;
 
-    /// <summary>
-    /// PostgreSQL renders eligible <c>SelectWhereMax</c>/<c>SelectWhereMin</c> with <c>DISTINCT ON</c>/<c>ORDER BY ... LIMIT 1</c>; the rest falls back to the portable window function.
-    /// The property is <see langword="virtual"/> so a derived dialect can override it with a custom
-    /// <see cref="IExtremeRowRenderer"/>; returning <see langword="null"/> keeps the portable
-    /// window-function lowering. The built-in renderer is <c>internal</c> and is not a public contract.
-    /// </summary>
-    public override IExtremeRowRenderer? ExtremeRowRenderer => PostgresExtremeRowRenderer.Instance;
-
-    /// <summary>PostgreSQL supports the <c>SelectWhereMax</c>/<c>SelectWhereMin</c> feature (native or portable).</summary>
-    public override bool SupportsSelectWhereMinMax => true;
-
     /// <summary>PostgreSQL supports the <c>TABLESAMPLE</c> table modifier (both <c>SYSTEM</c> and <c>BERNOULLI</c>).</summary>
     public override ITableSampleMethods TableSample => PostgresTableSampleMethods.Instance;
 
@@ -669,7 +663,8 @@ public class PostgresDialect : SqlDialectBase
     public override IUuidGenerators UuidGenerators => _uuidGenerators;
 
     /// <summary>PostgreSQL renders every cross-provider scalar function natively (<c>space</c> as <c>repeat(' ', n)</c>).</summary>
-    public override IScalarFunctions ScalarFunctions => PostgresScalarFunctions.Instance;
+    public override IScalarFunctions ScalarFunctions =>
+        _version is { Major: >= 18 } ? PostgresScalarFunctions.Pg18 : PostgresScalarFunctions.Instance;
 
     /// <summary>PostgreSQL encodes base64 through the core <c>encode</c> function.</summary>
     public override bool SupportsBase64Encode => true;
@@ -1083,12 +1078,13 @@ internal sealed class PostgresStringFormats : IStringFormatFunctions
 /// <c>json_objectagg</c> constructs and the <c>grouping</c> grouping function), each advertised by its
 /// own name.
 /// </summary>
-internal sealed class PostgresScalarFunctions : IScalarFunctions
+internal sealed class PostgresScalarFunctions(bool supportsPg18Functions = false) : IScalarFunctions
 {
     internal static readonly PostgresScalarFunctions Instance = new();
+    internal static readonly PostgresScalarFunctions Pg18 = new(true);
 
     /// <inheritdoc/>
-    public bool Supports(string name) => name is
+    public bool Supports(string name) => (supportsPg18Functions && name is ("crc32" or "crc32c" or "casefold")) || name is
         "left" or "right" or "lpad" or "rpad" or "repeat" or "reverse" or "space" or
         "concat_ws" or "translate" or "ascii" or "char" or
         "bit_length" or "octet_length" or "cot" or "degrees" or "radians" or "pi" or
@@ -1137,6 +1133,7 @@ internal sealed class PostgresScalarFunctions : IScalarFunctions
     /// <inheritdoc/>
     public string Render(string name, IReadOnlyList<string> args) => name switch
     {
+        "crc32" or "crc32c" or "casefold" when supportsPg18Functions => $"{name}({args[0]})",
         "left" => $"left({args[0]}, {args[1]})",
         "right" => $"right({args[0]}, {args[1]})",
         "lpad" => $"lpad({args[0]}, {args[1]}, {Pad(args)})",

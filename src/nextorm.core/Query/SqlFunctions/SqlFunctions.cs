@@ -107,6 +107,22 @@ public static partial class SqlFunctions
         T Value { get; set; }
     }
 
+    /// <summary>A single range from PostgreSQL's set-returning range subtraction.</summary>
+    public interface IRangeMinusMultiRow<T> where T : struct, IComparable<T>
+    {
+        /// <summary>The remaining range in this row.</summary>
+        [Column("range_minus_multi")]
+        Range<T> Value { get; set; }
+    }
+
+    /// <summary>A single multirange value from PostgreSQL's set-returning multirange subtraction.</summary>
+    public interface IMultirangeMinusMultiRow<T> where T : struct, IComparable<T>
+    {
+        /// <summary>The remaining multirange in this row.</summary>
+        [Column("multirange_minus_multi")]
+        Range<T>[] Value { get; set; }
+    }
+
     /// <summary>
     /// Row shape produced by <see cref="PostgresFunctions.unnest{T1,T2}(T1[], T2[])"/>: one column per
     /// array, named <c>value1</c>/<c>value2</c> after the position of the source array. Unequal array
@@ -1236,6 +1252,24 @@ public static partial class SqlFunctions
         /// <param name="column">The value to test.</param>
         /// <param name="values">The candidate values.</param>
         public bool @in<T>(T column, params T[] values) => default!;
+
+        /// <summary>Tests <c>column NOT IN (subquery)</c> with the database's null semantics.</summary>
+        /// <typeparam name="T">The compared value type.</typeparam>
+        /// <param name="column">The value to test.</param>
+        /// <param name="cmd">The subquery producing candidate values.</param>
+        public bool not_in<T>(T column, QueryCommand<T> cmd) => default!;
+
+        /// <summary>Tests <c>column NOT IN (values)</c>, the inverse of value-list <c>IN</c>.</summary>
+        /// <typeparam name="T">The compared value type.</typeparam>
+        /// <param name="column">The value to test.</param>
+        /// <param name="values">The values to exclude. An empty collection excludes no rows.</param>
+        public bool not_in<T>(T column, IEnumerable<T> values) => default!;
+
+        /// <summary>Tests <c>column NOT IN (v0, v1, ...)</c>, the inverse of value-list <c>IN</c>.</summary>
+        /// <typeparam name="T">The compared value type.</typeparam>
+        /// <param name="column">The value to test.</param>
+        /// <param name="values">The values to exclude. An empty array excludes no rows.</param>
+        public bool not_in<T>(T column, params T[] values) => default!;
 
         /// <summary>
         /// <c>any(subquery)</c>: the <c>ANY</c> subquery quantifier, true when any row of the subquery

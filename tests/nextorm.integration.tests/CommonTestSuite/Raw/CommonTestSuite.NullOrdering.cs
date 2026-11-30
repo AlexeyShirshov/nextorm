@@ -393,8 +393,8 @@ internal static class T287NullOrderingFixture
     private static readonly int?[] ExtremeDescLastKeys = [2, 1, -1, null, null];
 
     /// <summary>
-    /// V31: the extreme-row lowering (<c>SelectWhereMax</c> with <c>ExtremeRowTies.All</c>, the portable
-    /// rank-derived path every provider takes) orders its survivors on the outer statement. An explicit
+    /// V31: <c>ExternalSelectWhereMax</c> with <c>ExtremeRowTies.All</c> orders its survivors on the outer
+    /// statement. An explicit
     /// placement there must place the NULL keys of the outer key on the requested side; the assertion is
     /// made on the returned rows, and the Default cell is the provider's own order.
     /// </summary>
@@ -426,10 +426,9 @@ internal static class T287NullOrderingFixture
         AssertMoved(provider, OrderDirection.Desc, NullsPosition.Last, descLast, defaultDesc);
     }
 
-    /// <summary>Runs the extreme-row query (every tied survivor) and returns the outer ordering key.</summary>
     private static List<int?> ReadExtremeKeys(IDataContext ctx, OrderDirection direction, NullsPosition placement)
-        => ctx.From<T287ExtremeRow>()
-            .SelectWhereMaxOld(x => x.Score, ExtremeRowTies.All)
+        => NextORM.QueryComponents.ExternalSelectWhereExtensions
+            .ExternalSelectWhereMax(ctx.From<T287ExtremeRow>(), x => x.Score, ExtremeRowTies.All)
             .OrderBy(x => x.Key, direction, placement)
             .ThenBy(x => x.Id)
             .Select(x => new { x.Key })

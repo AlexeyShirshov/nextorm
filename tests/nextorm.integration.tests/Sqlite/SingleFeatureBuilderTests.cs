@@ -93,16 +93,6 @@ public sealed class SingleFeatureBuilderTests : ProviderTestSuite
         ctx.From(cte).Select(x => x.Id).ToList().Should().HaveCount(3);
     }
 
-    [Fact]
-    public void ExtremeRowQueries_ShouldExecute()
-    {
-        var max = _sut.ComplexEntity.SelectWhereMaxOld(x => x.Int, x => x.Id).ToList().First();
-        max.Should().BeGreaterThan(0);
-
-        var min = _sut.ComplexEntity.SelectWhereMinOld(x => x.Int, x => x.Id).ToList().First();
-        min.Should().BeGreaterThan(0);
-    }
-
     // ---------------------------------------------------------------------------------------------
     // Insert value forms: one fact per form family, every refusal paired with the live form that
     // executes the same builder shape over the class-owned sfb_* tables.

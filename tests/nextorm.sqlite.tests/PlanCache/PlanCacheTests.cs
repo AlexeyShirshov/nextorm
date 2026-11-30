@@ -55,14 +55,14 @@ public class PlanCacheTests
 
             // Buffered terminal: GetPreparedQueryCommand(createEnumerator: false) caches the plan
             // without a ResultSetEnumerator.
-            ctx.From<ISimpleEntity>().Select(x => x.Id).ToList().Should().Equal(42);
+            QueryCommand<int> Query(int threshold) => ctx.From<ISimpleEntity>()
+                .Where(x => x.Id > threshold).Select(x => x.Id);
+            Query(0).ToList().Should().Equal(42);
 
             // Streaming terminal on the same shape: the cache hit must create the enumerator on demand.
-            var act = async () => await DrainAsync(
-                ctx.From<ISimpleEntity>().Select(x => x.Id).ToAsyncEnumerable(TestContext.Current.CancellationToken),
-                TestContext.Current.CancellationToken);
-
-            await act.Should().NotThrowAsync();
+            var token = TestContext.Current.CancellationToken;
+            (await DrainAsync(Query(1).ToAsyncEnumerable(token), token)).Should().Equal(42);
+            (await DrainAsync(Query(100).ToAsyncEnumerable(token), token)).Should().BeEmpty();
         }
         finally
         {
@@ -83,10 +83,13 @@ public class PlanCacheTests
         {
             ctx.PurgeQueryCache();
 
-            ctx.From<ISimpleEntity>().Select(x => x.Id).ToList().Should().Equal(42);
+            QueryCommand<int> Query(int threshold) => ctx.From<ISimpleEntity>()
+                .Where(x => x.Id > threshold).Select(x => x.Id);
+            Query(0).ToList().Should().Equal(42);
 
             // ToEnumerable -> GetPreparedQueryCommand(createEnumerator: true) -> CreateEnumerator.
-            ctx.From<ISimpleEntity>().Select(x => x.Id).ToEnumerable().Should().Equal(42);
+            Query(1).ToEnumerable().Should().Equal(42);
+            Query(100).ToEnumerable().Should().BeEmpty();
         }
         finally
         {
@@ -96,16 +99,15 @@ public class PlanCacheTests
     }
 
     [Fact]
-    public async Task Prepared_NonStreaming_ShouldSupportStreaming()
+    public async Task PrepareStreaming_ShouldStreamRows()
     {
         var (ctx, path) = CreateDb();
         try
         {
             ctx.PurgeQueryCache();
 
-            // Prepare(new PrepareOptions { Streaming = true }) is the only way to get a streamable prepared command.
             var prepared = ctx.From<ISimpleEntity>().Select(x => x.Id)
-                .Prepare(new PrepareOptions { Streaming = true }, TestContext.Current.CancellationToken);
+                .PrepareStreaming(cancellationToken: TestContext.Current.CancellationToken);
 
             var rows = await DrainAsync(
                 prepared.ToAsyncEnumerable(ctx, TestContext.Current.CancellationToken),
@@ -128,9 +130,8 @@ public class PlanCacheTests
         {
             ctx.PurgeQueryCache();
 
-            // Prepare() defaults to buffered (PrepareOptions.Streaming = false, scalar/buffered only).
             var prepared = ctx.From<ISimpleEntity>().Select(x => x.Id)
-                .Prepare(default, TestContext.Current.CancellationToken);
+                .PrepareBuffered(default, TestContext.Current.CancellationToken);
 
             prepared.ToList(ctx).Should().Equal(42);
             prepared.ToList(ctx).Should().Equal(42);
@@ -144,36 +145,26 @@ public class PlanCacheTests
         }
     }
 
-    /// <summary>
-    /// The default Prepare() is optimised for buffered/scalar results and leaves no enumerator, so
-    /// streaming must fail with an actionable message instead of a NullReferenceException.
-    /// </summary>
     [Fact]
-    public async Task Prepared_Default_ShouldNotBeStreamable()
+    public void PreparedCommands_ExposeOnlyTheirOwnExecutionMode()
     {
         var (ctx, path) = CreateDb();
         try
         {
             ctx.PurgeQueryCache();
 
-            var prepared = ctx.From<ISimpleEntity>().Select(x => x.Id)
-                .Prepare(default, TestContext.Current.CancellationToken);
+            var query = ctx.From<ISimpleEntity>().Select(x => x.Id);
+            var buffered = query.PrepareBuffered(cancellationToken: TestContext.Current.CancellationToken);
+            var streaming = query.PrepareStreaming(cancellationToken: TestContext.Current.CancellationToken);
 
-            // Buffered terminals are fine with the very same command.
-            prepared.ToList(ctx).Should().Equal(42);
-
-            var asyncAct = async () => await DrainAsync(
-                prepared.ToAsyncEnumerable(ctx, TestContext.Current.CancellationToken),
-                TestContext.Current.CancellationToken);
-
-            (await asyncAct.Should().ThrowAsync<InvalidOperationException>())
-                .WithMessage("*Prepare(new PrepareOptions { Streaming = true })*");
-
-            // ToEnumerable is a lazy iterator, so the failure surfaces on enumeration, not on the call.
-            var syncAct = () => prepared.ToEnumerable(ctx).ToList();
-
-            syncAct.Should().Throw<InvalidOperationException>()
-                .WithMessage("*Prepare(new PrepareOptions { Streaming = true })*");
+            buffered.Should().NotBeAssignableTo<IPreparedStreamingQueryCommand<int>>();
+            streaming.Should().NotBeAssignableTo<IPreparedBufferedQueryCommand<int>>();
+            buffered.Should().NotBeAssignableTo<IPreparedQueryCommand<int>>();
+            streaming.Should().NotBeAssignableTo<IPreparedQueryCommand<int>>();
+            typeof(IPreparedBufferedQueryCommand<int>).GetMethods().Select(method => method.Name)
+                .Should().NotContain(nameof(IPreparedStreamingQueryCommand<int>.ToAsyncEnumerable));
+            typeof(IPreparedStreamingQueryCommand<int>).GetMethods().Select(method => method.Name)
+                .Should().NotContain(nameof(IPreparedBufferedQueryCommand<int>.ToList));
         }
         finally
         {
@@ -366,10 +357,15 @@ public class PlanCacheTests
             var nested = ctx.GetPreparedQueryCommand(cmdNested, false, true, TestContext.Current.CancellationToken);
             var chained = ctx.GetPreparedQueryCommand(cmdChained, false, true, TestContext.Current.CancellationToken);
 
-            ReferenceEquals(nested, chained).Should()
-                .BeTrue("the nested form and the equivalent chained form must share one cached plan");
+            BoundQueryInvocation<int>.GetPlan(chained).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(nested),
+                "the nested form and the equivalent chained form must share one cached plan");
             nested.ToList(ctx).Should().Equal(42);
             chained.ToList(ctx).Should().Equal(42);
+
+            threshold = 100;
+            var rebound = ctx.GetPreparedQueryCommand(cmdChained, false, true, TestContext.Current.CancellationToken);
+            BoundQueryInvocation<int>.GetPlan(rebound).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(chained));
+            rebound.ToList(ctx).Should().BeEmpty();
 
             // A structurally different definition (an unrelated constant, not the shared captured value)
             // must not reuse the cached plan.
@@ -401,7 +397,7 @@ public class PlanCacheTests
 
             // Prepare() passes storeInCache: false, so it must not add an entry to the plan cache.
             var prepared = ctx.From<ISimpleEntity>().Select(x => x.Id)
-                .Prepare(default, TestContext.Current.CancellationToken);
+                .PrepareBuffered(default, TestContext.Current.CancellationToken);
             prepared.ToList(ctx).Should().Equal(42);
 
             var first = prepared.ToList(ctx);
@@ -432,33 +428,31 @@ public class PlanCacheTests
         {
             ctx.PurgeQueryCache();
 
-            static IPreparedQueryCommand<int> PrepareIntersect(IDataContext ctx)
+            static IPreparedQueryCommand<int> PrepareIntersect(IDataContext ctx, long threshold)
             {
                 var cmd = ctx.From<ISimpleEntity>().Select(s => s.Id)
-                    .Intersect(ctx.From<IComplexEntity>().Select(c => (int)c.Id));
+                    .Intersect(ctx.From<IComplexEntity>().Where(c => c.Id > threshold).Select(c => (int)c.Id));
                 return ctx.GetPreparedQueryCommand(cmd, false, true, TestContext.Current.CancellationToken);
             }
 
-            static IPreparedQueryCommand<int> PrepareExcept(IDataContext ctx)
+            static IPreparedQueryCommand<int> PrepareExcept(IDataContext ctx, long threshold)
             {
                 var cmd = ctx.From<ISimpleEntity>().Select(s => s.Id)
-                    .Except(ctx.From<IComplexEntity>().Select(c => (int)c.Id));
+                    .Except(ctx.From<IComplexEntity>().Where(c => c.Id > threshold).Select(c => (int)c.Id));
                 return ctx.GetPreparedQueryCommand(cmd, false, true, TestContext.Current.CancellationToken);
             }
 
-            var intersect1 = PrepareIntersect(ctx);
-            var intersect2 = PrepareIntersect(ctx);
-            ReferenceEquals(intersect1, intersect2).Should()
-                .BeTrue("an equal INTERSECT must reuse the cached plan");
+            var intersect1 = PrepareIntersect(ctx, 0);
+            var intersect2 = PrepareIntersect(ctx, 100);
+            BoundQueryInvocation<int>.GetPlan(intersect2).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(intersect1));
             intersect1.ToList(ctx).Should().Equal(42);
-            intersect2.ToList(ctx).Should().Equal(42);
+            intersect2.ToList(ctx).Should().BeEmpty();
 
-            var except1 = PrepareExcept(ctx);
-            var except2 = PrepareExcept(ctx);
-            ReferenceEquals(except1, except2).Should()
-                .BeTrue("an equal EXCEPT must reuse the cached plan");
+            var except1 = PrepareExcept(ctx, 0);
+            var except2 = PrepareExcept(ctx, 100);
+            BoundQueryInvocation<int>.GetPlan(except2).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(except1));
             except1.ToList(ctx).Should().BeEmpty();
-            except2.ToList(ctx).Should().BeEmpty();
+            except2.ToList(ctx).Should().Equal(42);
         }
         finally
         {
@@ -485,21 +479,20 @@ public class PlanCacheTests
         {
             ctx.PurgeQueryCache();
 
-            static IPreparedQueryCommand<int> Prepare(IDataContext ctx)
+            static IPreparedQueryCommand<int> Prepare(IDataContext ctx, int max)
             {
                 var anchor = ctx.From<ISimpleEntity>().Where(s => s.Id == 42).Select(s => new CteNumberRow { n = s.Id });
-                var step = ctx.From("nums").Where(t => t["n"].AsInt < 45).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });
+                var step = ctx.From("nums").Where(t => t["n"].AsInt < max).Select(t => new CteNumberRow { n = t["n"].AsInt + 1 });
                 var cmd = ctx.WithRecursive("nums", anchor.UnionAll(step)).From("nums").Select(t => t["n"].AsInt);
                 return ctx.GetPreparedQueryCommand(cmd, false, true, TestContext.Current.CancellationToken);
             }
 
-            var first = Prepare(ctx);
-            var second = Prepare(ctx);
+            var first = Prepare(ctx, 45);
+            var second = Prepare(ctx, 43);
 
-            ReferenceEquals(first, second).Should()
-                .BeTrue("an equal recursive CTE must reuse the cached plan");
+            BoundQueryInvocation<int>.GetPlan(second).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(first));
             first.ToList(ctx).Should().Equal(42, 43, 44, 45);
-            second.ToList(ctx).Should().Equal(42, 43, 44, 45);
+            second.ToList(ctx).Should().Equal(42, 43);
         }
         finally
         {

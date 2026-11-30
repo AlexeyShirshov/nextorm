@@ -308,7 +308,7 @@ public static class SqlServerEntityBuilderExtensions
             || builder.GroupByExpression is not null || builder.Sorting is { Count: > 0 } || !builder.Paging.IsEmpty || builder.IsDistinct
             || builder.TableSampleClause is not null || builder.TemporalClause is not null || builder.RowLockClause is not null || builder.PreWhereCondition is not null
             || builder.ArrayJoins is { Count: > 0 } || builder.SettingsList is { Count: > 0 } || builder.LimitByClause is not null
-            || builder.DistinctOnClause is not null || builder.ExtremeRowClause is not null || builder.Windows is { Count: > 0 } || builder.IsFinal || builder.SampleRatio is not null
+            || builder.DistinctOnClause is not null || builder.Windows is { Count: > 0 } || builder.IsFinal || builder.SampleRatio is not null
             || builder.TableHints is { Count: > 0 } || builder.IndexHints is not null || builder.Ctes is { Count: > 0 })
             throw new NotSupportedException(builder.Query is not null
                 ? "PIVOT/UNPIVOT over a derived query accepts no modifiers on the pivot builder; apply filters, joins, grouping, ordering, paging and table modifiers inside the derived query or to the reshaped result."

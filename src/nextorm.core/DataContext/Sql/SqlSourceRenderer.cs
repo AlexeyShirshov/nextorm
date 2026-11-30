@@ -90,7 +90,16 @@ internal static class SqlSourceRenderer
                     // (mirroring how UNION branches are rendered). Any declarations the body itself
                     // carries have already been hoisted into this top-level WITH, so the body must not
                     // emit a nested WITH of its own (invalid on SQL Server).
-                    var builder = new SqlBuilder(ctx with { ParamMode = false, ColumnsProvider = new DefaultColumnsProvider(), QueryProvider = cte.Query, AliasProvider = new DefaultAliasProvider(), SuppressCtes = true, ExactProjectionAliases = cte.TypedProjection });
+                    var builder = new SqlBuilder(ctx with
+                    {
+                        ParamMode = false,
+                        ColumnsProvider = new DefaultColumnsProvider(),
+                        QueryProvider = cte.Query,
+                        AliasProvider = new DefaultAliasProvider(),
+                        SuppressCtes = true,
+                        ExactProjectionAliases = cte.TypedProjection,
+                        MappingVariant = cte.Query.MappingVariant,
+                    });
                     withBuilder.Append(builder.MakeSelect(cte.Query));
                 }
 
@@ -224,6 +233,14 @@ internal static class SqlSourceRenderer
         if (join.JoinType is JoinType.CrossApply or JoinType.OuterApply)
             return MakeApplyJoin(in ctx, join, globalLock);
 
+        if (join.JoinType == JoinType.Cross && join.ApplySource is not null)
+        {
+            if (ctx.Dialect.SqliteFunctions is null)
+                throw new NotSupportedException("A correlated CROSS JOIN over a table-valued function is supported only by SQLite.");
+
+            RegisterApplyLeftSlots(in ctx, join);
+        }
+
         var sqlBuilder = ctx.ParamMode ? null : StringBuilderPool.Shared.Get();
 
         try
@@ -268,7 +285,8 @@ internal static class SqlSourceRenderer
                 }
 
                 if (!ctx.ParamMode) sqlBuilder!.Append(SqlKeywords.Of(ctx.KeywordCase, " on "));
-                MakeWhere(in ctx, sqlBuilder, entityType, joinCondition.Body, dim);
+                MakeWhere(in ctx, sqlBuilder, entityType, joinCondition.Body, dim, dontNeedAlias: false,
+                    primaryJoinParameter: dim == 1 ? joinCondition.Parameters[0] : null);
             }
             finally
             {
@@ -311,7 +329,11 @@ internal static class SqlSourceRenderer
             try
             {
                 if (!ctx.ParamMode)
-                    MakeWhere(in ctx, conditionBuilder, entityType, condition.Body, JoinDimension(condition));
+                {
+                    var dim = JoinDimension(condition);
+                    MakeWhere(in ctx, conditionBuilder, entityType, condition.Body, dim, dontNeedAlias: false,
+                        primaryJoinParameter: dim == 1 ? condition.Parameters[0] : null);
+                }
 
                 return (fromSql, conditionBuilder.ToString());
             }
@@ -380,10 +402,7 @@ internal static class SqlSourceRenderer
     // provider dialect is identified by its runtime type name — the existing core convention (see
     // AdvancedAggregateTranslator.ProviderLabel's dialect-name switch and SqlStringLiteralPolicies'
     // exact-type map). A user dialect is never mistaken for the built-in one unless it carries the
-    // same type name. The base-type walk covers a dialect that derives from the shipped one (for
-    // example a test double that keeps ClickHouse rendering but disables the optional native
-    // extreme-row renderer): it is still the ClickHouse dialect, so the ClickHouse-specific decisions
-    // must apply to it as well.
+    // same type name. The base-type walk also covers custom dialects derived from the shipped ClickHouse dialect.
     internal static bool IsClickHouseDialect(ISqlDialect dialect)
     {
         for (var type = dialect.GetType(); type is not null; type = type.BaseType)
@@ -670,7 +689,7 @@ internal static class SqlSourceRenderer
     }
 
     // An APPLY source is rewritten only when its body is the projection and nothing else: no join, CTE,
-    // filter, grouping, ordering, paging, set operation, array join, prewhere or extreme-row lowering,
+    // filter, grouping, ordering, paging, set operation, array join, or prewhere,
     // all of which would be dropped with the wrapper.
     private static bool IsBareColumnProjection(QueryCommand cmd)
         => cmd.SelectList is { Length: > 0 }
@@ -684,7 +703,6 @@ internal static class SqlSourceRenderer
             && cmd.DistinctOnColumns is not { Length: > 0 }
             && cmd.UnionQuery is null
             && cmd.LimitByColumns is not { Length: > 0 }
-            && cmd.ExtremeRow is null
             && cmd.ArrayJoinExpressions is not { Count: > 0 }
             && cmd.PreWhere is null
             && cmd.Paging.IsEmpty;
@@ -904,7 +922,12 @@ internal static class SqlSourceRenderer
                 // derived boundary does need the generated output name of an unaliased computed scalar:
                 // its enclosing query and ORDER BY address that identifier. Both flags ride on a copy of
                 // the context scoped to this one render, so the caller's context is restored by construction.
-                var sql = new SqlBuilder(ctx with { ExactProjectionAliases = false, RequireDerivedScalarOutputName = true }).MakeSelect(cmd);
+                var sql = new SqlBuilder(ctx with
+                {
+                    ExactProjectionAliases = false,
+                    RequireDerivedScalarOutputName = true,
+                    MappingVariant = cmd.MappingVariant,
+                }).MakeSelect(cmd);
 
                 if (ctx.ParamMode) return string.Empty;
 
@@ -1255,7 +1278,14 @@ internal static class SqlSourceRenderer
             sqlBuilder.Append(')');
 
             var callSql = sqlBuilder.ToString();
-            var wrappedCall = ctx.Dialect.WrapTableFunction(function.Name, callSql, renderedArguments);
+            if (function.WithOrdinality && !string.IsNullOrEmpty(function.WithClause))
+                throw new NotSupportedException("WITH ORDINALITY cannot be combined with a table function's WITH (...) clause.");
+
+            var wrappedCall = function.WithOrdinality
+                ? (ctx.Dialect as SqlDialectBase
+                    ?? throw new NotSupportedException("WITH ORDINALITY on a table function is not supported by this provider."))
+                    .RenderTableFunctionWithOrdinality(function.Name, callSql, renderedArguments, columnDefinitions, isBuiltIn, ctx.KeywordCase)
+                : ctx.Dialect.WrapTableFunction(function.Name, callSql, renderedArguments);
             if (!string.Equals(wrappedCall, callSql, StringComparison.Ordinal))
             {
                 sqlBuilder.Clear();
@@ -1272,7 +1302,7 @@ internal static class SqlSourceRenderer
 
                 sqlBuilder.Append(ctx.Dialect.MakeTableFunctionAlias(
                     ctx.AliasProvider!.GetNextAlias(from),
-                    function.ResultSchema == TableFunctionSchema.AliasColumnList ? columnDefinitions : null,
+                    !function.WithOrdinality && function.ResultSchema == TableFunctionSchema.AliasColumnList ? columnDefinitions : null,
                     ctx.KeywordCase));
             }
 
@@ -1495,6 +1525,7 @@ internal static class SqlSourceRenderer
     /// occurrences do not take part in template capture. When it is supplied, the clause's emissions are
     /// relocated onto it at the caller's current builder offset.
     /// </param>
+    /// <param name="primaryJoinParameter">The left parameter of a two-source join, when known.</param>
     internal static void MakeWhere(
         in SqlBuildContext ctx,
         StringBuilder? target,
@@ -1502,9 +1533,11 @@ internal static class SqlSourceRenderer
         Expression condition,
         int dim,
         bool dontNeedAlias,
-        SqlParameterTemplateRecorder? recorder = null)
+        SqlParameterTemplateRecorder? recorder = null,
+        ParameterExpression? primaryJoinParameter = null)
     {
         using var visitor = ctx.CreateWhereVisitor(entityType, dim, dontNeedAlias);
+        visitor.PrimaryJoinParameter = primaryJoinParameter;
         visitor.VisitCondition(condition);
 
         // In parameter mode nothing is emitted (the walk still collects parameters); otherwise the

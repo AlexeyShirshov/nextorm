@@ -270,12 +270,49 @@ internal static class ExtendedScalarFunctionTranslator
             return true;
         }
 
+        if (node.Method.DeclaringType == typeof(PostgresFunctions)
+            && name == nameof(PostgresFunctions.casefold)
+            && visitor.Dialect.ScalarFunctions?.Supports("casefold") == true)
+        {
+            EmitCastArgument(visitor, "casefold", node.Arguments, 0, "text");
+            return true;
+        }
+
+        if (node.Method.DeclaringType == typeof(PostgresFunctions)
+            && name is (nameof(PostgresFunctions.crc32) or nameof(PostgresFunctions.crc32c))
+            && visitor.Dialect.ScalarFunctions?.Supports(name) == true)
+        {
+            EmitCastArgument(visitor, name, node.Arguments, 0, "bytea");
+            return true;
+        }
+
         ThrowIfRefused(node);
+
+        if (name == nameof(PostgresFunctions.error_on_null))
+        {
+            if (visitor.Dialect is not SqlDialectBase { SupportsErrorOnNull: true })
+                throw new NotSupportedException("error_on_null requires a PostgreSQL dialect configured for version 19 or later.");
+
+            SqlOperandTranslator.EmitFunction(visitor, name, node.Arguments);
+            return true;
+        }
+
+        if (name is nameof(PostgresFunctions.tid_block) or nameof(PostgresFunctions.tid_offset))
+        {
+            if (visitor.Dialect is not SqlDialectBase { SupportsTidAccessors: true })
+                throw new NotSupportedException("TID accessors require a PostgreSQL dialect configured for version 19 or later.");
+
+            EmitCastArgument(visitor, name, node.Arguments, 0, "tid");
+            return true;
+        }
 
         if (MathFunctions.Contains(name))
         {
             RequireExtended(visitor);
-            EmitMath(visitor, name, node.Arguments);
+            if (name == nameof(PostgresFunctions.random) && node.Arguments.Count == 2)
+                EmitTemporalRandom(visitor, node);
+            else
+                EmitMath(visitor, name, node.Arguments);
             return true;
         }
 
@@ -332,6 +369,17 @@ internal static class ExtendedScalarFunctionTranslator
         {
             RequireExtended(visitor);
             SqlOperandTranslator.EmitFunction(visitor, "lastval", node.Arguments);
+            return true;
+        }
+
+        if (node.Method.DeclaringType == typeof(PostgresFunctions)
+            && name is (nameof(PostgresFunctions.crc32_bigint) or nameof(PostgresFunctions.crc32c_bigint)))
+        {
+            var sqlName = name == nameof(PostgresFunctions.crc32_bigint) ? "crc32" : "crc32c";
+            if (visitor.Dialect.ScalarFunctions?.Supports(sqlName) != true)
+                throw new NotSupportedException($"The {sqlName} function requires an explicit PostgreSQL 18 or later dialect.");
+
+            EmitCastArgument(visitor, sqlName, node.Arguments, 0, "bytea");
             return true;
         }
 
@@ -589,6 +637,36 @@ internal static class ExtendedScalarFunctionTranslator
             }
         }
 
+        builder.Append(')');
+    }
+
+    private static void EmitTemporalRandom(BaseExpressionVisitor visitor, MethodCallExpression node)
+    {
+        if (visitor.Dialect is not SqlDialectBase { SupportsTemporalRandom: true })
+            throw new NotSupportedException("Temporal random(min, max) requires a PostgreSQL dialect configured for version 19 or later.");
+
+        var args = node.Arguments;
+        if (visitor.IsParamMode)
+        {
+            foreach (var argument in args)
+                SqlOperandTranslator.AppendArgument(visitor, argument);
+            return;
+        }
+
+        var type = node.Type == typeof(DateOnly?) ? "date"
+            : node.Type == typeof(DateTime?) ? "timestamp"
+            : "timestamptz";
+        visitor.NeedAliasForColumn = true;
+        var builder = visitor.Builder!;
+        builder.Append("random(");
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (i > 0)
+                builder.Append(", ");
+            builder.Append(visitor.Kw("cast("));
+            SqlOperandTranslator.AppendArgument(visitor, args[i]);
+            builder.Append(visitor.Kw(" as ")).Append(type).Append(')');
+        }
         builder.Append(')');
     }
 

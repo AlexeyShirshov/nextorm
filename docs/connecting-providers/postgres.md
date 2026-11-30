@@ -514,3 +514,81 @@ Source: `tests/nextorm.postgres.tests/Dialect/PostgresDialectTests.cs:21,27,41,4
 `tests/nextorm.integration.tests/Postgres/PostgresSpecificTests.cs:15,24`,
 `src/nextorm.postgres/PostgresDialect.cs`, `src/nextorm.postgres/PostgresDataContext.cs`,
 `src/nextorm.postgres/DI/PostgresDataContextOptionsBuilderExtensions.cs`.
+
+## Native JSON COPY export (PostgreSQL 19+)
+
+Call `PostgresDataContext.CopyJson` to stream a table directly through PostgreSQL `COPY TO STDOUT (FORMAT JSON)`. Pass schema and table as separate, unquoted names. A partitioned table exports its partitions directly; no client query or union is needed. With `forceArray: false`, PostgreSQL emits one JSON object per line. With `forceArray: true`, it emits a single JSON array.
+
+```csharp
+await context.CopyJson("public", "events", writer, forceArray: true, cancellationToken);
+```
+
+The caller owns the `TextWriter` and must flush or dispose it as needed. Do not use the same context concurrently while COPY is active. The connected server must be PostgreSQL 19 or later. This API is distinct from client-side `WriteJson` and `WriteCsv` and from `BulkInsert`, which imports using binary COPY. It does not import text or CSV.
+
+## Native text and CSV COPY import (PostgreSQL 19+)
+
+Pass a `TextReader` containing PostgreSQL COPY input to `PostgresDataContext.CopyText`. Pass the schema and table separately, without SQL quoting. Use `csv: false` for PostgreSQL text format (tabs and COPY escaping), or `csv: true` for CSV. PostgreSQL discards the specified number of leading headers; use `headerLines: 0` for input without headers.
+
+```csharp
+await context.CopyText("public", "events", reader, csv: true, headerLines: 2,
+    setNullOnConversionError: true, cancellationToken);
+```
+
+`setNullOnConversionError: true` requests `ON_ERROR SET_NULL`: a field that fails type conversion becomes SQL NULL, and the server keeps processing the row. It does not make malformed input or constraint violations valid. With `false`, PostgreSQL stops at a conversion error. You own the reader. Do not use the same context concurrently while COPY is active.
+
+On PostgreSQL 18 or later, use `CopyTextWithRejectLimit(schema, table, source, csv, rejectLimit)` to skip rows with type conversion errors during native text or CSV import. Pass a positive `rejectLimit`. PostgreSQL uses `ON_ERROR ignore` and `REJECT_LIMIT`: the COPY succeeds at the limit and fails if one more row is rejected. This does not turn malformed input or constraint violations into skippable conversion errors. This method does not change the PostgreSQL 19 `CopyText` path.
+
+This imports from the client via native text/CSV `COPY FROM STDIN`; it is not `WriteJson`, `WriteCsv`, JSON COPY export, or the binary `BulkInsert` path.
+
+## PostgreSQL 19 `oid8` and `regdatabase` with Npgsql 10.0.3
+
+NextORM does not provide native CLR mappings for these types with Npgsql 10.0.3. The driver rejects reading an uncast `oid8` as `ulong` or `string`, and an uncast `regdatabase` as `uint` or `string`. It also rejects the corresponding numeric or string parameters when their `DataTypeName` is set directly to `oid8` or `regdatabase`. A mapping for ordinary `oid` does not imply support for either of these types.
+
+Those direct Npgsql observations are separate from the following NextORM results on PostgreSQL 19.0
+(`server_version_num` 190000), with Npgsql 10.0.3 loaded in the same process:
+
+| Type | Native field via `ExecuteRaw` and `ProcedureResult.Read<T>()` | Input via `ExecuteRaw` with a default `ProcedureParameter` |
+| --- | --- | --- |
+| `oid8` | `Read<ulong>()` failed with `InvalidCastException`: the driver reported that reading the field as `System.Object` isn't supported. | `4294967297UL` was rejected without `NpgsqlDbType` or `DataTypeName`. No server parameter type was observed. |
+| `regdatabase` | `Read<uint>()` failed with `InvalidCastException`: the driver reported that reading the field as `System.Object` isn't supported. | `5U` reached PostgreSQL as `xid` with value `5`, not as `regdatabase`. |
+
+The read queries explicitly produced fields of the two native SQL types. The input queries inspected
+the type PostgreSQL received without casting the input to either target type. These results describe
+only the calls and descriptors shown, not other mapping or parameter APIs.
+
+At the SQL boundary, cast the result to `text` to read it as a string. For input, bind a normal string parameter and cast it on the server. For example, use `CAST(@value AS text)::oid8` with a decimal string such as `4294967297`, or `CAST(@value AS text)::regdatabase` with a database name such as `postgres`. The server still validates the input; these casts do not add native type mappings.
+
+## Stored plan advice (PostgreSQL 19)
+
+PostgreSQL's [`pg_stash_advice`](https://www.postgresql.org/docs/19/pgstashadvice.html) stores plan
+advice by query identifier. Before using it, have your database administrator make the module and
+its `pg_plan_advice` dependency available, create the extension in the database used to manage
+stashes, and confirm that query identifiers are enabled. The module must be loaded in each
+session that applies stashed advice. Use a role authorized to manage the stash.
+NextORM does not install the modules or manage the stash for you. `Hint()` for `pg_hint_plan` is
+separate.
+
+Use the same PostgreSQL session to select the stash (`pg_stash_advice.stash_name`) and execute
+caller-written SQL through NextORM's `ExecuteRaw`. Determine the query identifier from
+`EXPLAIN (VERBOSE)` and verify that the plan reports matched advice without a failure. Do not assume
+that changing the selected stash replans a prepared statement. In a PostgreSQL 19.0 test, the
+existing server-prepared statement retained an index-only scan after stash selection. Deallocating
+and preparing the same SQL again produced the requested sequential scan with matched advice.
+This verifies the raw SQL path for that case, not NextORM-generated SQL or its query cache.
+
+## Tuple ID accessors (PostgreSQL 19+)
+
+On a context configured for PostgreSQL 19 or later, pass a `PgTid` to `SqlFunctions.Postgres.tid_block` and `tid_offset`. They return `long?` and `int?`, respectively; a NULL tuple identifier returns NULL. The zero-based block and normally one-based line-pointer number are stored fields, not byte offsets. These functions do not validate whether the location represents an existing row. A physical tuple identifier can change after updates or table rewrites; do not use it as a stable key.
+
+```csharp
+var address = new PgTid(42, 7);
+var query = context.From<SomeRow>().Select(_ => new
+{
+    Block = SqlFunctions.Postgres.tid_block(address),
+    Offset = SqlFunctions.Postgres.tid_offset(address)
+});
+```
+
+## Rejecting SQL NULL (PostgreSQL 19+)
+
+In a query on a context configured for PostgreSQL 19+, use `SqlFunctions.Postgres.error_on_null(row.Amount)` to return a typed operand unchanged or raise PostgreSQL error `22004` if it is SQL NULL. Use an operand with a known PostgreSQL type, such as a typed column: an untyped NULL cannot resolve the polymorphic server signature. The function checks the operand itself, not individual fields within a composite value.

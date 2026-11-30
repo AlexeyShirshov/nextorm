@@ -25,6 +25,8 @@ internal enum SqlStatementType
     CreateTableAsSelect,
     /// <summary>A <c>DROP TABLE IF EXISTS</c> statement.</summary>
     DropTable,
+    /// <summary>A <c>CREATE TEMP VIEW ... AS SELECT</c> statement.</summary>
+    CreateTempView,
 }
 
 /// <summary>
@@ -218,6 +220,8 @@ internal sealed class InsertValue
 /// </summary>
 internal sealed class InsertCommand : MutationCommand
 {
+    internal InsertConflictSelect? ConflictSelect { get; init; }
+
     /// <summary>Creates an insert command.</summary>
     /// <param name="entityType">The CLR entity type being inserted.</param>
     /// <param name="tableName">The mapped (still unconventioned, unquoted) table name.</param>

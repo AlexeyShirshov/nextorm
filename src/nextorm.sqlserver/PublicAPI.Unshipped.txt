@@ -1,4 +1,7 @@
 #nullable enable
+NextORM.SqlServer.SqlServerMergeOutputExtensions
+static NextORM.SqlServer.SqlServerMergeOutputExtensions.OutputInto<TEntity, TResult>(this NextORM.Core.MergeReturningBuilder<TEntity, TResult>! merge, string! targetTable) -> NextORM.Core.OutputIntoBuilder!
+static NextORM.SqlServer.SqlServerMergeOutputExtensions.OutputIntoThenOutput<TEntity, TResult>(this NextORM.Core.MergeReturningBuilder<TEntity, TResult>! merge, string! targetTable) -> NextORM.Core.MergeReturningBuilder<TEntity, TResult>!
 NextORM.SqlServer.SqlServerVectorSearchSyntax
 NextORM.SqlServer.SqlServerVectorSearchSyntax.TopN = 0 -> NextORM.SqlServer.SqlServerVectorSearchSyntax
 NextORM.SqlServer.SqlServerVectorSearchSyntax.WithApproximate = 1 -> NextORM.SqlServer.SqlServerVectorSearchSyntax
@@ -11,3 +14,5 @@ override NextORM.SqlServer.SqlServerDialect.MakeApproximateTop(string! limitSql,
 override NextORM.SqlServer.SqlServerDialect.ApproximateVectorSearchTopNArgumentName.get -> string?
 NextORM.SqlServer.SqlServerDataContext.SqlServerDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+
+*REMOVED*override NextORM.SqlServer.SqlServerDialect.SupportsSelectWhereMinMax.get -> bool

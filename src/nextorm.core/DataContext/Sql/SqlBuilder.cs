@@ -55,6 +55,7 @@ internal readonly struct SqlBuilder
                 return new SqlBuilder(_ctx).MakeSelect(builtShape, selectInto);
 
             var rebuilt = cmd.Clone();
+            rebuilt.IgnoreColumns = cmd.IgnoreColumns;
             rebuilt.Components = null;
             rebuilt.PreparedComponents = cmd.PreparedComponents;
             foreach (var component in components)
@@ -80,11 +81,6 @@ internal readonly struct SqlBuilder
         // visited (they would be evaluated by a later translation step). A subquery is preflighted by
         // its own MakeSelect, so the walk stops at nested lambdas.
         SqlServerFunctionRefusals.ValidateCommand(cmd);
-
-        // A SelectWhereMax/SelectWhereMin command is lowered to a portable window-function derived
-        // table (see MakeExtremeRowSelect) instead of the plain single-statement rendering below.
-        if (cmd.ExtremeRow is not null)
-            return MakeExtremeRowSelect(cmd, selectInto);
 
         // A per-parent eager top-N child is lowered to a ranked derived table whose page bounds apply
         // inside each partition of the eager load's child key, instead of the global paging below.
@@ -754,6 +750,7 @@ internal readonly struct SqlBuilder
                         selectBuilder!.Append(column);
 
                         if (needAliasForColumn
+                            || (_ctx.ForceProjectionAliases && item.PropertyName is not null)
                             || (_ctx.RequireDerivedScalarOutputName && item.PropertyName is null && item.OutputName is not null))
                         {
                             // A generated output name (an unaliased computed scalar) is an alias only for
@@ -905,8 +902,6 @@ internal readonly struct SqlBuilder
     ///     from &lt;source&gt; where &lt;condition&gt;
     /// ) t1 where t1.rn &gt; &lt;offset&gt; and t1.rn &lt;= &lt;offset + limit&gt;
     /// </code>
-    /// Mirrors the portable <see cref="MakePortableExtremeRowSelect"/> lowering, but keeps the page
-    /// bounds instead of <c>rn = 1</c> and drops the synthetic rank column from the projection.
     /// </summary>
     private string? MakePerParentPagingSelect(QueryCommand cmd, string? selectInto)
     {
@@ -918,7 +913,7 @@ internal readonly struct SqlBuilder
 
         var entityType = cmd.EntityType!;
         var from = cmd.From!;
-        var rankColumn = MakeExtremeRowRankName(entityType);
+        var rankColumn = MakePerParentRankName(entityType);
         var innerSql = MakePerParentPagingInner(cmd, entityType, from, rankColumn);
         return MakePerParentPagingOuter(cmd, entityType, innerSql, rankColumn);
     }
@@ -1094,7 +1089,7 @@ internal readonly struct SqlBuilder
             var outer = _ctx.ParamMode ? null : StringBuilderPool.Shared.Get();
             try
             {
-                var entityColumns = BuildExtremeRowEntitySelectList(entityType);
+                var entityColumns = BuildPerParentEntitySelectList(entityType);
 
                 if (!_ctx.ParamMode)
                 {
@@ -1192,434 +1187,40 @@ internal readonly struct SqlBuilder
     }
 
     /// <summary>
-    /// Renders a <c>SelectWhereMax</c>/<c>SelectWhereMin</c> command. Compatibility is validated first,
-    /// then the dialect's optional <see cref="ISqlDialect.ExtremeRowRenderer"/> decides - from a
-    /// prepared description, before any side effect - whether to render natively; otherwise the command
-    /// is lowered to the portable window-function query:
-    /// <code>
-    /// select &lt;projection&gt; from (
-    ///     select *, row_number() | rank() over (partition by ... order by ... desc|asc) as rn
-    ///     from &lt;source&gt; where &lt;condition&gt;
-    /// ) t1 where t1.rn = 1
-    /// </code>
-    /// The source rows plus the synthetic rank column form the derived table; the outer statement
-    /// projects the command's select list over it. The rank column is dropped by the projection and is
-    /// named to avoid colliding with a mapped source column. Works on every provider whose dialect
-    /// reports <see cref="ISqlDialect.SupportsSelectWhereMinMax"/>.
+    /// Builds the entity projection for the outer per-parent paging query.
     /// </summary>
-    private string? MakeExtremeRowSelect(QueryCommand cmd, string? selectInto)
-    {
-        if (!_ctx.Dialect.SupportsSelectWhereMinMax)
-            throw new NotSupportedException($"{_ctx.Dialect.GetType().Name} does not support SelectWhereMax/SelectWhereMin.");
-
-        EnsureExtremeRowCompatible(cmd, selectInto);
-
-        // S1: All global scalar (Ties == All, no grouping, one value key) is lowered to an aggregate
-        // command E joined back to the source O through the common MakeSelect pipeline. S2 extends the
-        // same topology to the grouped scalar form (one value key, one or more group keys, null-safe
-        // OR-join per nullable key). S3 extends it to composite value keys (two or more components) as
-        // a staged aggregate chain E_1..E_n + O, which is the only shape that keeps lexicographic
-        // semantics without a window function. All other shapes (One) keep the existing paths.
-        //
-        // A floating value key on ClickHouse keeps the rank() lowering: the aggregate form there
-        // disagrees with the ordering the extreme-row contract is defined by (see
-        // KeepRankLoweringForFloatingAll).
-        if (cmd.ExtremeRow is { Ties: ExtremeRowTies.All } extremeRow
-            && cmd.ExtremeRowColumns is { Length: > 0 } valueColumns
-            && !KeepRankLoweringForFloatingAll(valueColumns))
-        {
-            // ClickHouse refuses a bare IS NULL residual in JOIN ON (#296) but accepts its native
-            // isNotDistinctFrom there; the lowering emits an internal marker for that case and the
-            // renderer chooses the form, so every other dialect keeps the byte-identical OR-form.
-            var nativeNullSafeJoin = SqlSourceRenderer.IsClickHouseDialect(_ctx.Dialect);
-            var lowered = valueColumns.Length == 1
-                ? extremeRow.GroupBy is null
-                    ? ExtremeRowLowering.BuildAllGlobalScalar(cmd)
-                    : ExtremeRowLowering.BuildAllGroupedScalar(cmd, nativeNullSafeJoin)
-                : ExtremeRowLowering.BuildAllComposite(cmd, nativeNullSafeJoin);
-            return new SqlBuilder(_ctx).MakeSelect(lowered, selectInto);
-        }
-
-        // Native generation is an optional dialect capability, limited to the single-row One form: All
-        // keeps every tied winner and stays on the portable rank lowering. The eligibility decision is
-        // made from a side-effect-free description BEFORE any build-context/parameter/alias work; a
-        // missing capability or a negative answer keeps the portable window-function lowering. A
-        // renderer failure propagates as an error and never falls back late.
-        var renderer = _ctx.Dialect.ExtremeRowRenderer;
-        if (renderer is not null
-            && cmd.ExtremeRow!.Ties == ExtremeRowTies.One
-            // A source without mapped metadata (a name-addressed or temporary table) cannot provide the
-            // canonical payload aliases and column types the native renderer decides on. Such a source
-            // keeps the portable lowering instead of failing the read on a native-capable provider.
-            && DataContextCache.Metadata.TryGetValue(cmd.EntityType!, out var entityMeta))
-        {
-            // Build the entity projection once for the whole native preparation: the eligibility
-            // description resolves its payload lazily from this list (a renderer that only reads
-            // Keys/Groups never builds it), and the alias and outer stages reuse the same instance.
-            var (entitySelectList, _) = EntitySelectListBuilder.Build(
-                cmd.EntityType!,
-                entityMeta,
-                CancellationToken.None);
-
-            var description = MakeExtremeRowDescription(cmd, entitySelectList);
-            if (renderer.CanRender(description))
-                return MakeNativeExtremeRowSelect(cmd, renderer, entitySelectList, description.Keys);
-        }
-
-        return MakePortableExtremeRowSelect(cmd);
-    }
-
-    /// <summary>
-    /// Whether a <see cref="ExtremeRowTies.All"/> command must keep the portable <c>rank()</c> lowering
-    /// instead of the aggregate + join-back form. ClickHouse is the only dialect where the two forms
-    /// disagree: its <c>max()</c>/<c>min()</c> return <c>NaN</c> as the extremum while its <c>ORDER BY</c>
-    /// ranks <c>NaN</c> last (and its hash join distinguishes <c>+0.0</c> from <c>-0.0</c>). The
-    /// extreme-row contract is defined by that ordering (the native <c>One</c> renderer adapts its key so
-    /// NaN ranks last), so a floating value key keeps the rank lowering there; every other provider keeps
-    /// the aggregate form, where the aggregate and the ordering agree.
-    /// </summary>
-    private bool KeepRankLoweringForFloatingAll(SelectExpression[] valueColumns)
-    {
-        if (!SqlSourceRenderer.IsClickHouseDialect(_ctx.Dialect))
-            return false;
-
-        for (var i = 0; i < valueColumns.Length; i++)
-        {
-            var type = Nullable.GetUnderlyingType(valueColumns[i].PropertyType) ?? valueColumns[i].PropertyType;
-            if (type == typeof(float) || type == typeof(double))
-                return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Builds the portable lowering: the ranked inner derived table plus the outer statement that
-    /// projects the select list and keeps <c>rn = 1</c>.
-    /// </summary>
-    private string? MakePortableExtremeRowSelect(QueryCommand cmd)
-    {
-        var entityType = cmd.EntityType!;
-        var from = cmd.From!;
-        var rankColumn = MakeExtremeRowRankName(entityType);
-
-        // Keep the inner derived table's rendering unchanged, but expose it as an opaque fragment
-        // source so the outer statement is rendered through the common MakeSelect pipeline.
-        var self = this;
-        var fragment = new DerivedFragmentExpression(entityType, ctx => self.MakePortableExtremeRowInner(cmd, entityType, from, rankColumn));
-
-        var oCommand = cmd.Clone();
-        oCommand.ExtremeRow = null;
-        oCommand.From = new FromExpression(fragment);
-
-        var oParameter = Expression.Parameter(entityType, "o");
-        var columnMethod = typeof(SqlFunctions).GetMethod(nameof(SqlFunctions.Column))!.MakeGenericMethod(typeof(int));
-        var columnCall = Expression.Call(null, columnMethod, oParameter, Expression.Constant(rankColumn));
-        oCommand.PreparedCondition = Expression.Lambda(Expression.Equal(columnCall, Expression.Constant(1)), oParameter);
-
-        if (cmd.IgnoreColumns || cmd.SelectList is null || cmd.SelectList.Length == 0)
-            oCommand.SetSelectList(BuildExtremeRowEntitySelectList(entityType));
-
-        return new SqlBuilder(_ctx).MakeSelect(oCommand);
-    }
-
-    /// <summary>
-    /// Builds the inner derived table of the portable lowering: the filtered source rows plus the
-    /// synthetic window-rank column. The filter (key components <c>IS NOT NULL</c> ANDed with the
-    /// source condition) is shared with the native source builder.
-    /// </summary>
-    private string? MakePortableExtremeRowInner(QueryCommand cmd, Type entityType, FromExpression from, string rankColumn)
-    {
-        // --- inner derived table: the source rows plus the window rank ---
-        string? innerSql = null;
-        _ctx.ColumnsProvider.PushSourceScope();
-        try
-        {
-            var inner = _ctx.ParamMode ? null : StringBuilderPool.Shared.Get();
-            try
-            {
-                var fromSql = SqlSourceRenderer.MakeFrom(in _ctx, from, new FromRenderOptions(false, entityType, false));
-                var rankSql = MakeExtremeRowRankExpression(cmd, entityType, rankColumn);
-
-                if (!_ctx.ParamMode)
-                    inner!.Append(Kw("select ")).Append('*').Append(", ").Append(rankSql).Append(SqlText.NewLine).Append(Kw(" from ")).Append(fromSql);
-
-                AppendExtremeRowSourceFilter(cmd, entityType, inner);
-
-                innerSql = inner?.ToString();
-            }
-            finally
-            {
-                if (inner is not null) StringBuilderPool.Shared.Return(inner);
-            }
-        }
-        finally
-        {
-            _ctx.ColumnsProvider.PopSourceScope();
-        }
-
-        return innerSql;
-    }
-
-    /// <summary>
-    /// Appends the source filter shared by the portable inner derived table and the native source: an
-    /// <c>IS NOT NULL</c> predicate per extreme-key component (comparison nulls must not win the
-    /// extremum and would surface an all-null group) ANDed with the source's own condition. In
-    /// parameter mode it walks the same expressions in the same order and emits nothing; a
-    /// condition-only source still opens the <c>where</c>.
-    /// </summary>
-    private void AppendExtremeRowSourceFilter(QueryCommand cmd, Type entityType, StringBuilder? inner)
-    {
-        var valueColumns = cmd.ExtremeRowColumns ?? [];
-        var hasNotNullFilter = valueColumns.Length > 0;
-        var hasCondition = cmd.PreparedCondition is not null;
-
-        if (!hasNotNullFilter && !hasCondition)
-            return;
-
-        if (!_ctx.ParamMode)
-            inner!.Append(SqlText.NewLine).Append(Kw(" where "));
-
-        if (hasNotNullFilter)
-        {
-            for (var i = 0; i < valueColumns.Length; i++)
-            {
-                if (!_ctx.ParamMode && i > 0)
-                    inner!.Append(Kw(" and "));
-
-                var (_, valueColumn) = SqlSourceRenderer.MakeColumn(in _ctx, valueColumns[i], entityType, dontNeedAlias: true);
-                if (!_ctx.ParamMode)
-                    inner!.Append(valueColumn).Append(' ').Append(Kw("is not null"));
-            }
-
-            if (hasCondition && !_ctx.ParamMode)
-                inner!.Append(Kw(" and "));
-        }
-
-        if (cmd.PreparedCondition is { } condition)
-            SqlSourceRenderer.MakeWhere(in _ctx, inner, entityType, condition, 0);
-    }
-
-    /// <summary>
-    /// Renders the command through the dialect's optional native extreme-row capability. The shared
-    /// path builds the same filtered source as the portable lowering (without the rank), hands it to
-    /// the renderer together with the canonical payload/key/group aliases, and wraps the returned
-    /// winning-row source in the same outer projection/order statement. A renderer exception
-    /// propagates unchanged.
-    /// </summary>
-    private string? MakeNativeExtremeRowSelect(
-        QueryCommand cmd,
-        IExtremeRowRenderer renderer,
-        SelectExpression[] entitySelectList,
-        IReadOnlyList<ExtremeRowRenderColumn> keyColumns)
-    {
-        var entityType = cmd.EntityType!;
-        var from = cmd.From!;
-
-        // Keep the native winner's SQL production (source filter + renderer) inside an opaque fragment
-        // so the outer statement is rendered through the common MakeSelect pipeline, mirroring the
-        // portable lowering. The fragment delegate walks the source expressions in both modes; the
-        // renderer is invoked in SQL mode only.
-        var self = this;
-        var fragment = new DerivedFragmentExpression(entityType, ctx => self.MakeNativeExtremeRowWinner(
-            cmd, renderer, entityType, from, entitySelectList, keyColumns));
-
-        var oCommand = cmd.Clone();
-        oCommand.ExtremeRow = null;
-        oCommand.From = new FromExpression(fragment);
-        oCommand.PreparedCondition = null;
-
-        if (oCommand.IgnoreColumns || oCommand.SelectList is null || oCommand.SelectList.Length == 0)
-            oCommand.SetSelectList(BuildExtremeRowEntitySelectList(entityType));
-
-        return new SqlBuilder(_ctx).MakeSelect(oCommand);
-    }
-
-    /// <summary>
-    /// Builds the native strategy's winning-row source: the same filtered source as the portable
-    /// lowering (without the rank), handed to the renderer. Returns the rendered winner SQL in SQL
-    /// mode and performs the source expression walk in parameter mode, emitting nothing.
-    /// </summary>
-    private string? MakeNativeExtremeRowWinner(
-        QueryCommand cmd,
-        IExtremeRowRenderer renderer,
-        Type entityType,
-        FromExpression from,
-        SelectExpression[] entitySelectList,
-        IReadOnlyList<ExtremeRowRenderColumn> keyColumns)
-    {
-        var sourceSql = MakeNativeExtremeRowSource(cmd, entityType, from);
-
-        // Parameter mode emits no SQL; the source walk has already happened above.
-        if (_ctx.ParamMode || sourceSql is null)
-            return null;
-
-        var (payloadAliases, keyAliases, groupAliases) = MakeExtremeRowAliases(cmd, entitySelectList);
-        var winnerSql = renderer.Render(new ExtremeRowRenderRequest(
-            default(ExtremeRowTrustedConstruction),
-            sourceSql,
-            cmd.ExtremeRow!.Kind == ExtremeKind.Max,
-            payloadAliases,
-            keyAliases,
-            keyColumns,
-            groupAliases,
-            _ctx.KeywordCase));
-
-        return winnerSql;
-    }
-
-    /// <summary>
-    /// Builds the native strategy's filtered source: <c>select * from &lt;source&gt; where
-    /// &lt;key-component IS NOT NULL&gt; [and &lt;condition&gt;]</c> - the portable inner minus the
-    /// synthetic rank. The renderer turns this into the winning-row source. Parameter mode walks the
-    /// same expressions in the same order and emits nothing.
-    /// </summary>
-    private string? MakeNativeExtremeRowSource(QueryCommand cmd, Type entityType, FromExpression from)
-    {
-        string? sourceSql = null;
-        _ctx.ColumnsProvider.PushSourceScope();
-        try
-        {
-            var source = _ctx.ParamMode ? null : StringBuilderPool.Shared.Get();
-            try
-            {
-                var fromSql = SqlSourceRenderer.MakeFrom(in _ctx, from, new FromRenderOptions(false, entityType, false));
-
-                if (!_ctx.ParamMode)
-                    source!.Append(Kw("select ")).Append('*').Append(SqlText.NewLine).Append(Kw(" from ")).Append(fromSql);
-
-                AppendExtremeRowSourceFilter(cmd, entityType, source);
-
-                sourceSql = source?.ToString();
-            }
-            finally
-            {
-                if (source is not null) StringBuilderPool.Shared.Return(source);
-            }
-        }
-        finally
-        {
-            _ctx.ColumnsProvider.PopSourceScope();
-        }
-
-        return sourceSql;
-    }
-
-    /// <summary>
-    /// Resolves the canonical payload aliases (every mapped source column, in declaration order) and
-    /// the key/group aliases (the physical column names of the direct mapped key components) from the
-    /// projection built once by the native dispatch. Only reached after
-    /// <see cref="IExtremeRowRenderer.CanRender"/> accepted the description, which constraints the
-    /// key/group components to direct mapped columns.
-    /// </summary>
-    private (string[] Payload, string[] Keys, string[] Groups) MakeExtremeRowAliases(QueryCommand cmd, SelectExpression[] entityColumns)
-    {
-        var payload = new string[entityColumns.Length];
-        for (var i = 0; i < entityColumns.Length; i++)
-        {
-            var column = entityColumns[i];
-            payload[i] = column.RangeColumns is not null
-                ? column.PropertyName!
-                : column.PropertyInfo!.GetPropertyColumnName(_ctx.NamingConvention, column.PropertyInfo!.DeclaringType, _ctx.MappingVariant, _ctx.MetadataProvider);
-        }
-
-        return (payload, MakeExtremeRowKeyAliases(cmd.ExtremeRowColumns), MakeExtremeRowKeyAliases(cmd.ExtremeRowGroupByColumns));
-    }
-
-    private string[] MakeExtremeRowKeyAliases(SelectExpression[]? columns)
-    {
-        if (columns is null || columns.Length == 0)
-            return [];
-
-        var aliases = new string[columns.Length];
-        for (var i = 0; i < columns.Length; i++)
-        {
-            if (columns[i].Expression is not MemberExpression { Member: PropertyInfo property })
-                throw new InvalidOperationException("The native extreme-row renderer requires direct mapped key columns.");
-
-            aliases[i] = property.GetPropertyColumnName(_ctx.NamingConvention, property.DeclaringType, _ctx.MappingVariant, _ctx.MetadataProvider);
-        }
-
-        return aliases;
-    }
-
-    /// <summary>
-    /// Builds the side-effect-free description the dialect's optional native renderer decides on. It
-    /// reads only prepared metadata: it never renders SQL, allocates an alias or touches the parameter
-    /// list, so a rejected candidate leaves no state behind for the portable lowering. The payload is
-    /// projected lazily from the prebuilt <paramref name="entitySelectList"/>, so a renderer that only
-    /// reads <see cref="ExtremeRowDescription.Keys"/>/<see cref="ExtremeRowDescription.Groups"/> never
-    /// materializes it.
-    /// </summary>
-    private static ExtremeRowDescription MakeExtremeRowDescription(QueryCommand cmd, SelectExpression[] entitySelectList)
-        => new(
-            cmd.ExtremeRow!.Kind == ExtremeKind.Max,
-            MakeExtremeRowDescriptionColumns(cmd.ExtremeRowColumns),
-            MakeExtremeRowDescriptionColumns(cmd.ExtremeRowGroupByColumns),
-            () => MakeExtremeRowPayloadDescription(entitySelectList));
-
-    private static ExtremeRowRenderColumn[] MakeExtremeRowDescriptionColumns(SelectExpression[]? columns)
-    {
-        if (columns is null || columns.Length == 0)
-            return [];
-
-        var result = new ExtremeRowRenderColumn[columns.Length];
-        for (var i = 0; i < columns.Length; i++)
-        {
-            var expression = columns[i].Expression;
-            var property = (expression as MemberExpression)?.Member as PropertyInfo;
-            IPropertyMetadata? metadata = null;
-            var hasMetadata = property is not null
-                && DataContextCache.Metadata.TryGetValue(property.DeclaringType!, property, out metadata);
-
-            result[i] = new ExtremeRowRenderColumn(
-                columns[i].PropertyType,
-                columns[i].Nullable,
-                hasMetadata && metadata!.Converter is null && !metadata.IsComputed,
-                hasMetadata && metadata!.Converter is not null);
-        }
-
-        return result;
-    }
-
-    private static ExtremeRowRenderColumn[] MakeExtremeRowPayloadDescription(SelectExpression[] columns)
-    {
-        var result = new ExtremeRowRenderColumn[columns.Length];
-        for (var i = 0; i < columns.Length; i++)
-        {
-            var column = columns[i];
-
-            // EntitySelectListBuilder stores the property access wrapped in a LambdaExpression, unlike
-            // the key/group columns (which carry the bare member-access body), so the lambda must be
-            // unwrapped before the direct-mapped test. A Range<T> property expands into two physical
-            // columns and a computed property is not a plain mapped column, so neither is native-eligible
-            // as payload; both keep the portable lowering.
-            var body = column.Expression is LambdaExpression lambda ? lambda.Body : column.Expression;
-            IPropertyMetadata? metadata = null;
-            var hasMetadata = body is MemberExpression { Member: PropertyInfo property }
-                && DataContextCache.Metadata.TryGetValue(property.DeclaringType!, property, out metadata);
-
-            result[i] = new ExtremeRowRenderColumn(
-                column.PropertyType,
-                column.Nullable,
-                hasMetadata && metadata!.Converter is null && !metadata.IsComputed && column.RangeColumns is null,
-                hasMetadata && metadata!.Converter is not null);
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// Builds the entity projection on demand for the outer expansion when the native dispatch did not
-    /// already hand one in (the portable lowering). Throws for a source without mapped metadata.
-    /// </summary>
-    private static SelectExpression[] BuildExtremeRowEntitySelectList(Type entityType)
+    private static SelectExpression[] BuildPerParentEntitySelectList(Type entityType)
     {
         if (!DataContextCache.Metadata.TryGetValue(entityType, out var entityMeta))
-            throw new BuildSqlCommandException(ExtremeRowCompatibility.MappedEntitySourceMessage);
+            throw new BuildSqlCommandException("Per-parent paging requires a mapped entity source.");
 
         var (columns, _) = EntitySelectListBuilder.Build(entityType, entityMeta, CancellationToken.None);
         return columns;
+    }
+
+    private static string MakePerParentRankName(Type entityType)
+    {
+        const string seed = "__nextorm_rn";
+        if (!DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+            return seed;
+
+        var properties = metadata.Properties;
+        var name = seed;
+        while (true)
+        {
+            var collides = false;
+            for (var i = 0; i < properties.Count; i++)
+            {
+                if (string.Equals(properties[i].ColumnName, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    collides = true;
+                    break;
+                }
+            }
+
+            if (!collides) return name;
+            name += "_";
+        }
     }
 
     /// <summary>
@@ -1763,110 +1364,6 @@ internal readonly struct SqlBuilder
     }
 
     /// <summary>
-    /// Renders <c>row_number()</c> (single survivor) or <c>rank()</c> (every tied survivor) over the
-    /// optional group partition and the value ordering. <c>Max</c> orders the value descending,
-    /// <c>Min</c> ascending (the default direction). Multiple keys of a composite selector are emitted
-    /// in order. Parameter mode visits the keys but emits nothing.
-    /// </summary>
-    private string MakeExtremeRowRankExpression(QueryCommand cmd, Type entityType, string rankColumn)
-    {
-        var extreme = cmd.ExtremeRow!;
-        var valueColumns = cmd.ExtremeRowColumns ?? [];
-        var groupColumns = cmd.ExtremeRowGroupByColumns ?? [];
-
-        var builder = _ctx.ParamMode ? null : StringBuilderPool.Shared.Get();
-        try
-        {
-            if (builder is not null)
-                builder.Append(extreme.Ties == ExtremeRowTies.All ? "rank()" : "row_number()").Append(Kw(" over ("));
-
-            for (var i = 0; i < groupColumns.Length; i++)
-            {
-                if (builder is not null)
-                    builder.Append(i == 0 ? Kw("partition by ") : ", ");
-
-                var (_, column) = SqlSourceRenderer.MakeColumn(in _ctx, groupColumns[i], entityType, dontNeedAlias: true);
-                if (builder is not null) builder.Append(column);
-            }
-
-            for (var i = 0; i < valueColumns.Length; i++)
-            {
-                if (builder is not null)
-                {
-                    if (i == 0)
-                        builder.Append(groupColumns.Length > 0 ? Kw(" order by ") : Kw("order by "));
-                    else
-                        builder.Append(", ");
-                }
-
-                var (_, column) = SqlSourceRenderer.MakeColumn(in _ctx, valueColumns[i], entityType, dontNeedAlias: true);
-                if (builder is not null)
-                {
-                    builder.Append(column);
-                    if (extreme.Kind == ExtremeKind.Max)
-                        builder.Append(Kw(" desc"));
-                }
-            }
-
-            if (builder is not null)
-                builder.Append(')').Append(_ctx.Dialect.MakeColumnAlias(rankColumn, _ctx.KeywordCase));
-
-            return builder?.ToString() ?? string.Empty;
-        }
-        finally
-        {
-            if (builder is not null) StringBuilderPool.Shared.Return(builder);
-        }
-    }
-
-    /// <summary>
-    /// Returns a rank-column name that no mapped column of <paramref name="entityType"/> uses, so the
-    /// synthetic column cannot shadow or be shadowed by a source column when the derived table selects
-    /// <c>*</c> plus the rank.
-    /// </summary>
-    private static string MakeExtremeRowRankName(Type entityType)
-    {
-        const string seed = "__nextorm_rn";
-        if (!DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
-            return seed;
-
-        var properties = metadata.Properties;
-        var name = seed;
-        while (true)
-        {
-            var collides = false;
-            for (var i = 0; i < properties.Count; i++)
-            {
-                if (string.Equals(properties[i].ColumnName, name, StringComparison.OrdinalIgnoreCase))
-                {
-                    collides = true;
-                    break;
-                }
-            }
-
-            if (!collides) return name;
-            name += "_";
-        }
-    }
-
-    /// <summary>
-    /// Rejects the combinations the derived-table lowering cannot express, before any SQL is assembled.
-    /// The modifier checks are shared with the in-memory evaluator (see
-    /// <see cref="ExtremeRowCompatibility.EnsureModifiersCompatible"/>); only the SQL-only source shape
-    /// and the SELECT ... INTO wrapper are checked here.
-    /// </summary>
-    private static void EnsureExtremeRowCompatible(QueryCommand cmd, string? selectInto)
-    {
-        if (selectInto is not null)
-            throw new BuildSqlCommandException("SelectWhereMax/SelectWhereMin cannot be rendered as a SELECT ... INTO source.");
-
-        ExtremeRowCompatibility.EnsureModifiersCompatible(cmd);
-
-        if (cmd.From is null || cmd.From.SubQuery is not null)
-            throw new BuildSqlCommandException("SelectWhereMax/SelectWhereMin requires a single physical-table source.");
-    }
-
-    /// <summary>
     /// Whether a projection declares no output column at all, so an empty prepared select list is its
     /// complete rendering rather than a failed column classification: a whole-object read of the source
     /// (a bare parameter expression, optionally converted) or a construction / member init with no
@@ -1975,7 +1472,9 @@ internal readonly struct SqlBuilder
     /// <c>SELECT</c>. The dialect composes its native form (SQL Server/MySQL
     /// <c>DELETE &lt;alias&gt; FROM ... JOIN</c>, PostgreSQL <c>DELETE ... USING</c>).
     /// </summary>
-    internal (string Sql, List<Parameter> Parameters) MakeDeleteJoin(DeleteJoinCommand cmd)
+    /// <param name="cmd">The joined delete command.</param>
+    /// <param name="captureInto">A same-batch output target, or null for standalone rendering.</param>
+    internal (string Sql, List<Parameter> Parameters) MakeDeleteJoin(DeleteJoinCommand cmd, OutputIntoClause? captureInto = null)
     {
         if (!_ctx.Dialect.SupportsDeleteJoin)
             throw new NotSupportedException($"{_ctx.Dialect.GetType().Name} cannot render a multi-table DELETE.");
@@ -2050,6 +1549,9 @@ internal readonly struct SqlBuilder
                 if (source.PreparedCondition is { } condition)
                     SqlSourceRenderer.MakeWhere(in _ctx, whereSql, entityType, condition, 0);
 
+                if (captureInto is not null)
+                    return (MakeJoinCaptureSql(Kw("delete ") + targetAliasToken, captureInto, fromAndJoins, whereSql, deleted: true), _ctx.Params);
+
                 var sql = _ctx.Dialect.MakeDeleteJoin(
                     target,
                     targetAliasToken,
@@ -2089,7 +1591,9 @@ internal readonly struct SqlBuilder
     /// <c>SELECT</c>. The dialect composes its native form (PostgreSQL/SQLite <c>UPDATE ... FROM</c>,
     /// SQL Server <c>UPDATE &lt;alias&gt; ... FROM ... JOIN</c>, MySQL/MariaDB <c>UPDATE ... JOIN ... SET</c>).
     /// </summary>
-    internal (string Sql, List<Parameter> Parameters) MakeUpdateJoin(UpdateJoinCommand cmd)
+    /// <param name="cmd">The joined update command.</param>
+    /// <param name="captureInto">A same-batch output target, or null for standalone rendering.</param>
+    internal (string Sql, List<Parameter> Parameters) MakeUpdateJoin(UpdateJoinCommand cmd, OutputIntoClause? captureInto = null)
     {
         if (!_ctx.Dialect.SupportsUpdateJoin)
             throw new NotSupportedException($"{_ctx.Dialect.GetType().Name} cannot render a multi-table UPDATE.");
@@ -2164,10 +1668,15 @@ internal readonly struct SqlBuilder
                 // Rendered after the sources so each table alias is already registered. PostgreSQL and
                 // SQLite keep the SET target unqualified (their UPDATE ... FROM target is implicit); the
                 // alias-style dialects qualify it by the target alias.
-                var assignments = SqlSourceRenderer.MakeUpdateAssignments(in _ctx, entityType, cmd.Assignments, qualifyTarget: !_ctx.Dialect.UpdateJoinRequiresFrom);
+                var assignments = SqlSourceRenderer.MakeUpdateAssignments(in _ctx, entityType, cmd.Assignments,
+                    qualifyTarget: captureInto is null && !_ctx.Dialect.UpdateJoinRequiresFrom);
 
                 if (source.PreparedCondition is { } condition)
                     SqlSourceRenderer.MakeWhere(in _ctx, whereSql, entityType, condition, 0);
+
+                if (captureInto is not null)
+                    return (MakeJoinCaptureSql(Kw("update ") + targetAliasToken + Kw(" set ") + assignments,
+                        captureInto, fromAndJoins, whereSql, deleted: false), _ctx.Params);
 
                 var sql = _ctx.Dialect.MakeUpdateJoin(
                     target,
@@ -2199,6 +1708,25 @@ internal readonly struct SqlBuilder
         finally
         {
             _ctx.ColumnsProvider.PopSourceScope();
+        }
+    }
+
+    private string MakeJoinCaptureSql(string head, OutputIntoClause captureInto, StringBuilder fromAndJoins, StringBuilder whereSql, bool deleted)
+    {
+        var sql = StringBuilderPool.Shared.Get();
+        try
+        {
+            sql.Append(head);
+            SqlMutationBuilder.AppendOutputClauses(sql, _ctx.Dialect, _ctx.QuoteIdentifiers, _ctx.NamingConvention,
+                null, null, deleted, _ctx.KeywordCase, captureInto);
+            sql.Append(Kw(" from ")).Append(fromAndJoins);
+            if (whereSql.Length > 0)
+                sql.Append(Kw(" where ")).Append(whereSql);
+            return sql.ToString();
+        }
+        finally
+        {
+            StringBuilderPool.Shared.Return(sql);
         }
     }
 

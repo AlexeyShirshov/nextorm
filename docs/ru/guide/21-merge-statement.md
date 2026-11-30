@@ -145,10 +145,34 @@ merge into dest as target using (values (@p0, @p1)) as source (id, name) on targ
 поэтому `.Returning()` там бросает `NotSupportedException`; SQLite и ClickHouse по-прежнему отклоняют
 полный `MERGE` (а для самой инструкции общего `MERGE` сервер должен быть PostgreSQL 15+).
 
+### Захватить слитые строки в существующую таблицу
+
+В SQL Server подключите `NextORM.SqlServer` и выберите сопоставленные колонки для захвата через `Returning(...)`:
+
+```csharp
+var result = ctx.CreateMergeBuilder<IMergeEntity>()
+    .Using(sourceRows).OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
+    .Returning(row => new { row.Id, row.Name });
+
+result.OutputInto("merge_audit").Execute();
+// Или, вместо выполнения предыдущей строки:
+var affectedRows = result.OutputIntoThenOutput("merge_audit").ToList();
+```
+
+Заранее создайте `merge_audit` с колонкой `action`, принимающей `nvarchar(10)`, и колонками с
+именами и типами полей проекции по маппингу. `$action` записывается в `action`, а выбранные значения
+`inserted` — в сопоставленные колонки в порядке проекции. Вторая форма возвращает только значения
+проекции затронутых строк, без `$action` и без гарантии порядка. Ранее существовавшие строки
+таблицы захвата она не читает. `OutputInto` возвращает только число затронутых строк.
+
+Указывайте имя цели без схемы и кавычек и соблюдайте ограничения SQL Server для `OUTPUT INTO`.
+Эти формы работают вне батча только для веток `INSERT` и `UPDATE` без активных глобальных
+фильтров. Другие провайдеры, ветки и проекция в зарезервированную колонку `action` отклоняются.
+Для табличной переменной используйте отдельный API батча.
+
 ### Захват слитых строк (только в батче)
 
-Fluent `OutputInto`/`OutputIntoThenOutput` на билдере `MERGE` **нет**. Единственная форма захвата —
-батчевая: `BatchBuilder.OutputIntoTableVariable(mergeTerminal, "@t", definitions)` рендерит
+Для табличной переменной `BatchBuilder.OutputIntoTableVariable(mergeTerminal, "@t", definitions)` рендерит
 `DECLARE @t TABLE (...); MERGE ... OUTPUT ... INTO @t (...)` одной инструкцией, а следующая инструкция
 того же батча читает захваченные строки через `FromOutput<TResult>`/`FromOutputTable`. См.
 [Захват в рамках батча](17-insert-statement.md#захват-в-рамках-батча-batchbuilderoutputintotablevariable).
@@ -161,6 +185,38 @@ Fluent `OutputInto`/`OutputIntoThenOutput` на билдере `MERGE` **нет*
 PostgreSQL 15+, где захвата нет); `THEN DO NOTHING` в SQL Server отсутствует; условие
 `WHEN NOT MATCHED BY SOURCE` может ссылаться только на строку target; matched-ветка не может
 переписать ключ совпадения; генерируемая базой колонка не может быть целью присваивания.
+
+## Явный возврат образов MERGE в PostgreSQL 18
+
+Используйте [raw SQL](14-raw-sql.md) с `MERGE ... RETURNING old.column, new.column` в PostgreSQL 18, чтобы запросить оба образа целевой строки. UPDATE возвращает оба образа; INSERT возвращает SQL NULL для отсутствующего прежнего образа; DELETE возвращает SQL NULL для отсутствующего нового образа. Если возможны разные действия, сопоставьте оба значения со свойствами, допускающими `null`. Обычный API билдера `Returning` не меняется. Raw SQL не применяет глобальные фильтры NextORM: укажите необходимые условия и передавайте значения через `ProcedureParameter`:
+
+```csharp
+using var result = context.ExecuteRaw(
+    """
+    MERGE INTO orders AS t
+    USING (VALUES (@id, @amount, @remove)) AS s(id, amount, remove_row)
+    ON t.id = s.id
+    WHEN MATCHED AND s.remove_row THEN DELETE
+    WHEN MATCHED THEN UPDATE SET amount = s.amount
+    WHEN NOT MATCHED AND NOT s.remove_row THEN INSERT (id, amount) VALUES (s.id, s.amount)
+    RETURNING s.id, old.amount AS before_amount, new.amount AS after_amount
+    """, new ProcedureParameter("id", 1), new ProcedureParameter("amount", 15),
+    new ProcedureParameter("remove", false));
+var images = result.Read<MergeImages>();
+```
+
+```csharp
+public sealed class MergeImages
+{
+    public int Id { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int? BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int? AfterAmount { get; set; }
+}
+```
 
 ## Присваивания колонок (выражения)
 
@@ -268,26 +324,27 @@ insert into simple_entity (id, name) values (@p0, @p1) on conflict (id) do updat
 
 ## Вариант маппинга во время выполнения
 
-Используйте `WithVariant(MappingVariant)`, если один маппинг сущности должен обращаться к таблице конкретного tenant или шарда. Вариант выбирает метаданные только для этой команды и не меняет маппинг контекста по умолчанию. Его можно применять к источнику-сущности, батчу или запросу:
+Передайте `MappingVariant` в `CreateMergeBuilder<T>`, чтобы выполнить merge в таблицу конкретного
+арендатора или шарда. Вариант выбирает метаданные целевой таблицы только для этой команды и не меняет
+маппинг контекста. Чтобы прочитать источник-запрос под тем же вариантом, передайте его и в `From`:
 
 ```csharp
 var variant = new MappingVariant("tenant_a");
-ctx.CreateMergeBuilder<Order>()
+ctx.CreateMergeBuilder<Order>(variant)
     .Using(order)
     .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
-    .WithVariant(variant)
     .Merge();
 ```
 
-Для **шардированного** merge вариант нужно передать явно: билдер определяет область по типу сущности, а не по значениям источника. Без `WithVariant(...)` он выдаёт ошибку, а не записывает данные в таблицу по умолчанию. Вариант задаёт бакет, поэтому обрабатывайте по одному бакету за раз:
+Для **шардированного** merge передайте вариант бакета явно. Билдер не выводит бакет из значений
+источника и выдаёт ошибку, если вариант не задан. Обрабатывайте по одному бакету за раз:
 
 ```csharp
 foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
 {
-    ctx.CreateMergeBuilder<Order>()
+    ctx.CreateMergeBuilder<Order>(entitiesPerBucket.Variant)
         .Using(entitiesPerBucket.Rows)
         .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
-        .WithVariant(entitiesPerBucket.Variant)   // таблица этого бакета на его шарде
         .Merge();
 }
 ```
@@ -295,7 +352,8 @@ foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
 Бакеты, их физические имена и правила shard key описаны в разделе
 [«Шардирование и горизонтальное партиционирование»](35-sharding-and-horizontal-partitioning.md).
 
-`CreateTruncateBuilder<TEntity>()` также выбирает настроенный для контекста вариант сущности, поэтому `TRUNCATE` использует соответствующую таблицу и схему.
+Передайте вариант в `CreateTruncateBuilder<TEntity>(variant)`, чтобы очистить его таблицу.
+Без явного варианта фабрика использует резолвер контекста.
 
 Сам вариант — его резолвер, провайдер метаданных для имён таблиц, схем и колонок, а также гарантии изоляции — описан в разделе
 [Вариант сопоставления времени выполнения](33-runtime-mapping-variant.md).
@@ -319,7 +377,7 @@ foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
 * **Условие `WHEN NOT MATCHED BY SOURCE` на SQL Server — только по target.** `MERGE` в SQL Server не предоставляет в этой клаузе алиас источника, поэтому условие может ссылаться только на строку target.
 * **Источник — серверный запрос.** `Using(ctx.From<T>().Where(...))` / `Using(QueryCommand<T>)` принимает только форма полного `MERGE`; key-upsert-провайдеры откатываются к батчу `VALUES`.
 * **PostgreSQL 15+ — серверная предпосылка.** nextorm не обнаруживает и не настраивает версию сервера и не читает её; он рендерит общий `MERGE` только по флагам возможностей диалекта, а более старый сервер отклоняет саму инструкцию. Клиентской защиты «PostgreSQL < 15 отказывает» нет.
-* **Мутации не готовятся и не кладутся в кэш планов.** Оптимизация в nextorm нацелена только на read-only запросы (`Prepare`, неявный кэш планов, бенчмарки); merge всегда рендерит и выполняет одну команду за вызов.
+* **Мутации не готовятся и не кладутся в кэш планов.** Оптимизация в nextorm нацелена только на read-only запросы (`PrepareBuffered`, неявный кэш планов, бенчмарки); merge всегда рендерит и выполняет одну команду за вызов.
 * **Число затронутых строк.** `Merge()`/`MergeAsync()` возвращают число строк, которое сообщает провайдер.
 * **Глобальные фильтры запросов и цель merge.** Фильтр, объявленный для типа сущности, не подмешивается
   через `FROM` источника; входящие строки источника каждой ветки поддерживаемого полного `MERGE`

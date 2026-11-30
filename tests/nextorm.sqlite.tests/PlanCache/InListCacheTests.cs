@@ -28,8 +28,8 @@ public class InListCacheTests
     private static QueryCommand<long> CapturedAtIn(EntityBuilder<IComplexEntity> e)
         => e.Where(c => SqlFunctions.Sql.@in(c.Id, CapturedValues)).Select(c => c.Id);
 
-    private static QueryCommand<long> CapturedAtInB(EntityBuilder<IComplexEntity> e)
-        => e.Where(c => SqlFunctions.Sql.@in(c.Id, CapturedValues)).Select(c => c.Id);
+    private static QueryCommand<long> CapturedAtIn(EntityBuilder<IComplexEntity> e, long[] values)
+        => e.Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id);
 
     private static Expression GetAtInValues(QueryCommand cmd)
     {
@@ -46,10 +46,14 @@ public class InListCacheTests
 
         // Before the shape fold a captured collection disabled the plan cache entirely; now the
         // evaluated length/null shape is part of the key, so two same-shape builds share one plan.
-        var first = ctx.GetPreparedQueryCommand(CapturedAtIn(e), false, true, CancellationToken.None);
-        var second = ctx.GetPreparedQueryCommand(CapturedAtInB(e), false, true, CancellationToken.None);
+        var first = (BoundQueryInvocation<long>)ctx.GetPreparedQueryCommand(
+            CapturedAtIn(e, [1, 3, 10]), false, true, CancellationToken.None);
+        var second = (BoundQueryInvocation<long>)ctx.GetPreparedQueryCommand(
+            CapturedAtIn(e, [2, 4, 20]), false, true, CancellationToken.None);
 
-        ReferenceEquals(first, second).Should().BeTrue();
+        second.Plan.Should().BeSameAs(first.Plan);
+        first.Values.Should().Equal([1L, 3L, 10L]);
+        second.Values.Should().Equal([2L, 4L, 20L]);
     }
 
     [Fact]
@@ -157,7 +161,7 @@ public class InListCacheTests
     /// <summary>
     /// A captured collection can change between two executions of the same cached plan, so its
     /// parameters must keep being refreshed on a cache hit (<c>NeedsParamRefresh == true</c>) and the
-    /// new value must reach the shared command.
+    /// new value must reach the invocation without changing the shared plan.
     /// </summary>
     [Fact]
     public void In_CapturedCollection_CachedSameShape_ShouldRefreshChangedValue()
@@ -167,18 +171,18 @@ public class InListCacheTests
         var e = ctx.From<IComplexEntity>();
 
         var values = new long[] { 1 };
-        var first = (DbPreparedQueryCommand<long>)ctx.GetPreparedQueryCommand(
+        var first = (BoundQueryInvocation<long>)ctx.GetPreparedQueryCommand(
             e.Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id), false, true, CancellationToken.None);
 
-        first.NeedsParamRefresh.Should().BeTrue("a captured collection is not fixed by the expression shape");
-        first.DbCommandParams[0].Value.Should().Be(1L);
+        first.Plan.NeedsParamRefresh.Should().BeTrue("a captured collection is not fixed by the expression shape");
+        first.Values.Should().Equal([1L]);
 
         // Same length => same shape hash => the same cached plan, but the value changed.
         values[0] = 2;
-        var second = (DbPreparedQueryCommand<long>)ctx.GetPreparedQueryCommand(
+        var second = (BoundQueryInvocation<long>)ctx.GetPreparedQueryCommand(
             e.Where(c => SqlFunctions.Sql.@in(c.Id, values)).Select(c => c.Id), false, true, CancellationToken.None);
 
-        ReferenceEquals(first, second).Should().BeTrue();
-        second.DbCommandParams[0].Value.Should().Be(2L);
+        second.Plan.Should().BeSameAs(first.Plan);
+        second.Values.Should().Equal([2L]);
     }
 }

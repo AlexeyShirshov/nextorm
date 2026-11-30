@@ -163,6 +163,29 @@ compose a query over it with `FromOutput<TResult>`/`FromOutputTable`: see
 [Batch-scoped capture](17-insert-statement.md#batch-scoped-capture-batchbuilderoutputintotablevariable).
 SQL Server only.
 
+## Return both row images on PostgreSQL 18
+
+For PostgreSQL 18, send an explicit `UPDATE ... RETURNING old.column, new.column` through [raw SQL](14-raw-sql.md) when you need both images of each affected row. Bind values with `ProcedureParameter`; the example reads the two non-null integer columns by alias into a mapped result type. PostgreSQL returns both images in the same update. The existing builder `Returning` API still returns the post-update target values. Raw SQL does not add NextORM global query filters; include your required predicates in the statement:
+
+```csharp
+using var result = context.ExecuteRaw(
+    "UPDATE orders SET amount = @amount WHERE id = @id " +
+    "RETURNING old.amount AS before_amount, new.amount AS after_amount",
+    new ProcedureParameter("amount", 15), new ProcedureParameter("id", 1));
+var images = result.Read<UpdateImages>();
+```
+
+```csharp
+public sealed class UpdateImages
+{
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int AfterAmount { get; set; }
+}
+```
+
 ## Updating from a join
 
 [`CreateUpdateJoinBuilder()`](xref:NextORM.Core.DataContextExtensions.CreateUpdateJoinBuilder``2(NextORM.Core.JoinedEntityBuilder{``0,``1}))
@@ -311,7 +334,7 @@ scope), and such a statement is never plan-cached. See [Common table expressions
 * The in-memory context is query-only: `Update`/`UpdateAsync` (like every other write) throw
   `NotSupportedException`; query your own collections instead.
 * `UPDATE` is not prepared or plan-cached — optimisation in nextorm targets read-only queries only
-  (`Prepare`, the implicit plan cache, benchmarks); a mutation always renders and executes one command
+  (`PrepareBuffered`, the implicit plan cache, benchmarks); a mutation always renders and executes one command
   per call.
 
 ## See also

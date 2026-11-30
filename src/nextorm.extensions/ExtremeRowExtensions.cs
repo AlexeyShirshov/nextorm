@@ -270,8 +270,8 @@ public sealed class ExtremeRowComponent<[DynamicallyAccessedMembers(DynamicallyA
 
     private static void ValidateCompatibility(QueryCommand cmd)
     {
-        // The engine enforces the complete built-in rejection boundary for every exclusive row-source
-        // reshape (QueryComponentCompatibility → ExtremeRowCompatibility), including the state the
+        // The engine enforces the modifier compatibility checks for every exclusive row-source
+        // reshape (QueryComponentCompatibility → ExclusiveRowSourceCompatibility), including the state the
         // public surface does not expose (prepared HAVING, LIMIT BY, ARRAY JOIN, DISTINCT ON,
         // TABLESAMPLE, temporal clauses, prepared array joins and source-level locks). The checks below
         // are the subset a consumer can reproduce itself; they keep the component honest when it is
@@ -338,7 +338,7 @@ public sealed class ExtremeRowComponent<[DynamicallyAccessedMembers(DynamicallyA
             throw new NotSupportedException("SelectWhereMin/Max is not supported by the in-memory provider.");
 
         // The ties value is validated here rather than at construction: attaching a component must stay
-        // as cheap as attaching the built-in clause (AC7 construction phase), while an unsupported
+        // cheap, while an unsupported
         // value is still rejected explicitly during preparation.
         if (_ties is not (ExtremeRowTies.One or ExtremeRowTies.All))
             throw new ArgumentOutOfRangeException(nameof(_ties), _ties, "Unknown ExtremeRowTies value.");
@@ -356,8 +356,7 @@ public sealed class ExtremeRowComponent<[DynamicallyAccessedMembers(DynamicallyA
         if (_groupBy is not null)
             hash.Add(_groupBy, comparer);
 
-        var captured = new CapturedState(_kind, _ties, _valueSelector, _groupBy, comparer);
-        return new Descriptor(this, captured, hash.ToHashCode());
+        return new Descriptor(_kind, _ties, _valueSelector, _groupBy, hash.ToHashCode());
     }
 
     /// <summary>
@@ -396,8 +395,7 @@ public sealed class ExtremeRowComponent<[DynamicallyAccessedMembers(DynamicallyA
         // evaluated over the reshaped rows instead of the projected ones, so it is refused explicitly.
         // The clone shares the select list instance, so one walk covers both.
         EnsureNoAggregates(cmd.SelectList);
-        // The built-in portable lowering excludes rows with a NULL in any value key. Apply the same
-        // filter inside the ranked derived source, before the window is evaluated.
+        // Exclude rows with a NULL in any value key before evaluating the window.
         Expression? innerFilter = null;
         for (var i = 0; i < valueComponents.Length; i++)
         {
@@ -461,16 +459,36 @@ public sealed class ExtremeRowComponent<[DynamicallyAccessedMembers(DynamicallyA
             orderArray,
             Expression.Constant(null, typeof(WindowFrame)));
 
+        var sourceSelects = inner.SelectList;
+        if (inner.From is { Table: not null } or { SourceType: not null }
+            && DataContextCache.Metadata.TryGetValue(entityType, out var metadata))
+        {
+            // The outer projection and sort still address the original entity columns.
+            var naming = (cmd.DataContext as DataContext)?.NamingConvention;
+            sourceSelects = metadata.Properties
+                .Where(property => !property.IsDynamicColumnsStore)
+                .SelectMany(property => property.RangeColumns is { } range
+                    ? new[] { range.LowerColumn, range.UpperColumn }
+                    : new[] { (property.IsColumnNameAuto ? naming?.ColumnName(property.ColumnName) : null) ?? property.ColumnName })
+                .Distinct(StringComparer.Ordinal)
+                .Select((name, index) => new SelectExpression(typeof(int))
+                {
+                    Index = index,
+                    PropertyName = name,
+                    Expression = Expression.Call(null, ExtremeRowReflection.ColumnOfInt, entityParam, Expression.Constant(name)),
+                })
+                .ToArray();
+        }
+
         var rankSelect = new SelectExpression(typeof(int))
         {
-            Index = inner.SelectList?.Length ?? 0,
+            Index = sourceSelects?.Length ?? 0,
             PropertyName = rankAlias,
             Expression = rankExpression
         };
 
         // Exact-size copy: the previous LINQ chain allocated an iterator plus an intermediate array on
         // every cold build, which is pure overhead on the prepare path the component already pays for.
-        var sourceSelects = inner.SelectList;
         var innerSelects = sourceSelects is null
             ? new[] { rankSelect }
             : new SelectExpression[sourceSelects.Length + 1];
@@ -861,56 +879,27 @@ public sealed class ExtremeRowComponent<[DynamicallyAccessedMembers(DynamicallyA
         return Expression.New(ctor, exprs);
     }
 
-    private sealed class CapturedState
+    private sealed class Descriptor(ExtremeKind kind, ExtremeRowTies ties, Expression valueSelector, Expression? groupBy, int hash)
+        : IQueryComponentDescriptor, ISqlPlanComponentDescriptor
     {
-        public CapturedState(ExtremeKind kind, ExtremeRowTies ties, Expression valueSelector, Expression? groupBy, IEqualityComparer<Expression> comparer)
-        {
-            Kind = kind;
-            Ties = ties;
-            ValueSelector = valueSelector;
-            GroupBy = groupBy;
-            Comparer = comparer;
-        }
+        private readonly ExtremeKind _kind = kind;
+        private readonly ExtremeRowTies _ties = ties;
+        private readonly Expression _valueSelector = valueSelector;
+        private readonly Expression? _groupBy = groupBy;
 
-        public ExtremeKind Kind { get; }
-        public ExtremeRowTies Ties { get; }
-        public Expression ValueSelector { get; }
-        public Expression? GroupBy { get; }
-        public IEqualityComparer<Expression> Comparer { get; }
-    }
-
-    private sealed class Descriptor : IQueryComponentDescriptor
-    {
-        private readonly ExtremeRowComponent<TEntity> _component;
-        private readonly CapturedState _state;
-
-        public Descriptor(ExtremeRowComponent<TEntity> component, CapturedState state, int hash)
-        {
-            _component = component;
-            _state = state;
-            StructuralHash = hash;
-        }
-
-        public Type Slot => _component.Slot;
-        public Type ComponentType => _component.GetType();
-        public QueryComponentContribution Contribution => _component.Contribution;
-        public string Discriminator => _state.Kind == ExtremeKind.Min ? "Min" : "Max";
-        public int StructuralHash { get; }
+        public Type Slot => typeof(ExtremeRowComponent<TEntity>);
+        public Type ComponentType => typeof(ExtremeRowComponent<TEntity>);
+        public QueryComponentContribution Contribution => QueryComponentContribution.ExclusiveRowSource;
+        public string Discriminator => _kind == ExtremeKind.Min ? "Min" : "Max";
+        public int StructuralHash { get; } = hash;
 
         public bool StructurallyEquals(IQueryComponentDescriptor? other)
-        {
-            if (other is not Descriptor rhs)
-                return false;
-            if (Slot != rhs.Slot || ComponentType != rhs.ComponentType || Contribution != rhs.Contribution)
-                return false;
-            if (Discriminator != rhs.Discriminator || _state.Ties != rhs._state.Ties)
-                return false;
-            if (!_state.Comparer.Equals(_state.ValueSelector, rhs._state.ValueSelector))
-                return false;
-            if (_state.GroupBy is null || rhs._state.GroupBy is null)
-                return _state.GroupBy is null && rhs._state.GroupBy is null;
-            return _state.Comparer.Equals(_state.GroupBy, rhs._state.GroupBy);
-        }
+            => other is Descriptor rhs && Discriminator == rhs.Discriminator && _ties == rhs._ties
+                && ExpressionPlanEqualityComparer.AreEqual(_valueSelector, rhs._valueSelector)
+                && ExpressionPlanEqualityComparer.AreEqual(_groupBy, rhs._groupBy);
+
+        public IQueryComponentDescriptor ToSqlPlanKey(ExpressionVisitor rewriter)
+            => new Descriptor(_kind, _ties, rewriter.Visit(_valueSelector), rewriter.Visit(_groupBy), StructuralHash);
     }
 
     /// <summary>

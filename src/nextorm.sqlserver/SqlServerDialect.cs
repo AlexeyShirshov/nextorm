@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using NextORM.Core;
@@ -14,6 +15,9 @@ public sealed class SqlServerDialect : SqlDialectBase
     public static readonly SqlServerDialect Instance = new();
 
     internal override bool SupportsBoundedDelete => true;
+
+    // SqlClient sends parameterized text through sp_executesql, which uses two RPC slots itself.
+    internal override int GetParameterLimit(DbConnection connection) => 2100 - 2;
 
     /// <summary>
     /// SQL Server supports <c>SAVE TRANSACTION</c> and <c>ROLLBACK TRANSACTION &lt;name&gt;</c>; its ADO.NET
@@ -83,6 +87,7 @@ public sealed class SqlServerDialect : SqlDialectBase
         _serverMajorVersion = serverVersion?.Major;
         _engineEdition = engineEdition;
         _vectorSearchSyntax = vectorSearchSyntax;
+        PlanDialectIdentity.Register(this, (typeof(SqlServerDialect), _serverMajorVersion, _engineEdition, _vectorSearchSyntax));
         _pivot = new SqlServerPivotRenderer(this);
         _sqlServerFunctions = new SqlServerSpecificFunctions(this);
     }
@@ -567,9 +572,6 @@ public sealed class SqlServerDialect : SqlDialectBase
     // SQL Server 2012+ supports the ANSI percent_rank()/cume_dist() window functions.
     /// <summary>SQL Server 2012+ implements the <c>percent_rank</c>/<c>cume_dist</c> window functions.</summary>
     public override bool SupportsPercentRankCumeDist => true;
-
-    /// <summary>SQL Server 2012+ renders <c>SelectWhereMax</c>/<c>SelectWhereMin</c> with a window function.</summary>
-    public override bool SupportsSelectWhereMinMax => true;
 
     /// <summary>SQL Server renders percentiles as the <c>PERCENTILE_CONT</c>/<c>PERCENTILE_DISC</c> analytic functions (no exact ordered-set aggregate form).</summary>
     public override bool SupportsPercentileWindow => true;

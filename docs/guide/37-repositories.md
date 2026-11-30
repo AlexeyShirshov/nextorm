@@ -11,8 +11,9 @@ services need the same named entry points and reusable queries. For example,
 inject `AppRepositoryContext` so each service can start from `app.Orders` or call
 `app.QueryUnpaidOrders()` without restating what makes an order unpaid.
 
-NextORM provides the base class `NextORM.Core.Repositories.RepositoryContext`;
-you write `AppRepositoryContext`. The base class keeps the `IDataContext` you
+NextORM provides the base class `NextORM.Core.Repositories.RepositoryContext`.
+Write `AppRepositoryContext` by hand or [generate it from an existing
+database](../getting-started/05-existing-database.md). The base class keeps the `IDataContext` you
 pass in and provides the protected `Repository<T>()` method, which creates and
 reuses the repository for an entity type. The provider still executes the queries.
 Adding this layer doesn't create another connection or transaction.
@@ -98,10 +99,35 @@ var archivedCount = await app.Orders.Where(o => o.IsArchived)
     .CountAsync(cancellationToken);
 ```
 
-The context caches one repository per entity type, not its builders. Call `Query()`
-for a fresh builder, or use an extension such as `Where` to start a query.
-`Repository<T>(configure)` follows the same first-registration-per-process rule
-as `From<T>(configure)`.
+To read only order IDs, start with `Select` directly on the repository:
+
+```csharp
+var orderIds = await app.Orders.Select(order => order.Id)
+    .ToListAsync(cancellationToken);
+```
+
+You can also run aggregate queries directly on the repository. This example
+assumes that `Order.Id` is numeric:
+
+```csharp
+var count = app.Orders.Count();
+var highestId = app.Orders.Max(order => order.Id);
+var averageId = await app.Orders.AvgAsync(order => order.Id, cancellationToken);
+```
+
+`LongCount`, `Min`, `Sum`, `Stdev`, `Stdevp`, `Var`, and `Varp` also work
+directly, with synchronous and asynchronous forms. See
+[Grouping and aggregates](05-grouping-and-aggregates.md) for result types and
+provider support.
+
+You can also start with `GroupBy`, `OrderBy`, `Page`, or `LeftJoin`, and
+execute a query directly with methods such as `AnyAsync` or `ToArrayAsync`.
+Each call starts a fresh query: the context caches the repository, not the
+builder. Use `Query()` to access builder overloads or provider-specific
+methods that the repository doesn't expose.
+
+`Repository<T>(configure)` follows the same first-registration-per-process
+rule as `From<T>(configure)`.
 
 ## Reuse and extend a query from your context
 
@@ -136,7 +162,7 @@ and import `System.Collections.Generic`, `System.Threading`, and
 `System.Threading.Tasks`:
 
 ```csharp
-private static IPreparedQueryCommand<Order>? _unpaidByCustomerPrepared;
+private static IPreparedBufferedQueryCommand<Order>? _unpaidByCustomerPrepared;
 private static object? _prepareLock;
 
 public Task<List<Order>> FindUnpaidByCustomer(
@@ -147,7 +173,7 @@ public Task<List<Order>> FindUnpaidByCustomer(
         ref _prepareLock,
         () => QueryUnpaidOrders()
             .Where(o => o.CustomerId == SqlFunctions.Parameter<int>(0))
-            .Prepare(cancellationToken: cancellationToken));
+            .PrepareBuffered(cancellationToken: cancellationToken));
 
     return prepared.ToListAsync(this.DataContext, cancellationToken, customerId);
 }
@@ -188,18 +214,20 @@ var fromArchived = app.DataContext.From(archived);
 
 ## Change data through a repository
 
-`MakeInsert()`, `MakeUpdate()`, and `MakeDelete()` each create a fresh builder.
-For example, to delete an archived order, set `orderId` to its ID and execute
-the delete explicitly:
+To delete an archived order by ID, call `DeleteAsync()` on the filtered query:
 
 ```csharp
-var deleted = await app.Orders.MakeDelete()
-    .Where(o => o.Id == orderId && o.IsArchived)
+var deleted = await app.Orders.Where(o => o.Id == orderId && o.IsArchived)
     .DeleteAsync(cancellationToken);
 ```
 
 On providers that report affected-row counts, `deleted` is `1` if the order
 matches and is visible through the active filters, or `0` otherwise. The command
 uses the same provider and participates in its active transaction, if any.
-For limits, provider restrictions, and more examples, see
+
+`MakeInsert()`, `MakeUpdate()`, and `MakeDelete()` each create a fresh builder.
+Use `MakeDelete()` when you need a builder method such as `ToSql()`, `Returning(...)`,
+or `All()`. To clear the mapped table on a provider that supports `TRUNCATE TABLE`,
+call `app.Orders.Truncate()` or `await app.Orders.TruncateAsync(cancellationToken)`.
+For limits, provider restrictions, and batch cleanup, see
 [Data modification (DELETE)](18-delete-statement.md).

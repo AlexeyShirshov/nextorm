@@ -165,7 +165,7 @@ var id = 5L;
 var prepared = dataContext
     .From(() => Tvf.ById(id))
     .Select(r => new { r.Id })
-    .Prepare();
+    .PrepareBuffered();
 ```
 
 ```sql
@@ -183,7 +183,7 @@ var hi = 3L;
 var prepared = dataContext
     .From(() => Tvf.Between(lo, hi))
     .Select(r => new { r.Id })
-    .Prepare();
+    .PrepareBuffered();
 ```
 
 ```sql
@@ -199,9 +199,9 @@ select id
 var id = 1L;
 QueryCommand<long> Build() => dataContext.From(() => Tvf.ById(id)).Select(r => r.Id);
 
-var first = Build().Prepare();   // id = 1
+var first = Build().PrepareBuffered();   // id = 1
 id = 2;
-var second = Build().Prepare();  // тот же кэшированный план, параметр обновлён на 2
+var second = Build().PrepareBuffered();  // захватывает новое значение 2
 ```
 
 Несколько источников обновляются независимо: если TVF стоит в `FROM`, а другая — источником
@@ -407,20 +407,70 @@ var act = () => dataContext.From(() => descriptor);
 ([`SupportsTableFunction`](xref:NextORM.Core.ISqlDialect.SupportsTableFunction(System.String))), в отличие
 от пользовательской фабрики, которая выводится verbatim.
 
-`SqlFunctions.Postgres.generate_series` и `SqlFunctions.Postgres.unnest` относятся к PostgreSQL (они возвращают [`SqlFunctions.IGenerateSeriesRow`](xref:NextORM.Core.SqlFunctions.IGenerateSeriesRow)
-с колонкой `generate_series` и [`SqlFunctions.IUnnestRow<T>`](xref:NextORM.Core.SqlFunctions.IUnnestRow`1) с колонкой `unnest`):
+Для каждой поддерживаемой встроенной табличной функции PostgreSQL можно начать
+запрос с именованного расширения `IDataContext` из `NextORM.Core`, например
+`FromGenerateSeries`, `FromUnnest` или `FromJsonbArrayElements`. Передавайте каждый
+аргумент отдельной лямбдой. Маркер `SqlFunctions.Parameter<T>(index)` и захваченные
+значения остаются в дереве выражения и обрабатываются так же, как в
+`From(() => SqlFunctions.Postgres.… )`. Возвращаемый `EntityBuilder<T>` поддерживает
+композицию, в том числе `Where` и `Select`:
 
 ```csharp
 var numbers = dataContext
-    .From(() => SqlFunctions.Postgres.generate_series(1L, 3L))
-    .Select(r => r.Value)
+    .FromGenerateSeries(() => 1L, () => 3L)
+    .Select(row => row.Value)
     .ToList();
 
 var elements = dataContext
-    .From(() => SqlFunctions.Postgres.unnest(SqlFunctions.Parameter<long[]>(0)))
-    .Select(r => r.Value)
+    .FromUnnest(() => SqlFunctions.Parameter<long[]>(0))
+    .Where(row => row.Value > 1L)
+    .Select(row => row.Value)
     .ToList(new long[] { 1, 2, 3 });
 ```
+
+`FromGenerateSeries` возвращает строки [`SqlFunctions.IGenerateSeriesRow`](xref:NextORM.Core.SqlFunctions.IGenerateSeriesRow) с колонкой `generate_series`,
+а `FromUnnest` с одним массивом — строки [`SqlFunctions.IUnnestRow<T>`](xref:NextORM.Core.SqlFunctions.IUnnestRow`1) с колонкой `unnest`.
+
+Для сокращений действуют те же требования к провайдеру, версии сервера и правам,
+что и для исходных вызовов. Используйте исходную форму с лямбдой для пользовательских
+табличных функций и модификаторов источника, таких как `WithOrdinality`.
+
+### Добавление позиции строки через `WITH ORDINALITY` в PostgreSQL
+
+В лямбде источника `From` или APPLY вызовите `WithOrdinality<TRow>()` сразу
+после фабрики табличной функции. Сопоставьте в `TRow` исходные столбцы функции,
+а столбец PostgreSQL `ordinality` — со свойством типа `long`. Для правой
+стороны `OuterApply`, которая может отсутствовать, используйте `long?`.
+Модификатор работает и с пользовательскими фабриками `TvfEntityBuilder<T>`
+в PostgreSQL. Другие провайдеры его отклоняют.
+
+Если `Items` в модели `Order` сопоставлено с допускающим SQL `NULL` массивом
+`jsonb`, разверните массив и отсортируйте результат по ID заказа и позиции элемента:
+
+```csharp
+var rows = dataContext.From<Order>()
+    .OuterApply(o => SqlFunctions.Postgres.jsonb_array_elements(o.Items)
+        .WithOrdinality<OrderItem>())
+    .OrderBy(p => p.Item1.Id)
+    .ThenBy(p => p.Item2.Position)
+    .Select(p => new { p.Item1.Id, p.Item2.Value, p.Item2.Position })
+    .ToList();
+
+public interface OrderItem
+{
+    [Column("value")] JsonDocument? Value { get; set; }
+    [Column("ordinality")] long? Position { get; set; }
+}
+```
+
+PostgreSQL начинает нумерацию с 1 для каждого вызова функции. У одинаковых
+элементов разные позиции. Если массив пуст или равен SQL `NULL`, `OuterApply`
+сохраняет заказ, а оба поля элемента в проекции получают `null`. Позиция не
+задаёт порядок выборки: `WithOrdinality` не добавляет `ORDER BY`. Чтобы получить
+исходный набор столбцов, не применяйте модификатор. Вызов
+`unnest_with_ordinality` уже возвращает позицию и не требует модификатора.
+
+### JSON, регулярные выражения и полнотекстовый поиск
 
 PostgreSQL также предоставляет set-returning функции для regexp, JSON и полнотекстового поиска:
 
@@ -706,6 +756,51 @@ SQLite включает `json_each`/`json_tree`/`fts5`, а любой друго
 `ResultSchema` гейтится
 [`SupportsResultSchema(TableFunctionSchema)`](xref:NextORM.Core.ISqlDialect.SupportsResultSchema(NextORM.Core.TableFunctionSchema)).
 
+### Коррелированный `CrossJoin` в SQLite
+
+Передайте лямбду с одним параметром, чтобы обратиться к столбцам левой строки. После соединения
+используйте `Item1`, `Item2` и т. д. для обращения к предыдущим источникам:
+
+```csharp
+var refs = db.From<InstructionState>()
+    .CrossJoin(i => SqlFunctions.Sqlite.json_each(SqlFunctions.Sqlite.json_array(
+        SqlFunctions.Sqlite.json(i.InitialValues), SqlFunctions.Sqlite.json(i.CurrentValues))))
+    .CrossJoin(p => SqlFunctions.Sqlite.json_each(p.Item2.Value))
+    .Select(p => new { p.Item1.SessionId, p.Item3.Value });
+```
+
+Если `InstructionState` сопоставлен с таблицей `instruction_state` и столбцами в
+`snake_case`, провайдер SQLite генерирует такой SQL. Первый `json_each` читает JSON из
+строки `t1`, а второй разворачивает значение `t2.value`, полученное от первого:
+
+```sql
+select t1.session_id as 'SessionId', t3.value
+from instruction_state as 't1'
+cross join json_each(
+    json_array(json(t1.initial_values), json(t1.current_values))
+) as 't2'
+cross join json_each(t2.value) as 't3'
+```
+
+Чтобы назвать присоединённый источник, передайте
+[маркер псевдонима](04-joins.md#именованные-псевдонимы-соединений) вторым аргументом.
+В следующей лямбде обращайтесь к этому источнику через сгенерированное свойство:
+
+```csharp
+var refs = db.From<InstructionState>()
+    .CrossJoin(i => SqlFunctions.Sqlite.json_each(SqlFunctions.Sqlite.json_array(
+        SqlFunctions.Sqlite.json(i.InitialValues),
+        SqlFunctions.Sqlite.json(i.CurrentValues))), Alias.States)
+    .CrossJoin(p => SqlFunctions.Sqlite.json_each(p.States.Value), Alias.Refs)
+    .Select(p => new { p.Item1.SessionId, p.Refs.Value });
+```
+
+Запрос с `Alias.States` и `Alias.Refs` генерирует тот же SQL: имена свойств в C#
+соответствуют SQL-псевдонимам `t2` и `t3`. Провайдер SQLite помещает вызов функции
+сразу после `CROSS JOIN`, без `LATERAL`. Вызовите фабрику табличной функции
+непосредственно в лямбде, а фильтры задайте после соединения. Для некоррелированного
+источника используйте `() => ...`.
+
 ## Различия между провайдерами
 
 | Провайдер | Поведение |
@@ -740,3 +835,12 @@ Source: `src/nextorm.core/Builders/Tvf/TvfEntityBuilder.cs`, `src/nextorm.core/B
 `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfTests.cs`, `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfIdentityTests.cs`;
 `tests/nextorm.integration.tests/T320/T320MariaDbTvfTests.cs`;
 сгенерированный SQL: `tests/nextorm.sqlite.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.sqlserver.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.postgres.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.mysql.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.clickhouse.tests/T320/T320RuntimeTvfSqlTests.cs`.
+
+## Вычитание диапазонов с результатом SETOF в PostgreSQL 19
+
+Используйте контекст, настроенный на PostgreSQL 19+, и вызывайте эти функции как источники `From(() => ...)`. `range_minus_multi` принимает два диапазона одного типа и возвращает от нуля до двух строк со значением `Range<T>`. `multirange_minus_multi` принимает два мультидиапазона `Range<T>[]` и возвращает ноль или одну строку. Поле `Value` этой строки содержит весь результат `Range<T>[]`, даже если в нём несколько диапазонов. Пустой результат не возвращает строк. Эти функции не заменяют скалярный `range_difference`.
+
+```csharp
+var pieces = context.From(() => SqlFunctions.Postgres.range_minus_multi(left, cut))
+    .Select(row => row.Value).ToList();
+```

@@ -11,16 +11,17 @@ namespace NextORM.Core;
 /// The sharing scope of each cache in the code base is stated here explicitly, so that the lifetime
 /// of a cache is never a matter of archaeology:
 /// <list type="bullet">
-/// <item><description>this class and <c>MapperCache</c> — process-wide;</description></item>
+/// <item><description>this class, <c>MapperCache</c>, and the compatible implicit SQL plans in
+///   <see cref="QueryPlanStore"/> — process-wide;</description></item>
 /// <item><description><c>InMemoryDataContext.ExpressionsCache</c> — per context instance: its entries
 ///   embed <c>Expression.Constant(this)</c> and therefore must not be shared;</description></item>
-/// <item><description><c>DataContext._queryPlanCache</c> — per thread, keyed by
-///   <c>QueryPlanCacheKey(ContextType, Plan)</c> so that different providers do not collide.</description></item>
 /// </list>
 /// </remarks>
 public static class DataContextCache
 {
-    private readonly static TimedDictionary<Type, IEntityMetadata> _metadata = new();
+    // An idle period must not cause queries and writes to route a fluently sharded type as unsharded.
+    private readonly static TimedDictionary<Type, IEntityMetadata> _metadata =
+        new(static metadata => metadata is EntityMetadata { ShardKey: not null });
     private readonly static ConcurrentDictionary<(Type Type, MappingVariant Scope), IEntityMetadata> _scopedMetadata = new();
     private readonly static TimedDictionary<Type, IEntityMetadata> _tvpMetadata = new();
     private readonly static ConcurrentDictionary<Type, byte> _autoPublishedJunctionMetadata = new();
@@ -83,8 +84,8 @@ public static class DataContextCache
     /// </summary>
     public static IDictionary<ExpressionKey, Delegate> ExpressionsCache => _expCache;
     /// <summary>
-    /// Compiled accessors that read the captured collection of an <c>in</c>/<c>Contains</c> predicate,
-    /// keyed by the collection expression's shape. See <see cref="InValuesEvaluator"/>.
+    /// Compiled accessors that read a value-list or lookup collection, keyed by the parameterized
+    /// expression's shape. The accessor receives the current invocation's constants.
     /// </summary>
     public static IDictionary<ExpressionKey, Func<object?, object?>> InValuesCache => _inValuesCache;
     /// <summary>
@@ -100,6 +101,7 @@ public static class DataContextCache
     /// <summary>
     /// Sliding expiration applied to every process-wide cache this class owns. An entry that has not
     /// been read within the window is evicted lazily on the next access; every read refreshes it.
+    /// Entity mappings that declare a fluent shard key are retained until explicitly removed.
     /// <see cref="TimeSpan.Zero"/> (the default) disables expiration and adds no per-access cost.
     /// Set through <c>DataContextBuilder.UseCacheSlidingExpiration</c>.
     /// </summary>
@@ -133,9 +135,8 @@ public static class DataContextCache
     /// the thread-local plan cache. The next query rebuilds whatever it needs.
     /// </summary>
     /// <remarks>
-    /// The plan cache is <c>[ThreadStatic]</c>, so a plan created on another thread is dropped lazily
-    /// when that thread next touches the cache (the store is invalidated through a process-wide
-    /// generation counter). A context's per-instance caches (for example
+    /// Clears the implicit SQL plan store together with its lookup indices. Call when no affected
+    /// queries are active. A context's per-instance caches (for example
     /// <c>InMemoryDataContext.CommandIndex</c>) are not reached; clear those with
     /// <c>PurgeQueryCache()</c>. The context-owned JSON row-writer caches are invalidated here through
     /// the <see cref="JsonRowWriterCacheGeneration"/> counter: each of them drops its entries lazily on
@@ -157,6 +158,8 @@ public static class DataContextCache
         ProjectionAliasCache.Clear();
         QueryPlanner.ClearFromCache();
         QueryPlanStore.Clear();
+        BatchTemplateCache.Clear();
+        BatchExecutableCache.InvalidateAll();
         MemberInfoExtensions.ClearColumnNames();
         JoinIntoSpecHelpers.ClearIdentitySelectorCache();
     }

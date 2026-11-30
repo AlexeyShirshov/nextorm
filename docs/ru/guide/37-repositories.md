@@ -11,8 +11,9 @@
 каждый сервис мог начать с `app.Orders` или вызвать `app.QueryUnpaidOrders()`,
 не повторяя условие «заказ не оплачен».
 
-NextORM предоставляет базовый класс `NextORM.Core.Repositories.RepositoryContext`,
-а `AppRepositoryContext` пишете вы. Базовый класс хранит переданный
+NextORM предоставляет базовый класс `NextORM.Core.Repositories.RepositoryContext`.
+Напишите `AppRepositoryContext` вручную или [сгенерируйте его из существующей
+базы](../getting-started/05-existing-database.md). Базовый класс хранит переданный
 `IDataContext` и предоставляет защищённый метод `Repository<T>()`, который
 создаёт и переиспользует репозиторий для типа сущности. Запросы по-прежнему
 выполняет провайдер. Этот слой не создаёт отдельного соединения или транзакции.
@@ -101,10 +102,34 @@ var archivedCount = await app.Orders.Where(o => o.IsArchived)
     .CountAsync(cancellationToken);
 ```
 
-Контекст кеширует один репозиторий на тип сущности, а не его построители.
-Вызовите `Query()`, чтобы получить новый построитель, или начните запрос с
-метода расширения, например `Where`. Для `Repository<T>(configure)` действует
-то же правило первой регистрации маппинга на процесс, что и для `From<T>(configure)`.
+Чтобы прочитать только идентификаторы заказов, вызовите `Select` прямо на репозитории:
+
+```csharp
+var orderIds = await app.Orders.Select(order => order.Id)
+    .ToListAsync(cancellationToken);
+```
+
+Агрегатные запросы также можно выполнять прямо на репозитории. В этом примере
+`Order.Id` имеет числовой тип:
+
+```csharp
+var count = app.Orders.Count();
+var highestId = app.Orders.Max(order => order.Id);
+var averageId = await app.Orders.AvgAsync(order => order.Id, cancellationToken);
+```
+
+Для `LongCount`, `Min`, `Sum`, `Stdev`, `Stdevp`, `Var` и `Varp` тоже доступны
+синхронные и асинхронные вызовы прямо на репозитории. Типы результатов и поддержку
+провайдеров см. в разделе [Группировка и агрегаты](05-grouping-and-aggregates.md).
+
+Запрос можно также начать с `GroupBy`, `OrderBy`, `Page` или `LeftJoin`.
+Методы вроде `AnyAsync` и `ToArrayAsync` сразу выполняют запрос. Каждый вызов
+начинает независимый запрос: контекст кеширует репозиторий, а не построитель.
+Если нужная перегрузка или метод конкретного провайдера недоступны на
+репозитории, получите построитель через `Query()`.
+
+Для `Repository<T>(configure)` действует то же правило первой регистрации
+маппинга на процесс, что и для `From<T>(configure)`.
 
 ## Переиспользуйте и дополняйте запросы из своего контекста
 
@@ -140,7 +165,7 @@ var unpaidCount = await app.QueryUnpaidOrders().CountAsync(cancellationToken);
 и `System.Threading.Tasks`:
 
 ```csharp
-private static IPreparedQueryCommand<Order>? _unpaidByCustomerPrepared;
+private static IPreparedBufferedQueryCommand<Order>? _unpaidByCustomerPrepared;
 private static object? _prepareLock;
 
 public Task<List<Order>> FindUnpaidByCustomer(
@@ -151,7 +176,7 @@ public Task<List<Order>> FindUnpaidByCustomer(
         ref _prepareLock,
         () => QueryUnpaidOrders()
             .Where(o => o.CustomerId == SqlFunctions.Parameter<int>(0))
-            .Prepare(cancellationToken: cancellationToken));
+            .PrepareBuffered(cancellationToken: cancellationToken));
 
     return prepared.ToListAsync(this.DataContext, cancellationToken, customerId);
 }
@@ -193,18 +218,22 @@ var fromArchived = app.DataContext.From(archived);
 
 ## Изменяйте данные через репозиторий
 
-`MakeInsert()`, `MakeUpdate()` и `MakeDelete()` каждый раз создают новый
-построитель. Например, чтобы удалить архивный заказ, передайте его
-идентификатор в `orderId` и явно выполните удаление:
+Чтобы удалить архивный заказ по идентификатору, вызовите `DeleteAsync()`
+на запросе с условием:
 
 ```csharp
-var deleted = await app.Orders.MakeDelete()
-    .Where(o => o.Id == orderId && o.IsArchived)
+var deleted = await app.Orders.Where(o => o.Id == orderId && o.IsArchived)
     .DeleteAsync(cancellationToken);
 ```
 
 На провайдере, который сообщает число затронутых строк, `deleted` равен `1`,
 если заказ подходит под условие и доступен с учётом активных фильтров, и `0`,
 если подходящего заказа нет. Команда использует тот же провайдер и участвует
-в его активной транзакции, если она открыта. О лимитах и ограничениях
-провайдеров см. [«Изменение данных (DELETE)»](18-delete-statement.md).
+в его активной транзакции, если она открыта.
+
+`MakeInsert()`, `MakeUpdate()` и `MakeDelete()` каждый раз создают новый
+построитель. Используйте `MakeDelete()`, если нужен метод построителя,
+например `ToSql()`, `Returning(...)` или `All()`. Чтобы очистить таблицу на
+провайдере с поддержкой `TRUNCATE TABLE`, вызовите `app.Orders.Truncate()` или
+`await app.Orders.TruncateAsync(cancellationToken)`. О лимитах, ограничениях
+провайдеров и очистке порциями см. [«Изменение данных (DELETE)»](18-delete-statement.md).

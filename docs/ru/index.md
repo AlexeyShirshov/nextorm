@@ -12,6 +12,16 @@
 
 Если проект уже настроен, откройте нужную тему в каталоге документации ниже.
 
+Большую выборку можно [читать построчно](engine/02-execution-and-rows.md#терминалы-и-формы-результата),
+не загружая её целиком в память. При [потоковом экспорте в JSON или CSV](guide/30-streaming-data.md)
+Nextorm не создаёт объект результата для каждой строки.
+
+Если вы распределяете данные по нескольким серверам, в руководстве [«Шардирование и горизонтальное партиционирование»](guide/35-sharding-and-horizontal-partitioning.md)
+показано, как направлять операции чтения и записи по ключу шардирования.
+
+Если вы разрабатываете семантический поиск, в руководстве [«ИИ и векторный поиск»](guide/36-ai-and-vector-search.md)
+показано, как хранить эмбеддинги и находить ближайших соседей в PostgreSQL с pgvector или SQL Server 2025+.
+
 ## Русская документация
 
 ### Начало работы
@@ -20,6 +30,7 @@
 - [Быстрый старт](getting-started/02-quickstart.md)
 - [Сущности и метаданные](getting-started/03-entities-and-metadata.md)
 - [Внедрение зависимостей](getting-started/04-dependency-injection.md)
+- [Генерация моделей из существующей базы данных](getting-started/05-existing-database.md)
 
 ### Руководство
 
@@ -107,7 +118,7 @@
 - [Глобальные фильтры запросов](advanced/query-filters.md)
 - [Интеграция с Entity Framework Core](advanced/integration-efcore.md)
 - [Ограничения и что вне области](advanced/limitations.md)
-- [Нативные стратегии выбора экстремальной строки](advanced/select-where-extrema-native.md)
+- [Переход со встроенных операторов выбора экстремальной строки](advanced/select-where-extrema-native.md)
 - [Расширяемость: пользовательские SQL-диалекты и рендереры](advanced/extensibility.md)
 - [Краткий справочник API](advanced/api-reference.md)
 

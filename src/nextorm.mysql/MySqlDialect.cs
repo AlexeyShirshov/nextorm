@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text;
 using NextORM.Core;
 
@@ -13,8 +14,17 @@ namespace NextORM.MySql;
 /// </summary>
 public class MySqlDialect : SqlDialectBase
 {
+    internal override int GetParameterLimit(DbConnection connection) => ushort.MaxValue;
+
     /// <summary>Gets the shared MySQL dialect instance.</summary>
     public static readonly MySqlDialect Instance = new();
+
+    /// <summary>Creates the MySQL dialect.</summary>
+    public MySqlDialect()
+    {
+        if (GetType() == typeof(MySqlDialect))
+            PlanDialectIdentity.Register(this, typeof(MySqlDialect));
+    }
 
     internal override bool SupportsBoundedDelete => true;
 
@@ -202,9 +212,6 @@ public class MySqlDialect : SqlDialectBase
 
     /// <summary>MySQL 8.0+ declares named windows (the <c>WINDOW</c> clause) and references them with <c>OVER w</c>.</summary>
     public override bool SupportsNamedWindows => true;
-
-    /// <summary>MySQL 8.0+ renders <c>SelectWhereMax</c>/<c>SelectWhereMin</c> with a window function.</summary>
-    public override bool SupportsSelectWhereMinMax => true;
 
     // MySQL/MariaDB full-text search matches against a FULLTEXT index; contains uses boolean mode,
     // freetext natural-language mode. The relevance score is turned into a boolean.

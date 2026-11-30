@@ -12,8 +12,8 @@ namespace NextORM.Core;
 /// preparation is staged into the fresh command, the normalized plan key is rebuilt and the store is
 /// interrogated. On a parameter-free shape that is the entire remaining overage. This route derives a
 /// value-agnostic shape from the command's own graphs instead, finds the compiled holder the miss
-/// published, binds the current closure values into its parameters and executes it — no fingerprint,
-/// no staging, no key, no lookup.
+/// published, binds the current closure values for the invocation and executes it without the
+/// ordinary preparation path.
 /// </para>
 /// <para>
 /// Fail closed: the command must carry nothing beyond a source, a filter, a grouping key and a
@@ -55,13 +55,14 @@ internal static class NativeProjectionRoute
                 return;
             }
 
-            if (!ShapeIdentity.TryBind(candidate.Shape, header, candidate.Binder, holder.DbCommandParams, condition, group, projection))
+            var values = candidate.Binder.ParameterCount == 0 ? [] : new object?[candidate.Binder.ParameterCount];
+            if (values.Length != 0 && !ShapeIdentity.TryBind(candidate.Shape, header, candidate.Binder, values, condition, group, projection))
             {
                 probe = default;
                 return;
             }
 
-            probe = new Probe<TResult>(command.DataContext!.ToList<TResult>(holder, @params));
+            probe = new Probe<TResult>(command.DataContext!.ToList(BoundQueryInvocation<TResult>.Create(holder, values), @params));
             return;
         }
 
@@ -111,13 +112,14 @@ internal static class NativeProjectionRoute
                 return;
             }
 
-            if (!ShapeIdentity.TryBind(candidate.Shape, header, candidate.Binder, holder.DbCommandParams, condition, group, projection))
+            var values = candidate.Binder.ParameterCount == 0 ? [] : new object?[candidate.Binder.ParameterCount];
+            if (values.Length != 0 && !ShapeIdentity.TryBind(candidate.Shape, header, candidate.Binder, values, condition, group, projection))
             {
                 probe = default;
                 return;
             }
 
-            probe = new Probe<TResult>(command.DataContext!.ToListAsync<TResult>(holder, @params, cancellationToken));
+            probe = new Probe<TResult>(command.DataContext!.ToListAsync(BoundQueryInvocation<TResult>.Create(holder, values), @params, cancellationToken));
             return;
         }
 
@@ -162,7 +164,7 @@ internal static class NativeProjectionRoute
             || command.MappingVariant != MappingVariant.Default
             || command.CustomData is RawSqlOverride
             || command.HasDataModifyingCte
-            || command.HasTemporaryTableSource()
+            || command.HasTemporarySource()
             || IsSharedAnyCommand(context, command))
         {
             return false;
@@ -235,7 +237,7 @@ internal static class NativeProjectionRoute
     /// Whether the command carries exactly the state the native shape models: a plain table source, an
     /// optional filter, an optional grouping key and a projection.
     /// </summary>
-    private static bool IsPlainProjection(QueryCommand command)
+    internal static bool IsPlainProjection(QueryCommand command, bool preparedBatchRead = false, bool allowDeferredBatchSource = false)
         => command.ProjectionExpression is not null
             && (command.EntityType is not null || command.ProjectionExpression.Parameters.Count > 0)
             && !command.IsDistinct
@@ -253,7 +255,6 @@ internal static class NativeProjectionRoute
             && command.TablesInScopeHints is null
             && command.LimitBy is null
             && command.DistinctOn is null
-            && command.ExtremeRow is null
             && command.TableSample is null
             && command.Temporal is null
             && command.RowLock is null
@@ -276,7 +277,7 @@ internal static class NativeProjectionRoute
             && !command.DocumentMode
             && !command.IgnoreColumns
             && !command.SingleRow
-            && !command.OneColumn
+            && (!command.OneColumn || preparedBatchRead)
             && !command.DefaultOnEmpty
             && !command.SingleScalar
             && !command.IdentitySlotAliases
@@ -290,17 +291,17 @@ internal static class NativeProjectionRoute
             && command.NamingConvention is null
             && command.KeywordCase is null
             && command.CommandTimeout is null
-            && IsPlainSource(command.From);
+            && IsPlainSource(command.From, allowDeferredBatchSource);
 
     /// <summary>Whether a source is a plain table/CTE-name source the raw descriptor can describe.</summary>
-    private static bool IsPlainSource(FromExpression? from)
+    private static bool IsPlainSource(FromExpression? from, bool allowDeferredBatchSource)
         => from is null
             || (from.SubQuery is null
                 && from.ColumnShape is null
                 && from.Pivot is null
                 && from.XmlNodes is null
                 && from.RawSqlSource is null
-                && from.TempTable is null
+                && (from.TemporarySource is null || allowDeferredBatchSource)
                 && from.TableFunction is null
                 && from.TableExpressionOverride is null);
 
@@ -359,18 +360,18 @@ internal static class NativeProjectionRoute
         /// <param name="prepared">The holder the legacy route compiled.</param>
         internal void Publish(QueryCommand<TResult> command, IPreparedQueryCommand<TResult> prepared)
         {
-            if (_shape is null || prepared is not DbPreparedQueryCommand<TResult> holder)
+            // A native hit skips projection preparation, which obtains the executing converter.
+            if (_shape is null
+                || BoundQueryInvocation<TResult>.GetPlan(prepared) is not { RequiresInvocationMapper: false } holder)
                 return;
 
-            // A value list rendered in a clause whose shape is not part of the key (IN/PREWHERE at any
-            // depth) makes the statement follow the captured collection, so the plan is not reusable —
-            // exactly the shapes the ordinary route keeps out of the cache.
+            // The native key does not track computed identifiers or the shape of value lists.
             if (command.InValuesShapeHash != 0
                 || command.PreWhereShapeHash != 0
                 || command.HasTopLevelInValues
                 || command.HasPreWhereInValues
                 || command.HasUnkeyedTupleInValues
-                || command.HasUnkeyedScalarInValues)
+                || command.HasUnkeyedSqlShape)
             {
                 return;
             }
@@ -379,7 +380,7 @@ internal static class NativeProjectionRoute
             if (binder is null)
                 return;
 
-            QueryPlanStore.SetNative(_shape, holder, binder);
+            QueryPlanStore.SetNative(_header.ContextType!, command.GetOrCreatePlanKey(null), _shape, holder, binder);
         }
 
         /// <summary>Re-reads the header this probe used (diagnostics only).</summary>

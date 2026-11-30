@@ -533,6 +533,29 @@ var rows = ctx.CreateInsertBuilder<Order>()
 может вернуть всю строку как [интерфейсную сущность со сгенерированной реализацией](../getting-started/03-entities-and-metadata.md#запросите-интерфейсную-сущность).
 Если нужны только отдельные столбцы, используйте проекцию, например `Returning(x => new { x.Id, x.Name })`.
 
+## Явный возврат образов строки в PostgreSQL 18
+
+При обычной вставке новой строки в PostgreSQL 18 используйте [raw SQL](14-raw-sql.md) с `INSERT ... RETURNING old.column, new.column`. Прежней строки нет, поэтому `old.column` возвращает SQL NULL. Образ `new` содержит вставленные значения. Сопоставьте прежнее значение со свойством, допускающим `null`. Обычный `Returning` билдера по-прежнему возвращает вставленные значения. Raw SQL не применяет глобальные фильтры NextORM: задайте необходимые ограничения в команде и передайте значения через `ProcedureParameter`:
+
+```csharp
+using var result = context.ExecuteRaw(
+    "INSERT INTO orders (id, amount) VALUES (@id, @amount) " +
+    "RETURNING old.amount AS before_amount, new.amount AS after_amount",
+    new ProcedureParameter("id", 1), new ProcedureParameter("amount", 15));
+var images = result.Read<InsertImages>();
+```
+
+```csharp
+public sealed class InsertImages
+{
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int? BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int AfterAmount { get; set; }
+}
+```
+
 ## Запись изменённых строк в таблицу (`OUTPUT INTO`)
 
 SQL Server умеет записывать изменённые строки в существующую таблицу вместо (или в дополнение к)
@@ -705,8 +728,8 @@ declare @t table (id bigint, name nvarchar(100)); insert into simple_entity (nam
   ни одной выходной колонки (беспараметрическая `ReturningIdentity<TKey>()`), отклоняется так же.
   PostgreSQL сохраняет свой маршрут
   [модифицирующий CTE](#модифицирующий-cte-postgresql) для чтения изменённых строк, и этот API его
-  отклоняет. Fluent `OutputInto` для `MERGE` нет — единственная форма захвата для него это батчевый
-  захват (см. [Захват слитых строк](21-merge-statement.md#захват-слитых-строк-только-в-батче)).
+  отклоняет. Для `MERGE` см. [захват в табличную переменную батча](21-merge-statement.md#захват-слитых-строк-только-в-батче)
+  или [захват в существующую таблицу вне батча](21-merge-statement.md#захватить-слитые-строки-в-существующую-таблицу).
 
 ## Массовая вставка (bulk)
 
@@ -763,7 +786,7 @@ SQL Server дополнительно записывает изменённые 
   PostgreSQL 15+ (см. [Полный `MERGE`](21-merge-statement.md#полный-merge)). `INSERT ... SELECT` **реализован**
   (см. «Батч из запроса» выше). (Строка «только дефолты» **поддерживается**: см. [Запись значений](#запись-значений).)
 * **Мутации не готовятся и не кладутся в кэш планов.** Оптимизация в nextorm нацелена только на
-  read-only запросы (`Prepare`, неявный кэш планов, бенчмарки); мутация всегда рендерит и выполняет
+  read-only запросы (`PrepareBuffered`, неявный кэш планов, бенчмарки); мутация всегда рендерит и выполняет
   одну команду за вызов.
 * **Число затронутых строк.** `Insert()`/`InsertAsync()` возвращают число строк, которое сообщает
   провайдер. ClickHouse для `INSERT ... VALUES` его не сообщает и возвращает `0`, хотя строка
@@ -790,3 +813,18 @@ SQL Server дополнительно записывает изменённые 
 - [Ограничения и что вне области](../advanced/limitations.md)
 - [Обзор провайдеров](../connecting-providers/overview.md)
 - [Краткий справочник API](../advanced/api-reference.md)
+
+## PostgreSQL 19: вставка или возврат существующей строки
+
+Настройте диалект PostgreSQL на версию 19 или новее. В качестве ключа конфликта укажите столбцы существующего уникального индекса. Одна команда атомарно вставляет строку или выбирает существующую без фиктивного UPDATE.
+
+```csharp
+var result = db.CreateInsertBuilder<Account>()
+    .Value(a => a.Email, email)
+    .Value(a => a.Enabled, true)
+    .Returning(a => new { a.Id, a.Email })
+    .OnConflictDoSelect(a => a.Email, a => a.Enabled, ConflictSelectLock.KeyShare)
+    .ToList();
+```
+
+Условие применяется только к существующей строке. Если оно ложно или равно NULL, конфликт не возвращает строку; используйте `ToList()`, если допустим пустой результат. Для отсутствия условия передайте `null`. Режимы блокировки: `None`, `Update`, `NoKeyUpdate`, `Share` и `KeyShare`. Запрошенная блокировка может быть получена даже тогда, когда условие не позволяет вернуть строку. Цели с глобальными фильтрами отклоняются, чтобы не раскрыть скрытую строку.

@@ -64,20 +64,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             (_extras ??= new()).DistinctOn = value;
         }
     }
-    private ExtremeRowClause? _extremeRow
-    {
-        get => _extras?.ExtremeRow;
-        set
-        {
-            if (value is null)
-            {
-                if (_extras is not null) _extras.ExtremeRow = null;
-                return;
-            }
-
-            (_extras ??= new()).ExtremeRow = value;
-        }
-    }
     // #362 AC7: the attached components live in one reference field, never two: null means none, a
     // single `IQueryComponent` means exactly one (the common case, no list), and a
     // `List<IQueryComponent>` means two or more. Keeping the no-component builder at one added
@@ -488,10 +474,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// the join chain can hand the pre-join builder's scope to its joined projection builder.
     /// </summary>
     internal QueryFilterScope FilterScope { get => _filterScope; set => _filterScope = value; }
-    /// <summary>Returns a copy of this builder bound to the supplied runtime mapping variant.</summary>
-    /// <param name="variant">The mapping variant used to resolve metadata for this query.</param>
-    /// <returns>A builder that carries <paramref name="variant"/> into its query command.</returns>
-    public EntityBuilder<TEntity> WithVariant(MappingVariant variant)
+    internal EntityBuilder<TEntity> CopyWithMappingVariant(MappingVariant variant)
     {
         if (_mappingVariant == variant)
             return this;
@@ -516,7 +499,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (!router.IsSharded(typeof(TEntity)))
             throw new InvalidOperationException($"Entity '{typeof(TEntity)}' does not declare a shard key.");
 
-        return WithVariant(router.ResolveShard(typeof(TEntity), shardKeyValues));
+        return CopyWithMappingVariant(router.ResolveShard(typeof(TEntity), shardKeyValues));
     }
     /// <summary>
     /// Starts a client-side fan-out that runs this query once per bucket and returns one result vector
@@ -571,8 +554,8 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         return copy;
     }
     internal Expression<Func<TEntity, bool>>? Condition { get => _condition; set => _condition = value; }
-    /// <summary>The mapping variant carried by this builder; read-only seam for native-route eligibility.</summary>
-    internal MappingVariant MappingVariant => _mappingVariant;
+    /// <summary>The mapping variant carried by this builder, set by the source factory.</summary>
+    internal MappingVariant MappingVariant { get => _mappingVariant; set => _mappingVariant = value; }
     /// <summary>
     /// Whether this builder is bound to a non-default mapping variant (one shard bucket). A scoped builder
     /// renders different table/schema names and runs on a different connection per value, so it must never
@@ -611,8 +594,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     internal LimitByClause? LimitByClause { get => _limitBy; set => _limitBy = value; }
     /// <summary>The <c>DISTINCT ON (expr, ...)</c> clause (PostgreSQL), or <c>null</c> when there is none.</summary>
     internal DistinctOnClause? DistinctOnClause { get => _distinctOn; set => _distinctOn = value; }
-    /// <summary>The <c>SelectWhereMax</c>/<c>SelectWhereMin</c> clause, or <c>null</c> when there is none.</summary>
-    internal ExtremeRowClause? ExtremeRowClause { get => _extremeRow; set => _extremeRow = value; }
     /// <summary>The <c>TABLESAMPLE</c> table modifier, or <c>null</c> when there is none.</summary>
     internal TableSampleClause? TableSampleClause { get => _tablesample; set => _tablesample = value; }
     /// <summary>The <c>FOR SYSTEM_TIME</c> temporal-table clause, or <c>null</c> when there is none.</summary>
@@ -822,7 +803,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         cmd.GroupByWithTotals = GroupByWithTotals;
         cmd.LimitBy = LimitByClause;
         cmd.DistinctOn = _distinctOn;
-        cmd.ExtremeRow = _extremeRow;
         // #368: forward the component state without allocating a one-element array or a holder.
         // A single component is stored as-is; lists are shared (never mutated in place).
         cmd.SetComponents(_componentState switch
@@ -2351,9 +2331,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (source.DistinctOn is not null)
             shapes.Add("DistinctOn");
 
-        if (source.ExtremeRow is not null)
-            shapes.Add("SelectWhereExtreme");
-
         if (source.LimitBy is not null)
             shapes.Add("LimitBy");
 
@@ -2450,9 +2427,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (_distinctOn is not null)
             shapes.Add("DistinctOn");
 
-        if (_extremeRow is not null)
-            shapes.Add("SelectWhereExtreme");
-
         if (_limitBy is not null)
             shapes.Add("LimitBy");
 
@@ -2511,7 +2485,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// Whether this builder carries no SQL-affecting modifier at all, i.e. it is a plain entity source
     /// with no predicate, filter scope, join (including <c>JoinInto</c>) or eager-load state, grouping,
     /// ordering, paging, distinct/final/sample, provider clause (settings, prewhere, array join, window,
-    /// limit-by, distinct-on, extreme row, table sample, temporal, row/source lock), derived or overridden
+    /// limit-by, distinct-on, table sample, temporal, row/source lock), derived or overridden
     /// source, CTE, table/index/in-scope hint or identifier/keyword/tag/timeout override.
     /// <para>
     /// The context-owned immutable scalar fast path executes a warm plan directly from the invocation's
@@ -2524,11 +2498,11 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     internal bool IsPlainScalarScope
         => _query is null
             && _condition is null
+            && !HasComponents
             && _filterScope.IsEmpty
             && _group is null
             && _limitBy is null
             && _distinctOn is null
-            && _extremeRow is null
             && _tablesample is null
             && _temporal is null
             && _rowLock is null
@@ -2569,6 +2543,8 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             && Tag is null
             && CommandTimeout is null
             && Ctes is null;
+
+    internal bool HasComponents => _componentState is not null;
 
     /// <summary>
     /// Returns a copy of this builder without the <c>JoinInto</c> joins (and their stitching metadata),
@@ -3269,105 +3245,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         return b;
     }
     /// <summary>
-    /// Selects the row(s) with the maximum <paramref name="valueSelector"/> value, optionally per
-    /// <paramref name="groupBy"/> group. Requires a dialect that supports it (see
-    /// <see cref="ISqlDialect.SupportsSelectWhereMinMax"/>).
-    /// </summary>
-    /// <typeparam name="TValue">The value type compared for the extremum.</typeparam>
-    /// <param name="valueSelector">The value whose maximum is compared.</param>
-    /// <param name="ties">Whether to keep a single row or every tied row.</param>
-    /// <param name="groupBy">Optional grouping key; <c>null</c> selects across the whole result.</param>
-    public EntityBuilder<TEntity> SelectWhereMaxOld<TValue>(
-        Expression<Func<TEntity, TValue>> valueSelector,
-        ExtremeRowTies ties = ExtremeRowTies.One,
-        Expression<Func<TEntity, object?>>? groupBy = null)
-        => SelectWhereExtreme(ExtremeKind.Max, valueSelector, ties, groupBy);
-
-    /// <summary>
-    /// Selects the row(s) with the minimum <paramref name="valueSelector"/> value, optionally per
-    /// <paramref name="groupBy"/> group. Requires a dialect that supports it (see
-    /// <see cref="ISqlDialect.SupportsSelectWhereMinMax"/>).
-    /// </summary>
-    /// <typeparam name="TValue">The value type compared for the extremum.</typeparam>
-    /// <param name="valueSelector">The value whose minimum is compared.</param>
-    /// <param name="ties">Whether to keep a single row or every tied row.</param>
-    /// <param name="groupBy">Optional grouping key; <c>null</c> selects across the whole result.</param>
-    public EntityBuilder<TEntity> SelectWhereMinOld<TValue>(
-        Expression<Func<TEntity, TValue>> valueSelector,
-        ExtremeRowTies ties = ExtremeRowTies.One,
-        Expression<Func<TEntity, object?>>? groupBy = null)
-        => SelectWhereExtreme(ExtremeKind.Min, valueSelector, ties, groupBy);
-
-    /// <summary>
-    /// Selects the row(s) with the maximum <paramref name="valueSelector"/> value and projects each with
-    /// <paramref name="projection"/>, optionally per <paramref name="groupBy"/> group. Requires a dialect
-    /// that supports it (see <see cref="ISqlDialect.SupportsSelectWhereMinMax"/>).
-    /// </summary>
-    /// <typeparam name="TValue">The value type compared for the extremum.</typeparam>
-    /// <typeparam name="TResult">The projection type.</typeparam>
-    /// <param name="valueSelector">The value whose maximum is compared.</param>
-    /// <param name="projection">The projection applied to the surviving row(s).</param>
-    /// <param name="ties">Whether to keep a single row or every tied row.</param>
-    /// <param name="groupBy">Optional grouping key; <c>null</c> selects across the whole result.</param>
-    public QueryCommand<TResult> SelectWhereMaxOld<TValue, TResult>(
-        Expression<Func<TEntity, TValue>> valueSelector,
-        Expression<Func<TEntity, TResult>> projection,
-        ExtremeRowTies ties = ExtremeRowTies.One,
-        Expression<Func<TEntity, object?>>? groupBy = null)
-        => SelectWhereExtreme(ExtremeKind.Max, valueSelector, projection, ties, groupBy);
-
-    /// <summary>
-    /// Selects the row(s) with the minimum <paramref name="valueSelector"/> value and projects each with
-    /// <paramref name="projection"/>, optionally per <paramref name="groupBy"/> group. Requires a dialect
-    /// that supports it (see <see cref="ISqlDialect.SupportsSelectWhereMinMax"/>).
-    /// </summary>
-    /// <typeparam name="TValue">The value type compared for the extremum.</typeparam>
-    /// <typeparam name="TResult">The projection type.</typeparam>
-    /// <param name="valueSelector">The value whose minimum is compared.</param>
-    /// <param name="projection">The projection applied to the surviving row(s).</param>
-    /// <param name="ties">Whether to keep a single row or every tied row.</param>
-    /// <param name="groupBy">Optional grouping key; <c>null</c> selects across the whole result.</param>
-    public QueryCommand<TResult> SelectWhereMinOld<TValue, TResult>(
-        Expression<Func<TEntity, TValue>> valueSelector,
-        Expression<Func<TEntity, TResult>> projection,
-        ExtremeRowTies ties = ExtremeRowTies.One,
-        Expression<Func<TEntity, object?>>? groupBy = null)
-        => SelectWhereExtreme(ExtremeKind.Min, valueSelector, projection, ties, groupBy);
-
-    private EntityBuilder<TEntity> SelectWhereExtreme<TValue>(
-        ExtremeKind kind,
-        Expression<Func<TEntity, TValue>> valueSelector,
-        ExtremeRowTies ties,
-        Expression<Func<TEntity, object?>>? groupBy)
-    {
-        ArgumentNullException.ThrowIfNull(valueSelector);
-
-        var b = Clone();
-        b._extremeRow = new ExtremeRowClause(kind, valueSelector, ties, groupBy, null);
-
-        return b;
-    }
-
-    private QueryCommand<TResult> SelectWhereExtreme<TValue, TResult>(
-        ExtremeKind kind,
-        Expression<Func<TEntity, TValue>> valueSelector,
-        Expression<Func<TEntity, TResult>> projection,
-        ExtremeRowTies ties,
-        Expression<Func<TEntity, object?>>? groupBy)
-    {
-        ArgumentNullException.ThrowIfNull(valueSelector);
-        ArgumentNullException.ThrowIfNull(projection);
-
-        var b = Clone();
-        b._extremeRow = new ExtremeRowClause(kind, valueSelector, ties, groupBy, projection);
-
-        // Build the projection command over the same source so the command's select list is the
-        // user projection and the extreme-row clause rides on that same command. Wrapping it in a
-        // derived query would leave the outer command with a null select list, which the preparer
-        // rejects ("Select must return new anonymous type").
-        return b.Select(projection);
-    }
-    /// <summary>
     /// Declares a named window <c>w AS (PARTITION BY ... ORDER BY ... frame)</c> on this query. Window
     /// functions reference it with <c>Over("w")</c>; every declared window renders in a single
     /// <c>WINDOW</c> clause after <c>GROUP BY</c>/<c>HAVING</c>. Requires a dialect that supports named
@@ -3662,7 +3539,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         dst.GroupByWithTotals = GroupByWithTotals;
         dst.LimitByClause = LimitByClause;
         dst.DistinctOnClause = DistinctOnClause;
-        dst.ExtremeRowClause = ExtremeRowClause;
         // The component state is immutable by convention: WithComponent copies before it writes, so a
         // fork may share the reference and a later attach never reaches the parent's state.
         dst._componentState = _componentState;
@@ -3742,7 +3618,6 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         || _loadSpecs is { Count: > 0 }
         || _limitBy is not null
         || _distinctOn is not null
-        || _extremeRow is not null
         || _componentState is not null
         || _preWhere is not null
         || _arrayJoins is { Count: > 0 }
@@ -4482,7 +4357,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     }
 
     /// <summary>
-    /// Correlated alias <c>CROSS APPLY</c>/<c>OUTER APPLY</c>: mirrors the positional
+    /// Correlated alias <c>CROSS APPLY</c>/<c>OUTER APPLY</c> or SQLite <c>CROSS JOIN</c>: mirrors the positional
     /// <see cref="CrossApply{TJoinEntity}(Expression{Func{TEntity, EntityBuilder{TJoinEntity}}}, Action{JoinOptions})"/>
     /// overload and carries the source through
     /// <see cref="JoinExpression.ApplySource"/> instead of a plain <c>ON</c> condition.
@@ -4491,8 +4366,8 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <typeparam name="TNextEntity">The projection type <typeparamref name="TNext"/> is built over.</typeparam>
     /// <typeparam name="TJoinEntity">The entity type yielded by the applied source.</typeparam>
     /// <param name="create">Creates an empty <typeparamref name="TNext"/> bound to this builder's data context.</param>
-    /// <param name="source">A lambda receiving the left-hand row and returning the applied builder.</param>
-    /// <param name="joinType">The APPLY kind to add.</param>
+    /// <param name="source">A lambda receiving the left-hand row. For <c>CROSS JOIN</c>, call a table-valued-function factory directly.</param>
+    /// <param name="joinType">The kind of join to add.</param>
     /// <param name="options">Optional per-join configuration.</param>
     /// <returns>A new <typeparamref name="TNext"/> carrying this builder's joins plus the applied source.</returns>
     public TNext JoinAlias<TNext, TNextEntity, TJoinEntity>(
@@ -4565,9 +4440,8 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     }
 
     /// <summary>
-    /// Builds a correlated alias APPLY, sharing the positional correlated-apply path
-    /// (<see cref="JoinApply{TJoinEntity}"/>): the source is converted to a
-    /// <see cref="QueryCommand"/> lambda and stored as <see cref="JoinExpression.ApplySource"/>.
+    /// Builds a correlated alias join. A SQLite CROSS JOIN keeps the function call intact
+    /// for the same lowering path as the positional form.
     /// </summary>
     private TNext JoinAliasApply<TNext, TNextEntity, TJoinEntity>(
         Func<IDataContext, TNext> create,
@@ -4589,8 +4463,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             throw new NotSupportedException(JoinedSourceCapMessage);
 
         if (RequireContext is InMemoryDataContext)
-            throw new NotSupportedException(
-                "A correlated CROSS/OUTER APPLY source is not supported by the in-memory provider; run the query against a SQL provider.");
+            throw new NotSupportedException(joinType == JoinType.Cross
+                ? "A correlated CROSS JOIN over a table-valued function is supported only by SQLite."
+                : "A correlated CROSS/OUTER APPLY source is not supported by the in-memory provider; run the query against a SQL provider.");
 
         if (_windows is not null)
             throw new InvalidOperationException("Named windows must be declared after joins; Window cannot be combined with a later Join.");
@@ -4598,8 +4473,19 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         var opts = new JoinOptions();
         options?.Invoke(opts);
 
-        var body = source.Body.Type == typeof(QueryCommand) ? source.Body : Expression.Convert(source.Body, typeof(QueryCommand));
-        var applySource = Expression.Lambda(body, source.Parameters);
+        LambdaExpression applySource;
+        if (joinType == JoinType.Cross)
+        {
+            if (!SourceExpressionLowerer.TryCreateCorrelatedTvfApply<TJoinEntity>(source, RequireContext, out var tvfSource))
+                throw new NotSupportedException("A correlated CROSS JOIN requires a direct runtime table-valued-function factory call.");
+
+            applySource = tvfSource;
+        }
+        else
+        {
+            var body = source.Body.Type == typeof(QueryCommand) ? source.Body : Expression.Convert(source.Body, typeof(QueryCommand));
+            applySource = Expression.Lambda(body, source.Parameters);
+        }
 
         var join = new JoinExpression(null, joinType)
         {
@@ -4607,9 +4493,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             EntityType = typeof(TJoinEntity),
             ApplySource = applySource,
             // The left-row prefix (FROM plus preceding joins, never the applied source) is rebuilt for
-            // every preparation from the command's actual prefix; recording it here makes a single-slot
-            // receiver keep its legacy resolution path unchanged.
-            ApplyLeftSlots = leftSlots >= 2
+            // every preparation from the command's actual prefix. An aliased CROSS JOIN root already
+            // exposes slot 1 as a projection member.
+            ApplyLeftSlots = leftSlots >= 2 || (joinType == JoinType.Cross && leftSlots == 1)
                 ? JoinExpression.CreateApplyLeftSlots(applySource.Parameters[0], leftSlots)
                 : null,
             Strictness = opts.Strictness ?? JoinStrictness.Default,
@@ -4912,6 +4798,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         target.KeywordCase = KeywordCase;
         target.SourceFrom = SourceFrom;
         target.FilterScope = _filterScope;
+        target.MappingVariant = _mappingVariant;
 
         if (query is null)
         {
@@ -5088,7 +4975,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </summary>
     public JoinedEntityBuilder<TEntity, TJoinEntity> OuterApply<TJoinEntity>(Expression<Func<TEntity, EntityBuilder<TJoinEntity>>> source, Action<JoinOptions>? options = null)
         => JoinApply<TJoinEntity>(source, JoinType.OuterApply, options);
-    private JoinedEntityBuilder<TEntity, TJoinEntity> JoinApply<TJoinEntity>(LambdaExpression source, JoinType joinType, Action<JoinOptions>? options = null)
+    internal JoinedEntityBuilder<TEntity, TJoinEntity> JoinApply<TJoinEntity>(LambdaExpression source, JoinType joinType, Action<JoinOptions>? options = null)
     {
         // A projection-shaped receiver (a join chain) must use the flat transition declared on the
         // joined builder: this member would nest the projection as the result's Item1. At exactly eight
@@ -5099,8 +4986,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
                 : JoinProjectionApplyMessage);
 
         if (RequireContext is InMemoryDataContext)
-            throw new NotSupportedException(
-                "A correlated CROSS/OUTER APPLY source is not supported by the in-memory provider; run the query against a SQL provider.");
+            throw new NotSupportedException(joinType == JoinType.Cross
+                ? "A correlated CROSS JOIN over a table-valued function is supported only by SQLite."
+                : "A correlated CROSS/OUTER APPLY source is not supported by the in-memory provider; run the query against a SQL provider.");
 
         if (_windows is not null)
             throw new InvalidOperationException("Named windows must be declared after joins; Window cannot be combined with a later Join.");
@@ -5120,6 +5008,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         }
         else
         {
+            if (joinType == JoinType.Cross)
+                throw new NotSupportedException("A correlated CROSS JOIN requires a direct runtime table-valued-function factory call.");
+
             // A composed table-valued-function body (a factory call followed by builder operations) is
             // refused by name here, before the conversion below can only report a type-coercion failure.
             SourceExpressionLowerer.EnsureSupportedCorrelatedApplyBody(source, "a single-entity receiver");
@@ -5177,8 +5068,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             throw new NotSupportedException(JoinedSourceCapMessage);
 
         if (RequireContext is InMemoryDataContext)
-            throw new NotSupportedException(
-                "A correlated CROSS/OUTER APPLY source is not supported by the in-memory provider; run the query against a SQL provider.");
+            throw new NotSupportedException(joinType == JoinType.Cross
+                ? "A correlated CROSS JOIN over a table-valued function is supported only by SQLite."
+                : "A correlated CROSS/OUTER APPLY source is not supported by the in-memory provider; run the query against a SQL provider.");
 
         if (_windows is not null)
             throw new InvalidOperationException("Named windows must be declared after joins; Window cannot be combined with a later Join.");
@@ -5203,6 +5095,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         }
         else
         {
+            if (joinType == JoinType.Cross)
+                throw new NotSupportedException("A correlated CROSS JOIN requires a direct runtime table-valued-function factory call.");
+
             // A composed table-valued-function body (a factory call followed by builder operations) is
             // refused by name here, before the conversion below can only report a type-coercion failure.
             SourceExpressionLowerer.EnsureSupportedCorrelatedApplyBody(source, "a joined receiver");

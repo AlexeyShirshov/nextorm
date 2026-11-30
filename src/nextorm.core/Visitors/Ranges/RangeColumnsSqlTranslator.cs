@@ -60,6 +60,24 @@ internal static class RangeColumnsSqlTranslator
         nameof(PostgresFunctions.range_intersect_agg),
     };
 
+    internal static bool HasUnkeyedOperand(MethodCallExpression call)
+    {
+        if (call.Method.DeclaringType != typeof(PostgresFunctions) || !Predicates.Contains(call.Method.Name))
+            return false;
+
+        foreach (var argument in call.Arguments)
+        {
+            var operand = Unwrap(argument);
+            // The current range supplies boundary flags as well as parameter values.
+            if (RangeTypeFacts.IsRange(operand.Type) && IsConstantRange(operand)
+                && operand is not ConstantExpression
+                && !(operand is NewExpression constructor && constructor.Arguments.All(static item => item is ConstantExpression)))
+                return true;
+        }
+
+        return false;
+    }
+
     internal static bool TryTranslate(BaseExpressionVisitor visitor, MethodCallExpression node)
     {
         if (node.Method.DeclaringType != typeof(PostgresFunctions))
@@ -276,14 +294,7 @@ internal static class RangeColumnsSqlTranslator
 
     private static RangeOperand ResolveConstant(BaseExpressionVisitor visitor, Expression expression)
     {
-        var key = new ExpressionKey(expression, visitor.QueryProvider);
-        if (!DataContextCache.ExpressionsCache.TryGetValue(key, out var compiled))
-        {
-            compiled = Expression.Lambda<Func<object>>(Expression.Convert(expression, typeof(object))).Compile();
-            DataContextCache.ExpressionsCache[key] = compiled;
-        }
-
-        var value = ((Func<object>)compiled)();
+        var value = ValueExpressionAccessor.Evaluate(expression, visitor.QueryProvider, visitor.Logger)!;
         var accessors = Accessors.GetOrAdd(value.GetType(), static type => new RangeAccessors(type));
 
         if ((bool)accessors.IsEmpty.GetValue(value)!)

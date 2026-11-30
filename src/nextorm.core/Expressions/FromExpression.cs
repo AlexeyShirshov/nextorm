@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 namespace NextORM.Core;
 
 /// <summary>
@@ -69,13 +71,14 @@ public sealed class FromExpression
      {
           Table = table;
           ColumnShape = columnShape;
+          HasColumnShape = true;
      }
-     /// <summary>Creates a source from a lazy temporary-table materialisation.</summary>
-     /// <param name="tempTable">The temporary table to materialise and read.</param>
-     internal FromExpression(ITempTableSource tempTable)
-     {
-          TempTable = tempTable;
-          Table = tempTable.Name;
+      /// <summary>Creates a source from a deferred temporary table or view.</summary>
+      /// <param name="temporarySource">The temporary object to create and read.</param>
+      internal FromExpression(ITemporarySource temporarySource)
+      {
+           TemporarySource = temporarySource;
+           Table = temporarySource.Name;
      }
      /// <summary>Creates a source from a table-valued function.</summary>
      /// <param name="tableFunction">The table function call.</param>
@@ -119,13 +122,10 @@ public sealed class FromExpression
      /// <summary>The derived-table subquery, or <c>null</c> when the source is not a subquery.</summary>
      public readonly QueryCommand? SubQuery;
      /// <summary>
-     /// Set when the source is a lazy temporary table (see
-     /// <see cref="TempTableExtensions.AsTempTable{TResult}(QueryCommand{TResult}, CreateTableOptions?)"/>).
-     /// The physical <see cref="Table"/> name is the generated temporary-table name; the marker makes
-     /// the context materialise the table in the same batch as the read. Mutually exclusive with the
-     /// other source kinds.
-     /// </summary>
-     internal readonly ITempTableSource? TempTable;
+      /// Marks a deferred temporary table or view. <see cref="Table"/> holds its generated name.
+      /// The context creates it in the same batch as the read.
+      /// </summary>
+      internal readonly ITemporarySource? TemporarySource;
      /// <summary>The entity type, used when the source is a mapped CLR type rather than a table name.</summary>
      public readonly Type? SourceType;
      /// <summary>
@@ -135,6 +135,8 @@ public sealed class FromExpression
      /// provider so member access resolves against the returned columns.
      /// </summary>
      internal readonly QueryCommand? ColumnShape;
+     // The comparison-only copy keeps the source kind without retaining the defining command.
+     internal bool HasColumnShape { get; }
      /// <summary>
      /// Set when the source is a table-valued function. Mutually exclusive with <see cref="Table"/>
      /// and <see cref="SubQuery"/>.
@@ -249,9 +251,10 @@ public sealed class FromExpression
           IsAutoMapped = source.IsAutoMapped;
           SourceIsInterface = source.SourceIsInterface;
           SubQuery = source.SubQuery;
-          TempTable = source.TempTable;
+          TemporarySource = source.TemporarySource;
           SourceType = source.SourceType;
           ColumnShape = source.ColumnShape;
+          HasColumnShape = source.HasColumnShape;
           TableFunction = source.TableFunction;
           Pivot = source.Pivot;
           LinqSource = source.LinqSource;
@@ -269,6 +272,17 @@ public sealed class FromExpression
           RecursiveOwner = source.RecursiveOwner;
           IsTableVariableSource = source.IsTableVariableSource;
           BindOccurrenceByParameter = source.BindOccurrenceByParameter;
+     }
+
+     private FromExpression(FromExpression source, RawSqlSourceExpression? raw, TableFunctionExpression? function,
+          PivotExpression? pivot, XmlNodesExpression? xmlNodes)
+          : this(source, null, null, null, null, null)
+     {
+          RawSqlSource = raw;
+          TableFunction = function;
+          Pivot = pivot;
+          XmlNodes = xmlNodes;
+          ColumnShape = null;
      }
 
      /// <summary>
@@ -329,8 +343,8 @@ public sealed class FromExpression
      // }
      internal FromExpression? CloneForCache()
      {
-          // A table function's call expression is immutable and never mutated during preparation,
-          // so it can be shared with the cached plan (like Table/SourceType) instead of cloned.
+          // This clone still supports raw preparation. SQL comparison removes runtime source state
+          // separately, after cloning the graph that owns the derived commands.
           if (Pivot is not null)
           {
                var pivot = Pivot.CloneForCache();
@@ -340,5 +354,24 @@ public sealed class FromExpression
           if (!string.IsNullOrEmpty(Table) || SourceType is not null || TableFunction is not null || LinqSource is not null || RawSqlSource is not null || XmlNodes is not null || DerivedFragment is not null) return this;
 
           return new FromExpression(SubQuery!.CloneForCache()) { SubQueryHint = SubQueryHint, SourceBinding = SourceBinding, SourceLock = SourceLock, BindOccurrenceByParameter = BindOccurrenceByParameter };// { TableAlias = TableAlias };
+     }
+
+     internal FromExpression ForSqlPlanKey(ExpressionVisitor rewriter)
+     {
+          var raw = RawSqlSource?.ForSqlPlanKey();
+          var function = TableFunction?.ForSqlPlanKey(rewriter);
+          var pivot = Pivot?.ForSqlPlanKey(rewriter);
+          var xmlNodes = XmlNodes;
+          if (xmlNodes is not null)
+          {
+               var operand = rewriter.Visit(xmlNodes.Operand);
+               if (!ReferenceEquals(operand, xmlNodes.Operand))
+                    xmlNodes = new XmlNodesExpression(operand, xmlNodes.XPath);
+          }
+
+          return ColumnShape is null && ReferenceEquals(raw, RawSqlSource) && ReferenceEquals(function, TableFunction)
+               && ReferenceEquals(pivot, Pivot) && ReferenceEquals(xmlNodes, XmlNodes)
+               ? this
+               : new FromExpression(this, raw, function, pivot, xmlNodes);
      }
 }

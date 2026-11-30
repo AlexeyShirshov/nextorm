@@ -12,7 +12,7 @@
       double as a real consumer of what ships on nuget.org. Bump this after a release is published,
       to the version that was actually pushed (the git tag without the leading v).
     -->
-    <NextOrmVersion>1.0.10</NextOrmVersion>
+    <NextOrmVersion>1.0.11</NextOrmVersion>
     <!-- Mirrors the `linq2db` version pinned in the repository-wide Directory.Packages.props. -->
     <Linq2DbVersion>6.5.1</Linq2DbVersion>
   </PropertyGroup>
@@ -21,6 +21,7 @@
     <PackageVersion Include="nextorm" Version="$(NextOrmVersion)" />
     <PackageVersion Include="nextorm.clickhouse" Version="$(NextOrmVersion)" />
     <PackageVersion Include="nextorm.extensions" Version="$(NextOrmVersion)" />
+    <PackageVersion Include="Nextorm.Extensions.OpenCode" Version="1.0.0" />
     <PackageVersion Include="nextorm.postgres" Version="$(NextOrmVersion)" />
     <PackageVersion Include="nextorm.sqlserver" Version="$(NextOrmVersion)" />
     <PackageVersion Include="nextorm.sqlite" Version="$(NextOrmVersion)" />

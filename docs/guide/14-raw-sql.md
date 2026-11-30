@@ -48,7 +48,7 @@ public static IPreparedQueryCommand<TResult> PrepareFromSql<TResult>(this Entity
 * `@params` is a plain object. Its **public instance properties** become named parameters in property
   order, using each property name as the parameter name.
 * `mode` is a `[Flags]` value. [`None`](xref:NextORM.Core.PrepareFromSqlMode.None) is the default
-  for buffered or scalar execution. It matches the buffered form selected by parameterless `Prepare()`.
+  for buffered or scalar execution. It matches the buffered form selected by parameterless `PrepareBuffered()`.
   Use [`Streaming`](xref:NextORM.Core.PrepareFromSqlMode.Streaming) for streaming (non-buffered)
   consumption. [`StoreInCache`](xref:NextORM.Core.PrepareFromSqlMode.StoreInCache) populates the plan
   cache. Because every overload defaults to `None`, prepared raw SQL does not populate the cache unless
@@ -381,6 +381,18 @@ The statement text is passed through verbatim and is **not** put through the que
 `ProcedureResult` holds the command and its reader open until disposed. On SQL Server **without MARS**, an open reader blocks every other command on the same connection, so dispose the result before issuing another command on the context. The provider's affected-row total is captured when that reader is released; see [Rows affected (`RecordsAffected`)](#rows-affected-recordsaffected).
 
 ### Disposal
+
+Use `ExecuteSql` for trusted SQL that needs no parameters and whose result you don't need, such as a
+SQLite `PRAGMA`:
+
+```csharp
+await dataContext.ExecuteSql("PRAGMA cache_size = -16384", cancellationToken);
+```
+
+`ExecuteSql` calls `ExecuteRawAsync` with the SQL as written, no parameters, and the same cancellation
+token. It doesn't read rows or return an affected-row count. The call waits for asynchronous disposal
+and propagates both execution and disposal errors. Use `ExecuteRawAsync` to bind parameters or inspect
+the result.
 
 `ProcedureResult` owns the ADO.NET command and reader until it is disposed; the connection stays owned by the context. Always dispose it (`using`/`await using`) so the command and reader are released and the connection becomes idle again. `Dispose`/`DisposeAsync` are idempotent.
 
@@ -829,6 +841,23 @@ ClickHouse has no stored procedures, so a table parameter is consumed by `Execut
 | ClickHouse | Statement passed through verbatim; `@name` parameters (rewritten to `{name:Type}` by the driver). |
 | In-memory | [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String)) and [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object)) are not supported ([`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) throws `NotSupportedException`); use a SQL provider for raw statements. |
 
+## PostgreSQL server administration
+
+NextORM builds and runs application queries and can send caller-written SQL. It does not provide dedicated fluent builders for `REPACK`, logical replication administration, or autovacuum. If you send an administrative command through `ExecuteRaw`, PostgreSQL determines whether the command is available and permitted in that session and transaction. Raw execution is not a guarantee of support for a particular command. Configure server policies such as autovacuum through PostgreSQL administration.
+
+To read a system view, you can supply your own query through the generic raw SQL path; this is not a dedicated system-view API. The [query-tag example](15-query-hints.md) uses `pg_stat_activity` to find tagged statements. The documented [PostgreSQL system functions](../scalar-functions/09-system-functions.md) are a separate surface: `pg_*` function readers are not system-view mappings.
+
+For runtime settings, `current_setting` reads a value, `set_config` sets it for the transaction or session, and `pg_settings_get_flags` reports flags for a named setting. These helpers do not manage persistent server configuration. PostgreSQL planner, I/O, and foreign-key check improvements do not require a new NextORM API.
+
+### PostgreSQL 19: WAIT FOR LSN
+
+If your application writes to a PostgreSQL 19 primary and reads from an asynchronous standby, use PostgreSQL's [WAIT command](https://www.postgresql.org/docs/19/sql-wait.html) to understand the replay requirement. NextORM's `ExecuteRaw` and `ExecuteRawAsync` send caller-written SQL through the connection used by the data context. They don't choose a standby, capture the write position, or manage retries or failover. The general raw SQL API isn't evidence of a verified NextORM standby integration.
+
+1. After the write commits on the primary, capture and retain a target log sequence number (LSN) at or after the end of the relevant commit record.
+2. Select the PostgreSQL 19 standby connection yourself. On the standby that will serve the read, issue `WAIT FOR LSN` as a top-level command before the read takes its snapshot or acquires locks. Run the wait outside a transaction block or as its first statement. The default `standby_replay` mode waits for the standby to apply the write-ahead log (WAL) through the target; write or flush alone doesn't establish replay.
+3. Set a positive server `TIMEOUT` to bound the wait; zero or an omitted timeout waits indefinitely on the server. Treat timeout or promotion before reaching the target as an unsuccessful wait, not a signal to read. With `NO_THROW`, check the returned status for `success`, `timeout`, or `not in recovery`; without it, PostgreSQL raises an error for timeout or promotion during the wait. Other errors can still occur.
+4. Read from the selected standby only after success and with a fresh snapshot. If the wait fails or the server role or timeline changes, recheck the destination and whether the target LSN still applies before retrying or choosing a fallback. PostgreSQL compares numeric LSNs, not timelines; your application is responsible for timeline validation when needed.
+
 ## See also
 
 * [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md) - the `PrepareOptions` / `storeInCache` trade-offs.
@@ -840,3 +869,14 @@ ClickHouse has no stored procedures, so a table parameter is consumed by `Execut
 Source: `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs:7`, `src/nextorm.core/Builders/Entity/EntityExtensions.cs:5`, `src/nextorm.core/Query/RawSqlOverride.cs:3`, `src/nextorm.core/DataContext/InMemory/InMemoryDataContext.cs:634`, `src/nextorm.core/DataContext/DataContextExtensions.cs` (`FromSql`), `src/nextorm.core/DataContext/Sql/SqlSourceRenderer.cs` (`MakeRawSqlSource`);
 `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.SqlCommand.cs:671`, `:698`, `:713`;
 `src/nextorm.core/DataContext/Procedures/ProcedureParameter.cs`, `src/nextorm.core/DataContext/Procedures/ProcedureResult.cs`, `src/nextorm.core/DataContext/Roles/IRawCommandExecutor.cs` (`ExecuteRaw`/`ExecuteRawAsync`/`ExecuteProcedure`/`ExecuteProcedureAsync`, including the expanded `params` overloads), `src/nextorm.core/DataContext/DataContext.cs` (concrete implementations of the same raw-command overloads), `src/nextorm.core/DataContext/Dialect/ISqlDialect.cs` (`SupportsStoredProcedures`, `SupportsTableValuedParameters`), `tests/nextorm.sqlite.tests/Raw/RawCommandTests.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.Raw.cs`, `tests/nextorm.integration.tests/CommonTestSuite/Raw/CommonTestSuite.StoredProcedures.cs`, `src/nextorm.core/DataContext/Parameters/TableParameterValue.cs`, `src/nextorm.core/DataContext/Parameters/TableParameterBinder.cs`, `src/nextorm.core/DataContext/Procedures/ProcedureParameter.cs` (`Table<T>`), `src/nextorm.sqlserver/SqlServerDataContext.cs`, `src/nextorm.postgres/PostgresDataContext.cs`, `src/nextorm.mysql/MySqlDataContext.cs`, `src/nextorm.sqlite/SqliteDataContext.cs`, `src/nextorm.clickhouse/ClickHouseDataContext.cs`, `tests/nextorm.clickhouse.tests/Raw/TableValuedParameterTests.cs`, `tests/nextorm.integration.tests/ClickHouse/ClickHouseTableValuedParameterTests.cs`.
+
+## PostgreSQL 19 EXPLAIN with I/O reporting
+
+Use `ExecuteRaw` with a caller-written statement to obtain a PostgreSQL 19 plan with `EXPLAIN (ANALYZE, IO)`. `ANALYZE` executes the statement; use a trusted read-only `SELECT` for diagnostics unless you deliberately intend its side effects. JSON format returns the plan text in one result row. I/O fields depend on the scan node and observed activity; enabling `IO` does not guarantee nonzero counters.
+
+```csharp
+using var result = dataContext.ExecuteRaw("EXPLAIN (ANALYZE, IO, FORMAT JSON) SELECT 42");
+string plan = result.Read<string>()[0];
+```
+
+This raw call bypasses NextORM's query planner and plan cache. It does not prepend options to a LINQ-generated or already prepared NextORM command. If you explicitly send `EXPLAIN ... EXECUTE` for a server-prepared statement on the same session, PostgreSQL can reuse its existing plan; do not interpret that as a fresh planning run. `Hint()` remains the separate `pg_hint_plan` comment path, not an EXPLAIN option.

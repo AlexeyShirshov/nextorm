@@ -55,12 +55,18 @@ public abstract class SelectGroupSqlGenerationTestsBase
 
     private static (string Sql, string Parameters) Prepare<T>(IDataContext ctx, QueryCommand<T> cmd)
     {
-        var prepared = (DbPreparedQueryCommand<T>)ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+        var invocation = ctx.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None);
+        var prepared = BoundQueryInvocation<T>.GetPlan(invocation)!;
+        var values = (invocation as BoundQueryInvocation<T>)?.Values;
         var sql = (prepared.SqlStmt ?? string.Empty).Replace("\r\n", "\n");
         var parameters = string.Join(
             ";",
             prepared.DbCommand.Parameters.Cast<DbParameter>()
-                .Select(p => p.ParameterName + "=" + (p.Value is DBNull ? "NULL" : p.Value)));
+                .Select((parameter, ordinal) =>
+                {
+                    var value = values is null ? parameter.Value : values[ordinal];
+                    return parameter.ParameterName + "=" + (value is DBNull ? "NULL" : value);
+                }));
         return (sql, parameters);
     }
 
@@ -108,12 +114,18 @@ public abstract class SelectGroupSqlGenerationTestsBase
     {
         using var ctx = CreateContext();
         var state = "active";
-        var (sql, parameters) = Prepare(ctx, ctx.From<Entity>().SelectGroupHaving(
+        var command = ctx.From<Entity>().SelectGroupHaving(
             x => new { x.Code, Total = SqlFunctions.Sql.count(x.Id) },
-            r => r.Code == state));
+            r => r.Code == state);
+        var (sql, parameters) = Prepare(ctx, command);
 
         sql.Should().Be(Lf(Expected.ConverterKey), "a converter-mapped scalar is an ordinary key column");
         parameters.Should().Be("state=ACTIVE", "the converter maps the model value to the provider representation");
+
+        state = "archived";
+        var (warmSql, warmParameters) = Prepare(ctx, command);
+        warmSql.Should().Be(sql);
+        warmParameters.Should().Be("state=ARCHIVED", "the warm plan converts and binds the current model value");
     }
 
     [Fact]

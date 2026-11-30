@@ -7,7 +7,7 @@ namespace NextORM.Core;
 
 /// <summary>
 /// Fluent builder for an <c>INSERT</c> statement over a mapped entity, started with
-/// <see cref="DataContextExtensions.CreateInsertBuilder{TEntity}"/>. It collects the columns and values, renders
+/// <see cref="DataContextExtensions.CreateInsertBuilder{TEntity}(IDataContext, MappingVariant)"/>. It collects the columns and values, renders
 /// them as a parameterised statement through the active dialect and executes it on the context.
 /// <para>
 /// There is deliberately no change tracking: each execution terminal issues an explicit command, as with
@@ -44,13 +44,11 @@ public sealed partial class InsertBuilder<TEntity>
         Select,
     }
 
-    internal InsertBuilder(IDataContext dataContext, IEntityMetadata metadata)
+    internal InsertBuilder(IDataContext dataContext, IEntityMetadata metadata, MappingVariant? variant = null)
     {
         _dataContext = dataContext;
         _metadata = metadata;
-        _mappingVariant = dataContext is DataContext scopedContext
-            ? scopedContext.EntityVariantResolver.Resolve(typeof(TEntity))
-            : MappingVariant.Default;
+        _mappingVariant = DataContextExtensions.ResolveMutationVariant<TEntity>(dataContext, variant);
     }
 
     /// <summary>
@@ -631,6 +629,24 @@ public sealed partial class InsertBuilder<TEntity>
     internal InsertCommand BuildReturningCommand(IReadOnlyList<IPropertyMetadata> returningColumns, OutputIntoClause? outputInto = null)
         => BuildCommand(null, returningColumns, outputInto);
 
+    internal InsertCommand BuildConflictSelectCommand(
+        IReadOnlyList<IPropertyMetadata> returningColumns,
+        InsertConflictSelect conflict)
+    {
+        // Insert validation covers incoming rows only; it cannot establish visibility of the
+        // existing row returned by DO SELECT. Refuse the operation rather than leaking that row.
+        if (QueryFilterResolver.GetFilters(typeof(TEntity), QueryFilterScope.None, _dataContext).Count != 0)
+            throw new NotSupportedException("ON CONFLICT DO SELECT cannot return conflict rows for a target with global query filters.");
+
+        return BuildCommand(null, returningColumns, conflict: conflict);
+    }
+
+    internal IReadOnlyList<IPropertyMetadata> ResolveConflictColumns(LambdaExpression keys)
+    {
+        var (columns, _, _) = InsertReturningBuilder<TEntity, TEntity>.ParseProjection(keys, _metadata.Properties, FindProperty);
+        return columns;
+    }
+
     /// <summary>Builds the command for an <c>OUTPUT ... INTO</c>-only terminal: the rows are written into the target and nothing is returned to the client.</summary>
     /// <param name="outputInto">The output-into target (an existing table or a table variable) carrying the mapped output columns.</param>
     /// <returns>The insert command carrying the output-into target.</returns>
@@ -710,15 +726,15 @@ public sealed partial class InsertBuilder<TEntity>
             return;
 
         throw new InvalidOperationException(
-            $"Entity '{typeof(TEntity)}' is sharded. Insert entity values or call WithShardKey(...) before executing the insert.");
+            $"Entity '{typeof(TEntity)}' is sharded. Insert entity values, call WithShardKey(...), or pass a variant to CreateInsertBuilder(...).");
     }
 
-    private InsertCommand BuildCommand(IPropertyMetadata? identityColumn, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null)
+    private InsertCommand BuildCommand(IPropertyMetadata? identityColumn, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null, InsertConflictSelect? conflict = null)
     {
         EnsureShardScopeResolved();
 
         if (_source is not null)
-            return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, [], 1, identityColumn, returningColumns, _source, _selectColumns, outputInto: outputInto) { MappingVariant = _mappingVariant };
+            return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, [], 1, identityColumn, returningColumns, _source, _selectColumns, outputInto: outputInto) { MappingVariant = _mappingVariant, ConflictSelect = conflict };
 
         if (_columns.Count == 0 && _dynamicColumns is null)
         {
@@ -727,7 +743,7 @@ public sealed partial class InsertBuilder<TEntity>
             if (HasWritableColumns())
                 throw new InvalidOperationException("No values were specified for the insert.");
 
-            return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, [], 1, identityColumn, returningColumns, outputInto: outputInto) { MappingVariant = _mappingVariant };
+            return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, [], 1, identityColumn, returningColumns, outputInto: outputInto) { MappingVariant = _mappingVariant, ConflictSelect = conflict };
         }
 
         foreach (var column in _columns)
@@ -740,7 +756,7 @@ public sealed partial class InsertBuilder<TEntity>
         for (var i = 0; i < columns.Length; i++)
             columns[i] = new InsertColumn(_columns[i].Property, _columns[i].Values);
 
-        return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, columns, _rowCount, identityColumn, returningColumns, outputInto: outputInto, dynamicColumns: _dynamicColumns) { MappingVariant = _mappingVariant };
+        return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, columns, _rowCount, identityColumn, returningColumns, outputInto: outputInto, dynamicColumns: _dynamicColumns) { MappingVariant = _mappingVariant, ConflictSelect = conflict };
     }
 
     private bool HasWritableColumns()

@@ -162,7 +162,7 @@ var id = 5L;
 var prepared = dataContext
     .From(() => Tvf.ById(id))
     .Select(r => new { r.Id })
-    .Prepare();
+    .PrepareBuffered();
 ```
 
 ```sql
@@ -180,7 +180,7 @@ var hi = 3L;
 var prepared = dataContext
     .From(() => Tvf.Between(lo, hi))
     .Select(r => new { r.Id })
-    .Prepare();
+    .PrepareBuffered();
 ```
 
 ```sql
@@ -196,9 +196,9 @@ literal is part of the statement text and therefore a different literal is a dif
 var id = 1L;
 QueryCommand<long> Build() => dataContext.From(() => Tvf.ById(id)).Select(r => r.Id);
 
-var first = Build().Prepare();   // id = 1
+var first = Build().PrepareBuffered();   // id = 1
 id = 2;
-var second = Build().Prepare();  // same cached plan, parameter refreshed to 2
+var second = Build().PrepareBuffered();  // captures the new value 2
 ```
 
 Multiple sources refresh independently — with a TVF in `FROM` and another as the join source, only the
@@ -405,20 +405,68 @@ A few common table-valued functions are pre-declared as `TvfEntityBuilder<T>` fa
 ([`SupportsTableFunction`](xref:NextORM.Core.ISqlDialect.SupportsTableFunction(System.String))), unlike a
 custom factory, which is emitted verbatim.
 
-`SqlFunctions.Postgres.generate_series` and `SqlFunctions.Postgres.unnest` are PostgreSQL (they return [`SqlFunctions.IGenerateSeriesRow`](xref:NextORM.Core.SqlFunctions.IGenerateSeriesRow)
-with the `generate_series` column and [`SqlFunctions.IUnnestRow<T>`](xref:NextORM.Core.SqlFunctions.IUnnestRow`1) with the `unnest` column):
+For each supported built-in PostgreSQL table function, you can start a query with
+its named `IDataContext` extension in `NextORM.Core`, such as `FromGenerateSeries`,
+`FromUnnest`, or `FromJsonbArrayElements`. Pass a lambda for each argument. Both
+`SqlFunctions.Parameter<T>(index)` and captured values stay in the expression tree
+and are translated and bound as with `From(() => SqlFunctions.Postgres.… )`.
+The returned `EntityBuilder<T>` supports composition, including `Where` and `Select`:
 
 ```csharp
 var numbers = dataContext
-    .From(() => SqlFunctions.Postgres.generate_series(1L, 3L))
-    .Select(r => r.Value)
+    .FromGenerateSeries(() => 1L, () => 3L)
+    .Select(row => row.Value)
     .ToList();
 
 var elements = dataContext
-    .From(() => SqlFunctions.Postgres.unnest(SqlFunctions.Parameter<long[]>(0)))
-    .Select(r => r.Value)
+    .FromUnnest(() => SqlFunctions.Parameter<long[]>(0))
+    .Where(row => row.Value > 1L)
+    .Select(row => row.Value)
     .ToList(new long[] { 1, 2, 3 });
 ```
+
+`FromGenerateSeries` exposes [`SqlFunctions.IGenerateSeriesRow`](xref:NextORM.Core.SqlFunctions.IGenerateSeriesRow) with the `generate_series` column, and
+`FromUnnest` with one array exposes [`SqlFunctions.IUnnestRow<T>`](xref:NextORM.Core.SqlFunctions.IUnnestRow`1) with the `unnest` column.
+
+These shortcuts have the same provider, server version, and permission requirements
+as the original calls. Keep using the source-lambda form for custom table functions
+and for source modifiers such as `WithOrdinality`.
+
+### Add row positions with PostgreSQL `WITH ORDINALITY`
+
+In a `From` or APPLY source lambda, call `WithOrdinality<TRow>()` directly after
+the table-function factory. Map the original output columns in `TRow` and map
+the PostgreSQL `ordinality` column to a `long` property. Use `long?` for a
+nullable right side in `OuterApply`. The modifier also works with custom
+`TvfEntityBuilder<T>` factories on PostgreSQL; other providers reject it.
+
+For example, given an `Order` mapping where `Items` is a nullable `jsonb` array,
+expand the array and sort by order ID and element position:
+
+```csharp
+var rows = dataContext.From<Order>()
+    .OuterApply(o => SqlFunctions.Postgres.jsonb_array_elements(o.Items)
+        .WithOrdinality<OrderItem>())
+    .OrderBy(p => p.Item1.Id)
+    .ThenBy(p => p.Item2.Position)
+    .Select(p => new { p.Item1.Id, p.Item2.Value, p.Item2.Position })
+    .ToList();
+
+public interface OrderItem
+{
+    [Column("value")] JsonDocument? Value { get; set; }
+    [Column("ordinality")] long? Position { get; set; }
+}
+```
+
+PostgreSQL starts numbering at 1 for each function call. Duplicate elements
+get distinct positions. If the array is empty or SQL `NULL`, `OuterApply`
+keeps the order and both projected item fields are `null`. A position is not
+a sort order: `WithOrdinality` doesn't add `ORDER BY`. Omit the modifier for
+the original row shape. Existing `unnest_with_ordinality` calls already
+include the position and don't need the modifier.
+
+### JSON, regexp, and text search
 
 PostgreSQL also ships the regexp, JSON and text-search set-returning functions:
 
@@ -701,6 +749,50 @@ Server enables `string_split`/`openjson`, ClickHouse enables `numbers`/`numbers_
 custom factory is never gated, but a caller-declared `ResultSchema` is gated by
 [`SupportsResultSchema(TableFunctionSchema)`](xref:NextORM.Core.ISqlDialect.SupportsResultSchema(NextORM.Core.TableFunctionSchema)).
 
+### Correlated `CrossJoin` in SQLite
+
+Pass a one-parameter factory lambda to reference columns from the left row. After a join,
+use `Item1`, `Item2`, and so on to address the preceding sources:
+
+```csharp
+var refs = db.From<InstructionState>()
+    .CrossJoin(i => SqlFunctions.Sqlite.json_each(SqlFunctions.Sqlite.json_array(
+        SqlFunctions.Sqlite.json(i.InitialValues), SqlFunctions.Sqlite.json(i.CurrentValues))))
+    .CrossJoin(p => SqlFunctions.Sqlite.json_each(p.Item2.Value))
+    .Select(p => new { p.Item1.SessionId, p.Item3.Value });
+```
+
+With `InstructionState` mapped to the `instruction_state` table and `snake_case`
+columns, the SQLite provider generates this SQL. The first `json_each` reads JSON
+from `t1`, and the second expands the `t2.value` emitted by the first:
+
+```sql
+select t1.session_id as 'SessionId', t3.value
+from instruction_state as 't1'
+cross join json_each(
+    json_array(json(t1.initial_values), json(t1.current_values))
+) as 't2'
+cross join json_each(t2.value) as 't3'
+```
+
+To name a joined source, pass an [alias marker](04-joins.md#named-join-aliases) as the second
+argument. Use the generated property to refer to that source in the next factory lambda:
+
+```csharp
+var refs = db.From<InstructionState>()
+    .CrossJoin(i => SqlFunctions.Sqlite.json_each(SqlFunctions.Sqlite.json_array(
+        SqlFunctions.Sqlite.json(i.InitialValues),
+        SqlFunctions.Sqlite.json(i.CurrentValues))), Alias.States)
+    .CrossJoin(p => SqlFunctions.Sqlite.json_each(p.States.Value), Alias.Refs)
+    .Select(p => new { p.Item1.SessionId, p.Refs.Value });
+```
+
+The query using `Alias.States` and `Alias.Refs` generates the same SQL: the C#
+property names correspond to the SQL aliases `t2` and `t3`. The SQLite provider
+renders the function directly after `CROSS JOIN`, without `LATERAL`. Call the TVF
+factory directly in the lambda and put any filters after the join. Use `() => ...`
+for an uncorrelated source.
+
 ## Provider differences
 
 | Provider | Behaviour |
@@ -735,3 +827,12 @@ Source: `src/nextorm.core/Builders/Tvf/TvfEntityBuilder.cs`, `src/nextorm.core/B
 `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfTests.cs`, `tests/nextorm.core.tests/Builders/Tvf/T320RuntimeTvfIdentityTests.cs`;
 `tests/nextorm.integration.tests/T320/T320MariaDbTvfTests.cs`;
 generated SQL: `tests/nextorm.sqlite.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.sqlserver.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.postgres.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.mysql.tests/T320/T320RuntimeTvfSqlTests.cs`, `tests/nextorm.clickhouse.tests/T320/T320RuntimeTvfSqlTests.cs`.
+
+## PostgreSQL 19 set-returning range subtraction
+
+Use a context configured for PostgreSQL 19+ and call these functions as `From(() => ...)` sources. `range_minus_multi` accepts two ranges of the same type and returns zero, one, or two rows with a `Range<T>` value. `multirange_minus_multi` accepts two `Range<T>[]` multirange values and returns zero or one row; the `Value` in that row contains the whole result `Range<T>[]`, even when it has several ranges. An empty result produces no rows. These functions do not replace scalar `range_difference`.
+
+```csharp
+var pieces = context.From(() => SqlFunctions.Postgres.range_minus_multi(left, cut))
+    .Select(row => row.Value).ToList();
+```

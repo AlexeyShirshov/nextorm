@@ -65,6 +65,92 @@ public sealed class PostgresWindowNullTreatmentLiveTests
         respect.Should().Throw<NotSupportedException>().WithMessage("*PostgreSQL 19*");
     }
 
+    [Fact]
+    public void WindowNullTreatment_OnPg19_InlineMatrix()
+    {
+        using var connection = PostgresContainer.OpenExternalPostgres19();
+        Seed(connection);
+        using var context = new Pg19Context(connection);
+        var e = context.From<D403WindowRow>();
+        var rows = e.OrderBy(x => x.Id).Select(x => new
+        {
+            LagDefault = SqlFunctions.Sql.lag(x.Value).Over(SqlFunctions.Sql.asc(() => x.Id)),
+            LagIgnore = SqlFunctions.Sql.lag(x.Value).IgnoreNulls().Over(SqlFunctions.Sql.asc(() => x.Id)),
+            LagRespect = SqlFunctions.Sql.lag(x.Value).RespectNulls().Over(SqlFunctions.Sql.asc(() => x.Id)),
+            LeadDefault = SqlFunctions.Sql.lead(x.Value).Over(SqlFunctions.Sql.asc(() => x.Id)),
+            LeadIgnore = SqlFunctions.Sql.lead(x.Value).IgnoreNulls().Over(SqlFunctions.Sql.asc(() => x.Id)),
+            LeadRespect = SqlFunctions.Sql.lead(x.Value).RespectNulls().Over(SqlFunctions.Sql.asc(() => x.Id)),
+            FirstDefault = SqlFunctions.Sql.first_value(x.Value).Over(SqlFunctions.Sql.asc(() => x.Id)),
+            FirstIgnore = SqlFunctions.Sql.first_value(x.Value).IgnoreNulls().Over(SqlFunctions.Sql.asc(() => x.Id)),
+            FirstRespect = SqlFunctions.Sql.first_value(x.Value).RespectNulls().Over(SqlFunctions.Sql.asc(() => x.Id)),
+            LastDefault = SqlFunctions.Sql.last_value(x.Value).Over(SqlFunctions.Sql.asc(() => x.Id)),
+            LastIgnore = SqlFunctions.Sql.last_value(x.Value).IgnoreNulls().Over(SqlFunctions.Sql.asc(() => x.Id)),
+            LastRespect = SqlFunctions.Sql.last_value(x.Value).RespectNulls().Over(SqlFunctions.Sql.asc(() => x.Id)),
+            NthDefault = SqlFunctions.Sql.nth_value(x.Value, 2).Over(SqlFunctions.Sql.asc(() => x.Id)),
+            NthIgnore = SqlFunctions.Sql.nth_value(x.Value, 2).IgnoreNulls().Over(SqlFunctions.Sql.asc(() => x.Id)),
+            NthRespect = SqlFunctions.Sql.nth_value(x.Value, 2).RespectNulls().Over(SqlFunctions.Sql.asc(() => x.Id)),
+        }).ToList();
+
+        rows.Select(x => x.LagDefault).Should().Equal(null, null, 10, null);
+        rows.Select(x => x.LagIgnore).Should().Equal(null, null, 10, 10);
+        rows.Select(x => x.LagRespect).Should().Equal(null, null, 10, null);
+        rows.Select(x => x.LeadDefault).Should().Equal(10, null, 30, null);
+        rows.Select(x => x.LeadIgnore).Should().Equal(10, 30, 30, null);
+        rows.Select(x => x.LeadRespect).Should().Equal(10, null, 30, null);
+        rows.Select(x => x.FirstDefault).Should().Equal(new int?[] { null, null, null, null });
+        rows.Select(x => x.FirstIgnore).Should().Equal(null, 10, 10, 10);
+        rows.Select(x => x.FirstRespect).Should().Equal(new int?[] { null, null, null, null });
+        rows.Select(x => x.LastDefault).Should().Equal(null, 10, null, 30);
+        rows.Select(x => x.LastIgnore).Should().Equal(null, 10, 10, 30);
+        rows.Select(x => x.LastRespect).Should().Equal(null, 10, null, 30);
+        rows.Select(x => x.NthDefault).Should().Equal(null, 10, 10, 10);
+        rows.Select(x => x.NthIgnore).Should().Equal(null, null, null, 30);
+        rows.Select(x => x.NthRespect).Should().Equal(null, 10, 10, 10);
+    }
+
+    [Fact]
+    public void WindowNullTreatment_OnPg19_NamedMatrix()
+    {
+        using var connection = PostgresContainer.OpenExternalPostgres19();
+        Seed(connection);
+        using var context = new Pg19Context(connection);
+        var e = context.From<D403WindowRow>();
+        var rows = e.Window("w", orderBy: [e.Asc(x => x.Id)]).OrderBy(x => x.Id).Select(x => new
+        {
+            LagDefault = SqlFunctions.Sql.lag(x.Value).Over("w"),
+            LagIgnore = SqlFunctions.Sql.lag(x.Value).IgnoreNulls().Over("w"),
+            LagRespect = SqlFunctions.Sql.lag(x.Value).RespectNulls().Over("w"),
+            LeadDefault = SqlFunctions.Sql.lead(x.Value).Over("w"),
+            LeadIgnore = SqlFunctions.Sql.lead(x.Value).IgnoreNulls().Over("w"),
+            LeadRespect = SqlFunctions.Sql.lead(x.Value).RespectNulls().Over("w"),
+            FirstDefault = SqlFunctions.Sql.first_value(x.Value).Over("w"),
+            FirstIgnore = SqlFunctions.Sql.first_value(x.Value).IgnoreNulls().Over("w"),
+            FirstRespect = SqlFunctions.Sql.first_value(x.Value).RespectNulls().Over("w"),
+            LastDefault = SqlFunctions.Sql.last_value(x.Value).Over("w"),
+            LastIgnore = SqlFunctions.Sql.last_value(x.Value).IgnoreNulls().Over("w"),
+            LastRespect = SqlFunctions.Sql.last_value(x.Value).RespectNulls().Over("w"),
+            NthDefault = SqlFunctions.Sql.nth_value(x.Value, 2).Over("w"),
+            NthIgnore = SqlFunctions.Sql.nth_value(x.Value, 2).IgnoreNulls().Over("w"),
+            NthRespect = SqlFunctions.Sql.nth_value(x.Value, 2).RespectNulls().Over("w"),
+        }).ToList();
+
+        rows.Select(x => x.LagDefault).Should().Equal(null, null, 10, null);
+        rows.Select(x => x.LagIgnore).Should().Equal(null, null, 10, 10);
+        rows.Select(x => x.LagRespect).Should().Equal(null, null, 10, null);
+        rows.Select(x => x.LeadDefault).Should().Equal(10, null, 30, null);
+        rows.Select(x => x.LeadIgnore).Should().Equal(10, 30, 30, null);
+        rows.Select(x => x.LeadRespect).Should().Equal(10, null, 30, null);
+        rows.Select(x => x.FirstDefault).Should().Equal(new int?[] { null, null, null, null });
+        rows.Select(x => x.FirstIgnore).Should().Equal(null, 10, 10, 10);
+        rows.Select(x => x.FirstRespect).Should().Equal(new int?[] { null, null, null, null });
+        rows.Select(x => x.LastDefault).Should().Equal(null, 10, null, 30);
+        rows.Select(x => x.LastIgnore).Should().Equal(null, 10, 10, 30);
+        rows.Select(x => x.LastRespect).Should().Equal(null, 10, null, 30);
+        rows.Select(x => x.NthDefault).Should().Equal(null, 10, 10, 10);
+        rows.Select(x => x.NthIgnore).Should().Equal(null, null, null, 30);
+        rows.Select(x => x.NthRespect).Should().Equal(null, 10, 10, 10);
+    }
+
     private static void Seed(NpgsqlConnection connection)
     {
         using var command = connection.CreateCommand();

@@ -28,6 +28,28 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     private readonly IPropertyMetadata? _identityColumn;
     private readonly bool _identityFunction;
     private readonly string? _outputIntoTable;
+    private InsertConflictSelect? _conflictSelect;
+
+    /// <summary>Returns the inserted row or the existing row matching the specified unique columns on PostgreSQL 19 or later.</summary>
+    /// <param name="keys">Selects the mapped columns of a unique index.</param>
+    /// <param name="condition">An optional condition on the existing row, evaluated only on conflict.</param>
+    /// <param name="lockMode">The row lock to request on conflict.</param>
+    /// <returns>A new terminal with the same returning projection and a conflict-select action.</returns>
+    public InsertReturningBuilder<TEntity, TResult> OnConflictDoSelect(
+        Expression<Func<TEntity, object?>> keys,
+        Expression<Func<TEntity, bool>>? condition,
+        ConflictSelectLock lockMode = ConflictSelectLock.None)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        if (_identityColumn is not null || _identityFunction || _outputIntoTable is not null)
+            throw new NotSupportedException("ON CONFLICT DO SELECT requires a row-returning projection.");
+
+        return new InsertReturningBuilder<TEntity, TResult>(
+            _insert, _returningColumns, _selectList, _oneColumn, projection: Projection)
+        {
+            _conflictSelect = new(_insert.ResolveConflictColumns(keys), lockMode, condition)
+        };
+    }
 
     internal InsertReturningBuilder(
         InsertBuilder<TEntity> insert,
@@ -193,6 +215,9 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
 
     private void EnsureOutputColumns()
     {
+        if (_conflictSelect is not null)
+            throw new NotSupportedException("ON CONFLICT DO SELECT cannot be combined with OUTPUT INTO.");
+
         if (_returningColumns.Count == 0)
             throw new NotSupportedException(
                 "OUTPUT ... INTO needs explicit output columns; use Returning()/ReturningKey()/Returning(projection) instead of the identity-function form.");
@@ -235,6 +260,9 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
 
     private InsertCommand BuildCommand()
     {
+        if (_conflictSelect is { } conflict)
+            return _insert.BuildConflictSelectCommand(_returningColumns, conflict);
+
         var outputInto = _outputIntoTable is null ? null : new OutputIntoClause(_outputIntoTable, _returningColumns);
         return _insert.BuildReturningCommand(_returningColumns, outputInto);
     }

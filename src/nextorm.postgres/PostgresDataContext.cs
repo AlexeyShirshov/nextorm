@@ -19,6 +19,7 @@ namespace NextORM.Postgres;
 public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsertNativeOptions, IBulkInsertPortableScope
 {
     private static readonly MethodInfo GetFieldValueMI = typeof(DbDataReader).GetMethod(nameof(DbDataReader.GetFieldValue))!;
+    private static readonly MethodInfo GetDateOnlyMI = GetFieldValueMI.MakeGenericMethod(typeof(DateOnly));
     private static readonly MethodInfo GetTimeSpanMI = GetFieldValueMI.MakeGenericMethod(typeof(TimeSpan));
     private static readonly MethodInfo IsDBNullMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
     private static readonly MethodInfo GetDataTypeNameMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetDataTypeName))!;
@@ -166,6 +167,9 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
             return new NpgsqlParameter(name, PostgresRange.ToDriverMultirange(value)) { NpgsqlDbType = PostgresRangeTypes.MultirangeDbTypeFor(boundType) };
         }
 
+        if (value is PgTid tid)
+            return new NpgsqlParameter(name, new NpgsqlTid(tid.BlockNumber, tid.OffsetNumber)) { NpgsqlDbType = NpgsqlDbType.Tid };
+
         // Npgsql rejects a null parameter value, so unset/null values must be passed as DBNull.
         var parameter = new NpgsqlParameter(name, value ?? DBNull.Value);
 
@@ -181,6 +185,9 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
         // In Npgsql oid/cid are also uint, but nextorm binds every uint as xid by design (for xmin).
         if (value is uint)
             parameter.NpgsqlDbType = NpgsqlDbType.Xid;
+        // CLR array type tests also match the signed equivalent (int[] as uint[]).
+        else if (value?.GetType() == typeof(uint[]) || value?.GetType() == typeof(uint?[]))
+            parameter.NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Xid;
 
         return parameter;
     }
@@ -277,6 +284,7 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
     /// <param name="column">The projected column being read.</param>
     /// <param name="param">The data-reader expression the accessor is built from.</param>
     /// <returns>An expression that reads the column value.</returns>
+    [ContextIndependentColumnMapping]
     public override Expression MapColumnExpression(SelectExpression column, Expression param)
     {
         var realType = Nullable.GetUnderlyingType(column.PropertyType) ?? column.PropertyType;
@@ -297,6 +305,19 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
         // converter keeps its precedence over the interval probe (it is handled by the base mapping).
         if (realType == typeof(TimeSpan) && column.Converter is null)
             return MapIntervalTimeSpanColumn(column, param);
+
+        if (realType == typeof(DateOnly) && column.Converter is null)
+        {
+            var index = Expression.Constant(column.Index);
+            var getter = Expression.Call(Expression.Convert(param, typeof(DbDataReader)), GetDateOnlyMI, index);
+            if (column.Nullable)
+                return Expression.Condition(Expression.Call(param, IsDBNullMI, index),
+                    Expression.Constant(null, column.PropertyType), Expression.Convert(getter, column.PropertyType));
+            if (column.DefaultOnNull)
+                return Expression.Condition(Expression.Call(param, IsDBNullMI, index),
+                    Expression.Default(column.PropertyType), getter);
+            return getter;
+        }
 
         return base.MapColumnExpression(column, param);
     }
@@ -746,6 +767,115 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
         var importer = await connection.BeginBinaryImportAsync(copyCommand, cancellationToken).ConfigureAwait(false);
         ApplyImporterTimeout(importer, timeout);
         return new NpgsqlBinaryCopySession(importer);
+    }
+
+    /// <summary>
+    /// Streams a relation through PostgreSQL 19 native <c>COPY TO STDOUT (FORMAT JSON)</c>.
+    /// A partitioned table is exported directly, including rows in its partitions.
+    /// </summary>
+    /// <param name="schema">The literal PostgreSQL schema name, without quoting.</param>
+    /// <param name="table">The literal PostgreSQL relation name, without quoting.</param>
+    /// <param name="destination">The caller-owned writer. This method does not flush or close it.</param>
+    /// <param name="forceArray">Whether PostgreSQL wraps all the rows in one JSON array.</param>
+    /// <param name="cancellationToken">Cancels the export and writes.</param>
+    /// <returns>A task that completes when all database output has been written.</returns>
+    /// <exception cref="NotSupportedException">The connected server is older than PostgreSQL 19.</exception>
+    public async Task CopyJson(string schema, string table, TextWriter destination, bool forceArray, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(schema);
+        ArgumentException.ThrowIfNullOrWhiteSpace(table);
+        ArgumentNullException.ThrowIfNull(destination);
+        if (schema.Contains('\0') || table.Contains('\0'))
+            throw new ArgumentException("COPY relation names cannot contain NUL characters.");
+
+        await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
+        var connection = (NpgsqlConnection)GetConnection();
+        if (connection.PostgreSqlVersion.Major < 19)
+            throw new NotSupportedException("Native JSON COPY export requires PostgreSQL 19 or later.");
+
+        using var identifiers = new NpgsqlCommandBuilder();
+        var qualifiedName = identifiers.QuoteIdentifier(schema) + "." + identifiers.QuoteIdentifier(table);
+        var options = forceArray ? "FORMAT JSON, FORCE_ARRAY" : "FORMAT JSON";
+        using var reader = await connection.BeginTextExportAsync(
+            $"COPY {qualifiedName} TO STDOUT ({options})", cancellationToken).ConfigureAwait(false);
+        var buffer = new char[4096];
+        int read;
+        while ((read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
+            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Streams native text or CSV input into a relation using PostgreSQL 19 COPY.</summary>
+    /// <param name="schema">The literal PostgreSQL schema name, without quoting.</param>
+    /// <param name="table">The literal PostgreSQL relation name, without quoting.</param>
+    /// <param name="source">The caller-owned reader containing PostgreSQL COPY text or CSV.</param>
+    /// <param name="csv">Select CSV instead of PostgreSQL text format.</param>
+    /// <param name="headerLines">The nonnegative number of leading headers discarded by PostgreSQL.</param>
+    /// <param name="setNullOnConversionError">Replace invalid field values with NULL instead of stopping.</param>
+    /// <param name="cancellationToken">Cancels the import and source reads.</param>
+    /// <returns>A task that completes when PostgreSQL has finished the COPY command.</returns>
+    /// <exception cref="NotSupportedException">The connected server is older than PostgreSQL 19.</exception>
+    public async Task CopyText(string schema, string table, TextReader source, bool csv, int headerLines, bool setNullOnConversionError, CancellationToken cancellationToken = default)
+    {
+        var headers = headerLines.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var onError = setNullOnConversionError ? ", ON_ERROR SET_NULL" : string.Empty;
+        await CopyTextCore(schema, table, source, csv, headerLines, 19, $"HEADER {headers}{onError}", cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Streams native text or CSV into PostgreSQL 18 or later, ignoring conversion errors up to a rejection limit.</summary>
+    /// <param name="schema">The literal PostgreSQL schema name, without quoting.</param>
+    /// <param name="table">The literal PostgreSQL relation name, without quoting.</param>
+    /// <param name="source">The caller-owned reader containing PostgreSQL COPY text or CSV.</param>
+    /// <param name="csv">Select CSV instead of PostgreSQL text format.</param>
+    /// <param name="rejectLimit">The positive maximum number of rows PostgreSQL can skip in one import.</param>
+    /// <param name="cancellationToken">Cancels the import and source reads.</param>
+    /// <returns>A task that completes when PostgreSQL has finished the COPY command.</returns>
+    /// <exception cref="PostgresException">The server rejects the COPY, for example when the limit is exceeded.</exception>
+    /// <exception cref="NotSupportedException">The connected server is older than PostgreSQL 18.</exception>
+    public async Task CopyTextWithRejectLimit(string schema, string table, TextReader source, bool csv, long rejectLimit, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rejectLimit);
+        var limit = rejectLimit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await CopyTextCore(schema, table, source, csv, 0, 18, $"ON_ERROR ignore, REJECT_LIMIT {limit}", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task CopyTextCore(string schema, string table, TextReader source, bool csv, int headerLines, int minimumMajor, string options, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(schema);
+        ArgumentException.ThrowIfNullOrWhiteSpace(table);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentOutOfRangeException.ThrowIfNegative(headerLines);
+        if (schema.Contains('\0') || table.Contains('\0'))
+            throw new ArgumentException("COPY relation names cannot contain NUL characters.");
+
+        await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
+        var connection = (NpgsqlConnection)GetConnection();
+        if (connection.PostgreSqlVersion.Major < minimumMajor)
+            throw new NotSupportedException($"Native text/CSV COPY import requires PostgreSQL {minimumMajor} or later.");
+
+        using var identifiers = new NpgsqlCommandBuilder();
+        var qualifiedName = identifiers.QuoteIdentifier(schema) + "." + identifiers.QuoteIdentifier(table);
+        var format = csv ? "CSV" : "TEXT";
+        var buffer = new char[4096];
+        var writer = await connection.BeginTextImportAsync(
+            $"COPY {qualifiedName} FROM STDIN (FORMAT {format}, {options})", cancellationToken).ConfigureAwait(false);
+        try
+        {
+            int read;
+            while ((read = await source.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
+                await writer.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+
+            await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch
+        {
+            // Disposing an active text writer completes COPY. Abort instead so that input
+            // interrupted by a reader failure or cancellation is not accepted as a prefix.
+            await writer.CancelAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        await writer.DisposeAsync().ConfigureAwait(false);
     }
 
     private static void ApplyImporterTimeout(NpgsqlBinaryImporter importer, TimeSpan? timeout)

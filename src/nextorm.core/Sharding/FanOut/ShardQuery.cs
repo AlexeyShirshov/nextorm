@@ -9,8 +9,8 @@ namespace NextORM.Core;
 /// <remarks>
 /// A shard (server) is a dynamic deployment detail and never appears here. Buckets are the stable unit:
 /// the result is an array whose cardinality is the configured bucket count, and each element holds the
-/// rows (or the scalar) produced for that bucket. Buckets sharing a shard run sequentially on that
-/// shard's connection; different shards run in parallel, up to the configured limit. The library never
+/// rows (or the scalar) produced for that bucket. Buffered row reads can batch the queries sharing
+/// a shard connection; different shards run in parallel, up to the configured limit. The library never
 /// merges, orders or aggregates across buckets — that is the caller's decision.
 /// </remarks>
 /// <typeparam name="TEntity">The mapped entity selected from every bucket.</typeparam>
@@ -64,23 +64,18 @@ public sealed class ShardQuery<TEntity>
     /// <returns>
     /// One element per bucket, in <see cref="Buckets"/> order; each element holds that bucket's rows.
     /// </returns>
-    public List<TEntity>[] ToList() => RunEach(static query => query.ToList());
+    public List<TEntity>[] ToList()
+        => ShardQueryExecution.Materialize(_source, _buckets, _bucketOwners, _parallelism,
+            static query => query.ToParentCommand(), static query => query.ToList());
 
     /// <summary>Runs the query once per bucket and returns one vector per bucket.</summary>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
     /// <returns>
     /// One element per bucket, in <see cref="Buckets"/> order; each element holds that bucket's rows.
     /// </returns>
-    public async Task<List<TEntity>[]> ToListAsync(CancellationToken cancellationToken = default)
-    {
-        var results = new List<TEntity>[_buckets.Count];
-        await RunEachAsync(
-            static (query, token) => query.ToListAsync(token),
-            (position, rows) => results[position] = rows,
-            cancellationToken).ConfigureAwait(false);
-
-        return results;
-    }
+    public Task<List<TEntity>[]> ToListAsync(CancellationToken cancellationToken = default)
+        => ShardQueryExecution.MaterializeAsync(_source, _buckets, _bucketOwners, _parallelism,
+            static query => query.ToParentCommand(), static (query, token) => query.ToListAsync(token), cancellationToken);
 
     /// <summary>Runs the query once per bucket and returns one vector per bucket.</summary>
     /// <returns>
@@ -131,19 +126,6 @@ public sealed class ShardQuery<TEntity>
 
     private TResult[] RunEach<TResult>(Func<EntityBuilder<TEntity>, TResult> run)
         => ShardQueryExecution.RunEach(_source, _buckets, _bucketOwners, _parallelism, run);
-
-    private Task RunEachAsync<TResult>(
-        Func<EntityBuilder<TEntity>, CancellationToken, Task<TResult>> run,
-        Action<int, TResult> store,
-        CancellationToken cancellationToken)
-        => ShardQueryExecution.RunEachAsync(
-            _source,
-            _buckets,
-            _bucketOwners,
-            _parallelism,
-            run,
-            store,
-            cancellationToken);
 }
 
 /// <summary>
@@ -184,7 +166,9 @@ public sealed class ShardQuery<TEntity, TResult>
     /// One element per bucket, in <see cref="ShardQuery{TEntity}.Buckets"/> order; each holds that
     /// bucket's projected rows.
     /// </returns>
-    public List<TResult>[] ToList() => RunEach(query => query.Select(_selector).ToList());
+    public List<TResult>[] ToList()
+        => ShardQueryExecution.Materialize(_source, _buckets, _bucketOwners, _parallelism,
+            query => query.Select(_selector), query => query.Select(_selector).ToList());
 
     /// <summary>Runs the projection once per bucket and returns one vector per bucket.</summary>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
@@ -192,16 +176,9 @@ public sealed class ShardQuery<TEntity, TResult>
     /// One element per bucket, in <see cref="ShardQuery{TEntity}.Buckets"/> order; each holds that
     /// bucket's projected rows.
     /// </returns>
-    public async Task<List<TResult>[]> ToListAsync(CancellationToken cancellationToken = default)
-    {
-        var results = new List<TResult>[_buckets.Count];
-        await RunEachAsync(
-            (query, token) => query.Select(_selector).ToListAsync(token),
-            (position, rows) => results[position] = rows,
-            cancellationToken).ConfigureAwait(false);
-
-        return results;
-    }
+    public Task<List<TResult>[]> ToListAsync(CancellationToken cancellationToken = default)
+        => ShardQueryExecution.MaterializeAsync(_source, _buckets, _bucketOwners, _parallelism,
+            query => query.Select(_selector), (query, token) => query.Select(_selector).ToListAsync(token), cancellationToken);
 
     /// <summary>Runs the projection once per bucket and returns one vector per bucket.</summary>
     /// <returns>
@@ -248,17 +225,4 @@ public sealed class ShardQuery<TEntity, TResult>
 
     private TValue[] RunEach<TValue>(Func<EntityBuilder<TEntity>, TValue> run)
         => ShardQueryExecution.RunEach(_source, _buckets, _bucketOwners, _parallelism, run);
-
-    private Task RunEachAsync<TValue>(
-        Func<EntityBuilder<TEntity>, CancellationToken, Task<TValue>> run,
-        Action<int, TValue> store,
-        CancellationToken cancellationToken)
-        => ShardQueryExecution.RunEachAsync(
-            _source,
-            _buckets,
-            _bucketOwners,
-            _parallelism,
-            run,
-            store,
-            cancellationToken);
 }

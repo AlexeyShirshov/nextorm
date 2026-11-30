@@ -2840,21 +2840,6 @@ public class SqlGenerationTests
     }
 
     [Fact]
-    public void WithTies_ExtremeRowDispatch_ShouldNotBypassOffsetRejection()
-    {
-        using var ctx = SqlServerTestContext.Create();
-        var e = ctx.From<IComplexEntity>();
-
-        // The extreme-row lowering rejects paging before any dialect pager runs, so ties plus a positive
-        // offset cannot reach the renderer through this dispatch either.
-        var command = e.Offset(1).Limit(2).WithTies().SelectWhereMaxOld(x => x.Int).ToCommand();
-
-        FluentActions.Invoking(() => Prepare(ctx, command))
-            .Should().Throw<BuildSqlCommandException>()
-            .WithMessage("SelectWhereMax/SelectWhereMin cannot be combined with paging.");
-    }
-
-    [Fact]
     public void WithTies_WithoutLimit_ShouldThrow()
     {
         using var ctx = SqlServerTestContext.Create();
@@ -3650,35 +3635,6 @@ public class SqlGenerationTests
         start += marker.Length;
         var end = sql.IndexOf(" from ", start, StringComparison.Ordinal);
         return end < 0 ? sql[start..] : sql[start..end];
-    }
-
-    [Fact]
-    public void SelectWhereMax_GlobalOne_ShouldRenderRowNumberFilteredToTheSingleExtreme()
-    {
-        using var ctx = SqlServerTestContext.Create();
-        var e = ctx.From<IComplexEntity>();
-
-        var norm = Dequoted(SqlOf(ctx, e.SelectWhereMaxOld(x => x.Int).Select(x => new { x.Id })));
-
-        norm.Should().Contain("row_number() over (order by nullableint desc)");
-        norm.Should().Contain("= 1");
-        norm.Should().Contain("nullableint is not null");
-        OuterSelectList(norm).Should().NotContain("__nextorm_rn");
-    }
-
-    [Fact]
-    public void SelectWhereMax_Projection_ShouldProjectTheExtremeRowAndDropTheRank()
-    {
-        using var ctx = SqlServerTestContext.Create();
-        var e = ctx.From<IComplexEntity>();
-
-        var norm = Dequoted(SqlOf(ctx, e.SelectWhereMaxOld(x => x.Int, x => new { x.Id, x.String })));
-
-        norm.Should().Contain("row_number() over (order by nullableint desc)");
-        norm.Should().Contain("= 1");
-        norm.Should().Contain("nullableint is not null");
-        OuterSelectList(norm).Should().Contain("id").And.Contain("somestring");
-        OuterSelectList(norm).Should().NotContain("__nextorm_rn");
     }
 
     // ---- Tuple / row constructor (#126): SQL Server has no row type at all ----

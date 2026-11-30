@@ -143,10 +143,34 @@ and PostgreSQL 17+ `RETURNING target.<col>`. MySQL/MariaDB have no row-returning
 `.Returning()` there throws `NotSupportedException`; SQLite and ClickHouse still reject the full
 `MERGE` (and the server must be PostgreSQL 15+ for the general `MERGE` statement itself).
 
+### Capture merged rows in an existing table
+
+On SQL Server, import `NextORM.SqlServer` and use `Returning(...)` to select the mapped columns to capture:
+
+```csharp
+var result = ctx.CreateMergeBuilder<IMergeEntity>()
+    .Using(sourceRows).OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
+    .Returning(row => new { row.Id, row.Name });
+
+result.OutputInto("merge_audit").Execute();
+// Or, instead of executing the preceding line:
+var affectedRows = result.OutputIntoThenOutput("merge_audit").ToList();
+```
+
+Create `merge_audit` first with an `action` column that accepts `nvarchar(10)` and columns
+named and typed like the mapped fields in the projection. `$action` goes to `action`; the
+projected `inserted` values go to their mapped columns in projection order. The second form
+returns only the affected rows' projected values, without `$action`, in unspecified order.
+It does not read old rows from the capture table. `OutputInto` returns only an affected-row count.
+
+Use a bare, unqualified target name and follow SQL Server's `OUTPUT INTO` target restrictions.
+These terminals are standalone and support `INSERT` and `UPDATE` branches only, without
+active global filters. They reject other providers, other branches, and a projection mapped
+to the reserved capture column `action`. Use the separate batch API for table variables.
+
 ### Capturing the merged rows (batch only)
 
-There is **no fluent `OutputInto`/`OutputIntoThenOutput` on the MERGE builder**. The only capture form is
-the batch one: `BatchBuilder.OutputIntoTableVariable(mergeTerminal, "@t", definitions)` emits
+For a same-batch table variable, `BatchBuilder.OutputIntoTableVariable(mergeTerminal, "@t", definitions)` emits
 `DECLARE @t TABLE (...); MERGE ... OUTPUT ... INTO @t (...)` as one statement, and a later step of the
 same batch reads the captured rows with `FromOutput<TResult>`/`FromOutputTable`. See
 [Batch-scoped capture](17-insert-statement.md#batch-scoped-capture-batchbuilderoutputintotablevariable).
@@ -159,6 +183,38 @@ The remaining SQL Server restrictions of the form are unchanged: the full `MERGE
 PostgreSQL 15+, which has no capture); `THEN DO NOTHING` does not exist on SQL Server; a
 `WHEN NOT MATCHED BY SOURCE` condition may reference only the target row; a matched branch may not rewrite
 the match key; and a database-generated column cannot be an assignment target.
+
+## Return explicit MERGE row images on PostgreSQL 18
+
+Use [raw SQL](14-raw-sql.md) with PostgreSQL 18 `MERGE ... RETURNING old.column, new.column` to request both target images. UPDATE has both images; INSERT has SQL NULL for the missing old image; DELETE has SQL NULL for the missing new image. Map both values to nullable properties when the statement can take different actions. The ordinary builder `Returning` API is unchanged. Raw SQL does not apply NextORM global filters: include the predicates the operation requires and bind input through `ProcedureParameter`:
+
+```csharp
+using var result = context.ExecuteRaw(
+    """
+    MERGE INTO orders AS t
+    USING (VALUES (@id, @amount, @remove)) AS s(id, amount, remove_row)
+    ON t.id = s.id
+    WHEN MATCHED AND s.remove_row THEN DELETE
+    WHEN MATCHED THEN UPDATE SET amount = s.amount
+    WHEN NOT MATCHED AND NOT s.remove_row THEN INSERT (id, amount) VALUES (s.id, s.amount)
+    RETURNING s.id, old.amount AS before_amount, new.amount AS after_amount
+    """, new ProcedureParameter("id", 1), new ProcedureParameter("amount", 15),
+    new ProcedureParameter("remove", false));
+var images = result.Read<MergeImages>();
+```
+
+```csharp
+public sealed class MergeImages
+{
+    public int Id { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("before_amount")]
+    public int? BeforeAmount { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.Column("after_amount")]
+    public int? AfterAmount { get; set; }
+}
+```
 
 ## Column assignments (expressions)
 
@@ -266,28 +322,27 @@ insert into simple_entity (id, name) values (@p0, @p1) on conflict (id) do updat
 
 ## Runtime mapping variant
 
-Use `WithVariant(MappingVariant)` when the same entity mapping targets a tenant- or shard-specific table. The variant selects metadata for this command only; it does not change the context's default mapping. Entity, batch and query sources can use the same variant:
+Pass a `MappingVariant` to `CreateMergeBuilder<T>` to merge into a tenant- or shard-specific table.
+The variant selects the target metadata for this command only; it does not change the context's
+default mapping. To read a query source under the same variant, also pass it to the source's `From`:
 
 ```csharp
 var variant = new MappingVariant("tenant_a");
-ctx.CreateMergeBuilder<Order>()
+ctx.CreateMergeBuilder<Order>(variant)
     .Using(order)
     .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
-    .WithVariant(variant)
     .Merge();
 ```
 
-A **sharded** merge must pass the variant explicitly: the builder resolves its scope from the entity type
-only, never from the source values, so a merge without `WithVariant(...)` throws instead of writing the
-default table. The variant is the bucket, so merge one bucket at a time:
+For a **sharded** merge, pass the bucket variant explicitly. The builder does not infer the bucket
+from the source values and throws if you omit the variant. Merge one bucket at a time:
 
 ```csharp
 foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
 {
-    ctx.CreateMergeBuilder<Order>()
+    ctx.CreateMergeBuilder<Order>(entitiesPerBucket.Variant)
         .Using(entitiesPerBucket.Rows)
         .OnKeys().WhenMatchedUpdate().WhenNotMatchedInsert()
-        .WithVariant(entitiesPerBucket.Variant)   // this bucket's table on its shard
         .Merge();
 }
 ```
@@ -295,7 +350,8 @@ foreach (var entitiesPerBucket in ctx.GroupByBucket(orders))
 Buckets, their physical names and the shard-key rules are described in
 [Sharding and horizontal partitioning](35-sharding-and-horizontal-partitioning.md).
 
-`CreateTruncateBuilder<TEntity>()` resolves the context's configured entity variant as well, so the truncate target uses the corresponding table and schema.
+Pass a variant to `CreateTruncateBuilder<TEntity>(variant)` to truncate that variant's table.
+Without an explicit variant, the factory uses the context resolver.
 
 The variant itself — its resolver, the metadata provider that derives table/schema/column names and the
 isolation it guarantees — is described in [Runtime mapping variant](33-runtime-mapping-variant.md).
@@ -319,7 +375,7 @@ isolation it guarantees — is described in [Runtime mapping variant](33-runtime
 * **A `WHEN NOT MATCHED BY SOURCE` condition is target-only on SQL Server.** SQL Server's `MERGE` does not expose a source alias in that clause, so the condition may only reference the target row.
 * **Server-side query source.** `Using(ctx.From<T>().Where(...))` / `Using(QueryCommand<T>)` is accepted by the full-`MERGE` form only; the key-upsert providers fall back to a `VALUES` batch.
 * **PostgreSQL 15+ is a server prerequisite.** nextorm does not discover or configure the server version and performs no version read; it renders the general `MERGE` from the dialect's capability flags alone, and an older server rejects the statement itself. There is no client-side "PostgreSQL < 15 refuses" guard.
-* **Mutations are not prepared or plan-cached.** Optimisation in nextorm targets read-only queries only (`Prepare`, the implicit plan cache, benchmarks); a merge always renders and executes one command per call.
+* **Mutations are not prepared or plan-cached.** Optimisation in nextorm targets read-only queries only (`PrepareBuffered`, the implicit plan cache, benchmarks); a merge always renders and executes one command per call.
 * **Affected-row count.** `Merge()`/`MergeAsync()` return the number of rows the provider reports.
 * **Global query filters and the merge target.** A filter declared for the entity type is not injected
   through a source `FROM`; the incoming source rows of every branch of the supported full `MERGE`

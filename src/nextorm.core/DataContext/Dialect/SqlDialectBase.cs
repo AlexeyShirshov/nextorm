@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Text;
 
@@ -12,6 +13,12 @@ namespace NextORM.Core;
 public abstract class SqlDialectBase : ISqlDialect
 {
     internal virtual bool SupportsWindowNullTreatment => false;
+
+    internal virtual bool SupportsMembershipArray(Type elementType) => false;
+
+    internal virtual int GetParameterLimit(DbConnection connection) => int.MaxValue;
+
+    internal virtual bool HasPerStatementParameterLimit => false;
 
     /// <inheritdoc/>
     public virtual string ConcatStringOperator => "+";
@@ -322,17 +329,16 @@ public abstract class SqlDialectBase : ISqlDialect
     /// <summary>Defaults to <c>null</c>; PostgreSQL opts into <c>DISTINCT ON</c>.</summary>
     public virtual IDistinctOnRenderer? DistinctOn => null;
 
-    /// <summary>Defaults to <c>null</c>; a dialect with a native <c>SelectWhereMax</c>/<c>SelectWhereMin</c> strategy opts in.</summary>
-    public virtual IExtremeRowRenderer? ExtremeRowRenderer => null;
-
-    /// <summary>Defaults to <c>false</c>; every built-in dialect opts into <c>SelectWhereMax</c>/<c>SelectWhereMin</c>.</summary>
-    public virtual bool SupportsSelectWhereMinMax => false;
-
     /// <summary>
     /// Wraps the rendered table-function call, or returns it unchanged. ClickHouse uses it to cast the
     /// unsigned <c>numbers</c> column to a type the row reader supports.
     /// </summary>
     public virtual string WrapTableFunction(string name, string call) => call;
+
+    /// <summary>Renders a TVF source with the appended server-generated ordinality column.</summary>
+    internal virtual string RenderTableFunctionWithOrdinality(string name, string call, IReadOnlyList<string> arguments,
+        string? columnDefinitions, bool builtIn, KeywordCase keywordCase)
+        => throw new NotSupportedException("WITH ORDINALITY on a table function is not supported by this provider.");
 
     /// <summary>
     /// Wraps the rendered table-function call with its structured, already-rendered arguments, or
@@ -1089,6 +1095,10 @@ public abstract class SqlDialectBase : ISqlDialect
 
     /// <summary>Defaults to <c>false</c>; PostgreSQL and SQLite 3.24+ opt into <c>ON CONFLICT ... DO UPDATE</c>.</summary>
     public virtual bool SupportsOnConflict => false;
+    internal virtual bool SupportsOnConflictDoSelect => false;
+    internal virtual bool SupportsTemporalRandom => false;
+    internal virtual bool SupportsTidAccessors => false;
+    internal virtual bool SupportsErrorOnNull => false;
     /// <summary>Renders <c> ON CONFLICT (&lt;keys&gt;) DO UPDATE SET </c>; only reached through a dialect that set <see cref="SupportsOnConflict"/>.</summary>
     public virtual string MakeOnConflict(IReadOnlyList<string> keys, KeywordCase keywordCase = KeywordCase.Lower) => Kw(keywordCase, " on conflict (") + string.Join(", ", keys) + Kw(keywordCase, ") do update set ");
     /// <summary>Defaults to <c>false</c>; MySQL and MariaDB opt into <c>ON DUPLICATE KEY UPDATE</c>.</summary>
@@ -1166,6 +1176,22 @@ public abstract class SqlDialectBase : ISqlDialect
 
     /// <summary>Defaults to <c>true</c>; ClickHouse renders its <c>ALTER TABLE ... DELETE</c> mutation through <see cref="MakeDeleteHead"/>.</summary>
     public virtual bool SupportsDelete => true;
+
+    internal bool SupportsTempViews => TemporaryViewSchema is not null;
+
+    internal virtual string? TemporaryViewSchema => null;
+
+    // A qualified read is independent if the backend keeps batch-created temporary
+    // tables and views out of this schema.
+    internal virtual bool IsBatchReadSchemaIsolatedFromTemporarySources(string schema) => false;
+
+    // Supply a comparer only when plain ASCII identifiers undergo no name normalization
+    // that the comparer does not account for, such as truncation.
+    internal virtual StringComparer? BatchTemporaryNameComparer => null;
+
+    internal virtual bool SupportsEmptyTempTables => false;
+
+    internal virtual bool SupportsTempTableWithoutRowId => false;
 
     internal virtual bool SupportsBoundedDelete => false;
 

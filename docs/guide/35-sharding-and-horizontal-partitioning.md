@@ -57,7 +57,7 @@ and it stays on the context connection — the same `false` any other topology r
 
 ## Declare a shard key
 
-A shard key is one or more readable instance properties. Declare it with the attribute:
+A shard key is one or more readable instance properties. You can declare it with an attribute:
 
 ```csharp
 [ShardKey(nameof(Tenant))]
@@ -68,6 +68,23 @@ public sealed class Order
     public decimal Total { get; set; }
 }
 ```
+
+To declare the key without an attribute, call `HasShardKey` when you first map the entity
+in a context configured with `UseSharding`:
+
+```csharp
+var orders = context.From<Order>(map => map.HasShardKey(x => x.Tenant));
+var shipments = context.From<Shipment>(map =>
+    map.HasShardKey(x => new { x.Tenant, x.Region }));
+```
+
+For a composite key, list the properties in key order. The mapping is process-wide: configure it
+before the first read or write of that entity type. The default router prefers `HasShardKey` to
+`[ShardKey]`. If you pass a custom `IShardKeyProvider` to `UseSharding`, that provider defines the key
+instead.
+
+Fluent shard-key mappings don't expire. If you call `DataContextCache.Clear()`, register the mapping
+again before using the entity.
 
 The key values are hashed with a fixed, deterministic, non-cryptographic function, so the same key
 resolves to the same bucket in every process and after a restart. Supported value types are `int`,
@@ -159,7 +176,7 @@ the bucket's physical name, bind the entity to the raw source and use one of the
 ```csharp
 var top = context.FromSql("select Id, Tenant, Total from {qualified} where Total > @min", new { min = 100 })
     .BindEntity<Order>(["Id", "Tenant", "Total"])
-    .WithShardKey(tenant)                    // or .WithVariant(...) for an explicit bucket
+    .WithShardKey(tenant)                    // or pass an explicit bucket variant to From
     .Select(order => new { order.Id, order.Total })
     .OrderByDescending(row => row.Total)
     .ToList();
@@ -230,7 +247,7 @@ The bucket also works from an explicit key or variant:
 
 ```csharp
 context.From<Order>().WithShardKey(tenant).ToList();
-context.From<Order>().WithVariant(new MappingVariant("512")).ToList();   // the bucket number as text
+context.From<Order>(new MappingVariant("512")).ToList();   // the bucket number as text
 ```
 
 `WithShardKey` takes one value per key property, in the declared order; the section
@@ -248,7 +265,7 @@ property — and returns a builder whose variant is the bucket that tuple hashes
 
 ```csharp
 context.From<Order>().WithShardKey(tenant);          // Order declares [ShardKey(nameof(Tenant))]
-// the same as: context.From<Order>().WithVariant(router.ResolveShard(typeof(Order), [tenant]))
+// the same as: context.From<Order>(router.ResolveShard(typeof(Order), [tenant]))
 ```
 
 A composite key takes one value per property, in the declared order:
@@ -260,7 +277,7 @@ public sealed class Shipment { /* ... */ }
 context.From<Shipment>().WithShardKey(tenant, region);
 ```
 
-* The order is the attribute's, or the one of the custom `IShardKeyProvider` passed to
+* The order comes from `HasShardKey`, `[ShardKey]`, or the custom `IShardKeyProvider` passed to
   `UseSharding(topology, keyProvider)`.
 * The value count must match the key exactly, and `null` is a value like any other.
 * The value **types** are part of the key: `int 5` and `long 5` hash to different buckets, and only
@@ -268,7 +285,7 @@ context.From<Shipment>().WithShardKey(tenant, region);
   `decimal` are supported. An enum, `uint`, `double`, `float` or `char` key property throws
   `ArgumentException` instead of hashing.
 * It returns a new builder: the one you called it on stays unscoped. When you already know the bucket,
-  `WithVariant(new MappingVariant("512"))` is the same thing.
+  `From<Order>(new MappingVariant("512"))` is the same thing.
 
 ### Ask the context for a bucket
 
@@ -280,7 +297,7 @@ configured at all:
 var router = context.GetShardRouter();             // throws when the context is not sharded
 
 int bucket = router.GetBucket(order);              // from an instance: reads the key properties
-MappingVariant variant = router.GetScope(bucket);    // that bucket as a variant, ready for WithVariant
+MappingVariant variant = router.GetScope(bucket);    // that bucket as a variant
 
 var same  = router.ResolveShard(typeof(Order), [order.Tenant]);   // from explicit values
 var shard = router.GetShard(bucket);                              // "pg-2"
@@ -322,7 +339,7 @@ foreach (var entitiesPerBucket in context.GroupByBucket(orders))
 {
     context.CreateBatchBuilder()
         .Insert(context.CreateInsertBuilder<Order>().Values(entitiesPerBucket.Rows))
-        .Query(context.From<Order>().WithVariant(entitiesPerBucket.Variant).Select(order => order.Id))
+        .Query(context.From<Order>(entitiesPerBucket.Variant).Select(order => order.Id))
         .ToList();                   // every step on that bucket's shard, one round trip
 }
 ```
@@ -400,7 +417,11 @@ materialize every bucket at once.
 
 The fan-out groups buckets by their owning shard:
 
-- buckets that share a shard run **sequentially** on that shard's single connection;
+- `ToList` and `ToArray` (including their async versions) batch eligible queries that share a
+  shard connection when the provider supports it. Each bucket still has its own result set.
+  Generated parameter names include the bucket's mapping variant. When batching doesn't apply,
+  for example because a query uses caller-supplied SQL parameter names that can't be scoped to the
+  bucket, queries run sequentially on that shard;
 - different shards run **in parallel**, up to a limit that defaults to the number of shards;
 - `AcrossBuckets(parallelism: 1)` serializes the whole fan-out; the value is clamped to
   `[1, shardCount]`.
@@ -448,8 +469,9 @@ The topology name sharding rules refer to is `"sharding"`.
 A batch and a lazy temporary table are one session each, so they are routed as a unit: a batch whose
 steps all belong to one bucket runs on that bucket's shard, and a temporary-table read of bucket `b`
 must give its source query the variant `b` as well — the `CREATE ... AS SELECT` and the read then share the
-shard ([One batch, one topology](34-routing-data-to-topologies.md#one-batch-one-topology)). A batch
-that would span two buckets is rejected; run one batch per bucket.
+shard ([One batch, one topology](34-routing-data-to-topologies.md#one-batch-one-topology)).
+When you build a batch with `CreateBatchBuilder()`, run one batch per bucket: the builder rejects
+steps from different buckets.
 
 ## Limitations
 
@@ -461,6 +483,7 @@ that would span two buckets is rejected; run one batch per bucket.
   keep a bucket table on the old server are out of scope.
 - A `params`-supplied value that only exists at execution time cannot be extracted from the predicate;
   capture the value in a closure, call `WithShardKey(...)`, or fan out.
-- Bulk insert (`BulkInsertBuilder`) is not shard-aware in this version.
+- For [bulk inserts](22-bulk-insert.md), pass one bucket's `MappingVariant` and supply only rows
+  for that bucket. Bulk insert doesn't split rows across shards.
 - `ExecuteRaw`/`ExecuteProcedure` run on the context connection and carry no variant: address a bucket's
   table on its shard with `FromSql` under a variant, or with a context already pointed at that shard.

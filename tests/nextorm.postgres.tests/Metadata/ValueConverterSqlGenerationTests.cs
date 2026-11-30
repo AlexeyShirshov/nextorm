@@ -129,8 +129,9 @@ public class ValueConverterSqlGenerationTests
             .Where(x => new[] { SqlGenState.Active, SqlGenState.Closed }.Contains(x.State))
             .ToCommand());
 
-        prepared.DbCommand.CommandText.Should().Contain("state in (");
-        prepared.DbCommand.Parameters.Cast<DbParameter>().Select(p => p.Value).Should().Equal("Active", "Closed");
+        prepared.DbCommand.CommandText.Should().Contain("state = any(@p0)");
+        prepared.DbCommand.Parameters.Cast<DbParameter>().Should().ContainSingle()
+            .Which.Value.Should().BeOfType<string[]>().Which.Should().Equal("Active", "Closed");
     }
 
     [Fact]
