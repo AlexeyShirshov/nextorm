@@ -1934,6 +1934,50 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public async Task NativeBatchReusesGuidProjectionsAndDistinguishesEmptyFromNull()
+    {
+        using var context = OpenDatabase();
+        context.GetConnection().CanCreateBatch.Should().BeTrue();
+        context.Dialect.BatchUsesJoinedCommand.Should().BeFalse();
+        var token = TestContext.Current.CancellationToken;
+        await using (var setup = context.CreateCommand("""
+            CREATE TEMP TABLE batch_cache_419_guids (
+                id INTEGER PRIMARY KEY, identifier UUID NOT NULL, optional_identifier UUID
+            );
+            INSERT INTO batch_cache_419_guids VALUES
+                (1, '00000000-0000-0000-0000-000000000000', NULL),
+                (2, 'c6ee151e-dcec-4565-b572-35a502fa93cd', '00000000-0000-0000-0000-000000000000');
+            """))
+        {
+            await setup.ExecuteNonQueryAsync(token);
+        }
+
+        Task<List<Guid?>> ReadOptional(int id) => context.CreateBatchBuilder()
+            .Query(context.From<GuidRow>().Where(row => row.Id == id).Select(row => row.OptionalIdentifier))
+            .ToListAsync(token);
+        (await ReadOptional(1)).Should().Equal(new Guid?[] { null });
+        var templates = context.BatchReadTemplateHits;
+        (await ReadOptional(2)).Should().Equal(Guid.Empty);
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        async Task<(Guid Identifier, Guid? OptionalIdentifier)> ReadBoth(int id)
+        {
+            var rows = await context.CreateBatchBuilder()
+                .Query(context.From<GuidRow>().Where(row => row.Id == id)
+                    .Select(row => new { row.Identifier, row.OptionalIdentifier }))
+                .ToListAsync(token);
+            var row = rows.Should().ContainSingle().Which;
+            return (row.Identifier, row.OptionalIdentifier);
+        }
+
+        (await ReadBoth(1)).Should().Be((Guid.Empty, (Guid?)null));
+        (await ReadBoth(2)).Should().Be((Guid.Parse("c6ee151e-dcec-4565-b572-35a502fa93cd"), (Guid?)Guid.Empty));
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
     public async Task NativeBatchRebindsDirectAndNegatedDecimalComparisons()
     {
         using var context = OpenDatabase();
@@ -2332,6 +2376,19 @@ public sealed class PostgresExplicitBatchExecutableCacheTests
     private sealed class PublicSchema { }
     private sealed class ApplicationSchema { }
     private sealed class TemporarySchema { }
+
+    [Table("batch_cache_419_guids")]
+    private sealed class GuidRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("identifier")]
+        public Guid Identifier { get; set; }
+
+        [Column("optional_identifier")]
+        public Guid? OptionalIdentifier { get; set; }
+    }
 
     [Table("batch_cache_419")]
     private sealed class Row

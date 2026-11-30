@@ -47,6 +47,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **Mapped nullable integer projections.** Reuse direct `int?`, `long?`, `short?`, and `byte?` columns in scalar and flat mapped projections. Keep nullable comparisons and computed operands on the existing path.
 - [x] **Mapped floating-point projections.** Reuse direct `float`, `double`, `float?`, and `double?` columns in scalar and flat mapped projections. Keep floating-point comparisons, arithmetic, and name-only accessors on the existing path.
 - [x] **Mapped timestamp projections.** Reuse direct `DateTime` and `DateTime?` columns in scalar and flat mapped projections. Keep timestamp comparisons, computed projections, and name-only accessors on the existing path.
+- [x] **Mapped GUID projections.** Reuse direct `Guid` and `Guid?` columns in scalar and flat mapped projections. Keep GUID comparisons, computed projections, and name-only accessors on the existing path.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -318,3 +319,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - SQLite reused both caches for a scalar nullable timestamp with a different bound ID. After an update and a move, it reused L1, missed L2, and read the current `NULL`. PostgreSQL reused L1 and the complete native batch for a flat projection of timestamp and nullable timestamp columns, returning the newly selected row.
 - The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 126 selected cases: 77 SQLite, 22 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and two MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## Mapped GUID projection evidence
+
+- PostgreSQL reused the L1 template and the complete native batch for scalar and flat UUID projections. The repeat selected a different row, returned its current UUID, and distinguished `Guid.Empty` from `NULL`.
+- The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 127 selected cases: 77 SQLite, 23 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and two MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips.
