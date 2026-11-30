@@ -100,8 +100,13 @@ internal static class BatchReadExpression
     // A direct mapped projection doesn't bind these values or run comparison/literal lowering.
     // A named decimal projection passes the same direct-column check separately.
     private static bool IsAdditionalMappedProjectionType(Type type)
-        => type == typeof(string) || type == typeof(decimal) || type == typeof(decimal?)
-            || Nullable.GetUnderlyingType(type) is { } underlying && IsScalar(underlying);
+    {
+        var underlying = Nullable.GetUnderlyingType(type);
+        var valueType = underlying ?? type;
+        return valueType == typeof(string) || valueType == typeof(decimal)
+            || valueType == typeof(float) || valueType == typeof(double)
+            || (underlying is not null && IsScalar(underlying));
+    }
 
     private static bool IsNamedDecimalProjection(Expression expression)
         => expression is MethodCallExpression { Method.Name: nameof(TableAlias.GetDecimal) }

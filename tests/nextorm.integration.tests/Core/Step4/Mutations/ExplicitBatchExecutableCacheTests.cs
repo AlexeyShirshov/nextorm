@@ -962,6 +962,54 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     }
 
     [Fact]
+    public void FloatingPointProjectionsReuseTemplatesAndReadCurrentValues()
+    {
+        using var context = OpenDatabase();
+        using var setup = context.CreateCommand("""
+            CREATE TABLE batch_cache_419_floating_point (
+                id INTEGER PRIMARY KEY, single_value REAL NOT NULL, double_value REAL NOT NULL,
+                optional_single REAL, optional_double REAL
+            );
+            INSERT INTO batch_cache_419_floating_point VALUES
+                (1, 1.25, 16777217.5, NULL, 0.0), (2, -2.75, 0.125, 12.5, NULL);
+            """);
+        setup.ExecuteNonQuery();
+
+        QueryCommand<FloatingPointProjection> ReadValues(int id) => context.From<FloatingPointRow>()
+            .Where(row => row.Id == id)
+            .Select(row => new FloatingPointProjection(row.SingleValue, row.DoubleValue, row.OptionalSingle, row.OptionalDouble));
+
+        context.CreateBatchBuilder().Query(ReadValues(1)).ToList()
+            .Should().Equal(new FloatingPointProjection(1.25f, 16_777_217.5, null, 0));
+        var templates = context.BatchReadTemplateHits;
+        context.CreateBatchBuilder().Query(ReadValues(2)).ToList()
+            .Should().Equal(new FloatingPointProjection(-2.75f, 0.125, 12.5f, null));
+        context.BatchReadTemplateHits.Should().Be(templates + 1);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        using var update = context.CreateCommand("""
+            UPDATE batch_cache_419_floating_point
+            SET single_value = 3.5, double_value = -16777217.5, optional_single = NULL, optional_double = 0.25
+            WHERE id = 2
+            """);
+        update.ExecuteNonQuery();
+        var sibling = context.From<Row>().OrderBy(row => row.Id).Select(row => row.Id);
+        var moved = context.CreateBatchBuilder().AddQuery(sibling).AddQuery(ReadValues(2)).Execute();
+        moved.Read<int>().Should().Equal(1, 2);
+        moved.Read<FloatingPointProjection>().Should().Equal(new FloatingPointProjection(3.5f, -16_777_217.5, null, 0.25));
+        context.BatchReadTemplateHits.Should().Be(templates + 2);
+        context.BatchExecutableCacheHits.Should().Be(1);
+
+        List<double> ReadScalar(int id) => context.CreateBatchBuilder()
+            .Query(context.From<FloatingPointRow>().Where(row => row.Id == id).Select(row => row.DoubleValue)).ToList();
+        ReadScalar(1).Should().Equal(16_777_217.5);
+        var beforeScalarRepeat = context.BatchReadTemplateHits;
+        ReadScalar(2).Should().Equal(-16_777_217.5);
+        context.BatchReadTemplateHits.Should().Be(beforeScalarRepeat + 1);
+        context.BatchExecutableCacheHits.Should().Be(2);
+    }
+
+    [Fact]
     public void DecimalReadPredicateRebindsDifferentScalesAndReusesTheTemplateAfterMoving()
     {
         using var context = OpenDatabase();
@@ -1509,6 +1557,27 @@ public sealed class SqliteExplicitBatchExecutableCacheTests
     private sealed record ProjectedRow(int Key, int Points);
 
     private sealed record NullableIntegerProjection(int? OptionalInt, long? OptionalLong, short? OptionalShort, byte? OptionalByte);
+
+    private sealed record FloatingPointProjection(float SingleValue, double DoubleValue, float? OptionalSingle, double? OptionalDouble);
+
+    [Table("batch_cache_419_floating_point")]
+    private sealed class FloatingPointRow
+    {
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("single_value")]
+        public float SingleValue { get; set; }
+
+        [Column("double_value")]
+        public double DoubleValue { get; set; }
+
+        [Column("optional_single")]
+        public float? OptionalSingle { get; set; }
+
+        [Column("optional_double")]
+        public double? OptionalDouble { get; set; }
+    }
 
     [Table("batch_cache_419_nullable_integers")]
     private sealed class NullableIntegerRow

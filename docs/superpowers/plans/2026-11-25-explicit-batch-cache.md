@@ -45,6 +45,7 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 - [x] **SQLite unqualified reads beside differently named temporary objects.** Reuse a mapped read independently when all relevant temporary names are plain identifiers and none matches the read's table name case-insensitively. Keep reads scoped if a name matches or the mapping can normalize the table name.
 - [x] **Mapped nullable Boolean projections.** Reuse direct `bool?` columns in scalar and flat mapped projections. Preserve the existing paths for nullable Boolean predicates and computed projections.
 - [x] **Mapped nullable integer projections.** Reuse direct `int?`, `long?`, `short?`, and `byte?` columns in scalar and flat mapped projections. Keep nullable comparisons and computed operands on the existing path.
+- [x] **Mapped floating-point projections.** Reuse direct `float`, `double`, `float?`, and `double?` columns in scalar and flat mapped projections. Keep floating-point comparisons, arithmetic, and name-only accessors on the existing path.
 - [ ] **Eligibility expansion.** Review other update and delete predicates, more complex projections and read predicates, and other table-variable capture shapes individually. Keep text-lowered writes, raw SQL, and other unproven shapes on the original rendering path.
 - [x] **Verification of the implemented paths.** Assert cache reuse separately from current results and repeated effects. Use joined SQLite, native PostgreSQL, and MySQL literal lowering as live checks. Follow the repository's bounded integration workflow for any further eligibility expansion.
 
@@ -306,3 +307,8 @@ Tracking: [nextorm #419](https://github.com/AlexeyShirshov/nextorm/issues/419), 
 
 - A scalar SQLite `int?` read reused both caches and distinguished zero from `NULL`. A flat projection containing all four nullable integer types reused both caches on a repeat. After an update and a move, it reused L1, missed L2, and returned the updated values, including a `long` greater than `Int32.MaxValue` and a `byte` at its maximum.
 - The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 123 selected cases: 75 SQLite, 21 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and two MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips.
+
+## Mapped floating-point projection evidence
+
+- Scalar and flat SQLite projections reused both caches on equivalent repeats and preserved `double` precision and nullable columns. After an update and a move, the flat projection reused L1, missed L2, and returned the current values.
+- The SQLite provider and core built for `net10.0` and `net11.0`. The same frozen integration build passed all 124 selected cases: 76 SQLite, 21 PostgreSQL 17.12, 25 SQL Server 2025 (17.0.5065.9), and two MySQL 8.4.11. Each selected native xUnit case ID had one passing outcome and no skips.
