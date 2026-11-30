@@ -1,5 +1,62 @@
 # Release notes
 
+## 1.1.0
+
+This release adds reuse for explicit SQL batches, expands PostgreSQL and SQLite support,
+and adds SQL Server change capture. Packages target .NET 10 and .NET 11.
+
+### Breaking changes
+
+- Replace `Prepare()` with `PrepareBuffered()` for list and scalar terminals, or
+  `PrepareStreaming()` for enumeration. Remove `PrepareOptions.Streaming` and use the
+  corresponding prepared-command interface. See [plan cache and reuse](docs/engine/03-plan-cache-and-reuse.md).
+- Replace `From<T>().WithVariant(variant)` with `From<T>(variant)` and pass the variant to
+  `CreateMergeBuilder<T>(variant)` instead of calling `WithVariant` on the merge builder.
+  See [runtime mapping variants](docs/guide/33-runtime-mapping-variant.md).
+- For SQL queries that use `SelectWhereMinOld` or `SelectWhereMaxOld`, install `nextorm.extensions`
+  and switch to `SelectWhereMin` or `SelectWhereMax`. The replacements don't support the
+  in-memory provider. The old dialect hooks are also removed. See the
+  [extreme-row migration guide](docs/advanced/select-where-extrema-native.md).
+- PostgreSQL `crc32` and `crc32c` return `long?` instead of `int?` to preserve the full checksum
+  range. Recompile callers and update typed projections. These functions require an explicitly
+  configured PostgreSQL 18 or later. See [PostgreSQL checksums](docs/scalar-functions/01-string-functions.md#postgresql-checksums).
+
+### Added
+
+- PostgreSQL adds version-gated SQL features for 18 and 19, including PostgreSQL 18 row images
+  in `RETURNING` and PostgreSQL 19 native JSON `COPY`. Table-valued functions gain named
+  starters such as `FromUnnest`, plus `WithOrdinality`; queries can read array elements by
+  one to six indices. See the [PostgreSQL provider guide](docs/connecting-providers/postgres.md)
+  and [table-valued functions guide](docs/guide/13-table-valued-functions.md).
+- SQLite and PostgreSQL can create empty temporary tables with a primary key and create
+  temporary views from queries. Use `AsTempView()` to create and read a view in the same batch.
+  SQLite also supports correlated table-valued functions in `CROSS JOIN`.
+  See [temporary tables and views](docs/guide/20-create-table-as.md).
+- SQL Server supports `OUTPUT INTO` for joined `UPDATE` and `DELETE`, and for standalone
+  `MERGE`. A batch can capture changes into an existing table and then query that table.
+  See the [SQL batch guide](docs/guide/25-sql-batch.md#read-an-existing-table-after-output-into).
+- `BatchBuilder.Insert` and `Query` accept inline lambdas. `ExecuteSql` runs parameterless
+  raw SQL when you don't need a result. `IRepository<T>` exposes more query starters and
+  aggregate operations. See [SQL batches](docs/guide/25-sql-batch.md),
+  [raw SQL](docs/guide/14-raw-sql.md), and [repositories](docs/guide/37-repositories.md).
+
+### Changed
+
+- Compatible implicit query plans can be shared across independent contexts. Repeated explicit
+  batches reuse eligible SQL step templates and compatible executable commands on the same
+  connection. Each execution binds fresh values and still runs every step.
+- Eligible `AcrossBuckets()` list and array reads are batched per shard on supported providers.
+  Each bucket still returns its own result. See the [sharding guide](docs/guide/35-sharding-and-horizontal-partitioning.md#execution-and-parallelism).
+- ClickHouse integration tests now verify reads through `remote`, `cluster`, `file`, and `s3`.
+  See the [tested table-function scenarios](docs/guide/provider-specific-sql/clickhouse.md#table-functions).
+
+### Fixed
+
+- A computed name passed to `TableAlias.GetColumn` no longer reuses a cached plan for the
+  previous column ([#424](https://github.com/AlexeyShirshov/nextorm/issues/424)).
+
+[Changes since 1.0.11](https://github.com/AlexeyShirshov/nextorm/compare/v1.0.11...v1.1.0)
+
 ## 1.0.11 — 2026-11-22
 
 This release adds a provider-neutral repository API, source-generated interface entities,

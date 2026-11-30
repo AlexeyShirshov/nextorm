@@ -1,30 +1,287 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 1.0.10 replaces the reflection-based outer-reference API with OuterReference.Create. -->
-<Suppressions>
+<!-- https://learn.microsoft.com/dotnet/fundamentals/package-validation/diagnostic-ids -->
+<!--
+  1.1.0 splits prepared queries into buffered and streaming APIs, moves mapping variant
+  selection to builder creation, removes the built-in extreme-row operators and dialect
+  hooks, and widens the PostgreSQL CRC return types. See CHANGELOG.md for migration.
+-->
+<Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <Suppression>
     <DiagnosticId>CP0001</DiagnosticId>
-    <Target>T:NextORM.Core.OuterRefMarker`1</Target>
+    <Target>T:NextORM.Core.ExtremeRowDescription</Target>
     <Left>lib/net10.0/nextorm.core.dll</Left>
     <Right>lib/net10.0/nextorm.core.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0001</DiagnosticId>
-    <Target>T:NextORM.Core.OuterRefMarker`1</Target>
+    <Target>T:NextORM.Core.ExtremeRowRenderColumn</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:NextORM.Core.ExtremeRowRenderRequest</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:NextORM.Core.IExtremeRowRenderer</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:NextORM.Core.ExtremeRowDescription</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:NextORM.Core.ExtremeRowRenderColumn</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:NextORM.Core.ExtremeRowRenderRequest</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:NextORM.Core.IExtremeRowRenderer</Target>
     <Left>lib/net11.0/nextorm.core.dll</Left>
     <Right>lib/net11.0/nextorm.core.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
-    <Target>M:NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type)</Target>
+    <Target>M:NextORM.Core.EntityBuilder`1.SelectWhereMaxOld``1(System.Linq.Expressions.Expression{System.Func{`0,``0}},NextORM.Core.ExtremeRowTies,System.Linq.Expressions.Expression{System.Func{`0,System.Object}})</Target>
     <Left>lib/net10.0/nextorm.core.dll</Left>
     <Right>lib/net10.0/nextorm.core.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
-    <Target>M:NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type)</Target>
+    <Target>M:NextORM.Core.EntityBuilder`1.SelectWhereMaxOld``2(System.Linq.Expressions.Expression{System.Func{`0,``0}},System.Linq.Expressions.Expression{System.Func{`0,``1}},NextORM.Core.ExtremeRowTies,System.Linq.Expressions.Expression{System.Func{`0,System.Object}})</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.EntityBuilder`1.SelectWhereMinOld``1(System.Linq.Expressions.Expression{System.Func{`0,``0}},NextORM.Core.ExtremeRowTies,System.Linq.Expressions.Expression{System.Func{`0,System.Object}})</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.EntityBuilder`1.SelectWhereMinOld``2(System.Linq.Expressions.Expression{System.Func{`0,``0}},System.Linq.Expressions.Expression{System.Func{`0,``1}},NextORM.Core.ExtremeRowTies,System.Linq.Expressions.Expression{System.Func{`0,System.Object}})</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.EntityBuilder`1.WithVariant(NextORM.Core.MappingVariant)</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.EntityBuilderExtensions.Prepare``1(NextORM.Core.EntityBuilder{``0},NextORM.Core.PrepareOptions,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.ISqlDialect.get_ExtremeRowRenderer</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.ISqlDialect.get_SupportsSelectWhereMinMax</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.MergeBuilder`1.WithVariant(NextORM.Core.MappingVariant)</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.PostgresFunctions.crc32(System.Byte[])</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.PostgresFunctions.crc32c(System.Byte[])</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.PrepareOptions.get_Streaming</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.PrepareOptions.set_Streaming(System.Boolean)</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.QueryCommand`1.Prepare(NextORM.Core.PrepareOptions,System.Threading.CancellationToken)</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.SqlDialectBase.get_ExtremeRowRenderer</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.SqlDialectBase.get_SupportsSelectWhereMinMax</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.EntityBuilder`1.SelectWhereMaxOld``1(System.Linq.Expressions.Expression{System.Func{`0,``0}},NextORM.Core.ExtremeRowTies,System.Linq.Expressions.Expression{System.Func{`0,System.Object}})</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.EntityBuilder`1.SelectWhereMaxOld``2(System.Linq.Expressions.Expression{System.Func{`0,``0}},System.Linq.Expressions.Expression{System.Func{`0,``1}},NextORM.Core.ExtremeRowTies,System.Linq.Expressions.Expression{System.Func{`0,System.Object}})</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.EntityBuilder`1.SelectWhereMinOld``1(System.Linq.Expressions.Expression{System.Func{`0,``0}},NextORM.Core.ExtremeRowTies,System.Linq.Expressions.Expression{System.Func{`0,System.Object}})</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.EntityBuilder`1.SelectWhereMinOld``2(System.Linq.Expressions.Expression{System.Func{`0,``0}},System.Linq.Expressions.Expression{System.Func{`0,``1}},NextORM.Core.ExtremeRowTies,System.Linq.Expressions.Expression{System.Func{`0,System.Object}})</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.EntityBuilder`1.WithVariant(NextORM.Core.MappingVariant)</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.EntityBuilderExtensions.Prepare``1(NextORM.Core.EntityBuilder{``0},NextORM.Core.PrepareOptions,System.Threading.CancellationToken)</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.ISqlDialect.get_ExtremeRowRenderer</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.ISqlDialect.get_SupportsSelectWhereMinMax</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.MergeBuilder`1.WithVariant(NextORM.Core.MappingVariant)</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.PostgresFunctions.crc32(System.Byte[])</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.PostgresFunctions.crc32c(System.Byte[])</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.PrepareOptions.get_Streaming</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.PrepareOptions.set_Streaming(System.Boolean)</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.QueryCommand`1.Prepare(NextORM.Core.PrepareOptions,System.Threading.CancellationToken)</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.SqlDialectBase.get_ExtremeRowRenderer</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.SqlDialectBase.get_SupportsSelectWhereMinMax</Target>
     <Left>lib/net11.0/nextorm.core.dll</Left>
     <Right>lib/net11.0/nextorm.core.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>
