@@ -65,6 +65,8 @@ var builder = new DataContextBuilder()
 
 ## См. также
 
+* [Телеметрия](06-telemetry.md)
+
 * [Соединения](01-connections.md)
 * [Внедрение зависимостей](../getting-started/04-dependency-injection.md)
 * [Переиспользование запросов: кэш планов и `PrepareBuffered`](../engine/03-plan-cache-and-reuse.md)

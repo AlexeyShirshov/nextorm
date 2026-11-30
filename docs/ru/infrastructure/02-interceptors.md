@@ -160,6 +160,8 @@ public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 
 ## См. также
 
+* [Телеметрия](06-telemetry.md)
+
 * [Соединения](01-connections.md)
 * [Переиспользование запросов: кэш и `PrepareBuffered`](../engine/03-plan-cache-and-reuse.md)
 * [Внедрение зависимостей](../getting-started/04-dependency-injection.md)

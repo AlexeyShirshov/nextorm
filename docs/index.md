@@ -90,6 +90,7 @@ or [export JSON with native COPY](connecting-providers/postgres.md#native-json-c
 - [Interceptors](infrastructure/02-interceptors.md)
 - [Value converters and JSON columns](infrastructure/03-value-converters.md)
 - [Logging](infrastructure/04-logging.md)
+- [Telemetry](infrastructure/06-telemetry.md)
 
 ### Scalar functions
 

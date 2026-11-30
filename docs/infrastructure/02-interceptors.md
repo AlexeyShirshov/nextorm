@@ -154,6 +154,7 @@ The connection is opened lazily and reused, so `ConnectionOpening`/`ConnectionOp
 
 ## See also
 
+* [Telemetry](06-telemetry.md)
 * [Connections](01-connections.md)
 * [Query reuse: cache vs `PrepareBuffered`](../engine/03-plan-cache-and-reuse.md)
 * [Dependency injection](../getting-started/04-dependency-injection.md)
