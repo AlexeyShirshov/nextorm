@@ -1701,10 +1701,13 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         var p = Expression.Parameter(typeof(IQueryRegistry));
         // The delegate type is compile-time here (the body is the bool `exists` call over the registry),
         // so close it explicitly instead of letting the non-generic overload infer it at run time.
-        return Expression.Lambda<Func<IQueryRegistry, bool>>(
+        var predicate = Expression.Lambda<Func<IQueryRegistry, bool>>(
             Expression.Call(Expression.Property(null, SQLPI), CommonFunctions.ExistsMI,
                 Expression.Property(Expression.Property(p, ReferencedQueriesPI), ItemPI, Expression.Constant(idx))),
             p);
+        // SQL projections may rebuild a conditional expression before the enclosing lambda
+        // can normalize its body. Its test needs a bool at that point, not a registry delegate.
+        return ProjectionMode && !IsInMemory ? NormalizePredicateOperand(predicate) : predicate;
     }
 
     /// <summary>
@@ -1823,6 +1826,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 
         return base.VisitLambda(node);
     }
+
     /// <inheritdoc/>
     protected override Expression VisitBinary(BinaryExpression node)
     {
