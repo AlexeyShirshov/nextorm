@@ -75,6 +75,35 @@ non-key columns without blocking dependencies. The generator does not inspect th
 database, handle dependencies, infer renames, or generate Down SQL. Do not omit
 managed objects you intend to keep.
 
+## Track one managed SQLite migration set
+
+Create two dedicated directories for the same SQLite set: one for SQL and one for
+snapshots. Pass both paths with the mapping options and full target model list.
+Empty history produces Initial for the entire set. Later calls use the latest
+snapshot with matching SQL in that set. Manual SQL needs no snapshot but reserves
+its version. Do not share these directories across sets or providers.
+
+```csharp
+var next = SqliteMigrationHistory.Generate(mappingOptions, "migrations/sqlite",
+    "snapshots/sqlite", false, typeof(InventoryItem), typeof(AuditEntry));
+if (next is { } migration)
+{
+    var name = $"{migration.Version:D5}_update_schema";
+    using var sql = new StreamWriter(File.Open($"migrations/sqlite/{name}.sql", FileMode.CreateNew));
+    using var snapshot = new StreamWriter(File.Open($"snapshots/sqlite/{name}.snapshot.json", FileMode.CreateNew));
+    sql.Write(migration.Sql);
+    snapshot.Write(migration.Snapshot);
+}
+```
+
+When the result is `null`, write nothing. Legacy `<name>.json` snapshots also work
+when the stem matches the SQL file. Use one writer per set: the API does not write
+files or lock directories. Review both artifacts before applying them with
+`goose -dir migrations/sqlite sqlite3 inventory.db up`. Removals require a separate
+call with `removeObjects: true` and all remaining models. Review each warning. Do
+not mix additions and removals in one call; the SQLite version and dependency
+restrictions above still apply. The generated SQL has no Down section.
+
 ## Database coverage
 
 The CLI reads database metadata and writes mapped C# classes plus a `RepositoryContext` over

@@ -7,7 +7,7 @@ namespace NextORM.Sqlite;
 public static class SqliteAdditiveMigration
 {
     // Bound parser work for local migration artifacts without allocating a UTF-8 copy to check size.
-    private const int MaxSnapshotLength = 1024 * 1024;
+    internal const int MaxSnapshotLength = 1024 * 1024;
 
     /// <summary>Compares explicitly selected models with the last matching SQLite snapshot.</summary>
     /// <param name="options">The application's mapping options.</param>
@@ -105,7 +105,7 @@ public static class SqliteAdditiveMigration
                 JsonSerializer.Serialize(new { Tables = desired }) + "\n");
     }
 
-    private static Dictionary<string, MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)
+    internal static Dictionary<string, MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)
     {
         var result = new Dictionary<string, MigrationTable>(StringComparer.OrdinalIgnoreCase);
         if (tables is null || !allowEmpty && tables.Length == 0)

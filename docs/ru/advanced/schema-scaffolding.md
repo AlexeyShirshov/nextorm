@@ -76,6 +76,35 @@ if (next is { } migration)
 не обрабатывает зависимости, не определяет переименования и не создаёт Down.
 Не исключайте из целевого списка управляемые объекты, которые нужно сохранить.
 
+## Вести историю управляемого набора SQLite
+
+Создайте два выделенных каталога одного набора SQLite: для SQL и для снимков.
+Передайте их вместе с настройками маппинга и полным списком типов. Пустая история
+даёт Initial для всего набора; затем выбирается последний снимок с соответствующим
+SQL того же набора. Ручной SQL может не иметь снимка, но занимает номер версии.
+Не смешивайте наборы или провайдеры в этих каталогах.
+
+```csharp
+var next = SqliteMigrationHistory.Generate(mappingOptions, "migrations/sqlite",
+    "snapshots/sqlite", false, typeof(InventoryItem), typeof(AuditEntry));
+if (next is { } migration)
+{
+    var name = $"{migration.Version:D5}_update_schema";
+    using var sql = new StreamWriter(File.Open($"migrations/sqlite/{name}.sql", FileMode.CreateNew));
+    using var snapshot = new StreamWriter(File.Open($"snapshots/sqlite/{name}.snapshot.json", FileMode.CreateNew));
+    sql.Write(migration.Sql);
+    snapshot.Write(migration.Snapshot);
+}
+```
+
+При `null` не создавайте файлов. Снимки в прежнем формате `<имя>.json` также
+читаются, если основа имени совпадает с SQL. Обрабатывайте набор одним процессом:
+API не записывает файлы и не блокирует каталог. Проверьте оба файла перед применением
+через `goose -dir migrations/sqlite sqlite3 inventory.db up`. Удаления требуют
+отдельного вызова с `removeObjects: true` и полным списком оставшихся моделей;
+проверьте каждое предупреждение. Нельзя смешивать добавления с удалениями в одном
+вызове; ограничения SQLite и зависимости описаны выше. Down не генерируется.
+
 ## Поддерживаемые базы данных
 
 CLI читает метаданные базы и создаёт классы C# с маппингом и `RepositoryContext` поверх
