@@ -1,4 +1,13 @@
 #nullable enable
+NextORM.SqlServer.SqlServerVariantVariables
+static NextORM.SqlServer.SqlServerVariantVariables.For(NextORM.Core.VariantTemporaryBatch! batch) -> NextORM.SqlServer.SqlServerVariantVariables!
+NextORM.SqlServer.SqlServerVariantVariables.DeclareInt(string! name, int value) -> void
+NextORM.SqlServer.SqlServerVariantVariables.DeclareIntTable(string! name) -> void
+NextORM.SqlServer.SqlServerVariantVariables.InsertInt(string! table, string! scalar) -> void
+NextORM.SqlServer.SqlServerVariantVariables.SetInt(string! name, int value) -> void
+NextORM.SqlServer.SqlServerVariantVariables.UpdateIntTable(string! table, string! scalar) -> void
+NextORM.SqlServer.SqlServerVariantVariables.ReadInt(string! name) -> void
+NextORM.SqlServer.SqlServerVariantVariables.ReadIntTable(string! name) -> void
 NextORM.SqlServer.SqlServerMergeOutputExtensions
 static NextORM.SqlServer.SqlServerMergeOutputExtensions.OutputInto<TEntity, TResult>(this NextORM.Core.MergeReturningBuilder<TEntity, TResult>! merge, string! targetTable) -> NextORM.Core.OutputIntoBuilder!
 static NextORM.SqlServer.SqlServerMergeOutputExtensions.OutputIntoThenOutput<TEntity, TResult>(this NextORM.Core.MergeReturningBuilder<TEntity, TResult>! merge, string! targetTable) -> NextORM.Core.MergeReturningBuilder<TEntity, TResult>!

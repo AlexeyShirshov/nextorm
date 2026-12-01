@@ -421,6 +421,34 @@ var second = results.Read<int>();  // вариант 5
 маршрутизируются на разные соединения, создайте `audit` на каждом соединении выполнения. Обычный вызов
 `CreateBatchBuilder()` не включает режим вариантов.
 
+### Используйте управляемые целочисленные переменные в батче вариантов SQL Server
+
+Откройте контекст SQL Server и убедитесь, что варианты 3 и 5 направляются на одно соединение.
+В примере в этой сессии уже существует таблица `#audit` с одной целочисленной колонкой:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    var seed = batch.Variant.Key == "3" ? 303 : 505;
+    var variables = SqlServerVariantVariables.For(batch);
+    variables.DeclareInt("value", seed);
+    variables.DeclareIntTable("rows");
+    variables.InsertInt("rows", "value");
+    batch.Raw("INSERT INTO #audit VALUES (@@SPID)");
+    variables.SetInt("value", seed + 10);
+    variables.UpdateIntTable("rows", "value");
+    variables.ReadInt("value");
+    variables.ReadIntTable("rows");
+});
+```
+
+Читайте скалярный и табличный наборы результатов в этом порядке для каждого варианта: `313`,
+`313`, затем `515`, `515`. Оба варианта используют один физический батч и одну сессию. NextORM
+даёт отдельные внутренние имена управляемой целочисленной переменной и табличной переменной
+с одной целочисленной колонкой каждого варианта. Они существуют до конца физического батча.
+`Raw` выполняется дословно в той же сессии: логические имена переменных в нём не разрешаются,
+а записи в `#audit` не изолируются.
+
 ## Поддержка провайдерами
 
 | Провайдер | Механизм |

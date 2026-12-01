@@ -212,6 +212,11 @@ doesn't create one. SQL passed to `Raw`
 isn't rewritten or isolated from other statements on that connection. For a complete example with
 temporary state and cleanup, see [Run one declaration for several SQLite variants](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
 
+For SQL Server, use `SqlServerVariantVariables.For(batch)` inside the `ExecuteVariantBatch`
+declaration to create managed integer variables. Distinct internal names, not separate
+sessions, isolate each variant's scalar and table variable. `Raw` still uses the group's shared
+session and retains its own effects. See [Use managed integer variables in a SQL Server variant batch](25-sql-batch.md#use-managed-integer-variables-in-a-sql-server-variant-batch).
+
 ## Limitations
 
 - The default provider builds the same mapping for every variant: names only change when a provider derives

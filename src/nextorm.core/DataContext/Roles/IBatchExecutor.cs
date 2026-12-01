@@ -133,6 +133,11 @@ internal sealed class BatchStepSpec
 
     internal (CreateTableAsCommand Create, string Sql)? DeferredTableDrop { get; }
 
+    internal BatchStatement? ManagedSql { get; private init; }
+
+    internal static BatchStepSpec ForManagedSql(BatchStatement statement)
+        => new(null, null, null, null, null) { ManagedSql = statement };
+
     internal static BatchStepSpec ForDeferredTableDrop(CreateTableAsCommand create, string sql)
         => new(null, null, null, null, null, (create, sql));
 

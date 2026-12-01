@@ -12,6 +12,7 @@ public sealed class VariantTemporaryBatch
 
     internal List<BatchStepSpec> Steps { get; } = new();
     internal List<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>> Results { get; } = new();
+    internal DataContext Context => _context;
     internal VariantTemporaryBatch(DataContext context, MappingVariant variant)
     {
         _context = context;

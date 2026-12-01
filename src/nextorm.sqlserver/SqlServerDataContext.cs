@@ -333,6 +333,8 @@ public class SqlServerDataContext : DataContext, IBulkInsertExecutor, IBulkInser
     /// <inheritdoc/>
     public override ISqlDialect Dialect => _dialect;
 
+    internal override bool SupportsOrderedVariantBatch => true;
+
     /// <summary>
     /// SQL Server <c>time</c> is a true time of day and SqlClient surfaces it as
     /// <see cref="TimeSpan"/> with 100 ns precision, so the projection is supported.

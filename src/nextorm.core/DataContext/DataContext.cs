@@ -2318,6 +2318,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 hasDeferredTableDrop = true;
                 sql = deferredTableDrop.Sql;
             }
+            else if (step.ManagedSql is { } managed)
+            {
+                sql = managed.Sql;
+                accumulator.AddRange(managed.Parameters);
+            }
             else if (step.RawSql is { } rawSql)
             {
                 sql = rawSql;

@@ -434,6 +434,11 @@ For managed temporary tables and verbatim `Raw`, use the manual entry described
 in [Executing statements in one batch](25-sql-batch.md). Only typed managed steps isolate table
 names; effects of `Raw` remain in the shared SQL session.
 
+On SQL Server, the manual `ExecuteVariantBatch` entry also supports managed integer variables
+inside an eligible group's single batch and session. Use `SqlServerVariantVariables.For(batch)`
+in the declaration. Only the managed variable names are isolated; `Raw` effects remain in the
+group's session. See the [SQL Server variable example](25-sql-batch.md#use-managed-integer-variables-in-a-sql-server-variant-batch).
+
 ## Execution and parallelism
 
 The fan-out groups buckets by their owning shard:

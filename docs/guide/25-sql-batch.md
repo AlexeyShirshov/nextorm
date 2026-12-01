@@ -419,6 +419,33 @@ Its effects on `audit` are shared within each session, not isolated by NextORM. 
 route to different connections, create `audit` on each execution connection. The ordinary
 `CreateBatchBuilder()` call does not opt into variant execution.
 
+### Use managed integer variables in a SQL Server variant batch
+
+Open the context on SQL Server and ensure variants 3 and 5 route to the same connection. In this
+example, `#audit` already exists in that session with one integer column:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    var seed = batch.Variant.Key == "3" ? 303 : 505;
+    var variables = SqlServerVariantVariables.For(batch);
+    variables.DeclareInt("value", seed);
+    variables.DeclareIntTable("rows");
+    variables.InsertInt("rows", "value");
+    batch.Raw("INSERT INTO #audit VALUES (@@SPID)");
+    variables.SetInt("value", seed + 10);
+    variables.UpdateIntTable("rows", "value");
+    variables.ReadInt("value");
+    variables.ReadIntTable("rows");
+});
+```
+
+Read the scalar and table result sets in that order for each variant: `313`, `313`, then `515`,
+`515`. Both variants share one physical batch and session. NextORM assigns distinct internal
+names to the managed scalar integer and one-column integer table per variant; these variables
+expire at the end of the physical batch. `Raw` runs verbatim in that same session. It cannot refer
+to those variables by their logical names, and its writes to `#audit` are not isolated.
+
 ## Provider support
 
 | Provider | Mechanism |
