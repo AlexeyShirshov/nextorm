@@ -167,15 +167,17 @@ The reference app ships in the repository:
 ## Benchmarks
 
 <!-- benchmarks:conditions:start -->
-Benchmark conditions: provider SQLite (`Microsoft.Data.Sqlite`); async queries; each cell is the fastest
-method for that ORM in the linked report. Machine: Intel Xeon 6975P-C (4 logical / 2 physical cores), .NET
-11.0.0, BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`). End-to-end suites run on
+SQLite benchmark conditions: provider `Microsoft.Data.Sqlite`; async queries; each cell is the fastest method
+for that ORM in the linked report. Machine: Intel Xeon 6975P-C (4 logical / 2 physical cores), .NET 11.0.0,
+BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`). End-to-end suites run on
 **1.1-9-g7711b1def243**. Each method name links to its BenchmarkDotNet report, and the **Code** column links
-to the benchmark source in this repository — the exact code behind the row. The last twelve rows are the
+to the benchmark source in this repository — the exact code behind the row. The twelve feature rows are the
 basic-feature scenarios (Category A in the [comparison
 article](https://alexeyshirshov.github.io/nextorm/comparisons/benchmarks.html)): Nextorm through `Prepare()`
 against the compiled form of EF Core and linq2db and raw Dapper, ten queries per iteration, so each cell there
-is the per-query mean. Those rows come from the Category A suite run on **1.1-9-g7711b1def243**.
+is the per-query mean. Those rows come from the Category A suite run on **1.1-9-g7711b1def243**. The
+PostgreSQL row reports the mean for one batch of two primary-key reads over TCP, excluding the one-time
+`Prepare()` call.
 <!-- benchmarks:conditions:end -->
 
 <!-- benchmarks:e2e:start -->
@@ -200,6 +202,7 @@ is the per-query mean. Those rows come from the Category A suite run on **1.1-9-
 | [String functions](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **3.33 μs** | 5.67 μs | 6.14 μs | 19.76 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L437) |
 | [UDF](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **3.37 μs** | 5.70 μs | 6.21 μs | 19.93 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L757) |
 | [Window functions](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **7.21 μs** | 12.98 μs | 13.38 μs | — | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L558) |
+| [Prepared batch — PostgreSQL (TCP)](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) | 118.6 μs | — | — | — | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Batch/BatchExecutionBenchmark.cs#L23) |
 <!-- benchmarks:e2e:end -->
 
 ### Prepared batch execution

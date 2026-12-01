@@ -1025,18 +1025,19 @@ def build_conditions(target: Target, results_dir: Path, date: str) -> str:
         e2e_labels = ", ".join(f"**{version}**" for version in e2e_versions)
         category_a_version = suites[CATEGORY_A_CLASS]["sourceVersion"]
         text = (
-            "Benchmark conditions: provider SQLite (`Microsoft.Data.Sqlite`); async queries; each cell is "
+            "SQLite benchmark conditions: provider `Microsoft.Data.Sqlite`; async queries; each cell is "
             "the fastest method for that ORM in the linked report. Machine: "
             f"{machine}, .NET {conditions['runtime']}, BenchmarkDotNet {conditions['bdn']} "
             f"(`{conditions['job']}` + `{conditions['toolchain']}`). End-to-end suites run on {e2e_labels}. "
             "Each method name "
             "links to its BenchmarkDotNet report, and the **Code** column links to the benchmark source in "
-            "this repository — the exact code behind the row. The last twelve rows "
+            "this repository — the exact code behind the row. The twelve feature rows "
             "are the basic-feature scenarios (Category A in the [comparison article]"
             "(https://alexeyshirshov.github.io/nextorm/comparisons/benchmarks.html)): Nextorm through "
             "`Prepare()` against the compiled form of EF Core and linq2db and raw Dapper, ten queries per "
             "iteration, so each cell there is the per-query mean. Those rows come from the Category A suite "
-            f"run on **{category_a_version}**."
+            f"run on **{category_a_version}**. The PostgreSQL row reports the mean for one batch "
+            "of two primary-key reads over TCP, excluding the one-time `Prepare()` call."
         )
     elif target.lang == "en":
         text = (
@@ -1678,6 +1679,15 @@ def render_target(target: Target, results_dir: Path, date: str) -> str:
                 include_features=target.feature_rows,
                 code_links=target.code_links,
             )
+            if target.name == "readme":
+                measurements = _read_batch_measurements(results_dir, POSTGRES_BATCH_CLASS)
+                prepared = next(row for row in measurements if row.method == PREPARED_BATCH_METHOD)
+                report_url = _report_url(POSTGRES_BATCH_CLASS)
+                source_url = _class_source_url("BatchExecutionBenchmark")
+                blocks[name] += (
+                    f"\n| [Prepared batch — PostgreSQL (TCP)]({report_url}) "
+                    f"| {prepared.time_raw} | — | — | — | [code]({source_url}) |"
+                )
         elif name == "allocations":
             blocks[name] = build_allocations_table(results_dir, target.lang)
         elif name == "category-a":
