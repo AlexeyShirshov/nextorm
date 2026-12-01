@@ -453,6 +453,33 @@ be visible on that connection. PostgreSQL sends one native batch for the group a
 distinct temporary view name for each variant in the shared session. The same limits on bound
 parameters in view definitions and side effects of `Raw` apply.
 
+### Read a deferred PostgreSQL table in a variant batch
+
+Create the deferred source inside the declaration so its population query uses
+the current variant. Pass the source directly to `context.From(source)`, without
+a separate variant argument. For example, given a mapped `Order` entity and two
+buckets on the same PostgreSQL connection:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    var minimum = batch.Variant.Key == "3" ? 10 : 20;
+    var source = batch.From<Order>()
+        .Where(order => order.Id > minimum)
+        .Select(order => new { value = order.Id })
+        .AsTempTable();
+    batch.AddQuery(context.From(source).Select(row => row.GetInt32("value")));
+});
+var bucket3 = results.Read<int>();
+var bucket5 = results.Read<int>();
+```
+
+Each direct read drops and recreates its own temporary table before reading it.
+A compatible connection group executes these steps in one batch and one session.
+The table isn't automatically dropped after the read. Use a direct read of
+one deferred table with the default creation options. This form does not cover
+nested references to a managed `work` table or data-modifying CTEs.
+
 ### Use managed integer variables in a SQL Server variant batch
 
 Open the context on SQL Server and ensure variants 3 and 5 route to the same connection. In this

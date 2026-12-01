@@ -207,8 +207,11 @@ var rows = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
 Variants on the same connection share one batch. Groups on different connections can run in
 parallel. Within each variant, NextORM preserves step order. Result sets follow the supplied
 variant order, not completion order. There is no global execution order or transaction across
-connections. When you use `Create`, each variant has its own managed temporary table; `AddQuery`
-doesn't create one. SQL passed to `Raw`
+connections. When you use `Create`, each variant has its own managed temporary table.
+`AddQuery` registers a result query without executing SQL. The query in this SQLite example
+reads an existing table. On PostgreSQL, if the registered query directly reads a deferred
+`AsTempTable()` source as shown in the linked example, the batch drops and recreates that
+variant's temporary table before reading it. SQL passed to `Raw`
 isn't rewritten or isolated from other statements on that connection. For a complete example with
 temporary state and cleanup, see [Run one declaration for several SQLite variants](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
 
@@ -221,6 +224,10 @@ For SQLite and PostgreSQL, `CreateView` uses a distinct internal view name per v
 session. Use `Read` and `Drop` with the same logical name. Bound parameters are allowed in the
 read, not in the view definition. `Raw` does not resolve the managed name or isolate its own
 effects. See the [managed view example and PostgreSQL notes](25-sql-batch.md#read-a-managed-temporary-view-in-a-sqlite-variant-batch).
+
+On PostgreSQL, build `AsTempTable()` from a query scoped by `batch.From<T>()`
+inside the declaration, then use `context.From(source)` without specifying the
+variant again. See [Read a deferred PostgreSQL table in a variant batch](25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch).
 
 For SQL Server, use `SqlServerVariantVariables.For(batch)` inside the `ExecuteVariantBatch`
 declaration to create managed integer variables. Distinct internal names, not separate

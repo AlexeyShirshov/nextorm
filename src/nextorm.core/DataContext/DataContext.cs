@@ -2152,6 +2152,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     internal virtual bool SupportsOrderedVariantBatch => false;
     internal virtual bool VariantBatchUsesJoinedCommand => false;
 
+    internal virtual string? OrderedDeferredTableSchema => null;
+
     /// <summary>Executes one ordered batch declaration for the specified mapping variants, in parallel across connections.</summary>
     /// <param name="variants">The distinct variants that receive the whole declaration.</param>
     /// <param name="configure">The declaration invoked by NextORM once per variant.</param>
@@ -2179,8 +2181,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             fragment.RequireComplete();
             IConnectionManager? manager = null;
             var kind = BatchKind(fragment.Steps);
-            foreach (var step in fragment.Steps)
+            for (var i = 0; i < fragment.Steps.Count; i++)
             {
+                var step = fragment.Steps[i];
                 var source = step.Query ?? step.CreateTableAs?.Source ?? (step.Mutation as CreateTempViewCommand)?.Source;
                 if (source is not null)
                 {
@@ -2188,8 +2191,18 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                         throw new ArgumentException("Use queries from the batch's context.", nameof(configure));
                     if (!source.IsPrepared)
                         source.PrepareCommand(false, CancellationToken.None);
-                    if (source.HasTemporarySource() || source.HasDataModifyingCte)
+                    if (source.HasDataModifyingCte)
                         throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+                    if (source.HasTemporarySource())
+                    {
+                        var routeSources = InsertOrderedDeferredTableSteps(fragment, i, step.Query, variant);
+                        var deferredManager = ManagerFor(variant, routeSources, CommandKind.Write);
+                        if (manager is not null && !ReferenceEquals(manager, deferredManager))
+                            throw new NotSupportedException("Each variant must stay on one connection in its declared scope.");
+                        manager = deferredManager;
+                        i += 2; // The generated DROP/CTAS and the original read share this route.
+                        continue;
+                    }
                 }
                 if (BatchStepRoute(step) is not { } route)
                     continue;
@@ -2211,7 +2224,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // Rendering and mapper construction use context-owned planning state. Only already
         // prepared batches run concurrently, and each worker owns a distinct connection.
         var work = groups.Values.Select(group => (
-            Batch: BindVariantBatch(RenderVariantBatch(group.Steps, group.Manager),
+            Batch: BindVariantBatch(RenderVariantBatch(group.Steps, group.Manager, deferredSourcesExpanded: true),
                 (executor, plan, index) => group.Factories[index](executor, plan, index)),
             group.ResultPositions)).ToArray();
         if (work.Length == 1)
@@ -2240,13 +2253,46 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     }
 
     // The public and shard-read entries lower scope-bound steps through the same variant plan.
-    private BatchPlan RenderVariantBatch(IReadOnlyList<BatchStepSpec> steps, IConnectionManager manager)
+    private IReadOnlyList<Type> InsertOrderedDeferredTableSteps(VariantTemporaryBatch fragment, int index,
+        QueryCommand? read, MappingVariant variant)
+    {
+        if (OrderedDeferredTableSchema is not { } schema ||
+            read?.From?.TemporarySource is not ITempTableSource table ||
+            read.Joins is { Length: > 0 } || read.UnionQuery is not null ||
+            read.Ctes is { Count: > 0 } || read.ReferencedQueries is { Count: > 0 } ||
+            !ReferenceEquals(table.Source.DataContext, this) || table.Source.MappingVariant != variant ||
+            (read.MappingVariant != MappingVariant.Default && read.MappingVariant != variant) ||
+            table.Options.DropExisting)
+            throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+
+        if (!table.Source.IsPrepared)
+            table.Source.PrepareCommand(false, CancellationToken.None);
+        if (table.Source.HasTemporarySource() || table.Source.HasDataModifyingCte)
+            throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+
+        var sources = new List<ITemporarySource>();
+        read.CollectTemporarySources(sources);
+        if (sources.Count != 1 || !ReferenceEquals(sources[0], table))
+            throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+
+        var create = new CreateTableAsCommand(table.Source.ResultType ?? typeof(object), table.Name,
+            temporary: true, table.Source, table.Options);
+        // Qualify the DROP so it cannot resolve a persistent table with the same name.
+        var drop = SqlKeywords.Of(read.ResolvedKeywordCase, "drop table if exists ")
+            + Dialect.QuoteIdentifier(schema) + "." + Dialect.QuoteIdentifier(table.Name);
+        fragment.Steps.Insert(index, BatchStepSpec.ForDeferredTableDrop(create, drop));
+        fragment.Steps.Insert(index + 1, BatchStepSpec.ForCreateTableAs(create));
+        return CommandRouteSources.Collect(read);
+    }
+
+    private BatchPlan RenderVariantBatch(IReadOnlyList<BatchStepSpec> steps, IConnectionManager manager,
+        bool deferredSourcesExpanded = false)
         => RenderBatch(steps, null, manager, orderedEffects: SupportsOrderedVariantBatch,
-            forceJoinedCommand: VariantBatchUsesJoinedCommand);
+            forceJoinedCommand: VariantBatchUsesJoinedCommand, deferredSourcesExpanded: deferredSourcesExpanded);
 
     private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources,
         IConnectionManager? resolvedManager = null, bool explicitBatch = false, bool prepare = false,
-        bool orderedEffects = false, bool forceJoinedCommand = false)
+        bool orderedEffects = false, bool forceJoinedCommand = false, bool deferredSourcesExpanded = false)
     {
         if (!Dialect.SupportsBatch)
             throw new NotSupportedException(
@@ -2277,7 +2323,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         if (firstResult < 0)
             throw new InvalidOperationException("A batch must end with at least one result-bearing query.");
 
-        if (sources is null)
+        if (sources is null && !deferredSourcesExpanded)
         {
             for (var i = firstResult; i < steps.Count; i++)
             {
