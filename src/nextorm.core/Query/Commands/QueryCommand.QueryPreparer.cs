@@ -656,6 +656,21 @@ public partial class QueryCommand
             int columnsPlanHash = 7;
             if (selectList is null && !cmd.IgnoreColumns)
             {
+                if (cmd._from is { BatchTableVariableOwner: not null, ColumnShape: { SelectList: { } tableColumns } shape }
+                    && (cmd.ProjectionType ?? srcType) == shape.ResultType
+                    && cmd._joins is not { Length: > 0 }
+                    && (cmd._exp is null || cmd._exp.Body is ParameterExpression))
+                {
+                    if (!cmd._dontCache && !noHash)
+                    {
+                        var comparer = cmd.GetSelectExpressionPlanEqualityComparer();
+                        foreach (var column in tableColumns)
+                            columnsPlanHash = unchecked(columnsPlanHash * 13 + comparer.GetHashCode(column));
+                    }
+
+                    return (tableColumns, columnsPlanHash);
+                }
+
                 if (cmd._exp is not null)
                 {
                     // Resolve the projection source metadata once: it is consulted for every projected

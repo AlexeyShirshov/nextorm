@@ -4,6 +4,31 @@ namespace NextORM.Core;
 
 public partial class QueryCommand
 {
+    internal bool HasForeignBatchTableVariable(object? owner)
+    {
+        if (HasForeignBatchTableVariable(_from, owner) || _union?.HasForeignBatchTableVariable(owner) == true)
+            return true;
+        if (_referencedQueries is { } referenced)
+            foreach (var query in referenced)
+                if (query.HasForeignBatchTableVariable(owner))
+                    return true;
+        if (_ctes is { } ctes)
+            foreach (var cte in ctes)
+                if (cte.Query.HasForeignBatchTableVariable(owner))
+                    return true;
+        if (_joins is { } joins)
+            foreach (var join in joins)
+                if (HasForeignBatchTableVariable(join.From, owner))
+                    return true;
+        return false;
+    }
+
+    private static bool HasForeignBatchTableVariable(FromExpression? from, object? owner)
+        => from is not null && ((from.BatchTableVariableOwner is { } token && !ReferenceEquals(token, owner))
+            || from.SubQuery?.HasForeignBatchTableVariable(owner) == true
+            || from.TemporarySource?.Source.HasForeignBatchTableVariable(owner) == true
+            || (from.Pivot is { } pivot && HasForeignBatchTableVariable(pivot.Inner, owner)));
+
     /// <summary>
     /// Whether this command reads a deferred temporary table or view directly, in its joins, in its set operation or
     /// in one of its referenced queries (for example the subquery of an <c>EXISTS</c> built by

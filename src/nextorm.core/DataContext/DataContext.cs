@@ -879,6 +879,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <exception cref="NotSupportedException">The command reads a batch output source.</exception>
     private static void RequireNoBatchOutputSource(QueryCommand queryCommand)
     {
+        if (queryCommand.HasForeignBatchTableVariable(null))
+            throw new NotSupportedException("A batch table variable cannot be read outside its owning batch.");
+
         if (ReadsBatchOutputSource(queryCommand.From))
             ThrowStandaloneBatchOutputSource();
 
@@ -2208,6 +2211,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         HashSet<string>? comparableTempNames = null;
         var scopeStart = -1;
         var hasDeferredTableDrop = false;
+        HashSet<string>? tableVariableDeclarations = null;
 
         for (var i = 0; i < steps.Count; i++)
         {
@@ -2225,6 +2229,29 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             else if (step.RawSql is { } rawSql)
             {
                 sql = rawSql;
+            }
+            else if (step.TableVariableStatement is { } tableVariable)
+            {
+                if (step.TableVariableDeclaration is { } declaration)
+                    (tableVariableDeclarations ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(declaration);
+                sql = tableVariable.Sql;
+                accumulator.AddRange(tableVariable.Parameters);
+                if (step.TableVariableQuery is { } source)
+                {
+                    if (step.TableVariablePredicate)
+                    {
+                        var (where, _) = _planner.RenderPredicate(source, provider, accumulator, BatchParameterPrefix(i));
+                        if (string.IsNullOrWhiteSpace(where))
+                            throw new InvalidOperationException("A batch table variable update/delete requires a rendered predicate.");
+                        sql += SqlKeywords.Of(KeywordCase, " where ") + where;
+                    }
+                    else
+                    {
+                        var (with, select, _, maxRecursion) = _planner.RenderSource(source, provider, accumulator,
+                            parameterNamePrefix: BatchParameterPrefix(i), allowRuntimeParameters: prepare);
+                        sql = AppendMaxRecursionStmt(with + sql + " " + select, maxRecursion);
+                    }
+                }
             }
             else if (step.CreateTableAs is { } createTableAs)
             {
@@ -2373,6 +2400,14 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             var count = accumulator.Count - start;
             statements.Add(new BatchStatement(sql, SliceStatementParameters(accumulator, start, count)));
         }
+
+        if (tableVariableDeclarations is not null)
+            foreach (var parameter in accumulator)
+            {
+                var name = Dialect.MakeParam(parameter.Name);
+                if (tableVariableDeclarations.Contains(name))
+                    throw new InvalidOperationException($"The batch table variable '{name}' conflicts with a bound batch parameter.");
+            }
 
         // Drop dependants first, after all reads and before releasing the session to a pooler.
         if (cleanup is not null)
@@ -2618,7 +2653,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private static bool CanCacheBatchExecutable(BatchStepSpec step)
     {
         // Verbatim SQL can change session settings or command semantics outside this renderer.
-        if (step.RawSql is not null || step.Capture is { HasPlainColumnDefinitions: false }
+        if (step.RawSql is not null || step.TableVariableStatement is not null || step.Capture is { HasPlainColumnDefinitions: false }
             || step.Query is { Cache: false } || step.CreateTableAs?.Source is { Cache: false })
             return false;
 
@@ -2708,7 +2743,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <returns>The step's mapping variant and entities, or <see langword="null"/>.</returns>
     private static (MappingVariant Scope, IReadOnlyList<Type> Sources)? BatchStepRoute(BatchStepSpec step)
     {
-        if (step.Query is { } query)
+        if ((step.Query ?? step.TableVariableQuery) is { } query)
             return (query.MappingVariant, CommandRouteSources.Collect(query));
 
         if (step.CreateTableAs is { } createTableAs)

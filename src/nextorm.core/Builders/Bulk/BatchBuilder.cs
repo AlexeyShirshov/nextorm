@@ -63,7 +63,7 @@ public static class BatchExtensions
 /// read eagerly). Every statement is rendered with one shared parameter sequence (captured variables are
 /// prefixed per statement), so placeholder names never collide.
 /// </summary>
-public sealed class BatchBuilder
+public sealed partial class BatchBuilder
 {
     private readonly IDataContext _context;
     private readonly IBatchExecutor _executor;
@@ -649,7 +649,7 @@ public sealed class BatchBuilder
                 "The mutation of a batch output source is bound to a different data context; build the mutation from the batch's own context (batch output source).",
                 nameof(variableName));
 
-        if (_captures.ContainsKey(name))
+        if (_captures.ContainsKey(name) || _tableVariableNames.Contains(name))
             throw new InvalidOperationException(
                 $"A batch output source named '{name}' is already registered on this batch; every table-variable capture needs a unique name (batch output source).");
 
@@ -694,6 +694,9 @@ public sealed class BatchBuilder
     // over another batch's source and a use-before-capture at Query()/AddQuery() time.
     private void RequireCapturedSources(QueryCommand command)
     {
+        if (command.HasForeignBatchTableVariable(_tableVariableOwner))
+            throw new InvalidOperationException("The batch table variable belongs to a different batch.");
+
         RequireCapturedSource(command.From);
 
         if (command.Joins is { } joins)
@@ -705,6 +708,9 @@ public sealed class BatchBuilder
 
     private void RequireCapturedSource(FromExpression? from)
     {
+        if (from?.BatchTableVariableOwner is not null)
+            return;
+
         if (from?.Table is not { Length: > 1 } table || table[0] != '@')
             return;
 

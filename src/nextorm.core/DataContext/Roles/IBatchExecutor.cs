@@ -109,7 +109,9 @@ internal interface IBatchExecutor
 internal sealed class BatchStepSpec
 {
     private BatchStepSpec(QueryCommand? query, CreateTableAsCommand? createTableAs, MutationCommand? mutation, string? rawSql,
-        BatchCaptureStep? capture, (CreateTableAsCommand Create, string Sql)? deferredTableDrop = null)
+        BatchCaptureStep? capture, (CreateTableAsCommand Create, string Sql)? deferredTableDrop = null,
+        BatchStatement? tableVariableStatement = null, QueryCommand? tableVariableQuery = null,
+        bool tableVariablePredicate = false, string? tableVariableDeclaration = null)
     {
         Query = query;
         CreateTableAs = createTableAs;
@@ -117,6 +119,10 @@ internal sealed class BatchStepSpec
         RawSql = rawSql;
         Capture = capture;
         DeferredTableDrop = deferredTableDrop;
+        TableVariableStatement = tableVariableStatement;
+        TableVariableQuery = tableVariableQuery;
+        TableVariablePredicate = tableVariablePredicate;
+        TableVariableDeclaration = tableVariableDeclaration;
     }
 
     /// <summary>The result-bearing read query, or <see langword="null"/> for a non-result step.</summary>
@@ -132,6 +138,18 @@ internal sealed class BatchStepSpec
     public string? RawSql { get; }
 
     internal (CreateTableAsCommand Create, string Sql)? DeferredTableDrop { get; }
+
+    internal BatchStatement? TableVariableStatement { get; }
+
+    internal QueryCommand? TableVariableQuery { get; }
+    internal bool TableVariablePredicate { get; }
+
+    internal string? TableVariableDeclaration { get; }
+
+    internal static BatchStepSpec ForTableVariable(string sql, IReadOnlyList<Parameter> parameters,
+        QueryCommand? query = null, bool predicate = false, string? declaration = null)
+        => new(null, null, null, null, null, tableVariableStatement: new BatchStatement(sql, parameters),
+            tableVariableQuery: query, tableVariablePredicate: predicate, tableVariableDeclaration: declaration);
 
     internal static BatchStepSpec ForDeferredTableDrop(CreateTableAsCommand create, string sql)
         => new(null, null, null, null, null, (create, sql));
