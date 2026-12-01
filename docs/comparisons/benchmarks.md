@@ -90,19 +90,6 @@ Nextorm prepared is the fastest on **every** feature and has the smallest alloca
 the exception, where Dapper's cached raw SQL allocates less. The exact ratios are in the table above; they move
 with the runner, so treat deltas below ~20 % as noise.
 
-#### Prepared batch execution
-
-Nextorm calls `Prepare()` once on the client, before timing starts. Each execution binds two keys,
-reads two rows, and buffers both results on one open connection. See [all PostgreSQL batch
-scenarios](#postgresql-batch-execution) for the comparison with direct execution and other libraries.
-
-<!-- benchmarks:prepared-batch:start -->
-| Database | Mean per batch | Allocated per batch | Benchmark report |
-|---|---:|---:|---|
-| SQLite (in-memory) | 4.019 μs | 3.09 KB | [2026-12-01](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md) |
-| PostgreSQL (TCP) | 171.1 μs | 3.06 KB | [2026-12-01](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) |
-<!-- benchmarks:prepared-batch:end -->
-
 ### Category B — warm cached vs regular
 
 <!-- benchmarks:category-b:start -->
@@ -143,6 +130,16 @@ the batch on each call with the implicit cache enabled or disabled. The prepared
 after preparation and uses client-side plan reuse. Nextorm, linq2db, and EF Core also run the two
 LINQ queries as separate commands with warm caches. Dapper sends a batch with handwritten SQL.
 Times and allocations are per pair of reads.
+
+With Nextorm, you can prepare a typed batch once and execute it with new parameters in a single
+round trip, keeping a separate result set for each query without writing SQL. linq2db's
+[`CompiledQuery.Compile`](https://github.com/linq2db/linq2db/blob/v6.5.1/Source/LinqToDB/PublicAPI/PublicAPI.Shipped.txt)
+and EF Core's [`EF.CompileAsyncQuery`](https://learn.microsoft.com/en-us/ef/core/performance/advanced-performance-topics#compiled-queries)
+compile individual LINQ queries. For a single round trip with separate result sets, linq2db offers
+[`QueryMultipleAsync`](https://github.com/linq2db/linq2db/issues/1844) with handwritten SQL. With
+EF Core, you can use the PostgreSQL driver's [`NpgsqlBatch`](https://www.npgsql.org/doc/basic-usage.html#batching)
+directly; EF Core's `SaveChanges` batching applies to writes. The benchmark doesn't measure either
+of these alternative paths.
 
 <!-- benchmarks:postgres-batch:start -->
 As of **2026-12-01**. [Benchmark report](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) · [Benchmark code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Batch/BatchExecutionBenchmark.cs#L23).

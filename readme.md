@@ -175,9 +175,10 @@ to the benchmark source in this repository — the exact code behind the row. Th
 basic-feature scenarios (Category A in the [comparison
 article](https://alexeyshirshov.github.io/nextorm/comparisons/benchmarks.html)): Nextorm through `Prepare()`
 against the compiled form of EF Core and linq2db and raw Dapper, ten queries per iteration, so each cell there
-is the per-query mean. Those rows come from the Category A suite run on **1.1.1-3-g516abd6ef832**. The
-PostgreSQL row reports the mean for one batch of two primary-key reads over TCP, excluding the one-time
-`Prepare()` call.
+is the per-query mean. Those rows come from the Category A suite run on **1.1.1-3-g516abd6ef832**. Batch
+execution (network) shows the total mean time for two primary-key reads over PostgreSQL TCP. Nextorm uses a
+prepared batch (setup excluded), Dapper sends one SQL batch, and linq2db and EF Core each send two separate
+queries with warm caches.
 <!-- benchmarks:conditions:end -->
 
 <!-- benchmarks:e2e:start -->
@@ -202,20 +203,8 @@ PostgreSQL row reports the mean for one batch of two primary-key reads over TCP,
 | [String functions](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **4.46 μs** | 7.73 μs | 8.24 μs | 24.64 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L437) |
 | [UDF](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **4.52 μs** | 7.61 μs | 8.10 μs | 25.19 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L757) |
 | [Window functions](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **9.43 μs** | 17.37 μs | 17.75 μs | — | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L558) |
-| [Prepared batch — PostgreSQL (TCP)](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) | 171.1 μs | — | — | — | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Batch/BatchExecutionBenchmark.cs#L23) |
+| [Batch execution (network)](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) | 171.1 μs | **158.7 μs** | 324.3 μs | 364.9 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Batch/BatchExecutionBenchmark.cs#L23) |
 <!-- benchmarks:e2e:end -->
-
-### Prepared batch execution
-
-Nextorm prepares the batch once, then reads and buffers two rows by primary key per execution.
-The measurements exclude the one-time `Prepare()` call.
-
-<!-- benchmarks:prepared-batch:start -->
-| Database | Mean per batch | Allocated per batch | Benchmark report |
-|---|---:|---:|---|
-| SQLite (in-memory) | 4.019 μs | 3.09 KB | [2026-12-01](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md) |
-| PostgreSQL (TCP) | 171.1 μs | 3.06 KB | [2026-12-01](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) |
-<!-- benchmarks:prepared-batch:end -->
 
 The full comparison — capabilities and benchmarks, with methodology — is in the
 [docs](https://alexeyshirshov.github.io/nextorm/comparisons/).

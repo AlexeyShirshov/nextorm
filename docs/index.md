@@ -117,18 +117,6 @@ or [export JSON with native COPY](connecting-providers/postgres.md#native-json-c
 
 - [Comparisons](comparisons/index.md)
 
-#### Prepared batch execution
-
-Nextorm prepares the batch once. Each measured execution reads and buffers two rows by primary key.
-See the [benchmark setup](comparisons/benchmarks.md#prepared-batch-execution).
-
-<!-- benchmarks:prepared-batch:start -->
-| Database | Mean per batch | Allocated per batch | Benchmark report |
-|---|---:|---:|---|
-| SQLite (in-memory) | 4.019 μs | 3.09 KB | [2026-12-01](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md) |
-| PostgreSQL (TCP) | 171.1 μs | 3.06 KB | [2026-12-01](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) |
-<!-- benchmarks:prepared-batch:end -->
-
 ### Advanced
 
 - [Global query filters](advanced/query-filters.md)

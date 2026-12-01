@@ -94,19 +94,6 @@
 кэшированный raw SQL Dapper экономнее. Точные соотношения — в таблице выше; они зависят от раннера, поэтому
 дельты меньше ~20 % считайте шумом.
 
-#### Подготовленный батч
-
-Nextorm вызывает `Prepare()` один раз на клиенте, до начала замера. За одно выполнение он
-привязывает два ключа, читает две строки и буферизует оба результата на одном открытом соединении.
-Замеры прямого выполнения и других библиотек см. в [сравнении батчей на PostgreSQL](#выполнение-батчей-на-postgresql).
-
-<!-- benchmarks:prepared-batch:start -->
-| База данных | Среднее время на батч | Аллокации на батч | Отчёт бенчмарка |
-|---|---:|---:|---|
-| SQLite (в памяти) | 4.019 μs | 3.09 KB | [2026-12-01](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md) |
-| PostgreSQL (TCP) | 171.1 μs | 3.06 KB | [2026-12-01](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) |
-<!-- benchmarks:prepared-batch:end -->
-
 ### Категория B — warm cached против обычных
 
 <!-- benchmarks:category-b:start -->
@@ -148,6 +135,16 @@ linq2db на большинстве проверенных возможност�
 отключённым неявным кэшем. Время подготовки не входит в замер; план переиспользуется на клиенте.
 Nextorm, linq2db и EF Core также выполняют два отдельных LINQ-запроса с прогретыми кэшами. Dapper
 отправляет батч с готовым SQL. Время и аллокации приведены на пару запросов.
+
+В Nextorm можно один раз подготовить типизированный батч и выполнять его с новыми параметрами за
+один сетевой обмен. Каждый запрос возвращает свой набор результатов, и писать SQL вручную не нужно.
+[`CompiledQuery.Compile`](https://github.com/linq2db/linq2db/blob/v6.5.1/Source/LinqToDB/PublicAPI/PublicAPI.Shipped.txt)
+в linq2db и [`EF.CompileAsyncQuery`](https://learn.microsoft.com/en-us/ef/core/performance/advanced-performance-topics#compiled-queries)
+в EF Core компилируют отдельные LINQ-запросы. Для получения нескольких наборов результатов за один
+сетевой обмен в linq2db есть [`QueryMultipleAsync`](https://github.com/linq2db/linq2db/issues/1844)
+с SQL, написанным вручную. При работе с EF Core можно напрямую использовать
+[`NpgsqlBatch`](https://www.npgsql.org/doc/basic-usage.html#batching) из драйвера PostgreSQL;
+батчинг `SaveChanges` относится к записи. Оба варианта в этом бенчмарке не измерялись.
 
 <!-- benchmarks:postgres-batch:start -->
 Замер от **2026-12-01**. [Отчёт бенчмарка](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) · [Код бенчмарка](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Batch/BatchExecutionBenchmark.cs#L23).

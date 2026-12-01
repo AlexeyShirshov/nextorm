@@ -45,7 +45,7 @@ breadth, see [Provider features](provider-features.md).
 | Row locking (`FOR UPDATE`/`FOR SHARE`, `NOWAIT`/`SKIP LOCKED`) | yes | yes | no (raw SQL only) |
 | Query / table / index hints | yes | partial | no (raw SQL or an interceptor) |
 | Raw SQL (whole query, composable source, raw commands with parameters/output parameters/multiple result sets) | yes | yes | yes |
-| Batch / multiple result sets from one call | yes (PostgreSQL, SQL Server, MySQL, MariaDB, SQLite) | yes | no |
+| Read batch with multiple result sets from one call | yes ([prepare and reuse a typed batch](../guide/25-sql-batch.md#prepare-a-batch-for-repeated-execution); PostgreSQL, SQL Server, MySQL, MariaDB, SQLite) | yes (`QueryMultipleAsync` with raw SQL; no compiled LINQ batch) | no (use the database driver directly) |
 | Stored procedures (`ExecuteProcedure`, `CommandType.StoredProcedure`) | yes (SQL Server, PostgreSQL, MySQL/MariaDB) | yes | yes |
 | Result-set streaming (LOB stream, `ToDataReader`) | yes (sequential LOB streaming on PostgreSQL/SQL Server; SQLite is buffered; MySQL/MariaDB/ClickHouse and in-memory reject) | yes | partial (raw reader) |
 | Result-set export to a stream (JSON, CSV) | yes | partial (client serialization) | partial (client serialization) |

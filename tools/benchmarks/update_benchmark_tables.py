@@ -10,12 +10,10 @@ rewrites the generated blocks in place, so a benchmark run cannot leave the pros
     <!-- benchmarks:allocations:start -->... <!-- benchmarks:allocations:end -->
     <!-- benchmarks:category-b:start --> ... <!-- benchmarks:category-b:end -->
     <!-- benchmarks:postgres-batch:start --> ... <!-- benchmarks:postgres-batch:end -->
-    <!-- benchmarks:prepared-batch:start --> ... <!-- benchmarks:prepared-batch:end -->
 
 Targets:
 
-* ``readme.md`` — conditions, end-to-end and Category A feature rows, and prepared batch results;
-* ``docs/index.md`` and ``docs/ru/index.md`` — prepared batch results;
+* ``readme.md`` — conditions, end-to-end and Category A feature rows, and the network batch comparison;
 * ``docs/comparisons/benchmarks.md`` — conditions + end-to-end + allocations + Categories A/B + Tier-1;
 * ``docs/ru/comparisons/benchmarks.md`` — the Russian mirror of the same.
 
@@ -281,7 +279,7 @@ TARGETS = (
         "readme",
         REPO_ROOT / "readme.md",
         "en",
-        ("conditions", "e2e", "prepared-batch"),
+        ("conditions", "e2e"),
         feature_rows=True,
         code_links=True,
     ),
@@ -289,16 +287,14 @@ TARGETS = (
         "docs",
         REPO_ROOT / "docs" / "comparisons" / "benchmarks.md",
         "en",
-        ("conditions", "e2e", "allocations", "category-a", "prepared-batch", "category-b", "postgres-batch", *TIER1_BLOCKS),
+        ("conditions", "e2e", "allocations", "category-a", "category-b", "postgres-batch", *TIER1_BLOCKS),
     ),
     Target(
         "docs-ru",
         REPO_ROOT / "docs" / "ru" / "comparisons" / "benchmarks.md",
         "ru",
-        ("conditions", "e2e", "allocations", "category-a", "prepared-batch", "category-b", "postgres-batch", *TIER1_BLOCKS),
+        ("conditions", "e2e", "allocations", "category-a", "category-b", "postgres-batch", *TIER1_BLOCKS),
     ),
-    Target("home", REPO_ROOT / "docs" / "index.md", "en", ("prepared-batch",)),
-    Target("home-ru", REPO_ROOT / "docs" / "ru" / "index.md", "ru", ("prepared-batch",)),
 )
 
 
@@ -514,25 +510,22 @@ def _read_batch_measurements(results_dir: Path, class_name: str) -> list[Measure
     return measurements
 
 
-def build_prepared_batch_table(results_dir: Path, lang: str) -> str:
-    if lang == "en":
-        header = "| Database | Mean per batch | Allocated per batch | Benchmark report |"
-        providers = ("SQLite (in-memory)", "PostgreSQL (TCP)")
-    else:
-        header = "| База данных | Среднее время на батч | Аллокации на батч | Отчёт бенчмарка |"
-        providers = ("SQLite (в памяти)", "PostgreSQL (TCP)")
-
-    lines = [header, "|---|---:|---:|---|"]
-    rows = []
-    for provider, class_name in zip(providers, (SQLITE_BATCH_CLASS, POSTGRES_BATCH_CLASS)):
-        measurements = _read_batch_measurements(results_dir, class_name)
-        prepared = next(row for row in measurements if row.method == PREPARED_BATCH_METHOD)
-        date = report_date(results_dir, class_name)
-        report = f"[{date}]({_report_url(class_name)})"
-        rows.append((prepared.time_ns, f"| {provider} | {prepared.time_raw} | {prepared.alloc_raw} | {report} |"))
-
-    lines.extend(line for _, line in sorted(rows))
-    return "\n".join(lines)
+def build_network_batch_row(results_dir: Path) -> str:
+    measurements = {
+        row.method: row for row in _read_batch_measurements(results_dir, POSTGRES_BATCH_CLASS)
+    }
+    methods = {
+        "Nextorm": PREPARED_BATCH_METHOD,
+        "Dapper": "Dapper_RawSql_Batch",
+        "linq2db": "Linq2Db_Separate_Cached",
+        "EF Core": "EFCore_Separate_Cached",
+    }
+    rows = [measurements[methods[library]] for library in LIBRARIES]
+    best = min(row.time_ns for row in rows)
+    cells = [_bold(row.time_raw, row.time_ns == best) for row in rows]
+    report_url = _report_url(POSTGRES_BATCH_CLASS)
+    source_url = _class_source_url("BatchExecutionBenchmark")
+    return f"| [Batch execution (network)]({report_url}) | {' | '.join(cells)} | [code]({source_url}) |"
 
 
 def build_postgres_batch_table(results_dir: Path, lang: str) -> str:
@@ -1036,8 +1029,9 @@ def build_conditions(target: Target, results_dir: Path, date: str) -> str:
             "(https://alexeyshirshov.github.io/nextorm/comparisons/benchmarks.html)): Nextorm through "
             "`Prepare()` against the compiled form of EF Core and linq2db and raw Dapper, ten queries per "
             "iteration, so each cell there is the per-query mean. Those rows come from the Category A suite "
-            f"run on **{category_a_version}**. The PostgreSQL row reports the mean for one batch "
-            "of two primary-key reads over TCP, excluding the one-time `Prepare()` call."
+            f"run on **{category_a_version}**. Batch execution (network) shows the total mean time for two "
+            "primary-key reads over PostgreSQL TCP. Nextorm uses a prepared batch (setup excluded), Dapper "
+            "sends one SQL batch, and linq2db and EF Core each send two separate queries with warm caches."
         )
     elif target.lang == "en":
         text = (
@@ -1680,20 +1674,11 @@ def render_target(target: Target, results_dir: Path, date: str) -> str:
                 code_links=target.code_links,
             )
             if target.name == "readme":
-                measurements = _read_batch_measurements(results_dir, POSTGRES_BATCH_CLASS)
-                prepared = next(row for row in measurements if row.method == PREPARED_BATCH_METHOD)
-                report_url = _report_url(POSTGRES_BATCH_CLASS)
-                source_url = _class_source_url("BatchExecutionBenchmark")
-                blocks[name] += (
-                    f"\n| [Prepared batch — PostgreSQL (TCP)]({report_url}) "
-                    f"| {prepared.time_raw} | — | — | — | [code]({source_url}) |"
-                )
+                blocks[name] += "\n" + build_network_batch_row(results_dir)
         elif name == "allocations":
             blocks[name] = build_allocations_table(results_dir, target.lang)
         elif name == "category-a":
             blocks[name] = build_category_a_table(results_dir, target.lang)
-        elif name == "prepared-batch":
-            blocks[name] = build_prepared_batch_table(results_dir, target.lang)
         elif name == "category-b":
             blocks[name] = build_category_b_table(results_dir, target.lang)
         elif name == "postgres-batch":
