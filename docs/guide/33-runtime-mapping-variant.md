@@ -227,7 +227,9 @@ effects. See the [managed view example and PostgreSQL notes](25-sql-batch.md#rea
 
 On PostgreSQL, build `AsTempTable()` from a query scoped by `batch.From<T>()`
 inside the declaration, then use `context.From(source)` without specifying the
-variant again. See [Read a deferred PostgreSQL table in a variant batch](25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch).
+variant again. You can read it directly or wrap the read in one derived
+projection with `context.From(nested)`. Both forms materialize the same
+source for the current variant. See [Read a deferred PostgreSQL table in a variant batch](25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch).
 
 For SQL Server, use `SqlServerVariantVariables.For(batch)` inside the `ExecuteVariantBatch`
 declaration to create managed integer variables. Distinct internal names, not separate

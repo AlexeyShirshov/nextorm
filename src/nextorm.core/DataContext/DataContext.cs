@@ -2256,12 +2256,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private IReadOnlyList<Type> InsertOrderedDeferredTableSteps(VariantTemporaryBatch fragment, int index,
         QueryCommand? read, MappingVariant variant)
     {
-        if (OrderedDeferredTableSchema is not { } schema ||
-            read?.From?.TemporarySource is not ITempTableSource table ||
-            read.Joins is { Length: > 0 } || read.UnionQuery is not null ||
-            read.Ctes is { Count: > 0 } || read.ReferencedQueries is { Count: > 0 } ||
+        if (OrderedDeferredTableSchema is not { } schema || read is null ||
+            !IsOrderedDeferredReadShape(read, variant) ||
+            FindOrderedDeferredTable(read, variant) is not { } table ||
             !ReferenceEquals(table.Source.DataContext, this) || table.Source.MappingVariant != variant ||
-            (read.MappingVariant != MappingVariant.Default && read.MappingVariant != variant) ||
             table.Options.DropExisting)
             throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
 
@@ -2284,6 +2282,25 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         fragment.Steps.Insert(index + 1, BatchStepSpec.ForCreateTableAs(create));
         return CommandRouteSources.Collect(read);
     }
+
+    private ITempTableSource? FindOrderedDeferredTable(QueryCommand read, MappingVariant variant)
+    {
+        if (read.From?.TemporarySource is ITempTableSource direct)
+            return direct;
+
+        // A single derived SELECT can project the same deferred table without
+        // introducing another resource or another route.
+        return read.From?.SubQuery is { } nested &&
+            ReferenceEquals(nested.DataContext, this) &&
+            IsOrderedDeferredReadShape(nested, variant)
+                ? nested.From?.TemporarySource as ITempTableSource
+                : null;
+    }
+
+    private static bool IsOrderedDeferredReadShape(QueryCommand read, MappingVariant variant)
+        => (read.MappingVariant == MappingVariant.Default || read.MappingVariant == variant) &&
+            read.Joins is not { Length: > 0 } && read.UnionQuery is null &&
+            read.Ctes is not { Count: > 0 } && read.ReferencedQueries is not { Count: > 0 };
 
     private BatchPlan RenderVariantBatch(IReadOnlyList<BatchStepSpec> steps, IConnectionManager manager,
         bool deferredSourcesExpanded = false)

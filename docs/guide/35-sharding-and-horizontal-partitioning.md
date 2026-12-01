@@ -451,8 +451,10 @@ connection. See the [managed view example](25-sql-batch.md#read-a-managed-tempor
 On PostgreSQL, a direct read of a deferred `AsTempTable()` source declared
 inside the variant batch keeps its drop, creation, and read on the same
 connection. Register the read with `AddQuery(context.From(source).Select(...))`;
-you don't pass the variant again. This form doesn't cover nested references to
-`work` or data-modifying CTEs. See [Read a deferred PostgreSQL table in a variant batch](25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch).
+you don't pass the variant again. A single derived projection over that read
+also uses the same variant source and connection. This doesn't cover other
+nested shapes, references to `work` created with `Create`, or data-modifying
+CTEs. See [Read a deferred PostgreSQL table in a variant batch](25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch).
 
 On SQL Server, the manual `ExecuteVariantBatch` entry also supports managed integer variables
 inside an eligible group's single batch and session. Use `SqlServerVariantVariables.For(batch)`

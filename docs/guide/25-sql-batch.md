@@ -474,11 +474,22 @@ var bucket3 = results.Read<int>();
 var bucket5 = results.Read<int>();
 ```
 
-Each direct read drops and recreates its own temporary table before reading it.
+To add one level of projection, replace the `AddQuery` line with:
+
+```csharp
+var nested = context.From(source).Select(row => new
+{
+    Value = row.GetInt32("value")
+});
+batch.AddQuery(context.From(nested).Select(row => row.Value));
+```
+
+Both forms drop and recreate the variant's temporary table before reading it.
 A compatible connection group executes these steps in one batch and one session.
-The table isn't automatically dropped after the read. Use a direct read of
-one deferred table with the default creation options. This form does not cover
-nested references to a managed `work` table or data-modifying CTEs.
+The table isn't automatically dropped after the read. Use one deferred table
+with the default creation options, directly or through the single derived
+projection shown here. This doesn't cover other nested shapes, references to a
+managed `work` table created with `Create`, or data-modifying CTEs.
 
 ### Use managed integer variables in a SQL Server variant batch
 
