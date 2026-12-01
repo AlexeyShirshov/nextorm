@@ -9,6 +9,35 @@ Run it with `dotnet-nextorm scaffold`. For installation and a first query, see
 The internal `Nextorm.Scaffolding` project lives in the
 [`nextorm.extensions` repository](https://github.com/AlexeyShirshov/nextorm.extensions).
 
+## Generate a SQLite Initial migration from a model
+
+For a new SQLite database, use `SqliteInitialMigration.Generate<TEntity>` from
+`NextORM.Sqlite` with the same `DataContextBuilder` mapping options as your application.
+Supply the entity type explicitly; generation doesn't open a database or require a query first.
+
+```csharp
+var initial = SqliteInitialMigration.Generate<InventoryItem>(mappingOptions);
+Directory.CreateDirectory("migrations/sqlite");
+Directory.CreateDirectory("snapshots/sqlite");
+File.WriteAllText("migrations/sqlite/00001_initial.sql", initial.Sql);
+File.WriteAllText("snapshots/sqlite/00001_initial.json", initial.Snapshot);
+```
+
+Review the editable SQL and keep the snapshot with it in source control. If you edit
+the SQL, make sure it still produces the schema described by the snapshot. With goose
+installed, apply the migration to a new SQLite database:
+
+```shell
+goose -dir migrations/sqlite sqlite3 inventory.db up
+```
+
+Use this generator only for an empty migration history and one ordinary, non-sharded
+table in SQLite's `main` schema. It doesn't discover models, read migration history,
+generate follow-up migrations or foreign keys, or support other providers. Computed
+columns, identity mappings and other unsupported storage mappings are rejected. The
+generated down migration drops the table and its data. This API is separate from the
+Scaffold CLI.
+
 ## Database coverage
 
 The CLI reads database metadata and writes mapped C# classes plus a `RepositoryContext` over

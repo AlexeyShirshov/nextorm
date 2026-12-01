@@ -1,4 +1,6 @@
 #nullable enable
+NextORM.Sqlite.SqliteInitialMigration
+static NextORM.Sqlite.SqliteInitialMigration.Generate<TEntity>(NextORM.Core.DataContextBuilder! options) -> (string! Sql, string! Snapshot)
 NextORM.Sqlite.SqliteDataContext.SqliteDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 

@@ -9,6 +9,36 @@
 Внутренний проект `Nextorm.Scaffolding` находится в
 [репозитории `nextorm.extensions`](https://github.com/AlexeyShirshov/nextorm.extensions).
 
+## Создать миграцию SQLite Initial из модели
+
+Для новой базы SQLite вызовите `SqliteInitialMigration.Generate<TEntity>` из
+`NextORM.Sqlite` с теми же настройками маппинга `DataContextBuilder`, что и у
+приложения. Укажите тип модели явно. Генератор не открывает БД и не требует
+предварительного запроса.
+
+```csharp
+var initial = SqliteInitialMigration.Generate<InventoryItem>(mappingOptions);
+Directory.CreateDirectory("migrations/sqlite");
+Directory.CreateDirectory("snapshots/sqlite");
+File.WriteAllText("migrations/sqlite/00001_initial.sql", initial.Sql);
+File.WriteAllText("snapshots/sqlite/00001_initial.json", initial.Snapshot);
+```
+
+Проверьте редактируемый SQL и храните его вместе со снимком в системе контроля
+версий. Если измените SQL, убедитесь, что он по-прежнему создаёт схему из снимка.
+Установив goose, примените миграцию к новой базе SQLite:
+
+```shell
+goose -dir migrations/sqlite sqlite3 inventory.db up
+```
+
+Используйте генератор только при пустой истории миграций для одной обычной
+нешардированной таблицы в схеме `main`. Он не ищет модели, не читает историю,
+не создаёт последующие миграции или внешние ключи и не поддерживает другие
+провайдеры. Вычисляемые колонки, identity и другие неподдерживаемые варианты
+маппинга отклоняются. Откат удаляет таблицу вместе с данными. Этот API не
+относится к Scaffold CLI.
+
 ## Поддерживаемые базы данных
 
 CLI читает метаданные базы и создаёт классы C# с маппингом и `RepositoryContext` поверх
