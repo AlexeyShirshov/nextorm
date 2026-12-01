@@ -3,102 +3,102 @@
   "dateBasis": "UTC suite-start date",
   "suites": {
     "SqliteBenchmarkIteration": {
-      "asOfDate": "2026-11-30",
-      "sourceVersion": "1.1-9-g7711b1def243",
-      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46486377139",
+      "asOfDate": "2026-12-01",
+      "sourceVersion": "1.1.1-3-g516abd6ef832",
+      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46585906362",
       "reportsSha256": {
-        "NextORM.Benchmark.SqliteBenchmarkIteration-report.csv": "42d5732e739c7bebdd1622279805bf249bc199e9c75284e7c1cc40647b3b9363",
-        "NextORM.Benchmark.SqliteBenchmarkIteration-report-github.md": "6bcdc4b8648ec0abc5b178d787bdcf2c681c018fd02e725b8304b8ab8dfc9783"
+        "NextORM.Benchmark.SqliteBenchmarkIteration-report.csv": "6723f35a2f4ecaf3b37336580145dd9b1396f9df33bfcde7fc3fbfb485905c9d",
+        "NextORM.Benchmark.SqliteBenchmarkIteration-report-github.md": "978c909954945ba6980ce837ec4fe87642908d266177711f906bfb94bd4678ab"
       }
     },
     "SqliteBenchmarkLargeIteration": {
-      "asOfDate": "2026-11-30",
-      "sourceVersion": "1.1-9-g7711b1def243",
-      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46486377139",
+      "asOfDate": "2026-12-01",
+      "sourceVersion": "1.1.1-3-g516abd6ef832",
+      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46585906362",
       "reportsSha256": {
-        "NextORM.Benchmark.SqliteBenchmarkLargeIteration-report.csv": "2a7232daf030da7c67cedb53df794e2a831ee37a8e933bedf349e9745ad134ab",
-        "NextORM.Benchmark.SqliteBenchmarkLargeIteration-report-github.md": "fc0fffe2ccec389be31738d33ca110fe9b5ce8d770db45721a31c9df78782c91"
+        "NextORM.Benchmark.SqliteBenchmarkLargeIteration-report.csv": "c3d609d20887f1ca34b229c88d75ae0ef8ad5d24fbec1113edddd5d29a19ed4c",
+        "NextORM.Benchmark.SqliteBenchmarkLargeIteration-report-github.md": "82ce4d8c664ad6f138196976fa3e4808df3fa851af8a8b488f11707aa680f65f"
       }
     },
     "SqliteBenchmarkWhere": {
-      "asOfDate": "2026-11-30",
-      "sourceVersion": "1.1-9-g7711b1def243",
-      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46486377139",
+      "asOfDate": "2026-12-01",
+      "sourceVersion": "1.1.1-3-g516abd6ef832",
+      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46585906362",
       "reportsSha256": {
-        "NextORM.Benchmark.SqliteBenchmarkWhere-report.csv": "8fe386f344a914e18ed25696d1cceda68dec8b7b3e3365538f891579e838cb95",
-        "NextORM.Benchmark.SqliteBenchmarkWhere-report-github.md": "7dec5dfb9a8008fa9a8b3236b677d1680652ff294ac291cebe6e0d1257c87e9b"
+        "NextORM.Benchmark.SqliteBenchmarkWhere-report.csv": "487058e12aebfea4992f66eddfaee4604825a4853410e3d70e00b6c07437ecd0",
+        "NextORM.Benchmark.SqliteBenchmarkWhere-report-github.md": "9209f14cf142636a58806ddfd8cd53a7062409c1f66027c71a2540e0d77b6101"
       }
     },
     "SqliteBenchmarkSimulateWork": {
-      "asOfDate": "2026-11-30",
-      "sourceVersion": "1.1-9-g7711b1def243",
-      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46486377139",
+      "asOfDate": "2026-12-01",
+      "sourceVersion": "1.1.1-3-g516abd6ef832",
+      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46585906362",
       "reportsSha256": {
-        "NextORM.Benchmark.SqliteBenchmarkSimulateWork-report.csv": "a8e7493b4d37b5e94fb458a72eb61cdc478670b75d080051e20b014be9e0ba22",
-        "NextORM.Benchmark.SqliteBenchmarkSimulateWork-report-github.md": "1c6bfb2796d6dbc93e12149f5f055a7e78b9e45b12989a4b1aa29ac3958a5ba6"
+        "NextORM.Benchmark.SqliteBenchmarkSimulateWork-report.csv": "eabb8c9973b9b191ada1a1d95ad2a8adcb44bdda71562baaac74426dcd960272",
+        "NextORM.Benchmark.SqliteBenchmarkSimulateWork-report-github.md": "cdc3ba0c55e237a2784336e65d074221f267690c1bd1e802cb881c3a4436dd92"
       }
     },
     "SqliteBenchmarkAny": {
-      "asOfDate": "2026-11-30",
-      "sourceVersion": "1.1-9-g7711b1def243",
-      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46486377139",
+      "asOfDate": "2026-12-01",
+      "sourceVersion": "1.1.1-3-g516abd6ef832",
+      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46585906362",
       "reportsSha256": {
-        "NextORM.Benchmark.SqliteBenchmarkAny-report.csv": "32c0fa0cb4168f7cd8ab1936ef5554d627df650ec67f2070312afbf0af621c96",
-        "NextORM.Benchmark.SqliteBenchmarkAny-report-github.md": "3c9e312e95f38c8936fc019255a8d209dfc25acb74435a4780223e6f96b58cfa"
+        "NextORM.Benchmark.SqliteBenchmarkAny-report.csv": "4d726b22b439d30f9eb1af7e4231a67b409b8e9dfa0785d668174114116a4177",
+        "NextORM.Benchmark.SqliteBenchmarkAny-report-github.md": "0a67cb393296354d630691d55cd674c4e50d0df10eb05a37ebc020d60504906d"
       }
     },
     "SqliteBenchmarkFirst": {
-      "asOfDate": "2026-11-30",
-      "sourceVersion": "1.1-9-g7711b1def243",
-      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46486377139",
+      "asOfDate": "2026-12-01",
+      "sourceVersion": "1.1.1-3-g516abd6ef832",
+      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46585906362",
       "reportsSha256": {
-        "NextORM.Benchmark.SqliteBenchmarkFirst-report.csv": "d5bd315f2ffd27f50d6e7072528d2c5f2d61f70a161fe576f2497ac1955d6897",
-        "NextORM.Benchmark.SqliteBenchmarkFirst-report-github.md": "406d2de50f2b3b06d37b7126431dc2911335c054b6afbc4a476a1fb5c17d8307"
+        "NextORM.Benchmark.SqliteBenchmarkFirst-report.csv": "a62d1427c4997d741e642b1764ac871d2d37b51d87d736d5268b37f1197c1475",
+        "NextORM.Benchmark.SqliteBenchmarkFirst-report-github.md": "f1b4af3a441baa1c117b2bde964b6b491c38107910f3ad28b351dba1a497c384"
       }
     },
     "SqliteBenchmarkSingle": {
-      "asOfDate": "2026-11-30",
-      "sourceVersion": "1.1-9-g7711b1def243",
-      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46486377139",
+      "asOfDate": "2026-12-01",
+      "sourceVersion": "1.1.1-3-g516abd6ef832",
+      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46585906362",
       "reportsSha256": {
-        "NextORM.Benchmark.SqliteBenchmarkSingle-report.csv": "948078148a186b8a25e4e9030b2268c4c351eed68f9346f103cff71ab31dc0bd",
-        "NextORM.Benchmark.SqliteBenchmarkSingle-report-github.md": "79b1465ae12b6a0b25d21b2ac9171286632ea944b1860b127e2fcb1babbfee0f"
+        "NextORM.Benchmark.SqliteBenchmarkSingle-report.csv": "d71af580fa0ea440e70aeec67e208b9435c81e5d354e197e5a2039d9b59300a4",
+        "NextORM.Benchmark.SqliteBenchmarkSingle-report-github.md": "e13d96d43dcf680ace0db5ae8f6ef0e943b5b202444282289d08b1fb0a47a611"
       }
     },
     "SqliteBenchmarkFeaturesFair": {
-      "asOfDate": "2026-11-30",
-      "sourceVersion": "1.1-9-g7711b1def243",
-      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46486377139",
+      "asOfDate": "2026-12-01",
+      "sourceVersion": "1.1.1-3-g516abd6ef832",
+      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46585906362",
       "reportsSha256": {
-        "NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report.csv": "afd365feeb7e94ff97d78d9cbcda58f5f1f33af3b9dec800d160d4f3a17a1161",
-        "NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md": "155ca26149a1e9f4fc03a5261754854a460b0cbf6386ebf5dd952ff482a8eed6"
+        "NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report.csv": "cf36fdc154d773676ae6d44b223466d31d2cdaff7dd452375f83d56f165f1dab",
+        "NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md": "5bff74508e2f4389a864ae08077cd7a3b2e187d628aa69702fcdc2fce6e37bfb"
       }
     },
     "SqliteBenchmarkFeaturesFairCached": {
-      "asOfDate": "2026-11-30",
-      "sourceVersion": "1.1-9-g7711b1def243",
-      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46486377139",
+      "asOfDate": "2026-12-01",
+      "sourceVersion": "1.1.1-3-g516abd6ef832",
+      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46585906362",
       "reportsSha256": {
-        "NextORM.Benchmark.SqliteBenchmarkFeaturesFairCached-report.csv": "061a9e1a00db75f49c250816f69dd9d52b2313a4c27495d3a9dad39ba8c6c3d4",
-        "NextORM.Benchmark.SqliteBenchmarkFeaturesFairCached-report-github.md": "445437f7193664fb1ff3eee89241aa6d62e4aff894d87ffd38416706531ec18c"
+        "NextORM.Benchmark.SqliteBenchmarkFeaturesFairCached-report.csv": "d03372d644b3a9f7e4851c13733f070d9e42637caf0b9df554d668083a4791c4",
+        "NextORM.Benchmark.SqliteBenchmarkFeaturesFairCached-report-github.md": "4b1860be5960428a71dd95a4fbc26c530d23d651c76fcb315a9ccac642792a8c"
       }
     },
     "PostgresBatchExecutionBenchmark": {
-      "asOfDate": "2026-11-30",
-      "sourceVersion": "1.1-9-g7711b1def243",
-      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46486377139",
+      "asOfDate": "2026-12-01",
+      "sourceVersion": "1.1.1-3-g516abd6ef832",
+      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46585906362",
       "reportsSha256": {
-        "NextORM.Benchmark.PostgresBatchExecutionBenchmark-report.csv": "9a8a84c8eca67832196e2f8835b8f2eb25ab68bf2b451c846ef361f665e22447",
-        "NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md": "0baef79f0a5bbec4006dc0a273a9ea5e5a9c0fc98a0793f7a0516ae84d66b1d7"
+        "NextORM.Benchmark.PostgresBatchExecutionBenchmark-report.csv": "676b0f4e4ed9143e88a49c6b19f0f93cf6c6dbd4c599f47f8aea84e8bd5a1427",
+        "NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md": "f0ebd82a1d779dd72e18ab586d3ed9eb2201b1a2195ec367d5779c837127b114"
       }
     },
     "SqliteBatchExecutionBenchmark": {
-      "asOfDate": "2026-11-30",
-      "sourceVersion": "1.1-9-g7711b1def243",
-      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46486377139",
+      "asOfDate": "2026-12-01",
+      "sourceVersion": "1.1.1-3-g516abd6ef832",
+      "sourceEvidence": "https://github.com/AlexeyShirshov/nextorm/actions/runs/46585906362",
       "reportsSha256": {
-        "NextORM.Benchmark.SqliteBatchExecutionBenchmark-report.csv": "8c22f301c6706f71e186df8cd28830ca9b1abcb5467b03c65cf8c6d849b3c1eb",
-        "NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md": "9885133beea6569d8b2ec9731d719d15ad171d1740ebfd8861812e92838ee56e"
+        "NextORM.Benchmark.SqliteBatchExecutionBenchmark-report.csv": "011448892281b059b57ba58aa7cdabb2014b9d9fc4f7ab94bbbf572d55c884a8",
+        "NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md": "c7cbfe707eb7f4d4dd14a18177140054e405a8bb634dc4fd7f2e449f1e64430e"
       }
     }
   }

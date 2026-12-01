@@ -125,8 +125,8 @@ See the [benchmark setup](comparisons/benchmarks.md#prepared-batch-execution).
 <!-- benchmarks:prepared-batch:start -->
 | Database | Mean per batch | Allocated per batch | Benchmark report |
 |---|---:|---:|---|
-| SQLite (in-memory) | 2.974 μs | 3.09 KB | [2026-11-30](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md) |
-| PostgreSQL (TCP) | 118.6 μs | 3.06 KB | [2026-11-30](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) |
+| SQLite (in-memory) | 4.019 μs | 3.09 KB | [2026-12-01](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md) |
+| PostgreSQL (TCP) | 171.1 μs | 3.06 KB | [2026-12-01](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) |
 <!-- benchmarks:prepared-batch:end -->
 
 ### Advanced
