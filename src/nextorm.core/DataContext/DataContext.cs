@@ -2192,7 +2192,16 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     if (!source.IsPrepared)
                         source.PrepareCommand(false, CancellationToken.None);
                     if (source.HasDataModifyingCte)
-                        throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+                    {
+                        // The returned-row SELECT is unscoped by default. Its single
+                        // modifying declaration owns the scope and must use a writer.
+                        if (fragment.Steps.Count != 1 || !ReferenceEquals(step.Query, source) ||
+                            !IsOrderedReturningUpdateRead(source, variant))
+                            throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+
+                        manager = ManagerFor(variant, CommandRouteSources.Collect(source), CommandKind.Write);
+                        continue;
+                    }
                     if (source.HasTemporarySource())
                     {
                         var routeSources = InsertOrderedDeferredTableSteps(fragment, i, step.Query, variant);
@@ -2252,12 +2261,29 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         return (executor, plan, materializers);
     }
 
+    private bool IsOrderedReturningUpdateRead(QueryCommand read, MappingVariant variant)
+    {
+        if (!Dialect.SupportsUpdateJoinReturning || read.Ctes is not { Count: 1 } ctes ||
+            !IsSimpleOrderedReadShape(read, variant) || read.HasTemporarySource() ||
+            read.From is not { ColumnShape: { } shape } from)
+            return false;
+
+        var declaration = ctes[0];
+        return declaration.Mutation?.Command is UpdateJoinCommand
+            {
+                ReturningProjection: not null, ReturningColumns.Count: > 0
+            } update &&
+            ReferenceEquals(shape, declaration.Query) && from.Table == declaration.Name &&
+            ReferenceEquals(update.Source.DataContext, this) && update.Source.MappingVariant == variant &&
+            update.Source.Ctes is not { Count: > 0 } && !update.Source.HasTemporarySource();
+    }
+
     // The public and shard-read entries lower scope-bound steps through the same variant plan.
     private IReadOnlyList<Type> InsertOrderedDeferredTableSteps(VariantTemporaryBatch fragment, int index,
         QueryCommand? read, MappingVariant variant)
     {
         if (OrderedDeferredTableSchema is not { } schema || read is null ||
-            !IsOrderedDeferredReadShape(read, variant) ||
+            !IsSimpleOrderedReadShape(read, variant) || read.Ctes is { Count: > 0 } ||
             FindOrderedDeferredTable(read, variant) is not { } table ||
             !ReferenceEquals(table.Source.DataContext, this) || table.Source.MappingVariant != variant ||
             table.Options.DropExisting)
@@ -2292,15 +2318,15 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // introducing another resource or another route.
         return read.From?.SubQuery is { } nested &&
             ReferenceEquals(nested.DataContext, this) &&
-            IsOrderedDeferredReadShape(nested, variant)
+            IsSimpleOrderedReadShape(nested, variant) && nested.Ctes is not { Count: > 0 }
                 ? nested.From?.TemporarySource as ITempTableSource
                 : null;
     }
 
-    private static bool IsOrderedDeferredReadShape(QueryCommand read, MappingVariant variant)
+    private static bool IsSimpleOrderedReadShape(QueryCommand read, MappingVariant variant)
         => (read.MappingVariant == MappingVariant.Default || read.MappingVariant == variant) &&
             read.Joins is not { Length: > 0 } && read.UnionQuery is null &&
-            read.Ctes is not { Count: > 0 } && read.ReferencedQueries is not { Count: > 0 };
+            read.ReferencedQueries is not { Count: > 0 };
 
     private BatchPlan RenderVariantBatch(IReadOnlyList<BatchStepSpec> steps, IConnectionManager manager,
         bool deferredSourcesExpanded = false)

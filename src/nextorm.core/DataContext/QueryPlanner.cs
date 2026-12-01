@@ -444,7 +444,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 if (!ctx.Dialect.SupportsUpdateJoinReturning)
                     throw new NotSupportedException("A multi-table UPDATE data-modifying common table expression body is only supported by PostgreSQL.");
 
-                return RenderUpdateJoinCore(updateJoin, ctx.ParameterProvider, ctx.Params, suppressCtes: true).Sql;
+                return RenderUpdateJoinCore(updateJoin, ctx.ParameterProvider, ctx.Params,
+                    suppressCtes: true, parameterNamePrefix: ctx.ParameterNamePrefix).Sql;
             }
 
             case DeleteJoinCommand deleteJoin:

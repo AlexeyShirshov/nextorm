@@ -491,6 +491,33 @@ with the default creation options, directly or through the single derived
 projection shown here. This doesn't cover other nested shapes, references to a
 managed `work` table created with `Create`, or data-modifying CTEs.
 
+### Read updated rows in a PostgreSQL variant batch
+
+On PostgreSQL, use a single result query per variant to read the rows returned
+by one top-level `UPDATE … FROM … RETURNING` CTE. For example, given mapped
+`Target` and `Delta` entities with one matching row per key:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    var id = int.Parse(batch.Variant.Key!);
+    var update = batch.From<Target>()
+        .Join(batch.From<Delta>(), (target, delta) => target.Id == delta.Id)
+        .CreateUpdateJoinBuilder()
+        .Where(row => row.Item1.Id == id)
+        .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
+        .Returning(row => new { row.Item1.Id, row.Item1.Value });
+    batch.AddQuery(context.With("updated", update).From("updated")
+        .Select(row => row.Value));
+});
+```
+
+Both inputs inherit the declaration's variant. `From("updated")` reads the
+rows returned by that update, not a table named `updated`. Variants on the
+same compatible connection execute in one batch on one session. This form
+does not cover other modifying CTEs or nested references to a managed `work`
+table. An ordinary CTE query does not fan out.
+
 ### Use managed integer variables in a SQL Server variant batch
 
 Open the context on SQL Server and ensure variants 3 and 5 route to the same connection. In this

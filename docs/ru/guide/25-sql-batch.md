@@ -494,6 +494,34 @@ batch.AddQuery(context.From(nested).Select(row => row.Value));
 одну вложенную проекцию, как в примере. Это не охватывает другие вложенные
 формы, ссылки на управляемую таблицу `work` из `Create` и изменяющие CTE.
 
+### Прочитайте обновлённые строки в батче вариантов PostgreSQL
+
+На PostgreSQL используйте один результативный запрос на вариант, чтобы
+прочитать строки из одного верхнеуровневого CTE `UPDATE … FROM … RETURNING`.
+Пример для сопоставленных сущностей `Target` и `Delta` с одной совпадающей
+строкой на ключ:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    var id = int.Parse(batch.Variant.Key!);
+    var update = batch.From<Target>()
+        .Join(batch.From<Delta>(), (target, delta) => target.Id == delta.Id)
+        .CreateUpdateJoinBuilder()
+        .Where(row => row.Item1.Id == id)
+        .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
+        .Returning(row => new { row.Item1.Id, row.Item1.Value });
+    batch.AddQuery(context.With("updated", update).From("updated")
+        .Select(row => row.Value));
+});
+```
+
+Оба источника наследуют вариант декларации. `From("updated")` читает
+строки, возвращённые этим обновлением, а не таблицу с именем `updated`.
+Варианты на одном совместимом соединении выполняются одним батчем в одной
+сессии. Эта форма не охватывает другие изменяющие CTE или вложенные ссылки
+на управляемую таблицу `work`. Обычный запрос с CTE не запускает fan-out.
+
 ### Используйте управляемые целочисленные переменные в батче вариантов SQL Server
 
 Откройте контекст SQL Server и убедитесь, что варианты 3 и 5 направляются на одно соединение.

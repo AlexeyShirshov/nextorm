@@ -231,6 +231,10 @@ variant again. You can read it directly or wrap the read in one derived
 projection with `context.From(nested)`. Both forms materialize the same
 source for the current variant. See [Read a deferred PostgreSQL table in a variant batch](25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch).
 
+For a PostgreSQL `UPDATE … FROM … RETURNING` CTE, build the update from two
+`batch.From<T>()` sources, then register a single read of its returned rows.
+See [Read updated rows in a PostgreSQL variant batch](25-sql-batch.md#read-updated-rows-in-a-postgresql-variant-batch).
+
 For SQL Server, use `SqlServerVariantVariables.For(batch)` inside the `ExecuteVariantBatch`
 declaration to create managed integer variables. Distinct internal names, not separate
 sessions, isolate each variant's scalar and table variable. `Raw` still uses the group's shared
