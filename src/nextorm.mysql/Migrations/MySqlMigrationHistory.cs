@@ -17,6 +17,10 @@ public static class MySqlMigrationHistory
     /// <returns>The next version, SQL and snapshot; null when no changes are needed.</returns>
     public static (long Version, string Sql, string Snapshot)? Generate(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
+        => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, models, mariaDb: false);
+
+    internal static (long Version, string Sql, string Snapshot)? GenerateCore(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, Type[] models, bool mariaDb)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
@@ -50,16 +54,14 @@ public static class MySqlMigrationHistory
                 .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
             MySqlMigrationDiff.Index(tables);
             var sql = "-- +goose Up\n" + string.Join("\n", tables.Select(MySqlMigrationSchema.CreateTable)) + "\n";
-            return Pack(1, sql, JsonSerializer.Serialize(new { Provider = "mysql", Tables = tables }) + "\n");
+            return Pack(1, sql, JsonSerializer.Serialize(new { Provider = mariaDb ? "mariadb" : "mysql", Tables = tables }) + "\n");
         }
 
         if (snapshots.Count == 0)
             throw new InvalidDataException("Existing SQL history has no managed snapshot.");
 
         var snapshot = ReadSnapshot(snapshots[snapshots.Keys.Max()]);
-        var migration = removeObjects
-            ? MySqlMigrationDiff.GenerateRemovals(options, snapshot, models)
-            : MySqlMigrationDiff.Generate(options, snapshot, models);
+        var migration = MySqlMigrationDiff.GenerateCore(options, snapshot, models, removeObjects, mariaDb);
         return migration is { } artifacts ? Pack(checked(scripts.Keys.Max() + 1), artifacts.Sql, artifacts.Snapshot) : null;
     }
 

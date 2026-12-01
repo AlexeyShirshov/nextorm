@@ -9,30 +9,8 @@ internal static class MySqlMigrationDiff
     // Bound parser work for local migration artifacts without allocating a UTF-8 copy to check size.
     internal const int MaxSnapshotLength = 1024 * 1024;
 
-    /// <summary>Compares explicitly selected models with the last matching MySQL snapshot.</summary>
-    /// <param name="options">The application's mapping options.</param>
-    /// <param name="previousSnapshot">The last managed snapshot, including a single-table Initial snapshot.
-    /// The limit is 1,048,576 UTF-16 code units.</param>
-    /// <param name="models">The full target set of ordinary, non-sharded model types.</param>
-    /// <returns>Up SQL and the complete target snapshot, or no value when the schema is unchanged.</returns>
-    /// <exception cref="NotSupportedException">The transition is outside the supported additive scope.</exception>
-    /// <exception cref="JsonException">The previous snapshot is not valid JSON for this schema.</exception>
-    /// <exception cref="ArgumentException">The previous snapshot exceeds the size limit.</exception>
-    internal static (string Sql, string Snapshot)? Generate(
-        DataContextBuilder options, string previousSnapshot, params Type[] models)
-        => GenerateCore(options, previousSnapshot, models, removalsOnly: false);
-
-    /// <summary>Generates only table and ordinary column removals for a managed MySQL schema.</summary>
-    /// <param name="options">The application's mapping options.</param>
-    /// <param name="previousSnapshot">The last snapshot for the same managed set, at most 1,048,576 UTF-16 code units.</param>
-    /// <param name="models">All remaining managed models. Omission means removal; verify dependencies before applying.</param>
-    /// <returns>Up SQL with a data-loss warning per removal and the complete target snapshot, or null for no change.</returns>
-    internal static (string Sql, string Snapshot)? GenerateRemovals(
-        DataContextBuilder options, string previousSnapshot, params Type[] models)
-        => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
-
-    private static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly)
+    internal static (string Sql, string Snapshot)? GenerateCore(
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool mariaDb)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
@@ -45,8 +23,8 @@ internal static class MySqlMigrationDiff
         if (root.ValueKind != JsonValueKind.Object)
             throw new JsonException("Expected a MySQL schema snapshot object.");
         if (!root.TryGetProperty("Provider", out var provider) || provider.ValueKind != JsonValueKind.String
-            || provider.GetString() != "mysql" || !root.TryGetProperty("Tables", out var tables))
-            throw new JsonException("Expected a MySQL migration snapshot.");
+            || provider.GetString() != (mariaDb ? "mariadb" : "mysql") || !root.TryGetProperty("Tables", out var tables))
+            throw new JsonException(mariaDb ? "Expected a MariaDB migration snapshot." : "Expected a MySQL migration snapshot.");
         var previous = tables.Deserialize<MigrationTable[]>();
         var desired = models.Select(model => MySqlMigrationSchema.Project(model, options))
             .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
@@ -103,7 +81,7 @@ internal static class MySqlMigrationDiff
 
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
-                JsonSerializer.Serialize(new { Provider = "mysql", Tables = desired }) + "\n");
+                JsonSerializer.Serialize(new { Provider = mariaDb ? "mariadb" : "mysql", Tables = desired }) + "\n");
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

@@ -169,6 +169,40 @@ goose -dir migrations/mysql mysql "$GOOSE_DBSTRING" up
 предупреждение о потере данных и сделайте резервную копию. Down, rename, FK и сложные
 изменения не генерируются.
 
+## Вести историю миграций MariaDB
+
+Создайте отдельные каталоги `migrations/mariadb` и `snapshots/mariadb` для одного
+набора. Передайте тот же маппинг, что использует приложение, и все целевые типы.
+Пустая история даёт Initial; затем используется последний парный снимок MariaDB.
+Ручной SQL занимает номер, но не заменяет снимок. При `null` не создавайте файлов.
+
+```csharp
+var next = MariaDbMigrationHistory.Generate(mappingOptions, "migrations/mariadb",
+    "snapshots/mariadb", false, typeof(InventoryItem), typeof(AuditEntry));
+if (next is { } migration)
+{
+    var name = $"{migration.Version:D5}_update_schema";
+    using var sql = new StreamWriter(File.Open($"migrations/mariadb/{name}.sql", FileMode.CreateNew));
+    using var snapshot = new StreamWriter(File.Open($"snapshots/mariadb/{name}.snapshot.json", FileMode.CreateNew));
+    sql.Write(migration.Sql);
+    snapshot.Write(migration.Snapshot);
+}
+```
+
+```shell
+goose -dir migrations/mariadb mysql "$GOOSE_DBSTRING" up
+```
+
+Используйте выделенную историю и одного писателя. API только читает историю;
+проверьте оба артефакта перед применением. Укажите в DSN тестовую или целевую БД MariaDB; для скриптов с несколькими
+операторами включите `multiStatements=true`. Указанные в маппинге базы должны существовать. Поддерживаются обычные нешардированные таблицы,
+новые таблицы и nullable-колонки. Для удалений без блокирующих зависимостей вызовите
+отдельно с `removeObjects: true`, передав все остающиеся модели. Прочтите каждое
+предупреждение о потере данных и сделайте резервную копию. Down, rename, FK и сложные
+изменения не генерируются.
+
+Для MariaDB используйте драйвер goose `mysql`. Не смешивайте снимки MySQL и MariaDB: у них разные метки провайдера.
+
 ## Поддерживаемые базы данных
 
 CLI читает метаданные базы и создаёт классы C# с маппингом и `RepositoryContext` поверх
