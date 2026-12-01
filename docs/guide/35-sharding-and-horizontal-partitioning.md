@@ -413,6 +413,24 @@ Order[] first = context.From<Order>().AcrossBuckets().OrderBy(order => order.Id)
 result one vector at a time in bucket order, sequentially, so a large fan-out does not have to
 materialize every bucket at once.
 
+### Read selected buckets or run a manual variant batch
+
+If buckets 3 and 5 resolve to one SQLite connection, select just those buckets or use the manual
+variant entry for the same read:
+
+```csharp
+var vectors = context.From<Order>().AcrossBuckets([3, 5], parallelism: null)
+    .Select(order => order.Id).ToList();
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+    batch.AddQuery(batch.From<Order>().Select(order => order.Id)));
+```
+
+The selected fan-out preserves the supplied bucket order. Eligible reads share the same batch
+planner and executor as the manual variant call. The manual call rejects groups that do not share
+one connection. For managed temporary tables and verbatim `Raw`, use the manual entry described
+in [Executing statements in one batch](25-sql-batch.md). Only typed managed steps isolate table
+names; effects of `Raw` remain in the shared SQL session.
+
 ## Execution and parallelism
 
 The fan-out groups buckets by their owning shard:

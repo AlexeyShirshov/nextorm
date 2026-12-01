@@ -122,12 +122,8 @@ internal static class ShardQueryExecution
         if (context.TryRenderShardReadBatch(steps, cancellationToken) is not { } plan)
             return null;
 
-        var executor = (IBatchExecutor)context;
-        var materializers = new IBatchResultMaterializer[steps.Length];
-        for (var i = 0; i < materializers.Length; i++)
-            materializers[i] = new BatchResultMaterializer<TResult>(executor.BuildBatchMapper<TResult>(plan, i));
-
-        return (executor, plan, materializers);
+        return context.BindVariantBatch(plan, static (executor, rendered, i) =>
+            new BatchResultMaterializer<TResult>(executor.BuildBatchMapper<TResult>(rendered, i)));
     }
 
     private static void StoreResults<TResult>(List<(int Bucket, int Position)> group, List<TResult>[] results, BatchResult sets)

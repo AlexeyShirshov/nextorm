@@ -385,6 +385,35 @@ shard connection. The mapping variant selects each bucket's table or schema and 
 names; each bucket keeps its own result set. If the group can't be batched, the reads run separately. See
 [Fan-out execution and parallelism](35-sharding-and-horizontal-partitioning.md#execution-and-parallelism).
 
+### Run one declaration for several SQLite variants
+
+Use `ExecuteVariantBatch` for a synchronous SQLite batch whose variants resolve to one connection.
+Declare the chain once. NextORM invokes it for each variant and buffers result sets in the order you
+supply the variants. In this example, `SeedRow` maps to a source with an integer `Value` column,
+and `audit` already exists on the execution connection:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    var seed = batch.Variant.Key == "3" ? 303 : 505;
+    batch.Create("work", batch.From<SeedRow>()
+        .Where(row => row.Value == seed).Select(row => row));
+    batch.Raw("INSERT INTO audit VALUES ('populated')");
+    batch.Update<SeedRow, int>("work", row => row.Value, seed + 10,
+        row => row.Value == seed);
+    batch.Read<SeedRow, int>("work", row => row.Value);
+    batch.Drop("work");
+});
+var first = results.Read<int>();   // variant 3
+var second = results.Read<int>();  // variant 5
+```
+
+The logical name `work` refers to a different managed temporary table in each variant. Call `Drop`
+for each table you create. `Raw` stays in declaration order and runs verbatim, without parameter
+binding or substitution of managed names. Use it for statements that don't return a result set.
+Its effects on `audit` are shared session effects, not isolated by NextORM. The ordinary
+`CreateBatchBuilder()` call does not opt into variant execution.
+
 ## Provider support
 
 | Provider | Mechanism |

@@ -194,6 +194,20 @@ For queries and regular mutations, omit the variant when the resolver already se
 `CreateMergeBuilder` resolves the variant from the entity **type**. For a sharded merge, pass the
 bucket variant explicitly.
 
+## Run a batch for explicit SQLite variants
+
+Pass the variants to the batch rather than attaching a variant to each step:
+
+```csharp
+var rows = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+    batch.AddQuery(batch.From<Order>().Select(order => order.Id)));
+```
+
+This synchronous mode requires one SQLite connection for all variants. Each variant has its own
+managed temporary table and bound query values when you use the typed steps. SQL passed to `Raw`
+isn't rewritten or isolated from other statements on that connection. For a complete example with
+temporary state and cleanup, see [Run one declaration for several SQLite variants](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
+
 ## Limitations
 
 - The default provider builds the same mapping for every variant: names only change when a provider derives

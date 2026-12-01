@@ -2151,6 +2151,14 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     internal virtual bool SupportsOrderedVariantBatch => false;
 
+    /// <summary>Executes one ordered batch declaration for the specified mapping variants on one connection.</summary>
+    /// <param name="variants">The distinct variants that receive the whole declaration.</param>
+    /// <param name="configure">The declaration invoked by NextORM once per variant.</param>
+    /// <returns>Result sets grouped by variant, in the supplied order, then by declaration order.</returns>
+    /// <exception cref="NotSupportedException">The provider or connection group does not support this batch.</exception>
+    public BatchResult ExecuteVariantBatch(IReadOnlyList<MappingVariant> variants, Action<VariantTemporaryBatch> configure)
+        => ExecuteOrderedVariantBatch(variants, configure);
+
     internal BatchResult ExecuteOrderedVariantBatch(IReadOnlyList<MappingVariant> variants,
         Action<VariantTemporaryBatch> configure)
     {
@@ -2163,32 +2171,54 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         var steps = new List<BatchStepSpec>();
         var factories = new List<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>>();
+        IConnectionManager? manager = null;
         foreach (var variant in variants)
         {
             var fragment = new VariantTemporaryBatch(this, variant);
             configure(fragment);
             fragment.RequireComplete();
+            var kind = BatchKind(fragment.Steps);
             foreach (var step in fragment.Steps)
             {
-                if (step.CreateTableAs?.Source is { } source &&
-                    (!ReferenceEquals(source.DataContext, this) || source.HasTemporarySource()))
-                    throw new NotSupportedException("Use a source from this context without deferred temporary tables.");
-                if (BatchStepRoute(step) is { } route &&
-                    (route.Scope != variant ||
-                     !ReferenceEquals(ManagerFor(route.Scope, route.Sources, CommandKind.Write), _connectionManager)))
-                    throw new NotSupportedException("The variant batch must stay on the context connection in its own scope.");
+                var source = step.Query ?? step.CreateTableAs?.Source;
+                if (source is not null)
+                {
+                    if (!ReferenceEquals(source.DataContext, this))
+                        throw new ArgumentException("Use queries from the batch's context.", nameof(configure));
+                    if (!source.IsPrepared)
+                        source.PrepareCommand(false, CancellationToken.None);
+                    if (source.HasTemporarySource() || source.HasDataModifyingCte)
+                        throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+                }
+                if (BatchStepRoute(step) is not { } route)
+                    continue;
+                var current = ManagerFor(route.Scope, route.Sources, kind);
+                if (route.Scope != variant || (manager is not null && !ReferenceEquals(manager, current)))
+                    throw new NotSupportedException("All variants must stay on one connection in their declared scopes.");
+                manager = current;
             }
             steps.AddRange(fragment.Steps);
             factories.AddRange(fragment.Results);
         }
 
-        var plan = RenderBatch(steps, null, _connectionManager, orderedEffects: true);
-        IBatchExecutor executor = this;
-        var materializers = new IBatchResultMaterializer[factories.Count];
-        for (var i = 0; i < materializers.Length; i++)
-            materializers[i] = factories[i](executor, plan, i);
-        return executor.ExecuteBatchResults(plan, materializers);
+        var plan = RenderVariantBatch(steps, manager ?? _connectionManager);
+        var batch = BindVariantBatch(plan, (executor, rendered, i) => factories[i](executor, rendered, i));
+        return batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers);
     }
+
+    internal (IBatchExecutor Executor, BatchPlan Plan, IBatchResultMaterializer[] Materializers) BindVariantBatch(
+        BatchPlan plan, Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer> factory)
+    {
+        IBatchExecutor executor = this;
+        var materializers = new IBatchResultMaterializer[plan.Results.Count];
+        for (var i = 0; i < materializers.Length; i++)
+            materializers[i] = factory(executor, plan, i);
+        return (executor, plan, materializers);
+    }
+
+    // The public and shard-read entries lower scope-bound steps through the same variant plan.
+    private BatchPlan RenderVariantBatch(IReadOnlyList<BatchStepSpec> steps, IConnectionManager manager)
+        => RenderBatch(steps, null, manager, orderedEffects: SupportsOrderedVariantBatch);
 
     private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources,
         IConnectionManager? resolvedManager = null, bool explicitBatch = false, bool prepare = false,
@@ -2466,7 +2496,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         BatchPlan plan;
         try
         {
-            plan = RenderBatch(steps, null, manager);
+            plan = RenderVariantBatch(steps, manager);
         }
         catch (NotSupportedException)
         {

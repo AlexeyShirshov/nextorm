@@ -1,4 +1,16 @@
 #nullable enable
+NextORM.Core.DataContext.ExecuteVariantBatch(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants, System.Action<NextORM.Core.VariantTemporaryBatch!>! configure) -> NextORM.Core.BatchResult!
+NextORM.Core.ShardBucketExtensions
+static NextORM.Core.ShardBucketExtensions.AcrossBuckets<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! source, System.Collections.Generic.IReadOnlyList<int>! buckets, int? parallelism) -> NextORM.Core.ShardQuery<TEntity>!
+NextORM.Core.VariantTemporaryBatch
+NextORM.Core.VariantTemporaryBatch.Variant.get -> NextORM.Core.MappingVariant
+NextORM.Core.VariantTemporaryBatch.From<TEntity>() -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.VariantTemporaryBatch.Create<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
+NextORM.Core.VariantTemporaryBatch.Raw(string! sql) -> void
+NextORM.Core.VariantTemporaryBatch.Update<TEntity, TValue>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, TValue value, System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>! predicate) -> void
+NextORM.Core.VariantTemporaryBatch.Read<TEntity, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection) -> void
+NextORM.Core.VariantTemporaryBatch.AddQuery<TResult>(NextORM.Core.QueryCommand<TResult>! query) -> void
+NextORM.Core.VariantTemporaryBatch.Drop(string! logicalName) -> void
 static NextORM.Core.RepositoryExtensions.Truncate<TEntity>(this NextORM.Core.IRepository<TEntity>! repository) -> int
 static NextORM.Core.RepositoryExtensions.TruncateAsync<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 NextORM.Core.TvfEntityBuilder<T>.WithOrdinality<TRow>() -> NextORM.Core.TvfEntityBuilder<TRow>!

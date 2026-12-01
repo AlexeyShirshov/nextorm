@@ -528,6 +528,28 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         return new ShardQuery<TEntity>(this, buckets, owners, parallelism);
     }
 
+    internal ShardQuery<TEntity> AcrossSelectedBuckets(IReadOnlyList<int> buckets, int? parallelism)
+    {
+        ArgumentNullException.ThrowIfNull(buckets);
+        var router = RequireShardRouter();
+        if (router.ShardIds.Count == 0)
+            throw new InvalidOperationException("The shard topology has no configured shards.");
+        if (buckets.Count == 0)
+            throw new ArgumentException("Select at least one bucket.", nameof(buckets));
+
+        var selected = new int[buckets.Count];
+        var owners = new Dictionary<int, string>(buckets.Count);
+        for (var i = 0; i < selected.Length; i++)
+        {
+            var bucket = buckets[i];
+            if ((uint)bucket >= (uint)router.BucketCount || owners.ContainsKey(bucket))
+                throw new ArgumentException("Select distinct buckets within the configured topology.", nameof(buckets));
+            selected[i] = bucket;
+            owners.Add(bucket, router.GetShard(bucket));
+        }
+        return new ShardQuery<TEntity>(this, selected, owners, parallelism);
+    }
+
     /// <summary>
     /// Returns the configured shard router or throws when the context is not sharding-enabled.
     /// </summary>
