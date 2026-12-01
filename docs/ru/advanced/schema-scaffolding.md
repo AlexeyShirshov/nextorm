@@ -137,6 +137,38 @@ goose -dir migrations/postgres postgres "$GOOSE_DBSTRING" up
 предупреждение о потере данных и сделайте резервную копию. Down, rename, FK и сложные
 изменения не генерируются.
 
+## Вести историю миграций MySQL
+
+Создайте отдельные каталоги `migrations/mysql` и `snapshots/mysql` для одного
+набора. Передайте тот же маппинг, что использует приложение, и все целевые типы.
+Пустая история даёт Initial; затем используется последний парный снимок MySQL.
+Ручной SQL занимает номер, но не заменяет снимок. При `null` не создавайте файлов.
+
+```csharp
+var next = MySqlMigrationHistory.Generate(mappingOptions, "migrations/mysql",
+    "snapshots/mysql", false, typeof(InventoryItem), typeof(AuditEntry));
+if (next is { } migration)
+{
+    var name = $"{migration.Version:D5}_update_schema";
+    using var sql = new StreamWriter(File.Open($"migrations/mysql/{name}.sql", FileMode.CreateNew));
+    using var snapshot = new StreamWriter(File.Open($"snapshots/mysql/{name}.snapshot.json", FileMode.CreateNew));
+    sql.Write(migration.Sql);
+    snapshot.Write(migration.Snapshot);
+}
+```
+
+```shell
+goose -dir migrations/mysql mysql "$GOOSE_DBSTRING" up
+```
+
+Используйте выделенную историю и одного писателя. API только читает историю;
+проверьте оба артефакта перед применением. Укажите в DSN тестовую или целевую БД MySQL; для скриптов с несколькими
+операторами включите `multiStatements=true`. Указанные в маппинге базы должны существовать. Поддерживаются обычные нешардированные таблицы,
+новые таблицы и nullable-колонки. Для удалений без блокирующих зависимостей вызовите
+отдельно с `removeObjects: true`, передав все остающиеся модели. Прочтите каждое
+предупреждение о потере данных и сделайте резервную копию. Down, rename, FK и сложные
+изменения не генерируются.
+
 ## Поддерживаемые базы данных
 
 CLI читает метаданные базы и создаёт классы C# с маппингом и `RepositoryContext` поверх

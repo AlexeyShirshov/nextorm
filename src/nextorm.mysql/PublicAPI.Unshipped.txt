@@ -1,4 +1,6 @@
 #nullable enable
+NextORM.MySql.MySqlMigrationHistory
+static NextORM.MySql.MySqlMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
 NextORM.MySql.MySqlDataContext.MySqlDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 static NextORM.MySql.MySqlDataContextOptionsBuilderExtensions.UseMySql(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 

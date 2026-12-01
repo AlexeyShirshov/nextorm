@@ -135,6 +135,37 @@ column additions. For removals without blocking dependencies, call separately wi
 `removeObjects: true` and all remaining models. Review each data-loss warning and
 back up data. Down, rename, FK and complex changes are not generated.
 
+## Track MySQL migration history
+
+Create dedicated `migrations/mysql` and `snapshots/mysql` directories for one
+set. Pass your application's mapping options and all target model types. Empty
+history produces Initial; later calls use the last paired MySQL snapshot.
+Manual SQL reserves a version but doesn't replace that snapshot. Write nothing on `null`.
+
+```csharp
+var next = MySqlMigrationHistory.Generate(mappingOptions, "migrations/mysql",
+    "snapshots/mysql", false, typeof(InventoryItem), typeof(AuditEntry));
+if (next is { } migration)
+{
+    var name = $"{migration.Version:D5}_update_schema";
+    using var sql = new StreamWriter(File.Open($"migrations/mysql/{name}.sql", FileMode.CreateNew));
+    using var snapshot = new StreamWriter(File.Open($"snapshots/mysql/{name}.snapshot.json", FileMode.CreateNew));
+    sql.Write(migration.Sql);
+    snapshot.Write(migration.Snapshot);
+}
+```
+
+```shell
+goose -dir migrations/mysql mysql "$GOOSE_DBSTRING" up
+```
+
+Use dedicated history and a single writer. The API only reads history; review both
+artifacts before applying. Select the destination database in the DSN; enable `multiStatements=true` for
+scripts with multiple statements. Explicitly mapped databases must already exist. This supports ordinary non-sharded tables, new tables and nullable
+column additions. For removals without blocking dependencies, call separately with
+`removeObjects: true` and all remaining models. Review each data-loss warning and
+back up data. Down, rename, FK and complex changes are not generated.
+
 ## Database coverage
 
 The CLI reads database metadata and writes mapped C# classes plus a `RepositoryContext` over
