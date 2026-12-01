@@ -354,9 +354,10 @@ internal sealed class BatchPlan
     /// <param name="cacheExecutable">Whether execution may check out a compatible connection-local executable.</param>
     /// <param name="resolvedManager">The common connection already verified for an internal shard read batch.</param>
     /// <param name="joinedParameterCount">The number of bindings in a joined command when it shares runtime placeholders.</param>
+    /// <param name="drainTrailingEffects">Whether execution must advance past the last expected result to finish side effects.</param>
     public BatchPlan(IReadOnlyList<BatchStatement> statements, IReadOnlyList<BatchResultSpec> results, BatchRoute route,
         bool useJoinedCommand, bool multiline = false, bool cacheExecutable = false, IConnectionManager? resolvedManager = null,
-        int? joinedParameterCount = null)
+        int? joinedParameterCount = null, bool drainTrailingEffects = false)
     {
         Statements = statements;
         Results = results;
@@ -368,6 +369,7 @@ internal sealed class BatchPlan
         CacheExecutable = cacheExecutable;
         ResolvedManager = resolvedManager;
         JoinedParameterCount = joinedParameterCount;
+        DrainTrailingEffects = drainTrailingEffects;
     }
 
     /// <summary>The host the batch runs on, resolved while it was rendered.</summary>
@@ -395,6 +397,8 @@ internal sealed class BatchPlan
     public bool Multiline { get; }
 
     internal bool CacheExecutable { get; }
+
+    internal bool DrainTrailingEffects { get; }
 
     // A bound prepared batch can share an indexed placeholder across several statements.
     internal int? JoinedParameterCount { get; }

@@ -2149,8 +2149,50 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     BatchPlan IBatchExecutor.RenderPreparedBatch(IReadOnlyList<BatchStepSpec> steps)
         => RenderBatch(steps, null, explicitBatch: true, prepare: true);
 
+    internal virtual bool SupportsOrderedVariantBatch => false;
+
+    internal BatchResult ExecuteOrderedVariantBatch(IReadOnlyList<MappingVariant> variants,
+        Action<VariantTemporaryBatch> configure)
+    {
+        ArgumentNullException.ThrowIfNull(variants);
+        ArgumentNullException.ThrowIfNull(configure);
+        if (!SupportsOrderedVariantBatch)
+            throw new NotSupportedException("This provider does not support ordered variant batches.");
+        if (variants.Count == 0 || variants.Distinct().Count() != variants.Count)
+            throw new ArgumentException("Specify one or more distinct variants.", nameof(variants));
+
+        var steps = new List<BatchStepSpec>();
+        var factories = new List<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>>();
+        foreach (var variant in variants)
+        {
+            var fragment = new VariantTemporaryBatch(this, variant);
+            configure(fragment);
+            fragment.RequireComplete();
+            foreach (var step in fragment.Steps)
+            {
+                if (step.CreateTableAs?.Source is { } source &&
+                    (!ReferenceEquals(source.DataContext, this) || source.HasTemporarySource()))
+                    throw new NotSupportedException("Use a source from this context without deferred temporary tables.");
+                if (BatchStepRoute(step) is { } route &&
+                    (route.Scope != variant ||
+                     !ReferenceEquals(ManagerFor(route.Scope, route.Sources, CommandKind.Write), _connectionManager)))
+                    throw new NotSupportedException("The variant batch must stay on the context connection in its own scope.");
+            }
+            steps.AddRange(fragment.Steps);
+            factories.AddRange(fragment.Results);
+        }
+
+        var plan = RenderBatch(steps, null, _connectionManager, orderedEffects: true);
+        IBatchExecutor executor = this;
+        var materializers = new IBatchResultMaterializer[factories.Count];
+        for (var i = 0; i < materializers.Length; i++)
+            materializers[i] = factories[i](executor, plan, i);
+        return executor.ExecuteBatchResults(plan, materializers);
+    }
+
     private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources,
-        IConnectionManager? resolvedManager = null, bool explicitBatch = false, bool prepare = false)
+        IConnectionManager? resolvedManager = null, bool explicitBatch = false, bool prepare = false,
+        bool orderedEffects = false)
     {
         if (!Dialect.SupportsBatch)
             throw new NotSupportedException(
@@ -2161,30 +2203,32 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             throw new InvalidOperationException("A batch must contain at least one statement.");
 
         var firstResult = -1;
+        var resultCount = 0;
         for (var i = 0; i < steps.Count; i++)
         {
             if (steps[i].Query is null)
             {
-                if (firstResult >= 0)
+                if (firstResult >= 0 && !orderedEffects)
                     throw new InvalidOperationException(
                         "A batch's result-bearing queries must be the trailing statements; a side-effecting statement cannot follow a result-bearing query.");
             }
-            else if (firstResult < 0)
+            else
             {
-                firstResult = i;
+                if (firstResult < 0)
+                    firstResult = i;
+                resultCount++;
             }
         }
 
         if (firstResult < 0)
             throw new InvalidOperationException("A batch must end with at least one result-bearing query.");
 
-        var resultCount = steps.Count - firstResult;
         if (sources is null)
         {
             for (var i = firstResult; i < steps.Count; i++)
             {
-                var query = steps[i].Query!;
-                if (query.HasTemporarySource())
+                var query = steps[i].Query;
+                if (query?.HasTemporarySource() == true)
                     query.CollectTemporarySources(sources ??= new List<ITemporarySource>());
             }
         }
@@ -2385,7 +2429,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // only when both the drop/create pair and the complete set of reads were proven.
         return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql,
             cacheExecutable: cacheExecutable && (!hasDeferredTableDrop || readScope is not null),
-            resolvedManager: resolvedManager);
+            resolvedManager: resolvedManager, drainTrailingEffects: orderedEffects);
     }
 
     // The public batch can share session state across its steps. Only the independent SELECTs

@@ -377,6 +377,9 @@ internal sealed class BatchRunner
                 throw MissingResultSet(plan, i + 1);
         }
 
+        if (plan.DrainTrailingEffects && ResultSetNavigator.MoveToNextResultSet(reader))
+            throw new InvalidOperationException("The variant batch produced an undeclared result set.");
+
         // The driver reports one affected-row total for the whole batch; the reader is still owned by
         // the caller's using, so this only reads metadata (no release, no ownership change).
         return new BatchResult(sets, resultTypes, columnNames, CommandReaderOwner.ReadRecordsAffected(reader));
