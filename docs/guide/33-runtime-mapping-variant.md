@@ -61,12 +61,17 @@ the variant prefix (`MappingVariant.ParameterPrefix`), and DML renders the varia
   same way.
 - **Plans** are keyed by the variant as well: the same query text is reused for the same variant and never
   reused across variants, including through the value-free plan-reuse shortcuts.
-- **Parameter names** get the variant prefix (`MappingVariant.ParameterPrefix`, for example `acme_`), so two
-  variants in one batch cannot collide: `... where total > $acme_minimum`.
+- **Parameter names** get the variant prefix (`MappingVariant.ParameterPrefix`, for example `acme_`):
+  `... where total > $acme_minimum`.
 - **DML** renders the variant's target and columns: insert, update, delete and truncate all resolve their
   variant before the statement is built.
 - **The connection is not part of a mapping variant.** A variant maps names on the context's own connection;
   reaching another server is a separate layer.
+
+When `AcrossBuckets()` batches reads, it can send queries with different bucket variants over the
+same shard connection. Each query keeps its own mapping and parameter prefix. An explicit
+`CreateBatchBuilder()` batch requires one mapping variant across its routed steps, even if two
+variants would use the same connection. See [Mapping variants and connections in a batch](25-sql-batch.md#mapping-variants-and-connections).
 
 ## A tenant variant
 

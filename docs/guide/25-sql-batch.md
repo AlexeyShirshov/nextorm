@@ -368,6 +368,19 @@ with `ToList`, `ToListAsync`, or `ToAsyncEnumerable`.
 `Prepare()` reuses the plan in Nextorm and does not request server-side statement preparation.
 Keep the prepared batch within the lifetime of its data context.
 
+## Mapping variants and connections
+
+A batch you build with `CreateBatchBuilder()` runs on one connection. All routed steps must agree on
+the topology and mapping variant. The first routed step selects the host, and steps with no routing
+rule follow it. Conflicting topologies or variants are rejected when the batch renders, even if the
+variants would use the same connection. See [One batch, one topology](34-routing-data-to-topologies.md#one-batch-one-topology).
+
+With `AcrossBuckets().ToList()` or `ToArray()` (including their async versions), NextORM groups
+buckets by their owning shard and sends eligible reads in one batch when they resolve to the same
+shard connection. The mapping variant selects each bucket's table or schema and scopes its parameter
+names; each bucket keeps its own result set. If the group can't be batched, the reads run separately. See
+[Fan-out execution and parallelism](35-sharding-and-horizontal-partitioning.md#execution-and-parallelism).
+
 ## Provider support
 
 | Provider | Mechanism |
@@ -474,7 +487,6 @@ longer in the source table. SQL Server supplies those values through `deleted`.
 * Batch execution is **not** routed through the query interceptors: their events carry a `DbCommand`, while a `DbBatch` command is a `DbBatchCommand`.
 * Only prepared batch result queries accept `SqlFunctions.Parameter` runtime placeholders. Other steps can use captured variables.
 * Direct terminal calls assemble the batch plan each time. `Prepare()` assembles it once.
-* A batch is one session and one round trip, so it also runs on **one host**: the entity types of all its steps must resolve to one topology and one mapping variant. The first routed step selects the host, a step with no rule follows it, and a step that would need another topology or variant is rejected when the batch renders — see [One batch, one topology](34-routing-data-to-topologies.md#one-batch-one-topology).
 
 ## See also
 
