@@ -38,6 +38,30 @@ columns, identity mappings and other unsupported storage mappings are rejected. 
 generated down migration drops the table and its data. This API is separate from the
 Scaffold CLI.
 
+## Add a table and a nullable column after Initial
+
+Pass the same `DataContextBuilder`, the contents of the latest snapshot in the SQLite
+migration set, and **all** model types in the target schema to `SqliteAdditiveMigration.Generate`.
+You can use the Initial snapshot directly. A manual SQL migration without a snapshot does not change the comparison base.
+
+```csharp
+var next = SqliteAdditiveMigration.Generate(mappingOptions,
+    File.ReadAllText("snapshots/sqlite/00001_initial.json"),
+    typeof(InventoryItem), typeof(AuditEntry));
+if (next is { } migration)
+{
+    File.WriteAllText("migrations/sqlite/00003_add_audit.sql", migration.Sql);
+    File.WriteAllText("snapshots/sqlite/00003_add_audit.json", migration.Snapshot);
+}
+```
+
+Choose a new unused version number in the SQL directory, leave prior files unchanged,
+and apply with `goose -dir migrations/sqlite sqlite3 inventory.db up`.
+If the schemas match, the result is `null`: write neither file. The generator does not
+read the database, scan the history directory, or generate Down SQL. It supports only
+new ordinary tables and nullable non-key columns on existing tables; changes or
+removals of existing columns or keys are not supported.
+
 ## Database coverage
 
 The CLI reads database metadata and writes mapped C# classes plus a `RepositoryContext` over

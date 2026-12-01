@@ -14,8 +14,14 @@ public static class SqliteInitialMigration
     /// <exception cref="NotSupportedException">The mapping cannot be represented by this Initial generator.</exception>
     public static (string Sql, string Snapshot) Generate<TEntity>(DataContextBuilder options)
     {
+        var table = Project(typeof(TEntity), options);
+        var sql = $"-- +goose Up\n{CreateTable(table)}\n\n-- +goose Down\nDROP TABLE {Qualify(table.Table)};\n";
+        return (sql, JsonSerializer.Serialize(table) + "\n");
+    }
+
+    internal static MigrationTable Project(Type type, DataContextBuilder options)
+    {
         ArgumentNullException.ThrowIfNull(options);
-        var type = typeof(TEntity);
         var variant = options.EntityVariantResolver.Resolve(type);
         var metadata = options.EntityMetadataProvider.GetMetadata(type, in variant);
         if (metadata.TableName is not { Length: > 0 } table
@@ -39,22 +45,29 @@ public static class SqliteInitialMigration
             var nullable = Nullable.GetUnderlyingType(member.PropertyType) is not null
                 || (!member.PropertyType.IsValueType && nullability.Create(member).ReadState != NullabilityState.NotNull);
             var storageType = StorageType(property.Converter?.ProviderType ?? member.PropertyType);
-            return new { Name = name, Type = storageType, Nullable = nullable && !property.IsKey, Key = property.IsKey };
+            return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey);
         }).ToArray();
 
         if (columns.Length == 0 || columns.Select(column => column.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != columns.Length)
             throw new NotSupportedException("SQLite Initial requires nonempty, distinct mapped columns.");
 
-        var qualified = $"\"main\".{Quote(table)}";
-        var definitions = columns.Select(column =>
-            $"    {Quote(column.Name)} {column.Type}{(column.Nullable ? "" : " NOT NULL")}").ToList();
-        var keys = columns.Where(column => column.Key).Select(column => Quote(column.Name)).ToArray();
+        return new MigrationTable("main", table, columns);
+    }
+
+    internal static string CreateTable(MigrationTable table)
+    {
+        var definitions = table.Columns.Select(column => $"    {Define(column)}").ToList();
+        var keys = table.Columns.Where(column => column.Key).Select(column => Quote(column.Name)).ToArray();
         if (keys.Length != 0)
             definitions.Add($"    PRIMARY KEY ({string.Join(", ", keys)})");
 
-        var sql = $"-- +goose Up\nCREATE TABLE {qualified} (\n{string.Join(",\n", definitions)}\n);\n\n-- +goose Down\nDROP TABLE {qualified};\n";
-        return (sql, JsonSerializer.Serialize(new { Schema = "main", Table = table, Columns = columns }) + "\n");
+        return $"CREATE TABLE {Qualify(table.Table)} (\n{string.Join(",\n", definitions)}\n);";
     }
+
+    internal static string Qualify(string table) => $"\"main\".{Quote(table)}";
+
+    internal static string Define(MigrationColumn column) =>
+        $"{Quote(column.Name)} {column.Type}{(column.Nullable ? "" : " NOT NULL")}";
 
     private static string Quote(string name)
     {
@@ -82,3 +95,7 @@ public static class SqliteInitialMigration
         throw new NotSupportedException($"SQLite Initial has no storage mapping for provider type '{type}'.");
     }
 }
+
+internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns);
+
+internal sealed record MigrationColumn(string Name, string Type, bool Nullable, bool Key);

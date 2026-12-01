@@ -39,6 +39,30 @@ goose -dir migrations/sqlite sqlite3 inventory.db up
 маппинга отклоняются. Откат удаляет таблицу вместе с данными. Этот API не
 относится к Scaffold CLI.
 
+## Добавить таблицу и nullable-колонку после Initial
+
+Передайте `SqliteAdditiveMigration.Generate` тот же `DataContextBuilder`, содержимое
+последнего снимка набора SQLite и **все** типы целевой схемы. Снимок Initial подходит
+напрямую. Ручной SQL без снимка не меняет выбор базы сравнения.
+
+```csharp
+var next = SqliteAdditiveMigration.Generate(mappingOptions,
+    File.ReadAllText("snapshots/sqlite/00001_initial.json"),
+    typeof(InventoryItem), typeof(AuditEntry));
+if (next is { } migration)
+{
+    File.WriteAllText("migrations/sqlite/00003_add_audit.sql", migration.Sql);
+    File.WriteAllText("snapshots/sqlite/00003_add_audit.json", migration.Snapshot);
+}
+```
+
+Выберите новый свободный номер версии в каталоге SQL, не перезаписывайте старые файлы
+и примените миграцию через `goose -dir migrations/sqlite sqlite3 inventory.db up`.
+При совпадении схем результат `null`: ничего не записывайте. Генератор не читает БД,
+не открывает историю сам и не создаёт Down. Поддерживаются только новые обычные
+таблицы и nullable-колонки без ключа в существующих таблицах; изменения и удаления
+существующих колонок и ключей не поддерживаются.
+
 ## Поддерживаемые базы данных
 
 CLI читает метаданные базы и создаёт классы C# с маппингом и `RepositoryContext` поверх
