@@ -1,4 +1,6 @@
 #nullable enable
+NextORM.Postgres.PostgresMigrationHistory
+static NextORM.Postgres.PostgresMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
 NextORM.Postgres.PgBit
 NextORM.Postgres.PgBit.Equals(NextORM.Postgres.PgBit other) -> bool
 NextORM.Postgres.PgBit.Length.get -> int
