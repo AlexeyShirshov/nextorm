@@ -20,6 +20,19 @@ public static class SqliteAdditiveMigration
     /// <exception cref="ArgumentException">The previous snapshot exceeds the size limit.</exception>
     public static (string Sql, string Snapshot)? Generate(
         DataContextBuilder options, string previousSnapshot, params Type[] models)
+        => GenerateCore(options, previousSnapshot, models, removalsOnly: false);
+
+    /// <summary>Generates only table and ordinary column removals for a managed SQLite schema.</summary>
+    /// <param name="options">The application's mapping options.</param>
+    /// <param name="previousSnapshot">The last snapshot for the same managed set, at most 1,048,576 UTF-16 code units.</param>
+    /// <param name="models">All remaining managed models. Omission means removal; verify dependencies before applying.</param>
+    /// <returns>Up SQL with a data-loss warning per removal and the complete target snapshot, or null for no change.</returns>
+    public static (string Sql, string Snapshot)? GenerateRemovals(
+        DataContextBuilder options, string previousSnapshot, params Type[] models)
+        => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
+
+    private static (string Sql, string Snapshot)? GenerateCore(
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
@@ -36,20 +49,35 @@ public static class SqliteAdditiveMigration
             : [root.Deserialize<MigrationTable>()!];
         var desired = models.Select(model => SqliteInitialMigration.Project(model, options))
             .OrderBy(table => table.Table, StringComparer.Ordinal).ToArray();
-        var oldByName = Index(previous);
-        var newByName = Index(desired);
+        var oldByName = Index(previous, allowEmpty: removalsOnly);
+        var newByName = Index(desired, allowEmpty: removalsOnly);
         var statements = new List<string>();
 
         foreach (var old in oldByName.Values)
         {
-            if (!newByName.TryGetValue(old.Table, out var target)
-                || !string.Equals(old.Table, target.Table, StringComparison.Ordinal))
+            if (!newByName.TryGetValue(old.Table, out var target))
+            {
+                if (removalsOnly)
+                {
+                    var table = SqliteInitialMigration.Qualify(old.Table);
+                    statements.Add($"-- WARNING: data loss: dropping table {table}.\nDROP TABLE {table};");
+                    continue;
+                }
                 throw new NotSupportedException($"SQLite additive migration cannot remove or rename '{old.Table}'.");
+            }
+            if (!string.Equals(old.Table, target.Table, StringComparison.Ordinal))
+                throw new NotSupportedException($"SQLite migration cannot rename '{old.Table}'.");
 
             var newColumns = target.Columns.ToDictionary(column => column.Name, StringComparer.OrdinalIgnoreCase);
             foreach (var column in old.Columns)
             {
-                if (!newColumns.TryGetValue(column.Name, out var next) || column != next)
+                if (!newColumns.TryGetValue(column.Name, out var next) && removalsOnly && !column.Key)
+                {
+                    var table = SqliteInitialMigration.Qualify(old.Table);
+                    var name = SqliteInitialMigration.Quote(column.Name);
+                    statements.Add($"-- WARNING: data loss: dropping column {table}.{name}.\nALTER TABLE {table} DROP COLUMN {name};");
+                }
+                else if (column != next)
                     throw new NotSupportedException($"SQLite additive migration cannot change or remove '{old.Table}.{column.Name}'.");
             }
 
@@ -59,24 +87,28 @@ public static class SqliteAdditiveMigration
             var oldNames = old.Columns.Select(column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var added in target.Columns.Where(column => !oldNames.Contains(column.Name)))
             {
-                if (!added.Nullable || added.Key)
+                if (removalsOnly || !added.Nullable || added.Key)
                     throw new NotSupportedException($"SQLite additive migration requires a nullable non-key column: '{old.Table}.{added.Name}'.");
                 statements.Add($"ALTER TABLE {SqliteInitialMigration.Qualify(old.Table)} ADD COLUMN {SqliteInitialMigration.Define(added)};");
             }
         }
 
         foreach (var table in desired.Where(table => !oldByName.ContainsKey(table.Table)))
+        {
+            if (removalsOnly)
+                throw new NotSupportedException($"SQLite removal migration cannot add table '{table.Table}'.");
             statements.Add(SqliteInitialMigration.CreateTable(table));
+        }
 
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
                 JsonSerializer.Serialize(new { Tables = desired }) + "\n");
     }
 
-    private static Dictionary<string, MigrationTable> Index(MigrationTable[]? tables)
+    private static Dictionary<string, MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)
     {
         var result = new Dictionary<string, MigrationTable>(StringComparer.OrdinalIgnoreCase);
-        if (tables is null || tables.Length == 0)
+        if (tables is null || !allowEmpty && tables.Length == 0)
             throw new NotSupportedException("SQLite additive migration requires a nonempty table set.");
 
         foreach (var table in tables)

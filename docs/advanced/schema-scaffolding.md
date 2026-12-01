@@ -62,6 +62,19 @@ read the database, scan the history directory, or generate Down SQL. It supports
 new ordinary tables and nullable non-key columns on existing tables; changes or
 removals of existing columns or keys are not supported.
 
+## Remove a managed SQLite table or column
+
+Call `SqliteAdditiveMigration.GenerateRemovals` explicitly instead of `Generate`.
+Pass the latest snapshot and the full set of remaining managed models. Omitting a
+managed table or column means dropping it. Review the separate data-loss warning
+above each `DROP` in the SQL and back up your data before saving the new SQL and
+snapshot pair and applying it with goose as shown above.
+
+`DROP COLUMN` requires SQLite 3.35 or later. This supports ordinary tables and
+non-key columns without blocking dependencies. The generator does not inspect the
+database, handle dependencies, infer renames, or generate Down SQL. Do not omit
+managed objects you intend to keep.
+
 ## Database coverage
 
 The CLI reads database metadata and writes mapped C# classes plus a `RepositoryContext` over

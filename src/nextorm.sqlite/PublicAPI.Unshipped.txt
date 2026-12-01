@@ -1,4 +1,5 @@
 #nullable enable
+static NextORM.Sqlite.SqliteAdditiveMigration.GenerateRemovals(NextORM.Core.DataContextBuilder! options, string! previousSnapshot, params System.Type![]! models) -> (string! Sql, string! Snapshot)?
 NextORM.Sqlite.SqliteAdditiveMigration
 static NextORM.Sqlite.SqliteAdditiveMigration.Generate(NextORM.Core.DataContextBuilder! options, string! previousSnapshot, params System.Type![]! models) -> (string! Sql, string! Snapshot)?
 NextORM.Sqlite.SqliteInitialMigration

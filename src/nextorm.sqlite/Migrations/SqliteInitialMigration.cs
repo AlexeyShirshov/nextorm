@@ -69,7 +69,7 @@ public static class SqliteInitialMigration
     internal static string Define(MigrationColumn column) =>
         $"{Quote(column.Name)} {column.Type}{(column.Nullable ? "" : " NOT NULL")}";
 
-    private static string Quote(string name)
+    internal static string Quote(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsControl))
             throw new NotSupportedException("SQLite Initial requires identifiers without control characters.");
