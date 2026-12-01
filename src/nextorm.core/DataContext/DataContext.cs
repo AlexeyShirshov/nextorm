@@ -2151,7 +2151,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     internal virtual bool SupportsOrderedVariantBatch => false;
 
-    /// <summary>Executes one ordered batch declaration for the specified mapping variants on one connection.</summary>
+    /// <summary>Executes one ordered batch declaration for the specified mapping variants, in parallel across connections.</summary>
     /// <param name="variants">The distinct variants that receive the whole declaration.</param>
     /// <param name="configure">The declaration invoked by NextORM once per variant.</param>
     /// <returns>Result sets grouped by variant, in the supplied order, then by declaration order.</returns>
@@ -2169,14 +2169,14 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         if (variants.Count == 0 || variants.Distinct().Count() != variants.Count)
             throw new ArgumentException("Specify one or more distinct variants.", nameof(variants));
 
-        var steps = new List<BatchStepSpec>();
-        var factories = new List<Func<IBatchExecutor, BatchPlan, int, IBatchResultMaterializer>>();
-        IConnectionManager? manager = null;
+        var groups = new Dictionary<DbConnection, VariantBatchGroup>(ReferenceEqualityComparer.Instance);
+        var resultOffset = 0;
         foreach (var variant in variants)
         {
             var fragment = new VariantTemporaryBatch(this, variant);
             configure(fragment);
             fragment.RequireComplete();
+            IConnectionManager? manager = null;
             var kind = BatchKind(fragment.Steps);
             foreach (var step in fragment.Steps)
             {
@@ -2194,16 +2194,38 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     continue;
                 var current = ManagerFor(route.Scope, route.Sources, kind);
                 if (route.Scope != variant || (manager is not null && !ReferenceEquals(manager, current)))
-                    throw new NotSupportedException("All variants must stay on one connection in their declared scopes.");
+                    throw new NotSupportedException("Each variant must stay on one connection in its declared scope.");
                 manager = current;
             }
-            steps.AddRange(fragment.Steps);
-            factories.AddRange(fragment.Results);
+            var owner = manager ?? _connectionManager;
+            var connection = owner.GetConnection();
+            if (!groups.TryGetValue(connection, out var group))
+                groups.Add(connection, group = new VariantBatchGroup(owner));
+            else if (!ReferenceEquals(group.Manager, owner))
+                throw new NotSupportedException("A variant batch cannot use one connection through different owners.");
+            group.Add(fragment, resultOffset);
+            resultOffset += fragment.Results.Count;
         }
 
-        var plan = RenderVariantBatch(steps, manager ?? _connectionManager);
-        var batch = BindVariantBatch(plan, (executor, rendered, i) => factories[i](executor, rendered, i));
-        return batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers);
+        // Rendering and mapper construction use context-owned planning state. Only already
+        // prepared batches run concurrently, and each worker owns a distinct connection.
+        var work = groups.Values.Select(group => (
+            Batch: BindVariantBatch(RenderVariantBatch(group.Steps, group.Manager),
+                (executor, plan, index) => group.Factories[index](executor, plan, index)),
+            group.ResultPositions)).ToArray();
+        if (work.Length == 1)
+        {
+            var (batch, _) = work[0];
+            return batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers);
+        }
+
+        var results = new (BatchResult Result, IReadOnlyList<int> Positions)[work.Length];
+        Parallel.For(0, work.Length, i =>
+        {
+            var (batch, positions) = work[i];
+            results[i] = (batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers), positions);
+        });
+        return BatchResult.MergeVariantGroups(results, resultOffset);
     }
 
     internal (IBatchExecutor Executor, BatchPlan Plan, IBatchResultMaterializer[] Materializers) BindVariantBatch(

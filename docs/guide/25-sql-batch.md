@@ -1,6 +1,6 @@
 # Executing statements in one batch
 
-> A batch sends several statements to the database as **one round trip on one server session**. It is what makes a session-scoped temporary table usable under a connection-level pooler, keeps a mutation and the query that reads it on the same backend, and removes a round trip when a materialisation is immediately read back. Build one with [`BatchExtensions.CreateBatchBuilder`](xref:NextORM.Core.BatchExtensions).
+> A physical batch sends several statements to the database as **one round trip on one server session**. Build an ordinary single-session batch with [`BatchExtensions.CreateBatchBuilder`](xref:NextORM.Core.BatchExtensions). A call to `ExecuteVariantBatch` sends one physical batch per connection group, so the call can span more than one session.
 
 **Prerequisites:** [Materializing a query into a table](20-create-table-as.md) · [Transactions](23-transactions.md) · [Provider overview](../connecting-providers/overview.md)
 
@@ -260,7 +260,7 @@ may run a separate precheck.
 
 ## Raw steps
 
-`Raw(sql)` adds a **verbatim, side-effecting** step: the string is emitted exactly as given, placeholders are **not** rewritten, and no parameters are bound — it is the escape hatch for DDL or provider-specific statements the typed builders do not model. It is added before the result-bearing `Query`/`AddQuery`, like any other side-effecting step: adding a `Raw` step after `Query` or after the first `AddQuery` throws `InvalidOperationException`, and the batch must still end with at least one result-bearing query — a batch of `Raw` steps alone is rejected. The text is executed verbatim and binds no parameters, so pass only trusted SQL — never concatenate untrusted user input into a `Raw` string.
+In an ordinary batch built with `CreateBatchBuilder()`, put `Raw(sql)` and other side-effecting steps before the first result-bearing `Query` or `AddQuery`. Adding a `Raw` step after either query throws `InvalidOperationException`, and a batch of `Raw` steps alone is rejected. `Raw` runs verbatim in that batch's session: it doesn't rewrite placeholders or bind parameters. Pass only trusted SQL. For the ordering and session scope of `Raw` in the explicit variant mode, see [Run one declaration for several SQLite variants](#run-one-declaration-for-several-sqlite-variants).
 
 `Raw` participates in `ToSql()`, and in the multi-result `AddQuery`/`Execute` form it is one of the side-effecting steps that precede the queries. SQL Server can read a stored-procedure result through a temp table in one batch, without a transaction:
 
@@ -387,8 +387,11 @@ names; each bucket keeps its own result set. If the group can't be batched, the 
 
 ### Run one declaration for several SQLite variants
 
-Use `ExecuteVariantBatch` for a synchronous SQLite batch whose variants resolve to one connection.
-Declare the chain once. NextORM invokes it for each variant and buffers result sets in the order you
+Use `ExecuteVariantBatch` for a synchronous SQLite batch. Declare the chain once. NextORM groups
+variants by connection and executes one physical batch in one session per group. A call can use
+one group or several. Groups on different connections can run
+in parallel; steps within each variant run in declaration order. There is no global execution
+order or transaction across connections. NextORM buffers result sets in the order you
 supply the variants. In this example, `SeedRow` maps to a source with an integer `Value` column,
 and `audit` already exists on the execution connection:
 
@@ -409,9 +412,11 @@ var second = results.Read<int>();  // variant 5
 ```
 
 The logical name `work` refers to a different managed temporary table in each variant. Call `Drop`
-for each table you create. `Raw` stays in declaration order and runs verbatim, without parameter
+for each table you create. The ordinary `CreateBatchBuilder()` rule that result queries come last
+doesn't apply here: `Drop` follows `Read` in this example. `Raw` stays in declaration order and runs verbatim, without parameter
 binding or substitution of managed names. Use it for statements that don't return a result set.
-Its effects on `audit` are shared session effects, not isolated by NextORM. The ordinary
+Its effects on `audit` are shared within each session, not isolated by NextORM. If the variants
+route to different connections, create `audit` on each execution connection. The ordinary
 `CreateBatchBuilder()` call does not opt into variant execution.
 
 ## Provider support

@@ -196,15 +196,19 @@ bucket variant explicitly.
 
 ## Run a batch for explicit SQLite variants
 
-Pass the variants to the batch rather than attaching a variant to each step:
+Use a SQLite context for this synchronous example. Pass the variants to the batch rather than
+attaching a variant to each step:
 
 ```csharp
 var rows = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
     batch.AddQuery(batch.From<Order>().Select(order => order.Id)));
 ```
 
-This synchronous mode requires one SQLite connection for all variants. Each variant has its own
-managed temporary table and bound query values when you use the typed steps. SQL passed to `Raw`
+Variants on the same connection share one batch. Groups on different connections can run in
+parallel. Within each variant, NextORM preserves step order. Result sets follow the supplied
+variant order, not completion order. There is no global execution order or transaction across
+connections. When you use `Create`, each variant has its own managed temporary table; `AddQuery`
+doesn't create one. SQL passed to `Raw`
 isn't rewritten or isolated from other statements on that connection. For a complete example with
 temporary state and cleanup, see [Run one declaration for several SQLite variants](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
 

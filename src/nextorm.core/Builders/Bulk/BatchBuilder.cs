@@ -798,6 +798,29 @@ public sealed class BatchResult : IEnumerable<ResultSet>, IAsyncEnumerable<Resul
         RecordsAffected = recordsAffected;
     }
 
+    internal static BatchResult MergeVariantGroups(
+        IReadOnlyList<(BatchResult Result, IReadOnlyList<int> Positions)> groups, int count)
+    {
+        var sets = new IList[count];
+        var types = new Type[count];
+        var columns = new string[count][];
+        long affected = 0;
+        var hasTotal = true;
+        foreach (var (result, positions) in groups)
+        {
+            for (var i = 0; i < positions.Count; i++)
+            {
+                var position = positions[i];
+                sets[position] = result._sets[i];
+                types[position] = result._resultTypes[i];
+                columns[position] = result._columnNames[i];
+            }
+            hasTotal &= result.RecordsAffected >= 0;
+            affected += result.RecordsAffected;
+        }
+        return new BatchResult(sets, types, columns, hasTotal && affected <= int.MaxValue ? (int)affected : -1);
+    }
+
     /// <summary>The number of result sets the batch produced, in the order the queries were added.</summary>
     public int ResultSetCount => _sets.Count;
 
