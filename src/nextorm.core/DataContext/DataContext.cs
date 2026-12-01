@@ -2150,6 +2150,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         => RenderBatch(steps, null, explicitBatch: true, prepare: true);
 
     internal virtual bool SupportsOrderedVariantBatch => false;
+    internal virtual bool VariantBatchUsesJoinedCommand => false;
 
     /// <summary>Executes one ordered batch declaration for the specified mapping variants, in parallel across connections.</summary>
     /// <param name="variants">The distinct variants that receive the whole declaration.</param>
@@ -2240,11 +2241,12 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     // The public and shard-read entries lower scope-bound steps through the same variant plan.
     private BatchPlan RenderVariantBatch(IReadOnlyList<BatchStepSpec> steps, IConnectionManager manager)
-        => RenderBatch(steps, null, manager, orderedEffects: SupportsOrderedVariantBatch);
+        => RenderBatch(steps, null, manager, orderedEffects: SupportsOrderedVariantBatch,
+            forceJoinedCommand: VariantBatchUsesJoinedCommand);
 
     private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources,
         IConnectionManager? resolvedManager = null, bool explicitBatch = false, bool prepare = false,
-        bool orderedEffects = false)
+        bool orderedEffects = false, bool forceJoinedCommand = false)
     {
         if (!Dialect.SupportsBatch)
             throw new NotSupportedException(
@@ -2488,7 +2490,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         // A generated deferred-table DROP used to opt out as raw SQL. Enable L2 for this path
         // only when both the drop/create pair and the complete set of reads were proven.
-        return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql,
+        return new BatchPlan(statements, results, route, forceJoinedCommand || Dialect.BatchUsesJoinedCommand, MultilineBatchSql,
             cacheExecutable: cacheExecutable && (!hasDeferredTableDrop || readScope is not null),
             resolvedManager: resolvedManager, drainTrailingEffects: orderedEffects);
     }

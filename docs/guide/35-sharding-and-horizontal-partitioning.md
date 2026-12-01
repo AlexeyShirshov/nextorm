@@ -434,6 +434,12 @@ For managed temporary tables and verbatim `Raw`, use the manual entry described
 in [Executing statements in one batch](25-sql-batch.md). Only typed managed steps isolate table
 names; effects of `Raw` remain in the shared SQL session.
 
+For MySQL and MariaDB, the same manual and selected-`AcrossBuckets` read calls use the common
+batch planner and executor when buckets 3 and 5 share a shard connection. Each call sends one
+joined SQL command in that session. To manage a temporary table, use the manual
+[`Create` declaration](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
+The table's internal name is isolated; `Raw` effects remain in the shared session.
+
 For a SQLite or PostgreSQL group's managed temporary view, use `CreateView`, `Read`, and `Drop` in the manual
 `ExecuteVariantBatch` entry. The group's connection stays the same; distinct internal names
 isolate the views. `Raw` runs in that session and its effects are not isolated. The definition

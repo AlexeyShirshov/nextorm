@@ -419,6 +419,12 @@ Its effects on `audit` are shared within each session, not isolated by NextORM. 
 route to different connections, create `audit` on each execution connection. The ordinary
 `CreateBatchBuilder()` call does not opt into variant execution.
 
+Use the same `Create` → `Raw` → `Update` → `Read` → `Drop` declaration on MySQL or MariaDB.
+For example, if buckets 3 and 5 resolve to the same shard connection, their managed temporary
+tables use distinct internal names in one session. The group uses one joined SQL command. Make
+the variant sources and `audit` visible on that connection. `Raw` runs verbatim; it cannot
+resolve the managed name `work`, and its writes to `audit` are not isolated by variant.
+
 ### Read a managed temporary view in a SQLite variant batch
 
 Use `CreateView`, `Read`, and `Drop` to keep a temporary view in the same physical batch as the

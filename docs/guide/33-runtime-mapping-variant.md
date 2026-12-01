@@ -212,6 +212,11 @@ doesn't create one. SQL passed to `Raw`
 isn't rewritten or isolated from other statements on that connection. For a complete example with
 temporary state and cleanup, see [Run one declaration for several SQLite variants](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
 
+On MySQL and MariaDB, use the same `ExecuteVariantBatch` entry with `Create` for managed temporary
+tables. Each variant gets a separate internal name and its own bound values in the group's
+shared session. SQL passed to `Raw` doesn't resolve the managed name or isolate its effects.
+See the [managed temporary-table example](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
+
 For SQLite and PostgreSQL, `CreateView` uses a distinct internal view name per variant in the group's shared
 session. Use `Read` and `Drop` with the same logical name. Bound parameters are allowed in the
 read, not in the view definition. `Raw` does not resolve the managed name or isolate its own
