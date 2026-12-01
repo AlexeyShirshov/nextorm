@@ -99,6 +99,10 @@ select id, total
 
 `ctx.CreateBatchBuilder()` returns a `BatchBuilder` for more than one statement, a side-effecting DML or raw SQL step, or an explicit order.
 
+The diagram shows how a terminal call or a prepared handle runs the batch in one driver call, while `ToSql()` previews the SQL without sending it.
+
+![A terminal renders SQL; Prepare builds a reusable plan. Both execution paths submit one DbBatch or DbCommand before reading results. Multiple result sets are buffered; a single result set can also stream. ToSql only renders SQL.](../assets/diagrams/nextorm-batch-execution.svg)
+
 Materialisation + read:
 
 ```csharp

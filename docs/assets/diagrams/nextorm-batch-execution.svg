@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 570" role="img" aria-labelledby="title desc" xml:lang="en">
+  <title id="title">How a SQL batch runs</title>
+  <desc id="desc">A terminal call renders SQL and runs the batch. Prepare builds a plan once without sending SQL; you can run the prepared batch repeatedly. ToSql renders SQL without submitting it. Each execution uses one driver call, through a native DbBatch on PostgreSQL, MySQL, and MariaDB or a single DbCommand on SQLite and SQL Server. After submission, multiple result sets are buffered; a single result set can be buffered or streamed.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <style>
+    text { font: 21px sans-serif; fill: #172d45; text-anchor: middle }
+    .heading { font-size: 31px; font-weight: bold }
+    .label { font-size: 23px; font-weight: bold }
+    .code { font-family: monospace }
+    .card { fill: #fff; stroke: #94a3b8; stroke-width: 1.5 }
+    .link { fill: none; stroke: #64748b; stroke-width: 2.5 }
+  </style>
+  <rect x="1" y="1" width="958" height="568" rx="18" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="480" y="46" class="heading">How a SQL batch runs</text>
+
+  <g class="link">
+    <path d="M171 168V233H480"/>
+    <path d="M480 213V233H262V251" marker-end="url(#arrow)"/>
+    <path d="M480 233H698V251" marker-end="url(#arrow)"/>
+    <path d="M262 347V361H698V347"/>
+    <path d="M480 361V378" marker-end="url(#arrow)"/>
+    <path d="M480 440V460" marker-end="url(#arrow)"/>
+  </g>
+
+  <rect x="24" y="68" width="294" height="100" rx="12" class="card"/>
+  <text x="171" y="101" class="label">Terminal call</text>
+  <text x="171" y="129">Renders SQL and</text>
+  <text x="171" y="153">runs the batch</text>
+
+  <rect x="333" y="68" width="294" height="145" rx="12" class="card"/>
+  <text x="480" y="101" class="label code">Prepare()</text>
+  <text x="480" y="129">Builds the plan once</text>
+  <text x="480" y="153">without sending SQL</text>
+  <path d="M349 166H611" stroke="#cbd5e1"/>
+  <text x="480" y="195">Reuse for each execution</text>
+
+  <rect x="642" y="68" width="294" height="100" rx="12" class="card"/>
+  <text x="789" y="101" class="label code">ToSql()</text>
+  <text x="789" y="129">Renders SQL for preview</text>
+  <text x="789" y="153">Does not run the batch</text>
+
+  <rect x="56" y="253" width="412" height="94" rx="12" class="card"/>
+  <text x="262" y="293" class="label">Native <tspan class="code">DbBatch</tspan></text>
+  <text x="262" y="323">PostgreSQL, MySQL, MariaDB</text>
+  <rect x="492" y="253" width="412" height="94" rx="12" class="card"/>
+  <text x="698" y="282" class="label">One <tspan class="code">DbCommand</tspan></text>
+  <text x="698" y="309">SQL statements joined with “;”</text>
+  <text x="698" y="334">SQLite, SQL Server</text>
+
+  <rect x="56" y="380" width="848" height="60" rx="12" fill="#dbeafe" stroke="#6081a5" stroke-width="1.5"/>
+  <text x="480" y="418" class="label">Submit the whole batch in one driver call</text>
+
+  <rect x="56" y="462" width="848" height="84" rx="12" class="card"/>
+  <text x="480" y="493" class="label">Read the results</text>
+  <text x="480" y="523">Multiple sets: buffered · Single set: buffered or streamed</text>
+</svg>
