@@ -520,11 +520,24 @@ public class DataContextBuilder
         _interceptorEntries.Add(entry);
     }
 
+    /// <summary>Adds a preparation interceptor to contexts created by this builder.</summary>
+    /// <param name="interceptor">The interceptor instance.</param>
+    /// <returns>This builder.</returns>
+    public DataContextBuilder AddPreparationInterceptor(IQueryPreparationInterceptor interceptor)
+    {
+        ArgumentNullException.ThrowIfNull(interceptor);
+        AddEntry(interceptor);
+        return this;
+    }
+
+    private IQueryPreparationInterceptor[]? _resolvedPreparationInterceptors;
+
     private static bool IsValidInterceptorType(Type interceptorType)
         => !interceptorType.IsValueType
            && !interceptorType.ContainsGenericParameters
            && (typeof(IQueryInterceptor).IsAssignableFrom(interceptorType)
-               || typeof(IConnectionInterceptor).IsAssignableFrom(interceptorType));
+               || typeof(IConnectionInterceptor).IsAssignableFrom(interceptorType)
+               || typeof(IQueryPreparationInterceptor).IsAssignableFrom(interceptorType));
 
     /// <summary>
     /// Resolves the interceptor registrations into the two event pipelines, completing the work (and
@@ -539,6 +552,7 @@ public class DataContextBuilder
 
         var query = new List<IQueryInterceptor>();
         var connection = new List<IConnectionInterceptor>();
+        var preparation = new List<IQueryPreparationInterceptor>();
         foreach (var entry in _interceptorEntries)
         {
             var instance = entry is Type type ? ResolveType(type) : entry;
@@ -546,10 +560,13 @@ public class DataContextBuilder
                 query.Add(queryInterceptor);
             if (instance is IConnectionInterceptor connectionInterceptor)
                 connection.Add(connectionInterceptor);
+            if (instance is IQueryPreparationInterceptor preparationInterceptor)
+                preparation.Add(preparationInterceptor);
         }
 
         _resolvedQueryInterceptors = [.. query];
         _resolvedConnectionInterceptors = [.. connection];
+        _resolvedPreparationInterceptors = [.. preparation];
         return (_resolvedQueryInterceptors, _resolvedConnectionInterceptors);
     }
 
@@ -564,6 +581,15 @@ public class DataContextBuilder
     internal IQueryInterceptor[] QueryInterceptors => ResolveInterceptors().Query;
 
     internal IConnectionInterceptor[] ConnectionInterceptors => ResolveInterceptors().Connection;
+
+    internal IQueryPreparationInterceptor[] PreparationInterceptors
+    {
+        get
+        {
+            ResolveInterceptors();
+            return _resolvedPreparationInterceptors!;
+        }
+    }
 
     /// <summary>
     /// Creates a data context from the current configuration by invoking <see cref="Factory"/>. Any

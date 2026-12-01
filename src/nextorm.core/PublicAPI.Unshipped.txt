@@ -1215,3 +1215,36 @@ NextORM.Core.PostgresFunctions.crc32c_bigint(byte[]? bytes) -> long?
 NextORM.Core.PostgresFunctions.crc32(byte[]? bytes) -> long?
 *REMOVED*NextORM.Core.PostgresFunctions.crc32c(byte[]? bytes) -> int?
 NextORM.Core.PostgresFunctions.crc32c(byte[]? bytes) -> long?
+NextORM.Core.DataContextBuilder.AddPreparationInterceptor(NextORM.Core.IQueryPreparationInterceptor! interceptor) -> NextORM.Core.DataContextBuilder!
+NextORM.Core.IQueryPreparationInterceptor
+NextORM.Core.IQueryPreparationInterceptor.Events.get -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.IQueryPreparationInterceptor.OnPreparation(in NextORM.Core.QueryPreparationObservation observation) -> void
+NextORM.Core.IQueryPreparationInterceptor.TimedEvents.get -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.All = NextORM.Core.QueryPreparationEvents.Result | NextORM.Core.QueryPreparationEvents.CacheProbe | NextORM.Core.QueryPreparationEvents.Publication | NextORM.Core.QueryPreparationEvents.CacheKey | NextORM.Core.QueryPreparationEvents.SqlRender -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.CacheKey = 8 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.SqlRender = 16 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.CacheProbe = 2 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.None = 0 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.Publication = 4 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.Result = 1 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationObservation
+NextORM.Core.QueryPreparationObservation.Deconstruct(out NextORM.Core.QueryPreparationEvents Event, out NextORM.Core.QueryPreparationOutcome? Outcome, out System.TimeSpan? Elapsed) -> void
+NextORM.Core.QueryPreparationObservation.Elapsed.get -> System.TimeSpan?
+NextORM.Core.QueryPreparationObservation.Elapsed.init -> void
+NextORM.Core.QueryPreparationObservation.Equals(NextORM.Core.QueryPreparationObservation other) -> bool
+NextORM.Core.QueryPreparationObservation.Event.get -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationObservation.Event.init -> void
+NextORM.Core.QueryPreparationObservation.Outcome.get -> NextORM.Core.QueryPreparationOutcome?
+NextORM.Core.QueryPreparationObservation.Outcome.init -> void
+NextORM.Core.QueryPreparationObservation.QueryPreparationObservation() -> void
+NextORM.Core.QueryPreparationObservation.QueryPreparationObservation(NextORM.Core.QueryPreparationEvents Event, NextORM.Core.QueryPreparationOutcome? Outcome, System.TimeSpan? Elapsed) -> void
+NextORM.Core.QueryPreparationOutcome
+NextORM.Core.QueryPreparationOutcome.Bypass = 2 -> NextORM.Core.QueryPreparationOutcome
+NextORM.Core.QueryPreparationOutcome.Hit = 0 -> NextORM.Core.QueryPreparationOutcome
+NextORM.Core.QueryPreparationOutcome.Miss = 1 -> NextORM.Core.QueryPreparationOutcome
+override NextORM.Core.QueryPreparationObservation.GetHashCode() -> int
+static NextORM.Core.QueryPreparationObservation.operator !=(NextORM.Core.QueryPreparationObservation left, NextORM.Core.QueryPreparationObservation right) -> bool
+static NextORM.Core.QueryPreparationObservation.operator ==(NextORM.Core.QueryPreparationObservation left, NextORM.Core.QueryPreparationObservation right) -> bool
+~override NextORM.Core.QueryPreparationObservation.Equals(object obj) -> bool
+~override NextORM.Core.QueryPreparationObservation.ToString() -> string

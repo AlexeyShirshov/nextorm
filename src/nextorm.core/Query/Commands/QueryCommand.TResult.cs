@@ -331,14 +331,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         // I7/M3 native route: a value-agnostic shape derived from this command, the holder the miss
         // published and the current closure values bound into it. Nothing is fingerprinted, staged,
         // keyed or looked up on a hit; an ineligible command keeps the legacy path below.
-        NativeProjectionRoute.Run(this, @params, out var native);
-        if (native.Hit)
-            return native.Rows!;
-
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
-        native.Publish(this, preparedCommand);
-
-        return _dataContext.ToList<TResult>(preparedCommand, @params);
+        var preparedCommand = PrepareListInvocation(@params, CancellationToken.None);
+        return _dataContext!.ToList<TResult>(preparedCommand, @params);
     }
     /// <summary>Executes the command asynchronously and materializes every row into a list, using the default cancellation token.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -355,13 +349,31 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     private Task<List<TResult>> ToListAsyncCore(CancellationToken cancellationToken, object[] @params)
     {
         // I7/M3 native route; see ToList.
-        NativeProjectionRoute.RunAsync(this, @params, cancellationToken, out var native);
-        if (native.Hit)
-            return native.Pending!;
+        var preparedCommand = PrepareListInvocation(@params, cancellationToken);
+        return _dataContext!.ToListAsync(preparedCommand, @params, cancellationToken);
+    }
 
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
-        native.Publish(this, preparedCommand);
-        return _dataContext.ToListAsync(preparedCommand, @params, cancellationToken);
+    private IPreparedQueryCommand<TResult> PrepareListInvocation(ReadOnlySpan<object?> args, CancellationToken token)
+    {
+        if (_dataContext is not DataContext context)
+            return _dataContext!.GetPreparedQueryCommand(this, false, true, token);
+
+        using var activity = QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
+        using var metrics = context.BeginPreparationMetrics();
+        if (NativeProjectionRoute.TryPrepare(this, args, metrics, out var probe) is { } native)
+            return native;
+
+        var prepared = context.PrepareTerminal(this, token, metrics);
+        try
+        {
+            probe.Publish(this, prepared, metrics);
+        }
+        catch
+        {
+            metrics?.SuppressResult();
+            throw;
+        }
+        return prepared;
     }
 
     /// <inheritdoc/>

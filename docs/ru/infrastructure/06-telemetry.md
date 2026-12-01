@@ -1,6 +1,6 @@
 # Телеметрия
 
-Из этого раздела вы узнаете, как собирать логи, метрики и трейсы для контекстов NextORM, работающих с базой данных. NextORM предоставляет SQL-логи и обратные вызовы для событий выполнения команд. Встроенных `Meter`, `ActivitySource` и API `ActivityService.AddFactory` в NextORM нет.
+Из этого раздела вы узнаете, как собирать логи, метрики и трейсы для контекстов NextORM, работающих с базой данных. NextORM предоставляет SQL-логи, обратные вызовы интерцепторов и источник трассировки `NextORM`. Встроенных `Meter` и API `ActivityService.AddFactory` в NextORM нет.
 
 ## Логирование SQL
 
@@ -17,6 +17,8 @@
 Чтобы собирать эти метрики через OpenTelemetry, зарегистрируйте имя своего `Meter` через `AddMeter`. Область действия перехватчика описана в разделе [Ограничения интерцепторов](02-interceptors.md#ограничения).
 
 ## Трассировка операций с базой данных
+
+Подпишитесь на источник `NextORM` через `ActivityListener` или вызовите `AddSource("NextORM")` при настройке OpenTelemetry. Источник трассирует подготовку запросов, включая выполненные поиски в кэше и генерацию SQL, а также подготовку и отправку поддерживаемых SQL-батчей. Для этой подписки не нужен метрический интерцептор. Чтобы измерять подготовку независимо от семплирования, зарегистрируйте [`IQueryPreparationInterceptor`](xref:NextORM.Core.IQueryPreparationInterceptor); см. [Диагностика подготовки запросов](02-interceptors.md#диагностика-подготовки-запросов).
 
 Чтобы увидеть SQL-команды в трейсе запроса, подключите инструментацию OpenTelemetry для вашего ADO.NET-драйвера, если он поддерживает трассировку. Например, используйте [`AddSqlClientInstrumentation()`](https://github.com/open-telemetry/opentelemetry-dotnet-contrib/tree/main/src/OpenTelemetry.Instrumentation.SqlClient) для SqlClient или [`AddNpgsql()`](https://www.npgsql.org/doc/diagnostics/tracing.html) для Npgsql.
 
