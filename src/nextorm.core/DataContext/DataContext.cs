@@ -2108,7 +2108,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         return ($"{create}{Dialect.QuoteIdentifier(command.Name)}{asClause}{withSql}{body}", parameters);
     }
 
-    private string BuildDropTempViewSql(CreateTempViewCommand command)
+    internal string BuildDropTempViewSql(CreateTempViewCommand command)
     {
         // Qualify the DROP so it cannot target a persistent object on the connection's search path.
         var schema = ((SqlDialectBase)Dialect).TemporaryViewSchema!;
@@ -2180,7 +2180,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             var kind = BatchKind(fragment.Steps);
             foreach (var step in fragment.Steps)
             {
-                var source = step.Query ?? step.CreateTableAs?.Source;
+                var source = step.Query ?? step.CreateTableAs?.Source ?? (step.Mutation as CreateTempViewCommand)?.Source;
                 if (source is not null)
                 {
                     if (!ReferenceEquals(source.DataContext, this))
@@ -2360,9 +2360,12 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             {
                 // Preserve aliases from TableAlias accessors as well as ordinary mapped projections.
                 (sql, _) = BuildCreateTempViewSql(view, forceProjectionAliases: true);
-                var drop = new BatchStatement(BuildDropTempViewSql(view), Array.Empty<Parameter>());
-                statements.Add(drop);
-                (cleanup ??= new List<BatchStatement>()).Add(drop);
+                if (!view.HasExplicitLifetime)
+                {
+                    var drop = new BatchStatement(BuildDropTempViewSql(view), Array.Empty<Parameter>());
+                    statements.Add(drop);
+                    (cleanup ??= new List<BatchStatement>()).Add(drop);
+                }
             }
             else if (step.Mutation is { } mutation)
             {

@@ -8,6 +8,7 @@ public sealed class VariantTemporaryBatch
     private readonly DataContext _context;
     private string? _physicalName;
     private string? _logicalName;
+    private CreateTempViewCommand? _view;
     private bool _dropped;
 
     internal List<BatchStepSpec> Steps { get; } = new();
@@ -34,15 +35,37 @@ public sealed class VariantTemporaryBatch
     /// <param name="source">The population query from this variant.</param>
     public void Create<TEntity>(string logicalName, QueryCommand<TEntity> source)
     {
-        ArgumentException.ThrowIfNullOrEmpty(logicalName);
         ArgumentNullException.ThrowIfNull(source);
-        if (_logicalName is not null)
-            throw new InvalidOperationException("The variant batch supports one managed temporary table.");
-
-        _logicalName = logicalName;
-        _physicalName = TempTableExtensions.NextTempTableName();
+        var physicalName = RegisterTemporary(logicalName);
         Steps.Add(BatchStepSpec.ForCreateTableAs(
-            new CreateTableAsCommand(typeof(TEntity), _physicalName, true, source, new CreateTableOptions())));
+            new CreateTableAsCommand(typeof(TEntity), physicalName, true, source, new CreateTableOptions())));
+    }
+
+    /// <summary>Creates a managed temporary view scoped to this variant.</summary>
+    /// <typeparam name="TEntity">The view row type.</typeparam>
+    /// <param name="logicalName">The name to use with <see cref="Read{TEntity,TResult}"/> and <see cref="Drop"/>.</param>
+    /// <param name="source">The defining query in this variant, without bound parameters.</param>
+    public void CreateView<TEntity>(string logicalName, QueryCommand<TEntity> source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (_context.Dialect is not SqlDialectBase { SupportsTempViews: true })
+            throw new NotSupportedException("The variant batch provider does not support temporary views.");
+
+        var view = new CreateTempViewCommand(typeof(TEntity), RegisterTemporary(logicalName), source)
+        {
+            HasExplicitLifetime = true
+        };
+        _view = view;
+        Steps.Add(BatchStepSpec.ForMutation(view));
+    }
+
+    private string RegisterTemporary(string logicalName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(logicalName);
+        if (_logicalName is not null)
+            throw new InvalidOperationException("The variant batch supports one managed temporary object.");
+        _logicalName = logicalName;
+        return _physicalName = TempTableExtensions.NextTempTableName();
     }
 
     /// <summary>Adds verbatim SQL that does not return a result set.</summary>
@@ -64,6 +87,8 @@ public sealed class VariantTemporaryBatch
         TValue value, Expression<Func<TEntity, bool>> predicate)
     {
         var target = Temporary<TEntity>(logicalName);
+        if (_view is not null)
+            throw new NotSupportedException("Managed temporary views are read-only.");
         if (column.Body is not MemberExpression { Expression: ParameterExpression } member)
             throw new ArgumentException("Select a direct mapped column.", nameof(column));
 
@@ -78,8 +103,8 @@ public sealed class VariantTemporaryBatch
         Steps.Add(BatchStepSpec.ForMutation(command));
     }
 
-    /// <summary>Adds a result set from this variant's managed temporary table.</summary>
-    /// <typeparam name="TEntity">The table row type.</typeparam>
+    /// <summary>Adds a result set from this variant's managed temporary table or view.</summary>
+    /// <typeparam name="TEntity">The row type.</typeparam>
     /// <typeparam name="TResult">The result row type.</typeparam>
     /// <param name="logicalName">The managed table name.</param>
     /// <param name="projection">The columns to return.</param>
@@ -97,20 +122,21 @@ public sealed class VariantTemporaryBatch
             new BatchResultMaterializer<TResult>(executor.BuildBatchMapper<TResult>(plan, index)));
     }
 
-    /// <summary>Drops this variant's managed temporary table at this point in the batch.</summary>
-    /// <param name="logicalName">The managed table name.</param>
+    /// <summary>Drops this variant's managed temporary table or view at this point in the batch.</summary>
+    /// <param name="logicalName">The managed object name.</param>
     public void Drop(string logicalName)
     {
         RequireTable(logicalName);
-        Steps.Add(BatchStepSpec.ForRaw(SqlMutationBuilder.MakeDropTableIfExists(
-            _context.Dialect, true, _physicalName!)));
+        var sql = _view is { } view ? _context.BuildDropTempViewSql(view)
+            : SqlMutationBuilder.MakeDropTableIfExists(_context.Dialect, true, _physicalName!);
+        Steps.Add(BatchStepSpec.ForRaw(sql));
         _dropped = true;
     }
 
     internal void RequireComplete()
     {
         if (Results.Count == 0 || (_logicalName is not null && !_dropped))
-            throw new InvalidOperationException("Each variant must return a result and drop any managed temporary table it creates.");
+            throw new InvalidOperationException("Each variant must return a result and drop any managed temporary object it creates.");
     }
 
     private EntityBuilder<TEntity> Temporary<TEntity>(string logicalName)

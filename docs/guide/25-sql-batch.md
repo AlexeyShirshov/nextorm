@@ -419,6 +419,28 @@ Its effects on `audit` are shared within each session, not isolated by NextORM. 
 route to different connections, create `audit` on each execution connection. The ordinary
 `CreateBatchBuilder()` call does not opt into variant execution.
 
+### Read a managed temporary view in a SQLite variant batch
+
+Use `CreateView`, `Read`, and `Drop` to keep a temporary view in the same physical batch as the
+steps that use it. In this example, `Order` is mapped by variant and both variants resolve to the
+same SQLite connection. The `audit` table already exists in that session:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    batch.CreateView("work", batch.From<Order>().Select(order => order));
+    batch.Raw("INSERT INTO audit VALUES ('view ready')");
+    batch.Read<Order, int>("work", order => order.Id);
+    batch.Drop("work");
+});
+```
+
+Each `work` view has an internal name for its variant, but both views use the same SQL session.
+The defining query reads its own variant's source and cannot take bound parameters. A later
+`Read` query can bind parameters. `Drop` removes the managed view, not a permanent view with
+the same logical name. `Raw` runs verbatim in its position and cannot resolve `work` as a
+managed name or isolate effects on `audit`.
+
 ### Use managed integer variables in a SQL Server variant batch
 
 Open the context on SQL Server and ensure variants 3 and 5 route to the same connection. In this

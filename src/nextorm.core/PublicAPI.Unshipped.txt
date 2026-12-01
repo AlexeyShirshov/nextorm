@@ -1,4 +1,5 @@
 #nullable enable
+NextORM.Core.VariantTemporaryBatch.CreateView<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
 NextORM.Core.DataContext.ExecuteVariantBatch(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants, System.Action<NextORM.Core.VariantTemporaryBatch!>! configure) -> NextORM.Core.BatchResult!
 NextORM.Core.ShardBucketExtensions
 static NextORM.Core.ShardBucketExtensions.AcrossBuckets<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! source, System.Collections.Generic.IReadOnlyList<int>! buckets, int? parallelism) -> NextORM.Core.ShardQuery<TEntity>!

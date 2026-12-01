@@ -434,6 +434,11 @@ For managed temporary tables and verbatim `Raw`, use the manual entry described
 in [Executing statements in one batch](25-sql-batch.md). Only typed managed steps isolate table
 names; effects of `Raw` remain in the shared SQL session.
 
+For a SQLite group's managed temporary view, use `CreateView`, `Read`, and `Drop` in the manual
+`ExecuteVariantBatch` entry. The group's connection stays the same; distinct internal names
+isolate the views. `Raw` runs in that session and its effects are not isolated. The definition
+does not take bound parameters. See the [SQLite view example](25-sql-batch.md#read-a-managed-temporary-view-in-a-sqlite-variant-batch).
+
 On SQL Server, the manual `ExecuteVariantBatch` entry also supports managed integer variables
 inside an eligible group's single batch and session. Use `SqlServerVariantVariables.For(batch)`
 in the declaration. Only the managed variable names are isolated; `Raw` effects remain in the
