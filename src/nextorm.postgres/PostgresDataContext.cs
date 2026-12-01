@@ -111,6 +111,8 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
     /// <inheritdoc/>
     public override ISqlDialect Dialect => _dialect;
 
+    internal override bool SupportsOrderedVariantBatch => true;
+
     /// <summary>
     /// PostgreSQL <c>time</c> is a true time of day and the driver surfaces it as
     /// <see cref="TimeSpan"/> with microsecond precision, so the projection is supported.

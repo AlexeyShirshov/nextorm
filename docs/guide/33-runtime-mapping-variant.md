@@ -212,10 +212,10 @@ doesn't create one. SQL passed to `Raw`
 isn't rewritten or isolated from other statements on that connection. For a complete example with
 temporary state and cleanup, see [Run one declaration for several SQLite variants](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
 
-For SQLite, `CreateView` uses a distinct internal view name per variant in the group's shared
+For SQLite and PostgreSQL, `CreateView` uses a distinct internal view name per variant in the group's shared
 session. Use `Read` and `Drop` with the same logical name. Bound parameters are allowed in the
 read, not in the view definition. `Raw` does not resolve the managed name or isolate its own
-effects. See the [SQLite view example](25-sql-batch.md#read-a-managed-temporary-view-in-a-sqlite-variant-batch).
+effects. See the [managed view example and PostgreSQL notes](25-sql-batch.md#read-a-managed-temporary-view-in-a-sqlite-variant-batch).
 
 For SQL Server, use `SqlServerVariantVariables.For(batch)` inside the `ExecuteVariantBatch`
 declaration to create managed integer variables. Distinct internal names, not separate

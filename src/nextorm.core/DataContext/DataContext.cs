@@ -2358,8 +2358,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
             else if (step.Mutation is CreateTempViewCommand view)
             {
-                // Preserve aliases from TableAlias accessors as well as ordinary mapped projections.
-                (sql, _) = BuildCreateTempViewSql(view, forceProjectionAliases: true);
+                // Deferred views expose projection aliases to TableAlias. Managed views are read
+                // through the mapped row type, which needs the provider column names instead.
+                (sql, _) = BuildCreateTempViewSql(view, forceProjectionAliases: !view.HasExplicitLifetime);
                 if (!view.HasExplicitLifetime)
                 {
                     var drop = new BatchStatement(BuildDropTempViewSql(view), Array.Empty<Parameter>());

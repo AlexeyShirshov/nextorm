@@ -441,6 +441,12 @@ The defining query reads its own variant's source and cannot take bound paramete
 the same logical name. `Raw` runs verbatim in its position and cannot resolve `work` as a
 managed name or isolate effects on `audit`.
 
+Use the same `CreateView` → `Raw` → `Read` → `Drop` declaration with a PostgreSQL context
+when buckets 3 and 5 resolve to one connection. The example's sources and `audit` table must
+be visible on that connection. PostgreSQL sends one native batch for the group and uses a
+distinct temporary view name for each variant in the shared session. The same limits on bound
+parameters in view definitions and side effects of `Raw` apply.
+
 ### Use managed integer variables in a SQL Server variant batch
 
 Open the context on SQL Server and ensure variants 3 and 5 route to the same connection. In this
@@ -567,12 +573,12 @@ longer in the source table. SQL Server supplies those values through `deleted`.
 
 ## Limitations
 
-* A batch ends with one or more result-bearing queries — one added with the `Query<TResult>` terminal, several with `AddQuery<TResult>` and `Execute`/`ExecuteAsync` — and they are the last statements. The statements before them are side-effecting — materialisations, DML (`INSERT`/`UPDATE`/`DELETE`/`TRUNCATE`) and raw SQL steps — which return no columns.
+* In an ordinary `CreateBatchBuilder()` batch, result-bearing queries are the last statements. Use the `Query<TResult>` terminal for one result or `AddQuery<TResult>` with `Execute`/`ExecuteAsync` for several. Side-effecting steps go before them. This rule does not prohibit `Read` followed by `Drop` in the managed-view `ExecuteVariantBatch` example.
 * Multi-result execution is **sequential and eager**: `BatchResult` yields its sets in the order the queries were added (through enumeration or `Read<TResult>()`), each set may be read once, and every set is fully buffered in memory before `Execute()`/`ExecuteAsync()` returns — there is no streaming and no random access. Only the single-result `BatchQuery<TResult>` terminal streams, through `ToAsyncEnumerable`.
 * A mutation added to a batch may not **return** rows to the client: `Returning()`/`ReturningIdentity()` terminals produce a different builder type and are not accepted by `Insert`/`Update`/`Delete`, which take only the non-returning builders. A returning builder is accepted only by the batch-scoped capture `OutputIntoTableVariable(...)`, which writes its rows into a table variable for the batch's own queries instead of returning them. Joined UPDATE, joined DELETE and MERGE can enter a batch through capture, not as standalone mutation steps. Raw SQL/DDL is expressible as a verbatim step through `Raw(sql)` — see [Raw steps](#raw-steps).
 * `ToSql()` shows the `;`-joined text without executing: on the single-result `BatchQuery<TResult>` terminal and on `BatchBuilder` for the multi-result `AddQuery`/`Execute` form (`BatchBuilder.ToSql()` renders the whole batch and requires at least one result step). On a `DbBatch` provider the statements are still sent as separate commands of one batch when the batch executes.
 * Batch execution is **not** routed through the query interceptors: their events carry a `DbCommand`, while a `DbBatch` command is a `DbBatchCommand`.
-* Only prepared batch result queries accept `SqlFunctions.Parameter` runtime placeholders. Other steps can use captured variables.
+* Only prepared `CreateBatchBuilder()` result queries accept `SqlFunctions.Parameter` runtime placeholders. Captured values can be bound in steps that support parameters. In a managed-view `ExecuteVariantBatch`, the `CreateView` definition cannot use bound parameters, but a subsequent `Read` can. `Raw` does not bind parameters.
 * Direct terminal calls assemble the batch plan each time. `Prepare()` assembles it once.
 
 ## See also
