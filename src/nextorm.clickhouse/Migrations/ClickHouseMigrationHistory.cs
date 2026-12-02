@@ -25,6 +25,18 @@ public static class ClickHouseMigrationHistory
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
         => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects: false, requireEmptyTables: true, models);
 
+    /// <summary>Reports that ClickHouse cannot represent an explicitly requested physical foreign key.</summary>
+    /// <remarks>This method does not read or write migration history or connect to a database.</remarks>
+    /// <exception cref="NotSupportedException">A physical foreign key was requested.</exception>
+    public static (long Version, string Sql, string Snapshot)? GenerateWithForeignKey(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        ClickHouseMigrationForeignKey foreignKey, params Type[] models)
+    {
+        ArgumentNullException.ThrowIfNull(foreignKey);
+        throw new NotSupportedException(
+            $"ClickHouse foreign key '{foreignKey.Name}' from '{foreignKey.DependentTable}.{foreignKey.DependentColumn}' to '{foreignKey.PrincipalTable}.{foreignKey.PrincipalColumn}': a physical referential integrity constraint is not supported.");
+    }
+
     private static (long Version, string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects,
         bool requireEmptyTables, Type[] models)

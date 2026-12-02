@@ -7,6 +7,63 @@ namespace NextORM.ClickHouse.Tests;
 
 public sealed class ClickHouseMigrationHistoryTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Explicit_physical_foreign_key_is_refused_offline_without_changing_history(bool existingHistory)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var sql = root.CreateSubdirectory("sql").FullName;
+            var snapshots = root.CreateSubdirectory("snapshots").FullName;
+            var options = new DataContextBuilder();
+            Type[] models = [typeof(ForeignKeyChild), typeof(ForeignKeyParent)];
+            var initial = ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, models)!.Value;
+            initial.Sql.Should().Contain("`fk_parent_id`").And.NotContain("FOREIGN KEY");
+            if (existingHistory)
+            {
+                File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);
+                File.WriteAllText(Path.Combine(snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+            }
+            var before = CaptureHistory(root);
+            var request = new ClickHouseMigrationForeignKey("fk_child_parent", "fk_child", "fk_parent_id", "fk_parent", "id");
+
+            FluentActions.Invoking(() => ClickHouseMigrationHistory.GenerateWithForeignKey(options, sql, snapshots, request, models))
+                .Should().Throw<NotSupportedException>()
+                .WithMessage("ClickHouse foreign key 'fk_child_parent' from 'fk_child.fk_parent_id' to 'fk_parent.id': a physical referential integrity constraint is not supported.");
+
+            CaptureHistory(root).Should().Equal(before);
+            var ordinary = ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, models);
+            if (existingHistory)
+                ordinary.Should().BeNull();
+            else
+                ordinary.Should().Be(initial);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static string[] CaptureHistory(DirectoryInfo root) =>
+        Directory.GetFiles(root.FullName, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+            .Select(path => $"{Path.GetRelativePath(root.FullName, path)}:{Convert.ToHexString(File.ReadAllBytes(path))}").ToArray();
+
+    [SqlTable("fk_child")]
+    public sealed class ForeignKeyChild
+    {
+        [Column("fk_parent_id")]
+        public int ParentId { get; set; }
+    }
+
+    [SqlTable("fk_parent")]
+    public sealed class ForeignKeyParent
+    {
+        [Column("id")]
+        public int Id { get; set; }
+    }
+
     [Fact]
     public void Offline_ambiguous_column_rename_warns_and_accepts_the_unedited_target_snapshot()
     {
