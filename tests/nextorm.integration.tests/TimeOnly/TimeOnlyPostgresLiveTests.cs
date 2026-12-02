@@ -11,7 +11,7 @@ namespace NextORM.Integration.Tests;
 /// values are asserted. PostgreSQL's <c>time(6)</c> keeps microseconds (10 ticks), which is the
 /// precision the shared <see cref="TimeSpan"/> control must reproduce identically.
 /// </summary>
-[Collection("Postgres")]
+[Collection("Query plan cache")]
 public sealed class TimeOnlyPostgresLiveTests : ProviderTestSuite
 {
     private const string Table = "t340_time_probe";

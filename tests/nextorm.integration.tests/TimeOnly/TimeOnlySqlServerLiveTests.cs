@@ -15,7 +15,7 @@ namespace NextORM.Integration.Tests;
 /// tick for tick, and the <c>date</c>/<c>datetime2</c> columns are the frozen baseline controls.
 /// </para>
 /// </summary>
-[Collection("SqlServer")]
+[Collection("Query plan cache")]
 public sealed class TimeOnlySqlServerLiveTests : ProviderTestSuite
 {
     private const string Table = "t340_time_probe";
