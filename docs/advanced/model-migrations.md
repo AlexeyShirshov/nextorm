@@ -119,3 +119,26 @@ Ordinary `Generate` adds no new foreign keys. Switching back to `Generate` neith
 nor replaces the managed constraint; later snapshots retain it. Unmodeled manual constraints
 and history are left alone. This workflow does not support composite or cross-shard keys,
 other dialects, automatic foreign-key removal or replacement, or complex transitions.
+
+## Opt in to a MariaDB foreign key
+
+Call `MariaDbMigrationHistory.GenerateWithForeignKey` instead of `Generate`:
+
+```csharp
+var key = new MySqlMigrationForeignKey("stock_parent", "", "stock", "parent_id",
+    "", "parents", "id");
+var migration = MariaDbMigrationHistory.GenerateWithForeignKey(options, migrationDirectory,
+    snapshotDirectory, key, typeof(Stock), typeof(Parent));
+```
+
+Pass physical identifiers and all target models. Empty schema names mean the database
+selected by the goose connection. Both tables must be ordinary, non-sharded InnoDB tables
+in the same database. The columns must have matching indexable storage types, and the
+referenced column must be the sole primary-key column. The opt-in adds the constraint to
+SQL and the snapshot for both Initial and existing tables. Before applying with goose,
+verify that existing tables use InnoDB and their rows satisfy the constraint.
+
+Ordinary `Generate` adds no new foreign keys. Switching back to `Generate` neither drops
+nor replaces the managed constraint; later snapshots retain it. Unmodeled manual constraints
+and history are left alone. This workflow does not support composite or cross-shard keys,
+other dialects, automatic foreign-key removal or replacement, or complex transitions.

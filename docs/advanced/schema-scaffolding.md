@@ -196,7 +196,8 @@ artifacts before applying. Select the destination database in the DSN; enable `m
 scripts with multiple statements. Explicitly mapped databases must already exist. This supports ordinary non-sharded tables, new tables and nullable
 column additions. For removals without blocking dependencies, call separately with
 `removeObjects: true` and all remaining models. Review each data-loss warning and
-back up data. Down, rename, FK and complex changes are not generated.
+back up data. Ordinary `Generate` does not generate Down, renames, foreign keys, or complex changes.
+For the separate opt-in API, see [Opt in to a MariaDB foreign key](model-migrations.md#opt-in-to-a-mariadb-foreign-key).
 
 Use the goose `mysql` driver with MariaDB. Keep MySQL and MariaDB snapshots separate: they have different provider tags.
 

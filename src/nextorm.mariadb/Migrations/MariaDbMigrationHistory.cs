@@ -22,4 +22,14 @@ public static class MariaDbMigrationHistory
     public static (long Version, string Sql, string Snapshot)? GenerateForEmptyTables(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
         => MySqlMigrationHistory.GenerateCore(options, migrationDirectory, snapshotDirectory, false, models, mariaDb: true, requireEmptyTables: true);
+
+    /// <summary>Generates an offline migration with one explicitly managed foreign key between InnoDB tables in one MariaDB database.</summary>
+    /// <remarks>Existing rows must satisfy the constraint when goose applies the migration.</remarks>
+    public static (long Version, string Sql, string Snapshot)? GenerateWithForeignKey(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        MySqlMigrationForeignKey foreignKey, params Type[] models)
+    {
+        ArgumentNullException.ThrowIfNull(foreignKey);
+        return MySqlMigrationHistory.GenerateCore(options, migrationDirectory, snapshotDirectory, false, models, mariaDb: true, foreignKey: foreignKey);
+    }
 }

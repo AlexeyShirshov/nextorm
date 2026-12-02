@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using NextORM.Core;
 
 namespace NextORM.MySql;
@@ -71,11 +70,9 @@ public static class MySqlMigrationHistory
                 .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
             MySqlMigrationDiff.Index(tables);
             var statements = tables.Select(table => MySqlMigrationSchema.CreateTable(table, foreignKey is not null)).ToList();
-            var keys = MySqlMigrationForeignKeys.Add(tables, [], foreignKey, statements);
+            var keys = MySqlMigrationForeignKeys.Add(tables, [], foreignKey, statements, mariaDb);
             var sql = "-- +goose Up\n" + string.Join("\n", statements) + "\n";
-            return Pack(1, sql, mariaDb
-                ? JsonSerializer.Serialize(new { Provider = "mariadb", Tables = tables }) + "\n"
-                : MySqlMigrationForeignKeys.Snapshot(tables, keys));
+            return Pack(1, sql, MySqlMigrationForeignKeys.Snapshot(tables, keys, mariaDb));
         }
 
         if (snapshots.Count == 0)

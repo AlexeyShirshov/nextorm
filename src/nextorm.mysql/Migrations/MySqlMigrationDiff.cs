@@ -105,14 +105,13 @@ internal static class MySqlMigrationDiff
         if (hasReplacement && statements.Count != 2)
             throw new NotSupportedException("MySql reviewable column replacement must be the only transition in the migration.");
 
-        var previousKeys = !mariaDb && root.TryGetProperty("ForeignKeys", out var keys)
-            ? keys.Deserialize<MySqlMigrationForeignKey[]>() ?? throw new JsonException("Expected MySQL foreign keys.")
+        var previousKeys = root.TryGetProperty("ForeignKeys", out var keys)
+            ? keys.Deserialize<MySqlMigrationForeignKey[]>() ?? throw new JsonException(mariaDb ? "Expected MariaDB foreign keys." : "Expected MySQL foreign keys.")
             : [];
-        var targetKeys = MySqlMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements);
+        var targetKeys = MySqlMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements, mariaDb);
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
-                mariaDb ? JsonSerializer.Serialize(new { Provider = "mariadb", Tables = desired }) + "\n"
-                    : MySqlMigrationForeignKeys.Snapshot(desired, targetKeys));
+                MySqlMigrationForeignKeys.Snapshot(desired, targetKeys, mariaDb));
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)
