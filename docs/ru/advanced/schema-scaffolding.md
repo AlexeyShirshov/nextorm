@@ -237,6 +237,32 @@ goose -dir migrations/sqlserver mssql "$GOOSE_DBSTRING" up
 
 Используйте DSN `sqlserver://…?database=…` в `GOOSE_DBSTRING`, настройте TLS для целевого сервера и не храните учётные данные в истории.
 
+## Вести историю миграций ClickHouse
+
+Создайте отдельные каталоги `migrations/clickhouse` и `snapshots/clickhouse` для одного
+набора. Передайте тот же маппинг, что использует приложение, и все целевые типы.
+Пустая история даёт Initial; затем используется последний парный снимок ClickHouse.
+Ручной SQL занимает номер, но не заменяет снимок. При `null` не создавайте файлов.
+
+```csharp
+var next = ClickHouseMigrationHistory.Generate(mappingOptions, "migrations/clickhouse",
+    "snapshots/clickhouse", false, typeof(InventoryItem), typeof(AuditEntry));
+if (next is { } migration)
+{
+    var name = $"{migration.Version:D5}_update_schema";
+    using var sql = new StreamWriter(File.Open($"migrations/clickhouse/{name}.sql", FileMode.CreateNew));
+    using var snapshot = new StreamWriter(File.Open($"snapshots/clickhouse/{name}.snapshot.json", FileMode.CreateNew));
+    sql.Write(migration.Sql);
+    snapshot.Write(migration.Snapshot);
+}
+```
+
+```shell
+goose -dir migrations/clickhouse clickhouse "$GOOSE_DBSTRING" up
+```
+
+Задайте `GOOSE_DBSTRING` как `clickhouse://host:9000/database` с необходимой аутентификацией и TLS, не сохраняя секреты в истории. База должна существовать; без явного имени используется текущая база подключения. Используйте отдельную историю и одного автора. Проверьте SQL и снимок перед применением. Поддерживаются обычные нешардированные таблицы MergeTree, новые таблицы и добавление неключевых колонок. Для удаления без блокирующих зависимостей отдельно передайте `removeObjects: true` и все оставшиеся модели. Проверьте предупреждения о потере данных и сделайте резервную копию. Down, переименования и сложные переходы не генерируются. DDL выполняется без транзакции.
+
 ## Поддерживаемые базы данных
 
 CLI читает метаданные базы и создаёт классы C# с маппингом и `RepositoryContext` поверх

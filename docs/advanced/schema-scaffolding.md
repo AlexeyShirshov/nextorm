@@ -232,6 +232,32 @@ back up data. Down, rename, FK and complex changes are not generated.
 
 Set `GOOSE_DBSTRING` to a `sqlserver://…?database=…` DSN with the TLS settings required by the target server. Do not store credentials in migration history.
 
+## Track ClickHouse migration history
+
+Create dedicated `migrations/clickhouse` and `snapshots/clickhouse` directories for one
+set. Pass your application's mapping options and all target model types. Empty
+history produces Initial; later calls use the last paired ClickHouse snapshot.
+Manual SQL reserves a version but doesn't replace that snapshot. Write nothing on `null`.
+
+```csharp
+var next = ClickHouseMigrationHistory.Generate(mappingOptions, "migrations/clickhouse",
+    "snapshots/clickhouse", false, typeof(InventoryItem), typeof(AuditEntry));
+if (next is { } migration)
+{
+    var name = $"{migration.Version:D5}_update_schema";
+    using var sql = new StreamWriter(File.Open($"migrations/clickhouse/{name}.sql", FileMode.CreateNew));
+    using var snapshot = new StreamWriter(File.Open($"snapshots/clickhouse/{name}.snapshot.json", FileMode.CreateNew));
+    sql.Write(migration.Sql);
+    snapshot.Write(migration.Snapshot);
+}
+```
+
+```shell
+goose -dir migrations/clickhouse clickhouse "$GOOSE_DBSTRING" up
+```
+
+Set `GOOSE_DBSTRING` to `clickhouse://host:9000/database` with the required authentication and TLS. Keep credentials out of history. Create the database first; unqualified tables use the connection database. Use dedicated history and a single writer. Review SQL and the snapshot before applying. This supports ordinary non-sharded MergeTree tables, new tables and non-key column additions. For removals without blocking dependencies, pass `removeObjects: true` separately with all remaining models. Review each data-loss warning and back up data. Down, renames and complex changes are not generated. DDL runs without a transaction.
+
 ## Database coverage
 
 The CLI reads database metadata and writes mapped C# classes plus a `RepositoryContext` over
