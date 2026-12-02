@@ -315,7 +315,7 @@ public sealed class BulkInsertBuilder<TEntity>
     {
         ArgumentNullException.ThrowIfNull(projection);
         var (columns, selectList, oneColumn) = InsertReturningBuilder<TEntity, TResult>.ParseProjection(projection, _metadata.Properties, FindProperty);
-        return new BulkInsertReturningBuilder<TEntity, TResult>(this, columns, selectList, oneColumn);
+        return new BulkInsertReturningBuilder<TEntity, TResult>(this, columns, selectList, oneColumn, projection);
     }
 
     /// <summary>The mapped columns written by default: every property except computed ones and, unless identity values are kept, identity ones.</summary>

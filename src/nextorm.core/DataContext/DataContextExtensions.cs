@@ -1794,6 +1794,24 @@ public static class DataContextExtensions
     }
 
     /// <summary>
+    /// Starts a PostgreSQL CTE scope from one returning bulk insert. With <c>IgnoreDuplicates</c>,
+    /// the scope exposes only newly inserted rows to dependent operations.
+    /// </summary>
+    /// <typeparam name="TEntity">The mapped entity type inserted by the CTE.</typeparam>
+    /// <typeparam name="TResult">The shape of the rows returned by the CTE.</typeparam>
+    /// <param name="dataContext">The context that owns the bulk insert.</param>
+    /// <param name="name">The name of the CTE.</param>
+    /// <param name="insert">A returning bulk insert with a non-empty synchronous source that fits in one statement.</param>
+    /// <returns>A scope typed by the returning projection.</returns>
+    /// <exception cref="NotSupportedException">The provider does not support data-modifying CTEs or a bulk option is incompatible.</exception>
+    /// <exception cref="InvalidOperationException">The source is empty, asynchronous or exceeds the limits of one statement.</exception>
+    public static MutationCteQuery<TResult> With<TEntity, TResult>(this IDataContext dataContext, string name, BulkInsertReturningBuilder<TEntity, TResult> insert)
+    {
+        ArgumentNullException.ThrowIfNull(dataContext);
+        return MutationCteQuery<TResult>.Create(dataContext, name, insert);
+    }
+
+    /// <summary>
     /// Starts a CTE scope whose first declaration is a data-modifying common table expression whose body
     /// is a single-table <c>UPDATE ... RETURNING</c>: the update runs as the CTE body and its returned
     /// rows are read through <see cref="MutationCteQuery{TResult}.From(string)"/>. Only PostgreSQL accepts

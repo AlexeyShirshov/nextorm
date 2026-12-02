@@ -21,6 +21,8 @@ internal sealed class CteMutation
     /// <summary>The mutation that forms the CTE body.</summary>
     internal MutationCommand Command { get; }
 
+    internal string?[]? InsertReturningAliases { get; init; }
+
     /// <summary>
     /// The prepared query carrying the body's CTE dependencies, or <see langword="null"/> when the body
     /// declares none. Resolved from the command kind: the <c>INSERT ... SELECT</c> source of an

@@ -174,6 +174,12 @@ public sealed partial class InsertBuilder<TEntity>
             QueryFilterValidator.ValidateColumnRows(typeof(TEntity), [], [Array.Empty<object?>()], _filterScope, _dataContext, "INSERT");
     }
 
+    internal void EnsureNoCteWriteFilters()
+    {
+        if (QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataContext).Count != 0)
+            throw new NotSupportedException("An INSERT CTE cannot pre-check active target query filters. Disable the applicable filters explicitly to compose this insert.");
+    }
+
     /// <summary>
     /// Asynchronously validates the rows about to be written, preferring a genuinely asynchronous
     /// strategy when one is installed (the <c>INSERT ... SELECT</c> source pre-check). In-memory

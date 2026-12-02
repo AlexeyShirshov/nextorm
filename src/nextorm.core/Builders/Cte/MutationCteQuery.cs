@@ -1,8 +1,8 @@
 namespace NextORM.Core;
 
 /// <summary>
-/// Fluent scope that collects the declarations of a <c>WITH</c> clause whose body includes one
-/// data-modifying common table expression (an <c>INSERT ... RETURNING</c>), started with
+/// Fluent scope that collects the declarations of a <c>WITH</c> clause containing data-modifying
+/// common table expressions, for example started with
 /// <see cref="DataContextExtensions.With{TEntity, TResult}(IDataContext, string, InsertReturningBuilder{TEntity, TResult})"/>.
 /// <para>
 /// Only PostgreSQL accepts a data-modifying CTE body; every other provider rejects it. The scope is
@@ -34,6 +34,24 @@ public sealed class MutationCteQuery<TResult>
     /// <returns>A scope carrying every declaration, still typed by the mutation's projection.</returns>
     public MutationCteQuery<TResult> With(string name, QueryCommand query)
         => new(_dataContext, Append(new CteDefinition(name, query)), _mutationName);
+
+    /// <summary>
+    /// Declares a returning insert after the existing CTEs so its source can read from them.
+    /// <see cref="From(string)"/> continues to read the original mutation with its original type.
+    /// </summary>
+    /// <typeparam name="TEntity">The mapped entity type inserted by the additional CTE.</typeparam>
+    /// <typeparam name="TInserted">The projection returned by the additional insert.</typeparam>
+    /// <param name="name">The name of the additional CTE.</param>
+    /// <param name="insert">The returning insert that forms the additional CTE body.</param>
+    /// <returns>A scope carrying every declaration, still typed by the original mutation.</returns>
+    public MutationCteQuery<TResult> With<TEntity, TInserted>(string name, InsertReturningBuilder<TEntity, TInserted> insert)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(insert);
+        var command = insert.BuildAdditionalCteCommand(_dataContext);
+        var cte = CreateProjectedInsertCte(name, MutationReadShape.BuildShape(_dataContext, insert), command);
+        return new(_dataContext, Append(cte), _mutationName);
+    }
 
     /// <summary>Declares an additional recursive read CTE alongside the data-modifying one.</summary>
     /// <param name="name">The name the CTE is declared under.</param>
@@ -80,6 +98,37 @@ public sealed class MutationCteQuery<TResult>
         EnsureSupported(dataContext);
         var cte = new CteDefinition(name, MutationReadShape.BuildShape(dataContext, insert), new CteMutation(insert.BuildMutationCommand()));
         return Wrap(dataContext, name, cte, preceding);
+    }
+
+    internal static MutationCteQuery<TResult> Create<TEntity>(IDataContext dataContext, string name, BulkInsertReturningBuilder<TEntity, TResult> insert, IReadOnlyList<CteDefinition>? preceding = null)
+    {
+        var context = EnsureSupported(dataContext);
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(insert);
+        var command = insert.BuildCteCommand(context);
+        var projection = insert.Projection ?? MutationReadShape.BuildKeyProjection<TEntity>(insert.ReturningColumns);
+        var shape = MutationReadShape.BuildShape<TResult>(dataContext, projection, typeof(TEntity));
+        return Wrap(dataContext, name, CreateProjectedInsertCte(name, shape, command), preceding);
+    }
+
+    private static CteDefinition CreateProjectedInsertCte(string name, QueryCommand shape, InsertCommand command)
+    {
+        if (shape.SelectList is not { } projection || command.ReturningColumns is not { } columns || projection.Length != columns.Count)
+            throw new NotSupportedException("The INSERT CTE projection must match the columns in its RETURNING clause.");
+
+        // Consumers address renamed projection members by their CLR names. Match those names in SQL
+        // while leaving ordinary members exposed under their physical column names.
+        string?[]? aliases = null;
+        for (var i = 0; i < projection.Length; i++)
+        {
+            if (projection[i].PropertyName is not { } alias || alias == columns[i].PropertyInfo.Name)
+                continue;
+
+            aliases ??= new string?[projection.Length];
+            aliases[i] = alias;
+        }
+
+        return new CteDefinition(name, shape, new CteMutation(command) { InsertReturningAliases = aliases });
     }
 
     /// <summary>
@@ -148,11 +197,13 @@ public sealed class MutationCteQuery<TResult>
         return source;
     }
 
-    private static void EnsureSupported(IDataContext dataContext)
+    private static DataContext EnsureSupported(IDataContext dataContext)
     {
         if (dataContext is not DataContext context || !context.Dialect.SupportsDataModifyingCtes)
             throw new NotSupportedException(
                 "Data-modifying common table expressions (WITH <name> AS (INSERT ... RETURNING ...)) are only supported by PostgreSQL; this provider requires a CTE body to be a SELECT.");
+
+        return context;
     }
 
     private static NotSupportedException MissingProjection(string operation)

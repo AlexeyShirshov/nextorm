@@ -179,7 +179,8 @@ internal static class SqlSourceRenderer
             sourceSql,
             sourceSql is null ? null : [],
             parameterProvider: ctx.ParameterProvider,
-            metadataProvider: ctx.MetadataProvider);
+            metadataProvider: ctx.MetadataProvider,
+            returningAliases: mutation.InsertReturningAliases);
 
         ctx.Params.AddRange(parameters);
         return sql;

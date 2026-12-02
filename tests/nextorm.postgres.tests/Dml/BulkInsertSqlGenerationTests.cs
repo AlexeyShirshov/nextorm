@@ -119,6 +119,44 @@ public class BulkInsertSqlGenerationTests
     }
 
     [Fact]
+    public void BulkInsertCte_ShouldRenderOneStatementForBothDependentInserts()
+    {
+        using var ctx = PostgresTestContext.Create();
+        var operations = ctx.With("operations",
+            ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.IgnoreDuplicates())
+                .Values([Row("a", 1), Row("b", 2)])
+                .Returning(x => new { OperationName = x.Name, x.Age }));
+
+        var queue = ctx.CreateInsertBuilder<IInsertEntity>()
+            .Values(operations.From("operations"), x => new { Name = x.OperationName, x.Age })
+            .Returning(x => x.Id);
+        var sql = ctx.CreateInsertBuilder<IInsertEntity>()
+            .Values(operations.With("queue", queue).From("operations"), x => new { Name = x.OperationName, x.Age })
+            .ToSql();
+
+        var normalized = System.Text.RegularExpressions.Regex.Replace(sql, @"\s+", " ");
+        normalized.Should().StartWith("with operations as (insert into insert_entity (name, age) values (@p0, @p1), (@p2, @p3) on conflict do nothing returning");
+        normalized.Should().Contain("queue as (insert into insert_entity");
+        normalized.Should().Contain(") insert into insert_entity");
+        normalized.Should().Contain("name as \"OperationName\"");
+        normalized.Should().NotContain(";", "the dependent writes are part of one SQL statement");
+        System.Text.RegularExpressions.Regex.Matches(normalized, "from operations").Count.Should().Be(2);
+    }
+
+    [Fact]
+    public void BulkInsertCte_ShouldRejectInputThatRequiresMoreThanOneStatement()
+    {
+        using var ctx = PostgresTestContext.Create();
+        var insert = ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.IgnoreDuplicates().MaxBatchSize(1))
+            .Values([Row("a", 1), Row("b", 2)])
+            .ReturningKey<long>();
+
+        var compose = () => ctx.With("operations", insert);
+
+        compose.Should().Throw<InvalidOperationException>().WithMessage("*single CTE statement*");
+    }
+
+    [Fact]
     public void BulkInsert_TableOverride_ShouldTargetOverriddenTable()
     {
         using var ctx = PostgresTestContext.Create();
