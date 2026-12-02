@@ -10,8 +10,7 @@ public sealed class PostgresOrderedUpdateCteFollowUpTests(ITestOutputHelper outp
     [Fact]
     public void UpdateCteAndScopedReadReturnResultsInVariantAndStepOrder()
     {
-        var endpoint = Environment.GetEnvironmentVariable("NEXTORM_POSTGRES_CONNECTION");
-        ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
+        var endpoint = PostgresContainer.ConnectionString;
         var settings = new NpgsqlConnectionStringBuilder(endpoint) { Pooling = false };
         using var connection = new NpgsqlConnection(settings.ConnectionString);
         connection.Open();

@@ -10,8 +10,7 @@ public sealed class PostgresNestedDeferredVariantBatchTests(ITestOutputHelper ou
     [Fact]
     public void NestedDeferredReadKeepsItsVariantSource()
     {
-        var endpoint = Environment.GetEnvironmentVariable("NEXTORM_POSTGRES_CONNECTION");
-        ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
+        var endpoint = PostgresContainer.ConnectionString;
         var settings = new NpgsqlConnectionStringBuilder(endpoint) { Pooling = false };
         using var connection = new NpgsqlConnection(settings.ConnectionString);
         connection.Open();

@@ -11,8 +11,7 @@ public sealed class PostgresDeferredVariantBatchTests(ITestOutputHelper output)
     [Fact]
     public void DeferredReadsUseTheirVariantAndOneNativeBatch()
     {
-        var endpoint = Environment.GetEnvironmentVariable("NEXTORM_POSTGRES_CONNECTION");
-        ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
+        var endpoint = PostgresContainer.ConnectionString;
         using var observation = new BatchObservation();
         using var logger = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Debug).AddProvider(observation));
         var sourceBuilder = new NpgsqlDataSourceBuilder(new NpgsqlConnectionStringBuilder(endpoint) { Pooling = false }.ConnectionString);

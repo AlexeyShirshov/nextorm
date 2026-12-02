@@ -53,8 +53,7 @@ public sealed class PostgresOrderedUpdateCteTests(ITestOutputHelper output)
 
     private static NpgsqlConnection Open()
     {
-        var endpoint = Environment.GetEnvironmentVariable("NEXTORM_POSTGRES_CONNECTION");
-        ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
+        var endpoint = PostgresContainer.ConnectionString;
         var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(endpoint) { Pooling = false }.ConnectionString);
         try
         {

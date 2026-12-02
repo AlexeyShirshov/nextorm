@@ -12,8 +12,7 @@ public sealed class PostgresManagedCteVariantBatchTests(ITestOutputHelper output
     [Fact]
     public void UpdateCteAndNestedManagedReadUseOneBatchAndSeparateWorkTables()
     {
-        var endpoint = Environment.GetEnvironmentVariable("NEXTORM_POSTGRES_CONNECTION");
-        ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
+        var endpoint = PostgresContainer.ConnectionString;
         var observer = new BatchObserver();
         using var logger = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Debug).AddProvider(observer));
         var settings = new NpgsqlConnectionStringBuilder(endpoint) { Pooling = false };

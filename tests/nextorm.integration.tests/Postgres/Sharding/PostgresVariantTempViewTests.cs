@@ -13,8 +13,7 @@ public sealed class PostgresVariantTempViewTests(ITestOutputHelper output)
     [Fact]
     public void BucketsThreeAndFiveUseSeparateViewsInOneNativeBatch()
     {
-        var endpoint = Environment.GetEnvironmentVariable("NEXTORM_POSTGRES_CONNECTION");
-        ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
+        var endpoint = PostgresContainer.ConnectionString;
         var schema = $"s434_07_{Guid.NewGuid():N}";
         var settings = new NpgsqlConnectionStringBuilder(endpoint) { SearchPath = schema, Pooling = false };
         using var setup = new NpgsqlConnection(endpoint);

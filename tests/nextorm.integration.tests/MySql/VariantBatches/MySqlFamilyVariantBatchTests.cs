@@ -17,25 +17,25 @@ public sealed class MySqlFamilyVariantBatchTests(ITestOutputHelper output)
     public void OnePayloadKeepsVariantTablesAndSharedReadPath(bool maria)
     {
         var provider = maria ? "mariadb" : "mysql";
-        var endpoint = Environment.GetEnvironmentVariable(maria
-            ? "NEXTORM_MARIADB_CONNECTION" : "NEXTORM_MYSQL_CONNECTION");
-        ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
-        var schema = $"s434_08_{Guid.NewGuid():N}";
-        var settings = new MySqlConnectionStringBuilder(endpoint) { Database = schema, Pooling = false };
-        using var setup = new MySqlConnection(endpoint);
+        var endpoint = maria ? MariaDbContainer.ConnectionString : MySqlContainer.ConnectionString;
+        var prefix = $"s434_08_{Guid.NewGuid():N}";
+        var seedTable = $"{prefix}_seed";
+        var auditTable = $"{prefix}_audit";
+        var workTable = $"{prefix}_work";
+        var settings = new MySqlConnectionStringBuilder(endpoint) { Pooling = false };
+        using var setup = new MySqlConnection(settings.ConnectionString);
         setup.Open();
         setup.ServerVersion.Contains("MariaDB", StringComparison.OrdinalIgnoreCase).Should().Be(maria);
-        Execute(setup, $"CREATE DATABASE `{schema}`");
         try
         {
             Execute(setup, $"""
-                CREATE TABLE `{schema}`.variant_seed_3 (tenant varchar(20), value int);
-                CREATE TABLE `{schema}`.variant_seed_5 (tenant varchar(20), value int);
-                INSERT INTO `{schema}`.variant_seed_3 VALUES ('three', 303);
-                INSERT INTO `{schema}`.variant_seed_5 VALUES ('five', 505);
-                CREATE TABLE `{schema}`.variant_audit (row_id int AUTO_INCREMENT PRIMARY KEY, backend bigint);
-                CREATE TABLE `{schema}`.work (value int);
-                INSERT INTO `{schema}`.work VALUES (17);
+                CREATE TABLE `{seedTable}_3` (tenant varchar(20), value int);
+                CREATE TABLE `{seedTable}_5` (tenant varchar(20), value int);
+                INSERT INTO `{seedTable}_3` VALUES ('three', 303);
+                INSERT INTO `{seedTable}_5` VALUES ('five', 505);
+                CREATE TABLE `{auditTable}` (row_id int AUTO_INCREMENT PRIMARY KEY, backend bigint);
+                CREATE TABLE `{workTable}` (value int);
+                INSERT INTO `{workTable}` VALUES (17);
                 """);
             using var observed = new PayloadLog();
             using var logFactory = LoggerFactory.Create(x => x.SetMinimumLevel(LogLevel.Trace).AddProvider(observed));
@@ -49,7 +49,7 @@ public sealed class MySqlFamilyVariantBatchTests(ITestOutputHelper output)
             using DataContext context = maria ? new ObservedMaria(builder, source) : new ObservedMySql(builder, source);
             _ = context.From<Seed>(mapping =>
             {
-                mapping.Table("variant_seed");
+                mapping.Table(seedTable);
                 mapping.Property(row => row.Tenant).HasColumnName("tenant");
                 mapping.Property(row => row.Value).HasColumnName("value");
             });
@@ -57,15 +57,15 @@ public sealed class MySqlFamilyVariantBatchTests(ITestOutputHelper output)
             manager.Should().BeSameAs(context.ManagerFor(new("5"), [typeof(Seed)], CommandKind.Write));
             manager.EnsureConnectionOpen();
 
-            const string raw = "INSERT INTO variant_audit (backend) VALUES (CONNECTION_ID())";
+            var raw = $"INSERT INTO `{auditTable}` (backend) VALUES (CONNECTION_ID())";
             var values = observed.During(() => context.ExecuteVariantBatch([new("3"), new("5")], batch =>
             {
                 var seed = batch.Variant.Key == "3" ? 303 : 505;
-                batch.Create("work", batch.From<Seed>().Where(row => row.Value == seed).Select(row => row));
+                batch.Create(workTable, batch.From<Seed>().Where(row => row.Value == seed).Select(row => row));
                 batch.Raw(raw);
-                batch.Update<Seed, int>("work", row => row.Value, seed + 10, row => row.Value == seed);
-                batch.Read<Seed, int>("work", row => row.Value);
-                batch.Drop("work");
+                batch.Update<Seed, int>(workTable, row => row.Value, seed + 10, row => row.Value == seed);
+                batch.Read<Seed, int>(workTable, row => row.Value);
+                batch.Drop(workTable);
             }));
             var stateful = observed.Payloads.Should().ContainSingle().Which;
             values.Read<int>().Should().Equal(313);
@@ -75,7 +75,7 @@ public sealed class MySqlFamilyVariantBatchTests(ITestOutputHelper output)
             for (var i = 0; i < 2; i++)
             {
                 pieces[5 * i].Should().StartWithEquivalentOf("create temporary table")
-                    .And.Contain(i == 0 ? "variant_seed_3" : "variant_seed_5");
+                    .And.Contain(i == 0 ? $"{seedTable}_3" : $"{seedTable}_5");
                 pieces[5 * i + 1].Should().Be(raw);
                 pieces[5 * i + 2].Should().StartWithEquivalentOf("update ");
                 pieces[5 * i + 3].Should().StartWithEquivalentOf("select ");
@@ -96,9 +96,9 @@ public sealed class MySqlFamilyVariantBatchTests(ITestOutputHelper output)
             acrossPayload.Session.Should().Be(manualPayload.Session).And.Be(stateful.Session);
 
             using var query = manager.GetConnection().CreateCommand();
-            query.CommandText = "SELECT CONCAT(COUNT(*), ':', COUNT(DISTINCT backend), ':', MIN(backend)=CONNECTION_ID()) FROM variant_audit";
+            query.CommandText = $"SELECT CONCAT(COUNT(*), ':', COUNT(DISTINCT backend), ':', MIN(backend)=CONNECTION_ID()) FROM `{auditTable}`";
             query.ExecuteScalar().Should().Be("2:1:1");
-            query.CommandText = "SELECT value FROM work";
+            query.CommandText = $"SELECT value FROM `{workTable}`";
             query.ExecuteScalar().Should().Be(17);
             // Temporary objects are invisible to information_schema; check their actual names on this session.
             var names = System.Text.RegularExpressions.Regex.Matches(stateful.Sql, @"__nextorm_temp_[a-f0-9]+")
@@ -114,7 +114,7 @@ public sealed class MySqlFamilyVariantBatchTests(ITestOutputHelper output)
         }
         finally
         {
-            Execute(setup, $"DROP DATABASE `{schema}`");
+            Execute(setup, $"DROP TABLE IF EXISTS `{seedTable}_3`, `{seedTable}_5`, `{auditTable}`, `{workTable}`");
         }
     }
 
