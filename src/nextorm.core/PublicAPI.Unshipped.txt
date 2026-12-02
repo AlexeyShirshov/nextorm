@@ -1228,3 +1228,4 @@ NextORM.Core.PostgresFunctions.crc32c_bigint(byte[]? bytes) -> long?
 NextORM.Core.PostgresFunctions.crc32(byte[]? bytes) -> long?
 *REMOVED*NextORM.Core.PostgresFunctions.crc32c(byte[]? bytes) -> int?
 NextORM.Core.PostgresFunctions.crc32c(byte[]? bytes) -> long?
+NextORM.Core.VariantTemporaryBatch.ReadNested<TEntity, TIntermediate, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TIntermediate>!>! innerProjection, System.Linq.Expressions.Expression<System.Func<TIntermediate, TResult>!>! outerProjection) -> void

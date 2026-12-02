@@ -9,6 +9,8 @@ public sealed class VariantTemporaryBatch
     private string? _physicalName;
     private string? _logicalName;
     private CreateTempViewCommand? _view;
+    private CreateTableAsCommand? _table;
+    private QueryCommand? _nestedTableRead;
     private bool _dropped;
 
     internal List<BatchStepSpec> Steps { get; } = new();
@@ -37,8 +39,8 @@ public sealed class VariantTemporaryBatch
     {
         ArgumentNullException.ThrowIfNull(source);
         var physicalName = RegisterTemporary(logicalName);
-        Steps.Add(BatchStepSpec.ForCreateTableAs(
-            new CreateTableAsCommand(typeof(TEntity), physicalName, true, source, new CreateTableOptions())));
+        _table = new CreateTableAsCommand(typeof(TEntity), physicalName, true, source, new CreateTableOptions());
+        Steps.Add(BatchStepSpec.ForCreateTableAs(_table));
     }
 
     /// <summary>Creates a managed temporary view scoped to this variant.</summary>
@@ -111,6 +113,40 @@ public sealed class VariantTemporaryBatch
     public void Read<TEntity, TResult>(string logicalName, Expression<Func<TEntity, TResult>> projection)
         => AddQuery(Temporary<TEntity>(logicalName).Select(projection));
 
+    /// <summary>Adds a result set from a derived SELECT over this variant's managed temporary table.</summary>
+    /// <typeparam name="TEntity">The row type of the query passed to <see cref="Create{TEntity}"/>.</typeparam>
+    /// <typeparam name="TIntermediate">The derived SELECT's row type.</typeparam>
+    /// <typeparam name="TResult">The result row type.</typeparam>
+    /// <param name="logicalName">The active managed table name.</param>
+    /// <param name="innerProjection">The columns to select from the temporary table.</param>
+    /// <param name="outerProjection">The columns to select from the derived query.</param>
+    /// <remarks>In a PostgreSQL variant batch, declare this read after the result of an
+    /// UPDATE FROM RETURNING CTE, between the table's creation and its drop.</remarks>
+    public void ReadNested<TEntity, TIntermediate, TResult>(string logicalName,
+        Expression<Func<TEntity, TIntermediate>> innerProjection,
+        Expression<Func<TIntermediate, TResult>> outerProjection)
+    {
+        ArgumentNullException.ThrowIfNull(innerProjection);
+        ArgumentNullException.ThrowIfNull(outerProjection);
+        var table = Temporary<TEntity>(logicalName);
+        if (_table?.EntityType != typeof(TEntity))
+            throw new InvalidOperationException("Use the row type of the active managed temporary table.");
+        if (_nestedTableRead is not null)
+            throw new InvalidOperationException("A variant can declare only one managed nested table read.");
+
+        var nested = table.Select(innerProjection);
+        var read = _context.From(nested).CopyWithMappingVariant(Variant).Select(outerProjection);
+        AddQuery(read);
+        _nestedTableRead = read;
+    }
+
+    internal bool IsManagedNestedRead(QueryCommand? query)
+        => query is not null && ReferenceEquals(query, _nestedTableRead);
+
+    internal bool IsManagedCteAndNestedRead(int cteIndex)
+        => cteIndex == 1 && Steps.Count == 4 && _dropped && _table is not null &&
+            ReferenceEquals(Steps[0].CreateTableAs, _table) && IsManagedNestedRead(Steps[2].Query);
+
     /// <summary>Adds a result set from a query scoped to this variant.</summary>
     /// <typeparam name="TResult">The result row type.</typeparam>
     /// <param name="query">The query to execute.</param>
@@ -137,6 +173,8 @@ public sealed class VariantTemporaryBatch
     {
         if (Results.Count == 0 || (_logicalName is not null && !_dropped))
             throw new InvalidOperationException("Each variant must return a result and drop any managed temporary object it creates.");
+        if (_nestedTableRead is not null && (!IsManagedCteAndNestedRead(1) || Steps[1].Query is null))
+            throw new NotSupportedException("Declare Create, an UPDATE RETURNING CTE result, ReadNested, and Drop in that order.");
     }
 
     private EntityBuilder<TEntity> Temporary<TEntity>(string logicalName)

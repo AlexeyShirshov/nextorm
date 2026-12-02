@@ -236,6 +236,11 @@ For a PostgreSQL `UPDATE … FROM … RETURNING` CTE, build the update from two
 You can add one ordinary table read using `batch.From<T>()` as the next step.
 See [Read updated rows in a PostgreSQL variant batch](25-sql-batch.md#read-updated-rows-in-a-postgresql-variant-batch).
 
+To read the current variant's managed `work` table instead, use `ReadNested`
+between the CTE result and `Drop`. It resolves the table declared by `Create`
+in that variant, without specifying a variant or a physical name again. See
+[Read a managed work table after a PostgreSQL update CTE](25-sql-batch.md#read-a-managed-work-table-after-a-postgresql-update-cte).
+
 For SQL Server, use `SqlServerVariantVariables.For(batch)` inside the `ExecuteVariantBatch`
 declaration to create managed integer variables. Distinct internal names, not separate
 sessions, isolate each variant's scalar and table variable. `Raw` still uses the group's shared

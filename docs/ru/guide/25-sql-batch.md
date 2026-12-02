@@ -526,8 +526,52 @@ var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
 этого варианта. Читайте наборы результатов в порядке вариантов, а внутри
 варианта — в порядке шагов.
 Варианты на одном совместимом соединении выполняются одним батчем в одной
-сессии. Эта форма не охватывает другие изменяющие CTE или вложенные ссылки
-на управляемую таблицу `work`. Обычный запрос с CTE не запускает fan-out.
+сессии. Эта форма не охватывает другие изменяющие CTE. Обычный запрос с CTE
+не запускает fan-out.
+
+### Чтение управляемой таблицы work после изменяющего CTE PostgreSQL
+
+Чтобы сохранить копию входных строк каждого варианта, объявите `Create`,
+результат изменяющего CTE, `ReadNested` и `Drop` в этом порядке. Например, для
+настроенных типов `Target` и `Delta` задайте список вариантов один раз:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    var id = batch.Variant.Key == "3" ? 3 : 5;
+    batch.Create("work", batch.From<Target>()
+        .Where(row => row.Id == id).Select(row => row));
+    var update = batch.From<Target>()
+        .Join(batch.From<Delta>(), (target, delta) => target.Id == delta.Id)
+        .CreateUpdateJoinBuilder()
+        .Where(row => row.Item1.Id == id)
+        .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
+        .Returning(row => new { row.Item1.Id, row.Item1.Value });
+    batch.AddQuery(context.With("updated", update).From("updated")
+        .Select(row => row.Value));
+    batch.ReadNested<Target, WorkValue, int>("work",
+        row => new WorkValue { SavedValue = row.Value }, row => row.SavedValue);
+    batch.Drop("work");
+});
+
+// Определите тип проекции рядом с типами сущностей.
+sealed class WorkValue
+{
+    public int SavedValue { get; set; }
+}
+```
+
+`ReadNested` строит вложенный `FROM` над активной таблицей из `Create("work", …)`.
+Не указывайте физическое имя и не создавайте второй временный источник.
+NextORM изолирует две таблицы в общей сессии и удаляет каждую в объявленном
+шаге. Для каждого варианта сначала прочитайте изменённое значение, затем
+сохранённое входное значение.
+
+Группа использует один физический батч, а не один SQL-оператор. Результат CTE
+берёт изменённые строки из `RETURNING`. Запросы внутри этого оператора используют
+общий снимок PostgreSQL; не перечитывайте целевую таблицу в том же операторе,
+чтобы получить изменённое значение. Отдельный вложенный запрос в примере читает
+ранее заполненную `work`, а не целевую таблицу CTE.
 
 ### Используйте управляемые целочисленные переменные в батче вариантов SQL Server
 

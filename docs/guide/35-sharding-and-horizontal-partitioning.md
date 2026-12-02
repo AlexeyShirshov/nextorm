@@ -461,6 +461,12 @@ RETURNING` CTE and read its returned rows first, with an optional ordinary
 table read in the same variant. The update and both reads stay in the group's
 batch on one session. See [Read updated rows in a PostgreSQL variant batch](25-sql-batch.md#read-updated-rows-in-a-postgresql-variant-batch).
 
+You can also create `work`, read the update's `RETURNING` rows, read that same
+`work` with `ReadNested`, and drop it. Each compatible group still uses one
+batch and one session. NextORM isolates each variant's managed table by name,
+not by allocating more sessions. See
+[Read a managed work table after a PostgreSQL update CTE](25-sql-batch.md#read-a-managed-work-table-after-a-postgresql-update-cte).
+
 On SQL Server, the manual `ExecuteVariantBatch` entry also supports managed integer variables
 inside an eligible group's single batch and session. Use `SqlServerVariantVariables.For(batch)`
 in the declaration. Only the managed variable names are isolated; `Raw` effects remain in the

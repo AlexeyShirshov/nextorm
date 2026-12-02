@@ -521,8 +521,50 @@ Both update inputs and the follow-up read inherit the declaration's variant.
 `updated`. The second result comes from the ordinary `Target` table for that
 variant. Read the result sets in variant order, then step order. Variants on the
 same compatible connection execute in one batch on one session. This form
-does not cover other modifying CTEs or nested references to a managed `work`
-table. An ordinary CTE query does not fan out.
+does not cover other modifying CTEs. An ordinary CTE query does not fan out.
+
+### Read a managed work table after a PostgreSQL update CTE
+
+To keep a copy of each variant's input rows, declare `Create`, the update CTE
+result, `ReadNested`, and `Drop` in that order. For example, with mapped
+`Target` and `Delta` rows, declare the variants once:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    var id = batch.Variant.Key == "3" ? 3 : 5;
+    batch.Create("work", batch.From<Target>()
+        .Where(row => row.Id == id).Select(row => row));
+    var update = batch.From<Target>()
+        .Join(batch.From<Delta>(), (target, delta) => target.Id == delta.Id)
+        .CreateUpdateJoinBuilder()
+        .Where(row => row.Item1.Id == id)
+        .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
+        .Returning(row => new { row.Item1.Id, row.Item1.Value });
+    batch.AddQuery(context.With("updated", update).From("updated")
+        .Select(row => row.Value));
+    batch.ReadNested<Target, WorkValue, int>("work",
+        row => new WorkValue { SavedValue = row.Value }, row => row.SavedValue);
+    batch.Drop("work");
+});
+
+// Define the derived projection type alongside your mapped types.
+sealed class WorkValue
+{
+    public int SavedValue { get; set; }
+}
+```
+
+`ReadNested` builds a derived `FROM` over the active table from `Create("work", …)`.
+You don't supply a physical name or create another temporary source. NextORM
+isolates the two tables on the shared session and drops each at its declared step.
+For each variant, read the updated value first and the saved input value second.
+
+The group uses one physical batch, not one SQL statement. The CTE result reads
+the modified rows from `RETURNING`. Queries within that statement share a
+PostgreSQL snapshot; don't reread the target within that statement to obtain the
+updated value. The separate nested read here reads the previously populated
+`work`, not the CTE's target.
 
 ### Use managed integer variables in a SQL Server variant batch
 

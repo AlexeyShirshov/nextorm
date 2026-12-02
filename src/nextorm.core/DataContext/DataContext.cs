@@ -2182,6 +2182,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             IConnectionManager? manager = null;
             var kind = BatchKind(fragment.Steps);
             var followsReturningUpdate = false;
+            var followsManagedReturningUpdate = false;
             for (var i = 0; i < fragment.Steps.Count; i++)
             {
                 var step = fragment.Steps[i];
@@ -2195,24 +2196,42 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                     if (followsReturningUpdate &&
                         (!ReferenceEquals(step.Query, source) || source.MappingVariant != variant ||
                          !IsSimpleOrderedReadShape(source, variant) || source.Ctes is { Count: > 0 } ||
-                         source.RouteEntityType is null ||
-                         source.From is { TemporarySource: not null } or { SubQuery: not null } ||
-                         source.HasTemporarySource()))
+                         source.HasTemporarySource() ||
+                         (followsManagedReturningUpdate
+                             ? !fragment.IsManagedNestedRead(source)
+                             : source.RouteEntityType is null ||
+                               source.From is { TemporarySource: not null } or { SubQuery: not null })))
                         throw new NotSupportedException("An ordered UPDATE RETURNING read can only be followed by a scoped table read.");
 
                     if (source.HasDataModifyingCte)
                     {
                         // The returned-row SELECT is unscoped by default. Its single
                         // modifying declaration owns the scope and must use a writer.
-                        if (i != 0 || fragment.Steps.Count > 2 ||
-                            (fragment.Steps.Count == 2 && fragment.Steps[1].Query is null) ||
+                        var managed = fragment.IsManagedCteAndNestedRead(i);
+                        var ordinary = i == 0 && (fragment.Steps.Count == 1 ||
+                            (fragment.Steps.Count == 2 && fragment.Steps[1].Query is not null));
+                        if ((!managed && !ordinary) ||
                             !ReferenceEquals(step.Query, source) ||
                             !IsOrderedReturningUpdateRead(source, variant))
                             throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
 
                         kind = CommandKind.Write;
-                        manager = ManagerFor(variant, CommandRouteSources.Collect(source), kind);
+                        var updateManager = ManagerFor(variant, CommandRouteSources.Collect(source), kind);
+                        if (manager is not null && !ReferenceEquals(manager, updateManager))
+                            throw new NotSupportedException("Each variant must stay on one connection in its declared scope.");
+                        manager = updateManager;
                         followsReturningUpdate = true;
+                        followsManagedReturningUpdate = managed;
+                        continue;
+                    }
+                    if (fragment.IsManagedNestedRead(source))
+                    {
+                        if (!followsManagedReturningUpdate || source.From?.SubQuery is not { } nested ||
+                            !IsSimpleOrderedReadShape(nested, variant) || nested.Ctes is { Count: > 0 })
+                            throw new NotSupportedException("ReadNested requires a simple derived read after a managed UPDATE RETURNING CTE result.");
+
+                        // The table was created on the already validated writer route.
+                        // A derived projection type is not another mapped routing source.
                         continue;
                     }
                     if (source.HasTemporarySource())
