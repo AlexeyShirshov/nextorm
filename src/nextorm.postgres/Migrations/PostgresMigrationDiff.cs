@@ -15,13 +15,15 @@ internal static class PostgresMigrationDiff
     /// The limit is 1,048,576 UTF-16 code units.</param>
     /// <param name="models">The full target set of ordinary, non-sharded model types.</param>
     /// <param name="requireEmptyTables">The caller ensures affected tables remain empty through application.</param>
+    /// <param name="foreignKey">An explicitly requested foreign key, if any.</param>
     /// <returns>Up SQL and the complete target snapshot, or no value when the schema is unchanged.</returns>
     /// <exception cref="NotSupportedException">The transition is outside the supported additive scope.</exception>
     /// <exception cref="JsonException">The previous snapshot is not valid JSON for this schema.</exception>
     /// <exception cref="ArgumentException">The previous snapshot exceeds the size limit.</exception>
     internal static (string Sql, string Snapshot)? Generate(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool requireEmptyTables = false)
-        => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables);
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool requireEmptyTables = false,
+        PostgresMigrationForeignKey? foreignKey = null)
+        => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables, foreignKey);
 
     /// <summary>Generates removals or a reviewable drop/add transition for one compatible nullable column.</summary>
     /// <param name="options">The application's mapping options.</param>
@@ -33,7 +35,8 @@ internal static class PostgresMigrationDiff
         => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
 
     private static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false)
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
+        PostgresMigrationForeignKey? foreignKey = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
@@ -127,9 +130,13 @@ internal static class PostgresMigrationDiff
         if (hasReplacement && statements.Count != 2)
             throw new NotSupportedException("PostgreSQL reviewable column replacement must be the only transition in the migration.");
 
+        var previousKeys = root.TryGetProperty("ForeignKeys", out var keys)
+            ? keys.Deserialize<PostgresMigrationForeignKey[]>() ?? throw new JsonException("Expected PostgreSQL foreign keys.")
+            : [];
+        var targetKeys = PostgresMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements);
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
-                JsonSerializer.Serialize(new { Provider = "postgresql", Tables = desired }) + "\n");
+                PostgresMigrationForeignKeys.Snapshot(desired, targetKeys));
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

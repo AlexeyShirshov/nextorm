@@ -73,3 +73,28 @@ static NextORM.Postgres.PostgresCopyExtensions.CopyJson<TResult>(this NextORM.Co
 NextORM.Postgres.PostgresDataContext.CopyText(string! schema, string! table, System.IO.TextReader! source, bool csv, int headerLines, bool setNullOnConversionError, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 NextORM.Postgres.PostgresDataContext.CopyTextWithRejectLimit(string! schema, string! table, System.IO.TextReader! source, bool csv, long rejectLimit, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 static NextORM.Postgres.PostgresMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+NextORM.Postgres.PostgresMigrationForeignKey
+NextORM.Postgres.PostgresMigrationForeignKey.<Clone>$() -> NextORM.Postgres.PostgresMigrationForeignKey!
+NextORM.Postgres.PostgresMigrationForeignKey.Deconstruct(out string! Name, out string! DependentSchema, out string! DependentTable, out string! DependentColumn, out string! PrincipalSchema, out string! PrincipalTable, out string! PrincipalColumn) -> void
+NextORM.Postgres.PostgresMigrationForeignKey.DependentColumn.get -> string!
+NextORM.Postgres.PostgresMigrationForeignKey.DependentColumn.init -> void
+NextORM.Postgres.PostgresMigrationForeignKey.DependentSchema.get -> string!
+NextORM.Postgres.PostgresMigrationForeignKey.DependentSchema.init -> void
+NextORM.Postgres.PostgresMigrationForeignKey.DependentTable.get -> string!
+NextORM.Postgres.PostgresMigrationForeignKey.DependentTable.init -> void
+NextORM.Postgres.PostgresMigrationForeignKey.Equals(NextORM.Postgres.PostgresMigrationForeignKey? other) -> bool
+NextORM.Postgres.PostgresMigrationForeignKey.Name.get -> string!
+NextORM.Postgres.PostgresMigrationForeignKey.Name.init -> void
+NextORM.Postgres.PostgresMigrationForeignKey.PostgresMigrationForeignKey(string! Name, string! DependentSchema, string! DependentTable, string! DependentColumn, string! PrincipalSchema, string! PrincipalTable, string! PrincipalColumn) -> void
+NextORM.Postgres.PostgresMigrationForeignKey.PrincipalColumn.get -> string!
+NextORM.Postgres.PostgresMigrationForeignKey.PrincipalColumn.init -> void
+NextORM.Postgres.PostgresMigrationForeignKey.PrincipalSchema.get -> string!
+NextORM.Postgres.PostgresMigrationForeignKey.PrincipalSchema.init -> void
+NextORM.Postgres.PostgresMigrationForeignKey.PrincipalTable.get -> string!
+NextORM.Postgres.PostgresMigrationForeignKey.PrincipalTable.init -> void
+override NextORM.Postgres.PostgresMigrationForeignKey.Equals(object? obj) -> bool
+override NextORM.Postgres.PostgresMigrationForeignKey.GetHashCode() -> int
+override NextORM.Postgres.PostgresMigrationForeignKey.ToString() -> string!
+static NextORM.Postgres.PostgresMigrationForeignKey.operator !=(NextORM.Postgres.PostgresMigrationForeignKey? left, NextORM.Postgres.PostgresMigrationForeignKey? right) -> bool
+static NextORM.Postgres.PostgresMigrationForeignKey.operator ==(NextORM.Postgres.PostgresMigrationForeignKey? left, NextORM.Postgres.PostgresMigrationForeignKey? right) -> bool
+static NextORM.Postgres.PostgresMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.Postgres.PostgresMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?

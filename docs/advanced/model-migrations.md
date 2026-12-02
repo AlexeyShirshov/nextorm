@@ -50,3 +50,26 @@ In `Down`, reverse the rename. Save only the SQL edit and keep the generated sna
 it describes the target schema, not how you get there. Apply the edited migration with goose. The
 existing values follow the renamed column, and generating again with the same target model and
 history produces no new migration.
+
+## Opt in to a PostgreSQL foreign key
+
+Call `PostgresMigrationHistory.GenerateWithForeignKey` instead of `Generate` and pass
+a `PostgresMigrationForeignKey` with the constraint name and the mapped physical schema,
+table, and column names for both ends:
+
+```csharp
+var key = new PostgresMigrationForeignKey(
+    "order_customer", "public", "orders", "customer_id", "public", "customers", "id");
+var migration = PostgresMigrationHistory.GenerateWithForeignKey(
+    options, sqlDirectory, snapshotDirectory, key, typeof(Order), typeof(Customer));
+```
+
+Both tables must be ordinary managed tables in the same database. The columns must have
+the same PostgreSQL storage type, and the referenced column must be the sole primary-key
+column. Generation works offline; before applying with goose to existing tables, verify
+that existing rows satisfy the constraint. Choose a name not used by a manually created
+constraint. Composite and cross-shard foreign keys are outside this workflow.
+
+Switch back to `Generate` to stop requesting the constraint. This does not drop or replace
+an existing constraint. The snapshot retains previously generated foreign keys; constraints
+created only in manual SQL remain outside generator management.

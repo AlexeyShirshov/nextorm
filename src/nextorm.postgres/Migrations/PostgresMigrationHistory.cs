@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using NextORM.Core;
 
 namespace NextORM.Postgres;
@@ -25,9 +24,19 @@ public static class PostgresMigrationHistory
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
         => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects: false, requireEmptyTables: true, models);
 
+    /// <summary>Explicitly adds one managed foreign key using physical PostgreSQL identifiers.</summary>
+    /// <remarks>The principal column must be its table's sole primary key. Existing rows must satisfy the relationship.</remarks>
+    public static (long Version, string Sql, string Snapshot)? GenerateWithForeignKey(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        PostgresMigrationForeignKey foreignKey, params Type[] models)
+    {
+        ArgumentNullException.ThrowIfNull(foreignKey);
+        return GenerateCore(options, migrationDirectory, snapshotDirectory, false, false, models, foreignKey);
+    }
+
     private static (long Version, string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects,
-        bool requireEmptyTables, Type[] models)
+        bool requireEmptyTables, Type[] models, PostgresMigrationForeignKey? foreignKey = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
@@ -60,8 +69,10 @@ public static class PostgresMigrationHistory
             var tables = models.Select(model => PostgresMigrationSchema.Project(model, options))
                 .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
             PostgresMigrationDiff.Index(tables);
-            var sql = "-- +goose Up\n" + string.Join("\n", tables.Select(PostgresMigrationSchema.CreateTable)) + "\n";
-            return Pack(1, sql, JsonSerializer.Serialize(new { Provider = "postgresql", Tables = tables }) + "\n");
+            var statements = tables.Select(PostgresMigrationSchema.CreateTable).ToList();
+            PostgresMigrationForeignKeys.Add(tables, [], foreignKey, statements);
+            return Pack(1, "-- +goose Up\n" + string.Join("\n", statements) + "\n",
+                PostgresMigrationForeignKeys.Snapshot(tables, foreignKey is null ? [] : [foreignKey]));
         }
 
         if (snapshots.Count == 0)
@@ -70,7 +81,7 @@ public static class PostgresMigrationHistory
         var snapshot = ReadSnapshot(snapshots[snapshots.Keys.Max()]);
         var migration = removeObjects
             ? PostgresMigrationDiff.GenerateRemovals(options, snapshot, models)
-            : PostgresMigrationDiff.Generate(options, snapshot, models, requireEmptyTables);
+            : PostgresMigrationDiff.Generate(options, snapshot, models, requireEmptyTables, foreignKey);
         return migration is { } artifacts ? Pack(checked(scripts.Keys.Max() + 1), artifacts.Sql, artifacts.Snapshot) : null;
     }
 
