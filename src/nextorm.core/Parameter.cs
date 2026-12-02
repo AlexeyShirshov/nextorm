@@ -105,6 +105,9 @@ public class Parameter(string name, object? value)
     /// </summary>
     internal System.Data.DbType? DbType { get; init; }
 
+    internal int? Size { get; init; }
+    internal bool IsBatchProcedureInput { get; init; }
+
     /// <summary>The decimal precision derived from the compared column's metadata, or <see langword="null"/>.</summary>
     internal byte? Precision { get; init; }
 

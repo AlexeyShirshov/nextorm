@@ -12,6 +12,24 @@ NextORM.Core.VariantTemporaryBatch.Update<TEntity, TValue>(string! logicalName, 
 NextORM.Core.VariantTemporaryBatch.Read<TEntity, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection) -> void
 NextORM.Core.VariantTemporaryBatch.AddQuery<TResult>(NextORM.Core.QueryCommand<TResult>! query) -> void
 NextORM.Core.VariantTemporaryBatch.Drop(string! logicalName) -> void
+NextORM.Core.BatchBuilder.DeclareTableVariable<T>(string! variableName) -> NextORM.Core.BatchTableVariable<T>!
+NextORM.Core.BatchBuilder.DeclareTableVariable<T>(string! variableName, System.Action<NextORM.Core.BatchTableVariableSchema<T>!>! configure) -> NextORM.Core.BatchTableVariable<T>!
+NextORM.Core.BatchBuilder.Delete<T>(NextORM.Core.BatchTableVariable<T>! variable, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchBuilder.From<T>(NextORM.Core.BatchTableVariable<T>! variable) -> NextORM.Core.EntityBuilder<T>!
+NextORM.Core.BatchBuilder.InsertInto<T, TColumns>(NextORM.Core.BatchTableVariable<T>! variable, System.Linq.Expressions.Expression<System.Func<T, TColumns>!>! columns) -> NextORM.Core.BatchTableVariableInsert<T>!
+NextORM.Core.BatchBuilder.Update<T, TValue>(NextORM.Core.BatchTableVariable<T>! variable, System.Linq.Expressions.Expression<System.Func<T, TValue>!>! column, TValue value, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchTableVariable<T>
+NextORM.Core.BatchTableVariableColumn
+NextORM.Core.BatchTableVariableColumn.DecimalPrecision(int precision, int scale) -> NextORM.Core.BatchTableVariableColumn!
+NextORM.Core.BatchTableVariableColumn.HasLength(int length) -> NextORM.Core.BatchTableVariableColumn!
+NextORM.Core.BatchTableVariableColumn.HasName(string! name) -> NextORM.Core.BatchTableVariableColumn!
+NextORM.Core.BatchTableVariableColumn.IsNullable(bool nullable) -> NextORM.Core.BatchTableVariableColumn!
+NextORM.Core.BatchTableVariableInsert<T>
+NextORM.Core.BatchTableVariableInsert<T>.FromProcedure(string! procedureName, params NextORM.Core.ProcedureParameter[]! arguments) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchTableVariableInsert<T>.FromSelect<TResult>(NextORM.Core.QueryCommand<TResult>! source) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchTableVariableInsert<T>.FromValues(T row) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchTableVariableSchema<T>
+NextORM.Core.BatchTableVariableSchema<T>.Property<TValue>(System.Linq.Expressions.Expression<System.Func<T, TValue>!>! property) -> NextORM.Core.BatchTableVariableColumn!
 static NextORM.Core.RepositoryExtensions.Truncate<TEntity>(this NextORM.Core.IRepository<TEntity>! repository) -> int
 static NextORM.Core.RepositoryExtensions.TruncateAsync<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 NextORM.Core.TvfEntityBuilder<T>.WithOrdinality<TRow>() -> NextORM.Core.TvfEntityBuilder<TRow>!

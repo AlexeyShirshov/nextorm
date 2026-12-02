@@ -852,6 +852,13 @@ internal static class MemberTranslator
                 found = boundSource;
                 slot = -1;
             }
+            else if (visitor.SourceProvider is IOuterSlotSourceRegistry registry
+                && registry.ResolveFrameSourceIndex(slot + 1) is int sourceIndex
+                && registry.FindSourceCommand(sourceIndex) is { From.BatchTableVariableOwner: not null } tableVariable)
+            {
+                found = (sourceIndex, tableVariable);
+                slot = -1;
+            }
             else
             {
                 found = visitor.ColumnsProvider.FindInScopeQueryCommand(projectionParameter, fromProjection: false);
@@ -865,6 +872,8 @@ internal static class MemberTranslator
                     || !projectionColumns.Any(col => col.ProjectionItem?.Slot == slot && col.PropertyName == node.Member.Name))
                 {
                     found = visitor.ColumnsProvider.FindInScopeQueryCommand(node.Expression!.Type);
+                    if (found is { Command.From.BatchTableVariableOwner: not null })
+                        return false;
                     slot = -1;
                 }
             }

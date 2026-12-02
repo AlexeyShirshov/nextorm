@@ -278,7 +278,15 @@ internal sealed class BatchRunner
                         && command.Parameters.Contains(parameter.Name))
                         continue;
 
-                    command.Parameters.Add(_createParamAware(command, parameter.Name, parameter.Value));
+                    var bound = _createParamAware(command, parameter.Name, parameter.Value);
+                    if (parameter.IsBatchProcedureInput)
+                    {
+                        if (parameter.DbType is { } type)
+                            bound.DbType = type;
+                        if (parameter.Size is int size)
+                            bound.Size = size;
+                    }
+                    command.Parameters.Add(bound);
                 }
         }
     }

@@ -388,7 +388,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             MutationLowering = lowering,
             Capture = capture,
         };
-        ctx.ColumnsProvider.Add(command.EntityType!, false);
+        if (command.From is { BatchTableVariableOwner: not null, ColumnShape: { } shape })
+            ctx.ColumnsProvider.Add(shape, false);
+        else
+            ctx.ColumnsProvider.Add(command.EntityType!, false);
 
         var builder = paramMode ? null : new StringBuilder();
         if (qualifyTarget)
