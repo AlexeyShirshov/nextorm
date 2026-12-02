@@ -74,7 +74,7 @@ examples use `ctx` for that context and `ctx.DataContext` for its underlying dat
 | `FROM bookings.timetable` | `ctx.Timetable.Query()` |
 | `WITH x AS (SELECT …)` | `query.AsCte("x")` declares a typed CTE; `ctx.DataContext.From(cte)` reads it |
 | `SELECT a AS x` | `.Select(t => new { x = t.A })` (anonymous type = result row) |
-| `JOIN u ON a = b` / `LEFT JOIN` | `.Join(ctx.Segments.Query(), (t, u) => …, Alias.Segment)` or `.LeftJoin(ctx.BoardingPasses.Query(), (t, u) => …, Alias.BoardingPass)` |
+| `JOIN u ON a = b` / `LEFT JOIN` | `.Join(ctx.Segments, (t, u) => …, Alias.Segment)` or `.LeftJoin(ctx.BoardingPasses, (t, u) => …, Alias.BoardingPass)` |
 | `WHERE c` | `.Where(t => c)` |
 | `GROUP BY a, b` | `.GroupBy(t => new { t.A, t.B })`, or `.SelectGroup(t => new { t.A, t.B, total = SqlFunctions.Sql.sum(t.X) })` to infer the keys from the projection (query 5) |
 | `HAVING c` | `.Having(g => c)` (repeat the aggregate) or a derived query + `.Where(...)` |
@@ -111,7 +111,7 @@ The examples also use these Nextorm query patterns:
   Every method carries a `WORKING` / `NOT WORKING` comment saying which it is and, when it fails, why.
 * **Named joins need named source types.** Use `.WithAlias(Alias.Timetable)` on the root and pass a
   trailing `Alias.<Name>` to each join to read slots by name, such as `p.Timetable` and `p.Segment`.
-  Pass a repository query for a table join and the descriptor for a CTE join (`.Join(cte, …, Alias.X)`).
+  Pass a repository for a table join and the descriptor for a CTE join (`.Join(cte, …, Alias.X)`).
   The alias generator reports `NORMGEN009` for an anonymous chain type. In query 5, the generated
   `Timetable` model already gives the root a named type, so it doesn't need a separate projection.
 

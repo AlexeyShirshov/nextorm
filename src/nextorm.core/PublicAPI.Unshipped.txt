@@ -530,6 +530,7 @@ NextORM.Core.EntityRelationshipDescriptor.RelatedType.get -> System.Type!
 NextORM.Core.EntityRelationshipDescriptor.RelatedType.init -> void
 NextORM.Core.Repositories.RepositoryContext
 NextORM.Core.Repositories.RepositoryContext.DataContext.get -> NextORM.Core.IDataContext!
+NextORM.Core.Repositories.RepositoryContext.From<TResult>(NextORM.Core.Cte<TResult>! cte) -> NextORM.Core.EntityBuilder<TResult>!
 NextORM.Core.Repositories.RepositoryContext.Repository<TEntity>() -> NextORM.Core.IRepository<TEntity>!
 NextORM.Core.Repositories.RepositoryContext.Repository<TEntity>(System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>! configure) -> NextORM.Core.IRepository<TEntity>!
 NextORM.Core.Repositories.RepositoryContext.RepositoryContext(NextORM.Core.IDataContext! dataContext) -> void

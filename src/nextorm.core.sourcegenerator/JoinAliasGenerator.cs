@@ -283,12 +283,12 @@ internal sealed class JoinAliasGenerator : IIncrementalGenerator
         if (string.Equals(operation, "WithAlias", StringComparison.Ordinal))
         {
             // Root alias (issue #160, Phase 2): '.WithAlias(Alias.X)' names slot 1 on a plain root
-            // source. The receiver must be a bare root builder; any join or previous root alias is a
+            // source. A bare repository also starts a root; any join or previous root alias is a
             // misuse reported as NORMGEN008 (the runtime seam keeps the same guard as a failsafe).
             if (!TryReadAliasArgument(lastExpression, out var rootAlias))
                 return new Candidate(false, string.Empty, null, location);
 
-            var rootReceiver = ResolveChain(memberAccess.Expression, semanticModel, ct);
+            var rootReceiver = ResolveAliasRoot(memberAccess.Expression, semanticModel, ct);
             if (rootReceiver is null) return null;
 
             if (rootReceiver.RootAlias is not null || rootReceiver.Steps.Count > 0)
@@ -364,6 +364,14 @@ internal sealed class JoinAliasGenerator : IIncrementalGenerator
         return chain with { Steps = new EquatableArray<ChainStep>(steps) };
     }
 
+    private static ChainModel? ResolveAliasRoot(ExpressionSyntax receiver, SemanticModel semanticModel, CancellationToken ct)
+    {
+        var repository = GetRepositoryType(semanticModel.GetTypeInfo(receiver, ct).Type, semanticModel.Compilation);
+        return repository is null
+            ? ResolveChain(receiver, semanticModel, ct)
+            : new ChainModel(Display(repository.TypeArguments[0]), null, EquatableArray<ChainStep>.Empty);
+    }
+
     /// <summary>Rebuilds the ordered slot chain ending at the receiver expression.</summary>
     private static ChainModel? ResolveChain(ExpressionSyntax expression, SemanticModel semanticModel, CancellationToken ct)
     {
@@ -375,7 +383,7 @@ internal sealed class JoinAliasGenerator : IIncrementalGenerator
             case InvocationExpressionSyntax invocation:
                 if (TryReadRootAlias(invocation, out var rootReceiver, out var rootAlias))
                 {
-                    var rooted = ResolveChain(rootReceiver, semanticModel, ct);
+                    var rooted = ResolveAliasRoot(rootReceiver, semanticModel, ct);
                     if (rooted is null || rooted.RootAlias is not null || rooted.Steps.Count > 0) return null;
                     return rooted with { RootAlias = rootAlias };
                 }
@@ -1611,10 +1619,7 @@ internal sealed class JoinAliasGenerator : IIncrementalGenerator
             methods.Add(method);
         }
 
-        // Root alias: one generic extension per root name. It is generic over the entity type, so a
-        // single method covers every root source (mapped entity, raw table, FromSql, CTE, temp table,
-        // table function, QueryCommand, builder) uniformly; the runtime AliasRoot seam preserves the
-        // source state. Emitted after the join overloads; signatures are unique per root name.
+        // Root aliases share the same builder and runtime AliasRoot seam for builder and repository sources.
         foreach (var rootAlias in rootAliases)
         {
             var rendered = new StringBuilder();
@@ -1635,9 +1640,8 @@ internal sealed class JoinAliasGenerator : IIncrementalGenerator
 
     /// <summary>
     /// Renders the generic root-alias extension <c>WithAlias&lt;T&gt;(this EntityBuilder&lt;T&gt;, Alias.XMarker)</c>
-    /// and returns its signature. The generated <c>WithAlias</c> is generic over the receiver's entity type, so
-    /// one method covers every root source; the core <c>AliasRoot</c> seam does the state-preserving re-root and
-    /// keeps the in-memory/root-only guards. A <c>null</c>/<c>default</c> marker is rejected immediately.
+    /// and its repository overload. Both use the core <c>AliasRoot</c> seam to preserve source state
+    /// and enforce the in-memory and root-only guards.
     /// </summary>
     private static string RenderWithAliasExtension(StringBuilder emitter, string generatedNamespace, string alias)
     {
@@ -1653,6 +1657,15 @@ internal sealed class JoinAliasGenerator : IIncrementalGenerator
         emitter.AppendLine("            global::System.ArgumentNullException.ThrowIfNull(marker);");
         emitter.AppendLine("            return self.AliasRoot<" + builderType + ", " + projectionType + ">(");
         emitter.AppendLine("                static dc => new " + builderType + "(dc));");
+        emitter.AppendLine("        }");
+
+        emitter.AppendLine("        public static " + builderType + " WithAlias<T>(");
+        emitter.AppendLine("            this global::NextORM.Core.IRepository<T> self,");
+        emitter.AppendLine("            " + markerType + " marker)");
+        emitter.AppendLine("        {");
+        emitter.AppendLine("            global::System.ArgumentNullException.ThrowIfNull(self);");
+        emitter.AppendLine("            global::System.ArgumentNullException.ThrowIfNull(marker);");
+        emitter.AppendLine("            return WithAlias(self.Query(), marker);");
         emitter.AppendLine("        }");
 
         return "WithAlias<T>(" + markerType + ") -> " + builderType;

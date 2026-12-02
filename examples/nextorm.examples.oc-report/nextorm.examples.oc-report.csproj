@@ -40,7 +40,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Nextorm.Extensions.OpenCode" />
-    <PackageReference Include="nextorm.extensions" VersionOverride="1.0.11" />
+    <PackageReference Include="nextorm.extensions" />
+    <PackageReference Include="nextorm.sqlite" />
   </ItemGroup>
 
 </Project>

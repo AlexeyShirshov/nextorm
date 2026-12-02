@@ -26,7 +26,15 @@
                       Condition="'$(NextormBenchmarkUseLocalProjects)' == 'true'" />
     <ProjectReference Include="../../src/nextorm.core.sourcegenerator/nextorm.core.sourcegenerator.csproj"
                       OutputItemType="Analyzer"
-                      ReferenceOutputAssembly="false"
-                      Condition="'$(NextormBenchmarkUseLocalProjects)' == 'true'" />
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
+
+  <!-- Keep the checkout's generator when benchmarking against the released runtime. -->
+  <Target Name="RemovePackagedNextormGenerator" AfterTargets="ResolveLockFileAnalyzers"
+          Condition="'$(NextormBenchmarkUseLocalProjects)' != 'true'">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)"
+                Condition="'%(Analyzer.NuGetPackageId)' == 'nextorm' and '%(Analyzer.Filename)' == 'nextorm.core.sourcegenerator'" />
+    </ItemGroup>
+  </Target>
 </Project>

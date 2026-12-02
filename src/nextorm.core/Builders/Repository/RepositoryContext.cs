@@ -15,6 +15,13 @@ public abstract class RepositoryContext
     /// <summary>Gets the exact provider context supplied to the facade.</summary>
     public IDataContext DataContext { get; }
 
+    /// <summary>Starts a typed query from a common table expression.</summary>
+    /// <typeparam name="TResult">The CTE's projection shape.</typeparam>
+    /// <param name="cte">The CTE descriptor to query.</param>
+    /// <returns>A builder for composing the query over the CTE.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="cte"/> is <see langword="null"/>.</exception>
+    public EntityBuilder<TResult> From<TResult>(Cte<TResult> cte) => DataContext.From(cte);
+
     /// <summary>Gets the mapped repository for this entity type.</summary>
     protected IRepository<TEntity> Repository<TEntity>() => GetRepository<TEntity>(null);
 
