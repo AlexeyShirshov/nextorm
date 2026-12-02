@@ -45,7 +45,7 @@
 | Блокировки строк (`FOR UPDATE`/`FOR SHARE`, `NOWAIT`/`SKIP LOCKED`) | yes | yes | no (только сырой SQL) |
 | Хинты запроса / таблицы / индекса | yes | partial | no (сырой SQL или интерцептор) |
 | Сырой SQL (целый запрос, composable-источник, сырые команды с параметрами/выходными параметрами/несколькими наборами результатов) | yes | yes | yes |
-| Батч / несколько наборов результатов из одного вызова | yes (PostgreSQL, SQL Server, MySQL, MariaDB, SQLite) | yes | no |
+| Батч чтения с несколькими наборами результатов за один вызов | yes ([подготовка и повторное выполнение типизированного батча](../guide/25-sql-batch.md#как-подготовить-батч-для-повторного-выполнения); PostgreSQL, SQL Server, MySQL, MariaDB, SQLite) | yes (`QueryMultipleAsync` с сырым SQL; компиляции LINQ-батча нет) | no (можно использовать драйвер напрямую) |
 | Хранимые процедуры (`ExecuteProcedure`, `CommandType.StoredProcedure`) | yes (SQL Server, PostgreSQL, MySQL/MariaDB) | yes | yes |
 | Стриминг result-set (поток LOB, `ToDataReader`) | yes (последовательное потоковое чтение LOB на PostgreSQL/SQL Server; SQLite буферизует; MySQL/MariaDB/ClickHouse и in-memory отклоняют) | yes | partial (сырой reader) |
 | Экспорт result-set в поток (JSON, CSV) | yes | partial (клиентская сериализация) | partial (клиентская сериализация) |

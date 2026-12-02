@@ -12,6 +12,7 @@ on:
     paths:
       - 'src/**'
       - 'benchmarks/**'
+      - 'tools/benchmarks/update_benchmark_tables.py'
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
       - 'tools/benchmarks/update_benchmark_tables.py'
@@ -171,8 +172,8 @@ jobs:
               for earlier numbers. The conditions line in `readme.md` is regenerated from the report
               header, so the published machine/cores/runtime stay truthful.
             - Suites: SQLite end-to-end and feature comparisons, plus SQLite and PostgreSQL
-              batch execution. The prepared batch rows feed Category A, the README, and the
-              documentation home pages; the full PostgreSQL comparison feeds Category B.
+              batch execution. The PostgreSQL report feeds the README's network batch row and
+              the detailed PostgreSQL comparison in Category B.
             - Source of truth: the committed `NextORM.Benchmark.*-report-*` files under
               `benchmarks/BenchmarkDotNet.Artifacts/results/`.
 
