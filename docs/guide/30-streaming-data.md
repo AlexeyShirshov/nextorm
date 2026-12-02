@@ -608,3 +608,61 @@ A sorted stream processes the input before yielding rows; dispose the enumerator
 ---
 
 Source: `src/nextorm.core/Query/Commands/QueryCommand.TResult.cs`, `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs`, `src/nextorm.core/Builders/Entity/EntityBuilderExtensions.cs`, `src/nextorm.core/Query/Json/JsonStreamOptions.cs`, `src/nextorm.core/Query/CsvStreamOptions.cs`.
+
+## Query an OData service with WebContext
+
+Use `WebContext` from `NextORM.Core` for read-only queries to an OData v4
+service. Register each CLR row type with `Map<T>("ServiceEntitySet")`. Mark
+its public writable scalar properties and navigations with `JsonPropertyName`
+using the exact names the service exposes. The context does not request
+`/$metadata`. Dispose the context when you are done using it.
+
+For example, query the two smallest orders over 10 from a trusted service:
+
+```csharp
+using NextORM.Core;
+using System.Text.Json.Serialization;
+
+using var web = new WebContext(new Uri("https://example.com/odata/"));
+web.Map<Order>("Orders");
+var rows = await web.From<Order>()
+    .Where(order => order.Total > 10m)
+    .OrderBy(order => order.Total)
+    .Take(2)
+    .Select(order => new { order.Id, order.Total })
+    .ToList();
+
+public sealed class Order
+{
+    [JsonPropertyName("OrderID")] public int Id { get; set; }
+    [JsonPropertyName("Amount")] public decimal Total { get; set; }
+}
+```
+
+Replace the example URL, entity set, and names with those of your service.
+Use `Skip` before `Take` for paging. `Count()` reads the scalar `/$count`
+endpoint without materializing entities; it does not accept paging or eager
+loading. `Any()` requests at most one matching entity and returns `false`
+without an HTTP request for `Take(0)`. Use collection `Any()` or `Any(predicate)`
+inside `Where` for navigation filtering. To send full-text search, call
+`Search("\"red apple\" OR blue")` before paging. The service evaluates that
+expression and any `Where` predicate together.
+
+Use `LoadWith` for mapped reference and collection navigations. Register the
+related CLR types first. To expand a related collection and a reference on its
+rows, use `LoadWith(order => order.Lines, lines => lines.LoadWith(line => line.Product))`.
+Child configuration can specify further expansions, but not child filters,
+ordering, search, or paging. `Select` projects mapped scalar fields, not
+computed CLR values, and does not combine with `LoadWith`.
+
+Use a trusted service root (prefer HTTPS). `WebContext` does not send
+application credentials or cookies, or follow redirects. It follows required
+continuations only on the same origin under that root, and only for supported
+URL paths. Each page is limited to 16 MiB. A collection read has one 60-second
+deadline across the initial request, continuations, and materialization. It is
+limited to 10,000 pages, 128 MiB of response data, and 10,000 materialized items
+in total (root rows and expanded entities together). If a limit is exceeded
+or a required continuation fails, the read fails without returning a partial
+page or graph. The context has no write operations. It
+rejects unsupported query shapes instead of falling back to local execution,
+and surfaces HTTP errors from the service.
