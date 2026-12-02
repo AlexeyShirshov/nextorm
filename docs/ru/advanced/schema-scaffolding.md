@@ -203,6 +203,40 @@ goose -dir migrations/mariadb mysql "$GOOSE_DBSTRING" up
 
 Для MariaDB используйте драйвер goose `mysql`. Не смешивайте снимки MySQL и MariaDB: у них разные метки провайдера.
 
+## Вести историю миграций SQL Server
+
+Создайте отдельные каталоги `migrations/sqlserver` и `snapshots/sqlserver` для одного
+набора. Передайте тот же маппинг, что использует приложение, и все целевые типы.
+Пустая история даёт Initial; затем используется последний парный снимок SQL Server.
+Ручной SQL занимает номер, но не заменяет снимок. При `null` не создавайте файлов.
+
+```csharp
+var next = SqlServerMigrationHistory.Generate(mappingOptions, "migrations/sqlserver",
+    "snapshots/sqlserver", false, typeof(InventoryItem), typeof(AuditEntry));
+if (next is { } migration)
+{
+    var name = $"{migration.Version:D5}_update_schema";
+    using var sql = new StreamWriter(File.Open($"migrations/sqlserver/{name}.sql", FileMode.CreateNew));
+    using var snapshot = new StreamWriter(File.Open($"snapshots/sqlserver/{name}.snapshot.json", FileMode.CreateNew));
+    sql.Write(migration.Sql);
+    snapshot.Write(migration.Snapshot);
+}
+```
+
+```shell
+goose -dir migrations/sqlserver mssql "$GOOSE_DBSTRING" up
+```
+
+Используйте выделенную историю и одного писателя. API только читает историю;
+проверьте оба артефакта перед применением. Целевые схемы SQL Server должны уже
+существовать (по умолчанию `dbo`). Поддерживаются обычные нешардированные таблицы,
+новые таблицы и nullable-колонки. Для удалений без блокирующих зависимостей вызовите
+отдельно с `removeObjects: true`, передав все остающиеся модели. Прочтите каждое
+предупреждение о потере данных и сделайте резервную копию. Down, rename, FK и сложные
+изменения не генерируются.
+
+Используйте DSN `sqlserver://…?database=…` в `GOOSE_DBSTRING`, настройте TLS для целевого сервера и не храните учётные данные в истории.
+
 ## Поддерживаемые базы данных
 
 CLI читает метаданные базы и создаёт классы C# с маппингом и `RepositoryContext` поверх
