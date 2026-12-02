@@ -258,6 +258,10 @@ goose -dir migrations/clickhouse clickhouse "$GOOSE_DBSTRING" up
 
 Set `GOOSE_DBSTRING` to `clickhouse://host:9000/database` with the required authentication and TLS. Keep credentials out of history. Create the database first; unqualified tables use the connection database. Use dedicated history and a single writer. Review SQL and the snapshot before applying. This supports ordinary non-sharded MergeTree tables, new tables and non-key column additions. For removals without blocking dependencies, pass `removeObjects: true` separately with all remaining models. Review each data-loss warning and back up data. Down, renames and complex changes are not generated. DDL runs without a transaction.
 
+## Add a required column in PostgreSQL or ClickHouse
+
+The regular `Generate` refuses required additions without a value for existing rows. For tables guaranteed empty, call `GenerateForEmptyTables` on `PostgresMigrationHistory` or `ClickHouseMigrationHistory` with the same directories and full set of models. The generated migration warns you to verify emptiness and keep writes paused until goose finishes. The generator does not query the database. If rows exist or you cannot guarantee emptiness, write a manual migration: add the column as nullable, backfill existing rows with agreed values, then enforce the required type. Do not rely on CLR or implicit database defaults.
+
 ## Database coverage
 
 The CLI reads database metadata and writes mapped C# classes plus a `RepositoryContext` over

@@ -17,6 +17,17 @@ public static class ClickHouseMigrationHistory
     /// <returns>The next version, SQL and snapshot; null when no changes are needed.</returns>
     public static (long Version, string Sql, string Snapshot)? Generate(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
+        => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, requireEmptyTables: false, models);
+
+    /// <summary>Generates additive migrations when affected tables will remain empty through application.</summary>
+    /// <remarks>Required column additions have no backfill. Quiesce writes and verify emptiness before applying.</remarks>
+    public static (long Version, string Sql, string Snapshot)? GenerateForEmptyTables(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects: false, requireEmptyTables: true, models);
+
+    private static (long Version, string Sql, string Snapshot)? GenerateCore(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects,
+        bool requireEmptyTables, Type[] models)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
@@ -59,7 +70,7 @@ public static class ClickHouseMigrationHistory
         var snapshot = ReadSnapshot(snapshots[snapshots.Keys.Max()]);
         var migration = removeObjects
             ? ClickHouseMigrationDiff.GenerateRemovals(options, snapshot, models)
-            : ClickHouseMigrationDiff.Generate(options, snapshot, models);
+            : ClickHouseMigrationDiff.Generate(options, snapshot, models, requireEmptyTables);
         return migration is { } artifacts ? Pack(checked(scripts.Keys.Max() + 1), artifacts.Sql, artifacts.Snapshot) : null;
     }
 

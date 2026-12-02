@@ -6,3 +6,4 @@ static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClick
 *REMOVED*override NextORM.ClickHouse.ClickHouseDialect.SupportsSelectWhereMinMax.get -> bool
 NextORM.ClickHouse.ClickHouseMigrationHistory
 static NextORM.ClickHouse.ClickHouseMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?

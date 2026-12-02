@@ -14,13 +14,14 @@ internal static class ClickHouseMigrationDiff
     /// <param name="previousSnapshot">The last managed snapshot, including a single-table Initial snapshot.
     /// The limit is 1,048,576 UTF-16 code units.</param>
     /// <param name="models">The full target set of ordinary, non-sharded model types.</param>
+    /// <param name="requireEmptyTables">The caller ensures affected tables remain empty through application.</param>
     /// <returns>Up SQL and the complete target snapshot, or no value when the schema is unchanged.</returns>
     /// <exception cref="NotSupportedException">The transition is outside the supported additive scope.</exception>
     /// <exception cref="JsonException">The previous snapshot is not valid JSON for this schema.</exception>
     /// <exception cref="ArgumentException">The previous snapshot exceeds the size limit.</exception>
     internal static (string Sql, string Snapshot)? Generate(
-        DataContextBuilder options, string previousSnapshot, params Type[] models)
-        => GenerateCore(options, previousSnapshot, models, removalsOnly: false);
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool requireEmptyTables = false)
+        => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables);
 
     /// <summary>Generates only table and ordinary column removals for a managed ClickHouse schema.</summary>
     /// <param name="options">The application's mapping options.</param>
@@ -32,7 +33,7 @@ internal static class ClickHouseMigrationDiff
         => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
 
     private static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly)
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
@@ -90,7 +91,14 @@ internal static class ClickHouseMigrationDiff
             {
                 if (removalsOnly || added.Key)
                     throw new NotSupportedException($"ClickHouse additive migration requires a non-key column: '{old.Table}.{added.Name}'.");
-                statements.Add($"ALTER TABLE {ClickHouseMigrationSchema.Qualify(old)} ADD COLUMN {ClickHouseMigrationSchema.Define(added)};");
+                var tableName = ClickHouseMigrationSchema.Qualify(old);
+                if (!added.Nullable)
+                {
+                    if (!requireEmptyTables)
+                        throw new NotSupportedException($"ClickHouse cannot add required column {tableName}.{ClickHouseMigrationSchema.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type.");
+                    statements.Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
+                }
+                statements.Add($"ALTER TABLE {tableName} ADD COLUMN {ClickHouseMigrationSchema.Define(added)};");
             }
         }
 
