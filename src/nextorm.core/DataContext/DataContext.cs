@@ -48,6 +48,16 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private readonly TerminalPlanCache _terminalPlans = new();
     private readonly JsonRowWriterCache _jsonRowWriters;
 
+    internal IQueryPreparationInterceptor[] PreparationInterceptors { get; }
+
+    internal PreparationMetrics? BeginPreparationMetrics()
+        => PreparationInterceptors.Length == 0 ? null : new(PreparationInterceptors);
+
+    // Four-argument interface dispatch is synchronous. Pass the outer scope to the base
+    // implementation without changing the public signature or bypassing reimplementations.
+    [ThreadStatic]
+    private static (DataContext? Context, QueryCommand? Command, PreparationMetrics? Metrics) _terminalPreparation;
+
     /// <summary>
     /// Creates a context from builder options (logger factory, mapping mode, naming convention and
     /// identifier quoting). The connection is created lazily by the provider on first use.
@@ -99,6 +109,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // Interceptors are created once and shared with every axis, so a per-instance
         // AddInterceptor is visible to the connection, planning and execution paths alike.
         _interceptors = new InterceptorHooks(optionsBuilder.QueryInterceptors, optionsBuilder.ConnectionInterceptors);
+        PreparationInterceptors = optionsBuilder.PreparationInterceptors;
 
         // The connection axis owns the connection state machine; the provider keeps its two hooks on
         // the context and they are passed in as delegates (bound here, never invoked during
@@ -812,7 +823,22 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <param name="cancellationToken">Token used to cancel preparation.</param>
     /// <returns>The prepared command, ready to execute.</returns>
     public IPreparedQueryCommand<TResult> GetPreparedQueryCommand<TResult>(QueryCommand<TResult> queryCommand, bool createEnumerator, bool storeInCache, CancellationToken cancellationToken)
-        => GetPreparedQueryCommand(queryCommand, createEnumerator, storeInCache, PreparedCommandCache.Connection, streamingRows: false, cancellationToken);
+    {
+        var scope = _terminalPreparation;
+        if (!ReferenceEquals(scope.Context, this) || !ReferenceEquals(scope.Command, queryCommand))
+            return GetPreparedQueryCommand(queryCommand, createEnumerator, storeInCache, PreparedCommandCache.Connection, streamingRows: false, cancellationToken);
+
+        // Claim once. A nested preparation must not inherit the outer queue or its span ownership.
+        _terminalPreparation = default;
+        RequireNoBatchOutputSource(queryCommand);
+        if (!queryCommand.HasTemporarySource())
+            return _planner.PrepareTerminal(queryCommand, storeInCache && QueryCacheEnabled, cancellationToken, scope.Metrics, createEnumerator);
+
+        var sources = new List<ITemporarySource>();
+        queryCommand.CollectTemporarySources(sources);
+        return GetPreparedTemporaryTableCommand(queryCommand, sources, createEnumerator, PreparedCommandCache.Connection,
+            cancellationToken, terminalOwnsPreparation: true, terminalMetrics: scope.Metrics);
+    }
 
     /// <summary>
     /// Prepares a non-generic command through the boxed row path. The runtime
@@ -865,6 +891,20 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // A policy of None must never read or write the plan cache: the call-local storeInCache is cleared
         // here (never on QueryCommand, whose Cache flag is shared and sticky).
         return _planner.GetPreparedQueryCommand(queryCommand, createEnumerator, (storeInCache && cache != PreparedCommandCache.None) && QueryCacheEnabled, cache, false, streamingRows, cancellationToken);
+    }
+
+    internal IPreparedQueryCommand<TResult> PrepareTerminal<TResult>(QueryCommand<TResult> command, CancellationToken token, PreparationMetrics? metrics)
+    {
+        var previous = _terminalPreparation;
+        _terminalPreparation = (this, command, metrics);
+        try
+        {
+            return ((IQueryPlanner)this).GetPreparedQueryCommand(command, false, true, token);
+        }
+        finally
+        {
+            _terminalPreparation = previous;
+        }
     }
 
     /// <summary>
@@ -1031,16 +1071,28 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         List<ITemporarySource> tempTables,
         bool createEnumerator,
         PreparedCommandCache cache,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool terminalOwnsPreparation = false,
+        PreparationMetrics? terminalMetrics = null)
     {
         // storeInCache: false is what keeps the read plan out of the plan cache (the source query's
         // captured parameters must be re-rendered on every execution). Setting Cache = false here
         // would leak: for `Any` the command is the context-shared AnyCommand, so it would disable
         // plan caching for every later query on that context.
-        var prepared = (DbPreparedQueryCommand<TResult>)_planner.GetPreparedQueryCommand(queryCommand, createEnumerator, false, cache, cancellationToken);
-
-        prepared.PendingBatch = BuildTemporaryTableBatch(queryCommand, tempTables);
-        return prepared;
+        using var activity = terminalOwnsPreparation ? null : QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
+        using var ownedMetrics = terminalOwnsPreparation ? null : BeginPreparationMetrics();
+        var metrics = terminalMetrics ?? ownedMetrics;
+        var prepared = (DbPreparedQueryCommand<TResult>)_planner.PrepareTerminal(queryCommand, false, cancellationToken, metrics, createEnumerator, cache);
+        try
+        {
+            prepared.PendingBatch = BuildTemporaryTableBatch(queryCommand, tempTables);
+            return prepared;
+        }
+        catch
+        {
+            metrics?.SuppressResult();
+            throw;
+        }
     }
 
     internal CommandReaderOwner OpenLobReader<TResult>(QueryCommand<TResult> queryCommand, ReadOnlySpan<object?> @params, CancellationToken cancellationToken, string? terminalName = null)
@@ -2479,6 +2531,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
             else if (step.CreateTableAs is { } createTableAs)
             {
+                using var render = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
                 var quoteIdentifiers = createTableAs.Source.QuoteIdentifiers ?? QuoteIdentifiers;
                 var keywordCase = createTableAs.Source.KeywordCase ?? KeywordCase;
                 if (createTableAs.Options.DropExisting)
@@ -2494,6 +2547,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
             else if (step.Capture is { } capture)
             {
+                using var render = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
                 var captureInto = new OutputIntoClause(
                     capture.VariableName,
                     capture.ColumnDefinitions,
@@ -2508,6 +2562,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
             else if (step.Mutation is CreateTempViewCommand view)
             {
+                using var render = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
                 // Deferred views expose projection aliases to TableAlias. Managed views are read
                 // through the mapped row type, which needs the provider column names instead.
                 (sql, _) = BuildCreateTempViewSql(view, forceProjectionAliases: !view.HasExplicitLifetime);
@@ -2554,6 +2609,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 }
                 else
                 {
+                    using var render = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
                     (sql, var mutationParameters) = BuildBatchMutationSql(mutation, provider, BatchParameterPrefix(i));
                     accumulator.AddRange(mutationParameters);
                 }
@@ -3463,17 +3519,38 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <returns><see langword="true"/> when a warm plan was found and executed.</returns>
     internal bool TryExecuteScalarArtifact<TResult>(in ScalarArtifactKey key, ReadOnlySpan<object?> @params, out TResult? result)
     {
-        var artifact = _queryCache.FindScalarArtifact(key);
-        if (artifact?.PlanKey is { } planKey
-            && QueryPlanStore.TryGet(GetType(), planKey, out var holder, out _)
-            && holder is IPreparedQueryCommand<TResult> prepared)
+        IPreparedQueryCommand<TResult>? prepared;
+        using (QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare))
+        using (var metrics = BeginPreparationMetrics())
+            prepared = ProbeScalarArtifact<TResult>(key, metrics);
+
+        if (prepared is not null)
         {
             result = ExecuteScalar(prepared, @params, false);
             return true;
         }
-
         result = default;
         return false;
+    }
+
+    internal IPreparedQueryCommand<TResult>? ProbeScalarArtifact<TResult>(in ScalarArtifactKey key, PreparationMetrics? metrics)
+    {
+        var started = metrics?.Start(QueryPreparationEvents.CacheProbe);
+        using var probe = QueryActivities.Source.StartActivity(QueryActivities.CacheProbe);
+        var artifact = _queryCache.FindScalarArtifact(key);
+        metrics?.Record(QueryPreparationEvents.CacheProbe,
+            artifact is null ? QueryPreparationOutcome.Miss : QueryPreparationOutcome.Hit, started);
+        if (artifact?.PlanKey is not { } planKey)
+            return null;
+
+        started = metrics?.Start(QueryPreparationEvents.CacheProbe);
+        var found = QueryPlanStore.TryGet(GetType(), planKey, out var holder, out _);
+        metrics?.Record(QueryPreparationEvents.CacheProbe,
+            found ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, started);
+        var prepared = holder as IPreparedQueryCommand<TResult>;
+        if (prepared is not null)
+            metrics?.Complete(prepared, QueryPreparationOutcome.Hit);
+        return prepared;
     }
 
     /// <summary>
@@ -3488,7 +3565,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     internal void PublishScalarArtifact<TResult>(in ScalarArtifactKey key, QueryCommand<TResult> command)
     {
         var planKey = command.GetOrCreatePlanKey(null);
-        if (QueryPlanStore.TryGet(GetType(), planKey, out _, out _))
+        if (QueryPlanStore.TryGetForArtifactPublication(GetType(), planKey))
             _queryCache.GetOrAddScalarArtifact(key).PlanKey = planKey;
     }
 }

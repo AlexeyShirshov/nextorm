@@ -527,6 +527,7 @@ public sealed partial class BatchBuilder
     public PreparedBatch Prepare()
     {
         RequireExecutable();
+        using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
         var plan = _executor.RenderPreparedBatch(_steps);
         return new PreparedBatch(_executor, plan, BuildMaterializers(plan));
     }
@@ -542,8 +543,8 @@ public sealed partial class BatchBuilder
     public BatchResult Execute()
     {
         RequireExecutable();
-        var plan = _executor.RenderBatch(_steps);
-        return _executor.ExecuteBatchResults(plan, BuildMaterializers(plan));
+        var (plan, materializers) = PrepareExecution();
+        return _executor.ExecuteBatchResults(plan, materializers);
     }
 
     /// <summary>
@@ -558,8 +559,15 @@ public sealed partial class BatchBuilder
     public async Task<BatchResult> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         RequireExecutable();
+        var (plan, materializers) = PrepareExecution();
+        return await _executor.ExecuteBatchResultsAsync(plan, materializers, cancellationToken).ConfigureAwait(false);
+    }
+
+    private (BatchPlan Plan, IBatchResultMaterializer[] Materializers) PrepareExecution()
+    {
+        using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
         var plan = _executor.RenderBatch(_steps);
-        return await _executor.ExecuteBatchResultsAsync(plan, BuildMaterializers(plan), cancellationToken).ConfigureAwait(false);
+        return (plan, BuildMaterializers(plan));
     }
 
     private void RequireTerminalQuerySlot()
@@ -1112,6 +1120,7 @@ public sealed class BatchQuery<TResult>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public PreparedBatchQuery<TResult> Prepare()
     {
+        using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
         var plan = _executor.RenderPreparedBatch(_steps);
         return new PreparedBatchQuery<TResult>(_executor, plan, _executor.BuildBatchMapper<TResult>(plan));
     }
@@ -1121,8 +1130,8 @@ public sealed class BatchQuery<TResult>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public List<TResult> ToList()
     {
-        var plan = Render();
-        return _executor.ExecuteBatch(plan, _executor.BuildBatchMapper<TResult>(plan));
+        var (plan, mapper) = PrepareExecution();
+        return _executor.ExecuteBatch(plan, mapper);
     }
 
     /// <summary>Asynchronously executes the batch and materialises the result rows.</summary>
@@ -1131,8 +1140,8 @@ public sealed class BatchQuery<TResult>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public Task<List<TResult>> ToListAsync(CancellationToken cancellationToken = default)
     {
-        var plan = Render();
-        return _executor.ExecuteBatchAsync(plan, _executor.BuildBatchMapper<TResult>(plan), cancellationToken);
+        var (plan, mapper) = PrepareExecution();
+        return _executor.ExecuteBatchAsync(plan, mapper, cancellationToken);
     }
 
     /// <summary>
@@ -1144,8 +1153,15 @@ public sealed class BatchQuery<TResult>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public IAsyncEnumerable<TResult> ToAsyncEnumerable(CancellationToken cancellationToken = default)
     {
+        var (plan, mapper) = PrepareExecution();
+        return _executor.StreamBatch(plan, mapper, cancellationToken);
+    }
+
+    private (BatchPlan Plan, Func<System.Data.IDataRecord, TResult> Mapper) PrepareExecution()
+    {
+        using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
         var plan = Render();
-        return _executor.StreamBatch(plan, _executor.BuildBatchMapper<TResult>(plan), cancellationToken);
+        return (plan, _executor.BuildBatchMapper<TResult>(plan));
     }
 
     private BatchPlan Render() => _executor.RenderBatch(_steps);

@@ -1,6 +1,6 @@
 # Telemetry
 
-Use this guide to choose where to collect logs, metrics, and traces for a database-backed NextORM context. NextORM provides SQL logging and command lifecycle callbacks. It doesn't provide its own `Meter`, `ActivitySource`, or `ActivityService.AddFactory` API.
+Use this guide to choose where to collect logs, metrics, and traces for a database-backed NextORM context. NextORM provides SQL logging, interceptor callbacks, and the `NextORM` activity source. It doesn't provide a `Meter` or an `ActivityService.AddFactory` API.
 
 ## Log SQL
 
@@ -17,6 +17,8 @@ Register an [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor) through `
 To collect these metrics with OpenTelemetry, register the name of your meter with `AddMeter`. To check what an interceptor covers, see [Interceptors](02-interceptors.md#limitations).
 
 ## Trace database operations
+
+Subscribe to the `NextORM` activity source with `ActivityListener`, or call `AddSource("NextORM")` when configuring OpenTelemetry. The source traces query preparation, including cache lookup and SQL generation when they occur, and preparation and sending of supported SQL batches. This subscription needs no metric interceptor. To measure preparation independently of trace sampling, register an [`IQueryPreparationInterceptor`](xref:NextORM.Core.IQueryPreparationInterceptor); see [Query preparation diagnostics](02-interceptors.md#query-preparation-diagnostics).
 
 To see SQL commands in a request trace, enable OpenTelemetry instrumentation for your ADO.NET driver if it supports tracing. For example, use [`AddSqlClientInstrumentation()`](https://github.com/open-telemetry/opentelemetry-dotnet-contrib/tree/main/src/OpenTelemetry.Instrumentation.SqlClient) for SqlClient or [`AddNpgsql()`](https://www.npgsql.org/doc/diagnostics/tracing.html) for Npgsql.
 

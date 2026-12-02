@@ -43,6 +43,7 @@ internal static class BatchInsertTemplate
             return new BatchStatement(template.Format(dialect, parameters), parameters);
         }
 
+        using var activity = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
         var capture = new SqlParameterTemplateCapture();
         var (sql, bindings) = SqlMutationBuilder.MakeInsert(dialect, quoteIdentifiers, naming, command,
             keywordCase, parameterProvider: provider, renderKind: MutationRenderKind.Batch, capture: capture);

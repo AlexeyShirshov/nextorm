@@ -169,6 +169,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!source.IsPrepared)
             source.PrepareCommand(false, CancellationToken.None);
 
+        using var activity = paramMode ? null : QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
         var @params = parameters ?? new List<Parameter>();
         var ctx = new SqlBuildContext
         {
@@ -859,7 +860,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         IAliasProvider? aliasProvider,
         bool sequentialAccess,
         bool suppressLobLocator,
-        SqlParameterTemplateCapture? capture = null)
+        SqlParameterTemplateCapture? capture = null,
+        PreparationMetrics? metrics = null)
     {
         // The single render funnel for cold, warm-miss and prepared-miss renders (including the cached-hit
         // parameter refresh through ExtractParams). A previously prepared command skips re-preparation, so
@@ -867,6 +869,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // unfiltered statement instead. A context with no imported-filter expectations is untouched.
         QueryFilterExpectations.EnsureExpectedFiltersPresent(_context);
 
+        using var activity = paramMode ? null : QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
+        using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.SqlRender);
         var ctx = new SqlBuildContext
         {
             Dialect = _dialect(),
@@ -924,6 +928,11 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             suppressLobLocator,
             cancellationToken);
 
+    internal IPreparedQueryCommand<TResult> PrepareTerminal<TResult>(QueryCommand<TResult> command, bool storeInCache,
+        CancellationToken token, PreparationMetrics? metrics, bool createEnumerator = false, PreparedCommandCache cache = PreparedCommandCache.Connection)
+        => GetPreparedQueryCommandCore<TResult>(command, false, null, createEnumerator, storeInCache,
+            cache, false, false, false, token, true, metrics);
+
     /// <summary>
     /// Boxed counterpart of <see cref="GetPreparedQueryCommand{TResult}(QueryCommand{TResult}, bool, bool, PreparedCommandCache, bool, bool, bool, CancellationToken)"/>
     /// for a non-generic <see cref="QueryCommand"/>: the statement is planned exactly as the typed path
@@ -968,8 +977,14 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         bool sequentialAccess,
         bool streamingRowsRequested,
         bool suppressLobLocator,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool terminalOwnsPreparation = false,
+        PreparationMetrics? terminalMetrics = null)
     {
+        using var activity = terminalOwnsPreparation ? null : QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
+        using var ownedMetrics = !terminalOwnsPreparation && _context is DataContext observed
+            ? observed.BeginPreparationMetrics() : null;
+        var metrics = terminalMetrics ?? ownedMetrics;
         // The command-reuse policy travels as this call's parameter only. None means a command per
         // execution, so the plan cache is neither read nor filled; clearing the local storeInCache keeps
         // QueryCommand.Cache (shared, sticky) untouched.
@@ -1016,13 +1031,17 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             // ineligible: skip the whole raw path and take the ordinary preparation route. Metadata-only —
             // no user filter function is invoked for the probe.
             if (!QueryCommand.HasApplicableFiltersInCommandGraph(queryCommand, queryCommand.DataContext))
+            {
+                using var key = QueryActivities.Source.StartActivity(QueryActivities.CacheKey);
+                using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey);
                 recipeShape = QueryCommand.CaptureRawShape(queryCommand);
+            }
 
             if (recipeShape is null)
             {
                 Interlocked.Increment(ref _recipeRejections);
             }
-            else if (QueryPlanStore.TryGetRaw(_contextType, recipeShape, queryCommand, out var rawCandidate))
+            else if (ProbeRaw(recipeShape, out var rawCandidate))
             {
                 if (rawCandidate!.Plan.RequiresWeakOwner)
                 {
@@ -1038,7 +1057,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                         {
                             if (createEnumerator)
                                 opaquePlan.EnableStreaming();
-                            return opaquePlan;
+                             return Complete(opaquePlan, QueryPreparationOutcome.Hit);
                         }
                     }
                 }
@@ -1099,8 +1118,11 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             }
 
             var planSql = renderedShape?.Factory.CommandText ?? ext?.ManualSql;
-            queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape);
-            if (QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out var storedPlan))
+            queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape, metrics);
+            var probeStarted = metrics?.Start(QueryPreparationEvents.CacheProbe);
+            var cacheHit = QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out var storedPlan);
+            metrics?.Record(QueryPreparationEvents.CacheProbe, cacheHit ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, probeStarted);
+            if (cacheHit)
             {
                 // Remember the cached instance so the next lookup of this command can match it by
                 // reference rather than re-comparing the whole expression tree.
@@ -1265,7 +1287,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
             if (publish)
             {
-                var (storedKey, holder) = QueryPlanStore.Set(_contextType, queryPlan!.GetSqlCacheVersion(), compiledQuery);
+                var publishStarted = metrics?.Start(QueryPreparationEvents.Publication);
+                var (storedKey, holder) = QueryPlanStore.Set(_contextType, queryPlan!.GetSqlCacheVersion(), compiledQuery, out var published);
+                if (published)
+                    metrics?.Record(QueryPreparationEvents.Publication, null, publishStarted);
                 queryCommand.CacheStoredPlanKey(storedKey, renderedShape?.Factory.CommandText ?? ext?.ManualSql);
                 if (!ReferenceEquals(holder, compiledQuery))
                 {
@@ -1278,7 +1303,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                         || winner.RequiresInvocationMapper != compiledQuery.RequiresInvocationMapper
                         || !winner.ParamSeeds.SequenceEqual(compiledQuery.ParamSeeds))
                     {
-                        return BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper);
+                        return Complete(BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper), QueryPreparationOutcome.Miss);
                     }
 
                     compiledQuery = winner;
@@ -1299,14 +1324,19 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                     && !queryCommand.HasTopLevelInValues
                     && !queryCommand.HasPreWhereInValues
                     && !queryCommand.HasUnkeyedTupleInValues
-                    && !queryCommand.HasUnkeyedSqlShape
-                    && QueryPlanStore.SetRaw(_contextType, storedKey, compiledQuery, recipeShape, queryCommand))
+                    && !queryCommand.HasUnkeyedSqlShape)
                 {
-                    Interlocked.Increment(ref _recipePublishes);
+                    publishStarted = metrics?.Start(QueryPreparationEvents.Publication);
+                    if (QueryPlanStore.SetRaw(_contextType, storedKey, compiledQuery, recipeShape, queryCommand))
+                    {
+                        Interlocked.Increment(ref _recipePublishes);
+                        metrics?.Record(QueryPreparationEvents.Publication, null, publishStarted);
+                    }
                 }
             }
 
-            return BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper);
+            return Complete(BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper),
+                queryPlan is null && recipeShape is null ? QueryPreparationOutcome.Bypass : QueryPreparationOutcome.Miss);
         }
         else
         {
@@ -1340,14 +1370,25 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             var invocationMapper = compiledQuery.RequiresInvocationMapper
                 ? BuildMap<TRow>(queryCommand, compiledQuery.CommandText, streamingRows, boxed, boxedResultType)
                 : null;
-            return BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper);
+            return Complete(BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper), QueryPreparationOutcome.Hit);
+        }
+
+        IPreparedQueryCommand<TRow> Complete(IPreparedQueryCommand<TRow> result, QueryPreparationOutcome outcome)
+            => metrics is null ? result : metrics.Complete(result, outcome);
+
+        bool ProbeRaw(QueryCommand.RawShape shape, out QueryPlanStore.RawCandidate? candidate)
+        {
+            var started = metrics?.Start(QueryPreparationEvents.CacheProbe);
+            var found = QueryPlanStore.TryGetRaw(_contextType, shape, queryCommand, out candidate);
+            metrics?.Record(QueryPreparationEvents.CacheProbe, found ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, started);
+            return found;
         }
         (string?, List<Parameter>, SqlParameterTemplateCapture?) MakeSelectInternal()
         {
             var @params = new List<Parameter>();
             var aliasProvider = new DefaultAliasProvider();
             var capture = new SqlParameterTemplateCapture();
-            var sql = MakeSelect(queryCommand, false, @params, queryCommand, aliasProvider, sequentialAccess, suppressLobLocator, capture);
+            var sql = MakeSelect(queryCommand, false, @params, queryCommand, aliasProvider, sequentialAccess, suppressLobLocator, capture, metrics);
             return (sql, @params, capture);
         }
     }

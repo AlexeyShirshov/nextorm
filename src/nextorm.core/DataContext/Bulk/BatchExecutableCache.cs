@@ -212,7 +212,11 @@ internal sealed class BatchExecutableCache
             return true;
         }
 
-        internal DbDataReader ExecuteReader() => Batch is { } batch ? batch.ExecuteReader() : Command!.ExecuteReader();
+        internal DbDataReader ExecuteReader()
+        {
+            using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchExecute);
+            return Batch is { } batch ? batch.ExecuteReader() : Command!.ExecuteReader();
+        }
 
         internal Task<DbDataReader> ExecuteReaderAsync(CancellationToken token)
             => Batch is { } batch ? batch.ExecuteReaderAsync(token) : Command!.ExecuteReaderAsync(token);
