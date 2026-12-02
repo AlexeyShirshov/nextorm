@@ -19,7 +19,8 @@ public sealed class MySqlFamilyVariantBatchTests(ITestOutputHelper output)
         var provider = maria ? "mariadb" : "mysql";
         var endpoint = maria ? MariaDbContainer.ConnectionString : MySqlContainer.ConnectionString;
         var prefix = $"s434_08_{Guid.NewGuid():N}";
-        var seedTable = $"{prefix}_seed";
+        // Both theory rows share the process-wide mapping for Seed, on separate databases.
+        const string seedTable = "s434_08_variant_batch_seed";
         var auditTable = $"{prefix}_audit";
         var workTable = $"{prefix}_work";
         var settings = new MySqlConnectionStringBuilder(endpoint) { Pooling = false };
