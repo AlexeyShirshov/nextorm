@@ -37,8 +37,9 @@ query, with Nextorm using only its implicit plan cache.
   `CompiledQuery`/`Compile()` arms.
 - **Missing arms:** EF Core has no equivalent in this suite for CTE, recursive CTE, window functions or the
   synchronous raw reader; those cells are `—`.
-- **Raw reader:** synchronous, shared non-retaining sink, zero materialization; EF Core is excluded by
-  design because it has no LINQ raw-reader counterpart.
+- **Raw reader:** synchronous, shared non-retaining sink, zero materialization. Nextorm uses its
+  query terminal `ToDataReader`. Dapper and linq2db run hand-written SQL through `ExecuteReader`.
+  This benchmark excludes EF Core.
 - **JSON/CSV:** the competitor arms are the closest equivalent — materialize then serialize manually —
   whereas Nextorm writes directly. These two rows are useful, but they are not a shared-terminal comparison.
 

@@ -4,6 +4,9 @@
 > `epic:`-меток и milestones `7.0.0`, `6.6.0`, `6.x`, `6.5.1`, `In-progress`. Воспроизведение:
 > `gh issue list -R linq2db/linq2db --state open --limit 1000 --json number,title,labels,milestone`.
 > База ссылок `linq2db#N` — <https://github.com/linq2db/linq2db/issues/N>.
+> Этот срез описывает задачи и идеи, а не возможности выпущенной версии. Для сравнения с
+> linq2db 6.5.1 используйте [матрицу возможностей](capability-matrix.md) и
+> [сравнение провайдеров](provider-feature-comparison.md).
 >
 > Назначение: **реестр открытых пунктов**. Здесь только то, чего в nextorm ещё нет, с тикетом/планом
 > на каждый пункт. Закрытые пункты и обоснования «почему это не gap» в файле не дублируются: границы
