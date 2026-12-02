@@ -1,6 +1,6 @@
 # Provider overview
 
-> Choose the provider package that matches your database. Each provider supplies SQL-specific rules and a [`DataContext`](xref:NextORM.Core.DataContext) subclass that creates connections and parameters.
+> Choose the provider package that matches your database. Each SQL provider supplies SQL-specific rules and a [`DataContext`](xref:NextORM.Core.DataContext) subclass that creates connections and parameters.
 
 **Prerequisites:** [Quickstart](../getting-started/02-quickstart.md) · [Dependency injection](../getting-started/04-dependency-injection.md)
 
@@ -33,6 +33,7 @@ support matrix.
 | You already run MySQL | `nextorm.mysql` |
 | You already run MariaDB | `nextorm.mariadb` |
 | You already run ClickHouse | `nextorm.clickhouse` |
+| You already run MongoDB and need basic CRUD | [MongoDB](mongodb.md) |
 | Unit tests that must not touch a database, plan-cache tests, query-shape tests | [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) (core) |
 
 Use the choice table to select a package. Use the support matrix as a reference when you need to know
@@ -41,7 +42,7 @@ does not mean every feature is supported by every database.
 
 ## Registering a provider
 
-Every provider package adds `UseXxx` extension methods on [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder), and every context also has a
+Each SQL provider package adds `UseXxx` extension methods on [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder), and every context also has a
 public constructor that takes a connection string or an existing `DbConnection`:
 
 ```csharp

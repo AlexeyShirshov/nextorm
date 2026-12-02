@@ -2,6 +2,8 @@
   href: overview.md
 - name: SQLite
   href: sqlite.md
+- name: libSQL
+  href: libsql.md
 - name: SQL Server
   href: sqlserver.md
 - name: PostgreSQL
@@ -12,5 +14,7 @@
   href: mariadb.md
 - name: ClickHouse
   href: clickhouse.md
+- name: MongoDB
+  href: mongodb.md
 - name: In-memory
   href: in-memory.md

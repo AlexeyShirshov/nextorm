@@ -77,6 +77,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <param name="providedConnection">An already-created connection owned by the caller, or <see langword="null"/>.</param>
     /// <param name="optionsBuilder">The options collected from <c>DataContextBuilder</c>.</param>
     protected DataContext(string? connectionString, DbConnection? providedConnection, DataContextBuilder optionsBuilder)
+        : this(connectionString, providedConnection, optionsBuilder, logConnectionString: true)
+    {
+    }
+
+    internal DataContext(string? connectionString, DbConnection? providedConnection, DataContextBuilder optionsBuilder, bool logConnectionString)
     {
         ArgumentNullException.ThrowIfNull(optionsBuilder);
 
@@ -116,7 +121,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // construction). `connectionString`/`providedConnection` differ in ownership: the context
         // disposes only the connection it creates from the string.
         _connectionHooks = new ConnectionHooks(CreateDbConnection, OnConnectionCreated);
-        _connectionLogging = new LoggingOptions(_environment.Logger, LogSensitiveData: _environment.LogSensitiveData);
+        _connectionLogging = new LoggingOptions(_environment.Logger, LogSensitiveData: logConnectionString && _environment.LogSensitiveData);
         _topologies = optionsBuilder.Topologies;
         _routes = optionsBuilder.Routes;
 
