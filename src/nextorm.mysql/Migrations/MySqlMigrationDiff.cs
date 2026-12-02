@@ -32,6 +32,7 @@ internal static class MySqlMigrationDiff
         var newByName = Index(desired, allowEmpty: removalsOnly);
         var statements = new List<string>();
 
+        var hasReplacement = false;
         foreach (var old in oldByName.Values)
         {
             if (!newByName.TryGetValue((old.Schema, old.Table), out var target))
@@ -64,9 +65,23 @@ internal static class MySqlMigrationDiff
                 throw new NotSupportedException($"MySQL additive migration cannot change the key of '{old.Table}'.");
 
             var oldNames = old.Columns.Select(column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var added in target.Columns.Where(column => !oldNames.Contains(column.Name)))
+            var additions = target.Columns.Where(column => !oldNames.Contains(column.Name));
+            if (removalsOnly)
             {
-                if (removalsOnly || added.Key)
+                var replacement = additions.Take(2).ToArray();
+                if (replacement.Length != 0)
+                {
+                    var removed = old.Columns.Where(column => !newColumns.ContainsKey(column.Name)).Take(2).ToArray();
+                    if (replacement.Length != 1 || removed.Length != 1 || replacement[0].Key || removed[0].Key
+                        || !replacement[0].Nullable || !removed[0].Nullable || replacement[0].Type != removed[0].Type)
+                        throw new NotSupportedException($"MySql removal migration cannot add column '{old.Table}.{replacement[0].Name}'.");
+                    hasReplacement = true;
+                }
+                additions = replacement;
+            }
+            foreach (var added in additions)
+            {
+                if (added.Key)
                     throw new NotSupportedException($"MySQL additive migration requires a non-key column: '{old.Table}.{added.Name}'.");
                 var tableName = MySqlMigrationSchema.Qualify(old);
                 if (!added.Nullable)
@@ -85,6 +100,9 @@ internal static class MySqlMigrationDiff
                 throw new NotSupportedException($"MySQL removal migration cannot add table '{table.Table}'.");
             statements.Add(MySqlMigrationSchema.CreateTable(table));
         }
+
+        if (hasReplacement && statements.Count != 2)
+            throw new NotSupportedException("MySql reviewable column replacement must be the only transition in the migration.");
 
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",

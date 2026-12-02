@@ -25,18 +25,26 @@ history. Otherwise save the returned goose SQL and snapshot as a matching pair. 
 add support for sharded models or new schema transitions. For trimmed applications, use an explicit
 type list rather than assembly scanning.
 
-## Review an ambiguous PostgreSQL column rename
+## Review an ambiguous column rename
 
 The generator compares column names; it cannot know whether removing `note` and adding `memo`
 is a rename. If you enable destructive changes, it emits a drop and add with a data-loss warning,
 not an inferred rename. Review the SQL before applying it.
 
-If both names refer to the same nullable, non-key column with unchanged type and no blocking
-dependencies, replace the drop and add in the generated goose `Up` section with a rename, for example:
+This workflow is available for PostgreSQL, SQLite, MySQL, MariaDB, SQL Server, and ClickHouse.
+Enable it with `removeObjects: true`. Use it for one nullable, non-key column in an existing,
+non-sharded table, with unchanged type and no blocking dependencies. If both names refer to the
+same column, replace the generated drop and add in the goose `Up` section with your provider's
+rename statement. For PostgreSQL, for example:
 
 ```sql
 ALTER TABLE "public"."stock" RENAME COLUMN "note" TO "memo";
 ```
+
+SQLite also uses `RENAME COLUMN` (qualify the table with `main` if needed). MySQL, MariaDB, and
+ClickHouse use `ALTER TABLE` followed by the table and `RENAME COLUMN`; quote identifiers with
+backticks. Preserve ClickHouse's `-- +goose NO TRANSACTION` directive. For SQL Server, use
+`EXEC sp_rename N'dbo.stock.note', N'memo', N'COLUMN';`.
 
 In `Down`, reverse the rename. Save only the SQL edit and keep the generated snapshot unchanged:
 it describes the target schema, not how you get there. Apply the edited migration with goose. The

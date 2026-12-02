@@ -53,6 +53,7 @@ public static class SqliteAdditiveMigration
         var newByName = Index(desired, allowEmpty: removalsOnly);
         var statements = new List<string>();
 
+        var hasReplacement = false;
         foreach (var old in oldByName.Values)
         {
             if (!newByName.TryGetValue(old.Table, out var target))
@@ -85,15 +86,29 @@ public static class SqliteAdditiveMigration
                 throw new NotSupportedException($"SQLite additive migration cannot change the key of '{old.Table}'.");
 
             var oldNames = old.Columns.Select(column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var added in target.Columns.Where(column => !oldNames.Contains(column.Name)))
+            var additions = target.Columns.Where(column => !oldNames.Contains(column.Name));
+            if (removalsOnly)
             {
-                if (removalsOnly || added.Key)
+                var replacement = additions.Take(2).ToArray();
+                if (replacement.Length != 0)
+                {
+                    var removed = old.Columns.Where(column => !newColumns.ContainsKey(column.Name)).Take(2).ToArray();
+                    if (replacement.Length != 1 || removed.Length != 1 || replacement[0].Key || removed[0].Key
+                        || !replacement[0].Nullable || !removed[0].Nullable || replacement[0].Type != removed[0].Type)
+                        throw new NotSupportedException($"Sqlite removal migration cannot add column '{old.Table}.{replacement[0].Name}'.");
+                    hasReplacement = true;
+                }
+                additions = replacement;
+            }
+            foreach (var added in additions)
+            {
+                if (added.Key)
                     throw new NotSupportedException($"SQLite additive migration requires a non-key column: '{old.Table}.{added.Name}'.");
                 var tableName = SqliteInitialMigration.Qualify(old.Table);
                 if (!added.Nullable)
                 {
                     if (!requireEmptyTables)
-                        throw new NotSupportedException($"Cannot add required column {tableName}.{SqliteInitialMigration.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type; rebuild the table when required by SQLite.");
+                        throw new NotSupportedException($"SQLite additive migration requires a nullable non-key column when existing rows are possible: '{old.Table}.{added.Name}'. Cannot add required column {tableName}.{SqliteInitialMigration.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type; rebuild the table when required by SQLite.");
                     statements.Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
                 }
                 statements.Add($"ALTER TABLE {tableName} ADD COLUMN {SqliteInitialMigration.Define(added)};");
@@ -106,6 +121,9 @@ public static class SqliteAdditiveMigration
                 throw new NotSupportedException($"SQLite removal migration cannot add table '{table.Table}'.");
             statements.Add(SqliteInitialMigration.CreateTable(table));
         }
+
+        if (hasReplacement && statements.Count != 2)
+            throw new NotSupportedException("Sqlite reviewable column replacement must be the only transition in the migration.");
 
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",

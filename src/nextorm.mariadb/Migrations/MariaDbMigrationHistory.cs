@@ -10,7 +10,7 @@ public static class MariaDbMigrationHistory
     /// <param name="options">The application's effective mapping options.</param>
     /// <param name="migrationDirectory">The directory for the set's goose SQL files.</param>
     /// <param name="snapshotDirectory">The directory for the matching MariaDB snapshots.</param>
-    /// <param name="removeObjects">Opt in to a removal-only transition.</param>
+    /// <param name="removeObjects">Opt in to removals, including a reviewable drop/add of one compatible nullable column.</param>
     /// <param name="models">The full target set of ordinary, non-sharded model types.</param>
     /// <returns>The version, SQL and snapshot, or null if the schema is unchanged.</returns>
     public static (long Version, string Sql, string Snapshot)? Generate(
