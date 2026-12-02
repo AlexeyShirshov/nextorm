@@ -1,6 +1,8 @@
 using System.Data;
 using FluentAssertions;
+using Microsoft.Data.SqlClient;
 using NextORM.Core;
+using NextORM.SqlServer;
 
 namespace NextORM.Integration.Tests;
 
@@ -43,6 +45,54 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
     }
 
     [Fact]
+    public void TypedTemporaryTableReadsProcedureRowsWithoutLeakingIntoTheSession()
+    {
+        using var connection = new SqlConnection(SqlServerContainer.ConnectionString);
+        connection.Open();
+        using IDataContext ctx = new SqlServerDataContext(connection, new DataContextBuilder());
+        using var command = connection.CreateCommand();
+        var procedure = "dbo.nextorm_t442_" + Guid.NewGuid().ToString("N");
+        command.CommandText = $"create procedure {procedure} @p int as select @p as DifferentId, @p * 1.25 as DifferentTotal";
+        command.ExecuteNonQuery();
+        try
+        {
+            var batch = ctx.CreateBatchBuilder();
+            var table = batch.CreateTempTable<ProcedureRow>("#r", schema =>
+                schema.Property(x => x.Total).DecimalPrecision(18, 2));
+            batch.InsertInto(table, x => new { x.Id, x.Total })
+                .FromProcedure(procedure, new ProcedureParameter("p", 42, DbType: DbType.Int32));
+            var query = batch.Query(batch.From(table).Select(x => new { x.Id, x.Total }));
+            query.ToSql().Should().Contain("create table [#r]").And.Contain("decimal(18,2)")
+                .And.Contain("insert into [#r]").And.Contain("exec");
+
+            command.CommandText = "select object_id('tempdb..#r')";
+            for (var i = 0; i < 2; i++)
+            {
+                query.ToList().Should().Equal(new { Id = 42, Total = 52.50m });
+                command.ExecuteScalar().Should().Be(DBNull.Value);
+            }
+
+            var emptyBatch = ctx.CreateBatchBuilder();
+            var empty = emptyBatch.CreateTempTable<ProcedureRow>("#r");
+            var emptyQuery = emptyBatch.Query(emptyBatch.From(empty).Select(x => x.Id));
+            emptyQuery.ToList().Should().BeEmpty();
+            command.ExecuteScalar().Should().Be(DBNull.Value);
+
+            command.CommandText = "create table #r (id int not null); insert into #r values (73)";
+            command.ExecuteNonQuery();
+            FluentActions.Invoking(() => query.ToList()).Should().Throw<SqlException>()
+                .WithMessage("*already exists*");
+            command.CommandText = "select id from #r";
+            command.ExecuteScalar().Should().Be(73);
+        }
+        finally
+        {
+            command.CommandText = $"drop procedure {procedure}";
+            command.ExecuteNonQuery();
+        }
+    }
+
+    [Fact]
     public void JoinAndIndependentResultSetsReadTheSameDeclaration()
     {
         var ctx = _sut.DataProvider;
@@ -66,5 +116,11 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
     {
         public int Id { get; set; }
         public int Value { get; set; }
+    }
+
+    public sealed class ProcedureRow
+    {
+        public int Id { get; set; }
+        public decimal Total { get; set; }
     }
 }

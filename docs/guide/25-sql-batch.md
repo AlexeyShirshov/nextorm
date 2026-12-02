@@ -251,6 +251,19 @@ var rows = batch.Query(ctx.From(target)
     .Select(row => row.GetInt32("id"))).ToList();
 ```
 
+The equivalent SQL batch uses `@id` and `@minimumId` for the two bound values.
+This example assumes `ISimpleEntity` maps to `simple_entity`:
+
+```sql
+insert into simple_entity (id)
+output inserted.id into capture_log (id)
+values (@id);
+
+select id
+from capture_log
+where id >= @minimumId;
+```
+
 Create the target beforehand with columns matching the output projection, and follow SQL Server's
 `OUTPUT INTO` target restrictions. The write and the query are sent together. The query reads all
 visible rows matching its filter, including rows already in the table. It does not track which rows
@@ -258,21 +271,144 @@ this mutation captured. `FromOutput<TResult>` still reads only a table variable 
 same batch. Insert filter validation, when configured, follows the ordinary batch insert rules and
 may run a separate precheck.
 
+## Use a typed SQL Server table variable
+
+Use `DeclareTableVariable<T>` to declare an empty table variable (`DECLARE @name TABLE`)
+in an ordinary SQL Server batch. NextORM derives its columns from the mapped properties
+of `T`. To override the declaration without changing the entity mapping, use
+`schema.Property(...)` with `HasName`, `IsNullable`, `HasLength`, or `DecimalPrecision`.
+Use the returned handle only with the batch that declared it. Add declarations and writes
+before the first `Query` or `AddQuery`.
+
+The following example assumes `ctx` is a SQL Server data context and `dbo.MyProc`
+takes an `int` input named `@p` and returns a single row with two `int` columns
+containing `@p` and `@p + 10`, in that order. To combine that result with literal
+values and rows from a query, add the three inserts to the same batch:
+
+```csharp
+var batch = ctx.CreateBatchBuilder();
+var variable = batch.DeclareTableVariable<BatchRow>("r");
+var insert = batch.InsertInto(variable, x => new { x.Id, x.Value });
+insert.FromProcedure("dbo.MyProc",
+    new ProcedureParameter("p", 42, DbType: System.Data.DbType.Int32));
+insert.FromValues(new BatchRow { Id = 1, Value = 10 });
+insert.FromSelect(batch.From(variable).Where(x => x.Id == 1)
+    .Select(x => new { Id = x.Id + 1, x.Value }));
+
+var query = batch.From(variable).OrderBy(x => x.Id).Select(x => x.Id);
+var ids = batch.Query(query).ToList(); // 1, 2, 42
+
+public sealed class BatchRow
+{
+    public int Id { get; set; }
+    public int Value { get; set; }
+}
+```
+
+The equivalent SQL batch uses `@input` for the bound procedure argument (`42`).
+The other values are shown as literals for readability:
+
+```sql
+declare @r table (id int not null, [value] int not null);
+
+insert into @r (id, [value])
+exec dbo.MyProc @p = @input;
+
+insert into @r (id, [value])
+values (1, 10);
+
+insert into @r (id, [value])
+select id + 1, [value]
+from @r
+where id = 1;
+
+select id from @r order by id;
+```
+
+`FromProcedure` generates `INSERT … EXEC` and binds the supplied scalar input
+parameters. The procedure must return one result set with columns compatible with the
+`InsertInto` selector in that order. SQL Server matches by position, so result column
+names can differ. SQL Server doesn't allow nested `INSERT … EXEC`. `FromValues` adds
+one row, and `FromSelect` matches the source projection to the target columns by position.
+Use `batch.Update(...)` or `batch.Delete(...)` with the handle to modify matching rows.
+
+`batch.From(variable)` also works as a join source. To return several result sets,
+replace the `batch.Query(query).ToList()` line with `AddQuery` and `Execute`:
+
+```csharp
+var other = batch.DeclareTableVariable<BatchRow>("s");
+batch.InsertInto(other, x => new { x.Id, x.Value })
+    .FromValues(new BatchRow { Id = 42, Value = 20 });
+
+batch.AddQuery(query);
+batch.AddQuery(batch.From(variable)
+    .Join(batch.From(other), (left, right) => left.Id == right.Id)
+    .Select(x => x.Item1.Value + x.Item2.Value));
+
+var result = batch.Execute();
+var ids = result.Read<int>();     // 1, 2, 42
+var totals = result.Read<int>();  // 72
+```
+
+In the SQL batch, replace the final `SELECT` with these statements. The first
+`SELECT` returns `1, 2, 42`, and the second returns `72`:
+
+```sql
+declare @s table (id int not null, [value] int not null);
+insert into @s (id, [value]) values (42, 20);
+
+select id from @r order by id;
+
+select r.[value] + s.[value]
+from @r as r
+inner join @s as s on r.id = s.id;
+```
+
+## Read procedure results through a typed temporary table
+
+If a SQL Server procedure or query needs a local temporary table (`#r`) rather
+than a table variable, call `CreateTempTable<T>` with the table name. This
+overload creates an empty table from the mapped properties of `T`. To set a
+column's SQL definition for this table only, use the schema callback.
+
+For a `dbo.MyProc` that accepts `@p int` and returns a result set with compatible
+`int` and `decimal` columns in that order, insert the rows and read their IDs
+in the same batch:
+
+```csharp
+var batch = ctx.CreateBatchBuilder();
+var table = batch.CreateTempTable<ProcRow>("#r", schema =>
+    schema.Property(x => x.Total).DecimalPrecision(18, 2));
+batch.InsertInto(table, x => new { x.Id, x.Total })
+    .FromProcedure("dbo.MyProc",
+        new ProcedureParameter("p", 42, DbType: System.Data.DbType.Int32));
+var rows = batch.Query(batch.From(table).Select(x => new { x.Id })).ToList();
+
+public sealed class ProcRow
+{
+    public int Id { get; set; }
+    public decimal Total { get; set; }
+}
+```
+
+The SQL batch checks that the name is free, then runs the equivalent of:
+
+```sql
+create table #r (id int not null, total decimal(18,2) not null);
+insert into #r (id, total) exec dbo.MyProc @p = @input;
+select id from #r;
+```
+
+`@input` represents the bound value `42`. Use the handle only within the batch
+that created it. SQL Server drops the table when the batch's SQL scope ends.
+If the session already contains a local temporary table of that name, execution
+fails without replacing it.
+
 ## Raw steps
 
 In an ordinary batch built with `CreateBatchBuilder()`, put `Raw(sql)` and other side-effecting steps before the first result-bearing `Query` or `AddQuery`. Adding a `Raw` step after either query throws `InvalidOperationException`, and a batch of `Raw` steps alone is rejected. `Raw` runs verbatim in that batch's session: it doesn't rewrite placeholders or bind parameters. Pass only trusted SQL. For the ordering and session scope of `Raw` in the explicit variant mode, see [Run one declaration for several SQLite variants](#run-one-declaration-for-several-sqlite-variants).
 
-`Raw` participates in `ToSql()`, and in the multi-result `AddQuery`/`Execute` form it is one of the side-effecting steps that precede the queries. SQL Server can read a stored-procedure result through a temp table in one batch, without a transaction:
-
-```csharp
-var rows = ctx.CreateBatchBuilder()
-    .Raw("create table #r (id int, total decimal(18,2))")
-    .Raw("insert into #r (id, total) exec dbo.MyProc @p = 42")
-    .Query(ctx.From("#r").Select(t => new { Id = t.GetInt32("id") }))
-    .ToList();
-```
-
-`INSERT … EXEC` cannot be nested (a procedure that itself runs `INSERT … EXEC` fails), and the procedure must return a **single** result set whose columns match `#r` — the text is passed through unchanged, so NextORM cannot validate either constraint. `Raw` binds no parameters: `@p = 42` above is a trusted literal in the T-SQL text, not a bound parameter, and any value that must vary has to be inlined by the caller.
+`Raw` participates in `ToSql()`, and in the multi-result `AddQuery`/`Execute` form it is one of the side-effecting steps that precede the queries. For `INSERT … EXEC` with bound parameters, see [Read procedure results through a typed temporary table](#read-procedure-results-through-a-typed-temporary-table).
 
 ## Multiple result sets
 

@@ -18,14 +18,60 @@ public sealed partial class BatchBuilder
     public BatchTableVariable<T> DeclareTableVariable<T>(string variableName, Action<BatchTableVariableSchema<T>> configure)
     {
         RequireMutationSlot(_context, nameof(variableName));
-        if (_context is not DataContext { Dialect: { SupportsOutputInto: true, SupportsStoredProcedures: true, BatchUsesJoinedCommand: true } dialect } context)
-            throw new NotSupportedException("Batch table variables require SQL Server.");
+        var context = RequireSqlServerBatchContext("Batch table variables require SQL Server.");
 
         ArgumentNullException.ThrowIfNull(configure);
         var name = NormalizeCaptureVariableName(variableName, nameof(variableName));
         if (name.Length > 128)
             throw new ArgumentException("A batch table variable name cannot exceed 128 characters.", nameof(variableName));
 
+        var (shape, definitions) = BuildTypedBatchTable<T>(context, name, configure);
+        RequireMutationSlot(_context, nameof(variableName));
+        if (_captures.Keys.Any(key => StringComparer.OrdinalIgnoreCase.Equals(key, name)) || !_tableVariableNames.Add(name))
+            throw new InvalidOperationException($"The batch table variable '{name}' is already registered.");
+        _steps.Add(BatchStepSpec.ForTableVariable($"declare {name} table ({definitions})", [], declaration: name));
+        return new BatchTableVariable<T>(_tableVariableOwner, name, shape);
+    }
+
+    /// <summary>Creates an empty, typed SQL Server local temporary table for this batch.</summary>
+    public BatchTemporaryTable<T> CreateTempTable<T>(string tableName)
+        => CreateTempTable<T>(tableName, static _ => { });
+
+    /// <summary>Creates a SQL Server local temporary table with local column overrides.</summary>
+    public BatchTemporaryTable<T> CreateTempTable<T>(string tableName, Action<BatchTableVariableSchema<T>> configure)
+    {
+        RequireMutationSlot(_context, nameof(tableName));
+        var context = RequireSqlServerBatchContext("Typed batch temporary tables require SQL Server.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
+        ArgumentNullException.ThrowIfNull(configure);
+        if (tableName.Length is < 2 or > 116 || tableName[0] != '#' || !BatchReadExpression.IsPlainIdentifier(tableName.AsSpan(1)))
+            throw new ArgumentException("Use a local SQL Server temporary table name such as '#r'.", nameof(tableName));
+
+        var (shape, definitions) = BuildTypedBatchTable<T>(context, tableName, configure);
+        RequireMutationSlot(_context, nameof(tableName));
+        if (!_tableVariableNames.Add(tableName))
+            throw new InvalidOperationException($"The batch temporary table '{tableName}' is already registered.");
+
+        // The bound name makes SqlClient execute even an otherwise parameterless batch in
+        // a nested SQL scope. SQL Server drops local tables created there on scope exit.
+        // Reject an outer table of the same name rather than shadowing it.
+        var parameterName = TableVariableParameterName(0);
+        var dialect = context.Dialect;
+        var sql = $"if object_id({dialect.MakeParam(parameterName)}, 'U') is not null "
+            + "throw 50000, 'A local temporary table with this name already exists.', 1; "
+            + $"create table {dialect.QuoteIdentifier(tableName)} ({definitions})";
+        _steps.Add(BatchStepSpec.ForTableVariable(sql, [new Parameter(parameterName, "tempdb.." + tableName)]));
+        return new BatchTemporaryTable<T>(new BatchTableVariable<T>(_tableVariableOwner, tableName, shape));
+    }
+
+    private DataContext RequireSqlServerBatchContext(string message)
+        => _context is DataContext { Dialect: { SupportsOutputInto: true, SupportsStoredProcedures: true, BatchUsesJoinedCommand: true } } context
+            ? context : throw new NotSupportedException(message);
+
+    private (QueryCommand<T> Shape, string Definitions) BuildTypedBatchTable<T>(
+        DataContext context, string name, Action<BatchTableVariableSchema<T>> configure)
+    {
+        var dialect = context.Dialect;
         var schema = new BatchTableVariableSchema<T>();
         configure(schema);
         var metadata = context.EntityMetadataProvider.GetMetadata(typeof(T), MappingVariant.Default);
@@ -65,13 +111,9 @@ public sealed partial class BatchBuilder
                 throw new ArgumentException($"'{member.Name}' is not a mapped batch table variable column.", nameof(configure));
 
         var shape = _context.CreateCommand<T>(new QueryDefinition { SrcType = typeof(T) });
-        shape.From = new FromExpression(name) { IsTableVariableSource = true, BatchTableVariableOwner = _tableVariableOwner };
+        shape.From = new FromExpression(name) { IsTableVariableSource = name[0] == '@', BatchTableVariableOwner = _tableVariableOwner };
         shape.SetSelectList(columns);
-        RequireMutationSlot(_context, nameof(variableName));
-        if (_captures.Keys.Any(key => StringComparer.OrdinalIgnoreCase.Equals(key, name)) || !_tableVariableNames.Add(name))
-            throw new InvalidOperationException($"The batch table variable '{name}' is already registered.");
-        _steps.Add(BatchStepSpec.ForTableVariable($"declare {name} table ({string.Join(", ", definitions)})", [], declaration: name));
-        return new BatchTableVariable<T>(_tableVariableOwner, name, shape);
+        return (shape, string.Join(", ", definitions));
     }
 
     /// <summary>Starts a typed query over a table variable declared in this batch.</summary>
@@ -85,10 +127,24 @@ public sealed partial class BatchBuilder
             QuoteIdentifiers = true,
             SourceFrom = new FromExpression(variable.Name, variable.Shape)
             {
-                IsTableVariableSource = true,
+                IsTableVariableSource = variable.Name[0] == '@',
                 BatchTableVariableOwner = variable.Owner,
             },
         };
+    }
+
+    /// <summary>Starts a typed query over a temporary table created by this batch.</summary>
+    public EntityBuilder<T> From<T>(BatchTemporaryTable<T> table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return From(table.Target);
+    }
+
+    /// <summary>Selects the temporary table columns in the order supplied by an insert source.</summary>
+    public BatchTableVariableInsert<T> InsertInto<T, TColumns>(BatchTemporaryTable<T> table, Expression<Func<T, TColumns>> columns)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return InsertInto(table.Target, columns);
     }
 
     /// <summary>Selects the destination columns in the order supplied by an insert source.</summary>
@@ -225,6 +281,14 @@ public sealed partial class BatchBuilder
     }
 }
 
+/// <summary>A typed local SQL Server temporary table usable only by the batch that creates it.</summary>
+public sealed class BatchTemporaryTable<T>
+{
+    internal BatchTemporaryTable(BatchTableVariable<T> target) => Target = target;
+
+    internal BatchTableVariable<T> Target { get; }
+}
+
 /// <summary>A typed SQL Server table variable usable only by the batch that declared it.</summary>
 public sealed class BatchTableVariable<T>
 {
@@ -236,7 +300,7 @@ public sealed class BatchTableVariable<T>
     internal QueryCommand Shape { get; }
 }
 
-/// <summary>Configures local overrides of mapped SQL Server table variable columns.</summary>
+/// <summary>Configures local overrides of mapped columns in a SQL Server batch table.</summary>
 public sealed class BatchTableVariableSchema<T>
 {
     private readonly Dictionary<PropertyInfo, BatchTableVariableColumn> _columns = new();
@@ -306,7 +370,7 @@ public sealed class BatchTableVariableColumn
     }
 }
 
-/// <summary>Supplies rows to a typed batch table variable in the selected column order.</summary>
+/// <summary>Supplies rows to a typed SQL Server batch table in the selected column order.</summary>
 public sealed class BatchTableVariableInsert<T>
 {
     private readonly BatchBuilder _batch;
@@ -317,7 +381,9 @@ public sealed class BatchTableVariableInsert<T>
     {
         _batch = batch;
         _columns = columns;
-        _insert = $"insert into {variable.Name} ({string.Join(", ", columns.Select(c => batch.TableVariableDialect.QuoteIdentifier(c.OutputName!)))})";
+        var dialect = batch.TableVariableDialect;
+        var name = variable.Name[0] == '@' ? variable.Name : dialect.QuoteIdentifier(variable.Name);
+        _insert = $"insert into {name} ({string.Join(", ", columns.Select(c => dialect.QuoteIdentifier(c.OutputName!)))})";
     }
 
     /// <summary>Inserts the compatible result set of a stored procedure by column position.</summary>
