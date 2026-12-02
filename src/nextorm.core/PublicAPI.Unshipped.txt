@@ -1,4 +1,6 @@
 #nullable enable
+static NextORM.Core.RepositoryExtensions.JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Func<NextORM.Core.IDataContext!, TNext!>! create, NextORM.Core.IRepository<TJoinEntity>! source, NextORM.Core.JoinType joinType) -> TNext!
+static NextORM.Core.RepositoryExtensions.JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Func<NextORM.Core.IDataContext!, TNext!>! create, NextORM.Core.IRepository<TJoinEntity>! source, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, NextORM.Core.JoinType joinType) -> TNext!
 NextORM.Core.VariantTemporaryBatch.CreateView<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
 NextORM.Core.DataContext.ExecuteVariantBatch(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants, System.Action<NextORM.Core.VariantTemporaryBatch!>! configure) -> NextORM.Core.BatchResult!
 NextORM.Core.ShardBucketExtensions

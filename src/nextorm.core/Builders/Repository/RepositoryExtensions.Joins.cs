@@ -4,6 +4,27 @@ namespace NextORM.Core;
 
 public static partial class RepositoryExtensions
 {
+    /// <summary>Adds a conditional alias join to a repository mapped in the builder's data context.</summary>
+    /// <exception cref="ArgumentException">The repository belongs to a different data context.</exception>
+    public static TNext JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(
+        this EntityBuilder<TEntity> builder,
+        Func<IDataContext, TNext> create,
+        IRepository<TJoinEntity> source,
+        Expression<Func<TEntity, TJoinEntity, bool>> joinCondition,
+        JoinType joinType)
+        where TNext : EntityBuilder<TNextEntity>
+        => builder.JoinAlias<TNext, TNextEntity, TJoinEntity>(create, builder.DataProvider.From(source), joinCondition, joinType);
+
+    /// <summary>Adds a conditionless alias join to a repository mapped in the builder's data context.</summary>
+    /// <exception cref="ArgumentException">The repository belongs to a different data context.</exception>
+    public static TNext JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(
+        this EntityBuilder<TEntity> builder,
+        Func<IDataContext, TNext> create,
+        IRepository<TJoinEntity> source,
+        JoinType joinType)
+        where TNext : EntityBuilder<TNextEntity>
+        => builder.JoinAlias<TNext, TNextEntity, TJoinEntity>(create, builder.DataProvider.From(source), joinType);
+
     extension<TEntity>(IRepository<TEntity> repository)
     {
         /// <summary>Starts an inner join to the repository's mapped source with the given options.</summary>
