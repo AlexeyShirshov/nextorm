@@ -27,3 +27,4 @@ NextORM.SqlServer.SqlServerDataContext.SqlServerDataContext(NextORM.Core.DataCon
 static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 
 *REMOVED*override NextORM.SqlServer.SqlServerDialect.SupportsSelectWhereMinMax.get -> bool
+static NextORM.SqlServer.SqlServerMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?

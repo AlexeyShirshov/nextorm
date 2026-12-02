@@ -10,7 +10,7 @@ internal static class MySqlMigrationDiff
     internal const int MaxSnapshotLength = 1024 * 1024;
 
     internal static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool mariaDb)
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool mariaDb, bool requireEmptyTables = false)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
@@ -66,9 +66,16 @@ internal static class MySqlMigrationDiff
             var oldNames = old.Columns.Select(column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var added in target.Columns.Where(column => !oldNames.Contains(column.Name)))
             {
-                if (removalsOnly || !added.Nullable || added.Key)
-                    throw new NotSupportedException($"MySQL additive migration requires a nullable non-key column: '{old.Table}.{added.Name}'.");
-                statements.Add($"ALTER TABLE {MySqlMigrationSchema.Qualify(old)} ADD COLUMN {MySqlMigrationSchema.Define(added)};");
+                if (removalsOnly || added.Key)
+                    throw new NotSupportedException($"MySQL additive migration requires a non-key column: '{old.Table}.{added.Name}'.");
+                var tableName = MySqlMigrationSchema.Qualify(old);
+                if (!added.Nullable)
+                {
+                    if (!requireEmptyTables)
+                        throw new NotSupportedException($"Cannot add required column {tableName}.{MySqlMigrationSchema.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type.");
+                    statements.Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
+                }
+                statements.Add($"ALTER TABLE {tableName} ADD COLUMN {MySqlMigrationSchema.Define(added)};");
             }
         }
 

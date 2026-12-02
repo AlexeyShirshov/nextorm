@@ -16,4 +16,10 @@ public static class MariaDbMigrationHistory
     public static (long Version, string Sql, string Snapshot)? Generate(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
         => MySqlMigrationHistory.GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, models, mariaDb: true);
+
+    /// <summary>Generates additive migrations when affected tables will remain empty through application.</summary>
+    /// <remarks>Pause writes and verify emptiness before applying; required additions have no backfill.</remarks>
+    public static (long Version, string Sql, string Snapshot)? GenerateForEmptyTables(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        => MySqlMigrationHistory.GenerateCore(options, migrationDirectory, snapshotDirectory, false, models, mariaDb: true, requireEmptyTables: true);
 }

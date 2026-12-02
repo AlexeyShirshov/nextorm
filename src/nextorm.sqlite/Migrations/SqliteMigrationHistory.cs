@@ -17,6 +17,17 @@ public static class SqliteMigrationHistory
     /// <returns>The next version, SQL and snapshot; null when no changes are needed.</returns>
     public static (long Version, string Sql, string Snapshot)? Generate(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
+        => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, false, models);
+
+    /// <summary>Generates additive migrations when affected tables will remain empty through application.</summary>
+    /// <remarks>Pause writes and verify emptiness before applying; required additions have no backfill.</remarks>
+    public static (long Version, string Sql, string Snapshot)? GenerateForEmptyTables(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        => GenerateCore(options, migrationDirectory, snapshotDirectory, false, true, models);
+
+    private static (long Version, string Sql, string Snapshot)? GenerateCore(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects,
+        bool requireEmptyTables, Type[] models)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
@@ -59,7 +70,7 @@ public static class SqliteMigrationHistory
         var snapshot = ReadSnapshot(snapshots[snapshots.Keys.Max()]);
         var migration = removeObjects
             ? SqliteAdditiveMigration.GenerateRemovals(options, snapshot, models)
-            : SqliteAdditiveMigration.Generate(options, snapshot, models);
+            : SqliteAdditiveMigration.GenerateCore(options, snapshot, models, removalsOnly: false, requireEmptyTables);
         return migration is { } artifacts ? Pack(checked(scripts.Keys.Max() + 1), artifacts.Sql, artifacts.Snapshot) : null;
     }
 

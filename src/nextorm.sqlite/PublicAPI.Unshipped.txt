@@ -10,3 +10,4 @@ NextORM.Sqlite.SqliteDataContext.SqliteDataContext(NextORM.Core.DataContextBuild
 static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 
 *REMOVED*override NextORM.Sqlite.SqliteDialect.SupportsSelectWhereMinMax.get -> bool
+static NextORM.Sqlite.SqliteMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?

@@ -31,8 +31,8 @@ public static class SqliteAdditiveMigration
         DataContextBuilder options, string previousSnapshot, params Type[] models)
         => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
 
-    private static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly)
+    internal static (string Sql, string Snapshot)? GenerateCore(
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
@@ -87,9 +87,16 @@ public static class SqliteAdditiveMigration
             var oldNames = old.Columns.Select(column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var added in target.Columns.Where(column => !oldNames.Contains(column.Name)))
             {
-                if (removalsOnly || !added.Nullable || added.Key)
-                    throw new NotSupportedException($"SQLite additive migration requires a nullable non-key column: '{old.Table}.{added.Name}'.");
-                statements.Add($"ALTER TABLE {SqliteInitialMigration.Qualify(old.Table)} ADD COLUMN {SqliteInitialMigration.Define(added)};");
+                if (removalsOnly || added.Key)
+                    throw new NotSupportedException($"SQLite additive migration requires a non-key column: '{old.Table}.{added.Name}'.");
+                var tableName = SqliteInitialMigration.Qualify(old.Table);
+                if (!added.Nullable)
+                {
+                    if (!requireEmptyTables)
+                        throw new NotSupportedException($"Cannot add required column {tableName}.{SqliteInitialMigration.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type; rebuild the table when required by SQLite.");
+                    statements.Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
+                }
+                statements.Add($"ALTER TABLE {tableName} ADD COLUMN {SqliteInitialMigration.Define(added)};");
             }
         }
 

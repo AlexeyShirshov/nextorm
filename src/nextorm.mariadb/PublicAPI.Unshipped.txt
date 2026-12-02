@@ -5,3 +5,4 @@ NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(NextORM.Core.DataContextBu
 static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDb(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 
 *REMOVED*override NextORM.MariaDb.MariaDbDialect.SupportsSelectWhereMinMax.get -> bool
+static NextORM.MariaDb.MariaDbMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?

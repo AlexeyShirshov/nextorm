@@ -19,8 +19,14 @@ public static class MySqlMigrationHistory
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
         => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, models, mariaDb: false);
 
+    /// <summary>Generates additive migrations when affected tables will remain empty through application.</summary>
+    /// <remarks>Pause writes and verify emptiness before applying; required additions have no backfill.</remarks>
+    public static (long Version, string Sql, string Snapshot)? GenerateForEmptyTables(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        => GenerateCore(options, migrationDirectory, snapshotDirectory, false, models, mariaDb: false, requireEmptyTables: true);
+
     internal static (long Version, string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, Type[] models, bool mariaDb)
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, Type[] models, bool mariaDb, bool requireEmptyTables = false)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
@@ -61,7 +67,7 @@ public static class MySqlMigrationHistory
             throw new InvalidDataException("Existing SQL history has no managed snapshot.");
 
         var snapshot = ReadSnapshot(snapshots[snapshots.Keys.Max()]);
-        var migration = MySqlMigrationDiff.GenerateCore(options, snapshot, models, removeObjects, mariaDb);
+        var migration = MySqlMigrationDiff.GenerateCore(options, snapshot, models, removeObjects, mariaDb, requireEmptyTables);
         return migration is { } artifacts ? Pack(checked(scripts.Keys.Max() + 1), artifacts.Sql, artifacts.Snapshot) : null;
     }
 

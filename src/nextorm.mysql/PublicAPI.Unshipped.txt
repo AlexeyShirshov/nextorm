@@ -5,3 +5,4 @@ NextORM.MySql.MySqlDataContext.MySqlDataContext(NextORM.Core.DataContextBuilder!
 static NextORM.MySql.MySqlDataContextOptionsBuilderExtensions.UseMySql(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 
 *REMOVED*override NextORM.MySql.MySqlDialect.SupportsSelectWhereMinMax.get -> bool
+static NextORM.MySql.MySqlMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
