@@ -232,7 +232,8 @@ projection with `context.From(nested)`. Both forms materialize the same
 source for the current variant. See [Read a deferred PostgreSQL table in a variant batch](25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch).
 
 For a PostgreSQL `UPDATE … FROM … RETURNING` CTE, build the update from two
-`batch.From<T>()` sources, then register a single read of its returned rows.
+`batch.From<T>()` sources, then register the read of its returned rows first.
+You can add one ordinary table read using `batch.From<T>()` as the next step.
 See [Read updated rows in a PostgreSQL variant batch](25-sql-batch.md#read-updated-rows-in-a-postgresql-variant-batch).
 
 For SQL Server, use `SqlServerVariantVariables.For(batch)` inside the `ExecuteVariantBatch`

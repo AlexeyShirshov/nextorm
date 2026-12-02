@@ -457,8 +457,9 @@ nested shapes, references to `work` created with `Create`, or data-modifying
 CTEs. See [Read a deferred PostgreSQL table in a variant batch](25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch).
 
 For PostgreSQL, the manual variant batch can also run one `UPDATE … FROM …
-RETURNING` CTE and read its returned rows per variant. The update and read
-stay in the group's batch on one session. See [Read updated rows in a PostgreSQL variant batch](25-sql-batch.md#read-updated-rows-in-a-postgresql-variant-batch).
+RETURNING` CTE and read its returned rows first, with an optional ordinary
+table read in the same variant. The update and both reads stay in the group's
+batch on one session. See [Read updated rows in a PostgreSQL variant batch](25-sql-batch.md#read-updated-rows-in-a-postgresql-variant-batch).
 
 On SQL Server, the manual `ExecuteVariantBatch` entry also supports managed integer variables
 inside an eligible group's single batch and session. Use `SqlServerVariantVariables.For(batch)`

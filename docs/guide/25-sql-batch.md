@@ -493,8 +493,9 @@ managed `work` table created with `Create`, or data-modifying CTEs.
 
 ### Read updated rows in a PostgreSQL variant batch
 
-On PostgreSQL, use a single result query per variant to read the rows returned
-by one top-level `UPDATE … FROM … RETURNING` CTE. For example, given mapped
+On PostgreSQL, register a read of one top-level `UPDATE … FROM … RETURNING`
+CTE first. You can follow it with one ordinary table read in the same variant.
+For example, given mapped
 `Target` and `Delta` entities with one matching row per key:
 
 ```csharp
@@ -509,11 +510,16 @@ var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
         .Returning(row => new { row.Item1.Id, row.Item1.Value });
     batch.AddQuery(context.With("updated", update).From("updated")
         .Select(row => row.Value));
+    var readId = id == 3 ? 5 : 3;
+    batch.AddQuery(batch.From<Target>().Where(row => row.Id == readId)
+        .Select(row => row.Value));
 });
 ```
 
-Both inputs inherit the declaration's variant. `From("updated")` reads the
-rows returned by that update, not a table named `updated`. Variants on the
+Both update inputs and the follow-up read inherit the declaration's variant.
+`From("updated")` reads the rows returned by that update, not a table named
+`updated`. The second result comes from the ordinary `Target` table for that
+variant. Read the result sets in variant order, then step order. Variants on the
 same compatible connection execute in one batch on one session. This form
 does not cover other modifying CTEs or nested references to a managed `work`
 table. An ordinary CTE query does not fan out.

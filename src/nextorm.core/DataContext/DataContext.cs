@@ -2181,6 +2181,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             fragment.RequireComplete();
             IConnectionManager? manager = null;
             var kind = BatchKind(fragment.Steps);
+            var followsReturningUpdate = false;
             for (var i = 0; i < fragment.Steps.Count; i++)
             {
                 var step = fragment.Steps[i];
@@ -2191,15 +2192,27 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                         throw new ArgumentException("Use queries from the batch's context.", nameof(configure));
                     if (!source.IsPrepared)
                         source.PrepareCommand(false, CancellationToken.None);
+                    if (followsReturningUpdate &&
+                        (!ReferenceEquals(step.Query, source) || source.MappingVariant != variant ||
+                         !IsSimpleOrderedReadShape(source, variant) || source.Ctes is { Count: > 0 } ||
+                         source.RouteEntityType is null ||
+                         source.From is { TemporarySource: not null } or { SubQuery: not null } ||
+                         source.HasTemporarySource()))
+                        throw new NotSupportedException("An ordered UPDATE RETURNING read can only be followed by a scoped table read.");
+
                     if (source.HasDataModifyingCte)
                     {
                         // The returned-row SELECT is unscoped by default. Its single
                         // modifying declaration owns the scope and must use a writer.
-                        if (fragment.Steps.Count != 1 || !ReferenceEquals(step.Query, source) ||
+                        if (i != 0 || fragment.Steps.Count > 2 ||
+                            (fragment.Steps.Count == 2 && fragment.Steps[1].Query is null) ||
+                            !ReferenceEquals(step.Query, source) ||
                             !IsOrderedReturningUpdateRead(source, variant))
                             throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
 
-                        manager = ManagerFor(variant, CommandRouteSources.Collect(source), CommandKind.Write);
+                        kind = CommandKind.Write;
+                        manager = ManagerFor(variant, CommandRouteSources.Collect(source), kind);
+                        followsReturningUpdate = true;
                         continue;
                     }
                     if (source.HasTemporarySource())
