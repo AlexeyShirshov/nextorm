@@ -32,7 +32,8 @@ internal static class SqlServerMigrationDiff
         => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
 
     internal static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false)
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
+        SqlServerMigrationForeignKey? foreignKey = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
@@ -126,9 +127,13 @@ internal static class SqlServerMigrationDiff
         if (hasReplacement && statements.Count != 2)
             throw new NotSupportedException("SqlServer reviewable column replacement must be the only transition in the migration.");
 
+        var previousKeys = root.TryGetProperty("ForeignKeys", out var keys)
+            ? keys.Deserialize<SqlServerMigrationForeignKey[]>() ?? throw new JsonException("Expected SQL Server foreign keys.")
+            : [];
+        var targetKeys = SqlServerMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements);
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
-                JsonSerializer.Serialize(new { Provider = "sqlserver", Tables = desired }) + "\n");
+                SqlServerMigrationForeignKeys.Snapshot(desired, targetKeys));
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

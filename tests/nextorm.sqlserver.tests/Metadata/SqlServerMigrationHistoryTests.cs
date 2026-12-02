@@ -7,6 +7,68 @@ namespace NextORM.SqlServer.Tests;
 
 public sealed class SqlServerMigrationHistoryTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Explicit_foreign_key_is_additive_and_survives_disabling_management(bool existing)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var sql = root.CreateSubdirectory("sql").FullName;
+            var snapshots = root.CreateSubdirectory("snapshots").FullName;
+            var options = new DataContextBuilder();
+            Type[] models = [typeof(Base), typeof(Principal)];
+            var key = new SqlServerMigrationForeignKey("stock_parent", "dbo", "stock", "stored_number",
+                "dbo", "parents", "id");
+            void Save((long Version, string Sql, string Snapshot) value)
+            {
+                File.WriteAllText(Path.Combine(sql, $"{value.Version}_generated.sql"), value.Sql);
+                File.WriteAllText(Path.Combine(snapshots, $"{value.Version}_generated.snapshot.json"), value.Snapshot);
+            }
+
+            var initial = SqlServerMigrationHistory.Generate(options, sql, snapshots, false, models)!.Value;
+            initial.Sql.Should().NotContain("FOREIGN KEY");
+            const string manual = "-- +goose Up\nALTER TABLE [dbo].[stock] ADD CONSTRAINT [manual_parent] FOREIGN KEY ([stored_number]) REFERENCES [dbo].[parents] ([id]);\n";
+            var manualPath = Path.Combine(sql, "2_manual.sql");
+            if (existing)
+            {
+                Save(initial);
+                File.WriteAllText(manualPath, manual);
+            }
+
+            var generated = SqlServerMigrationHistory.GenerateWithForeignKey(options, sql, snapshots, key, models)!.Value;
+            generated.Version.Should().Be(existing ? 3 : 1);
+            generated.Sql.Should().Contain("ADD CONSTRAINT [stock_parent] FOREIGN KEY ([stored_number]) REFERENCES [dbo].[parents] ([id])")
+                .And.NotContain("DROP").And.NotContain("manual_parent");
+            generated.Sql.Contains("CREATE TABLE", StringComparison.Ordinal).Should().Be(!existing);
+            generated.Snapshot.Should().Contain("\"ForeignKeys\"").And.Contain("\"stock_parent\"");
+            Save(generated);
+            SqlServerMigrationHistory.GenerateWithForeignKey(options, sql, snapshots, key, models).Should().BeNull();
+            var expanded = SqlServerMigrationHistory.Generate(options, sql, snapshots, false, typeof(Expanded), typeof(Principal))!.Value;
+            expanded.Sql.Should().NotContain("CONSTRAINT");
+            expanded.Snapshot.Should().Contain("\"stock_parent\"");
+            if (existing)
+                File.ReadAllText(manualPath).Should().Be(manual);
+
+            var invalid = key with { PrincipalColumn = "missing" };
+            FluentActions.Invoking(() => SqlServerMigrationHistory.GenerateWithForeignKey(options, sql, snapshots, invalid, models))
+                .Should().Throw<NotSupportedException>().WithMessage("*SQL Server foreign key 'stock_parent'*parents.missing*single-column primary key*");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [SqlTable("parents")]
+    public sealed class Principal
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public long Id { get; set; }
+    }
+
     [Fact]
     public void Offline_ambiguous_column_rename_warns_and_accepts_the_unedited_target_snapshot()
     {

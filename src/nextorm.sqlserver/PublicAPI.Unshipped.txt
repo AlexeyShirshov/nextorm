@@ -28,3 +28,28 @@ static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServ
 
 *REMOVED*override NextORM.SqlServer.SqlServerDialect.SupportsSelectWhereMinMax.get -> bool
 static NextORM.SqlServer.SqlServerMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+NextORM.SqlServer.SqlServerMigrationForeignKey
+NextORM.SqlServer.SqlServerMigrationForeignKey.<Clone>$() -> NextORM.SqlServer.SqlServerMigrationForeignKey!
+NextORM.SqlServer.SqlServerMigrationForeignKey.Deconstruct(out string! Name, out string! DependentSchema, out string! DependentTable, out string! DependentColumn, out string! PrincipalSchema, out string! PrincipalTable, out string! PrincipalColumn) -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentColumn.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentColumn.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentSchema.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentSchema.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentTable.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.DependentTable.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.Equals(NextORM.SqlServer.SqlServerMigrationForeignKey? other) -> bool
+NextORM.SqlServer.SqlServerMigrationForeignKey.Name.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.Name.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.SqlServerMigrationForeignKey(string! Name, string! DependentSchema, string! DependentTable, string! DependentColumn, string! PrincipalSchema, string! PrincipalTable, string! PrincipalColumn) -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalColumn.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalColumn.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalSchema.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalSchema.init -> void
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalTable.get -> string!
+NextORM.SqlServer.SqlServerMigrationForeignKey.PrincipalTable.init -> void
+override NextORM.SqlServer.SqlServerMigrationForeignKey.Equals(object? obj) -> bool
+override NextORM.SqlServer.SqlServerMigrationForeignKey.GetHashCode() -> int
+override NextORM.SqlServer.SqlServerMigrationForeignKey.ToString() -> string!
+static NextORM.SqlServer.SqlServerMigrationForeignKey.operator !=(NextORM.SqlServer.SqlServerMigrationForeignKey? left, NextORM.SqlServer.SqlServerMigrationForeignKey? right) -> bool
+static NextORM.SqlServer.SqlServerMigrationForeignKey.operator ==(NextORM.SqlServer.SqlServerMigrationForeignKey? left, NextORM.SqlServer.SqlServerMigrationForeignKey? right) -> bool
+static NextORM.SqlServer.SqlServerMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.SqlServer.SqlServerMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?

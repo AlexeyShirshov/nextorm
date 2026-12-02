@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using NextORM.Core;
 
 namespace NextORM.SqlServer;
@@ -17,17 +16,27 @@ public static class SqlServerMigrationHistory
     /// <returns>The next version, SQL and snapshot; null when no changes are needed.</returns>
     public static (long Version, string Sql, string Snapshot)? Generate(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
-        => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, false, models);
+        => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, false, models, null);
 
     /// <summary>Generates additive migrations when affected tables will remain empty through application.</summary>
     /// <remarks>Pause writes and verify emptiness before applying; required additions have no backfill.</remarks>
     public static (long Version, string Sql, string Snapshot)? GenerateForEmptyTables(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
-        => GenerateCore(options, migrationDirectory, snapshotDirectory, false, true, models);
+        => GenerateCore(options, migrationDirectory, snapshotDirectory, false, true, models, null);
+
+    /// <summary>Generates an offline migration with one explicitly managed SQL Server foreign key.</summary>
+    /// <remarks>Existing rows must satisfy the constraint when goose applies the migration.</remarks>
+    public static (long Version, string Sql, string Snapshot)? GenerateWithForeignKey(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        SqlServerMigrationForeignKey foreignKey, params Type[] models)
+    {
+        ArgumentNullException.ThrowIfNull(foreignKey);
+        return GenerateCore(options, migrationDirectory, snapshotDirectory, false, false, models, foreignKey);
+    }
 
     private static (long Version, string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects,
-        bool requireEmptyTables, Type[] models)
+        bool requireEmptyTables, Type[] models, SqlServerMigrationForeignKey? foreignKey)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
@@ -60,8 +69,10 @@ public static class SqlServerMigrationHistory
             var tables = models.Select(model => SqlServerMigrationSchema.Project(model, options))
                 .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
             SqlServerMigrationDiff.Index(tables);
-            var sql = "-- +goose Up\n" + string.Join("\n", tables.Select(SqlServerMigrationSchema.CreateTable)) + "\n";
-            return Pack(1, sql, JsonSerializer.Serialize(new { Provider = "sqlserver", Tables = tables }) + "\n");
+            var statements = tables.Select(SqlServerMigrationSchema.CreateTable).ToList();
+            var keys = SqlServerMigrationForeignKeys.Add(tables, [], foreignKey, statements);
+            var sql = "-- +goose Up\n" + string.Join("\n", statements) + "\n";
+            return Pack(1, sql, SqlServerMigrationForeignKeys.Snapshot(tables, keys));
         }
 
         if (snapshots.Count == 0)
@@ -70,7 +81,7 @@ public static class SqlServerMigrationHistory
         var snapshot = ReadSnapshot(snapshots[snapshots.Keys.Max()]);
         var migration = removeObjects
             ? SqlServerMigrationDiff.GenerateRemovals(options, snapshot, models)
-            : SqlServerMigrationDiff.GenerateCore(options, snapshot, models, removalsOnly: false, requireEmptyTables);
+            : SqlServerMigrationDiff.GenerateCore(options, snapshot, models, removalsOnly: false, requireEmptyTables, foreignKey);
         return migration is { } artifacts ? Pack(checked(scripts.Keys.Max() + 1), artifacts.Sql, artifacts.Snapshot) : null;
     }
 

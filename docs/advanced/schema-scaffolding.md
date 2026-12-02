@@ -228,7 +228,8 @@ artifacts before applying. Target SQL Server schemas must already exist (`dbo`
 is the default). This supports ordinary non-sharded tables, new tables and nullable
 column additions. For removals without blocking dependencies, call separately with
 `removeObjects: true` and all remaining models. Review each data-loss warning and
-back up data. Down, rename, FK and complex changes are not generated.
+back up data. This call does not generate Down, renames, foreign keys, or complex changes.
+For explicit foreign-key management, see [model migrations](model-migrations.md#opt-in-to-a-sql-server-foreign-key).
 
 Set `GOOSE_DBSTRING` to a `sqlserver://…?database=…` DSN with the TLS settings required by the target server. Do not store credentials in migration history.
 

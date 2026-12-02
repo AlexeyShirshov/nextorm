@@ -73,3 +73,26 @@ constraint. Composite and cross-shard foreign keys are outside this workflow.
 Switch back to `Generate` to stop requesting the constraint. This does not drop or replace
 an existing constraint. The snapshot retains previously generated foreign keys; constraints
 created only in manual SQL remain outside generator management.
+
+## Opt in to a SQL Server foreign key
+
+Call `SqlServerMigrationHistory.GenerateWithForeignKey` instead of `Generate` and pass
+a `SqlServerMigrationForeignKey` with the constraint name and the mapped physical schema,
+table, and column names for both ends:
+
+```csharp
+var key = new SqlServerMigrationForeignKey(
+    "order_customer", "dbo", "orders", "customer_id", "dbo", "customers", "id");
+var migration = SqlServerMigrationHistory.GenerateWithForeignKey(
+    options, sqlDirectory, snapshotDirectory, key, typeof(Order), typeof(Customer));
+```
+
+Both tables must be ordinary managed tables in the same database. The columns must have
+the same SQL Server storage type, and the referenced column must be the sole primary-key
+column. Generation works offline; before applying with goose to existing tables, verify
+that existing rows satisfy the constraint. Choose a name unique within the dependent table’s schema, including manually created
+constraints. Composite and cross-shard foreign keys are outside this workflow.
+
+Switch back to `Generate` to stop requesting the constraint. This does not drop or replace
+an existing constraint. The snapshot retains previously generated foreign keys; constraints
+created only in manual SQL remain outside generator management.
