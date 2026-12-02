@@ -32,7 +32,8 @@ public static class SqliteAdditiveMigration
         => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
 
     internal static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false)
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
+        SqliteMigrationForeignKey? requestedKey = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
@@ -51,6 +52,16 @@ public static class SqliteAdditiveMigration
             .OrderBy(table => table.Table, StringComparer.Ordinal).ToArray();
         var oldByName = Index(previous, allowEmpty: removalsOnly);
         var newByName = Index(desired, allowEmpty: removalsOnly);
+        var existingKey = root.TryGetProperty("ForeignKey", out var keyElement)
+            ? keyElement.Deserialize<SqliteMigrationForeignKey>() ?? throw new JsonException("Expected a SQLite foreign key object.")
+            : null;
+        existingKey?.Validate(previous!);
+        existingKey?.Validate(desired);
+        if (requestedKey is not null && requestedKey != existingKey)
+        {
+            requestedKey.Validate(desired);
+            throw requestedKey.Refuse("adding or replacing a key after Initial is not automatic; adding a constraint to an existing column requires rebuilding the table");
+        }
         var statements = new List<string>();
 
         var hasReplacement = false;
@@ -127,7 +138,7 @@ public static class SqliteAdditiveMigration
 
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
-                JsonSerializer.Serialize(new { Tables = desired }) + "\n");
+                SqliteMigrationForeignKey.Snapshot(desired, existingKey));
     }
 
     internal static Dictionary<string, MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

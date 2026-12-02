@@ -54,12 +54,15 @@ public static class SqliteInitialMigration
         return new MigrationTable("main", table, columns);
     }
 
-    internal static string CreateTable(MigrationTable table)
+    internal static string CreateTable(MigrationTable table, SqliteMigrationForeignKey? key = null)
     {
         var definitions = table.Columns.Select(column => $"    {Define(column)}").ToList();
         var keys = table.Columns.Where(column => column.Key).Select(column => Quote(column.Name)).ToArray();
         if (keys.Length != 0)
             definitions.Add($"    PRIMARY KEY ({string.Join(", ", keys)})");
+
+        if (key is not null && table.Table == key.DependentTable)
+            definitions.Add($"    CONSTRAINT {Quote(key.Name)} FOREIGN KEY ({Quote(key.DependentColumn)}) REFERENCES {Quote(key.PrincipalTable)} ({Quote(key.PrincipalColumn)})");
 
         return $"CREATE TABLE {Qualify(table.Table)} (\n{string.Join(",\n", definitions)}\n);";
     }

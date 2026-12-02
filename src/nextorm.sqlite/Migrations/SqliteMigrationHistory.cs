@@ -17,17 +17,27 @@ public static class SqliteMigrationHistory
     /// <returns>The next version, SQL and snapshot; null when no changes are needed.</returns>
     public static (long Version, string Sql, string Snapshot)? Generate(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
-        => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, false, models);
+        => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, false, models, null);
 
     /// <summary>Generates additive migrations when affected tables will remain empty through application.</summary>
     /// <remarks>Pause writes and verify emptiness before applying; required additions have no backfill.</remarks>
     public static (long Version, string Sql, string Snapshot)? GenerateForEmptyTables(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
-        => GenerateCore(options, migrationDirectory, snapshotDirectory, false, true, models);
+        => GenerateCore(options, migrationDirectory, snapshotDirectory, false, true, models, null);
+
+    /// <summary>Opts in to one named single-column foreign key when generating SQLite Initial.</summary>
+    /// <remarks>An existing managed key is retained. Adding a key after Initial requires a manual migration.</remarks>
+    public static (long Version, string Sql, string Snapshot)? GenerateWithForeignKey(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        SqliteMigrationForeignKey foreignKey, params Type[] models)
+    {
+        ArgumentNullException.ThrowIfNull(foreignKey);
+        return GenerateCore(options, migrationDirectory, snapshotDirectory, false, false, models, foreignKey);
+    }
 
     private static (long Version, string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects,
-        bool requireEmptyTables, Type[] models)
+        bool requireEmptyTables, Type[] models, SqliteMigrationForeignKey? foreignKey)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
@@ -60,8 +70,9 @@ public static class SqliteMigrationHistory
             var tables = models.Select(model => SqliteInitialMigration.Project(model, options))
                 .OrderBy(table => table.Table, StringComparer.Ordinal).ToArray();
             SqliteAdditiveMigration.Index(tables);
-            var sql = "-- +goose Up\n" + string.Join("\n", tables.Select(SqliteInitialMigration.CreateTable)) + "\n";
-            return Pack(1, sql, JsonSerializer.Serialize(new { Tables = tables }) + "\n");
+            foreignKey?.Validate(tables);
+            var sql = "-- +goose Up\n" + string.Join("\n", tables.Select(table => SqliteInitialMigration.CreateTable(table, foreignKey))) + "\n";
+            return Pack(1, sql, SqliteMigrationForeignKey.Snapshot(tables, foreignKey));
         }
 
         if (snapshots.Count == 0)
@@ -70,7 +81,7 @@ public static class SqliteMigrationHistory
         var snapshot = ReadSnapshot(snapshots[snapshots.Keys.Max()]);
         var migration = removeObjects
             ? SqliteAdditiveMigration.GenerateRemovals(options, snapshot, models)
-            : SqliteAdditiveMigration.GenerateCore(options, snapshot, models, removalsOnly: false, requireEmptyTables);
+            : SqliteAdditiveMigration.GenerateCore(options, snapshot, models, removalsOnly: false, requireEmptyTables, foreignKey);
         return migration is { } artifacts ? Pack(checked(scripts.Keys.Max() + 1), artifacts.Sql, artifacts.Snapshot) : null;
     }
 

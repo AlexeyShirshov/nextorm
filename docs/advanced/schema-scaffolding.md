@@ -104,6 +104,21 @@ call with `removeObjects: true` and all remaining models. Review each warning. D
 not mix additions and removals in one call; the SQLite version and dependency
 restrictions above still apply. The generated SQL has no Down section.
 
+### Opt in to one foreign key in SQLite Initial
+
+With empty history, call `SqliteMigrationHistory.GenerateWithForeignKey` with the
+same directories and both model types. Pass a `SqliteMigrationForeignKey` with the
+constraint name and the physical dependent table, dependent column, principal table,
+and principal column names, in that order. Both tables must be ordinary managed
+tables in `main`, and the referenced column must be the single-column primary key.
+The constraint is in the generated CREATE TABLE and matching snapshot. Enable
+SQLite foreign key enforcement on connections that write data.
+
+Ordinary `Generate` does not introduce a foreign key. Returning to it after opting in
+retains the constraint and its snapshot metadata. The API never changes manual SQL
+or history. Adding a constraint to an existing column requires a manual table rebuild;
+the generator refuses it rather than emitting replacement SQL.
+
 ## Track PostgreSQL migration history
 
 Create dedicated `migrations/postgres` and `snapshots/postgres` directories for one
