@@ -122,6 +122,8 @@
       href: connecting-providers/overview.md
     - name: SQLite
       href: connecting-providers/sqlite.md
+    - name: libSQL
+      href: connecting-providers/libsql.md
     - name: SQL Server
       href: connecting-providers/sqlserver.md
     - name: PostgreSQL

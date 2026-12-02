@@ -2,6 +2,8 @@
   href: overview.md
 - name: SQLite
   href: sqlite.md
+- name: libSQL
+  href: libsql.md
 - name: SQL Server
   href: sqlserver.md
 - name: PostgreSQL

@@ -34,6 +34,7 @@
   <Project Path="src/nextorm.core/nextorm.core.csproj" />
   <Project Path="src/nextorm.entityframeworkcore/nextorm.entityframeworkcore.csproj" />
   <Project Path="src/nextorm.postgres/nextorm.postgres.csproj" />
+  <Project Path="src/nextorm.libsql/nextorm.libsql.csproj" />
   <Project Path="src/nextorm.sqlite/nextorm.sqlite.csproj" />
   <Project Path="src/nextorm.sqlserver/nextorm.sqlserver.csproj" />
   <Project Path="tests/nextorm.alias.tests/nextorm.alias.tests.csproj" />
@@ -46,5 +47,6 @@
   <Project Path="tests/nextorm.publicextensibility.tests/nextorm.publicextensibility.tests.csproj" />
   <Project Path="tests/nextorm.querycomponents/nextorm.querycomponents.csproj" />
   <Project Path="tests/nextorm.querycomponents.tests/nextorm.querycomponents.tests.csproj" />
+  <Project Path="tests/nextorm.libsql.tests/nextorm.libsql.tests.csproj" />
   <Project Path="tests/nextorm.sqlite.tests/nextorm.sqlite.tests.csproj" />
 </Solution>

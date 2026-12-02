@@ -71,6 +71,15 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     internal void ClearBatchExecutableCache(bool disposing) => _batchRunner.ClearCache(disposing);
 
+    private static DbConnection ExecutionConnection(IConnectionManager manager)
+    {
+        var connection = manager.GetConnection();
+        return connection is IExecutionConnectionAdapter adapter ? adapter.ExecutionConnection : connection;
+    }
+
+    private bool ReadAffectedRowsAfterReaderRelease
+        => _dialect() is not SqlDialectBase { ReadAffectedRowsAfterReaderRelease: false };
+
     internal int BatchExecutableCacheHits => _batchRunner.ExecutableCacheHits;
 
     /// <summary>
@@ -274,7 +283,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     {
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         connectionManager.EnsureConnectionOpen();
-        var conn = connectionManager.GetConnection();
+        var conn = ExecutionConnection(connectionManager);
 
         var lease = compiledQuery.Acquire(conn, _createParam, @params, _currentTransaction(connectionManager), _raiseCommandInitialized, boundValues);
 
@@ -293,7 +302,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     {
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         await connectionManager.EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
-        var conn = connectionManager.GetConnection();
+        var conn = ExecutionConnection(connectionManager);
 
         var lease = compiledQuery.Acquire(conn, _createParam, @params.AsSpan(), _currentTransaction(connectionManager), _raiseCommandInitialized, boundValues);
 
@@ -412,8 +421,22 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             // Ownership path 5/5 (raw/procedure): a fresh per-call command with no prepared state and
             // therefore no lease; the owner disposes it, and the finally covers a failed reader open.
             command = CreateRawCommand(commandText, parameters, commandType);
+            var drainZeroColumnResult = !ReadAffectedRowsAfterReaderRelease;
             var reader = RunReader(command, CommandBehavior.Default);
-            var owner = new CommandReaderOwner(command, reader, lease: null);
+            if (drainZeroColumnResult)
+            {
+                try
+                {
+                    if (reader.FieldCount == 0)
+                        while (reader.Read()) { }
+                }
+                catch
+                {
+                    reader.Dispose();
+                    throw;
+                }
+            }
+            var owner = new CommandReaderOwner(command, reader, lease: null, !drainZeroColumnResult);
             command = null;
             return owner;
         }
@@ -440,8 +463,22 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
                 commandType,
                 _currentTransaction(_connectionManager));
 
+            var drainZeroColumnResult = !ReadAffectedRowsAfterReaderRelease;
             var reader = await RunReaderAsync(command, CommandBehavior.Default, cancellationToken).ConfigureAwait(false);
-            var owner = new CommandReaderOwner(command, reader, lease: null);
+            if (drainZeroColumnResult)
+            {
+                try
+                {
+                    if (reader.FieldCount == 0)
+                        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) { }
+                }
+                catch
+                {
+                    await reader.DisposeAsync().ConfigureAwait(false);
+                    throw;
+                }
+            }
+            var owner = new CommandReaderOwner(command, reader, lease: null, !drainZeroColumnResult);
             command = null;
             return owner;
         }
@@ -479,7 +516,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             throw;
         }
 
-        return new CommandReaderOwner(lease.Command, reader, lease);
+        return new CommandReaderOwner(lease.Command, reader, lease, ReadAffectedRowsAfterReaderRelease);
     }
 
     /// <summary>Asynchronously opens a reader for a LOB command with the command's <see cref="CommandBehavior"/>.</summary>
@@ -505,7 +542,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             throw;
         }
 
-        return new CommandReaderOwner(lease.Command, reader, lease);
+        return new CommandReaderOwner(lease.Command, reader, lease, ReadAffectedRowsAfterReaderRelease);
     }
 
     /// <summary>
@@ -537,7 +574,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             throw;
         }
 
-        return new CommandReaderOwner(lease.Command, reader, lease);
+        return new CommandReaderOwner(lease.Command, reader, lease, ReadAffectedRowsAfterReaderRelease);
     }
 
     /// <summary>Asynchronously opens a plain multi-column reader for a prepared command with the command's own <see cref="CommandBehavior"/>.</summary>
@@ -563,7 +600,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             throw;
         }
 
-        return new CommandReaderOwner(lease.Command, reader, lease);
+        return new CommandReaderOwner(lease.Command, reader, lease, ReadAffectedRowsAfterReaderRelease);
     }
 
     /// <summary>Executes a mutation and returns the number of affected rows.</summary>
