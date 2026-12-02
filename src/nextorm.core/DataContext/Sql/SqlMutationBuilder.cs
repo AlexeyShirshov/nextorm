@@ -75,7 +75,7 @@ internal static class SqlMutationBuilder
             if (command.Source is not null)
                 RenderSourceInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, sourceSql, sourceParameters, parameters, keywordCase, overrideIdentity, emitConflictDoNothing, captureInto, metadataProvider, conflictPredicateSql);
             else if (command.Columns.Count == 0 && command.DynamicColumns is null)
-                RenderDefaultValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, keywordCase, captureInto, metadataProvider, conflictPredicateSql);
+                RenderDefaultValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, keywordCase, emitConflictDoNothing, captureInto, metadataProvider, conflictPredicateSql);
             else
             {
                 // Captured offsets describe this writer, not a later batch or identity wrapper.
@@ -163,6 +163,7 @@ internal static class SqlMutationBuilder
         InsertCommand command,
         IReadOnlyList<string>? returningColumns,
         KeywordCase keywordCase,
+        bool emitConflictDoNothing,
         OutputIntoClause? captureInto,
         IEntityMetadataProvider? metadataProvider,
         string? conflictPredicateSql)
@@ -173,6 +174,9 @@ internal static class SqlMutationBuilder
         AppendOutputClauses(writer, dialect, quoteIdentifiers, namingConvention, command.OutputInto, returningColumns, deleted: false, keywordCase, captureInto, command.MappingVariant, metadataProvider);
 
         writer.Append(dialect.MakeDefaultValues(keywordCase));
+
+        if (emitConflictDoNothing)
+            writer.Append(dialect.MakeOnConflictDoNothing(keywordCase));
 
         AppendInsertConflictSelect(writer, dialect, quoteIdentifiers, namingConvention, command, keywordCase, metadataProvider, conflictPredicateSql);
 

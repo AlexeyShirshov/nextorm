@@ -1,4 +1,5 @@
 #nullable enable
+NextORM.Core.InsertBuilder<TEntity>.OnConflictDoNothing() -> NextORM.Core.InsertBuilder<TEntity>!
 static NextORM.Core.RepositoryExtensions.JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Func<NextORM.Core.IDataContext!, TNext!>! create, NextORM.Core.IRepository<TJoinEntity>! source, NextORM.Core.JoinType joinType) -> TNext!
 static NextORM.Core.RepositoryExtensions.JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Func<NextORM.Core.IDataContext!, TNext!>! create, NextORM.Core.IRepository<TJoinEntity>! source, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, NextORM.Core.JoinType joinType) -> TNext!
 NextORM.Core.VariantTemporaryBatch.CreateView<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
