@@ -74,6 +74,8 @@ public class SqliteDataContext : DataContext, IBulkInsertPortableScope, IBatchTi
     /// <inheritdoc/>
     public override ISqlDialect Dialect => SqliteDialect.Instance;
 
+    internal override bool SupportsOrderedVariantBatch => true;
+
     /// <summary>
     /// SQLite has no time-of-day type: a duration is an <c>INTEGER</c> tick count and a formatted value is
     /// <c>TEXT</c>. Reading either into a <see cref="TimeOnly"/> would reinterpret an integer or parse a

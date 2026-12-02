@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using System.Collections;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using static NextORM.Core.BatchExecutableCache;
 
@@ -111,6 +112,7 @@ internal sealed class BatchRunner
 
     private TResult RunReader<TState, TResult>(BatchPlan plan, IConnectionManager manager, TState state, Func<DbDataReader, BatchPlan, TState, TResult> read)
     {
+        using var ambient = new BatchActivityBoundary(Activity.Current);
         CheckDisposed();
         manager.EnsureConnectionOpen();
         var executable = Acquire(manager, plan, out var bucket);
@@ -132,6 +134,7 @@ internal sealed class BatchRunner
 
     private async Task<TResult> RunReaderAsync<TState, TResult>(BatchPlan plan, IConnectionManager manager, TState state, Func<DbDataReader, BatchPlan, TState, CancellationToken, Task<TResult>> read, CancellationToken token)
     {
+        using var ambient = new BatchActivityBoundary(Activity.Current);
         CheckDisposed();
         await manager.EnsureConnectionOpenAsync(token).ConfigureAwait(false);
         var executable = Acquire(manager, plan, out var bucket);
@@ -139,7 +142,9 @@ internal sealed class BatchRunner
         try
         {
             TResult result;
-            var reader = await executable.ExecuteReaderAsync(token).ConfigureAwait(false);
+            DbDataReader reader;
+            using (QueryActivities.Source.StartActivity(QueryActivities.BatchExecute))
+                reader = await executable.ExecuteReaderAsync(token).ConfigureAwait(false);
             await using (reader.ConfigureAwait(false))
                 result = await read(reader, plan, state, token).ConfigureAwait(false);
             completed = !token.IsCancellationRequested;
@@ -160,13 +165,16 @@ internal sealed class BatchRunner
     /// <returns>The result rows.</returns>
     public async IAsyncEnumerable<TResult> RunStream<TResult>(BatchPlan plan, Func<IDataRecord, TResult> mapper, [EnumeratorCancellation] CancellationToken cancellationToken, IConnectionManager connectionManager)
     {
+        using var ambient = new BatchActivityBoundary(Activity.Current);
         CheckDisposed();
         await connectionManager.EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
         var executable = Acquire(connectionManager, plan, out var bucket);
         var completed = false;
         try
         {
-            var reader = await executable.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            DbDataReader reader;
+            using (QueryActivities.Source.StartActivity(QueryActivities.BatchExecute))
+                reader = await executable.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             await using (reader.ConfigureAwait(false))
             {
                 await ResultSetNavigator.AdvanceToResultSetAsync(reader, cancellationToken).ConfigureAwait(false);
@@ -183,6 +191,18 @@ internal sealed class BatchRunner
     }
 
     internal void ClearCache(bool disposing) => _executables.Clear(disposing);
+
+    // The driver's child may remain alive until the reader is disposed; stopping it later
+    // can restore the already-stopped send span. Keep the send span's stop point at reader
+    // return, and restore the caller's ambient activity after all provider resources unwind.
+    private readonly struct BatchActivityBoundary(Activity? parent) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (!ReferenceEquals(Activity.Current, parent))
+                Activity.Current = parent;
+        }
+    }
 
     internal int ExecutableCacheHits => _executables.Hits;
 
@@ -278,7 +298,15 @@ internal sealed class BatchRunner
                         && command.Parameters.Contains(parameter.Name))
                         continue;
 
-                    command.Parameters.Add(_createParamAware(command, parameter.Name, parameter.Value));
+                    var bound = _createParamAware(command, parameter.Name, parameter.Value);
+                    if (parameter.IsBatchProcedureInput)
+                    {
+                        if (parameter.DbType is { } type)
+                            bound.DbType = type;
+                        if (parameter.Size is int size)
+                            bound.Size = size;
+                    }
+                    command.Parameters.Add(bound);
                 }
         }
     }
@@ -376,6 +404,9 @@ internal sealed class BatchRunner
             if (i < materializers.Count - 1 && !ResultSetNavigator.MoveToNextResultSet(reader))
                 throw MissingResultSet(plan, i + 1);
         }
+
+        if (plan.DrainTrailingEffects && ResultSetNavigator.MoveToNextResultSet(reader))
+            throw new InvalidOperationException("The variant batch produced an undeclared result set.");
 
         // The driver reports one affected-row total for the whole batch; the reader is still owned by
         // the caller's using, so this only reads metadata (no release, no ownership change).

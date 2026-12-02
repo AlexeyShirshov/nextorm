@@ -90,6 +90,7 @@ Nextorm не создаёт объект результата для каждо�
 - [Интерцепторы](infrastructure/02-interceptors.md)
 - [Конвертеры значений и JSON-колонки](infrastructure/03-value-converters.md)
 - [Логирование](infrastructure/04-logging.md)
+- [Телеметрия](infrastructure/06-telemetry.md)
 
 ### Скалярные функции
 

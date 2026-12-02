@@ -413,6 +413,65 @@ Order[] first = context.From<Order>().AcrossBuckets().OrderBy(order => order.Id)
 result one vector at a time in bucket order, sequentially, so a large fan-out does not have to
 materialize every bucket at once.
 
+### Read selected buckets or run a manual variant batch
+
+Use a SQLite context for these calls. If buckets 3 and 5 resolve to one connection, select just
+those buckets or use the manual variant entry for the same read:
+
+```csharp
+var vectors = context.From<Order>().AcrossBuckets([3, 5], parallelism: null)
+    .Select(order => order.Id).ToList();
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+    batch.AddQuery(batch.From<Order>().Select(order => order.Id)));
+```
+
+The selected fan-out preserves the supplied bucket order. Eligible reads share the same batch
+planner and executor as the manual variant call. In the manual call, SQLite variants on the same
+connection share one batch. Groups on different connections can run in parallel. Steps preserve
+their order within each variant, and result sets follow the input variant order regardless of
+completion order. There is no global execution order or transaction across connections.
+For managed temporary tables and verbatim `Raw`, use the manual entry described
+in [Executing statements in one batch](25-sql-batch.md). Typed managed table steps
+use separate internal names for each variant. The direct PostgreSQL deferred
+read described here also uses a separate internal name for each variant.
+`Raw` doesn't resolve those names; its effects remain in the shared SQL session.
+
+For MySQL and MariaDB, the same manual and selected-`AcrossBuckets` read calls use the common
+batch planner and executor when buckets 3 and 5 share a shard connection. Each call sends one
+joined SQL command in that session. To manage a temporary table, use the manual
+[`Create` declaration](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
+The table's internal name is isolated; `Raw` effects remain in the shared session.
+
+For a SQLite or PostgreSQL group's managed temporary view, use `CreateView`, `Read`, and `Drop` in the manual
+`ExecuteVariantBatch` entry. The group's connection stays the same; distinct internal names
+isolate the views. `Raw` runs in that session and its effects are not isolated. The definition
+does not take bound parameters. For PostgreSQL, the compatible group uses one native batch on one
+connection. See the [managed view example](25-sql-batch.md#read-a-managed-temporary-view-in-a-sqlite-variant-batch).
+
+On PostgreSQL, a direct read of a deferred `AsTempTable()` source declared
+inside the variant batch keeps its drop, creation, and read on the same
+connection. Register the read with `AddQuery(context.From(source).Select(...))`;
+you don't pass the variant again. A single derived projection over that read
+also uses the same variant source and connection. This doesn't cover other
+nested shapes, references to `work` created with `Create`, or data-modifying
+CTEs. See [Read a deferred PostgreSQL table in a variant batch](25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch).
+
+For PostgreSQL, the manual variant batch can also run one `UPDATE … FROM …
+RETURNING` CTE and read its returned rows first, with an optional ordinary
+table read in the same variant. The update and both reads stay in the group's
+batch on one session. See [Read updated rows in a PostgreSQL variant batch](25-sql-batch.md#read-updated-rows-in-a-postgresql-variant-batch).
+
+You can also create `work`, read the update's `RETURNING` rows, read that same
+`work` with `ReadNested`, and drop it. Each compatible group still uses one
+batch and one session. NextORM isolates each variant's managed table by name,
+not by allocating more sessions. See
+[Read a managed work table after a PostgreSQL update CTE](25-sql-batch.md#read-a-managed-work-table-after-a-postgresql-update-cte).
+
+On SQL Server, the manual `ExecuteVariantBatch` entry also supports managed integer variables
+inside an eligible group's single batch and session. Use `SqlServerVariantVariables.For(batch)`
+in the declaration. Only the managed variable names are isolated; `Raw` effects remain in the
+group's session. See the [SQL Server variable example](25-sql-batch.md#use-managed-integer-variables-in-a-sql-server-variant-batch).
+
 ## Execution and parallelism
 
 The fan-out groups buckets by their owning shard:
@@ -466,19 +525,20 @@ context.PinHost("sharding", "pg-2");
 
 The topology name sharding rules refer to is `"sharding"`.
 
-A batch and a lazy temporary table are one session each, so they are routed as a unit: a batch whose
-steps all belong to one bucket runs on that bucket's shard, and a temporary-table read of bucket `b`
-must give its source query the variant `b` as well — the `CREATE ... AS SELECT` and the read then share the
-shard ([One batch, one topology](34-routing-data-to-topologies.md#one-batch-one-topology)).
-When you build a batch with `CreateBatchBuilder()`, run one batch per bucket: the builder rejects
-steps from different buckets.
+With `CreateBatchBuilder()`, run one batch per bucket: the ordinary builder rejects steps from
+different buckets. When reading a lazy temporary table for bucket `b`, give the source query the
+same variant so the `CREATE ... AS SELECT` and read share a session
+([One batch, one topology](34-routing-data-to-topologies.md#one-batch-one-topology)).
+With `ExecuteVariantBatch`, one physical batch uses one session per connection group; a single
+call can use one or several such groups. `Raw` runs in its group's session and its effects there
+are not isolated by variant.
 
 ## Limitations
 
 - Fan-out results are per-bucket vectors. Global `ORDER BY`, `LIMIT`/`OFFSET`, `DISTINCT` and aggregates
   across buckets are not composed: combine the vectors on the client.
-- A fan-out spans several connections, so it is not covered by one transaction and the bucket statements
-  are not atomic with each other.
+- A fan-out can use one connection or several. When it uses several, there is no transaction or
+  atomicity across connections.
 - Data migration during rebalancing, distributed transactions (2PC) and online shard-count changes that
   keep a bucket table on the old server are out of scope.
 - A `params`-supplied value that only exists at execution time cannot be extracted from the predicate;

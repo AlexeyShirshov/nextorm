@@ -6,5 +6,7 @@
   href: 03-value-converters.md
 - name: Logging
   href: 04-logging.md
+- name: Telemetry
+  href: 06-telemetry.md
 - name: NativeAOT
   href: 05-nativeaot.md

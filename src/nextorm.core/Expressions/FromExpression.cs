@@ -179,6 +179,8 @@ public sealed class FromExpression
      /// identifier-quoted, unlike every other physical table source.
      /// </summary>
      internal bool IsTableVariableSource { get; init; }
+
+     internal object? BatchTableVariableOwner { get; init; }
      /// <summary>
      /// Optional provider-specific hint attached to this derived-table source, or <c>null</c> when it has
      /// none. Set through <c>FromOptions.WithSubQueryHint</c>. Only dialects with an inline hint
@@ -271,6 +273,7 @@ public sealed class FromExpression
           SourceBinding = sourceBinding ?? source.SourceBinding;
           RecursiveOwner = source.RecursiveOwner;
           IsTableVariableSource = source.IsTableVariableSource;
+          BatchTableVariableOwner = source.BatchTableVariableOwner;
           BindOccurrenceByParameter = source.BindOccurrenceByParameter;
      }
 
@@ -301,7 +304,13 @@ public sealed class FromExpression
      /// metadata-cached source stays shared. A <c>null</c> argument keeps the current value.
      /// </summary>
      internal FromExpression WithOverrides(string? tableName, string? schema, string? database, string? server, string? tableExpression)
-          => new(this, tableName, schema, database, server, tableExpression);
+     {
+          if (BatchTableVariableOwner is not null && (tableName is not null || schema is not null
+               || database is not null || server is not null || tableExpression is not null))
+               throw new NotSupportedException("A batch table variable source cannot be renamed, qualified, or replaced.");
+
+          return new(this, tableName, schema, database, server, tableExpression);
+     }
 
      /// <summary>
      /// Returns a copy of this source carrying <paramref name="binding"/>; the original is not mutated so

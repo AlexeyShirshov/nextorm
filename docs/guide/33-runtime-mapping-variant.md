@@ -61,12 +61,17 @@ the variant prefix (`MappingVariant.ParameterPrefix`), and DML renders the varia
   same way.
 - **Plans** are keyed by the variant as well: the same query text is reused for the same variant and never
   reused across variants, including through the value-free plan-reuse shortcuts.
-- **Parameter names** get the variant prefix (`MappingVariant.ParameterPrefix`, for example `acme_`), so two
-  variants in one batch cannot collide: `... where total > $acme_minimum`.
+- **Parameter names** get the variant prefix (`MappingVariant.ParameterPrefix`, for example `acme_`):
+  `... where total > $acme_minimum`.
 - **DML** renders the variant's target and columns: insert, update, delete and truncate all resolve their
   variant before the statement is built.
 - **The connection is not part of a mapping variant.** A variant maps names on the context's own connection;
   reaching another server is a separate layer.
+
+When `AcrossBuckets()` batches reads, it can send queries with different bucket variants over the
+same shard connection. Each query keeps its own mapping and parameter prefix. An explicit
+`CreateBatchBuilder()` batch requires one mapping variant across its routed steps, even if two
+variants would use the same connection. See [Mapping variants and connections in a batch](25-sql-batch.md#mapping-variants-and-connections).
 
 ## A tenant variant
 
@@ -188,6 +193,58 @@ For queries and regular mutations, omit the variant when the resolver already se
 `incoming.Tenant` does not select the merge target: without an explicit variant,
 `CreateMergeBuilder` resolves the variant from the entity **type**. For a sharded merge, pass the
 bucket variant explicitly.
+
+## Run a batch for explicit SQLite variants
+
+Use a SQLite context for this synchronous example. Pass the variants to the batch rather than
+attaching a variant to each step:
+
+```csharp
+var rows = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+    batch.AddQuery(batch.From<Order>().Select(order => order.Id)));
+```
+
+Variants on the same connection share one batch. Groups on different connections can run in
+parallel. Within each variant, NextORM preserves step order. Result sets follow the supplied
+variant order, not completion order. There is no global execution order or transaction across
+connections. When you use `Create`, each variant has its own managed temporary table.
+`AddQuery` registers a result query without executing SQL. The query in this SQLite example
+reads an existing table. On PostgreSQL, if the registered query directly reads a deferred
+`AsTempTable()` source as shown in the linked example, the batch drops and recreates that
+variant's temporary table before reading it. SQL passed to `Raw`
+isn't rewritten or isolated from other statements on that connection. For a complete example with
+temporary state and cleanup, see [Run one declaration for several SQLite variants](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
+
+On MySQL and MariaDB, use the same `ExecuteVariantBatch` entry with `Create` for managed temporary
+tables. Each variant gets a separate internal name and its own bound values in the group's
+shared session. SQL passed to `Raw` doesn't resolve the managed name or isolate its effects.
+See the [managed temporary-table example](25-sql-batch.md#run-one-declaration-for-several-sqlite-variants).
+
+For SQLite and PostgreSQL, `CreateView` uses a distinct internal view name per variant in the group's shared
+session. Use `Read` and `Drop` with the same logical name. Bound parameters are allowed in the
+read, not in the view definition. `Raw` does not resolve the managed name or isolate its own
+effects. See the [managed view example and PostgreSQL notes](25-sql-batch.md#read-a-managed-temporary-view-in-a-sqlite-variant-batch).
+
+On PostgreSQL, build `AsTempTable()` from a query scoped by `batch.From<T>()`
+inside the declaration, then use `context.From(source)` without specifying the
+variant again. You can read it directly or wrap the read in one derived
+projection with `context.From(nested)`. Both forms materialize the same
+source for the current variant. See [Read a deferred PostgreSQL table in a variant batch](25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch).
+
+For a PostgreSQL `UPDATE … FROM … RETURNING` CTE, build the update from two
+`batch.From<T>()` sources, then register the read of its returned rows first.
+You can add one ordinary table read using `batch.From<T>()` as the next step.
+See [Read updated rows in a PostgreSQL variant batch](25-sql-batch.md#read-updated-rows-in-a-postgresql-variant-batch).
+
+To read the current variant's managed `work` table instead, use `ReadNested`
+between the CTE result and `Drop`. It resolves the table declared by `Create`
+in that variant, without specifying a variant or a physical name again. See
+[Read a managed work table after a PostgreSQL update CTE](25-sql-batch.md#read-a-managed-work-table-after-a-postgresql-update-cte).
+
+For SQL Server, use `SqlServerVariantVariables.For(batch)` inside the `ExecuteVariantBatch`
+declaration to create managed integer variables. Distinct internal names, not separate
+sessions, isolate each variant's scalar and table variable. `Raw` still uses the group's shared
+session and retains its own effects. See [Use managed integer variables in a SQL Server variant batch](25-sql-batch.md#use-managed-integer-variables-in-a-sql-server-variant-batch).
 
 ## Limitations
 

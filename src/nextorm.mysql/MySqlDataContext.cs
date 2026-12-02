@@ -75,6 +75,11 @@ public class MySqlDataContext : DataContext, IBulkInsertExecutor, IBulkInsertNat
     /// <inheritdoc/>
     public override ISqlDialect Dialect => MySqlDialect.Instance;
 
+    internal override bool SupportsOrderedVariantBatch => true;
+
+    // Use one text protocol query for the whole group on both MySQL and MariaDB.
+    internal override bool VariantBatchUsesJoinedCommand => true;
+
     /// <summary>
     /// MySQL has no time of day: <c>TIME</c> is a signed duration that may be negative or exceed 24 h, so a
     /// <see cref="TimeOnly"/> projection would have to truncate or reject values the column legitimately

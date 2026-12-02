@@ -6,7 +6,7 @@
 
 ## Overview
 
-An interceptor is a small object registered on a context that receives callbacks around the work the context performs. nextorm ships two interceptor interfaces.
+An interceptor is a small object registered on a context that receives callbacks around the work the context performs. These two interfaces observe ADO.NET operations:
 
 The following table shows what each interface observes and which callbacks it receives:
 
@@ -63,10 +63,11 @@ a scoped interceptor is reused within its scope but differs across scopes; a sin
 a transient is resolved for each context. The container owns and disposes the interceptor. The builder
 never disposes an instance resolved from the container.
 
-The resolved object is attached to every interceptor interface it implements. A class that implements
-both [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor) and
-[`IConnectionInterceptor`](xref:NextORM.Core.IConnectionInterceptor) is observed by both pipelines.
-The type must be a closed reference type that implements at least one of these interfaces. An open
+The type must be a closed reference type that implements at least one of
+[`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor),
+[`IConnectionInterceptor`](xref:NextORM.Core.IConnectionInterceptor), or
+[`IQueryPreparationInterceptor`](xref:NextORM.Core.IQueryPreparationInterceptor).
+The resolved object joins each pipeline for which it implements the interface. An open
 generic type or a value-type `Type` is rejected immediately with `ArgumentException`; a `null`
 argument is rejected with `ArgumentNullException`.
 
@@ -154,6 +155,7 @@ The connection is opened lazily and reused, so `ConnectionOpening`/`ConnectionOp
 
 ## See also
 
+* [Telemetry](06-telemetry.md)
 * [Connections](01-connections.md)
 * [Query reuse: cache vs `PrepareBuffered`](../engine/03-plan-cache-and-reuse.md)
 * [Dependency injection](../getting-started/04-dependency-injection.md)
@@ -166,3 +168,28 @@ Source: `src/nextorm.core/Interceptors/IQueryInterceptor.cs`,
 `src/nextorm.core/DataContext/QueryExecutor.cs`,
 `src/nextorm.core/DataContext/Infrastructure/DbConnectionManager.cs`,
 `tests/nextorm.sqlite.tests/Interceptors/InterceptorTests.cs`.
+## Query preparation diagnostics
+
+Register an `IQueryPreparationInterceptor` on a `DataContextBuilder` with
+`AddPreparationInterceptor(instance)`. With a DI-backed builder, register the
+implementation in the service collection and call `AddInterceptor<T>()` in
+the context configuration. The application aggregates and exports the events.
+
+Select events with `Events` and request elapsed time separately with `TimedEvents`.
+A successful preparation reports one logical result (`Hit`, `Miss`, or `Bypass`).
+Physical probes and successful cache insertions have separate events, so they
+need not have the same counts as logical results. A failed preparation does not
+report a successful logical result. Subscriber failures do not replace query
+results. Durations do not depend on tracing or trace sampling.
+
+For tracing, subscribe to the `NextORM` activity source with `ActivityListener`
+or OpenTelemetry `AddSource("NextORM")`. Tracing requires no interceptor or
+context configuration. `IQueryInterceptor` still observes ordinary SQL
+commands, not batch execution.
+
+For supported native `DbBatch` and joined `DbCommand` transports,
+`nextorm.batch.prepare` ends before sending the batch, and
+`nextorm.batch.execute` spans one driver reader call, not row reads, result-set
+navigation, or mapping. `Prepare` and `ToSql` do not send the batch. Repeated
+execution of a prepared batch does not repeat preparation. There is no
+per-command span or separate batch metrics registration.

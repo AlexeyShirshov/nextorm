@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 900" role="img" aria-labelledby="title desc" xml:lang="ru">
+  <title id="title">SQL-батч: подготовка и один вызов драйвера</title>
+  <desc id="desc">Предложение #432, не выпущено. T5 измеряет построение плана и нужных материализаторов при прямом запуске или однократном Prepare; следующие запуски используют готовый план. T4 вложен в T5 только при фактической генерации SQL. Предпросмотр ToSql может генерировать SQL, но не выполняет батч. BatchRunner.Acquire выбирает и привязывает один DbBatch или один DbCommand. T6 измеряет один вызов драйвера до возврата ридера, ошибки или отмены. Чтение результатов вне T6. IQueryInterceptor не охватывает выполнение SQL-батча.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+  <style>
+    text { font: 20px "Segoe UI", Roboto, Arial, sans-serif; fill: #f1f5f9 }
+    .heading { font-size: 34px; font-weight: 700 }
+    .label { font-size: 23px; font-weight: 700 }
+    .note { fill: #cbd5e1 }
+    .code { font-family: Consolas, "DejaVu Sans Mono", monospace }
+    .trace { fill: #e9d5ff; font-weight: 700 }
+    .submit { fill: #a5f3fc; font-weight: 700 }
+    .status { fill: #fed7aa; font-weight: 700 }
+    .card { fill: #0e1729; stroke: #526783; stroke-width: 2 }
+    .link { fill: none; stroke: #94a3b8; stroke-width: 2.5 }
+  </style>
+  <rect x="1" y="1" width="1022" height="898" rx="20" fill="#0b1220" stroke="#2b3a55" stroke-width="2"/>
+  <text x="36" y="54" class="heading">SQL-батч: подготовка и один вызов драйвера</text>
+  <text x="36" y="87" class="status">#432 · Предложение, не выпущено</text>
+
+  <g class="link">
+    <path d="M196 191V228" marker-end="url(#arrow)"/>
+    <path d="M524 191V228" marker-end="url(#arrow)"/>
+    <path d="M364 379V423" marker-end="url(#arrow)"/>
+    <path d="M512 497V515H269V537" marker-end="url(#arrow)"/>
+    <path d="M512 515H755V537" marker-end="url(#arrow)"/>
+    <path d="M269 619V640H755V619"/>
+    <path d="M512 640V659" marker-end="url(#arrow)"/>
+    <path d="M512 763V787" marker-end="url(#arrow)"/>
+  </g>
+
+  <rect x="36" y="112" width="320" height="79" rx="12" class="card"/>
+  <text x="54" y="144" class="label">Прямой запуск</text>
+  <text x="54" y="173" class="note">Терминал готовит батч</text>
+
+  <rect x="372" y="112" width="304" height="79" rx="12" class="card"/>
+  <text x="390" y="144" class="label code">Prepare()</text>
+  <text x="390" y="173" class="note">Один раз, без отправки</text>
+
+  <rect x="692" y="112" width="296" height="130" rx="12" class="card"/>
+  <text x="710" y="144" class="label code">ToSql()</text>
+  <text x="710" y="173" class="note">Только предпросмотр</text>
+  <text x="710" y="200" class="note">Если строится SQL — <tspan class="trace">T4</tspan></text>
+  <text x="710" y="226" class="note">Батч не выполняется</text>
+
+  <rect x="36" y="230" width="640" height="149" rx="14" fill="#25163e" stroke="#c084fc" stroke-width="2"/>
+  <text x="54" y="263" class="trace code">T5 · nextorm.batch.prepare</text>
+  <text x="54" y="292">Движок строит план и нужные материализаторы</text>
+  <rect x="54" y="306" width="604" height="57" rx="9" fill="#18122c" stroke="#c084fc" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="70" y="329" class="trace code">T4 · nextorm.sql.render</text>
+  <text x="70" y="352" class="note">Вложен только там, где строится SQL</text>
+
+  <text x="383" y="408" class="note">При запуске; готовый план используется без нового <tspan class="trace">T5</tspan></text>
+  <rect x="36" y="425" width="952" height="72" rx="12" class="card"/>
+  <text x="512" y="454" text-anchor="middle" class="label code">BatchRunner.Acquire</text>
+  <text x="512" y="482" text-anchor="middle" class="note">Выбирает исполняемый объект и привязывает параметры</text>
+
+  <rect x="36" y="539" width="466" height="80" rx="12" class="card"/>
+  <text x="55" y="570" class="label">Один нативный <tspan class="code">DbBatch</tspan></text>
+  <text x="55" y="599" class="note">PostgreSQL, MySQL, MariaDB</text>
+  <rect x="522" y="539" width="466" height="80" rx="12" class="card"/>
+  <text x="541" y="570" class="label">Один <tspan class="code">DbCommand</tspan>: SQL через «;»</text>
+  <text x="541" y="599" class="note">SQLite, SQL Server</text>
+
+  <rect x="36" y="661" width="952" height="102" rx="14" fill="#082f3a" stroke="#22d3ee" stroke-width="2"/>
+  <text x="54" y="690" class="submit code">T6 · nextorm.batch.execute</text>
+  <text x="54" y="719">Один вызов: <tspan class="code">ExecuteReader</tspan> или <tspan class="code">ExecuteReaderAsync</tspan></text>
+  <text x="54" y="746" class="note">До возврата ридера, ошибки или отмены. Один T6 на батч, не на шаг или набор.</text>
+
+  <rect x="36" y="789" width="952" height="52" rx="12" class="card"/>
+  <text x="54" y="822">Вне T6: буферизация, чтение, <tspan class="code">NextResult</tspan> и перебор потока</text>
+  <text x="36" y="874" class="note"><tspan class="trace">T</tspan> — предлагаемые спаны NextORM. <tspan class="code">IQueryInterceptor</tspan> не охватывает выполнение батча.</text>
+</svg>

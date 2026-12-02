@@ -1,4 +1,42 @@
 #nullable enable
+static NextORM.Core.RepositoryExtensions.JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Func<NextORM.Core.IDataContext!, TNext!>! create, NextORM.Core.IRepository<TJoinEntity>! source, NextORM.Core.JoinType joinType) -> TNext!
+static NextORM.Core.RepositoryExtensions.JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Func<NextORM.Core.IDataContext!, TNext!>! create, NextORM.Core.IRepository<TJoinEntity>! source, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, NextORM.Core.JoinType joinType) -> TNext!
+NextORM.Core.VariantTemporaryBatch.CreateView<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
+NextORM.Core.DataContext.ExecuteVariantBatch(System.Collections.Generic.IReadOnlyList<NextORM.Core.MappingVariant>! variants, System.Action<NextORM.Core.VariantTemporaryBatch!>! configure) -> NextORM.Core.BatchResult!
+NextORM.Core.ShardBucketExtensions
+static NextORM.Core.ShardBucketExtensions.AcrossBuckets<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! source, System.Collections.Generic.IReadOnlyList<int>! buckets, int? parallelism) -> NextORM.Core.ShardQuery<TEntity>!
+NextORM.Core.VariantTemporaryBatch
+NextORM.Core.VariantTemporaryBatch.Variant.get -> NextORM.Core.MappingVariant
+NextORM.Core.VariantTemporaryBatch.From<TEntity>() -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.VariantTemporaryBatch.Create<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
+NextORM.Core.VariantTemporaryBatch.Raw(string! sql) -> void
+NextORM.Core.VariantTemporaryBatch.Update<TEntity, TValue>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, TValue value, System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>! predicate) -> void
+NextORM.Core.VariantTemporaryBatch.Read<TEntity, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection) -> void
+NextORM.Core.VariantTemporaryBatch.AddQuery<TResult>(NextORM.Core.QueryCommand<TResult>! query) -> void
+NextORM.Core.VariantTemporaryBatch.Drop(string! logicalName) -> void
+NextORM.Core.BatchBuilder.DeclareTableVariable<T>(string! variableName) -> NextORM.Core.BatchTableVariable<T>!
+NextORM.Core.BatchBuilder.CreateTempTable<T>(string! tableName) -> NextORM.Core.BatchTemporaryTable<T>!
+NextORM.Core.BatchBuilder.CreateTempTable<T>(string! tableName, System.Action<NextORM.Core.BatchTableVariableSchema<T>!>! configure) -> NextORM.Core.BatchTemporaryTable<T>!
+NextORM.Core.BatchBuilder.DeclareTableVariable<T>(string! variableName, System.Action<NextORM.Core.BatchTableVariableSchema<T>!>! configure) -> NextORM.Core.BatchTableVariable<T>!
+NextORM.Core.BatchBuilder.Delete<T>(NextORM.Core.BatchTableVariable<T>! variable, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchBuilder.From<T>(NextORM.Core.BatchTableVariable<T>! variable) -> NextORM.Core.EntityBuilder<T>!
+NextORM.Core.BatchBuilder.From<T>(NextORM.Core.BatchTemporaryTable<T>! table) -> NextORM.Core.EntityBuilder<T>!
+NextORM.Core.BatchBuilder.InsertInto<T, TColumns>(NextORM.Core.BatchTableVariable<T>! variable, System.Linq.Expressions.Expression<System.Func<T, TColumns>!>! columns) -> NextORM.Core.BatchTableVariableInsert<T>!
+NextORM.Core.BatchBuilder.InsertInto<T, TColumns>(NextORM.Core.BatchTemporaryTable<T>! table, System.Linq.Expressions.Expression<System.Func<T, TColumns>!>! columns) -> NextORM.Core.BatchTableVariableInsert<T>!
+NextORM.Core.BatchBuilder.Update<T, TValue>(NextORM.Core.BatchTableVariable<T>! variable, System.Linq.Expressions.Expression<System.Func<T, TValue>!>! column, TValue value, System.Linq.Expressions.Expression<System.Func<T, bool>!>! predicate) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchTableVariable<T>
+NextORM.Core.BatchTableVariableColumn
+NextORM.Core.BatchTableVariableColumn.DecimalPrecision(int precision, int scale) -> NextORM.Core.BatchTableVariableColumn!
+NextORM.Core.BatchTableVariableColumn.HasLength(int length) -> NextORM.Core.BatchTableVariableColumn!
+NextORM.Core.BatchTableVariableColumn.HasName(string! name) -> NextORM.Core.BatchTableVariableColumn!
+NextORM.Core.BatchTableVariableColumn.IsNullable(bool nullable) -> NextORM.Core.BatchTableVariableColumn!
+NextORM.Core.BatchTableVariableInsert<T>
+NextORM.Core.BatchTableVariableInsert<T>.FromProcedure(string! procedureName, params NextORM.Core.ProcedureParameter[]! arguments) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchTableVariableInsert<T>.FromSelect<TResult>(NextORM.Core.QueryCommand<TResult>! source) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchTableVariableInsert<T>.FromValues(T row) -> NextORM.Core.BatchBuilder!
+NextORM.Core.BatchTableVariableSchema<T>
+NextORM.Core.BatchTableVariableSchema<T>.Property<TValue>(System.Linq.Expressions.Expression<System.Func<T, TValue>!>! property) -> NextORM.Core.BatchTableVariableColumn!
+NextORM.Core.BatchTemporaryTable<T>
 static NextORM.Core.RepositoryExtensions.Truncate<TEntity>(this NextORM.Core.IRepository<TEntity>! repository) -> int
 static NextORM.Core.RepositoryExtensions.TruncateAsync<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 NextORM.Core.TvfEntityBuilder<T>.WithOrdinality<TRow>() -> NextORM.Core.TvfEntityBuilder<TRow>!
@@ -1215,3 +1253,37 @@ NextORM.Core.PostgresFunctions.crc32c_bigint(byte[]? bytes) -> long?
 NextORM.Core.PostgresFunctions.crc32(byte[]? bytes) -> long?
 *REMOVED*NextORM.Core.PostgresFunctions.crc32c(byte[]? bytes) -> int?
 NextORM.Core.PostgresFunctions.crc32c(byte[]? bytes) -> long?
+NextORM.Core.VariantTemporaryBatch.ReadNested<TEntity, TIntermediate, TResult>(string! logicalName, System.Linq.Expressions.Expression<System.Func<TEntity, TIntermediate>!>! innerProjection, System.Linq.Expressions.Expression<System.Func<TIntermediate, TResult>!>! outerProjection) -> void
+NextORM.Core.DataContextBuilder.AddPreparationInterceptor(NextORM.Core.IQueryPreparationInterceptor! interceptor) -> NextORM.Core.DataContextBuilder!
+NextORM.Core.IQueryPreparationInterceptor
+NextORM.Core.IQueryPreparationInterceptor.Events.get -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.IQueryPreparationInterceptor.OnPreparation(in NextORM.Core.QueryPreparationObservation observation) -> void
+NextORM.Core.IQueryPreparationInterceptor.TimedEvents.get -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.All = NextORM.Core.QueryPreparationEvents.Result | NextORM.Core.QueryPreparationEvents.CacheProbe | NextORM.Core.QueryPreparationEvents.Publication | NextORM.Core.QueryPreparationEvents.CacheKey | NextORM.Core.QueryPreparationEvents.SqlRender -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.CacheKey = 8 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.SqlRender = 16 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.CacheProbe = 2 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.None = 0 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.Publication = 4 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationEvents.Result = 1 -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationObservation
+NextORM.Core.QueryPreparationObservation.Deconstruct(out NextORM.Core.QueryPreparationEvents Event, out NextORM.Core.QueryPreparationOutcome? Outcome, out System.TimeSpan? Elapsed) -> void
+NextORM.Core.QueryPreparationObservation.Elapsed.get -> System.TimeSpan?
+NextORM.Core.QueryPreparationObservation.Elapsed.init -> void
+NextORM.Core.QueryPreparationObservation.Equals(NextORM.Core.QueryPreparationObservation other) -> bool
+NextORM.Core.QueryPreparationObservation.Event.get -> NextORM.Core.QueryPreparationEvents
+NextORM.Core.QueryPreparationObservation.Event.init -> void
+NextORM.Core.QueryPreparationObservation.Outcome.get -> NextORM.Core.QueryPreparationOutcome?
+NextORM.Core.QueryPreparationObservation.Outcome.init -> void
+NextORM.Core.QueryPreparationObservation.QueryPreparationObservation() -> void
+NextORM.Core.QueryPreparationObservation.QueryPreparationObservation(NextORM.Core.QueryPreparationEvents Event, NextORM.Core.QueryPreparationOutcome? Outcome, System.TimeSpan? Elapsed) -> void
+NextORM.Core.QueryPreparationOutcome
+NextORM.Core.QueryPreparationOutcome.Bypass = 2 -> NextORM.Core.QueryPreparationOutcome
+NextORM.Core.QueryPreparationOutcome.Hit = 0 -> NextORM.Core.QueryPreparationOutcome
+NextORM.Core.QueryPreparationOutcome.Miss = 1 -> NextORM.Core.QueryPreparationOutcome
+override NextORM.Core.QueryPreparationObservation.GetHashCode() -> int
+static NextORM.Core.QueryPreparationObservation.operator !=(NextORM.Core.QueryPreparationObservation left, NextORM.Core.QueryPreparationObservation right) -> bool
+static NextORM.Core.QueryPreparationObservation.operator ==(NextORM.Core.QueryPreparationObservation left, NextORM.Core.QueryPreparationObservation right) -> bool
+~override NextORM.Core.QueryPreparationObservation.Equals(object obj) -> bool
+~override NextORM.Core.QueryPreparationObservation.ToString() -> string

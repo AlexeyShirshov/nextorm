@@ -549,7 +549,8 @@ internal static class SqlMutationBuilder
         try
         {
             var mappingVariant = command.Source.MappingVariant;
-            var scopedMetadata = mappingVariant == MappingVariant.Default ? null : metadataProvider?.GetMetadata(command.EntityType, mappingVariant);
+            var scopedMetadata = command.HasManagedTemporaryTarget || mappingVariant == MappingVariant.Default
+                ? null : metadataProvider?.GetMetadata(command.EntityType, mappingVariant);
             var table = RenderTableReference(dialect, quoteIdentifiers, scopedMetadata?.TableName ?? command.TableName, scopedMetadata?.Schema ?? command.TableSchema, scopedMetadata is null && command.IsTableNameAuto, command.EntityType, namingConvention);
 
             writer.Append(dialect.MakeUpdateHead(table, keywordCase));

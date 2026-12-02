@@ -5,8 +5,8 @@ name: benchmarks
 # refreshed reports. The tables are derived data: tools/benchmarks/update_benchmark_tables.py owns them, so a
 # refresh run cannot leave the prose behind.
 on:
-  # Refresh after every merge into main that can move the numbers: engine or benchmark code, or the
-  # build/package configuration the benchmark project resolves its dependencies from.
+  # Refresh when a push to main changes the engine, benchmarks, build/package configuration,
+  # or the table generator.
   push:
     branches: [main]
     paths:
@@ -15,6 +15,7 @@ on:
       - 'tools/benchmarks/update_benchmark_tables.py'
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
+      - 'tools/benchmarks/update_benchmark_tables.py'
       # The committed BDN reports are derived output: a pull request that only rewrites them must not
       # start another refresh, or the workflow would chase its own tail.
       - '!benchmarks/BenchmarkDotNet.Artifacts/**'

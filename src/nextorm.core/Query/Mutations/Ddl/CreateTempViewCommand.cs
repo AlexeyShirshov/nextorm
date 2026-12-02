@@ -13,4 +13,5 @@ internal sealed class CreateTempViewCommand : MutationCommand
 
     public string Name { get; }
     public QueryCommand Source { get; }
+    internal bool HasExplicitLifetime { get; init; }
 }

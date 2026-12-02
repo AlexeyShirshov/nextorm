@@ -156,6 +156,8 @@
       href: infrastructure/03-value-converters.md
     - name: Логирование
       href: infrastructure/04-logging.md
+    - name: Телеметрия
+      href: infrastructure/06-telemetry.md
     - name: NativeAOT
       href: infrastructure/05-nativeaot.md
 - name: Справочник скалярных функций

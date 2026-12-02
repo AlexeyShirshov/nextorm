@@ -96,6 +96,9 @@ internal sealed class UpdateCommand : MutationCommand
     /// <summary>The mapped table name, before the naming convention and identifier quoting are applied.</summary>
     public string TableName { get; }
 
+    // Managed temporary targets use a physical name; column mappings still use the variant.
+    internal bool HasManagedTemporaryTarget { get; init; }
+
     /// <summary>Whether <see cref="TableName"/> was auto-derived and the naming convention applies to it.</summary>
     public bool IsTableNameAuto { get; }
 

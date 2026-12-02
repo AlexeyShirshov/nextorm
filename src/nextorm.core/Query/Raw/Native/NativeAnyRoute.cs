@@ -32,20 +32,10 @@ internal static class NativeAnyRoute
     internal static bool TryExecute<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params, out bool result)
     {
         result = false;
-        if (!TryResolve(builder, @params, out var context, out var header) || header is not { } shapeHeader)
+        if (TryPrepare(builder, @params, out var context) is not { } prepared)
             return false;
 
-        if (!QueryPlanStore.TryGetNative(shapeHeader, builder.Condition, out var candidate) || candidate is null)
-            return false;
-
-        if (candidate.Holder is not DbPreparedQueryCommand<bool> prepared)
-            return false;
-
-        var values = candidate.Binder.ParameterCount == 0 ? [] : new object?[candidate.Binder.ParameterCount];
-        if (values.Length != 0 && !ShapeIdentity.TryBind(candidate.Shape, shapeHeader, candidate.Binder, values, builder.Condition))
-            return false;
-
-        result = context!.ExecuteScalar(BoundQueryInvocation<bool>.Create(prepared, values), @params, true);
+        result = context!.ExecuteScalar(prepared, @params, true);
         return true;
     }
 
@@ -63,25 +53,42 @@ internal static class NativeAnyRoute
         out Task<bool> result)
     {
         result = Task.FromResult(false);
-        if (!TryResolve(builder, @params, out var context, out var header) || header is not { } shapeHeader)
+        if (TryPrepare(builder, @params, out var context) is not { } prepared)
             return false;
 
-        if (!QueryPlanStore.TryGetNative(shapeHeader, builder.Condition, out var candidate) || candidate is null)
-            return false;
-
-        if (candidate.Holder is not DbPreparedQueryCommand<bool> prepared)
-            return false;
-
-        var values = candidate.Binder.ParameterCount == 0 ? [] : new object?[candidate.Binder.ParameterCount];
-        if (values.Length != 0 && !ShapeIdentity.TryBind(candidate.Shape, shapeHeader, candidate.Binder, values, builder.Condition))
-            return false;
-
-        result = context!.ExecuteScalar(BoundQueryInvocation<bool>.Create(prepared, values), @params, true, cancellationToken);
+        result = context!.ExecuteScalar(prepared, @params, true, cancellationToken);
         return true;
     }
 
+    private static IPreparedQueryCommand<bool>? TryPrepare<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params, out DataContext? context)
+    {
+        context = builder.DataProvider as DataContext;
+        using var activity = QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
+        using var metrics = context?.BeginPreparationMetrics();
+        return TryPrepare(builder, @params, metrics);
+    }
+
+    internal static IPreparedQueryCommand<bool>? TryPrepare<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params, PreparationMetrics? metrics)
+    {
+        if (!TryResolve(builder, @params, out _, out var header) || header is not { } shapeHeader)
+            return null;
+
+        if (!QueryPlanStore.TryGetNative(shapeHeader, builder.Condition, out var candidate, metrics) || candidate is null)
+            return null;
+
+        if (candidate.Holder is not DbPreparedQueryCommand<bool> prepared)
+            return null;
+
+        var values = candidate.Binder.ParameterCount == 0 ? [] : new object?[candidate.Binder.ParameterCount];
+        if (values.Length != 0 && !ShapeIdentity.TryBind(candidate.Shape, shapeHeader, candidate.Binder, values, builder.Condition))
+            return null;
+
+        var invocation = BoundQueryInvocation<bool>.Create(prepared, values);
+        return metrics is null ? invocation : metrics.Complete(invocation, QueryPreparationOutcome.Hit);
+    }
+
     /// <summary>
-    /// Publishes the compiled holder of a just-executed miss under the builder's value-agnostic shape.
+    /// Publishes the compiled holder of a just-prepared miss under the builder's value-agnostic shape.
     /// A no-op for an ineligible builder, a holder that is not a boolean scalar or a parameter map that
     /// is not a provable bijection.
     /// </summary>
@@ -89,7 +96,8 @@ internal static class NativeAnyRoute
     /// <param name="builder">The builder the terminal was called on.</param>
     /// <param name="command">The normalized command the ordinary route prepared.</param>
     /// <param name="prepared">The holder the legacy route compiled.</param>
-    internal static void Publish<TEntity>(EntityBuilder<TEntity> builder, QueryCommand<bool> command, IPreparedQueryCommand<bool> prepared)
+    /// <param name="metrics">Observations owned by the current preparation invocation.</param>
+    internal static void Publish<TEntity>(EntityBuilder<TEntity> builder, QueryCommand<bool> command, IPreparedQueryCommand<bool> prepared, PreparationMetrics? metrics = null)
     {
         if (BoundQueryInvocation<bool>.GetPlan(prepared) is not { } holder)
             return;
@@ -97,7 +105,10 @@ internal static class NativeAnyRoute
         if (!TryResolve(builder, ReadOnlySpan<object?>.Empty, out _, out var header) || header is not { } shapeHeader)
             return;
 
-        var shape = ShapeIdentity.TryCreate(shapeHeader, builder.Condition);
+        ShapeKey? shape;
+        using (QueryActivities.Source.StartActivity(QueryActivities.CacheKey))
+        using (new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey))
+            shape = ShapeIdentity.TryCreate(shapeHeader, builder.Condition);
         if (shape is null)
             return;
 
@@ -105,7 +116,10 @@ internal static class NativeAnyRoute
         if (binder is null)
             return;
 
-        QueryPlanStore.SetNative(shapeHeader.ContextType!, command.GetOrCreatePlanKey(null), shape, holder, binder);
+        var key = command.GetOrCreatePlanKey(null, metrics: metrics);
+        var start = metrics?.Start(QueryPreparationEvents.Publication);
+        if (QueryPlanStore.SetNative(shapeHeader.ContextType!, key, shape, holder, binder))
+            metrics?.Record(QueryPreparationEvents.Publication, null, start);
     }
 
     /// <summary>

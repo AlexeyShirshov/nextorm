@@ -109,7 +109,9 @@ internal interface IBatchExecutor
 internal sealed class BatchStepSpec
 {
     private BatchStepSpec(QueryCommand? query, CreateTableAsCommand? createTableAs, MutationCommand? mutation, string? rawSql,
-        BatchCaptureStep? capture, (CreateTableAsCommand Create, string Sql)? deferredTableDrop = null)
+        BatchCaptureStep? capture, (CreateTableAsCommand Create, string Sql)? deferredTableDrop = null,
+        BatchStatement? tableVariableStatement = null, QueryCommand? tableVariableQuery = null,
+        bool tableVariablePredicate = false, string? tableVariableDeclaration = null)
     {
         Query = query;
         CreateTableAs = createTableAs;
@@ -117,6 +119,10 @@ internal sealed class BatchStepSpec
         RawSql = rawSql;
         Capture = capture;
         DeferredTableDrop = deferredTableDrop;
+        TableVariableStatement = tableVariableStatement;
+        TableVariableQuery = tableVariableQuery;
+        TableVariablePredicate = tableVariablePredicate;
+        TableVariableDeclaration = tableVariableDeclaration;
     }
 
     /// <summary>The result-bearing read query, or <see langword="null"/> for a non-result step.</summary>
@@ -132,6 +138,23 @@ internal sealed class BatchStepSpec
     public string? RawSql { get; }
 
     internal (CreateTableAsCommand Create, string Sql)? DeferredTableDrop { get; }
+
+    internal BatchStatement? ManagedSql { get; private init; }
+
+    internal static BatchStepSpec ForManagedSql(BatchStatement statement)
+        => new(null, null, null, null, null) { ManagedSql = statement };
+
+    internal BatchStatement? TableVariableStatement { get; }
+
+    internal QueryCommand? TableVariableQuery { get; }
+    internal bool TableVariablePredicate { get; }
+
+    internal string? TableVariableDeclaration { get; }
+
+    internal static BatchStepSpec ForTableVariable(string sql, IReadOnlyList<Parameter> parameters,
+        QueryCommand? query = null, bool predicate = false, string? declaration = null)
+        => new(null, null, null, null, null, tableVariableStatement: new BatchStatement(sql, parameters),
+            tableVariableQuery: query, tableVariablePredicate: predicate, tableVariableDeclaration: declaration);
 
     internal static BatchStepSpec ForDeferredTableDrop(CreateTableAsCommand create, string sql)
         => new(null, null, null, null, null, (create, sql));
@@ -354,9 +377,10 @@ internal sealed class BatchPlan
     /// <param name="cacheExecutable">Whether execution may check out a compatible connection-local executable.</param>
     /// <param name="resolvedManager">The common connection already verified for an internal shard read batch.</param>
     /// <param name="joinedParameterCount">The number of bindings in a joined command when it shares runtime placeholders.</param>
+    /// <param name="drainTrailingEffects">Whether execution must advance past the last expected result to finish side effects.</param>
     public BatchPlan(IReadOnlyList<BatchStatement> statements, IReadOnlyList<BatchResultSpec> results, BatchRoute route,
         bool useJoinedCommand, bool multiline = false, bool cacheExecutable = false, IConnectionManager? resolvedManager = null,
-        int? joinedParameterCount = null)
+        int? joinedParameterCount = null, bool drainTrailingEffects = false)
     {
         Statements = statements;
         Results = results;
@@ -368,6 +392,7 @@ internal sealed class BatchPlan
         CacheExecutable = cacheExecutable;
         ResolvedManager = resolvedManager;
         JoinedParameterCount = joinedParameterCount;
+        DrainTrailingEffects = drainTrailingEffects;
     }
 
     /// <summary>The host the batch runs on, resolved while it was rendered.</summary>
@@ -395,6 +420,8 @@ internal sealed class BatchPlan
     public bool Multiline { get; }
 
     internal bool CacheExecutable { get; }
+
+    internal bool DrainTrailingEffects { get; }
 
     // A bound prepared batch can share an indexed placeholder across several statements.
     internal int? JoinedParameterCount { get; }

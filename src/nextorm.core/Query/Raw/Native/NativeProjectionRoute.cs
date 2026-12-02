@@ -137,6 +137,41 @@ internal static class NativeProjectionRoute
     /// Whether the command is a provable plain projection the native route may key, and the header
     /// identifying it.
     /// </summary>
+    internal static IPreparedQueryCommand<TResult>? TryPrepare<TResult>(QueryCommand<TResult> command,
+        ReadOnlySpan<object?> args, PreparationMetrics? metrics, out Probe<TResult> probe)
+    {
+        probe = default;
+        if (!TryResolve(command, args, out var header))
+            return null;
+
+        var condition = command.Condition as LambdaExpression;
+        var group = command.GroupBy;
+        var projection = command.ProjectionExpression;
+        if (QueryPlanStore.TryGetNative(header, condition, group, projection, out var candidate, metrics)
+            && candidate is not null)
+        {
+            if (candidate.Holder is not DbPreparedQueryCommand<TResult> holder)
+                return null;
+
+            var values = candidate.Binder.ParameterCount == 0 ? [] : new object?[candidate.Binder.ParameterCount];
+            if (values.Length != 0 && !ShapeIdentity.TryBind(candidate.Shape, header, candidate.Binder, values, condition, group, projection))
+                return null;
+
+            var prepared = BoundQueryInvocation<TResult>.Create(holder, values);
+            return metrics is null ? prepared : metrics.Complete(prepared, QueryPreparationOutcome.Hit);
+        }
+
+        if (!HasUnkeyedValueList(command))
+        {
+            using var activity = QueryActivities.Source.StartActivity(QueryActivities.CacheKey);
+            using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey);
+            if (ShapeIdentity.TryCreate(header, condition, group, projection) is { } shape)
+                probe = new Probe<TResult>(header, shape);
+        }
+
+        return null;
+    }
+
     private static bool TryResolve<TResult>(QueryCommand<TResult> command, ReadOnlySpan<object?> @params, out ShapeHeader header)
     {
         header = default;
@@ -358,7 +393,8 @@ internal static class NativeProjectionRoute
         /// </summary>
         /// <param name="command">The command the legacy route just prepared.</param>
         /// <param name="prepared">The holder the legacy route compiled.</param>
-        internal void Publish(QueryCommand<TResult> command, IPreparedQueryCommand<TResult> prepared)
+        /// <param name="metrics">Observations owned by the current preparation invocation.</param>
+        internal void Publish(QueryCommand<TResult> command, IPreparedQueryCommand<TResult> prepared, PreparationMetrics? metrics = null)
         {
             // A native hit skips projection preparation, which obtains the executing converter.
             if (_shape is null
@@ -380,7 +416,10 @@ internal static class NativeProjectionRoute
             if (binder is null)
                 return;
 
-            QueryPlanStore.SetNative(_header.ContextType!, command.GetOrCreatePlanKey(null), _shape, holder, binder);
+            var key = command.GetOrCreatePlanKey(null, metrics: metrics);
+            var started = metrics?.Start(QueryPreparationEvents.Publication);
+            if (QueryPlanStore.SetNative(_header.ContextType!, key, _shape, holder, binder))
+                metrics?.Record(QueryPreparationEvents.Publication, null, started);
         }
 
         /// <summary>Re-reads the header this probe used (diagnostics only).</summary>

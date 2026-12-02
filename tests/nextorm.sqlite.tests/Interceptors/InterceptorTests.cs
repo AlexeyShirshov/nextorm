@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using NextORM.Core;
@@ -13,6 +14,153 @@ namespace NextORM.Sqlite.Tests;
 /// </summary>
 public class InterceptorTests
 {
+    private sealed class CustomPlannerContext(string path) :
+        SqliteDataContext($"Data Source={path};Pooling=False", new DataContextBuilder()), IDataContext
+    {
+        internal int PrepareCalls { get; private set; }
+
+        IPreparedQueryCommand<T> IQueryPlanner.GetPreparedQueryCommand<T>(
+            QueryCommand<T> command, bool createEnumerator, bool storeInCache, CancellationToken cancellationToken)
+        {
+            PrepareCalls++;
+            return GetPreparedQueryCommand(command, createEnumerator, storeInCache, cancellationToken);
+        }
+    }
+
+    [Theory]
+    [InlineData("ToList")]
+    [InlineData("ToListAsync")]
+    [InlineData("Any")]
+    [InlineData("AnyAsync")]
+    [InlineData("Count")]
+    public async Task TerminalFallbackCallsReimplementedPlannerExactlyOnce(string terminal)
+    {
+        var (setup, path) = CreateDb();
+        try
+        {
+            using var ctx = new CustomPlannerContext(path);
+            ctx.PurgeQueryCache();
+            var token = TestContext.Current.CancellationToken;
+            switch (terminal)
+            {
+                case "ToList":
+                    ctx.From<ISimpleEntity>().Select(x => x.Id).ToList().Should().Equal(42, 43);
+                    break;
+                case "ToListAsync":
+                    (await ctx.From<ISimpleEntity>().Select(x => x.Id).ToListAsync(token)).Should().Equal(42, 43);
+                    break;
+                case "Any":
+                    ctx.From<ISimpleEntity>().Where(x => x.Id == 42).Any().Should().BeTrue();
+                    break;
+                case "AnyAsync":
+                    (await ctx.From<ISimpleEntity>().Where(x => x.Id == 42).AnyAsync(token)).Should().BeTrue();
+                    break;
+                case "Count":
+                    ctx.From<ISimpleEntity>().Count().Should().Be(2);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(terminal), terminal, "Unknown fallback terminal.");
+            }
+
+            ctx.PrepareCalls.Should().Be(1, "terminal fallback must honor the context's IQueryPlanner implementation");
+        }
+        finally
+        {
+            setup.Dispose();
+            File.Delete(path);
+        }
+    }
+
+    private sealed class TimedPreparationReceiver : IQueryPreparationInterceptor
+    {
+        public QueryPreparationEvents TimedEvents => QueryPreparationEvents.Result;
+        internal List<QueryPreparationObservation> Observations { get; } = [];
+        public void OnPreparation(in QueryPreparationObservation observation) => Observations.Add(observation);
+    }
+
+    private sealed class FaultingPreparationReceiver : IQueryPreparationInterceptor
+    {
+        public void OnPreparation(in QueryPreparationObservation observation)
+            => throw new InvalidOperationException("Preparation receiver failed.");
+    }
+
+    [Fact]
+    public async Task JoinedBatch_SeparatesSqlPreviewPreparationAndDriverExecution()
+    {
+        using var parent = new Activity("joined-batch-test").SetIdFormat(ActivityIdFormat.W3C).Start();
+        var stopped = new List<string>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = static source => source.Name == "NextORM",
+            Sample = (ref ActivityCreationOptions<ActivityContext> options) =>
+                options.Parent.TraceId == parent.TraceId ? ActivitySamplingResult.AllData : ActivitySamplingResult.None,
+            ActivityStopped = activity =>
+            {
+                if (activity.TraceId == parent.TraceId)
+                    stopped.Add(activity.OperationName);
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        var (ctx, path) = CreateDb();
+        try
+        {
+            var batch = ctx.CreateBatchBuilder()
+                .AddQuery(ctx.From<ISimpleEntity>().Where(x => x.Id == 42).Select(x => x.Id))
+                .AddQuery(ctx.From<ISimpleEntity>().Where(x => x.Id == 43).Select(x => x.Id));
+
+            batch.ToSql().Should().NotBeNullOrEmpty();
+            stopped.Should().NotContain("nextorm.batch.execute");
+            stopped.Clear();
+
+            batch.Execute().ResultSetCount.Should().Be(2);
+            stopped.Where(name => name.StartsWith("nextorm.batch.", StringComparison.Ordinal))
+                .Should().Equal("nextorm.batch.prepare", "nextorm.batch.execute");
+            stopped.Clear();
+
+            var prepared = batch.Prepare();
+            stopped.Where(name => name.StartsWith("nextorm.batch.", StringComparison.Ordinal))
+                .Should().Equal("nextorm.batch.prepare");
+            stopped.Clear();
+
+            prepared.Execute().ResultSetCount.Should().Be(2);
+            (await prepared.ExecuteAsync(TestContext.Current.CancellationToken)).ResultSetCount.Should().Be(2);
+            stopped.Where(name => name.StartsWith("nextorm.batch.", StringComparison.Ordinal))
+                .Should().Equal("nextorm.batch.execute", "nextorm.batch.execute");
+        }
+        finally
+        {
+            ctx.Dispose();
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void PreparationMetrics_KeepOneTimedLogicalMissAndIsolateFaultingSubscriber()
+    {
+        var receiver = new TimedPreparationReceiver();
+        var (ctx, path) = CreateDb(new DataContextBuilder()
+            .AddPreparationInterceptor(new FaultingPreparationReceiver())
+            .AddPreparationInterceptor(receiver));
+        try
+        {
+            ctx.PurgeQueryCache();
+            ctx.From<ISimpleEntity>().Select(x => x.Id).ToList().Should().Equal(42, 43);
+
+            var results = receiver.Observations.Where(x => x.Event == QueryPreparationEvents.Result);
+            results.Should().ContainSingle().Which.Outcome.Should().Be(QueryPreparationOutcome.Miss);
+            receiver.Observations[^1].Elapsed.Should().NotBeNull();
+            receiver.Observations.Count(x => x.Event == QueryPreparationEvents.CacheProbe).Should().BeGreaterThan(1);
+            receiver.Observations.Should().Contain(x => x.Event == QueryPreparationEvents.Publication);
+            receiver.Observations.Where(x => x.Event != QueryPreparationEvents.Result)
+                .Should().OnlyContain(x => x.Elapsed == null);
+        }
+        finally
+        {
+            ctx.Dispose();
+            File.Delete(path);
+        }
+    }
+
     private sealed class RecordingQueryInterceptor : IQueryInterceptor
     {
         public List<string> Events { get; } = [];
