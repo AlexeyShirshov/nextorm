@@ -1,6 +1,6 @@
 # Обзор провайдеров
 
-> Выберите пакет провайдера для своей базы данных. В каждом пакете есть правила SQL и подкласс [`DataContext`](xref:NextORM.Core.DataContext), который создаёт соединения и параметры.
+> Выберите пакет провайдера для своей базы данных. В каждом SQL-пакете есть правила SQL и подкласс [`DataContext`](xref:NextORM.Core.DataContext), который создаёт соединения и параметры.
 
 **Предварительные требования:** [Быстрый старт](../getting-started/02-quickstart.md) · [Внедрение зависимостей](../getting-started/04-dependency-injection.md)
 
@@ -33,6 +33,7 @@
 | Вы уже используете MySQL | `nextorm.mysql` |
 | Вы уже используете MariaDB | `nextorm.mariadb` |
 | Вы уже используете ClickHouse | `nextorm.clickhouse` |
+| Вы уже используете MongoDB и вам нужен базовый CRUD | [MongoDB](mongodb.md) |
 | Модульные тесты, которые не должны обращаться к базе данных, тесты кэша планов, тесты формы запросов | [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) (ядро) |
 
 Выберите пакет по первой таблице. Матрица ниже поможет проверить, как нужная возможность реализована
@@ -41,7 +42,7 @@
 
 ## Регистрация провайдера
 
-Каждый пакет провайдера добавляет методы расширения `UseXxx` для [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
+Каждый пакет SQL-провайдера добавляет методы расширения `UseXxx` для [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder).
 Контекст также можно создать публичным конструктором, передав строку подключения или существующий
 `DbConnection`:
 

@@ -98,6 +98,7 @@
          by name inside one, exactly like the MySQL/MariaDB provider contract (row 6 of the matrix). -->
     <InternalsVisibleTo Include="nextorm.sqlite" />
     <InternalsVisibleTo Include="nextorm.libsql" />
+    <InternalsVisibleTo Include="nextorm.mongodb" />
     <!-- The EF Core bridge stages its whole import and publishes it under the shared metadata
          registration gate, so a concurrent auto/configured registration or junction publication
          cannot clobber a bridged entry (and vice versa). -->
