@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel.DataAnnotations.Schema;
 using FluentAssertions;
 using NextORM.Core;
@@ -7,6 +8,73 @@ namespace NextORM.MySql.Tests;
 
 public sealed class MySqlMigrationHistoryTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Explicit_foreign_key_is_additive_and_survives_disabling_management(bool existing)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var sql = root.CreateSubdirectory("sql").FullName;
+            var snapshots = root.CreateSubdirectory("snapshots").FullName;
+            var options = new DataContextBuilder();
+            Type[] models = [typeof(Base), typeof(Principal)];
+            var key = new MySqlMigrationForeignKey("stock_parent", "", "stock", "stored_number",
+                "", "parents", "id");
+            void Save((long Version, string Sql, string Snapshot) value)
+            {
+                File.WriteAllText(Path.Combine(sql, $"{value.Version}_generated.sql"), value.Sql);
+                File.WriteAllText(Path.Combine(snapshots, $"{value.Version}_generated.snapshot.json"), value.Snapshot);
+            }
+
+            var initial = MySqlMigrationHistory.Generate(options, sql, snapshots, false, models)!.Value;
+            initial.Sql.Should().NotContain("FOREIGN KEY");
+            const string manual = "-- +goose Up\nALTER TABLE `stock` ADD CONSTRAINT `manual_parent` FOREIGN KEY (`stored_number`) REFERENCES `parents` (`id`);\n";
+            var manualPath = Path.Combine(sql, "2_manual.sql");
+            if (existing)
+            {
+                Save(initial);
+                File.WriteAllText(manualPath, manual);
+            }
+
+            var generated = MySqlMigrationHistory.GenerateWithForeignKey(options, sql, snapshots, key, models)!.Value;
+            generated.Version.Should().Be(existing ? 3 : 1);
+            generated.Sql.Should().Contain("ADD CONSTRAINT `stock_parent` FOREIGN KEY (`stored_number`) REFERENCES `parents` (`id`)")
+                .And.NotContain("DROP").And.NotContain("manual_parent");
+            generated.Sql.Contains("CREATE TABLE", StringComparison.Ordinal).Should().Be(!existing);
+            if (!existing)
+                generated.Sql.Should().Contain("ENGINE=InnoDB");
+            using var snapshot = System.Text.Json.JsonDocument.Parse(generated.Snapshot);
+            var keys = snapshot.RootElement.GetProperty("ForeignKeys");
+            keys.GetArrayLength().Should().Be(1);
+            keys[0].Deserialize<MySqlMigrationForeignKey>().Should().Be(key);
+            Save(generated);
+            MySqlMigrationHistory.GenerateWithForeignKey(options, sql, snapshots, key, models).Should().BeNull();
+            var expanded = MySqlMigrationHistory.Generate(options, sql, snapshots, false, typeof(Expanded), typeof(Principal))!.Value;
+            expanded.Sql.Should().NotContain("CONSTRAINT");
+            expanded.Snapshot.Should().Contain("\"stock_parent\"");
+            if (existing)
+                File.ReadAllText(manualPath).Should().Be(manual);
+
+            var invalid = key with { PrincipalColumn = "missing" };
+            FluentActions.Invoking(() => MySqlMigrationHistory.GenerateWithForeignKey(options, sql, snapshots, invalid, models))
+                .Should().Throw<NotSupportedException>().WithMessage("*MySQL foreign key 'stock_parent'*parents.missing*single-column primary key*");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [SqlTable("parents")]
+    public sealed class Principal
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public long Id { get; set; }
+    }
+
     [Fact]
     public void Offline_ambiguous_column_rename_warns_and_accepts_the_unedited_target_snapshot()
     {

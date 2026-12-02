@@ -10,7 +10,8 @@ internal static class MySqlMigrationDiff
     internal const int MaxSnapshotLength = 1024 * 1024;
 
     internal static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool mariaDb, bool requireEmptyTables = false)
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool mariaDb, bool requireEmptyTables = false,
+        MySqlMigrationForeignKey? foreignKey = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
@@ -98,15 +99,20 @@ internal static class MySqlMigrationDiff
         {
             if (removalsOnly)
                 throw new NotSupportedException($"MySQL removal migration cannot add table '{table.Table}'.");
-            statements.Add(MySqlMigrationSchema.CreateTable(table));
+            statements.Add(MySqlMigrationSchema.CreateTable(table, foreignKey is not null));
         }
 
         if (hasReplacement && statements.Count != 2)
             throw new NotSupportedException("MySql reviewable column replacement must be the only transition in the migration.");
 
+        var previousKeys = !mariaDb && root.TryGetProperty("ForeignKeys", out var keys)
+            ? keys.Deserialize<MySqlMigrationForeignKey[]>() ?? throw new JsonException("Expected MySQL foreign keys.")
+            : [];
+        var targetKeys = MySqlMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements);
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
-                JsonSerializer.Serialize(new { Provider = mariaDb ? "mariadb" : "mysql", Tables = desired }) + "\n");
+                mariaDb ? JsonSerializer.Serialize(new { Provider = "mariadb", Tables = desired }) + "\n"
+                    : MySqlMigrationForeignKeys.Snapshot(desired, targetKeys));
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

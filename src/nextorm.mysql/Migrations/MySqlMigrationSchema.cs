@@ -39,7 +39,7 @@ internal static class MySqlMigrationSchema
         return new MigrationTable(metadata.Schema is { Length: > 0 } schema ? schema : "", table, columns);
     }
 
-    internal static string CreateTable(MigrationTable table)
+    internal static string CreateTable(MigrationTable table, bool useInnoDb = false)
     {
         var definitions = table.Columns.Select(column => $"    {Define(column)}").ToList();
         if (table.Columns.Any(column => column.Key && column.Type is "text" or "longblob"))
@@ -48,7 +48,7 @@ internal static class MySqlMigrationSchema
         if (keys.Length != 0)
             definitions.Add($"    PRIMARY KEY ({string.Join(", ", keys)})");
 
-        return $"CREATE TABLE {Qualify(table)} (\n{string.Join(",\n", definitions)}\n);";
+        return $"CREATE TABLE {Qualify(table)} (\n{string.Join(",\n", definitions)}\n){(useInnoDb ? " ENGINE=InnoDB" : "")};";
     }
 
     internal static string Qualify(MigrationTable table) => table.Schema.Length == 0 ? Quote(table.Table) : $"{Quote(table.Schema)}.{Quote(table.Table)}";
