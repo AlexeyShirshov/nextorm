@@ -24,3 +24,21 @@ database. If the effective schema is unchanged, the generator returns `null` wit
 history. Otherwise save the returned goose SQL and snapshot as a matching pair. Discovery does not
 add support for sharded models or new schema transitions. For trimmed applications, use an explicit
 type list rather than assembly scanning.
+
+## Review an ambiguous PostgreSQL column rename
+
+The generator compares column names; it cannot know whether removing `note` and adding `memo`
+is a rename. If you enable destructive changes, it emits a drop and add with a data-loss warning,
+not an inferred rename. Review the SQL before applying it.
+
+If both names refer to the same nullable, non-key column with unchanged type and no blocking
+dependencies, replace the drop and add in the generated goose `Up` section with a rename, for example:
+
+```sql
+ALTER TABLE "public"."stock" RENAME COLUMN "note" TO "memo";
+```
+
+In `Down`, reverse the rename. Save only the SQL edit and keep the generated snapshot unchanged:
+it describes the target schema, not how you get there. Apply the edited migration with goose. The
+existing values follow the renamed column, and generating again with the same target model and
+history produces no new migration.

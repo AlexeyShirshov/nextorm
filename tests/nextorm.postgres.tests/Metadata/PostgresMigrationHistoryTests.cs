@@ -42,6 +42,56 @@ public sealed class PostgresMigrationHistoryTests
         }
     }
 
+    [Fact]
+    public void Offline_ambiguous_column_rename_warns_and_accepts_the_unedited_target_snapshot()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var sql = root.CreateSubdirectory("sql").FullName;
+            var snapshots = root.CreateSubdirectory("snapshots").FullName;
+            var options = new DataContextBuilder();
+            var initial = PostgresMigrationHistory.Generate(options, sql, snapshots, false, typeof(Expanded))!.Value;
+            File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);
+            File.WriteAllText(Path.Combine(snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+
+            var transition = PostgresMigrationHistory.Generate(options, sql, snapshots, true, typeof(Renamed))!.Value;
+            transition.Version.Should().Be(2);
+            transition.Sql.Should().Contain("data loss: dropping column \"public\".\"stock\".\"note\"")
+                .And.Contain("ADD COLUMN \"memo\" text;").And.NotContain("RENAME COLUMN");
+            var migration = Path.Combine(sql, "2_rename.sql");
+            const string edited = """
+                -- +goose Up
+                ALTER TABLE "public"."stock" RENAME COLUMN "note" TO "memo";
+                -- +goose Down
+                ALTER TABLE "public"."stock" RENAME COLUMN "memo" TO "note";
+                """;
+            File.WriteAllText(migration, edited);
+            var snapshot = Path.Combine(snapshots, "2_rename.snapshot.json");
+            File.WriteAllText(snapshot, transition.Snapshot);
+            PostgresMigrationHistory.Generate(options, sql, snapshots, false, typeof(Renamed)).Should().BeNull();
+            File.ReadAllText(snapshot).Should().Be(transition.Snapshot);
+            File.ReadAllText(migration).Should().Be(edited);
+            Directory.GetFiles(sql).Should().HaveCount(2);
+            Directory.GetFiles(snapshots).Should().HaveCount(2);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [SqlTable("stock")]
+    public sealed class Renamed
+    {
+        [Column("stored_number")]
+        [ValueConverter(typeof(NumberConverter))]
+        public int Number { get; set; }
+
+        [Column("memo")]
+        public string? Memo { get; set; }
+    }
+
     [SqlTable("stock")]
     public sealed class Base
     {

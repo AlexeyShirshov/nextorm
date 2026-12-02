@@ -23,7 +23,7 @@ internal static class PostgresMigrationDiff
         DataContextBuilder options, string previousSnapshot, Type[] models, bool requireEmptyTables = false)
         => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables);
 
-    /// <summary>Generates only table and ordinary column removals for a managed PostgreSQL schema.</summary>
+    /// <summary>Generates removals or a reviewable drop/add transition for one compatible nullable column.</summary>
     /// <param name="options">The application's mapping options.</param>
     /// <param name="previousSnapshot">The last snapshot for the same managed set, at most 1,048,576 UTF-16 code units.</param>
     /// <param name="models">All remaining managed models. Omission means removal; verify dependencies before applying.</param>
@@ -55,6 +55,7 @@ internal static class PostgresMigrationDiff
         var newByName = Index(desired, allowEmpty: removalsOnly);
         var statements = new List<string>();
 
+        var hasReplacement = false;
         foreach (var old in oldByName.Values)
         {
             if (!newByName.TryGetValue((old.Schema, old.Table), out var target))
@@ -87,9 +88,23 @@ internal static class PostgresMigrationDiff
                 throw new NotSupportedException($"PostgreSQL additive migration cannot change the key of '{old.Table}'.");
 
             var oldNames = old.Columns.Select(column => column.Name).ToHashSet(StringComparer.Ordinal);
-            foreach (var added in target.Columns.Where(column => !oldNames.Contains(column.Name)))
+            var additions = target.Columns.Where(column => !oldNames.Contains(column.Name));
+            if (removalsOnly)
             {
-                if (removalsOnly || added.Key)
+                var replacement = additions.Take(2).ToArray();
+                if (replacement.Length != 0)
+                {
+                    var removed = old.Columns.Where(column => !newColumns.ContainsKey(column.Name)).Take(2).ToArray();
+                    if (replacement.Length != 1 || removed.Length != 1 || replacement[0].Key || removed[0].Key
+                        || !replacement[0].Nullable || !removed[0].Nullable || replacement[0].Type != removed[0].Type)
+                        throw new NotSupportedException($"PostgreSQL removal migration cannot add column '{old.Table}.{replacement[0].Name}'.");
+                    hasReplacement = true;
+                }
+                additions = replacement;
+            }
+            foreach (var added in additions)
+            {
+                if (added.Key)
                     throw new NotSupportedException($"PostgreSQL additive migration requires a non-key column: '{old.Table}.{added.Name}'.");
                 var tableName = PostgresMigrationSchema.Qualify(old);
                 if (!added.Nullable)
@@ -108,6 +123,9 @@ internal static class PostgresMigrationDiff
                 throw new NotSupportedException($"PostgreSQL removal migration cannot add table '{table.Table}'.");
             statements.Add(PostgresMigrationSchema.CreateTable(table));
         }
+
+        if (hasReplacement && statements.Count != 2)
+            throw new NotSupportedException("PostgreSQL reviewable column replacement must be the only transition in the migration.");
 
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",

@@ -12,7 +12,7 @@ public static class PostgresMigrationHistory
     /// <param name="options">The application's effective mapping options.</param>
     /// <param name="migrationDirectory">An existing directory containing only this PostgreSQL set's goose SQL files.</param>
     /// <param name="snapshotDirectory">An existing directory containing only this set's matching snapshots.</param>
-    /// <param name="removeObjects">Opt in to a removal-only transition. Otherwise removals are refused.</param>
+    /// <param name="removeObjects">Opt in to removals, including a reviewable drop/add of one compatible nullable column. Otherwise removals are refused.</param>
     /// <param name="models">The full target set of ordinary, non-sharded models.</param>
     /// <returns>The next version, SQL and snapshot; null when no changes are needed.</returns>
     public static (long Version, string Sql, string Snapshot)? Generate(
