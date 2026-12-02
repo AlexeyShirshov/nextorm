@@ -57,6 +57,12 @@ For an ordinary, non-sharded table, the generator does not automatically convert
 
 Write a manual goose migration that defines the conversion for existing values and specifies what to do with values that cannot be converted. Review that rule before applying the migration.
 
+## Convert an existing SQLite TEXT column to INTEGER
+
+For an ordinary, non-sharded table, migration generation refuses to change an existing non-key column from `TEXT` to `INTEGER` when no conversion rule is provided. It names the table and column without reading the database or writing migration files.
+
+Write a manual goose migration to rebuild the table. Define how to transfer existing values, including what to do with values that cannot be converted. Review that rule before applying the migration.
+
 ## Opt in to a PostgreSQL foreign key
 
 Call `PostgresMigrationHistory.GenerateWithForeignKey` instead of `Generate` and pass

@@ -90,7 +90,14 @@ public static class SqliteAdditiveMigration
                     statements.Add($"-- WARNING: data loss: dropping column {table}.{name}.\nALTER TABLE {table} DROP COLUMN {name};");
                 }
                 else if (column != next)
+                {
+                    if (!removalsOnly && next is { Type: "INTEGER", Key: false }
+                        && column is { Type: "TEXT", Key: false }
+                        && column.Name == next.Name && column.Nullable == next.Nullable)
+                        throw new NotSupportedException($"SQLite additive migration cannot change '{old.Table}.{column.Name}' from TEXT to INTEGER. Write a manual migration to rebuild the table with an explicit data transfer rule that handles values that cannot be converted.");
+
                     throw new NotSupportedException($"SQLite additive migration cannot change or remove '{old.Table}.{column.Name}'.");
+                }
             }
 
             if (!old.Columns.Where(column => column.Key).SequenceEqual(target.Columns.Where(column => column.Key)))
