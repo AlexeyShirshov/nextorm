@@ -1,5 +1,53 @@
 # Release notes
 
+## 1.1.2
+
+Nextorm 1.1.2 adds SQL batches across mapping variants, typed SQL Server
+batch objects, and telemetry for query preparation and SQL batches.
+Packages target .NET 10 and .NET 11.
+
+### Added
+
+- **SQL batches across mapping variants.** Use `ExecuteVariantBatch` to declare a
+  batch once for multiple `MappingVariant` values. Variants on the same
+  connection share one physical batch; groups on different connections can run
+  in parallel. Nextorm preserves statement order within each variant and returns
+  result sets in the supplied variant order. Managed temporary objects are scoped
+  to each variant where the provider supports them. See [mapping variants in SQL batches](docs/guide/25-sql-batch.md#mapping-variants-and-connections)
+  ([#434](https://github.com/AlexeyShirshov/nextorm/issues/434)).
+- **Selected shard buckets.** Pass a list of bucket IDs to `AcrossBuckets` to
+  query only those buckets and receive results in the supplied order. See
+  [Read selected buckets](docs/guide/35-sharding-and-horizontal-partitioning.md#read-selected-buckets-or-run-a-manual-variant-batch).
+- **Typed SQL Server batch objects.** Use `DeclareTableVariable<T>` for a table
+  variable or `CreateTempTable<T>` for an empty local temporary table. Both derive
+  their columns from the entity mapping and accept batch-local column settings.
+  Use `InsertInto(...).FromProcedure(...)` to capture stored procedure results
+  with bound input parameters and read them with `batch.From(...)` in the same
+  batch. See [table variables](docs/guide/25-sql-batch.md#use-a-typed-sql-server-table-variable)
+  and [temporary tables](docs/guide/25-sql-batch.md#read-procedure-results-through-a-typed-temporary-table)
+  ([#425](https://github.com/AlexeyShirshov/nextorm/issues/425), [#442](https://github.com/AlexeyShirshov/nextorm/issues/442)).
+- **Query and batch telemetry.** Register `IQueryPreparationInterceptor` to
+  collect preparation and plan-cache metrics. Subscribe to the `NextORM`
+  activity source to trace query preparation, SQL rendering, and batch
+  preparation and execution. The batch execution span measures the driver call
+  through reader acquisition; it excludes result enumeration and row
+  materialization. See [Telemetry](docs/infrastructure/06-telemetry.md)
+  ([#432](https://github.com/AlexeyShirshov/nextorm/issues/432)).
+- **Repository joins.** Typed `JoinAlias` joins can take an `IRepository<T>`
+  as their source.
+
+### Fixed
+
+- PostgreSQL variant batches support both direct and derived reads of deferred
+  `AsTempTable()` sources and the documented ordered reads after an
+  `UPDATE … FROM … RETURNING` CTE. See the [PostgreSQL batch examples](docs/guide/25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch)
+  ([#437](https://github.com/AlexeyShirshov/nextorm/issues/437), [#438](https://github.com/AlexeyShirshov/nextorm/issues/438), [#439](https://github.com/AlexeyShirshov/nextorm/issues/439), [#440](https://github.com/AlexeyShirshov/nextorm/issues/440), [#441](https://github.com/AlexeyShirshov/nextorm/issues/441)).
+- Correlated conditional projections in PostgreSQL variant batches no longer
+  throw `ArgumentException` during SQL generation
+  ([#436](https://github.com/AlexeyShirshov/nextorm/issues/436)).
+
+[Changes since 1.1.1](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.1...v1.1.2)
+
 ## 1.1.0
 
 This release adds reuse for explicit SQL batches, expands PostgreSQL and SQLite support,
