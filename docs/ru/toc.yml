@@ -198,6 +198,8 @@
       href: advanced/limitations.md
     - name: Провайдеры и параметры генерации
       href: advanced/schema-scaffolding.md
+    - name: Обнаружение моделей для офлайн-миграций
+      href: advanced/model-migrations.md
     - name: Переход со встроенных операторов выбора экстремальной строки
       href: advanced/select-where-extrema-native.md
     - name: "Расширяемость"
