@@ -83,6 +83,13 @@ internal static class PostgresMigrationDiff
                     var name = PostgresMigrationSchema.Quote(column.Name);
                     statements.Add($"-- WARNING: data loss: dropping column {table}.{name}.\nALTER TABLE {table} DROP COLUMN {name};");
                 }
+                else if (!removalsOnly && next is not null && !column.Key && !next.Key
+                    && column.Nullable == next.Nullable && column.Type == "text" && next.Type == "integer")
+                {
+                    var table = PostgresMigrationSchema.Qualify(old);
+                    var name = PostgresMigrationSchema.Quote(column.Name);
+                    throw new NotSupportedException($"PostgreSQL cannot safely convert {table}.{name} from text to integer without an explicit conversion rule. Write a manual migration that defines how to convert existing values and how to handle values that cannot be converted.");
+                }
                 else if (column != next)
                     throw new NotSupportedException($"PostgreSQL additive migration cannot change or remove '{old.Table}.{column.Name}'.");
             }

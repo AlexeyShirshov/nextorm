@@ -10,6 +10,67 @@ public sealed class PostgresMigrationHistoryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void Offline_text_to_integer_requires_manual_conversion_and_leaves_history_unchanged(bool nullable)
+    {
+        using var root = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder();
+        var initial = PostgresMigrationHistory.Generate(options, root.Sql, root.Snapshots, false, nullable ? typeof(NullableTextStock) : typeof(TextStock))!.Value;
+        var files = new Dictionary<string, string>
+        {
+            [Path.Combine(root.Sql, "1_initial.sql")] = initial.Sql,
+            [Path.Combine(root.Sql, "2_manual.sql")] = "-- +goose Up\nSELECT 1;\n",
+            [Path.Combine(root.Snapshots, "1_initial.snapshot.json")] = initial.Snapshot,
+        };
+        foreach (var (path, content) in files)
+            File.WriteAllText(path, content);
+
+        FluentActions.Invoking(() => PostgresMigrationHistory.Generate(options, root.Sql, root.Snapshots, false,
+                nullable ? typeof(NullableIntegerStock) : typeof(IntegerStock)))
+            .Should().Throw<NotSupportedException>().WithMessage("*PostgreSQL*stock*value*text*integer*explicit conversion rule*manual migration*existing values*cannot be converted*");
+        Directory.GetFiles(root.Sql).Concat(Directory.GetFiles(root.Snapshots)).Should().BeEquivalentTo(files.Keys);
+        foreach (var (path, content) in files)
+            File.ReadAllText(path).Should().Be(content);
+    }
+
+    private sealed class TemporaryMigrationHistory : IDisposable
+    {
+        private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory();
+        public string Sql => _root.CreateSubdirectory("sql").FullName;
+        public string Snapshots => _root.CreateSubdirectory("snapshots").FullName;
+        public void Dispose() => _root.Delete(recursive: true);
+    }
+
+    [SqlTable("stock")]
+    public sealed class TextStock
+    {
+        [Column("value")]
+        public string Value { get; set; } = "";
+    }
+
+    [SqlTable("stock")]
+    public sealed class NullableTextStock
+    {
+        [Column("value")]
+        public string? Value { get; set; }
+    }
+
+    [SqlTable("stock")]
+    public sealed class IntegerStock
+    {
+        [Column("value")]
+        public int Value { get; set; }
+    }
+
+    [SqlTable("stock")]
+    public sealed class NullableIntegerStock
+    {
+        [Column("value")]
+        public int? Value { get; set; }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void Explicit_foreign_key_is_additive_and_survives_disabling_management(bool existing)
     {
         var root = Directory.CreateTempSubdirectory();

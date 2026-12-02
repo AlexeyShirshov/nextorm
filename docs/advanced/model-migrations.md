@@ -51,6 +51,12 @@ it describes the target schema, not how you get there. Apply the edited migratio
 existing values follow the renamed column, and generating again with the same target model and
 history produces no new migration.
 
+## Convert an existing PostgreSQL text column to integer
+
+For an ordinary, non-sharded table, the generator does not automatically convert an existing non-key column from `text` to `integer`. It cannot guarantee that the existing values can be converted safely without an explicit rule. It reports the affected column without reading the database or writing migration files.
+
+Write a manual goose migration that defines the conversion for existing values and specifies what to do with values that cannot be converted. Review that rule before applying the migration.
+
 ## Opt in to a PostgreSQL foreign key
 
 Call `PostgresMigrationHistory.GenerateWithForeignKey` instead of `Generate` and pass
