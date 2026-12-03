@@ -9,7 +9,7 @@ namespace NextORM.Valkey;
 public sealed partial class ValkeyDataContext
 {
     private readonly ConcurrentDictionary<string, ValkeyIndexSchema> _schemas = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<(IValkeyMapping Mapping, Type Result, ExpressionKey? Shape), object> _projections = new();
+    private readonly ConcurrentDictionary<(BoundValkeyMapping Mapping, Type Result, ExpressionKey? Shape), object> _projections = new();
 
     partial void ClearValkeyPlans()
     {
@@ -45,8 +45,7 @@ public sealed partial class ValkeyDataContext
             source.TemporarySource is not null || source.TableFunction is not null ||
             source.Pivot is not null || source.LinqSource is not null)
             throw new NotSupportedException("Valkey Search supports one mapped source and not raw SQL or subqueries.");
-        if (!_mappings.TryGetValue(entity, out var registered) || registered is not IValkeyMapping mapping)
-            throw new InvalidOperationException($"No Valkey mapping for '{entity}' is registered.");
+        var mapping = GetMapping(entity);
         var count = query.ProjectionExpression?.Body is MethodCallExpression scalar &&
             scalar.Method.DeclaringType == typeof(CommonFunctions) &&
             scalar.Method.Name is "count" or "count_big" &&
@@ -123,7 +122,7 @@ public sealed partial class ValkeyDataContext
     }
 
     private BoundProjection<TResult> BindProjection<TResult>(
-        IValkeyMapping mapping, Type entity, QueryCommand command, bool cache)
+        BoundValkeyMapping mapping, Type entity, QueryCommand command, bool cache)
     {
         var expression = command.ProjectionExpression;
         BoundProjection<TResult> Bind()
@@ -295,7 +294,7 @@ public sealed partial class ValkeyDataContext
     }
 
     private sealed record SearchPlan<TResult>(
-        ValkeyDataContext Owner, IValkeyMapping Mapping, SearchRequest Template, int Limit,
+        ValkeyDataContext Owner, BoundValkeyMapping Mapping, SearchRequest Template, int Limit,
         Expression? Condition, MethodCallExpression? Nearest, Func<SearchRow, TResult>? Materialize,
         bool Cache, bool Exists, bool Count,
         Func<Func<Expression, object?>, IReadOnlyList<string>>? BindStages,

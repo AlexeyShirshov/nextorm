@@ -330,40 +330,42 @@ public sealed class LiveSearchTests
             await client.CustomCommand(indexArgs);
             _indexCreated = true;
 
-            Context.RegisterMapping(new ValkeyEntityMapping<Document>(
-                Index, json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash,
-                [
-                    new(nameof(Document.Title), "title_idx", TitlePath, ValkeyFieldKind.Text),
-                    new(nameof(Document.Sequence), "sequence_idx", SequencePath, ValkeyFieldKind.Numeric, Sortable: sortableSequence),
-                    new(nameof(Document.Embedding), "vector_idx", VectorPath, ValkeyFieldKind.Vector,
-                        Loadable: false, Vector: new ValkeyVectorOptions(2, "L2", "FLAT", "FLOAT32"))
-                ]));
+            Context.From<Document>(config =>
+            {
+                config.HasValkeyIndex(Index, json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash);
+                config.Property(doc => doc.Title).HasValkeyField("title_idx", TitlePath, ValkeyFieldKind.Text);
+                config.Property(doc => doc.Sequence).HasValkeyField("sequence_idx", SequencePath,
+                    ValkeyFieldKind.Numeric, sortable: sortableSequence);
+                config.Property(doc => doc.Embedding).HasValkeyField("vector_idx", VectorPath, ValkeyFieldKind.Vector,
+                    loadable: false, vector: new ValkeyVectorOptions(2, "L2", "FLAT", "FLOAT32"));
+            });
             if (json)
-                Context.RegisterMapping(new ValkeyEntityMapping<JsonDocumentFields>(
-                    Index, ValkeyStorageKind.Json,
-                    [
-                        new(nameof(JsonDocumentFields.Title), "title_idx", TitlePath, ValkeyFieldKind.Text),
-                        new(nameof(JsonDocumentFields.Missing), "missing_idx", "$.missing", ValkeyFieldKind.Text,
-                            NullSemantics: ValkeyNullSemantics.JsonMissing),
-                        new(nameof(JsonDocumentFields.ExplicitNull), "explicit_idx", "$.explicit", ValkeyFieldKind.Text,
-                            NullSemantics: ValkeyNullSemantics.JsonNull),
-                        new(nameof(JsonDocumentFields.Literal), "literal_idx", "$.literal", ValkeyFieldKind.Text)
-                    ]));
+                Context.From<JsonDocumentFields>(config =>
+                {
+                    config.HasValkeyIndex(Index, ValkeyStorageKind.Json);
+                    config.Property(doc => doc.Title).HasValkeyField("title_idx", TitlePath, ValkeyFieldKind.Text);
+                    config.Property(doc => doc.Missing!).HasValkeyField("missing_idx", "$.missing", ValkeyFieldKind.Text,
+                        nullSemantics: ValkeyNullSemantics.JsonMissing);
+                    config.Property(doc => doc.ExplicitNull!).HasValkeyField("explicit_idx", "$.explicit", ValkeyFieldKind.Text,
+                        nullSemantics: ValkeyNullSemantics.JsonNull);
+                    config.Property(doc => doc.Literal).HasValkeyField("literal_idx", "$.literal", ValkeyFieldKind.Text);
+                });
 
             if (includeAmounts)
-                Context.RegisterMapping(new ValkeyEntityMapping<NumericDocument>(
-                    Index, json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash,
-                    [
-                        new(nameof(NumericDocument.Title), "title_idx", TitlePath, ValkeyFieldKind.Text),
-                        new(nameof(NumericDocument.Amount), "amount_idx", AmountPath, ValkeyFieldKind.Numeric)
-                    ]));
+                Context.From<NumericDocument>(config =>
+                {
+                    config.HasValkeyIndex(Index, json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash);
+                    config.Property(doc => doc.Title).HasValkeyField("title_idx", TitlePath, ValkeyFieldKind.Text);
+                    config.Property(doc => doc.Amount).HasValkeyField("amount_idx", AmountPath, ValkeyFieldKind.Numeric);
+                });
             if (sortableSequence)
-                Context.RegisterMapping(new ValkeyEntityMapping<SortedDocument>(
-                    Index, ValkeyStorageKind.Hash,
-                    [
-                        new(nameof(SortedDocument.Key), "title_idx", TitlePath, ValkeyFieldKind.Text),
-                        new(nameof(SortedDocument.Sequence), "sequence_idx", SequencePath, ValkeyFieldKind.Numeric, Sortable: true)
-                    ], ValkeyKeyMode.StoredField, nameof(SortedDocument.Key)));
+                Context.From<SortedDocument>(config =>
+                {
+                    config.HasValkeyIndex(Index, ValkeyStorageKind.Hash, ValkeyKeyMode.StoredField);
+                    config.Property(doc => doc.Key).Key().HasValkeyField("title_idx", TitlePath, ValkeyFieldKind.Text);
+                    config.Property(doc => doc.Sequence).HasValkeyField("sequence_idx", SequencePath,
+                        ValkeyFieldKind.Numeric, sortable: true);
+                });
 
             await Write("quasar", sortableSequence ? 30 : 9_007_199_254_740_991L, 0, token);
             await Write("nebula", sortableSequence ? 10 : 9_007_199_254_740_992L, 1, token);
@@ -433,13 +435,13 @@ public sealed class LiveSearchTests
                 : client.CustomCommand(["HSET", Prefix + title, AmountPath, amount]);
         }
 
-        internal void RegisterStoredVector() => Context.RegisterMapping(new ValkeyEntityMapping<DocumentWithStoredVector>(
-            Index, json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash,
-            [
-                new(nameof(DocumentWithStoredVector.Title), "title_idx", TitlePath, ValkeyFieldKind.Text),
-                new(nameof(DocumentWithStoredVector.Embedding), "vector_idx", VectorPath, ValkeyFieldKind.Vector,
-                    Vector: new ValkeyVectorOptions(2, "L2", "FLAT", "FLOAT32", StoredPayload: true))
-            ]));
+        internal void RegisterStoredVector() => Context.From<DocumentWithStoredVector>(config =>
+        {
+            config.HasValkeyIndex(Index, json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash);
+            config.Property(doc => doc.Title).HasValkeyField("title_idx", TitlePath, ValkeyFieldKind.Text);
+            config.Property(doc => doc.Embedding).HasValkeyField("vector_idx", VectorPath, ValkeyFieldKind.Vector,
+                vector: new ValkeyVectorOptions(2, "L2", "FLAT", "FLOAT32", StoredPayload: true));
+        });
 
         internal async Task<double> ReadNativeScore(CancellationToken token)
         {

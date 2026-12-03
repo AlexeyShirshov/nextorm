@@ -11,10 +11,8 @@ public sealed class ValkeyMappingTests
     [InlineData(true)]
     public void DecodesStoredTextThroughTheConfiguredConverter(bool json)
     {
-        var field = new ValkeyFieldMapping(nameof(Document.Title), "caption_idx", json ? "$.caption" : "caption",
-            ValkeyFieldKind.Text, Converter: new CaptionConverter());
-        var mapping = new ValkeyEntityMapping<Document>("documents",
-            json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash, [field]);
+        var mapping = CreateMapping(json);
+        var field = mapping.Fields[0];
 
         mapping.DecodeField(field, json ? "\"nebula\""u8.ToArray() : "nebula"u8.ToArray())
             .Should().Be(new Caption("nebula"));
@@ -23,9 +21,7 @@ public sealed class ValkeyMappingTests
     [Fact]
     public void RejectsSchemaWithTheWrongFieldKind()
     {
-        var mapping = new ValkeyEntityMapping<Document>("documents", ValkeyStorageKind.Hash,
-            [new(nameof(Document.Title), "caption_idx", "caption", ValkeyFieldKind.Text,
-                Converter: new CaptionConverter())]);
+        var mapping = CreateMapping(json: false);
         var schema = new ValkeyIndexSchema("documents", ValkeyStorageKind.Hash,
             new Dictionary<string, ValkeySchemaField>
             {
@@ -36,6 +32,16 @@ public sealed class ValkeyMappingTests
 
         validate.Should().Throw<InvalidOperationException>()
             .WithMessage("*FT.INFO schema mismatch*caption_idx*Title*");
+    }
+
+    private static BoundValkeyMapping CreateMapping(bool json)
+    {
+        var builder = new EntityMetadataBuilder<Document>();
+        builder.HasValkeyIndex("documents", json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash);
+        builder.Property(doc => doc.Title)
+            .HasValkeyField("caption_idx", json ? "$.caption" : "caption", ValkeyFieldKind.Text)
+            .HasConversion(new CaptionConverter());
+        return new BoundValkeyMapping(builder.Build());
     }
 
     public sealed record Caption(string Value);

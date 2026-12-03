@@ -7,25 +7,30 @@ server behavior; the presence of a marker doesn't establish live support.
 
 ## Map the index
 
-With a connected standalone `GlideClient` named `client`, register a mapping
-for each entity type you query. This example assumes the external HASH index
-`books` has a `TEXT` attribute named `title` and a `NUMERIC SORTABLE` attribute
-named `year`, backed by hash fields with the same names:
+Configure the index and its properties together in `From<T>(cfg)`. Use
+`HasValkeyIndex` for the index name and storage format, and
+`Property(...).HasValkeyField(...)` for each indexed property.
+
+This example uses a connected standalone `GlideClient` named `client`. The
+external HASH index `books` has a `TEXT` attribute named `title` and a
+`NUMERIC SORTABLE` attribute named `year`, backed by hash fields with the same
+names:
 
 ```csharp
 using NextORM.Core;
 using NextORM.Valkey;
 
 using var context = new ValkeyDataContext(client, ownsClient: false);
-context.RegisterMapping(new ValkeyEntityMapping<Book>(
-    "books", ValkeyStorageKind.Hash,
-    [
-        new(nameof(Book.Title), "title", "title", ValkeyFieldKind.Text),
-        new(nameof(Book.Year), "year", "year", ValkeyFieldKind.Numeric,
-            Sortable: true)
-    ]));
+var books = context.From<Book>(mapping =>
+{
+    mapping.HasValkeyIndex("books", ValkeyStorageKind.Hash);
+    mapping.Property(book => book.Title)
+        .HasValkeyField("title", "title", ValkeyFieldKind.Text);
+    mapping.Property(book => book.Year)
+        .HasValkeyField("year", "year", ValkeyFieldKind.Numeric, sortable: true);
+});
 
-var recent = await context.From<Book>()
+var recent = await books
     .Where(book => book.Year >= 2020)
     .OrderByDescending(book => book.Year)
     .Limit(20)
@@ -42,15 +47,19 @@ public sealed class Book
 With `ownsClient: false`, you dispose the client separately. Pass `true` to
 transfer that responsibility to the context.
 
-`Alias` names the indexed attribute used in queries; `StoragePath` names the
+Pass the callback on the first `From<T>(cfg)` call for a type on this context.
+Later `From<T>()` calls reuse the configuration. Use the standard
+`HasConversion(...)` on the property builder to configure a converter.
+
+`alias` names the indexed attribute used in queries; `storagePath` names the
 source field or path used for reading. For a JSON index, use
 `ValkeyStorageKind.Json` and match the externally configured paths and aliases,
 for example `$.details.title` with alias `title`. A HASH field that is absent,
 a missing JSON path, and an explicit JSON `null` are distinct representations.
 Choose the matching `ValkeyNullSemantics` for materialization; a nullable
 mapping does not imply that a null predicate is translatable. Identity is
-opt-in through `ValkeyKeyMode`; the context doesn't infer an entity ID from the
-document key.
+opt-in: choose a `ValkeyKeyMode` and mark one property with `Key()`. For
+`ReturnedKey`, configure that property's converter from `string` or `byte[]`.
 
 ## Search text and vectors
 
@@ -97,6 +106,19 @@ the server can reverse the order without changing the top-K set. A stored
 vector payload is distinct from an indexed vector or its distance; omit the
 payload from the projection unless the mapping declares a readable stored
 representation.
+
+## How Nextorm translates a query
+
+The fluent builder creates a `QueryCommand`. Nextorm prepares its expressions
+and uses the entity metadata to resolve the Valkey index and attribute aliases.
+For example, `book.Year >= 2020` becomes `@year:[2020 +inf]` with the `year`
+alias from the mapping.
+
+At execution, the provider binds parameter values and validates the index
+schema using `FT.INFO`. It sends ordinary reads and vector searches as
+`FT.SEARCH`, and grouping and aggregate projections as `FT.AGGREGATE`.
+Valkey performs the search and aggregation; Nextorm decodes the returned values
+into the requested result. Unsupported expressions fail with an error.
 
 ## Query and consistency limits
 

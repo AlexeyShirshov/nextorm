@@ -671,13 +671,12 @@ public partial class QueryCommand
                     return (tableColumns, columnsPlanHash);
                 }
 
+                var contextMetadata = cmd._dataContext as IContextEntityMetadata;
                 if (cmd._exp is not null)
                 {
                     // Resolve the projection source metadata once: it is consulted for every projected
                     // column (duration unit, converter), so the shared lookup is not repeated per column.
-                    IEntityMetadata? srcMetadata = srcType is not null && DataContextCache.Metadata.TryGetValue(srcType, out var resolvedSource)
-                        ? resolvedSource
-                        : null;
+                    var srcMetadata = srcType is null ? null : FindRegisteredMetadata(contextMetadata, srcType);
 
                     // JSON-only preparation: an explicit construction that contains nested objects, arrays
                     // or expanded entity items is captured as a recursive JSON shape and its scalar
@@ -800,7 +799,7 @@ public partial class QueryCommand
                         && cmd._from?.ColumnShape is null
                         && cmd._dataContext!.NeedMapping
                         && cmd._exp.Body.Type == (cmd.ProjectionType ?? srcType)
-                        && DataContextCache.Metadata.TryGetValue(cmd._exp.Body.Type, out var identityMeta)
+                        && FindRegisteredMetadata(contextMetadata, cmd._exp.Body.Type) is { } identityMeta
                         && identityMeta.DynamicColumnsStore is null
                         && identityMeta.Properties.Count > 0)
                     {
@@ -809,7 +808,8 @@ public partial class QueryCommand
                         // hand-seeded or legacy empty entry cannot shadow the ordinary build. This
                         // cannot create one, because the arm requires mapped properties and the helper
                         // emits exactly one column per property.
-                        if (!DataContextCache.SelectListCache.TryGetValue(identityType, out var identityColumns)
+                        if (contextMetadata is not null
+                            || !DataContextCache.SelectListCache.TryGetValue(identityType, out var identityColumns)
                             || identityColumns.Length == 0)
                         {
                             // Same helper the ordinary projection-less path uses; the per-column plan
@@ -821,7 +821,8 @@ public partial class QueryCommand
                             {
                                 for (var i = 0; i < identityColumns.Length; i++)
                                     identityColumns[i].PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(identityColumns[i]);
-                                DataContextCache.SelectListCache[identityType] = identityColumns;
+                                if (contextMetadata is null)
+                                    DataContextCache.SelectListCache[identityType] = identityColumns;
                             }
                         }
 
@@ -1208,13 +1209,13 @@ public partial class QueryCommand
                         }
                         else
                         {
-                            DataContextCache.Metadata.TryGetValue(srcType, out var entityMeta);
+                            var entityMeta = FindRegisteredMetadata(contextMetadata, srcType);
                             if (entityMeta is not null
                                 && entityMeta.DynamicColumnsStore is not null
                                 && cmd.Joins is { Length: > 0 })
                                 throw new NotSupportedException("A dynamic-columns store is only supported for a query over a single physical source; the query has joins.");
 
-                            if (/*!CacheList || */!DataContextCache.SelectListCache.TryGetValue(srcType, out selectList))
+                            if (contextMetadata is not null || !DataContextCache.SelectListCache.TryGetValue(srcType, out selectList))
                             {
                                 if (entityMeta is not null)
                                 {
@@ -1247,7 +1248,7 @@ public partial class QueryCommand
                                                 columnsPlanHash = columnsPlanHash * 13 + selectList[i].PlanHashCode;
                                             }
 
-                                    if (selectList.Length > 0)
+                                    if (contextMetadata is null && selectList.Length > 0)
                                         DataContextCache.SelectListCache[srcType] = selectList;
                                 }
 
@@ -1326,6 +1327,10 @@ public partial class QueryCommand
 
             return (selectList, columnsPlanHash);
         }
+
+        private static IEntityMetadata? FindRegisteredMetadata(IContextEntityMetadata? context, Type entityType) =>
+            context?.FindMetadata(entityType)
+            ?? (DataContextCache.Metadata.TryGetValue(entityType, out var metadata) ? metadata : null);
 
         /// <summary>
         /// Captures a JSON-specific recursive shape from an explicit construction projection and lowers

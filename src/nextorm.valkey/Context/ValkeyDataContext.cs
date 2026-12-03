@@ -6,12 +6,12 @@ using Valkey.Glide;
 namespace NextORM.Valkey;
 
 /// <summary>Runs read-only queries against externally managed indexes on a standalone Valkey server.</summary>
-public sealed partial class ValkeyDataContext : IDataContext, IEagerLoadingCapability
+public sealed partial class ValkeyDataContext : IDataContext, IEagerLoadingCapability, IContextEntityMetadata
 {
     private readonly GlideClient? _client;
     private readonly IValkeyTransport _transport;
     private readonly bool _ownsClient;
-    private readonly ConcurrentDictionary<Type, object> _mappings = new();
+    private readonly ConcurrentDictionary<Type, BoundValkeyMapping> _mappings = new();
     private int _disposed;
 
     /// <summary>Creates a query context over an existing standalone GLIDE client.</summary>
@@ -27,21 +27,22 @@ public sealed partial class ValkeyDataContext : IDataContext, IEagerLoadingCapab
 
     internal ValkeyDataContext(IValkeyTransport transport) => _transport = transport;
 
-    /// <summary>Registers a read mapping for an entity type on this context.</summary>
-    /// <typeparam name="TEntity">The mapped entity type.</typeparam>
-    /// <param name="mapping">The mapping for an externally managed index.</param>
-    public void RegisterMapping<TEntity>(ValkeyEntityMapping<TEntity> mapping)
+    IEntityMetadata? IContextEntityMetadata.FindMetadata(Type entityType) =>
+        _mappings.TryGetValue(entityType, out var mapping) ? mapping.Metadata : null;
+
+    IEntityMetadata IContextEntityMetadata.ConfigureMetadata<TEntity>(Action<EntityMetadataBuilder<TEntity>> configure)
     {
         ThrowIfDisposed();
-        ArgumentNullException.ThrowIfNull(mapping);
-        if (!_mappings.TryAdd(typeof(TEntity), mapping))
-            throw new InvalidOperationException($"A Valkey mapping for '{typeof(TEntity)}' is already registered on this context.");
+        var builder = new EntityMetadataBuilder<TEntity>();
+        configure(builder);
+        var mapping = new BoundValkeyMapping(builder.Build());
+        return _mappings.GetOrAdd(typeof(TEntity), mapping).Metadata;
     }
 
-    private ValkeyEntityMapping<TEntity> GetMapping<TEntity>() =>
-        _mappings.TryGetValue(typeof(TEntity), out var mapping)
-            ? (ValkeyEntityMapping<TEntity>)mapping
-            : throw new InvalidOperationException($"No Valkey mapping for '{typeof(TEntity)}' is registered. Register its Search index with RegisterMapping.");
+    private BoundValkeyMapping GetMapping(Type entityType) =>
+        _mappings.TryGetValue(entityType, out var mapping)
+            ? mapping
+            : throw new InvalidOperationException($"No Valkey mapping for '{entityType}'. Configure its index with HasValkeyIndex in From<T>(cfg).");
 
     /// <summary>Whether this context may retain prepared query shapes.</summary>
     public bool QueryCacheEnabled { get; set; } = true;

@@ -8,26 +8,29 @@ HASH или JSON и читать данные через Nextorm. Требова
 
 ## Настройте маппинг индекса
 
-Подключите `GlideClient` к одному узлу Valkey и зарегистрируйте маппинг для
-каждого типа сущности, к которому обращаются запросы. В примере `client` —
-подключённый клиент, а `books` — внешний индекс HASH. В нём есть атрибут
-`title` типа `TEXT` и сортируемый атрибут `year` типа `NUMERIC`, связанные с
-одноимёнными полями HASH:
+Настройте индекс и свойства сущности в одном вызове `From<T>(cfg)`.
+Укажите имя индекса и формат хранения через `HasValkeyIndex`, а для каждого
+индексируемого свойства вызовите `Property(...).HasValkeyField(...)`.
+
+В примере `client` — клиент `GlideClient`, подключённый к одному узлу Valkey,
+а `books` — внешний индекс HASH. Атрибут `title` типа `TEXT` и сортируемый
+атрибут `year` типа `NUMERIC` связаны с одноимёнными полями HASH:
 
 ```csharp
 using NextORM.Core;
 using NextORM.Valkey;
 
 using var context = new ValkeyDataContext(client, ownsClient: false);
-context.RegisterMapping(new ValkeyEntityMapping<Book>(
-    "books", ValkeyStorageKind.Hash,
-    [
-        new(nameof(Book.Title), "title", "title", ValkeyFieldKind.Text),
-        new(nameof(Book.Year), "year", "year", ValkeyFieldKind.Numeric,
-            Sortable: true)
-    ]));
+var books = context.From<Book>(mapping =>
+{
+    mapping.HasValkeyIndex("books", ValkeyStorageKind.Hash);
+    mapping.Property(book => book.Title)
+        .HasValkeyField("title", "title", ValkeyFieldKind.Text);
+    mapping.Property(book => book.Year)
+        .HasValkeyField("year", "year", ValkeyFieldKind.Numeric, sortable: true);
+});
 
-var recent = await context.From<Book>()
+var recent = await books
     .Where(book => book.Year >= 2020)
     .OrderByDescending(book => book.Year)
     .Limit(20)
@@ -44,15 +47,20 @@ public sealed class Book
 При `ownsClient: false` вы освобождаете клиент отдельно. Передайте `true`,
 чтобы клиент освобождался вместе с контекстом.
 
-`Alias` — имя атрибута индекса, используемое в запросах; `StoragePath` —
+Передайте настройки при первом вызове `From<T>(cfg)` для этого типа на
+текущем контексте. Последующие вызовы `From<T>()` переиспользуют их.
+Конвертер задаётся стандартным методом `HasConversion(...)` на билдере
+свойства.
+
+`alias` — имя атрибута индекса, используемое в запросах; `storagePath` —
 поле или путь, по которому читается значение. Для индекса JSON выберите
 `ValkeyStorageKind.Json` и укажите пути и псевдонимы из схемы индекса,
 например `$.details.title` с псевдонимом `title`. Отсутствие поля HASH,
 отсутствие пути JSON и явный JSON `null` — разные состояния. Выберите
 соответствующий `ValkeyNullSemantics` для чтения; это не означает, что
-предикат с `null` можно перевести на сервер. Для идентификатора явно
-задайте `ValkeyKeyMode`: контекст не выводит ID сущности из ключа документа
-автоматически.
+предикат с `null` можно перевести на сервер. Чтобы читать идентификатор,
+выберите `ValkeyKeyMode` и отметьте одно свойство методом `Key()`. Для режима
+`ReturnedKey` задайте для этого свойства конвертер из `string` или `byte[]`.
 
 ## Выполните полнотекстовый или векторный поиск
 
@@ -100,6 +108,19 @@ var neighbors = await context.From<VectorBook>()
 если сервер может обратить порядок, сохранив тот же набор. Хранимый
 вектор отличается от индексированного вектора и от расстояния: исключите
 его из проекции, если маппинг не задаёт читаемое представление.
+
+## Как Nextorm переводит запрос
+
+Fluent-билдер создаёт `QueryCommand`. Nextorm подготавливает выражения
+запроса и по метаданным сущности находит индекс Valkey и псевдонимы его
+полей. Например, `book.Year >= 2020` превращается в `@year:[2020 +inf]`,
+где `year` — псевдоним из маппинга.
+
+При выполнении провайдер подставляет значения параметров и проверяет схему
+индекса по `FT.INFO`. Чтение и векторный поиск идут через `FT.SEARCH`,
+группировка и проекции с агрегатами — через `FT.AGGREGATE`. Valkey выполняет
+поиск и агрегацию, а Nextorm преобразует значения из ответа в запрошенный
+результат. Неподдерживаемые выражения приводят к ошибке.
 
 ## Ограничения запросов и согласованности
 

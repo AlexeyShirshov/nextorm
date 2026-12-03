@@ -6,7 +6,7 @@ using NextORM.Core;
 
 namespace NextORM.Valkey;
 
-internal sealed class AggregateProjection(IValkeyMapping mapping)
+internal sealed class AggregateProjection(BoundValkeyMapping mapping)
 {
     private readonly List<string> _load = [];
     private readonly List<string> _beforeGroup = [];
@@ -30,7 +30,7 @@ internal sealed class AggregateProjection(IValkeyMapping mapping)
 
     internal static (Func<Func<Expression, object?>, IReadOnlyList<string>> BindStages,
         Func<IReadOnlyDictionary<string, object?>, TResult> Materialize) Bind<TResult>(
-        QueryCommand query, IValkeyMapping mapping, int maxSortRows = 10_001)
+        QueryCommand query, BoundValkeyMapping mapping, int maxSortRows = 10_001)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSortRows);
         var builder = new AggregateProjection(mapping);
@@ -103,7 +103,7 @@ internal sealed class AggregateProjection(IValkeyMapping mapping)
                 members = members.Append(mapping.KeyProperty!);
             result = Expression.MemberInit(Expression.New(entity), members.Select(name =>
             {
-                var property = entity.GetProperty(name) ?? throw Unsupported("missing mapped property");
+                var property = mapping.GetProperty(name);
                 return Expression.Bind(property, ProjectLeaf(Expression.Property(Expression.Parameter(entity), property),
                     property.PropertyType, row, out _));
             }));

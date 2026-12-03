@@ -314,6 +314,18 @@ public static class DataContextExtensions
 
     internal static IEntityMetadata ResolveMetadata<TEntity>(IDataContext? dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
     {
+        if (dataContext is IContextEntityMetadata local)
+        {
+            var localMetadata = local.FindMetadata(typeof(TEntity));
+            if (localMetadata is null && configEntity is not null)
+                localMetadata = local.ConfigureMetadata(configEntity);
+            if (localMetadata is not null)
+            {
+                EnsureExpectedFiltersPresent(dataContext, typeof(TEntity), localMetadata);
+                return localMetadata;
+            }
+        }
+
         // A configured mapping must win over an auto-published junction mapping: the many-to-many
         // resolver publishes the auto-built junction into Metadata so the derived link source can read
         // its columns, but that entry must not shadow an explicit From<TJunction>(cfg).
@@ -420,6 +432,12 @@ public static class DataContextExtensions
     internal static IEntityMetadata ResolveMetadata(IDataContext? dataContext, Type entityType)
     {
         ArgumentNullException.ThrowIfNull(entityType);
+
+        if (dataContext is IContextEntityMetadata local && local.FindMetadata(entityType) is { } localMetadata)
+        {
+            QueryFilterExpectations.EnsureFiltersPresent(dataContext, entityType, localMetadata.Filters);
+            return localMetadata;
+        }
 
         // A configured mapping always wins, whether it was registered before or after an auto bind.
         if (DataContextCache.Metadata.TryGetValue(entityType, out var metadata) && !string.IsNullOrEmpty(metadata.TableName))
@@ -1175,8 +1193,9 @@ public static class DataContextExtensions
 
     /// <summary>
     /// Starts a query over the mapping of <typeparamref name="T"/> and returns its fluent builder.
-    /// The type's metadata is resolved lazily and cached per process; <paramref name="configEntity"/>
-    /// therefore runs only on the first call for <typeparamref name="T"/>.
+    /// The type's metadata is resolved lazily. <paramref name="configEntity"/> applies when the
+    /// mapping is first configured, in the process-wide cache or on the context for a provider
+    /// that keeps its own mappings.
     /// </summary>
     public static EntityBuilder<T> From<T>(this IDataContext dataContext, Action<EntityMetadataBuilder<T>>? configEntity = null)
     {

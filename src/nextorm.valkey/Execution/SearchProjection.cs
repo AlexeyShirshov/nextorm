@@ -3,7 +3,7 @@ using System.Reflection;
 
 namespace NextORM.Valkey;
 
-internal sealed class SearchProjection(IValkeyMapping mapping)
+internal sealed class SearchProjection(BoundValkeyMapping mapping)
 {
     private readonly List<(string Path, string Alias)> _returns = [];
 
@@ -46,8 +46,7 @@ internal sealed class SearchProjection(IValkeyMapping mapping)
         var members = mapping.Fields.Select(f => f.PropertyName).ToList();
         if (mapping.KeyMode == ValkeyKeyMode.ReturnedKey)
             members.Add(mapping.KeyProperty!);
-        var properties = members.Select(name => entity.GetProperty(name)
-            ?? throw new InvalidOperationException($"Valkey mapping property '{name}' is missing."));
+        var properties = members.Select(mapping.GetProperty);
         return Expression.MemberInit(Expression.New(entity),
             properties.Select(property => Expression.Bind(property, Column(property, row))));
     }

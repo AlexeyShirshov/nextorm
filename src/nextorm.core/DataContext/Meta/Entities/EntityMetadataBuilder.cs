@@ -18,6 +18,7 @@ public class EntityMetadataBuilder<T>
     private string? _tableName;
     private string? _schema;
     private IReadOnlyList<PropertyInfo>? _shardKey;
+    internal object? ProviderMetadata { get; set; }
 
     /// <summary>Sets the schema/owner for the mapped table.</summary>
     public EntityMetadataBuilder<T> Schema(string schema)
@@ -67,7 +68,8 @@ public class EntityMetadataBuilder<T>
             ? AutoBuildProperties(out var store, navigationProperties)
             : BuildDeclaredProperties(out store, navigationProperties);
 
-        return CreateMetadata(tableName, isTableNameAuto, properties, store, BuildFilters(includeFluent: true), relationships, _shardKey);
+        return CreateMetadata(tableName, isTableNameAuto, properties, store, BuildFilters(includeFluent: true),
+            relationships, _shardKey, ProviderMetadata);
     }
     /// <summary>
     /// Builds the metadata entirely by reflecting over the CLR type, ignoring any table or property
@@ -110,7 +112,9 @@ public class EntityMetadataBuilder<T>
         return list;
     }
 
-    private IEntityMetadata CreateMetadata(string? tableName, bool isTableNameAuto, List<IPropertyMetadata> properties, IPropertyMetadata? dynamicColumnsStore, IReadOnlyList<IQueryFilterMetadata> filters, IReadOnlyList<IRelationshipMetadata> relationships, IReadOnlyList<PropertyInfo>? shardKey = null)
+    private IEntityMetadata CreateMetadata(string? tableName, bool isTableNameAuto, List<IPropertyMetadata> properties,
+        IPropertyMetadata? dynamicColumnsStore, IReadOnlyList<IQueryFilterMetadata> filters, IReadOnlyList<IRelationshipMetadata> relationships,
+        IReadOnlyList<PropertyInfo>? shardKey = null, object? providerMetadata = null)
     {
         dynamicColumnsStore ??= FindAttributeStore(properties);
         if (dynamicColumnsStore is not null)
@@ -119,6 +123,7 @@ public class EntityMetadataBuilder<T>
         var metadata = new EntityMetadata(tableName, properties, isTableNameAuto, dynamicColumnsStore, filters, relationships, _schema)
         {
             ShardKey = shardKey,
+            ProviderMetadata = providerMetadata,
         };
         if (shardKey is not null)
         {

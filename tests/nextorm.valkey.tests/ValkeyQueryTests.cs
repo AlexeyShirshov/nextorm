@@ -7,13 +7,45 @@ namespace NextORM.Valkey.Tests;
 public sealed class ValkeyQueryTests
 {
     [Fact]
+    public void UsesFluentEntityMetadataForFieldsAndReturnedKeys()
+    {
+        using var context = new ValkeyDataContext(new ScriptedTransport());
+        var documents = context.From<ConvertedDocument>(config =>
+        {
+            config.HasValkeyIndex("documents", ValkeyStorageKind.Hash, ValkeyKeyMode.ReturnedKey);
+            config.Property(doc => doc.Title).HasValkeyField("body", "text", ValkeyFieldKind.Text)
+                .HasConversion(new CaptionConverter());
+            config.Property(doc => doc.Key).Key().HasConversion(new CaptionConverter());
+        });
+
+        var document = documents.ToList().Should().ContainSingle().Which;
+        document.Title.Should().Be(new Caption("hello"));
+        document.Key.Should().Be(new Caption("item:1"));
+        documents.Select(row => row).ToList().Should().ContainSingle().Which.Should().BeEquivalentTo(document);
+    }
+
+    [Fact]
+    public void KeepsIndexMetadataLocalToEachContext()
+    {
+        var firstTransport = new ScriptedTransport();
+        var secondTransport = new ScriptedTransport();
+        using var first = new ValkeyDataContext(firstTransport);
+        using var second = new ValkeyDataContext(secondTransport);
+
+        first.From<Document>(config => config.HasValkeyIndex("first", ValkeyStorageKind.Hash));
+        second.From<Document>(config => config.HasValkeyIndex("second", ValkeyStorageKind.Hash));
+
+        first.From<Document>().Count().Should().Be(1);
+        second.From<Document>().Count().Should().Be(1);
+        firstTransport.LastRequest!.Index.Should().Be("first");
+        secondTransport.LastRequest!.Index.Should().Be("second");
+    }
+
+    [Fact]
     public void PreparesTypedTextScoreAndUsesItsNativeValue()
     {
         using var context = new ValkeyDataContext(new ScriptedTransport());
-        context.RegisterMapping(new ValkeyEntityMapping<Document>("documents", ValkeyStorageKind.Hash,
-            [new(nameof(Document.Text), "body", "text", ValkeyFieldKind.Text)]));
-
-        var results = context.From<Document>().Where(row => ValkeySearch.Term(row.Text, "hello"))
+        var results = FromText(context).Where(row => ValkeySearch.Term(row.Text, "hello"))
             .Select(row => new { row.Text, Score = ValkeySearch.Score() }).ToList();
 
         results.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Text = "hello", Score = 0.25 });
@@ -24,9 +56,7 @@ public sealed class ValkeyQueryTests
     {
         var transport = new ScriptedTransport();
         using var context = new ValkeyDataContext(transport);
-        context.RegisterMapping(new ValkeyEntityMapping<Document>("documents", ValkeyStorageKind.Hash,
-            [new(nameof(Document.Text), "body", "text", ValkeyFieldKind.Text)]));
-        var query = context.From<Document>()
+        var query = FromText(context)
             .Where(row => SqlFunctions.Sql.contains(row.Text, SqlFunctions.Parameter<string>(0)))
             .Select(row => row.Text);
 
@@ -45,10 +75,7 @@ public sealed class ValkeyQueryTests
     {
         var transport = new ScriptedTransport();
         using var context = new ValkeyDataContext(transport);
-        context.RegisterMapping(new ValkeyEntityMapping<Document>("documents", ValkeyStorageKind.Hash,
-            [new(nameof(Document.Text), "body", "text", ValkeyFieldKind.Text)]));
-
-        context.From<Document>().Any().Should().BeTrue();
+        FromText(context).Any().Should().BeTrue();
         transport.LastRequest.Should().BeEquivalentTo(new { NoContent = true, Count = 1 });
     }
 
@@ -93,10 +120,12 @@ public sealed class ValkeyQueryTests
     {
         var transport = new ScriptedTransport();
         using var context = new ValkeyDataContext(transport);
-        context.RegisterMapping(new ValkeyEntityMapping<Document>("documents", ValkeyStorageKind.Hash,
-            [new(nameof(Document.Embedding), "vec", "embedding", ValkeyFieldKind.Vector, Loadable: false,
-                Vector: new(2, "L2", "FLAT", "FLOAT32"))]));
-        var query = context.From<Document>()
+        var query = context.From<Document>(config =>
+        {
+            config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);
+            config.Property(row => row.Embedding).HasValkeyField("vec", "embedding", ValkeyFieldKind.Vector,
+                loadable: false, vector: new(2, "L2", "FLAT", "FLOAT32"));
+        })
             .Where(row => ValkeySearch.Nearest(row.Embedding, SqlFunctions.Parameter<ReadOnlyMemory<float>>(0), 2))
             .Select(row => 7);
 
@@ -114,10 +143,7 @@ public sealed class ValkeyQueryTests
     {
         var transport = new ScriptedTransport();
         using var context = new ValkeyDataContext(transport);
-        context.RegisterMapping(new ValkeyEntityMapping<Document>("documents", ValkeyStorageKind.Hash,
-            [new(nameof(Document.Text), "body", "text", ValkeyFieldKind.Text)]));
-
-        var query = () => context.From<Document>().Where(row => row.Text.Contains("text")).ToList();
+        var query = () => FromText(context).Where(row => row.Text.Contains("text")).ToList();
         query.Should().Throw<NotSupportedException>().WithMessage("*predicate node*");
         transport.SchemaReads.Should().Be(0);
         transport.LastRequest.Should().BeNull();
@@ -169,10 +195,13 @@ public sealed class ValkeyQueryTests
     {
         var transport = new ScriptedTransport();
         using var context = new ValkeyDataContext(transport);
-        context.RegisterMapping(new ValkeyEntityMapping<Document>("documents", ValkeyStorageKind.Hash,
-            [new(nameof(Document.Sequence), "seq", "sequence", ValkeyFieldKind.Numeric),
-                new(nameof(Document.Embedding), "vec", "embedding", ValkeyFieldKind.Vector, Loadable: false,
-                    Vector: new(2, "L2", "FLAT", "FLOAT32"))]));
+        context.From<Document>(config =>
+        {
+            config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);
+            config.Property(row => row.Sequence).HasValkeyField("seq", "sequence", ValkeyFieldKind.Numeric);
+            config.Property(row => row.Embedding).HasValkeyField("vec", "embedding", ValkeyFieldKind.Vector,
+                loadable: false, vector: new(2, "L2", "FLAT", "FLOAT32"));
+        });
         ReadOnlyMemory<float> vector = new float[] { 0, 0 };
 
         var count = () => context.From<Document>()
@@ -220,11 +249,21 @@ public sealed class ValkeyQueryTests
         transport.LastStages.Should().BeNull();
     }
 
+    private static EntityBuilder<Document> FromText(ValkeyDataContext context) =>
+        context.From<Document>(config =>
+        {
+            config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);
+            config.Property(row => row.Text).HasValkeyField("body", "text", ValkeyFieldKind.Text);
+        });
+
     private static ValkeyDataContext CreateNumericContext(ScriptedTransport transport)
     {
         var context = new ValkeyDataContext(transport);
-        context.RegisterMapping(new ValkeyEntityMapping<Document>("documents", ValkeyStorageKind.Hash,
-            [new(nameof(Document.Sequence), "seq", "sequence", ValkeyFieldKind.Numeric)]));
+        context.From<Document>(config =>
+        {
+            config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);
+            config.Property(row => row.Sequence).HasValkeyField("seq", "sequence", ValkeyFieldKind.Numeric);
+        });
         return context;
     }
 
@@ -234,6 +273,21 @@ public sealed class ValkeyQueryTests
         public long Sequence { get; set; }
         public ICollection<Document> Children { get; set; } = [];
         public float[] Embedding { get; set; } = [];
+    }
+
+    public sealed record Caption(string Value);
+
+    public sealed class ConvertedDocument
+    {
+        public Caption Title { get; set; } = new("");
+        public Caption Key { get; set; } = new("");
+    }
+
+    private sealed class CaptionConverter : ValueConverter<Caption, string>
+    {
+        public override string? ConvertToProvider(Caption? model) => model?.Value;
+
+        public override Caption? ConvertFromProvider(string? provider) => provider is null ? null : new(provider);
     }
 
     private sealed class ScriptedTransport : IValkeyTransport

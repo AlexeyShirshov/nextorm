@@ -71,7 +71,7 @@ public sealed record ValkeyVectorOptions(
 /// <param name="Loadable">Whether the source value is required to be loadable.</param>
 /// <param name="Sortable">Whether the index is required to support sorting.</param>
 /// <param name="NullSemantics">Raw representation of a CLR null.</param>
-/// <param name="Converter">Optional read-direction property converter.</param>
+/// <param name="Converter">The converter declared in Nextorm property metadata.</param>
 /// <param name="TagOptions">Required TAG semantics for a tag attribute.</param>
 /// <param name="Vector">Required vector schema for a vector attribute.</param>
 public sealed record ValkeyFieldMapping(
