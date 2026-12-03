@@ -160,6 +160,15 @@ public sealed class CteQuery
     public MutationCteQuery<TResult> With<TEntity, TResult>(string name, InsertReturningBuilder<TEntity, TResult> insert)
         => MutationCteQuery<TResult>.Create(_dataContext, name, insert, _ctes);
 
+    /// <summary>Appends a PostgreSQL bulk insert CTE whose returned rows can feed later statements in the same SQL expression.</summary>
+    /// <typeparam name="TEntity">The mapped entity type inserted by the CTE.</typeparam>
+    /// <typeparam name="TResult">The shape of the rows returned by the CTE.</typeparam>
+    /// <param name="name">The name of the CTE.</param>
+    /// <param name="insert">A returning bulk insert with a non-empty synchronous source that fits in one statement.</param>
+    /// <returns>A scope typed by the returning projection.</returns>
+    public MutationCteQuery<TResult> With<TEntity, TResult>(string name, BulkInsertReturningBuilder<TEntity, TResult> insert)
+        => MutationCteQuery<TResult>.Create(_dataContext, name, insert, _ctes);
+
     /// <summary>Starts a query whose source is the CTE declared as <paramref name="cteName"/>.</summary>
     public EntityBuilder<TableAlias> From(string cteName)
     {

@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
@@ -28,12 +29,50 @@ public sealed class BulkInsertReturningBuilder<TEntity, TResult>
         BulkInsertBuilder<TEntity> bulk,
         IReadOnlyList<IPropertyMetadata> returningColumns,
         SelectExpression[] selectList,
-        bool oneColumn)
+        bool oneColumn,
+        Expression<Func<TEntity, TResult>>? projection = null)
     {
         _bulk = bulk;
         _returningColumns = returningColumns;
         _selectList = selectList;
         _oneColumn = oneColumn;
+        Projection = projection;
+    }
+
+    internal Expression<Func<TEntity, TResult>>? Projection { get; }
+
+    internal IReadOnlyList<IPropertyMetadata> ReturningColumns => _returningColumns;
+
+    internal InsertCommand BuildCteCommand(DataContext context)
+    {
+        if (!ReferenceEquals(_bulk.DataContext, context))
+            throw new ArgumentException("The bulk insert and its CTE must use the same data context.");
+
+        _bulk.ValidateSyncSource();
+        _bulk.ValidateTarget(portableRequired: true);
+        var command = _bulk.BuildCommand(null, null);
+        PortableBulkInsertExecutor.EnsurePortableOptionsSupported(command);
+        if (command.Progress is not null)
+            throw new NotSupportedException("A bulk insert CTE does not support bulk progress callbacks.");
+        if (command.Timeout is not null)
+            throw new NotSupportedException("A bulk insert CTE does not support the bulk Timeout option.");
+
+        // Keep the complete source in one statement; chunking would change which rows its consumers see.
+        const int postgresParameterLimit = 65535;
+        var maxParameters = Math.Min(postgresParameterLimit, command.Batch?.MaxParameters ?? postgresParameterLimit);
+        var maxRows = Math.Min(command.Batch?.MaxBatchSize ?? int.MaxValue, maxParameters / command.Columns.Count);
+        var rows = _bulk.ValidateAndMaterializeSync();
+        if (rows.Count == 0)
+            throw new InvalidOperationException("A bulk insert CTE requires at least one row.");
+        if (rows.Count > maxRows)
+            throw new InvalidOperationException("The bulk insert source does not fit in a single CTE statement.");
+
+        var batch = new List<object?[]>(_bulk.ProjectRows(rows));
+        var insert = PortableBulkInsertExecutor.BuildBatch(command, batch, _returningColumns, context.Dialect);
+        if (command.Batch?.MaxSqlLength is int maxLength && _bulk.RequireMutationExecutor().Render(insert).Length > maxLength)
+            throw new InvalidOperationException("The bulk insert CTE body exceeds MaxSqlLength.");
+
+        return insert;
     }
 
     /// <summary>

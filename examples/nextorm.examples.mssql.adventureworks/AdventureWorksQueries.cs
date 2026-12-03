@@ -27,9 +27,9 @@ public static class AdventureWorksQueries
         // descriptor (member access) instead of reading it by name through TableAlias. The chain carries
         // aliases itself and is then consumed by the aliased CustomerMetrics chain below — before #230 the
         // downstream `Alias.Metrics`/`SalesPerson`/`Manager` were dropped from the generated marker.
-        var customerOrders = ctx.SalesOrderHeader.Query().WithAlias(Alias.Order)
-            .Join(ctx.Customer.Query(), (soh, c) => soh.Order.CustomerID == c.CustomerID, Alias.Customer)
-            .Join(ctx.Person.Query(), (p, per) => p.Customer.PersonID == per.BusinessEntityID, Alias.Person)
+        var customerOrders = ctx.SalesOrderHeader.WithAlias(Alias.Order)
+            .Join(ctx.Customer, (soh, c) => soh.Order.CustomerID == c.CustomerID, Alias.Customer)
+            .Join(ctx.Person, (p, per) => p.Customer.PersonID == per.BusinessEntityID, Alias.Person)
             .Select(p => new
             {
                 p.Order.CustomerID,
@@ -48,7 +48,7 @@ public static class AdventureWorksQueries
         // Explicit GroupBy + Select, not SelectGroup: the join-alias generator's syntax recovery does not
         // recognise SelectGroup as the operator that establishes a consumed chain's element type, so the
         // downstream `Alias.Metrics`/`SalesPerson`/`Manager` members are not emitted.
-        var metrics = ctx.DataContext.From(customerOrders)
+        var metrics = ctx.From(customerOrders)
             .GroupBy(c => new { c.CustomerID, c.CustomerName, c.SalesPersonID })
             .Select(c => new CustomerMetricRow
             {
@@ -68,8 +68,8 @@ public static class AdventureWorksQueries
         // typed projection members. The root must be a named type (CustomerMetricRow), not an anonymous
         // projection — see the DTO.
         var rows = await ctx.DataContext.From(metrics).WithAlias(Alias.Metrics)
-            .LeftJoin(ctx.SalesPerson.Query(), (m, sp) => m.Metrics.SalesPersonID == sp.BusinessEntityID, Alias.SalesPerson)
-            .LeftJoin(ctx.Person.Query(), (p, per) => p.SalesPerson.BusinessEntityID == per.BusinessEntityID, Alias.Manager)
+            .LeftJoin(ctx.SalesPerson, (m, sp) => m.Metrics.SalesPersonID == sp.BusinessEntityID, Alias.SalesPerson)
+            .LeftJoin(ctx.Person, (p, per) => p.SalesPerson.BusinessEntityID == per.BusinessEntityID, Alias.Manager)
             .Where(p => p.Metrics.LifetimeValue > 50000 && p.Metrics.DaysSinceLastOrder > 180)
             .OrderByDescending(p => p.Metrics.LifetimeValue)
             .Select(p => new
@@ -92,8 +92,8 @@ public static class AdventureWorksQueries
     public static async Task<object> RollingKpi(AdventureWorksRepositoryContext ctx, CancellationToken ct)
     {
         // CTE MonthlySales; AsCte makes it a typed descriptor (member access) instead of reading it by name.
-        var monthly = ctx.SalesOrderHeader.Query().WithAlias(Alias.Order)
-            .Join(ctx.SalesTerritory.Query(), (soh, st) => soh.Order.TerritoryID == st.TerritoryID, Alias.Territory)
+        var monthly = ctx.SalesOrderHeader.WithAlias(Alias.Order)
+            .Join(ctx.SalesTerritory, (soh, st) => soh.Order.TerritoryID == st.TerritoryID, Alias.Territory)
             .SelectGroup(p => new
             {
                 RegionName = p.Territory.Name,
@@ -137,9 +137,9 @@ public static class AdventureWorksQueries
     {
         // CTE SupplierDelays: named joins like every other chain — the outer aliased chain joins this
         // descriptor with `Alias.Supplier`.
-        var supplierDelays = ctx.PurchaseOrderDetail.Query().WithAlias(Alias.OrderDetail)
-            .Join(ctx.PurchaseOrderHeader.Query(), (pod, poh) => pod.OrderDetail.PurchaseOrderID == poh.PurchaseOrderID, Alias.PurchaseOrder)
-            .Join(ctx.Vendor.Query(), (p, v) => p.PurchaseOrder.VendorID == v.BusinessEntityID, Alias.Vendor)
+        var supplierDelays = ctx.PurchaseOrderDetail.WithAlias(Alias.OrderDetail)
+            .Join(ctx.PurchaseOrderHeader, (pod, poh) => pod.OrderDetail.PurchaseOrderID == poh.PurchaseOrderID, Alias.PurchaseOrder)
+            .Join(ctx.Vendor, (p, v) => p.PurchaseOrder.VendorID == v.BusinessEntityID, Alias.Vendor)
             .Where(p => p.OrderDetail.ModifiedDate > SqlFunctions.Sql.date_add("day", 5, p.OrderDetail.DueDate))
             .Select(p => new SupplierDelayRow
             {
@@ -151,8 +151,8 @@ public static class AdventureWorksQueries
             .AsCte("SupplierDelays");
 
         // CTE ProductionImpact
-        var productionImpact = ctx.WorkOrder.Query().WithAlias(Alias.WorkOrder)
-            .Join(ctx.Product.Query(), (wo, pr) => wo.WorkOrder.ProductID == pr.ProductID, Alias.Product)
+        var productionImpact = ctx.WorkOrder.WithAlias(Alias.WorkOrder)
+            .Join(ctx.Product, (wo, pr) => wo.WorkOrder.ProductID == pr.ProductID, Alias.Product)
             .Where(p => p.WorkOrder.EndDate > p.WorkOrder.DueDate)
             .Select(p => new ProductionImpactRow
             {
@@ -186,9 +186,9 @@ public static class AdventureWorksQueries
     public static async Task<object> ProductAbcXyz(AdventureWorksRepositoryContext ctx, CancellationToken ct)
     {
         // CTE ProductQuarterlySales.
-        var quarterly = ctx.SalesOrderDetail.Query().WithAlias(Alias.OrderDetail)
-            .Join(ctx.SalesOrderHeader.Query(), (sod, soh) => sod.OrderDetail.SalesOrderID == soh.SalesOrderID, Alias.OrderHeader)
-            .Join(ctx.Product.Query(), (p, pr) => p.OrderDetail.ProductID == pr.ProductID, Alias.Product)
+        var quarterly = ctx.SalesOrderDetail.WithAlias(Alias.OrderDetail)
+            .Join(ctx.SalesOrderHeader, (sod, soh) => sod.OrderDetail.SalesOrderID == soh.SalesOrderID, Alias.OrderHeader)
+            .Join(ctx.Product, (p, pr) => p.OrderDetail.ProductID == pr.ProductID, Alias.Product)
             .SelectGroup(p => new
             {
                 p.OrderDetail.ProductID,
@@ -250,11 +250,11 @@ public static class AdventureWorksQueries
     // quarter cells) and each pivot value once, deriving the IN list from the projection.
     public static async Task<object> QuarterlyPivot(AdventureWorksRepositoryContext ctx, CancellationToken ct)
     {
-        var orderMargins = ctx.SalesOrderDetail.Query().WithAlias(Alias.OrderDetail)
-            .Join(ctx.SalesOrderHeader.Query(), (sod, soh) => sod.OrderDetail.SalesOrderID == soh.SalesOrderID, Alias.OrderHeader)
-            .Join(ctx.Product.Query(), (p, pr) => p.OrderDetail.ProductID == pr.ProductID, Alias.Product)
-            .Join(ctx.ProductSubcategory.Query(), (p, psc) => p.Product.ProductSubcategoryID == psc.ProductSubcategoryID, Alias.Subcategory)
-            .Join(ctx.ProductCategory.Query(), (p, pc) => p.Subcategory.ProductCategoryID == pc.ProductCategoryID, Alias.Category)
+        var orderMargins = ctx.SalesOrderDetail.WithAlias(Alias.OrderDetail)
+            .Join(ctx.SalesOrderHeader, (sod, soh) => sod.OrderDetail.SalesOrderID == soh.SalesOrderID, Alias.OrderHeader)
+            .Join(ctx.Product, (p, pr) => p.OrderDetail.ProductID == pr.ProductID, Alias.Product)
+            .Join(ctx.ProductSubcategory, (p, psc) => p.Product.ProductSubcategoryID == psc.ProductSubcategoryID, Alias.Subcategory)
+            .Join(ctx.ProductCategory, (p, pc) => p.Subcategory.ProductCategoryID == pc.ProductCategoryID, Alias.Category)
             .Where(p => SqlFunctions.Sql.extract("year", p.OrderHeader.OrderDate) == 2013)
             .Select(p => new
             {
@@ -294,11 +294,11 @@ public static class AdventureWorksQueries
     // WORKING: ROW_NUMBER() OVER (PARTITION BY category ORDER BY revenue DESC) top-N per group.
     public static async Task<object> TopProductsByCategory(AdventureWorksRepositoryContext ctx, CancellationToken ct)
     {
-        var productRevenue = ctx.SalesOrderDetail.Query().WithAlias(Alias.OrderDetail)
-            .Join(ctx.SalesOrderHeader.Query(), (sod, soh) => sod.OrderDetail.SalesOrderID == soh.SalesOrderID, Alias.OrderHeader)
-            .Join(ctx.Product.Query(), (p, pr) => p.OrderDetail.ProductID == pr.ProductID, Alias.Product)
-            .Join(ctx.ProductSubcategory.Query(), (p, psc) => p.Product.ProductSubcategoryID == psc.ProductSubcategoryID, Alias.Subcategory)
-            .Join(ctx.ProductCategory.Query(), (p, pc) => p.Subcategory.ProductCategoryID == pc.ProductCategoryID, Alias.Category)
+        var productRevenue = ctx.SalesOrderDetail.WithAlias(Alias.OrderDetail)
+            .Join(ctx.SalesOrderHeader, (sod, soh) => sod.OrderDetail.SalesOrderID == soh.SalesOrderID, Alias.OrderHeader)
+            .Join(ctx.Product, (p, pr) => p.OrderDetail.ProductID == pr.ProductID, Alias.Product)
+            .Join(ctx.ProductSubcategory, (p, psc) => p.Product.ProductSubcategoryID == psc.ProductSubcategoryID, Alias.Subcategory)
+            .Join(ctx.ProductCategory, (p, pc) => p.Subcategory.ProductCategoryID == pc.ProductCategoryID, Alias.Category)
             .SelectGroup(p => new
             {
                 Category = p.Category.Name,
@@ -337,8 +337,8 @@ public static class AdventureWorksQueries
     // WORKING: LAG over a yearly aggregate (year-over-year growth).
     public static async Task<object> TerritoryYearOverYear(AdventureWorksRepositoryContext ctx, CancellationToken ct)
     {
-        var yearly = ctx.SalesOrderHeader.Query().WithAlias(Alias.Order)
-            .Join(ctx.SalesTerritory.Query(), (soh, st) => soh.Order.TerritoryID == st.TerritoryID, Alias.Territory)
+        var yearly = ctx.SalesOrderHeader.WithAlias(Alias.Order)
+            .Join(ctx.SalesTerritory, (soh, st) => soh.Order.TerritoryID == st.TerritoryID, Alias.Territory)
             .SelectGroup(p => new
             {
                 Region = p.Territory.Name,
@@ -376,9 +376,9 @@ public static class AdventureWorksQueries
     // WORKING: NTILE(4) OVER (ORDER BY … DESC) RFM segmentation.
     public static async Task<object> CustomerRfm(AdventureWorksRepositoryContext ctx, CancellationToken ct)
     {
-        var rfm = ctx.SalesOrderHeader.Query().WithAlias(Alias.Order)
-            .Join(ctx.Customer.Query(), (soh, c) => soh.Order.CustomerID == c.CustomerID, Alias.Customer)
-            .Join(ctx.Person.Query(), (p, per) => p.Customer.PersonID == per.BusinessEntityID, Alias.Person)
+        var rfm = ctx.SalesOrderHeader.WithAlias(Alias.Order)
+            .Join(ctx.Customer, (soh, c) => soh.Order.CustomerID == c.CustomerID, Alias.Customer)
+            .Join(ctx.Person, (p, per) => p.Customer.PersonID == per.BusinessEntityID, Alias.Person)
             .SelectGroup(p => new
             {
                 CustomerId = p.Order.CustomerID,
@@ -423,8 +423,8 @@ public static class AdventureWorksQueries
     // WORKING: per-entity target vs actual, computed in Select.
     public static async Task<object> QuotaAttainment(AdventureWorksRepositoryContext ctx, CancellationToken ct)
     {
-        var rows = await ctx.SalesPerson.Query().WithAlias(Alias.SalesPerson)
-            .Join(ctx.Person.Query(), (sp, per) => sp.SalesPerson.BusinessEntityID == per.BusinessEntityID, Alias.Person)
+        var rows = await ctx.SalesPerson.WithAlias(Alias.SalesPerson)
+            .Join(ctx.Person, (sp, per) => sp.SalesPerson.BusinessEntityID == per.BusinessEntityID, Alias.Person)
             .Where(p => p.SalesPerson.SalesQuota != null)
             .OrderByDescending(p => p.SalesPerson.SalesYTD / p.SalesPerson.SalesQuota)
             .Select(p => new
@@ -443,8 +443,8 @@ public static class AdventureWorksQueries
     // WORKING: LAG over a monthly aggregate (month-over-month % change).
     public static async Task<object> TerritoryGrowthMonthOverMonth(AdventureWorksRepositoryContext ctx, CancellationToken ct)
     {
-        var monthly = ctx.SalesOrderHeader.Query().WithAlias(Alias.Order)
-            .Join(ctx.SalesTerritory.Query(), (soh, st) => soh.Order.TerritoryID == st.TerritoryID, Alias.Territory)
+        var monthly = ctx.SalesOrderHeader.WithAlias(Alias.Order)
+            .Join(ctx.SalesTerritory, (soh, st) => soh.Order.TerritoryID == st.TerritoryID, Alias.Territory)
             .SelectGroup(p => new
             {
                 Region = p.Territory.Name,

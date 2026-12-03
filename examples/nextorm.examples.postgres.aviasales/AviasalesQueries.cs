@@ -22,7 +22,7 @@ public static class AviasalesQueries
     public static async Task<object> AircraftDelayChains(AviasalesRepositoryContext ctx, CancellationToken ct)
     {
         // CTE flight_delays (delay_minutes + LAG over the same partition).
-        var flightDelays = ctx.Timetable.Query()
+        var flightDelays = ctx.Timetable
             .Where(f => (f.Status == "Departed" || f.Status == "Arrived") && f.ActualDeparture != null)
             .Select(f => new
             {
@@ -56,7 +56,7 @@ public static class AviasalesQueries
             .AsCte("delay_chains");
 
         var rows = await ctx.DataContext.From(delayChains).WithAlias(Alias.DelayChain)
-            .Join(ctx.AirplanesData.Query(),
+            .Join(ctx.AirplanesData,
                 (dc, ac) => dc.DelayChain.AirplaneCode == ac.AirplaneCode, Alias.Airplane)
             .Where(p => p.DelayChain.DelayMinutes > 30 && p.DelayChain.PrevDelayMinutes > 30)
             .OrderBy(p => new { p.DelayChain.AirplaneCode, p.DelayChain.ScheduledDeparture })
@@ -81,7 +81,7 @@ public static class AviasalesQueries
     public static async Task<object> BusinessOccupancyMatrix(AviasalesRepositoryContext ctx, CancellationToken ct)
     {
         // CTE flight_business_capacity: COUNT(*) over the business seats per airplane.
-        var capacity = ctx.Seats.Query()
+        var capacity = ctx.Seats
             .Where(s => s.FareConditions == "Business")
             .SelectGroup(s => new BusinessCapacityRow
             {
@@ -91,9 +91,9 @@ public static class AviasalesQueries
             .AsCte("flight_business_capacity");
 
         // CTE flight_occupancy: COUNT(bp.seat_no) per flight (no seats join, so no fan-out).
-        var occupancy = ctx.Timetable.Query().WithAlias(Alias.Timetable)
-            .Join(ctx.Segments.Query(), (f, tf) => f.Timetable.FlightId == tf.FlightId && tf.FareConditions == "Business", Alias.Segment)
-            .LeftJoin(ctx.BoardingPasses.Query(),
+        var occupancy = ctx.Timetable.WithAlias(Alias.Timetable)
+            .Join(ctx.Segments, (f, tf) => f.Timetable.FlightId == tf.FlightId && tf.FareConditions == "Business", Alias.Segment)
+            .LeftJoin(ctx.BoardingPasses,
                 (p, bp) => p.Segment.FlightId == bp.FlightId && p.Segment.TicketNo == bp.TicketNo, Alias.BoardingPass)
             .Where(p => p.Timetable.Status == "Departed" || p.Timetable.Status == "Arrived")
             // Explicit GroupBy, not SelectGroup: DayOfWeek is a computed projection column that the
@@ -114,7 +114,7 @@ public static class AviasalesQueries
         // FROM flight_occupancy JOIN flight_business_capacity JOIN airplanes_data.
         var rows = await ctx.DataContext.From(occupancy).WithAlias(Alias.Occupancy)
             .Join(capacity, (fo, cap) => fo.Occupancy.AirplaneCode == cap.AirplaneCode, Alias.Capacity)
-            .Join(ctx.AirplanesData.Query(),
+            .Join(ctx.AirplanesData,
                 (p, ac) => p.Occupancy.AirplaneCode == ac.AirplaneCode, Alias.Airplane)
             .OrderBy(p => SqlFunctions.Postgres.json_get_text(p.Airplane.Model, "ru"))
             .SelectGroup(p => new
@@ -159,10 +159,10 @@ public static class AviasalesQueries
     public static async Task<object> PassengerNoShowAnalysis(AviasalesRepositoryContext ctx, CancellationToken ct)
     {
         // CTE passenger_flight_history: carries the is_noshow flag exactly as the original.
-        var history = ctx.Tickets.Query().WithAlias(Alias.Ticket)
-            .Join(ctx.Segments.Query(), (t, tf) => t.Ticket.TicketNo == tf.TicketNo, Alias.Segment)
-            .Join(ctx.Flights.Query(), (p, f) => p.Segment.FlightId == f.FlightId, Alias.Flight)
-            .LeftJoin(ctx.BoardingPasses.Query(),
+        var history = ctx.Tickets.WithAlias(Alias.Ticket)
+            .Join(ctx.Segments, (t, tf) => t.Ticket.TicketNo == tf.TicketNo, Alias.Segment)
+            .Join(ctx.Flights, (p, f) => p.Segment.FlightId == f.FlightId, Alias.Flight)
+            .LeftJoin(ctx.BoardingPasses,
                 (p, bp) => p.Segment.FlightId == bp.FlightId && p.Segment.TicketNo == bp.TicketNo, Alias.BoardingPass)
             .Where(p => p.Flight.Status == "Departed" || p.Flight.Status == "Arrived")
             .Select(p => new
@@ -252,11 +252,11 @@ public static class AviasalesQueries
         // CTE route_monthly_revenue. SelectGroup infers the GROUP BY keys from the projection: the
         // route expression and the month (first-appearance order), so the two aggregate calls never
         // become keys; the rendered GROUP BY matches the explicit GroupBy(route, flight_month) it replaced.
-        var monthly = ctx.Timetable.Query().WithAlias(Alias.Timetable)
-            .Join(ctx.AirportsData.Query(), (f, dep) => f.Timetable.DepartureAirport == dep.AirportCode, Alias.Departure)
-            .Join(ctx.AirportsData.Query(), (p, arr) => p.Timetable.ArrivalAirport == arr.AirportCode, Alias.Arrival)
-            .Join(ctx.Segments.Query(), (p, tf) => p.Timetable.FlightId == tf.FlightId, Alias.Segment)
-            .Join(ctx.Tickets.Query(), (p, t) => p.Segment.TicketNo == t.TicketNo, Alias.Ticket)
+        var monthly = ctx.Timetable.WithAlias(Alias.Timetable)
+            .Join(ctx.AirportsData, (f, dep) => f.Timetable.DepartureAirport == dep.AirportCode, Alias.Departure)
+            .Join(ctx.AirportsData, (p, arr) => p.Timetable.ArrivalAirport == arr.AirportCode, Alias.Arrival)
+            .Join(ctx.Segments, (p, tf) => p.Timetable.FlightId == tf.FlightId, Alias.Segment)
+            .Join(ctx.Tickets, (p, t) => p.Segment.TicketNo == t.TicketNo, Alias.Ticket)
             .SelectGroup(p => new
             {
                 route = SqlFunctions.Postgres.json_get_text(p.Departure.City, "ru")
@@ -315,10 +315,10 @@ public static class AviasalesQueries
     // WORKING: RANK() OVER (PARTITION BY city ORDER BY revenue DESC) top-N per group.
     public static async Task<object> TopRoutesByCity(AviasalesRepositoryContext ctx, CancellationToken ct)
     {
-        var routeRevenue = ctx.Timetable.Query().WithAlias(Alias.Timetable)
-            .Join(ctx.Segments.Query(), (f, tf) => f.Timetable.FlightId == tf.FlightId, Alias.Segment)
-            .Join(ctx.AirportsData.Query(), (p, dep) => p.Timetable.DepartureAirport == dep.AirportCode, Alias.Departure)
-            .Join(ctx.AirportsData.Query(), (p, arr) => p.Timetable.ArrivalAirport == arr.AirportCode, Alias.Arrival)
+        var routeRevenue = ctx.Timetable.WithAlias(Alias.Timetable)
+            .Join(ctx.Segments, (f, tf) => f.Timetable.FlightId == tf.FlightId, Alias.Segment)
+            .Join(ctx.AirportsData, (p, dep) => p.Timetable.DepartureAirport == dep.AirportCode, Alias.Departure)
+            .Join(ctx.AirportsData, (p, arr) => p.Timetable.ArrivalAirport == arr.AirportCode, Alias.Arrival)
             .Where(p => p.Timetable.Status == "Departed" || p.Timetable.Status == "Arrived")
             .SelectGroup(p => new
             {
@@ -360,8 +360,8 @@ public static class AviasalesQueries
     // WORKING: conditional aggregation (SUM(CASE…)) plus a derived-query HAVING-equivalent filter.
     public static async Task<object> AirportOnTimePerformance(AviasalesRepositoryContext ctx, CancellationToken ct)
     {
-        var flights = ctx.Timetable.Query().WithAlias(Alias.Timetable)
-            .Join(ctx.AirportsData.Query(), (f, dep) => f.Timetable.DepartureAirport == dep.AirportCode, Alias.Departure)
+        var flights = ctx.Timetable.WithAlias(Alias.Timetable)
+            .Join(ctx.AirportsData, (f, dep) => f.Timetable.DepartureAirport == dep.AirportCode, Alias.Departure)
             .Where(p => p.Timetable.Status == "Departed" || p.Timetable.Status == "Arrived" || p.Timetable.Status == "Cancelled")
             .Select(p => new
             {
@@ -406,8 +406,8 @@ public static class AviasalesQueries
     // WORKING: percentile_disc(...) WITHIN GROUP (ORDER BY …).
     public static async Task<object> DelayPercentilesByModel(AviasalesRepositoryContext ctx, CancellationToken ct)
     {
-        var stats = ctx.Timetable.Query().WithAlias(Alias.Timetable)
-            .Join(ctx.AirplanesData.Query(), (f, a) => f.Timetable.AirplaneCode == a.AirplaneCode, Alias.Airplane)
+        var stats = ctx.Timetable.WithAlias(Alias.Timetable)
+            .Join(ctx.AirplanesData, (f, a) => f.Timetable.AirplaneCode == a.AirplaneCode, Alias.Airplane)
             .Where(p => (p.Timetable.Status == "Departed" || p.Timetable.Status == "Arrived")
                         && p.Timetable.ActualDeparture != null)
             .SelectGroup(p => new
@@ -432,11 +432,11 @@ public static class AviasalesQueries
     // WORKING: string_agg + HAVING count() >= 5 + LIMIT.
     public static async Task<object> FrequentFlyers(AviasalesRepositoryContext ctx, CancellationToken ct)
     {
-        var rows = await ctx.Tickets.Query().WithAlias(Alias.Ticket)
-            .Join(ctx.Segments.Query(), (t, tf) => t.Ticket.TicketNo == tf.TicketNo, Alias.Segment)
-            .Join(ctx.Timetable.Query(), (p, f) => p.Segment.FlightId == f.FlightId, Alias.Flight)
-            .Join(ctx.AirportsData.Query(), (p, dep) => p.Flight.DepartureAirport == dep.AirportCode, Alias.Departure)
-            .Join(ctx.AirportsData.Query(), (p, arr) => p.Flight.ArrivalAirport == arr.AirportCode, Alias.Arrival)
+        var rows = await ctx.Tickets.WithAlias(Alias.Ticket)
+            .Join(ctx.Segments, (t, tf) => t.Ticket.TicketNo == tf.TicketNo, Alias.Segment)
+            .Join(ctx.Timetable, (p, f) => p.Segment.FlightId == f.FlightId, Alias.Flight)
+            .Join(ctx.AirportsData, (p, dep) => p.Flight.DepartureAirport == dep.AirportCode, Alias.Departure)
+            .Join(ctx.AirportsData, (p, arr) => p.Flight.ArrivalAirport == arr.AirportCode, Alias.Arrival)
             .Where(p => p.Flight.Status == "Departed" || p.Flight.Status == "Arrived")
             .OrderByDescending(g => SqlFunctions.Sql.count())
             .Limit(10)
@@ -459,9 +459,9 @@ public static class AviasalesQueries
     // WORKING: LAG over a monthly aggregate.
     public static async Task<object> PassengerGrowth(AviasalesRepositoryContext ctx, CancellationToken ct)
     {
-        var monthly = ctx.Timetable.Query().WithAlias(Alias.Timetable)
-            .Join(ctx.Segments.Query(), (f, tf) => f.Timetable.FlightId == tf.FlightId, Alias.Segment)
-            .Join(ctx.Tickets.Query(), (p, t) => p.Segment.TicketNo == t.TicketNo, Alias.Ticket)
+        var monthly = ctx.Timetable.WithAlias(Alias.Timetable)
+            .Join(ctx.Segments, (f, tf) => f.Timetable.FlightId == tf.FlightId, Alias.Segment)
+            .Join(ctx.Tickets, (p, t) => p.Segment.TicketNo == t.TicketNo, Alias.Ticket)
             .Where(p => p.Timetable.Status == "Departed" || p.Timetable.Status == "Arrived")
             .SelectGroup(p => new
             {
@@ -500,9 +500,9 @@ public static class AviasalesQueries
     // WORKING: conditional COUNT + rate, top-N.
     public static async Task<object> CancellationByRoute(AviasalesRepositoryContext ctx, CancellationToken ct)
     {
-        var perRoute = ctx.Timetable.Query().WithAlias(Alias.Timetable)
-            .Join(ctx.AirportsData.Query(), (f, dep) => f.Timetable.DepartureAirport == dep.AirportCode, Alias.Departure)
-            .Join(ctx.AirportsData.Query(), (p, arr) => p.Timetable.ArrivalAirport == arr.AirportCode, Alias.Arrival)
+        var perRoute = ctx.Timetable.WithAlias(Alias.Timetable)
+            .Join(ctx.AirportsData, (f, dep) => f.Timetable.DepartureAirport == dep.AirportCode, Alias.Departure)
+            .Join(ctx.AirportsData, (p, arr) => p.Timetable.ArrivalAirport == arr.AirportCode, Alias.Arrival)
             .SelectGroup(p => new
             {
                 Route = SqlFunctions.Postgres.json_get_text(p.Departure.City, "ru")

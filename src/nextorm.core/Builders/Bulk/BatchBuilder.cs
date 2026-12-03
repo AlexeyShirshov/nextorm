@@ -1187,7 +1187,7 @@ internal static class MutationReadShape
     /// <returns>The prepared shape command.</returns>
     internal static QueryCommand BuildShape<TEntity, TReturn>(IDataContext dataContext, InsertReturningBuilder<TEntity, TReturn> insert)
     {
-        var projection = insert.Projection ?? BuildKeyProjection<TEntity, TReturn>(insert);
+        var projection = insert.Projection ?? BuildKeyProjection<TEntity>(insert.ReturningColumns);
         return BuildShape<TReturn>(dataContext, projection, typeof(TEntity));
     }
 
@@ -1229,9 +1229,8 @@ internal static class MutationReadShape
 
     // ReturningKey<TKey>() carries no selector; reconstruct the single key member access so the read
     // can still be typed (the key type was validated against TKey when the returning builder was built).
-    private static System.Linq.Expressions.LambdaExpression BuildKeyProjection<TEntity, TReturn>(InsertReturningBuilder<TEntity, TReturn> insert)
+    internal static System.Linq.Expressions.LambdaExpression BuildKeyProjection<TEntity>(IReadOnlyList<IPropertyMetadata> columns)
     {
-        var columns = insert.ReturningColumns;
         if (columns.Count == 0)
             throw new NotSupportedException(
                 "A data-modifying CTE requires RETURNING columns: ReturningIdentity<TKey>() names no column. Project the returned columns instead, e.g. Return(x => new { x.Id }).");

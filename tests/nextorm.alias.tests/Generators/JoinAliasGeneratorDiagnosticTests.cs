@@ -362,12 +362,8 @@ public class JoinAliasGeneratorDiagnosticTests
     }
 
     [Fact]
-    public void Distinct_root_aliases_emit_one_WithAlias_each_and_duplicates_are_deduped()
+    public void Distinct_root_aliases_emit_builder_and_repository_overloads_without_duplicates()
     {
-        // `JoinAliasGenerator.cs:666-671` collects the distinct root-alias names, so the loop at
-        // `:1053` emits exactly one generic `WithAlias<T>` per name. The `continue` guard at `:1057`
-        // is unreachable for valid input: each name yields a distinct signature (its own marker type),
-        // so no root alias is ever skipped as an already-seen signature.
         var distinct = RunDiagnosticCase(
             "var q1 = orders.WithAlias(Alias.First);" +
             "var q2 = people.WithAlias(Alias.Second);");
@@ -375,12 +371,13 @@ public class JoinAliasGeneratorDiagnosticTests
         distinct.Run.Diagnostics.Should().BeEmpty();
         distinct.Run.GeneratedTrees.Should().HaveCount(1);
         var generated = distinct.Run.GeneratedTrees[0].ToString();
-        CountOccurrences(generated, "WithAlias<T>(").Should().Be(2);
+        CountOccurrences(generated, "WithAlias<T>(").Should().Be(4);
+        CountOccurrences(generated, "this global::NextORM.Core.EntityBuilder<T> self,").Should().Be(2);
+        CountOccurrences(generated, "this global::NextORM.Core.IRepository<T> self,").Should().Be(2);
         generated.Should().Contain("AliasJoin_A1_First<T>");
         generated.Should().Contain("AliasJoin_A1_Second<T>");
 
-        // The same root-alias name in two independent chains is deduped to a single method by the
-        // `Distinct` at `:669`, not emitted twice (which would be the collision `:1057` guards on).
+        // Two chains using the same name share one pair of overloads.
         var duplicate = RunDiagnosticCase(
             "var q1 = orders.WithAlias(Alias.Root);" +
             "var q2 = people.WithAlias(Alias.Root);");
@@ -388,7 +385,7 @@ public class JoinAliasGeneratorDiagnosticTests
         duplicate.Run.Diagnostics.Should().BeEmpty();
         duplicate.Run.GeneratedTrees.Should().HaveCount(1);
         var generatedDuplicate = duplicate.Run.GeneratedTrees[0].ToString();
-        CountOccurrences(generatedDuplicate, "WithAlias<T>(").Should().Be(1);
+        CountOccurrences(generatedDuplicate, "WithAlias<T>(").Should().Be(2);
         generatedDuplicate.Should().Contain("AliasJoin_A1_Root<T>");
     }
 

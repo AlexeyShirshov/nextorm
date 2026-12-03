@@ -5,9 +5,11 @@ row names a construct; the columns show its support status. **yes** means first-
 through the library's public API; **partial** means support has a named limitation or the feature is
 possible to implement but is not implemented; **no** means the feature is not supported. A Nextorm
 cell may name a database-engine restriction in parentheses. Check that restriction when choosing a
-provider; it does not lower the library-level mark. Competitor gaps with an open tracking issue link
-to it. Baseline snapshot: **2026-10-04**. The scaffolding row reflects the companion tooling
-described on this page.
+provider; it does not lower the library-level mark. The linq2db column uses the
+[6.5.1 public API](https://github.com/linq2db/linq2db/blob/v6.5.1/Source/LinqToDB/PublicAPI/PublicAPI.Shipped.txt)
+and the provider implementations at the same tag. Raw SQL and custom SQL mappings are workarounds
+unless a row explicitly compares them. The scaffolding and EF Core integration rows include
+companion tools and packages.
 
 Rows are ordered by area — querying, types and mapping, provider functions, writes, model, and
 tooling. The **Total** row counts yes / partial / no entries in each column (`n/a` is excluded, and
@@ -17,7 +19,7 @@ breadth, see [Provider features](provider-features.md).
 
 | Area | Nextorm | linq2db | EF Core |
 |---|---|---|---|
-| Vector nearest-neighbor search and pgvector values/operations | yes (shared nearest-neighbor API on PostgreSQL and SQL Server 2025+; PostgreSQL pgvector types and marker translation remain available) | partial (provider-specific support varies) | partial (Npgsql/provider-specific support; not a nextorm translation) |
+| Vector nearest-neighbor search and pgvector values/operations | yes (shared nearest-neighbor API on PostgreSQL and SQL Server 2025+; PostgreSQL pgvector types and marker translation remain available) | partial (SQL Server 2025+ `SqlFn.VectorDistance` with ordering and `Take` for exact search; no built-in `VECTOR_SEARCH` or pgvector operator API) | partial (Npgsql/provider-specific support; not a nextorm translation) |
 | Projections (entity, DTO, anonymous, record, tuple, scalar; unmapped columns via `SqlFunctions.Column`) | yes | yes | yes |
 | Predicates (`WHERE`: comparison, `and`/`or`/`!`, arithmetic, bitwise/shift) | yes | yes | yes |
 | Null-safe comparison (`IS [NOT] DISTINCT FROM`; `SqlFunctions.Sql.is_distinct_from` / `is_not_distinct_from`) | yes (native on PostgreSQL, SQLite and MySQL/MariaDB; emulated on SQL Server and ClickHouse) | yes (`Sql.Is[Not]DistinctFrom`; provider coverage varies) | no |
@@ -26,52 +28,52 @@ breadth, see [Provider features](provider-features.md).
 | `APPLY` / `LATERAL` | yes (gated off where the engine has no lateral source) | yes | partial |
 | ClickHouse join strictness (`ANY`/`ALL`/`ASOF`) and `GLOBAL` | yes | yes | no |
 | Subqueries (`FROM`, scalar, correlated `EXISTS`/`IN`/`ANY`/`ALL`) | yes (in-memory evaluates depth one) | yes | yes |
-| `IN` over a list/array | yes | partial (no ClickHouse `GLOBAL IN`) | yes |
-| `GROUP BY` / `HAVING` / aggregates (`FILTER`, ClickHouse `-If`, statistical/quantile/ordered families) | yes | yes (`Sql.Ext`) | partial (no `FILTER`, fewer aggregate families) |
-| `ROLLUP` / `CUBE` / `GROUPING SETS` / `WITH TOTALS` | yes | yes | partial |
+| `IN` over a list/array | yes | yes (`Contains`; no dedicated ClickHouse `GLOBAL IN`) | yes |
+| `GROUP BY` / `HAVING` / aggregates (`FILTER`, ClickHouse `-If`, statistical/quantile/ordered families) | yes | partial (`Sql.Window` supports statistical and ordered-set functions and aggregate filters where supported; no dedicated ClickHouse `-If` family) | partial (no `FILTER`, fewer aggregate families) |
+| `ROLLUP` / `CUBE` / `GROUPING SETS` / `WITH TOTALS` | yes | partial (no ClickHouse `WITH TOTALS`) | partial |
 | `LIMIT n BY expr` | yes on ClickHouse | no | no |
 | ClickHouse query modifiers (`FINAL`, `SAMPLE`, `PREWHERE`, `SETTINGS`) | yes | partial (`FINAL` and `SETTINGS` only) | no |
 | `ORDER BY` / paging (`LIMIT`/`OFFSET`/`TOP`/`FETCH`) | yes | yes | yes |
-| Window functions (`OVER`, ranking, framed aggregates, `lag`/`lead`, percentiles) | yes (named windows, `GROUPS`/`EXCLUDE`) | partial (no named windows or frame `GROUPS`/`EXCLUDE`) | partial |
+| Window functions (`OVER`, ranking, framed aggregates, `lag`/`lead`, percentiles) | yes (named windows, `GROUPS`/`EXCLUDE`) | partial ([`Sql.Window`](https://github.com/linq2db/linq2db/blob/v6.5.1/Source/LinqToDB/Sql/WindowFunctions.FeatureMatrix.md) supports `GROUPS`/`EXCLUDE` on PostgreSQL and SQLite; no named `WINDOW` declarations) | partial |
 | Set operations (`UNION`/`UNION ALL`/`INTERSECT`/`EXCEPT`, `ALL` where the engine has it) | yes | yes | yes |
-| `DISTINCT ON` / `WITH TIES` / `TABLESAMPLE` | yes (per provider) | no | no |
-| CTEs (recursive, typed `AsCte`/`AsRecursiveCte`; PostgreSQL data-modifying CTEs) | yes | yes (no data-modifying CTEs) | partial (no data-modifying CTEs) |
+| `DISTINCT ON` / `WITH TIES` / `TABLESAMPLE` | yes (per provider) | partial ([`DistinctBy`](https://github.com/linq2db/linq2db/blob/v6.5.1/Tests/Linq/Linq/DistinctByMethodTests.cs#L488-L521) emits PostgreSQL `DISTINCT ON` for compatible queries; `TakeHints.WithTies` on SQL Server and ClickHouse; no dedicated `TABLESAMPLE` API) | no |
+| CTEs (recursive, typed `AsCte`/`AsRecursiveCte`; PostgreSQL data-modifying CTEs) | yes | partial (`AsCte`/`GetCte`; no PostgreSQL data-modifying CTE source) | partial (no data-modifying CTEs) |
 | Extreme-row selection (`SelectWhereMax`/`SelectWhereMin`) | yes | partial (window functions + `OrderBy`/`Take`) | partial (`OrderBy`+`First`) |
-| Per-query source overrides (table/schema/database/server) | yes | partial | partial (model-level) |
+| Per-query source overrides (table/schema/database/server) | yes | yes (`TableName`/`SchemaName`/`DatabaseName`/`ServerName`, provider permitting) | partial (model-level) |
 | Runtime mapping variant (per-command table/schema/column names and parameter prefix, chosen from a key) | yes (`IEntityVariantResolver` + `IEntityMetadataProvider`, explicit variant on `From` or `CreateMergeBuilder`, metadata, plans and parameter prefixes isolated per variant) | partial (a per-connection `MappingSchema` renames tables and columns; no per-command variant and no per-variant plan isolation) | partial (database per tenant only by choosing the connection string per `DbContext` instance, and switching it needs a `Transient` lifetime; schema per tenant is documented as unsupported; no renaming at query time) |
 | Routing a statement to a server by entity type (structure and data rules, host pinning, transactions on a routed host) | yes (`[RouteTo]`, `RouteNamespace`/`RouteAssembly`, a custom `IEntityRouteResolver`, `RoundRobinTopology`, `PinHost`, `IRoutedTransactionManager`) | no (the connection is fixed per `DataConnection` instance; no per-type rules) | partial (a connection string per `DbContext` instance; no per-entity rules and no routing inside one context) |
 | Sharding (bucket placement across servers and per-bucket fan-out) | yes (consistent-hash bucket ring over shards, a connection per shard, `AcrossBuckets()` returning one result vector per bucket with no client-side merge) | no | no (provider-level multi-host load balancing, e.g. Npgsql `Load Balance Hosts` / `Target Session Attributes`, picks a host when a connection opens and is not routing) |
-| Temporal tables (`FOR SYSTEM_TIME`) | yes (SQL Server, MariaDB) | no | partial (SQL Server only) |
+| Temporal tables (`FOR SYSTEM_TIME`) | yes (SQL Server, MariaDB) | partial (SQL Server `TemporalTable*` hints; no dedicated MariaDB temporal API) | partial (SQL Server only) |
 | Row locking (`FOR UPDATE`/`FOR SHARE`, `NOWAIT`/`SKIP LOCKED`) | yes | yes | no (raw SQL only) |
 | Query / table / index hints | yes | partial | no (raw SQL or an interceptor) |
 | Raw SQL (whole query, composable source, raw commands with parameters/output parameters/multiple result sets) | yes | yes | yes |
 | Read batch with multiple result sets from one call | yes ([prepare and reuse a typed batch](../guide/25-sql-batch.md#prepare-a-batch-for-repeated-execution); PostgreSQL, SQL Server, MySQL, MariaDB, SQLite) | yes (`QueryMultipleAsync` with raw SQL; no compiled LINQ batch) | no (use the database driver directly) |
 | Stored procedures (`ExecuteProcedure`, `CommandType.StoredProcedure`) | yes (SQL Server, PostgreSQL, MySQL/MariaDB) | yes | yes |
-| Result-set streaming (LOB stream, `ToDataReader`) | yes (sequential LOB streaming on PostgreSQL/SQL Server; SQLite is buffered; MySQL/MariaDB/ClickHouse and in-memory reject) | yes | partial (raw reader) |
+| Result-set streaming (LOB stream, `ToDataReader`) | yes (LOB behavior depends on the provider) | partial (`ExecuteReader` for raw commands; no LINQ-to-reader or dedicated LOB terminal) | partial (raw reader) |
 | Result-set export to a stream (JSON, CSV) | yes | partial (client serialization) | partial (client serialization) |
 | `CASE WHEN` / ternary / `switch`, `COALESCE`, numeric `CAST` | yes | yes | yes |
 | String / math / date scalar functions, `LIKE`, concatenation, `NULLIF` | yes | yes | yes |
-| CLR `Regex` (`IsMatch`/`Replace`, constant pattern) | yes (PostgreSQL, MySQL/MariaDB, ClickHouse, SQLite, SQL Server 2025+) | partial | no |
+| CLR `Regex` (`IsMatch`/`Replace`, constant pattern) | yes (PostgreSQL, MySQL/MariaDB, ClickHouse, SQLite, SQL Server 2025+) | no (no built-in translation for these CLR methods found) | no |
 | `string.Format` / interpolation in SQL | yes (culture-invariant subset) | partial | no |
 | Date arithmetic (`date_add`/`date_diff`/`date_trunc`/`end_of_month`/`date_from_parts`, `DateTime.Add*`) | yes | yes | yes |
 | Full-text search | yes (SQL Server, PostgreSQL, MySQL/MariaDB; SQLite FTS3/4/5 query + `FROM`, FTS5 maintenance builder) | yes | partial |
-| Conditional functions (`iif`/`choose`/`multi_if`) | yes | no | no |
-| User-defined scalar functions | yes (`[SqlFunction]`) | yes (`DbFunction` / `Sql.Ext`) | yes |
+| Conditional functions (`iif`/`choose`/`multi_if`) | yes | partial (SQL Server `SqlFn.Iif`/`Choose`; no dedicated ClickHouse `multi_if`) | no |
+| User-defined scalar functions | yes (`[SqlFunction]`) | yes (`[Sql.Function]` / `[Sql.Expression]`) | yes |
 | Table-valued functions | yes (runtime `TvfEntityBuilder<T>` factories) | yes (`TableFunction`; DB TVFs can be scaffolded) | yes |
 | Dynamic result schema for table functions | yes | no | no |
 | Native `PIVOT` / `UNPIVOT` source | yes (SQL Server) | no | no |
-| `FOR JSON` / `FOR XML` | yes (SQL Server) | yes | partial |
-| XML data-type methods (`.value`/`.query`/`.exist`/`.nodes`) | partial (SQL Server only) | yes | no |
-| `GREATEST` / `LEAST` | yes (NULL handling is provider-specific) | partial | partial |
+| `FOR JSON` / `FOR XML` | yes (SQL Server) | no (no dedicated query API) | partial |
+| XML data-type methods (`.value`/`.query`/`.exist`/`.nodes`) | yes (SQL Server) | no (no dedicated XML method API) | no |
+| `GREATEST` / `LEAST` | yes (NULL handling is provider-specific) | partial (provider-dependent binary `Math.Max`/`Math.Min` translation) | partial |
 | `STRING_AGG` / `ARRAY_AGG` | yes (`array_agg` on PostgreSQL) | yes | partial |
 | Value converters | yes | yes | yes (`HasConversion`) |
 | Dynamic columns (`[DynamicColumns]` store) | yes | yes | no (JSON/TPH workarounds) |
 | JSON column ↔ object | yes | partial | yes (JSON columns) |
 | Duration / interval columns | yes (PostgreSQL `interval` → `TimeSpan` only for representable zero-month values) | yes | partial (provider interval mapping) |
-| Native JSON documents | yes on PostgreSQL | partial (the `json`/`jsonb` type plus `@>`, `#>>` and `Json.Value`; not the full `jsonb_*` library) | partial (JSON column mapping + Npgsql `EF.Functions.Json*`) |
-| JSON scalar functions (`json_value`/`json_query`/`json_modify`, `isjson`) | yes (SQL Server, MySQL/MariaDB) | yes | partial |
+| Native JSON documents | yes on PostgreSQL | partial (`json`/`jsonb` mapping; the PostgreSQL [`@>`][json-contains] and [`#>>`][json-path] examples define their own SQL mappings) | partial (JSON column mapping + Npgsql `EF.Functions.Json*`) |
+| JSON scalar functions (`json_value`/`json_query`/`json_modify`, `isjson`) | yes (SQL Server, MySQL/MariaDB) | partial (all four via SQL Server `SqlFn`; no corresponding MySQL/MariaDB suite) | partial |
 | String JSON + native-JSON + dictionary functions (ClickHouse) | yes on ClickHouse | no | no |
-| Arrays and higher-order array functions (`cardinality`/`array_*`/`@>`/`&&`, `Array(T)`, `ARRAY JOIN`) | yes on PostgreSQL and ClickHouse | partial (PostgreSQL array operators only) | partial |
+| Arrays and higher-order array functions (`cardinality`/`array_*`/`@>`/`&&`, `Array(T)`, `ARRAY JOIN`) | yes on PostgreSQL and ClickHouse | partial (PostgreSQL array functions and operators; no dedicated ClickHouse higher-order or `ARRAY JOIN` API) | partial |
 | Row values / tuples (`ROW`/`(a, b)`, element access, row comparison) | yes — PostgreSQL `ROW`/`(row).fN` and ClickHouse `tuple`/`tupleElement`; flat `(a, b)` on MySQL/MariaDB/SQLite | yes (`Sql.Row`; emulated where the provider has no native row) | partial |
 | Range types and range-over-scalar-columns (`Range<T>`, `Overlaps`, `range_contains`, bound inspection) | yes — native range/multirange on PostgreSQL; a mapped pair of scalar columns (`[RangeColumns]`) elsewhere | partial (provider-native `NpgsqlRange<T>`/multirange mapping only; no portable `Range<T>`/pair) | partial |
 | Collation and ordinal string semantics | yes | partial | partial |
@@ -81,39 +83,37 @@ breadth, see [Provider features](provider-features.md).
 | `INSERT` / `UPDATE` / `DELETE` / `MERGE` | yes | yes | partial (no `MERGE`) |
 | Returning or output of affected rows | yes | yes | partial (`ExecuteUpdate`/`ExecuteDelete` return the affected count; row values via `SaveChanges`) |
 | Bulk copy / insert / temporary tables | partial (native `COPY`/`SqlBulkCopy` or chunked `VALUES`, `ToTable`/`ToTempTable` — narrower than linq2db's bulk/temp surface) | yes | partial |
-| Table-valued parameters | yes (native SQL Server; array/JSON/`Array(T)`+`arrayJoin` emulation on PostgreSQL, MySQL/MariaDB, SQLite and ClickHouse) | yes (`TableParameterValue`) | no |
-| `CREATE TABLE AS SELECT`, temporary tables | yes | yes | no |
+| Table-valued parameters | yes (native SQL Server; array/JSON/`Array(T)`+`arrayJoin` emulation on PostgreSQL, MySQL/MariaDB, SQLite and ClickHouse) | partial (native SQL Server via `DataParameter` and `DataType.Structured`) | no |
+| `CREATE TABLE AS SELECT`, temporary tables | yes | partial (`TempTable` can populate from a query using separate create and insert commands) | no |
 | `TRUNCATE` | yes (SQLite/in-memory reject) | yes | no (raw SQL only) |
 | Optimistic concurrency | partial (explicit token-guarded pattern; no concurrency-token metadata) | yes | yes |
 | `OUTPUT ... INTO` | yes (SQL Server) | partial (`…WithOutputInto` writes to a table; does not also return the rows to the caller) | no |
 | Transactions (own and enlisted) | yes (SQLite, PostgreSQL, SQL Server, MySQL/MariaDB; ClickHouse and in-memory reject) | yes | yes |
-| Savepoints (create / rollback to / release) | yes (through `ITransactionManager`; SQL Server release is a no-op, ClickHouse has none) | partial (raw SQL only) | yes (`IDbContextTransaction` savepoint methods; provider-dependent) |
+| Savepoints (create / rollback to / release) | yes (through `ITransactionManager`; SQL Server release is a no-op, ClickHouse has none) | partial (use the underlying `DbTransaction`, provider permitting) | yes (`IDbContextTransaction` savepoint methods; provider-dependent) |
 | Captured-collection lookup (`dict[column]`, `list[column]`) | yes | no (only `Contains` → `IN`) | no (indexer not translated; client evaluation blocked) |
 | Entity class optional (query without a mapped type) | yes | partial | no |
 | Navigation properties / associations / eager loading | partial (declarative O2M/M2O/O2O/M2M metadata, `JoinInto`, `LoadWith` eager loading — split or single-query, nested level 2+ with a graph-wide mode and per-level ordering/top-N — and declared-relationship implicit navigation; convention-over-FK inference is absent in linq2db too) | yes (`[Association]`, `LoadWith`) | yes |
 | Context configuration, logging and DI | yes | yes | yes |
 | Query plan cache | yes | yes (compiled queries, query cache) | yes |
-| Explicit `PrepareBuffered()` | yes (`IPreparedBufferedQueryCommand<TResult>`) | yes | no |
-| Change tracking / identity map | no (by design) | partial | yes |
+| Explicit reusable buffered query command | yes (`PrepareBuffered()` / `IPreparedBufferedQueryCommand<TResult>`) | no (`CompiledQuery.Compile` produces a delegate) | no |
+| Change tracking / identity map | no (by design) | no (explicit DML and optimistic-lock helpers) | yes |
 | Migrations | no | partial (schema API; migrations via third-party) | yes |
 | Database-first scaffolding | partial ([separate tool](../advanced/schema-scaffolding.md): CLI for SQLite, PostgreSQL, MySQL, MariaDB, and SQL Server; generator from supplied metadata for ClickHouse) | yes ([CLI and T4](https://github.com/linq2db/docs/blob/master/source/articles/CLI.md)) | yes ([CLI and Visual Studio Package Manager Console](https://learn.microsoft.com/en-us/ef/core/managing-schemas/scaffolding/)) |
 | EF Core integration | yes (read-only MVP, `nextorm.entityframeworkcore`) | yes (`linq2db.EntityFrameworkCore`) | n/a |
 | Providers | SQL Server, PostgreSQL, MySQL, MariaDB, SQLite, ClickHouse, in-memory | SQL Server, PostgreSQL, MySQL/MariaDB, SQLite, Oracle, Firebird, DB2, SAP HANA, Informix, Sybase, Access, SQL CE, ClickHouse, DuckDB, Ydb | SQL Server, PostgreSQL, MySQL, SQLite, Oracle, and more |
 | `SelectMany` / `GroupJoin` | partial (in-memory only; SQL providers reject) | yes (SQL translation) | yes |
-| In-memory provider (query-only, registered CLR datasets) | yes | partial | partial |
+| In-memory provider (query-only, registered CLR datasets) | yes | no | partial |
 | Connection lifecycle (`IConnectionManager`: supplied vs owned, reuse, disposal) | yes | yes | yes |
 | Extensibility (dialect, `[SqlFunction]`/`TvfEntityBuilder<T>` factories, interceptors, global query filters, raw SQL; plus **query components** — reusable structural operators added by third parties without friend access, keeping the plan cache and parameter binding) | yes (query components) | partial (`Sql.Ext`/`Sql.Function`/interceptors; no structural component contract) | partial (interceptors, global filters; no structural component contract) |
-| **Total** | 77 / 6 / 2 | 48 / 25 / 12 | 27 / 31 / 26 |
+| **Total** | 78 / 5 / 2 | 40 / 30 / 15 | 27 / 31 / 26 |
 
 ## Where Nextorm leads
 
-Against the shared surface Nextorm matches or exceeds linq2db; on top of that it adds:
+The matrix shows which APIs differ and which constructs both libraries cover:
 
-- The complete analytic query surface: every join type including `APPLY`/`LATERAL` (with correlated
-  sources), derived-table joins, ClickHouse join strictness/`GLOBAL`, set operations, `DISTINCT` (plus
-  `DISTINCT ON`/`WITH TIES`), CTEs (recursive, plus PostgreSQL data-modifying CTEs), window functions
-  (named windows, `GROUPS`, frame `EXCLUDE`, percentiles), `ROLLUP`/`CUBE`/`GROUPING SETS`/`WITH TOTALS`,
-  temporal tables, row locking, hints and raw SQL for a whole query.
+- Named window declarations, PostgreSQL data-modifying CTEs, MariaDB temporal tables, and ClickHouse
+  clauses such as `LIMIT BY`, `PREWHERE`, and `WITH TOTALS`. Both libraries cover core joins, recursive
+  CTEs, window functions, and SQL Server temporal queries, subject to provider limits.
 - Unmapped columns (`SqlFunctions.Column`), named join aliases (`Alias.<Name>`) and per-query source
   overrides — each folded into the plan key.
 
@@ -202,13 +202,13 @@ If the database schema already exists, compare what each tool generates and how 
   to types you provide or to dynamic objects. Its core package doesn't generate models from a
   database schema.
 
-## Deliberate boundaries: what Nextorm leaves to linq2db
+## Writes and schema management
 
-These are conscious scope decisions in Nextorm's focused, no-change-tracking model — not gaps on the query
-surface, which Nextorm matches or exceeds:
+These scope differences affect how you write and deploy an application:
 
 - **Change tracking and identity map**: every write stays an explicit command; there is no `SaveChanges` and
-  no automatic change tracking. linq2db flushes a tracked unit of work.
+  no automatic change tracking. linq2db also uses explicit writes; optimistic locking doesn't imply
+  change tracking or an identity map.
 - **Provider breadth**: beyond the providers both ship, linq2db additionally covers Oracle, Firebird, DB2,
   SAP HANA, Informix, Sybase, Access, SQL CE, DuckDB and Ydb, while Nextorm adds an in-memory object context
   and separate MySQL/MariaDB providers.
@@ -230,15 +230,14 @@ async inner source.
 | Model | Query builder and mapper without change tracking, with a full explicit write surface (`INSERT`/`UPDATE`/`DELETE`/`MERGE`), bulk insert and transactions | Explicit CRUD ORM with associations; no automatic change tracking |
 | Entity requirement | Entity class optional — mapped via attributes/fluent/conventions, or none at all with `From("table")` + `TableAlias` | A mapped class required (attributes, fluent or convention) |
 | Reuse | Implicit plan cache and `PrepareBuffered()` | Compiled queries, query cache |
-| Result consumption | First-class non-materialising terminals on the query: single-column LOB streaming (`ToStream`/`ToTextReader`), a caller-owned `DbDataReader` (`ToDataReader`) and JSON/CSV export (`WriteJson`/`WriteCsv`) that stream rows without constructing `TResult` | Always materialises the mapped type per row; raw access only through `DataConnection.ExecuteReader`/`DataReaderWrapper`, with no LOB or JSON/CSV terminals |
+| Result consumption | First-class non-materialising terminals on the query: single-column LOB streaming (`ToStream`/`ToTextReader`), a caller-owned `DbDataReader` (`ToDataReader`) and JSON/CSV export (`WriteJson`/`WriteCsv`) that stream rows without constructing `TResult` | Typed queries support streaming mapped results. `ExecuteReader`/`DataReaderWrapper` provides raw reader access without materialising entities; no dedicated LOB or JSON/CSV query terminals |
 
 ## Summary
 
 For a workload centered on reading, reporting, or explicit writes over an existing schema, use the
 rows above to check the required constructs and target-provider limits; the totals alone do not
-determine fit. The matrix shows that Nextorm covers nearly all of linq2db's analytic query surface,
-including provider-specific function families, ClickHouse constructs, cross-provider row values, and
-table-valued functions. It also offers configurable SQL output: identifier quoting, naming
+determine fit. Compare provider-specific function families, ClickHouse constructs, row values, and
+table-valued functions for your workload. Nextorm also offers configurable SQL output: identifier quoting, naming
 conventions, and keyword casing are opt-in and can be overridden per command.
 
 The benchmark results show a smaller allocation footprint and results at or above Dapper,
@@ -258,3 +257,6 @@ migrations.
 - [Joins](../guide/04-joins.md) — `CrossApply`/`OuterApply`.
 - [Range columns](../guide/27-range-columns.md) — a `Range<T>` stored as a pair of scalar columns.
 - [Query hints](../guide/15-query-hints.md).
+
+[json-contains]: https://github.com/linq2db/linq2db/blob/v6.5.1/Tests/Linq/DataProvider/PostgreSQLTests.cs#L2859-L2874
+[json-path]: https://github.com/linq2db/linq2db/blob/v6.5.1/Tests/Linq/Linq/ExpressionsTests.cs#L983-L997

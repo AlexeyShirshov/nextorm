@@ -60,6 +60,9 @@ internal static class T320ChTvf
     public static TvfEntityBuilder<SqlFunctions.INumbersRow> Numbers(long count) => new("numbers");
 }
 
+[CollectionDefinition("Query plan cache", DisableParallelization = true)]
+public sealed class QueryPlanCacheCollection;
+
 /// <summary>
 /// #320 (T320) ClickHouse SQL generation for the runtime TVF source (matrix row MX-CH). These tests never
 /// open a database connection: the connection string is a placeholder, so they run on every build. The
@@ -68,7 +71,7 @@ internal static class T320ChTvf
 /// built-in gating, H cache-hit refresh and I SQL identity. The live counterpart is
 /// <c>T320ClickHouseTvfTests</c> in the integration project.
 /// </summary>
-[Collection("Query plan cache")] // asserts plan-store contents; see ExtremeRow/ExtremeRowNativeCacheStabilityTests
+[Collection("Query plan cache")]
 [Trait("Category", "T320")]
 public class T320RuntimeTvfSqlTests(ITestOutputHelper output)
 {

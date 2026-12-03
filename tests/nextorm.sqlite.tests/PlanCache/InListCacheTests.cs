@@ -15,6 +15,7 @@ namespace NextORM.Sqlite.Tests;
 /// </list>
 /// These never open a database connection: only the SQL build path (plan construction) is exercised.
 /// </summary>
+[Collection("Query plan cache")]
 public class InListCacheTests
 {
     private static readonly long[] CapturedValues = { 1, 3, 10 };

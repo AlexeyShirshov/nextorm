@@ -122,6 +122,8 @@
       href: connecting-providers/overview.md
     - name: SQLite
       href: connecting-providers/sqlite.md
+    - name: libSQL
+      href: connecting-providers/libsql.md
     - name: SQL Server
       href: connecting-providers/sqlserver.md
     - name: PostgreSQL
@@ -132,6 +134,8 @@
       href: connecting-providers/mariadb.md
     - name: ClickHouse
       href: connecting-providers/clickhouse.md
+    - name: MongoDB
+      href: connecting-providers/mongodb.md
     - name: In-memory
       href: connecting-providers/in-memory.md
 - name: Связи

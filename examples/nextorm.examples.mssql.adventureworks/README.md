@@ -74,7 +74,7 @@ following examples use `ctx` for that context and `ctx.DataContext` for its unde
 | `FROM Sales.SalesOrderHeader` | `ctx.SalesOrderHeader.Query()` |
 | `WITH x AS (SELECT …)` | `query.AsCte("x")` declares a typed CTE; `ctx.DataContext.From(cte)` reads it |
 | `SELECT a AS x` | `.Select(t => new { x = t.A })` (anonymous type = result row) |
-| `JOIN u ON a = b` / `LEFT JOIN` | `.Join(ctx.Customer.Query(), (t, u) => …, Alias.Customer)` or `.LeftJoin(ctx.Person.Query(), (t, u) => …, Alias.Manager)` |
+| `JOIN u ON a = b` / `LEFT JOIN` | `.Join(ctx.Customer, (t, u) => …, Alias.Customer)` or `.LeftJoin(ctx.Person, (t, u) => …, Alias.Manager)` |
 | `WHERE c` | `.Where(t => c)` |
 | `GROUP BY a, b` | `.GroupBy(t => new { t.A, t.B })`, or `.SelectGroup(t => new { t.A, t.B, total = SqlFunctions.Sql.sum(t.X) })` to infer the keys from the projection (most demo queries) |
 | `HAVING c` | `.Having(g => c)` (repeat the aggregate) or a derived query + `.Where(...)` |

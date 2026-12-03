@@ -12,6 +12,7 @@ namespace NextORM.Sqlite.Tests;
 /// lifecycle events, the bound parameters visible to an interceptor, the failure path and the
 /// connection lifecycle.
 /// </summary>
+[Collection("Query plan cache")]
 public class InterceptorTests
 {
     private sealed class CustomPlannerContext(string path) :

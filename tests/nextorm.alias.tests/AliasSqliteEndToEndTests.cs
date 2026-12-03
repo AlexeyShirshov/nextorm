@@ -21,7 +21,8 @@ public class AliasSqliteEndToEndTests
         try
         {
             var orders = ctx.From<Order>(b => b.Table("orders"));
-            var repository = new AliasRepositories(ctx).People;
+            var repositories = new AliasRepositories(ctx);
+            var repository = repositories.People;
             var people = repository.Query();
 
             var fromBuilders = orders.WithAlias(Alias.Root)
@@ -29,7 +30,7 @@ public class AliasSqliteEndToEndTests
                 .LeftJoin(people, (p, person) => p.Root.ApproverId == person.Id, Alias.Approver)
                 .Select(p => new { Buyer = p.Buyer.Id, Approver = p.Approver.Id })
                 .ToList();
-            var fromRepositories = orders.WithAlias(Alias.Root)
+            var fromRepositories = repositories.Orders.WithAlias(Alias.Root)
                 .Join(repository, (p, person) => p.Root.BuyerId == person.Id, Alias.Buyer)
                 .LeftJoin<Person>(repository, (p, person) => p.Root.ApproverId == person.Id, Alias.Approver)
                 .Select(p => new { Buyer = p.Buyer.Id, Approver = p.Approver.Id })
@@ -49,6 +50,7 @@ public class AliasSqliteEndToEndTests
 
     private sealed class AliasRepositories(IDataContext dataContext) : RepositoryContext(dataContext)
     {
+        public IRepository<Order> Orders => Repository<Order>(b => b.Table("orders"));
         public IRepository<Person> People => Repository<Person>(b => b.Table("person"));
     }
 

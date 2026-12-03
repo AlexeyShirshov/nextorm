@@ -1,4 +1,8 @@
 #nullable enable
+NextORM.Core.CteQuery.With<TEntity, TResult>(string! name, NextORM.Core.BulkInsertReturningBuilder<TEntity, TResult>! insert) -> NextORM.Core.MutationCteQuery<TResult>!
+NextORM.Core.InsertBuilder<TEntity>.OnConflictDoNothing() -> NextORM.Core.InsertBuilder<TEntity>!
+NextORM.Core.MutationCteQuery<TResult>.With<TEntity, TInserted>(string! name, NextORM.Core.InsertReturningBuilder<TEntity, TInserted>! insert) -> NextORM.Core.MutationCteQuery<TResult>!
+static NextORM.Core.DataContextExtensions.With<TEntity, TResult>(this NextORM.Core.IDataContext! dataContext, string! name, NextORM.Core.BulkInsertReturningBuilder<TEntity, TResult>! insert) -> NextORM.Core.MutationCteQuery<TResult>!
 static NextORM.Core.RepositoryExtensions.JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Func<NextORM.Core.IDataContext!, TNext!>! create, NextORM.Core.IRepository<TJoinEntity>! source, NextORM.Core.JoinType joinType) -> TNext!
 static NextORM.Core.RepositoryExtensions.JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Func<NextORM.Core.IDataContext!, TNext!>! create, NextORM.Core.IRepository<TJoinEntity>! source, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, NextORM.Core.JoinType joinType) -> TNext!
 NextORM.Core.VariantTemporaryBatch.CreateView<TEntity>(string! logicalName, NextORM.Core.QueryCommand<TEntity>! source) -> void
@@ -530,6 +534,7 @@ NextORM.Core.EntityRelationshipDescriptor.RelatedType.get -> System.Type!
 NextORM.Core.EntityRelationshipDescriptor.RelatedType.init -> void
 NextORM.Core.Repositories.RepositoryContext
 NextORM.Core.Repositories.RepositoryContext.DataContext.get -> NextORM.Core.IDataContext!
+NextORM.Core.Repositories.RepositoryContext.From<TResult>(NextORM.Core.Cte<TResult>! cte) -> NextORM.Core.EntityBuilder<TResult>!
 NextORM.Core.Repositories.RepositoryContext.Repository<TEntity>() -> NextORM.Core.IRepository<TEntity>!
 NextORM.Core.Repositories.RepositoryContext.Repository<TEntity>(System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>! configure) -> NextORM.Core.IRepository<TEntity>!
 NextORM.Core.Repositories.RepositoryContext.RepositoryContext(NextORM.Core.IDataContext! dataContext) -> void
@@ -1287,3 +1292,40 @@ static NextORM.Core.QueryPreparationObservation.operator !=(NextORM.Core.QueryPr
 static NextORM.Core.QueryPreparationObservation.operator ==(NextORM.Core.QueryPreparationObservation left, NextORM.Core.QueryPreparationObservation right) -> bool
 ~override NextORM.Core.QueryPreparationObservation.Equals(object obj) -> bool
 ~override NextORM.Core.QueryPreparationObservation.ToString() -> string
+NextORM.Core.FileContext
+static NextORM.Core.FileContext.Csv(string! path) -> NextORM.Core.FileContext!
+static NextORM.Core.FileContext.Xlsx(string! path, string! worksheet) -> NextORM.Core.FileContext!
+NextORM.Core.FileContext.From<T>() -> NextORM.Core.FileQuery<T!>!
+NextORM.Core.FileQuery<T>
+NextORM.Core.FileQuery<T>.Where(System.Linq.Expressions.Expression<System.Func<T!, bool>!>! predicate) -> NextORM.Core.FileQuery<T!>!
+NextORM.Core.FileQuery<T>.OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<T!, TKey>!>! keySelector) -> NextORM.Core.FileQuery<T!>!
+NextORM.Core.FileQuery<T>.Take(int count) -> NextORM.Core.FileQuery<T!>!
+NextORM.Core.FileQuery<T>.Stream(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IEnumerable<T!>!
+NextORM.Core.FileQuery<T>.ToList(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.List<T!>!
+NextORM.Core.FileQuery<T>.Average(System.Linq.Expressions.Expression<System.Func<T!, decimal>!>! selector) -> decimal
+NextORM.Core.FileQuery<T>.Average(System.Linq.Expressions.Expression<System.Func<T!, decimal>!>! selector, System.Threading.CancellationToken cancellationToken) -> decimal
+NextORM.Core.FileQuery<T>.Join<TOther>(NextORM.Core.FileQuery<TOther!>! other, System.Linq.Expressions.Expression<System.Func<T!, TOther!, bool>!>! condition) -> NextORM.Core.FileQuery<T!>!
+NextORM.Core.FileQuery<T>.Insert(T! row) -> void
+NextORM.Core.FileQuery<T>.Update(T! row) -> void
+NextORM.Core.FileQuery<T>.Delete() -> void
+NextORM.Core.WebContext
+NextORM.Core.WebContext.Dispose() -> void
+NextORM.Core.WebContext.From<TEntity>() -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebContext.Map<TEntity>(string! entitySet) -> void
+NextORM.Core.WebContext.WebContext(System.Uri! serviceRoot) -> void
+NextORM.Core.WebProjection<TResult>
+NextORM.Core.WebProjection<TResult>.ToList(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Core.WebQuery<TEntity>
+NextORM.Core.WebQuery<TEntity>.Any(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+NextORM.Core.WebQuery<TEntity>.Count(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, System.Collections.Generic.ICollection<TChild!>!>!>! navigation) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, System.Collections.Generic.ICollection<TChild!>!>!>! navigation, System.Func<NextORM.Core.WebQuery<TChild!>!, NextORM.Core.WebQuery<TChild!>!>! children) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, TChild?>!>! navigation) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, TChild?>!>! navigation, System.Func<NextORM.Core.WebQuery<TChild!>!, NextORM.Core.WebQuery<TChild!>!>! children) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<TEntity!, TKey>!>! keySelector) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.Search(string! expression) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.Select<TResult>(System.Linq.Expressions.Expression<System.Func<TEntity!, TResult>!>! selector) -> NextORM.Core.WebProjection<TResult>!
+NextORM.Core.WebQuery<TEntity>.Skip(int count) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.Take(int count) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.ToList(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TEntity!>!>!
+NextORM.Core.WebQuery<TEntity>.Where(System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>! predicate) -> NextORM.Core.WebQuery<TEntity!>!

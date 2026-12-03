@@ -262,6 +262,8 @@ jobs:
           for project in \
             src/nextorm.core/nextorm.core.csproj \
             src/nextorm.sqlite/nextorm.sqlite.csproj \
+            src/nextorm.libsql/nextorm.libsql.csproj \
+            src/nextorm.mongodb/nextorm.mongodb.csproj \
             src/nextorm.sqlserver/nextorm.sqlserver.csproj \
             src/nextorm.postgres/nextorm.postgres.csproj \
             src/nextorm.mysql/nextorm.mysql.csproj \

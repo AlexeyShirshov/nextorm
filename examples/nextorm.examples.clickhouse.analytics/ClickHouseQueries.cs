@@ -22,7 +22,7 @@ public static class ClickHouseQueries
     // the already-lowercased element. Grouping by the resulting array is supported by ClickHouse.
     public static async Task<object> ArrayAnalytics(AnalyticsRepositoryContext ctx, CancellationToken ct)
     {
-        var rows = await ctx.HitsV1.Query()
+        var rows = await ctx.HitsV1
             .Where(h => h.SearchPhrase != "" && h.EventDate == new DateTime(2014, 3, 20))
             .OrderByDescending(h => SqlFunctions.Sql.count())
             .Limit(10)
@@ -45,7 +45,7 @@ public static class ClickHouseQueries
     // GROUP BY UserID and the outer GROUP BY level map to two derived queries.
     public static async Task<object> Funnel(AnalyticsRepositoryContext ctx, CancellationToken ct)
     {
-        var perUser = ctx.HitsV1.Query()
+        var perUser = ctx.HitsV1
             .Where(h => h.EventDate == new DateTime(2014, 3, 20))
             .SelectGroup(h => new
             {
@@ -73,7 +73,7 @@ public static class ClickHouseQueries
     {
         // CTE first_visits: each user's first (Monday-aligned) visit. UserID is projected as Int64 so the
         // later join with hits_v1.UserID (UInt64) has a common key type on both sides.
-        var firstVisits = ctx.HitsV1.Query()
+        var firstVisits = ctx.HitsV1
             // Explicit GroupBy, not SelectGroup: the projection casts UserID, so key inference would
             // group by the cast expression instead of the column the reference SQL groups by.
             .GroupBy(h => new { h.UserID })
@@ -97,7 +97,7 @@ public static class ClickHouseQueries
         // GroupBy + Select rather than SelectGroup: this descriptor roots the aliased outer chain below,
         // and the shipped 1.0.9-rc4 alias generator recovers a consumed chain's element type only through
         // a `Select`, so a `SelectGroup` producer would drop `Alias.Week`/`Alias.Cohort` at the consumer.
-        var weekly = ctx.HitsV1.Query().WithAlias(Alias.Hit)
+        var weekly = ctx.HitsV1.WithAlias(Alias.Hit)
             .Join(firstVisits, (h, fv) => (long)h.Hit.UserID == fv.UserID, Alias.FirstVisit)
             .GroupBy(p => new
             {
@@ -147,7 +147,7 @@ public static class ClickHouseQueries
     public static async Task<object> Sessions(AnalyticsRepositoryContext ctx, CancellationToken ct)
     {
         // CTE sessions.
-        var sessions = ctx.HitsV1.Query()
+        var sessions = ctx.HitsV1
             .Select(h => new
             {
                 // hits_v1.UserID is UInt64; cast it to a signed 64-bit value so the CTE column is
@@ -210,7 +210,7 @@ public static class ClickHouseQueries
     // WORKING: GROUP BY EventDate with count() + uniqExact.
     public static async Task<object> DailyTraffic(AnalyticsRepositoryContext ctx, CancellationToken ct)
     {
-        var rows = await ctx.HitsV1.Query()
+        var rows = await ctx.HitsV1
             .Where(h => h.EventDate >= new DateTime(2014, 3, 17) && h.EventDate <= new DateTime(2014, 3, 23))
             .OrderBy(h => h.EventDate)
             .SelectGroup(h => new
@@ -228,7 +228,7 @@ public static class ClickHouseQueries
     // WORKING: URL grouping with count() + uniq, top-N by hits.
     public static async Task<object> TopLandingPages(AnalyticsRepositoryContext ctx, CancellationToken ct)
     {
-        var rows = await ctx.HitsV1.Query()
+        var rows = await ctx.HitsV1
             .Where(h => h.EventDate == new DateTime(2014, 3, 20) && h.URL != "")
             .OrderByDescending(h => SqlFunctions.Sql.count())
             .Limit(10)
@@ -247,7 +247,7 @@ public static class ClickHouseQueries
     // WORKING: if(IsMobile = 1, …) → ternary; countIf → Sql.count(() => c); uniq → uniq; ROUND → Math.Round.
     public static async Task<object> DeviceSplit(AnalyticsRepositoryContext ctx, CancellationToken ct)
     {
-        var rows = await ctx.HitsV1.Query()
+        var rows = await ctx.HitsV1
             .Where(h => h.EventDate >= new DateTime(2014, 3, 17) && h.EventDate <= new DateTime(2014, 3, 23))
             .OrderByDescending(h => SqlFunctions.Sql.count())
             .SelectGroup(h => new
@@ -269,7 +269,7 @@ public static class ClickHouseQueries
     // WORKING: RefererDomain grouping with count() + uniq, top-N by hits.
     public static async Task<object> TopReferrers(AnalyticsRepositoryContext ctx, CancellationToken ct)
     {
-        var rows = await ctx.HitsV1.Query()
+        var rows = await ctx.HitsV1
             .Where(h => h.EventDate == new DateTime(2014, 3, 20) && h.RefererDomain != "")
             .OrderByDescending(h => SqlFunctions.Sql.count())
             .Limit(10)
@@ -288,7 +288,7 @@ public static class ClickHouseQueries
     // WORKING: lagInFrame → lag_in_frame; running sum → framed sum_over; multiIf → multi_if.
     public static async Task<object> SessionDepth(AnalyticsRepositoryContext ctx, CancellationToken ct)
     {
-        var hits = ctx.HitsV1.Query()
+        var hits = ctx.HitsV1
             .Where(h => h.EventDate == new DateTime(2014, 3, 20))
             .Select(h => new
             {
@@ -337,7 +337,7 @@ public static class ClickHouseQueries
     // WORKING: window over an aggregate with 7-day and cumulative frames.
     public static async Task<object> RollingActivity(AnalyticsRepositoryContext ctx, CancellationToken ct)
     {
-        var daily = ctx.HitsV1.Query()
+        var daily = ctx.HitsV1
             .Where(h => h.EventDate >= new DateTime(2014, 3, 17) && h.EventDate <= new DateTime(2014, 3, 23))
             .SelectGroup(h => new
             {

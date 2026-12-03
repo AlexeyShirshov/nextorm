@@ -28,6 +28,7 @@ public sealed partial class InsertBuilder<TEntity>
     private ValueMode _mode;
     private QueryCommand? _source;
     private IReadOnlyList<IPropertyMetadata>? _selectColumns;
+    private bool _onConflictDoNothing;
     private QueryFilterScope _filterScope = QueryFilterScope.None;
     private Action<QueryFilterScope, IDataContext>? _validate;
     private Func<QueryFilterScope, IDataContext, CancellationToken, Task>? _validateAsync;
@@ -76,6 +77,18 @@ public sealed partial class InsertBuilder<TEntity>
 
     /// <summary>The number of rows this builder writes.</summary>
     internal int RowCount => _rowCount;
+
+    /// <summary>
+    /// Adds PostgreSQL <c>ON CONFLICT DO NOTHING</c> without a conflict target.
+    /// The database skips conflicting rows. <see cref="Returning()"/> returns only rows inserted by this statement.
+    /// </summary>
+    /// <returns>This builder, for chaining.</returns>
+    /// <remarks>Use a collection terminal when the insert can return no rows.</remarks>
+    public InsertBuilder<TEntity> OnConflictDoNothing()
+    {
+        _onConflictDoNothing = true;
+        return this;
+    }
 
     /// <summary>
     /// Disables <b>all</b> global query filters declared for the target entity type, so the insert is
@@ -159,6 +172,12 @@ public sealed partial class InsertBuilder<TEntity>
         // that forgot its values is left for BuildCommand to reject with the clearer message.
         if (_source is null && _columns.Count == 0 && !HasWritableColumns())
             QueryFilterValidator.ValidateColumnRows(typeof(TEntity), [], [Array.Empty<object?>()], _filterScope, _dataContext, "INSERT");
+    }
+
+    internal void EnsureNoCteWriteFilters()
+    {
+        if (QueryFilterResolver.GetFilters(typeof(TEntity), _filterScope, _dataContext).Count != 0)
+            throw new NotSupportedException("An INSERT CTE cannot pre-check active target query filters. Disable the applicable filters explicitly to compose this insert.");
     }
 
     /// <summary>
@@ -733,8 +752,19 @@ public sealed partial class InsertBuilder<TEntity>
     {
         EnsureShardScopeResolved();
 
+        if (_onConflictDoNothing)
+        {
+            if (conflict is not null)
+                throw new NotSupportedException("ON CONFLICT DO NOTHING cannot be combined with ON CONFLICT DO SELECT.");
+
+            // Only use the exact trailing clause. INSERT OR IGNORE / INSERT IGNORE
+            // can suppress errors other than uniqueness conflicts.
+            if (_dataContext is not DataContext { Dialect: { SupportsOnConflictDoNothing: true, SupportsInsertIgnore: false } })
+                throw new NotSupportedException("ON CONFLICT DO NOTHING on InsertBuilder requires a dialect using the trailing conflict clause.");
+        }
+
         if (_source is not null)
-            return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, [], 1, identityColumn, returningColumns, _source, _selectColumns, outputInto: outputInto) { MappingVariant = _mappingVariant, ConflictSelect = conflict };
+            return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, [], 1, identityColumn, returningColumns, _source, _selectColumns, ignoreConflicts: _onConflictDoNothing, outputInto: outputInto) { MappingVariant = _mappingVariant, ConflictSelect = conflict };
 
         if (_columns.Count == 0 && _dynamicColumns is null)
         {
@@ -743,7 +773,7 @@ public sealed partial class InsertBuilder<TEntity>
             if (HasWritableColumns())
                 throw new InvalidOperationException("No values were specified for the insert.");
 
-            return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, [], 1, identityColumn, returningColumns, outputInto: outputInto) { MappingVariant = _mappingVariant, ConflictSelect = conflict };
+            return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, [], 1, identityColumn, returningColumns, ignoreConflicts: _onConflictDoNothing, outputInto: outputInto) { MappingVariant = _mappingVariant, ConflictSelect = conflict };
         }
 
         foreach (var column in _columns)
@@ -756,7 +786,7 @@ public sealed partial class InsertBuilder<TEntity>
         for (var i = 0; i < columns.Length; i++)
             columns[i] = new InsertColumn(_columns[i].Property, _columns[i].Values);
 
-        return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, columns, _rowCount, identityColumn, returningColumns, outputInto: outputInto, dynamicColumns: _dynamicColumns) { MappingVariant = _mappingVariant, ConflictSelect = conflict };
+        return new InsertCommand(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, columns, _rowCount, identityColumn, returningColumns, ignoreConflicts: _onConflictDoNothing, outputInto: outputInto, dynamicColumns: _dynamicColumns) { MappingVariant = _mappingVariant, ConflictSelect = conflict };
     }
 
     private bool HasWritableColumns()

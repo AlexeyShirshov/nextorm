@@ -135,6 +135,8 @@ internal static class QueryFilterValidator
         if (violation is null)
             return;
 
+        EnsureReadOnlySource(source);
+
         // IgnoreFilters is essential here: the derived source's row type is the target entity, so the
         // target's own global filters would otherwise be injected into the pre-check SELECT and hide
         // exactly the rows we are looking for.
@@ -164,11 +166,19 @@ internal static class QueryFilterValidator
         if (violation is null)
             return;
 
+        EnsureReadOnlySource(source);
+
         // IgnoreFilters is essential here: the derived source's row type is the target entity, so the
         // target's own global filters would otherwise be injected into the pre-check SELECT and hide
         // exactly the rows we are looking for.
         if (await dataContext.From(source).IgnoreFilters().Where(violation.Value.Predicate).AnyAsync(cancellationToken).ConfigureAwait(false))
             throw Violation(violation.Value.Key, typeof(TEntity), operation, rowIndex: null);
+    }
+
+    private static void EnsureReadOnlySource(QueryCommand source)
+    {
+        if (source.HasDataModifyingCte)
+            throw new NotSupportedException("A source with a data-modifying CTE cannot be pre-checked against active target query filters without executing the mutation. Disable the applicable filters explicitly to use this source.");
     }
 
     private static List<(string Key, Func<TEntity, bool> Predicate)> BuildEntityPredicates<TEntity>(QueryFilterScope scope, IDataContext dataContext, string operation)

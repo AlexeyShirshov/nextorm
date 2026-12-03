@@ -1,5 +1,40 @@
 # Release notes
 
+## 1.1.3
+
+Nextorm 1.1.3 adds libSQL and MongoDB providers, read-only queries over local
+files and OData services, and more ways to reuse rows inserted into PostgreSQL.
+Packages target .NET 10 and .NET 11.
+
+### Added
+
+- **libSQL.** Use `nextorm.libsql` and `UseLibSql` to run SQL against a remote
+  libSQL server or work with a local replica. Call `Sync` to download changes
+  and `Push` to upload committed changes. See [Connect to libSQL](docs/connecting-providers/libsql.md)
+  ([#429](https://github.com/AlexeyShirshov/nextorm/issues/429)).
+- **MongoDB.** Use `nextorm.mongodb` and `UseMongoDB` with an `IMongoDatabase`
+  to query, insert, update, and delete documents in a mapped collection.
+  See [MongoDB operations and limits](docs/connecting-providers/mongodb.md)
+  ([#411](https://github.com/AlexeyShirshov/nextorm/issues/411)).
+- **Local CSV and Excel queries.** Use `FileContext` to filter, sort, and stream
+  typed rows from a UTF-8 CSV file or a named `.xlsx` worksheet. See
+  [Query a local CSV or Excel file](docs/guide/30-streaming-data.md#query-a-local-csv-or-excel-file)
+  ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)).
+- **OData v4 queries.** Use `WebContext` to read mapped entity sets and send
+  filters, projections, paging, navigation expansions, and search to the
+  service. See [Query an OData service with WebContext](docs/guide/30-streaming-data.md#query-an-odata-service-with-webcontext)
+  ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
+- **PostgreSQL insert conflict handling.** Call `OnConflictDoNothing()` on
+  `InsertBuilder` with a `VALUES` or `SELECT` source. `Returning()` yields
+  only inserted rows, which you can pass to dependent operations through a
+  data-modifying CTE. See [Skip conflicting rows on PostgreSQL](docs/guide/17-insert-statement.md#skip-conflicting-rows-on-postgresql)
+  ([#445](https://github.com/AlexeyShirshov/nextorm/issues/445)).
+- **PostgreSQL bulk insert composition.** Use a bulk insert with `Returning()`
+  in a data-modifying CTE to feed a dependent insert in the same statement.
+  See [Use returned rows in dependent PostgreSQL inserts](docs/guide/22-bulk-insert.md#use-returned-rows-in-dependent-postgresql-inserts).
+
+[Changes since 1.1.2](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.2...v1.1.3)
+
 ## 1.1.2
 
 Nextorm 1.1.2 adds SQL batches across mapping variants, typed SQL Server

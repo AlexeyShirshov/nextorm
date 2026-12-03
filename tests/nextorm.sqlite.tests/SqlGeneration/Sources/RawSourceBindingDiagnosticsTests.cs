@@ -13,6 +13,7 @@ namespace NextORM.Sqlite.Tests;
 /// hit, that the message leaks no SQL text/table name/parameter/captured value, and that a context
 /// without a logger factory does not crash.
 /// </summary>
+[Collection("Query plan cache")]
 public class RawSourceBindingDiagnosticsTests
 {
     private const string TenantKey = "rsb_diag_tenant";

@@ -7,7 +7,7 @@ measured against; the results are a dated snapshot, not a universal ranking:
 | Library | Profile |
 |---|---|
 | **Dapper** | Micro-ORM: hand-written SQL with object mapping; no LINQ and no change tracking. |
-| **linq2db** | Mature LINQ-to-SQL ORM: associations, change tracking, a broad provider matrix and database-first tooling. |
+| **linq2db** | LINQ-to-SQL ORM with associations, explicit writes, broad provider coverage, and database-first tooling. No automatic change tracking. |
 | **Entity Framework Core** | Full ORM with change tracking, relationships, migrations and LINQ. |
 
 Nextorm is a **query builder and mapper without change tracking**. It supports reporting and
@@ -31,31 +31,25 @@ The comparison has four parts:
 - **partial** — the feature has a named limitation, or it could be implemented but is not.
 - **no** — the feature is not supported.
 
-Marks are judgement calls against the **public documentation** of each library, as of **2026-10-04**. Where a
-competitor has an open tracking issue for a gap, it is linked. A Nextorm cell names a restriction imposed by
-the database engine when one exists; that does not lower the mark. This is a summary — the [guide](../engine/index.md)
-and the [API reference](../advanced/api-reference.md) are authoritative for Nextorm, and each competitor's own
-documentation is authoritative for that competitor.
+The capability and provider tables use the released linq2db **6.5.1** API and provider source. A
+Nextorm cell can note a database-engine restriction without lowering the mark. For Nextorm behavior,
+see the [guide](../engine/index.md) and [API reference](../advanced/api-reference.md).
 
 ## Scope and fairness
 
 - Capability marks describe the library, not a specific database. Per-provider restrictions are noted inline.
 - Benchmark results apply to the listed workloads and setups. See the [benchmarks](benchmarks.md)
   page for methodology and caveats.
-- The comparison focuses on **overlap**. Relationship modelling and change tracking are deliberate
-  boundaries in Nextorm, not missing implementations of features it claims to support.
+- The tables cover shared and library-specific features. Nextorm supports declared relationships and
+  eager loading; writes are explicit and don't use change tracking.
 
 ## Where Nextorm leads
 
-Across the overlapping constructs in the matrix, Nextorm matches or exceeds the three libraries. The
-following points highlight additional features; provider-specific restrictions still apply where
-noted:
+The following points highlight features to compare for your workload. Check the matrix for shared
+features and provider limits:
 
-- **A complete analytic query surface**: every join type including `APPLY`/`LATERAL`, derived-table joins,
-  ClickHouse join strictness/`GLOBAL`, `DISTINCT` (plus `DISTINCT ON`/`WITH TIES`/`TABLESAMPLE`), CTEs
-  (recursive, and data-modifying on PostgreSQL), window functions (named windows, `GROUPS`, frame `EXCLUDE`),
-  `ROLLUP`/`CUBE`/`GROUPING SETS`, temporal tables (`FOR SYSTEM_TIME`), row locking and
-  statement/table/index hints.
+- **Analytic queries**: PostgreSQL data-modifying CTEs, named window declarations, `TABLESAMPLE`,
+  MariaDB temporal tables, and ClickHouse `PREWHERE`, `LIMIT BY`, and `WITH TOTALS`.
 - **A complete explicit write surface** with no change tracking: `INSERT`/`UPDATE`/`DELETE`/full `MERGE`,
   bulk insert (`COPY`/`SqlBulkCopy` or chunked `VALUES`), `CREATE TABLE AS SELECT`/temporary tables and
   transactions — all explicit commands, no `SaveChanges`.
@@ -63,7 +57,8 @@ noted:
   others lack), arrays and higher-order array functions, row values/tuples, dynamic result schemas,
   captured-collection lookup and an optional mapped entity type.
 - **Configurable SQL output**: opt-in identifier quoting, naming conventions and keyword casing,
-  overridable per command — whereas linq2db quotes by default and fixes names in its mapping schema.
+  overridable per command. linq2db also supports per-query table, schema, database, and server name
+  overrides, where the provider permits them.
 - **Extensibility through query components.** A third party can add a structural operator that
   changes
   generated SQL, such as an added predicate or a reshaped row source. The new operator keeps the

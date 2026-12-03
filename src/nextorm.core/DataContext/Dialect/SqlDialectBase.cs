@@ -22,6 +22,8 @@ public abstract class SqlDialectBase : ISqlDialect
 
     internal virtual bool RecreateParameterizedBatchCommandsOnReuse => false;
 
+    internal virtual bool ReadAffectedRowsAfterReaderRelease => true;
+
     /// <inheritdoc/>
     public virtual string ConcatStringOperator => "+";
     /// <inheritdoc/>

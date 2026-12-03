@@ -8,6 +8,7 @@ namespace NextORM.Sqlite.Tests;
 /// Verifies the per-query source overrides on SQLite: a schema/database qualifier names an attached
 /// database and a raw table expression renders as a derived source. No connection is opened.
 /// </summary>
+[Collection("Query plan cache")]
 public class SourceOverrideSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");

@@ -384,8 +384,9 @@ skipped.
 
 ### Naming the root source (`.WithAlias`)
 
-The root source occupies slot 1, so it can be named with a chained `.WithAlias(Alias.X)` applied to
-the plain source builder before any join. The alias names the existing slot 1 — it adds no source and
+The root source occupies slot 1. Call `.WithAlias(Alias.X)` on the source builder or directly on a
+repository, for example `context.Orders.WithAlias(Alias.Order)`, before any join.
+The alias names the existing slot 1 — it adds no source and
 no slot — and it works for every root-source family: `From<T>` (a mapped entity), `From("table")` and
 `CreateQueryBuilder("table")` (a [`TableAlias`](xref:NextORM.Core.TableAlias) source), `FromSql`, a
 typed [`Cte<T>`](xref:NextORM.Core.Cte`1), a lazy temp table, the runtime table-function source
