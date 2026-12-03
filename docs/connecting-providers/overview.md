@@ -9,6 +9,8 @@
 NextORM has a provider-neutral core package and a separate package for each SQL database:
 `nextorm.sqlite`, `nextorm.sqlserver`, `nextorm.postgres`, `nextorm.mysql`, `nextorm.mariadb`, and
 `nextorm.clickhouse`. The in-memory provider is included in the core package.
+For read-only queries against existing Valkey Search indexes, use the separate
+[Valkey provider](valkey.md), which doesn't use a SQL dialect.
 
 Each SQL provider supplies two parts:
 
@@ -246,6 +248,7 @@ separate axis from SQL text.
 - [MariaDB](mariadb.md)
 - [ClickHouse](clickhouse.md)
 - [In-memory](in-memory.md)
+- [Valkey](valkey.md)
 - [Limitations and out-of-scope features](../advanced/limitations.md)
 
 ---

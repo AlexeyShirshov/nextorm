@@ -2613,6 +2613,7 @@ public static class EntityBuilderExtensions
                     Exp = (TableAlias _) => SqlFunctions.Sql.exists(cmd),
                     Logger = cmd.Logger,
                 });
+                queryCommand.IsAnyTerminalArtifact = true;
                 queryCommand.SingleRow = true;
                 queryCommand.PrepareCommand(false, CancellationToken.None);
                 return queryCommand;

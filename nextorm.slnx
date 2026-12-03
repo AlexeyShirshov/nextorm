@@ -18,6 +18,7 @@
     <Project Path="src/nextorm.extensions/nextorm.extensions.csproj" />
     <Project Path="src/nextorm.mariadb/nextorm.mariadb.csproj" />
     <Project Path="src/nextorm.mysql/nextorm.mysql.csproj" />
+    <Project Path="src/nextorm.valkey/nextorm.valkey.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/nextorm.aot.runner/nextorm.aot.runner.csproj" />
@@ -28,6 +29,7 @@
     <Project Path="tests/nextorm.mariadb.tests/nextorm.mariadb.tests.csproj" />
     <Project Path="tests/nextorm.mysql.tests/nextorm.mysql.tests.csproj" />
     <Project Path="tests/nextorm.sqlserver.tests/nextorm.sqlserver.tests.csproj" />
+    <Project Path="tests/nextorm.valkey.tests/nextorm.valkey.tests.csproj" />
   </Folder>
   <Project Path="benchmarks/nextorm.benchmark/nextorm.benchmark.csproj" />
   <Project Path="src/nextorm.core.sourcegenerator/nextorm.core.sourcegenerator.csproj" />

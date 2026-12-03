@@ -20,6 +20,8 @@
       items:
         - name: Источники запроса
           href: guide/01-query-sources.md
+        - name: Запросы к индексу Valkey
+          href: guide/38-valkey-reader.md
         - name: Репозитории и контекст приложения
           href: guide/37-repositories.md
         - name: Проекции
@@ -138,6 +140,8 @@
       href: connecting-providers/mongodb.md
     - name: In-memory
       href: connecting-providers/in-memory.md
+    - name: Valkey
+      href: connecting-providers/valkey.md
 - name: Связи
   items:
     - name: Связи и однозапросная загрузка

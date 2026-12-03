@@ -9,6 +9,8 @@
 В NextORM есть независимое от провайдера ядро и отдельный пакет для каждой SQL-базы:
 `nextorm.sqlite`, `nextorm.sqlserver`, `nextorm.postgres`, `nextorm.mysql`, `nextorm.mariadb` и
 `nextorm.clickhouse`. Провайдер для работы в памяти входит в пакет ядра.
+Для чтения через существующие индексы Valkey Search используйте отдельный
+[провайдер Valkey](valkey.md), который не использует SQL-диалект.
 
 Каждый SQL-провайдер предоставляет две части:
 
@@ -247,6 +249,7 @@ public class SqliteDataContext : DataContext
 - [MariaDB](mariadb.md)
 - [ClickHouse](clickhouse.md)
 - [In-memory](in-memory.md)
+- [Valkey](valkey.md)
 - [Ограничения и неподдерживаемые возможности](../advanced/limitations.md)
 
 ---
