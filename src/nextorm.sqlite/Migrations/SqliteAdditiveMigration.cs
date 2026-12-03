@@ -96,6 +96,10 @@ public static class SqliteAdditiveMigration
                         && column.Name == next.Name && column.Nullable == next.Nullable)
                         throw new NotSupportedException($"SQLite additive migration cannot change '{old.Table}.{column.Name}' from TEXT to INTEGER. Write a manual migration to rebuild the table with an explicit data transfer rule that handles values that cannot be converted.");
 
+                    if (!removalsOnly && !requireEmptyTables && column is { Type: "TEXT", Key: false, Nullable: true }
+                        && next == (column with { Nullable = false }))
+                        throw new NotSupportedException($"SQLite cannot safely change '{old.Table}.{column.Name}' from TEXT NULL to TEXT NOT NULL. Write a manual migration that defines how to handle existing NULL values and brings the data into compliance before setting NOT NULL.");
+
                     throw new NotSupportedException($"SQLite additive migration cannot change or remove '{old.Table}.{column.Name}'.");
                 }
             }

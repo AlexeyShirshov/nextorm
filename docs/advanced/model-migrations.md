@@ -87,6 +87,12 @@ For an ordinary, non-sharded table, migration generation refuses to change an ex
 
 Write a manual goose migration to rebuild the table. Define how to transfer existing values, including what to do with values that cannot be converted. Review that rule before applying the migration.
 
+## Make an existing SQLite TEXT column NOT NULL
+
+For an ordinary, non-sharded table, the generator refuses to make an existing nullable, non-key `TEXT` column `NOT NULL` without a guarantee that no `NULL` values exist or a rule for handling them. It names the table and column without reading the database or writing migration files.
+
+Write a manual goose migration that defines how to handle existing `NULL` values. Bring the data into compliance before setting `NOT NULL`. Adding a new nullable non-key column without changing the existing column is still supported.
+
 ## Opt in to a PostgreSQL foreign key
 
 Call `PostgresMigrationHistory.GenerateWithForeignKey` instead of `Generate` and pass
