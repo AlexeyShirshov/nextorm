@@ -75,6 +75,12 @@ For an ordinary, non-sharded SQL Server table, migration generation refuses to c
 
 Write a manual goose migration that defines how to convert existing values, including how to handle non-convertible values and values outside the `int` range. Adding a nullable non-key column without changing existing column types is still supported.
 
+## Change an existing SQL Server column to NOT NULL
+
+For an ordinary, non-sharded table, the generator refuses to make an existing nullable non-key `nvarchar(max)` column `NOT NULL` when there is no guarantee that the column contains no `NULL` values and no rule for handling them. The diagnostic identifies the table and column without querying the database or writing a migration.
+
+Write a manual goose migration that defines how to handle existing `NULL` values and brings the data into compliance before setting `NOT NULL`. Adding a new nullable non-key column without changing the existing column is still supported.
+
 ## Convert an existing MySQL or MariaDB TEXT column to INT
 
 For an ordinary, non-sharded MySQL or MariaDB table that uses InnoDB, migration generation refuses to change an existing non-key column from `TEXT` to `INT` when no conversion rule is supplied and the other column properties stay the same. The diagnostic names the table and column. Generation does not query the database or create a migration or snapshot for the refused change.
