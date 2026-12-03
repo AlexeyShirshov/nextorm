@@ -14,3 +14,5 @@
   href: clickhouse.md
 - name: In-memory
   href: in-memory.md
+- name: Valkey
+  href: valkey.md

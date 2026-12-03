@@ -10,6 +10,10 @@ This page lists the capabilities that are **not** part of nextorm, with a one-li
 
 ## Limitations
 
+The [Valkey provider](../connecting-providers/valkey.md) is read-only and
+doesn't use SQL. See [Query a Valkey index](../guide/38-valkey-reader.md)
+for its query, numeric precision, and consistency limits.
+
 | Area with limitations | Rationale |
 |---|---|
 | **ClickHouse key upsert** | ClickHouse rejects key upsert. |

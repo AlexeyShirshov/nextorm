@@ -1,0 +1,125 @@
+# Query a Valkey index
+
+Use this guide to map an existing HASH or JSON index and query it with Nextorm.
+For server and client prerequisites, see the [Valkey provider](../connecting-providers/valkey.md).
+Live verification is pending. The examples illustrate the API and the intended
+server behavior; the presence of a marker doesn't establish live support.
+
+## Map the index
+
+With a connected standalone `GlideClient` named `client`, register a mapping
+for each entity type you query. This example assumes the external HASH index
+`books` has a `TEXT` attribute named `title` and a `NUMERIC SORTABLE` attribute
+named `year`, backed by hash fields with the same names:
+
+```csharp
+using NextORM.Core;
+using NextORM.Valkey;
+
+using var context = new ValkeyDataContext(client, ownsClient: false);
+context.RegisterMapping(new ValkeyEntityMapping<Book>(
+    "books", ValkeyStorageKind.Hash,
+    [
+        new(nameof(Book.Title), "title", "title", ValkeyFieldKind.Text),
+        new(nameof(Book.Year), "year", "year", ValkeyFieldKind.Numeric,
+            Sortable: true)
+    ]));
+
+var recent = await context.From<Book>()
+    .Where(book => book.Year >= 2020)
+    .OrderByDescending(book => book.Year)
+    .Limit(20)
+    .Select(book => book.Title)
+    .ToListAsync();
+
+public sealed class Book
+{
+    public string Title { get; set; } = "";
+    public int Year { get; set; }
+}
+```
+
+With `ownsClient: false`, you dispose the client separately. Pass `true` to
+transfer that responsibility to the context.
+
+`Alias` names the indexed attribute used in queries; `StoragePath` names the
+source field or path used for reading. For a JSON index, use
+`ValkeyStorageKind.Json` and match the externally configured paths and aliases,
+for example `$.details.title` with alias `title`. A HASH field that is absent,
+a missing JSON path, and an explicit JSON `null` are distinct representations.
+Choose the matching `ValkeyNullSemantics` for materialization; a nullable
+mapping does not imply that a null predicate is translatable. Identity is
+opt-in through `ValkeyKeyMode`; the context doesn't infer an entity ID from the
+document key.
+
+## Search text and vectors
+
+Use `ValkeySearch` markers only inside query expressions. For example, query
+an indexed `TEXT` property and project the native relevance score:
+
+```csharp
+var hits = await context.From<Book>()
+    .Where(book => ValkeySearch.Term(book.Title, "database"))
+    .Select(book => new { book.Title, Score = ValkeySearch.Score() })
+    .Limit(20)
+    .ToListAsync();
+```
+
+Use `Phrase` for a phrase and `Prefix` for a token prefix. Tokenization and
+matching follow the index configuration, not .NET string rules.
+`string.Contains` is not full-text search. `Score()` returns the native
+`double` from `WITHSCORES` on Search 1.3.0 GA. BM25STD is internal to the server
+path: the provider exposes no scorer selection or guarantee about score
+scale, stability, or equivalence to another implementation. Don't combine
+score projection with grouping or vector search.
+
+For the vector-query target, given an entity `VectorBook` with an indexed
+`float[] Embedding` and a mapped `Title`, use this query shape. `queryVector`
+is a `ReadOnlyMemory<float>` containing finite values with the indexed
+dimension. The mapping must match the index's vector dimension, metric,
+algorithm, and element type:
+
+```csharp
+var neighbors = await context.From<VectorBook>()
+    .Where(book => ValkeySearch.Nearest(book.Embedding, queryVector, 10))
+    .Select(book => new { book.Title, Distance = ValkeySearch.Distance() })
+    .ToListAsync();
+```
+
+The intended nearest-neighbor contract is top K within the server-filtered
+set, ordered by native distance. Paging and `Any`, `First`, and `Single`
+operate within that bounded set without changing K. KNN `Count`/`LongCount`,
+grouping, and conflicting sorts are excluded. `Last` is only meaningful if
+the server can reverse the order without changing the top-K set. A stored
+vector payload is distinct from an indexed vector or its distance; omit the
+payload from the projection unless the mapping declares a readable stored
+representation.
+
+## Query and consistency limits
+
+The server-side target includes mapped NUMERIC and TAG predicates,
+projections, schema-compatible sorting, paging, and ordinary `Any` and
+unpaged `Count`/`LongCount`. The aggregate target includes grouping by
+NUMERIC or TAG keys, `Count`, `Sum`, `Min`, `Max`, `Average`, and `Having`
+over aggregate results. Not every combination translates; in particular,
+don't assume scalar count over paging or grouping means LINQ
+count-of-sequence. Search comparisons, sorting, computed numeric
+projections, and numeric aggregates use `double` semantics. `decimal`
+values and `long` values beyond 2^53 can lose precision even when the stored
+value can be read exactly.
+Do not use NUMERIC equality as an exact identity or access-control boundary.
+Use an exact key or a TAG mapping with matching case and separator semantics.
+
+Use `Offset`, `Limit`, or `Page`. `Limit(0)` is unbounded, not an empty page;
+for KNN it's still bounded by K. For unchanged data, the target is to read
+all matching rows or report that server limits prevent complete enumeration,
+not silently return the default ten hits. There are no snapshots, read
+transactions, or locks: concurrent changes can cause skipped or duplicate
+rows between pages. Don't rely on order among equal sort keys.
+
+Queries use one index. Unsupported shapes fail before a data query; the
+provider doesn't filter, sort, group, or join data on the client. Writes,
+index administration, raw SQL and procedures, joins, user subqueries,
+`LoadWith`, set and window operations, `Distinct`, grouping sets and rollups,
+JSON/CSV export streaming, cluster use, `FT.HYBRID`, `ADDSCORES`, vector range,
+cursors, and half-precision vectors are outside the contract.
