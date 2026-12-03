@@ -82,6 +82,21 @@ Use a data-only goose migration to fill one existing non-key `text NULL` column 
 
 This migration changes data, not the column definition. The column still accepts `NULL`; adding a `NOT NULL` constraint requires a separate schema migration.
 
+## Set NOT NULL after the PostgreSQL backfill
+
+After the backfill, verify that the column contains no `NULL` values. Prevent writes that can introduce new `NULL` values before applying the constraint.
+
+1. Add a manual SQL file at the next version in the same goose history. For the `stock.value` example, use:
+
+   ```sql
+   -- +goose Up
+   ALTER TABLE public.stock ALTER COLUMN value SET NOT NULL;
+   ```
+
+2. Apply the file with goose against the same database and migration history. Verify that the column is still `text` and no longer accepts `NULL`. This migration does not repeat the backfill.
+3. Update the model mapping to make the column required. Generate an initial snapshot from the complete updated mapping in empty SQL and snapshot directories, using the same PostgreSQL mapping options. Save only that snapshot in the original snapshot directory, with the same version as the manual schema migration. Do not apply or add the temporary initial SQL to the existing history, and do not replace older snapshots.
+4. Generate against the original directories with the aligned model to confirm that no migration is returned. Keep both manual SQL files in history. A subsequent supported additive change uses the next version and retains the `NOT NULL` constraint.
+
 ## Convert an existing ClickHouse String column to Int32
 
 For an ordinary, non-sharded ClickHouse table, migration generation refuses to change an existing non-key column from `String` to `Int32` when the other column properties stay the same. Without a conversion rule, the generator cannot safely convert existing values. The diagnostic names the table, column, and types without reading the database or writing migration files.
