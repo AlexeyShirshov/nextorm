@@ -2,8 +2,6 @@
 
 Use this guide to map an existing HASH or JSON index and query it with Nextorm.
 For server and client prerequisites, see the [Valkey provider](../connecting-providers/valkey.md).
-Live verification is pending. The examples illustrate the API and the intended
-server behavior; the presence of a marker doesn't establish live support.
 
 ## Map the index
 
@@ -61,7 +59,7 @@ mapping does not imply that a null predicate is translatable. Identity is
 opt-in: choose a `ValkeyKeyMode` and mark one property with `Key()`. For
 `ReturnedKey`, configure that property's converter from `string` or `byte[]`.
 
-## Search text and vectors
+## Search text
 
 Use the shared `SqlFunctions.Sql.contains` predicate to match a token in an
 indexed `TEXT` property. Use `ValkeySearch.Score()` to read the relevance
@@ -85,27 +83,56 @@ path: the provider exposes no scorer selection or guarantee about score
 scale, stability, or equivalence to another implementation. Don't combine
 score projection with grouping or vector search.
 
-For the vector-query target, given an entity `VectorBook` with an indexed
-`float[] Embedding` and a mapped `Title`, use this query shape. `queryVector`
-is a `ReadOnlyMemory<float>` containing finite values with the indexed
-dimension. The mapping must match the index's vector dimension, metric,
-algorithm, and element type:
+## Find the nearest vectors
+
+Use the shared `VectorSearch` API. This example assumes an existing HASH
+index named `vector-books` with a `TEXT` field named `title` and a
+two-dimensional `FLOAT32` vector field named `embedding` configured with
+`FLAT` and `L2`. Configure the index in `From<VectorBook>(cfg)` and query it:
 
 ```csharp
-var neighbors = await context.From<VectorBook>()
-    .Where(book => ValkeySearch.Nearest(book.Embedding, queryVector, 10))
-    .Select(book => new { book.Title, Distance = ValkeySearch.Distance() })
+var vectorBooks = context.From<VectorBook>(mapping =>
+{
+    mapping.HasValkeyIndex("vector-books", ValkeyStorageKind.Hash);
+    mapping.Property(book => book.Title)
+        .HasValkeyField("title", "title", ValkeyFieldKind.Text);
+    mapping.Property(book => book.Embedding)
+        .HasValkeyField("embedding", "embedding", ValkeyFieldKind.Vector,
+            loadable: false,
+            vector: new ValkeyVectorOptions(2, "L2", "FLAT", "FLOAT32"));
+});
+
+var queryVector = new Vector([0.12f, -0.34f]);
+var neighbors = await vectorBooks
+    .VectorSearch(book => book.Embedding, queryVector,
+        VectorDistanceMetric.Euclidean, 10,
+        (book, distance) => new { book.Title, Distance = distance },
+        VectorSearchMode.Exact)
     .ToListAsync();
+
+public sealed class VectorBook
+{
+    public string Title { get; set; } = "";
+    public Vector Embedding { get; set; } = new([]);
+}
 ```
 
-The intended nearest-neighbor contract is top K within the server-filtered
-set, ordered by native distance. Paging and `Any`, `First`, and `Single`
-operate within that bounded set without changing K. KNN `Count`/`LongCount`,
+Match `Cosine`, `Euclidean`, or `DotProduct` to the field's `COSINE`, `L2`,
+or `IP` metric, respectively. Use `Exact` with `FLAT` and
+`Approximate` with `HNSW`. Valkey rejects metric or mode mismatches.
+The shared API returns Euclidean distance instead of squared L2 and
+negative inner product instead of `1 - dot`.
+
+The server applies `Where` filters before selecting up to `topK` nearest
+neighbors, then returns them in ascending distance order. Paging and `Any`,
+`First`, and `Single` operate within that bounded set without changing K.
+KNN `Count`/`LongCount`,
 grouping, and conflicting sorts are excluded. `Last` is only meaningful if
 the server can reverse the order without changing the top-K set. A stored
 vector payload is distinct from an indexed vector or its distance; omit the
 payload from the projection unless the mapping declares a readable stored
-representation.
+representation. The projection in the example reads only the title and
+distance, so `Embedding` can be mapped with `loadable: false`.
 
 ## How Nextorm translates a query
 

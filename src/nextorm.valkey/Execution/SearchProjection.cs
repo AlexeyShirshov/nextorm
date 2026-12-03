@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using NextORM.Core;
 
 namespace NextORM.Valkey;
 
@@ -27,11 +28,15 @@ internal sealed class SearchProjection(BoundValkeyMapping mapping)
     private Expression Project(Expression body, ParameterExpression row) => body switch
     {
         ConstantExpression => body,
+        ParameterExpression entity => Entity(entity.Type, row),
         MemberExpression { Expression: ParameterExpression, Member: PropertyInfo property } => Column(property, row),
         MethodCallExpression { Method.DeclaringType: { } declaring, Method.Name: nameof(ValkeySearch.Score) }
             when declaring == typeof(ValkeySearch) => Score(row),
         MethodCallExpression { Method.DeclaringType: { } declaring, Method.Name: nameof(ValkeySearch.Distance) }
             when declaring == typeof(ValkeySearch) => Distance(row),
+        MethodCallExpression { Method.DeclaringType: { } declaring, Method.Name: nameof(ValkeySearch.VectorDistance) } call
+            when declaring == typeof(ValkeySearch) && call.Arguments is [ConstantExpression { Value: VectorDistanceMetric metric }]
+                => Expression.Convert(Distance(row, metric), typeof(double?)),
         NewExpression ctor => ctor.Update(ctor.Arguments.Select(argument => Project(argument, row))),
         MemberInitExpression init => init.Update(
             (NewExpression)Project(init.NewExpression, row),
@@ -78,15 +83,30 @@ internal sealed class SearchProjection(BoundValkeyMapping mapping)
         return Expression.Invoke(Expression.Constant(read), row);
     }
 
-    private Expression Distance(ParameterExpression row)
+    private Expression Distance(ParameterExpression row, VectorDistanceMetric? metric = null)
     {
-        Distances = true;
-        _returns.Add(("nextorm_distance", "nextorm_distance"));
-        Func<SearchRow, double> read = item =>
-            item.Fields.TryGetValue("nextorm_distance", out var value) && value is byte[] bytes &&
-            double.TryParse(bytes, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var distance)
-            && double.IsFinite(distance)
-                ? distance : throw new InvalidDataException("FT.SEARCH omitted the requested vector distance.");
+        if (!Distances)
+        {
+            _returns.Add(("nextorm_distance", "nextorm_distance"));
+            Distances = true;
+        }
+        double Read(SearchRow item)
+        {
+            if (!item.Fields.TryGetValue("nextorm_distance", out var value) || value is not byte[] bytes ||
+                !double.TryParse(bytes, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var distance)
+                || !double.IsFinite(distance))
+                throw new InvalidDataException("FT.SEARCH omitted the requested vector distance.");
+
+            // Valkey sorts by squared L2 or 1 - dot; these conversions preserve that ordering.
+            return metric switch
+            {
+                VectorDistanceMetric.Euclidean when distance >= 0 => Math.Sqrt(distance),
+                VectorDistanceMetric.Euclidean => throw new InvalidDataException("FT.SEARCH returned a negative squared Euclidean distance."),
+                VectorDistanceMetric.DotProduct => distance - 1,
+                _ => distance
+            };
+        }
+        Func<SearchRow, double> read = Read;
         return Expression.Invoke(Expression.Constant(read), row);
     }
 

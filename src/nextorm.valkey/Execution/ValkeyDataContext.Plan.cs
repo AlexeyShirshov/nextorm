@@ -82,9 +82,9 @@ public sealed partial class ValkeyDataContext
         {
             if (sourceQuery.Sorting is [var distanceSort])
             {
-                var body = distanceSort.SortExpression is LambdaExpression order ? order.Body : distanceSort.SortExpression;
+                var body = distanceSort.SortExpression is { } sortExpression ? AggregateProjection.OrderKey(sortExpression) : null;
                 if (body is not MethodCallExpression call || call.Method.DeclaringType != typeof(ValkeySearch) ||
-                    call.Method.Name != nameof(ValkeySearch.Distance))
+                    call.Method.Name is not (nameof(ValkeySearch.Distance) or nameof(ValkeySearch.VectorDistance)))
                     throw new NotSupportedException("Valkey KNN supports ordering only by its native distance.");
                 descending = distanceSort.Direction.ToString() is "Desc" or "Descending";
             }
@@ -182,7 +182,8 @@ public sealed partial class ValkeyDataContext
         {
             if (nearest.Arguments[0] is not MemberExpression { Expression: ParameterExpression } vectorMember ||
                 plan.Mapping.Fields.FirstOrDefault(field => field.PropertyName == vectorMember.Member.Name) is not
-                    { Vector: { ElementType: "FLOAT32" } options } field ||
+                     { Vector: { } options } field ||
+                !string.Equals(options.ElementType, "FLOAT32", StringComparison.OrdinalIgnoreCase) ||
                 BindParameter(nearest.Arguments[1]) is not ReadOnlyMemory<float> vector ||
                 BindParameter(nearest.Arguments[2]) is not int k || k is < 1 or > 10_000)
                 throw new NotSupportedException("Valkey KNN requires a mapped FLOAT32 field, vector and K in [1, 10000].");
@@ -267,7 +268,8 @@ public sealed partial class ValkeyDataContext
     private static MethodCallExpression? ExtractNearest(ref Expression? condition)
     {
         static bool IsNearest(Expression candidate) => candidate is MethodCallExpression call &&
-            call.Method.DeclaringType == typeof(ValkeySearch) && call.Method.Name == nameof(ValkeySearch.Nearest);
+            call.Method.DeclaringType == typeof(ValkeySearch) &&
+            call.Method.Name is nameof(ValkeySearch.Nearest) or nameof(ValkeySearch.NearestVector);
 
         if (condition is null)
             return null;

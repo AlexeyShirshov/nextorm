@@ -3,8 +3,6 @@
 В этом руководстве показано, как настроить маппинг существующего индекса
 HASH или JSON и читать данные через Nextorm. Требования к серверу и клиенту
 см. в разделе [Провайдер Valkey](../connecting-providers/valkey.md).
-Проверка на реальном сервере ещё не завершена. Примеры показывают API и
-целевое поведение; наличие маркера не подтверждает поддержку на сервере.
 
 ## Настройте маппинг индекса
 
@@ -62,7 +60,7 @@ public sealed class Book
 выберите `ValkeyKeyMode` и отметьте одно свойство методом `Key()`. Для режима
 `ReturnedKey` задайте для этого свойства конвертер из `string` или `byte[]`.
 
-## Выполните полнотекстовый или векторный поиск
+## Выполните полнотекстовый поиск
 
 Используйте общий предикат `SqlFunctions.Sql.contains` для поиска токена
 в индексированном поле `TEXT`. Чтобы получить серверную оценку
@@ -87,27 +85,57 @@ Search 1.3.0 GA. BM25STD — внутренняя деталь сервера: �
 оценок с другими реализациями. Не совмещайте проекцию оценки с группировкой
 или векторным поиском.
 
-Для векторного поиска целевая форма запроса выглядит так. У `VectorBook`
-есть индексированное поле `float[] Embedding` и сопоставленное свойство
-`Title`. В `queryVector` типа `ReadOnlyMemory<float>` передайте конечные
-числа; длина вектора должна соответствовать размерности индекса. В маппинге
-укажите размерность, метрику, алгоритм и тип элементов из схемы индекса:
+## Найдите ближайшие векторы
+
+Используйте общий API `VectorSearch`. Для примера нужен существующий
+индекс HASH `vector-books` с полем `title` типа `TEXT` и двумерным полем
+`embedding` типа `FLOAT32` с алгоритмом `FLAT` и метрикой `L2`.
+Настройте индекс в `From<VectorBook>(cfg)` и выполните запрос:
 
 ```csharp
-var neighbors = await context.From<VectorBook>()
-    .Where(book => ValkeySearch.Nearest(book.Embedding, queryVector, 10))
-    .Select(book => new { book.Title, Distance = ValkeySearch.Distance() })
+var vectorBooks = context.From<VectorBook>(mapping =>
+{
+    mapping.HasValkeyIndex("vector-books", ValkeyStorageKind.Hash);
+    mapping.Property(book => book.Title)
+        .HasValkeyField("title", "title", ValkeyFieldKind.Text);
+    mapping.Property(book => book.Embedding)
+        .HasValkeyField("embedding", "embedding", ValkeyFieldKind.Vector,
+            loadable: false,
+            vector: new ValkeyVectorOptions(2, "L2", "FLAT", "FLOAT32"));
+});
+
+var queryVector = new Vector([0.12f, -0.34f]);
+var neighbors = await vectorBooks
+    .VectorSearch(book => book.Embedding, queryVector,
+        VectorDistanceMetric.Euclidean, 10,
+        (book, distance) => new { book.Title, Distance = distance },
+        VectorSearchMode.Exact)
     .ToListAsync();
+
+public sealed class VectorBook
+{
+    public string Title { get; set; } = "";
+    public Vector Embedding { get; set; } = new([]);
+}
 ```
 
-Целевой контракт поиска ближайших соседей (KNN) — до K результатов среди
-документов, прошедших серверный фильтр, в порядке расстояния по метрике
-индекса. Разбиение на страницы, `Any`, `First` и `Single` работают в этом
-ограниченном наборе и не меняют K. `Count`/`LongCount`, группировка и
+Указывайте `Cosine`, `Euclidean` или `DotProduct` для метрик индекса
+`COSINE`, `L2` или `IP` соответственно. Используйте `Exact` с `FLAT`,
+а `Approximate` — с `HNSW`. Valkey отклоняет запрос,
+если метрика или режим не соответствуют индексу. Общий API возвращает
+евклидово расстояние вместо его квадрата и отрицательное скалярное
+произведение вместо `1 - dot`.
+
+Сервер применяет `Where` перед отбором до `topK` ближайших соседей и
+возвращает их в порядке возрастания расстояния. Разбиение на страницы,
+`Any`, `First` и `Single` работают в этом ограниченном наборе и не меняют K.
+`Count`/`LongCount`, группировка и
 несовместимая сортировка для KNN не поддерживаются. `Last` допустим, только
 если сервер может обратить порядок, сохранив тот же набор. Хранимый
 вектор отличается от индексированного вектора и от расстояния: исключите
-его из проекции, если маппинг не задаёт читаемое представление.
+его из проекции, если маппинг не задаёт читаемое представление. В примере
+проекция читает только заголовок и расстояние, поэтому для `Embedding`
+можно указать `loadable: false`.
 
 ## Как Nextorm переводит запрос
 

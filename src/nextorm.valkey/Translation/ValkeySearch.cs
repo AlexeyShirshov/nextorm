@@ -1,3 +1,5 @@
+using NextORM.Core;
+
 namespace NextORM.Valkey;
 
 /// <summary>Expression markers for Valkey Search. Use these methods inside Nextorm query expressions.</summary>
@@ -23,6 +25,10 @@ public static class ValkeySearch
 
     /// <summary>Projects the native distance for the active nearest-neighbor search.</summary>
     public static double Distance() => throw OutsideQuery();
+
+    internal static bool NearestVector(Vector field, ReadOnlyMemory<float> vector, int k) => throw OutsideQuery();
+
+    internal static double? VectorDistance(VectorDistanceMetric metric) => throw OutsideQuery();
 
     private static InvalidOperationException OutsideQuery() =>
         new("Valkey Search markers are supported only inside a Valkey query expression.");

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using NextORM.Core;
 
 namespace NextORM.Valkey;
 
@@ -20,7 +21,7 @@ internal static class ValkeyValueDecoder
                 && !string.IsNullOrWhiteSpace(vector.Metric) && !string.IsNullOrWhiteSpace(vector.Algorithm)
                 && string.Equals(vector.ElementType, "FLOAT32", StringComparison.OrdinalIgnoreCase)
                 && (!field.Loadable || (vector.StoredPayload && field.Converter is null
-                    && (type == typeof(float[]) || type == typeof(ReadOnlyMemory<float>))));
+                     && (type == typeof(float[]) || type == typeof(ReadOnlyMemory<float>) || type == typeof(Vector))));
         }
 
         if (field.Converter is not null && type != typeof(string) && type != typeof(byte[])
@@ -166,6 +167,8 @@ internal static class ValkeyValueDecoder
     {
         if (type == typeof(float[]))
             return values;
+        if (type == typeof(Vector))
+            return new Vector(values);
         return new ReadOnlyMemory<float>(values);
     }
 

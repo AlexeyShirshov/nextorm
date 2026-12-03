@@ -30,6 +30,43 @@ public sealed class LiveSearchTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task SharedVectorSearchFiltersBeforeTopKAndReturnsEuclideanDistance(bool json)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await SearchFixture.Create(json, token);
+        fixture.RegisterSharedVector();
+
+        var hits = await fixture.Context.From<SharedVectorDocument>()
+            .Where(doc => doc.Sequence >= 9_007_199_254_740_992L)
+            .VectorSearch(doc => doc.Embedding, new Vector([0f, 0f]), VectorDistanceMetric.Euclidean, 2,
+                (doc, distance) => new { doc.Title, Distance = distance }, VectorSearchMode.Exact)
+            .ToListAsync(token);
+
+        hits.Select(hit => hit.Title).Should().Equal("nebula", "pulsar");
+        hits.Select(hit => hit.Distance).Should().Equal(1d, 3d);
+    }
+
+    [Fact]
+    public async Task SharedVectorSearchReturnsEntitiesAndNegativeInnerProductFromHnsw()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var options = new ValkeyVectorOptions(2, "IP", "HNSW", "FLOAT32", StoredPayload: true);
+        await using var fixture = await SearchFixture.Create(false, token, vectorOptions: options);
+        fixture.RegisterSharedVector();
+
+        var hits = await fixture.Context.From<SharedVectorDocument>()
+            .VectorSearch(doc => doc.Embedding, new Vector([2f, 0f]), VectorDistanceMetric.DotProduct, 2,
+                VectorSearchMode.Approximate)
+            .ToListAsync(token);
+
+        hits.Select(hit => hit.Entity.Title).Should().Equal("pulsar", "nebula");
+        hits.Select(hit => hit.Distance).Should().Equal(-6d, -2d);
+        hits[0].Entity.Embedding.ToArray().Should().Equal(3f, 0f);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task SharedContainsPreservesNativeSearchScore(bool json)
     {
         var token = TestContext.Current.CancellationToken;
@@ -191,6 +228,13 @@ public sealed class LiveSearchTests
         public float[] Embedding { get; set; } = [];
     }
 
+    public sealed class SharedVectorDocument
+    {
+        public string Title { get; set; } = "";
+        public long Sequence { get; set; }
+        public Vector Embedding { get; set; } = new([]);
+    }
+
     public sealed class NumericDocument
     {
         public string Title { get; set; } = "";
@@ -230,7 +274,9 @@ public sealed class LiveSearchTests
         public string Literal { get; set; } = "";
     }
 
-    private sealed class SearchFixture(GlideClient client, bool json, bool includeAmounts, bool sortableSequence) : IAsyncDisposable
+    private sealed class SearchFixture(
+        GlideClient client, bool json, bool includeAmounts, bool sortableSequence, ValkeyVectorOptions vectorOptions)
+        : IAsyncDisposable
     {
         private readonly string _scope = $"nextorm-live-{Guid.NewGuid():N}";
         private string Index => $"{_scope}-index";
@@ -244,10 +290,12 @@ public sealed class LiveSearchTests
         public ValkeyDataContext Context { get; } = new(client, ownsClient: false);
 
         internal static async Task<SearchFixture> Create(
-            bool json, CancellationToken token, bool includeAmounts = false, bool sortableSequence = false)
+            bool json, CancellationToken token, bool includeAmounts = false, bool sortableSequence = false,
+            ValkeyVectorOptions? vectorOptions = null)
         {
             var client = await Connect(token);
-            var fixture = new SearchFixture(client, json, includeAmounts, sortableSequence);
+            var fixture = new SearchFixture(client, json, includeAmounts, sortableSequence,
+                vectorOptions ?? new(2, "L2", "FLAT", "FLOAT32"));
             try
             {
                 await fixture.Seed(token);
@@ -316,8 +364,9 @@ public sealed class LiveSearchTests
             if (sortableSequence)
                 indexArgs.Add("SORTABLE");
             indexArgs.AddRange([
-                VectorPath, "AS", "vector_idx", "VECTOR", "FLAT", "6",
-                "TYPE", "FLOAT32", "DIM", "2", "DISTANCE_METRIC", "L2"
+                VectorPath, "AS", "vector_idx", "VECTOR", vectorOptions.Algorithm, "6",
+                "TYPE", vectorOptions.ElementType, "DIM", vectorOptions.Dimension.ToString(CultureInfo.InvariantCulture),
+                "DISTANCE_METRIC", vectorOptions.Metric
             ]);
             if (json)
                 indexArgs.AddRange([
@@ -337,7 +386,7 @@ public sealed class LiveSearchTests
                 config.Property(doc => doc.Sequence).HasValkeyField("sequence_idx", SequencePath,
                     ValkeyFieldKind.Numeric, sortable: sortableSequence);
                 config.Property(doc => doc.Embedding).HasValkeyField("vector_idx", VectorPath, ValkeyFieldKind.Vector,
-                    loadable: false, vector: new ValkeyVectorOptions(2, "L2", "FLAT", "FLOAT32"));
+                    loadable: false, vector: vectorOptions with { StoredPayload = false });
             });
             if (json)
                 Context.From<JsonDocumentFields>(config =>
@@ -441,6 +490,15 @@ public sealed class LiveSearchTests
             config.Property(doc => doc.Title).HasValkeyField("title_idx", TitlePath, ValkeyFieldKind.Text);
             config.Property(doc => doc.Embedding).HasValkeyField("vector_idx", VectorPath, ValkeyFieldKind.Vector,
                 vector: new ValkeyVectorOptions(2, "L2", "FLAT", "FLOAT32", StoredPayload: true));
+        });
+
+        internal void RegisterSharedVector() => Context.From<SharedVectorDocument>(config =>
+        {
+            config.HasValkeyIndex(Index, json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash);
+            config.Property(doc => doc.Title).HasValkeyField("title_idx", TitlePath, ValkeyFieldKind.Text);
+            config.Property(doc => doc.Sequence).HasValkeyField("sequence_idx", SequencePath, ValkeyFieldKind.Numeric);
+            config.Property(doc => doc.Embedding).HasValkeyField("vector_idx", VectorPath, ValkeyFieldKind.Vector,
+                loadable: vectorOptions.StoredPayload, vector: vectorOptions);
         });
 
         internal async Task<double> ReadNativeScore(CancellationToken token)

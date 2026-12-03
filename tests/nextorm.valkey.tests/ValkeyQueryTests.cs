@@ -139,6 +139,42 @@ public sealed class ValkeyQueryTests
     }
 
     [Fact]
+    public void SharedVectorSearchUsesServerFilterAndProjectsOnlyRequestedFields()
+    {
+        var transport = new ScriptedTransport();
+        using var context = CreateVectorContext(transport);
+        var query = context.From<VectorDocument>().Where(row => row.Sequence >= 3)
+            .VectorSearch(row => row.Embedding, new Vector([2f, 1f]), VectorDistanceMetric.Euclidean, 1,
+                (row, distance) => new { row.Text, Distance = distance }, VectorSearchMode.Exact);
+
+        var hit = query.ToList().Should().ContainSingle().Which;
+        hit.Text.Should().Be("hello");
+        hit.Distance.Should().Be(3);
+        var request = transport.LastRequest!;
+        request.Query.Should().Contain("@seq:[3 ").And.EndWith("=>[KNN 1 @vec $nextorm_vector AS nextorm_distance]");
+        request.Returns.Select(field => field.Alias).Should().Equal("body", "nextorm_distance");
+        request.Sort.Should().Be("nextorm_distance");
+        request.Descending.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(VectorDistanceMetric.Cosine, VectorSearchMode.Exact, "*requires a COSINE*")]
+    [InlineData(VectorDistanceMetric.Euclidean, VectorSearchMode.Approximate, "*requires a HNSW*")]
+    public void SharedVectorSearchRejectsIncompatibleIndexBeforeTransport(
+        VectorDistanceMetric metric, VectorSearchMode mode, string message)
+    {
+        var transport = new ScriptedTransport();
+        using var context = CreateVectorContext(transport);
+        var execute = () => context.From<VectorDocument>()
+            .VectorSearch(row => row.Embedding, new Vector([2f, 1f]), metric, 1, (row, distance) => distance, mode)
+            .ToList();
+
+        execute.Should().Throw<NotSupportedException>().WithMessage(message);
+        transport.SchemaReads.Should().Be(0);
+        transport.SearchCalls.Should().Be(0);
+    }
+
+    [Fact]
     public void TextContainsFailsBeforeAnyServerCommand()
     {
         var transport = new ScriptedTransport();
@@ -267,6 +303,27 @@ public sealed class ValkeyQueryTests
         return context;
     }
 
+    private static ValkeyDataContext CreateVectorContext(ScriptedTransport transport)
+    {
+        var context = new ValkeyDataContext(transport);
+        context.From<VectorDocument>(config =>
+        {
+            config.HasValkeyIndex("documents", ValkeyStorageKind.Hash);
+            config.Property(row => row.Text).HasValkeyField("body", "text", ValkeyFieldKind.Text);
+            config.Property(row => row.Sequence).HasValkeyField("seq", "sequence", ValkeyFieldKind.Numeric);
+            config.Property(row => row.Embedding).HasValkeyField("vec", "embedding", ValkeyFieldKind.Vector,
+                loadable: false, vector: new(2, "L2", "FLAT", "FLOAT32"));
+        });
+        return context;
+    }
+
+    public sealed class VectorDocument
+    {
+        public string Text { get; set; } = "";
+        public long Sequence { get; set; }
+        public Vector Embedding { get; set; } = new([]);
+    }
+
     public sealed class Document
     {
         public string Text { get; set; } = "";
@@ -314,7 +371,11 @@ public sealed class ValkeyQueryTests
             LastRequest = request;
             SearchCalls++;
             return ValueTask.FromResult(new SearchPage(1, request.Count == 0 ? [] :
-                [new("item:1"u8.ToArray(), 0.25, new Dictionary<string, object?> { ["body"] = "hello"u8.ToArray() })]));
+                [new("item:1"u8.ToArray(), 0.25, new Dictionary<string, object?>
+                {
+                    ["body"] = "hello"u8.ToArray(),
+                    ["nextorm_distance"] = "9"u8.ToArray()
+                })]));
         }
 
         public ValueTask<IReadOnlyList<IReadOnlyDictionary<string, object?>>> Aggregate(
