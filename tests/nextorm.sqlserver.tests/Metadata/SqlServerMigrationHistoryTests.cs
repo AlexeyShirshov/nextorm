@@ -7,6 +7,50 @@ namespace NextORM.SqlServer.Tests;
 
 public sealed class SqlServerMigrationHistoryTests
 {
+    [Fact]
+    public void Offline_text_to_int_refusal_preserves_history()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var sql = root.CreateSubdirectory("sql").FullName;
+            var snapshots = root.CreateSubdirectory("snapshots").FullName;
+            var options = new DataContextBuilder();
+            var initial = SqlServerMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename))!.Value;
+            var initialPath = Path.Combine(sql, "1_initial.sql");
+            var snapshotPath = Path.Combine(snapshots, "1_initial.snapshot.json");
+            var manualPath = Path.Combine(sql, "2_manual.sql");
+            const string manual = "-- +goose Up\nSELECT 1;\n";
+            File.WriteAllText(initialPath, initial.Sql);
+            File.WriteAllText(snapshotPath, initial.Snapshot);
+            File.WriteAllText(manualPath, manual);
+
+            FluentActions.Invoking(() => SqlServerMigrationHistory.Generate(options, sql, snapshots, false, typeof(WithIntegerNote)))
+                .Should().Throw<NotSupportedException>()
+                .WithMessage("*SQL Server*[dbo].[stock].[note]*nvarchar(max)*int*manual migration*conversion*non-convertible*out-of-range*");
+
+            Directory.GetFiles(sql).Should().BeEquivalentTo(new[] { initialPath, manualPath });
+            Directory.GetFiles(snapshots).Should().Equal(snapshotPath);
+            File.ReadAllText(initialPath).Should().Be(initial.Sql);
+            File.ReadAllText(manualPath).Should().Be(manual);
+            File.ReadAllText(snapshotPath).Should().Be(initial.Snapshot);
+            SqlServerMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename)).Should().BeNull();
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [SqlTable("stock")]
+    public sealed class WithIntegerNote
+    {
+        public int Id { get; set; }
+
+        [Column("note")]
+        public int? Note { get; set; }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

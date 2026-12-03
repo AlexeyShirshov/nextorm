@@ -80,6 +80,14 @@ internal static class SqlServerMigrationDiff
                     var name = SqlServerMigrationSchema.Quote(column.Name);
                     statements.Add($"-- WARNING: data loss: dropping column {table}.{name}.\nALTER TABLE {table} DROP COLUMN {name};");
                 }
+                else if (!removalsOnly && next is not null && !column.Key
+                    && column.Type == "nvarchar(max)" && next.Type == "int"
+                    && (column with { Type = next.Type }) == next)
+                {
+                    var table = SqlServerMigrationSchema.Qualify(old);
+                    var name = SqlServerMigrationSchema.Quote(column.Name);
+                    throw new NotSupportedException($"SQL Server cannot change {table}.{name} from {column.Type} to {next.Type}. Write a manual migration that explicitly defines the conversion of existing values, including how to handle non-convertible and out-of-range values.");
+                }
                 else if (column != next)
                     throw new NotSupportedException($"SQL Server additive migration cannot change or remove '{old.Table}.{column.Name}'.");
             }
