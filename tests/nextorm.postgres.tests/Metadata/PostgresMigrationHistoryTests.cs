@@ -7,6 +7,28 @@ namespace NextORM.Postgres.Tests;
 
 public sealed class PostgresMigrationHistoryTests
 {
+    [Fact]
+    public void Offline_text_to_not_null_requires_manual_migration_and_leaves_history_unchanged()
+    {
+        using var root = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder();
+        var initial = PostgresMigrationHistory.Generate(options, root.Sql, root.Snapshots, false, typeof(NullableTextStock))!.Value;
+        var files = new Dictionary<string, byte[]>
+        {
+            [Path.Combine(root.Sql, "1_initial.sql")] = System.Text.Encoding.UTF8.GetBytes(initial.Sql),
+            [Path.Combine(root.Sql, "2_manual.sql")] = "-- +goose Up\nSELECT 1;\n"u8.ToArray(),
+            [Path.Combine(root.Snapshots, "1_initial.snapshot.json")] = System.Text.Encoding.UTF8.GetBytes(initial.Snapshot),
+        };
+        foreach (var (path, content) in files)
+            File.WriteAllBytes(path, content);
+
+        FluentActions.Invoking(() => PostgresMigrationHistory.Generate(options, root.Sql, root.Snapshots, false, typeof(TextStock)))
+            .Should().Throw<NotSupportedException>().WithMessage("*PostgreSQL*stock*value*NOT NULL*manual migration*existing NULL*before setting NOT NULL*");
+        Directory.GetFiles(root.Sql).Concat(Directory.GetFiles(root.Snapshots)).Should().BeEquivalentTo(files.Keys);
+        foreach (var (path, content) in files)
+            File.ReadAllBytes(path).Should().Equal(content);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

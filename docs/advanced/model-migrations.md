@@ -57,6 +57,12 @@ For an ordinary, non-sharded table, the generator does not automatically convert
 
 Write a manual goose migration that defines the conversion for existing values and specifies what to do with values that cannot be converted. Review that rule before applying the migration.
 
+## Make an existing PostgreSQL text column NOT NULL
+
+For an ordinary, non-sharded table, the generator refuses to make an existing nullable, non-key `text` column `NOT NULL` when it cannot assume the table is empty. It names the table and column without reading the database or writing migration files.
+
+Write a manual goose migration that specifies what to do with existing `NULL` values. Bring the data into compliance before setting `NOT NULL`. Adding a new nullable non-key column without changing the existing column is still supported.
+
 ## Convert an existing ClickHouse String column to Int32
 
 For an ordinary, non-sharded ClickHouse table, migration generation refuses to change an existing non-key column from `String` to `Int32` when the other column properties stay the same. Without a conversion rule, the generator cannot safely convert existing values. The diagnostic names the table, column, and types without reading the database or writing migration files.

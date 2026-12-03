@@ -90,6 +90,13 @@ internal static class PostgresMigrationDiff
                     var name = PostgresMigrationSchema.Quote(column.Name);
                     throw new NotSupportedException($"PostgreSQL cannot safely convert {table}.{name} from text to integer without an explicit conversion rule. Write a manual migration that defines how to convert existing values and how to handle values that cannot be converted.");
                 }
+                else if (!removalsOnly && !requireEmptyTables && column is { Key: false, Type: "text", Nullable: true }
+                    && next == (column with { Nullable = false }))
+                {
+                    var table = PostgresMigrationSchema.Qualify(old);
+                    var name = PostgresMigrationSchema.Quote(column.Name);
+                    throw new NotSupportedException($"PostgreSQL cannot safely change {table}.{name} from nullable text to NOT NULL without a guarantee or a rule for existing data. Write a manual migration that specifies how to handle existing NULL values and brings the data into compliance before setting NOT NULL.");
+                }
                 else if (column != next)
                     throw new NotSupportedException($"PostgreSQL additive migration cannot change or remove '{old.Table}.{column.Name}'.");
             }
