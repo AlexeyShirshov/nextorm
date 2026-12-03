@@ -184,6 +184,32 @@ Before migrating, back up the database and check that every non-null child key m
 3. Use `SqliteMigrationHistory.GenerateWithForeignKey` with the full mapping and `new SqliteMigrationForeignKey("fk_owner", "child", "OwnerId", "parent", "Id")` in empty SQL and snapshot directories. Save only the resulting snapshot in the original snapshot directory at the manual migration’s version. Keep the previous versions and do not apply the temporary Initial SQL.
 4. Generate again with the same FK configuration against the original history. The unchanged mapping should produce no migration. Keep the FK configuration for the next supported additive change so the new snapshot retains the relationship.
 
+## Add a required column to a populated SQLite table
+
+If existing rows need a value for a required column, write a manual goose migration. NextORM doesn't choose the value or rebuild the table automatically. This example adds the non-key `Priority` column to an ordinary, non-sharded `child` table with an existing foreign key to `parent`.
+
+Back up the database and prevent concurrent writes. This example assumes no inbound foreign keys, indexes, or triggers on `child`. If your schema differs, account for its dependencies and preserve its other schema objects before using a rebuild.
+
+1. Add the next SQL file to the existing goose history. Keep foreign-key enforcement enabled on the migration connection and use the default goose transaction. Choose the value for existing rows explicitly: `7` is an example, not a permanent `DEFAULT`.
+
+   ```sql
+   -- +goose Up
+   CREATE TABLE child_new (
+       Id INTEGER NOT NULL PRIMARY KEY,
+       OwnerId INTEGER NOT NULL,
+       Priority INTEGER NOT NULL,
+       CONSTRAINT fk_owner FOREIGN KEY (OwnerId) REFERENCES parent (Id)
+   );
+   INSERT INTO child_new (Id, OwnerId, Priority)
+       SELECT Id, OwnerId, 7 FROM child;
+   DROP TABLE child;
+   ALTER TABLE child_new RENAME TO child;
+   ```
+
+2. Apply the migration with goose to the same database. Verify that `Priority` is `INTEGER NOT NULL` without a default, existing rows have the chosen value, and `PRAGMA foreign_key_check` returns no violations. Future inserts must supply the value.
+3. Add the required property to the mapping. Use `SqliteMigrationHistory.GenerateWithForeignKey` with the full updated mapping and the same FK configuration in empty SQL and snapshot directories. Save only the resulting snapshot in the original history under the manual migration's version. Keep all earlier files and don't apply the temporary Initial SQL.
+4. Generate against the original history. The unchanged mapping should produce no migration. Keep the same FK configuration for the next supported additive change so it retains the column and the FK without repeating the backfill.
+
 ## Opt in to a PostgreSQL foreign key
 
 Call `PostgresMigrationHistory.GenerateWithForeignKey` instead of `Generate` and pass
