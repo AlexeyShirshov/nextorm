@@ -30,14 +30,14 @@ public sealed class LiveSearchTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TextProjectionPreservesNativeSearchScore(bool json)
+    public async Task SharedContainsPreservesNativeSearchScore(bool json)
     {
         var token = TestContext.Current.CancellationToken;
         await using var fixture = await SearchFixture.Create(json, token);
         var nativeScore = await fixture.ReadNativeScore(token);
 
         var hits = await fixture.Context.From<Document>()
-            .Where(doc => ValkeySearch.Term(doc.Title, "quasar"))
+            .Where(doc => SqlFunctions.Sql.contains(doc.Title, "quasar"))
             .Select(doc => new { doc.Title, Score = ValkeySearch.Score() })
             .Limit(3)
             .ToListAsync(token);

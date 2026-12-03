@@ -56,20 +56,22 @@ public sealed class Book
 
 ## Выполните полнотекстовый или векторный поиск
 
-Используйте маркеры `ValkeySearch` только в выражениях запроса. Например,
-выполните поиск по индексированному свойству `TEXT` и верните оценку
-релевантности сервера:
+Используйте общий предикат `SqlFunctions.Sql.contains` для поиска токена
+в индексированном поле `TEXT`. Чтобы получить серверную оценку
+релевантности, вызовите `ValkeySearch.Score()` в проекции:
 
 ```csharp
 var hits = await context.From<Book>()
-    .Where(book => ValkeySearch.Term(book.Title, "database"))
+    .Where(book => SqlFunctions.Sql.contains(book.Title, "database"))
     .Select(book => new { book.Title, Score = ValkeySearch.Score() })
     .Limit(20)
     .ToListAsync();
 ```
 
-Используйте `Phrase` для поиска фразы и `Prefix` для поиска по началу
-токена. Разбиение на токены и сопоставление определяет индекс, а не
+В Valkey предикат `contains` принимает один токен: знаки пунктуации
+экранируются, пробельные символы отклоняются. Используйте
+`ValkeySearch.Phrase` для поиска фразы и `ValkeySearch.Prefix` для поиска
+по началу токена. Разбиение на токены и сопоставление определяет индекс, а не
 правила сравнения строк .NET. `string.Contains` не выполняет полнотекстовый
 поиск. `Score()` возвращает серверное значение `double` из `WITHSCORES` в
 Search 1.3.0 GA. BM25STD — внутренняя деталь сервера: провайдер не даёт

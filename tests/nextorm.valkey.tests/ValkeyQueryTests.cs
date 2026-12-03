@@ -20,6 +20,27 @@ public sealed class ValkeyQueryTests
     }
 
     [Fact]
+    public void SharedContainsBindsOneLiteralTokenAndRejectsMultipleWords()
+    {
+        var transport = new ScriptedTransport();
+        using var context = new ValkeyDataContext(transport);
+        context.RegisterMapping(new ValkeyEntityMapping<Document>("documents", ValkeyStorageKind.Hash,
+            [new(nameof(Document.Text), "body", "text", ValkeyFieldKind.Text)]));
+        var query = context.From<Document>()
+            .Where(row => SqlFunctions.Sql.contains(row.Text, SqlFunctions.Parameter<string>(0)))
+            .Select(row => row.Text);
+
+        query.ToList("hello").Should().ContainSingle().Which.Should().Be("hello");
+        transport.LastRequest!.Query.Should().Be("@body:(hello)");
+        query.ToList("hello*").Should().ContainSingle();
+        transport.LastRequest!.Query.Should().Be(@"@body:(hello\*)");
+
+        var multipleWords = () => query.ToList("hello world");
+        multipleWords.Should().Throw<ArgumentException>().WithMessage("*whitespace*");
+        transport.SearchCalls.Should().Be(2);
+    }
+
+    [Fact]
     public void AnyUsesTrustedCoreArtifactAndNoContent()
     {
         var transport = new ScriptedTransport();

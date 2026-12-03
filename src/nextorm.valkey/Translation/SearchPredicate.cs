@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
+using NextORM.Core;
 
 namespace NextORM.Valkey;
 
@@ -21,7 +22,8 @@ internal static class SearchPredicate
                 return "(" + Render(combine.Left, fieldMap, value) +
                     (combine.NodeType == ExpressionType.AndAlso ? " " : "|") +
                     Render(combine.Right, fieldMap, value) + ")";
-            case MethodCallExpression method when method.Method.DeclaringType == typeof(ValkeySearch):
+            case MethodCallExpression method when method.Method.DeclaringType == typeof(ValkeySearch) ||
+                (method.Method.DeclaringType == typeof(CommonFunctions) && method.Method.Name == nameof(CommonFunctions.contains)):
                 return RenderText(method, fieldMap, value);
             case MethodCallExpression method when method.Method.DeclaringType == typeof(Enumerable) &&
                 method.Method.Name == nameof(Enumerable.Contains) && method.Arguments.Count == 2:
@@ -85,7 +87,7 @@ internal static class SearchPredicate
         }
         var encoded = call.Method.Name switch
         {
-            nameof(ValkeySearch.Term) => ValkeyGrammar.Term(text),
+            nameof(ValkeySearch.Term) or nameof(CommonFunctions.contains) => ValkeyGrammar.Term(text),
             nameof(ValkeySearch.Phrase) => ValkeyGrammar.Phrase(text),
             nameof(ValkeySearch.Prefix) => ValkeyGrammar.Prefix(text),
             _ => throw Unsupported(call)

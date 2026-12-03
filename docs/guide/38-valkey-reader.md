@@ -54,18 +54,21 @@ document key.
 
 ## Search text and vectors
 
-Use `ValkeySearch` markers only inside query expressions. For example, query
-an indexed `TEXT` property and project the native relevance score:
+Use the shared `SqlFunctions.Sql.contains` predicate to match a token in an
+indexed `TEXT` property. Use `ValkeySearch.Score()` to read the relevance
+score returned by Valkey:
 
 ```csharp
 var hits = await context.From<Book>()
-    .Where(book => ValkeySearch.Term(book.Title, "database"))
+    .Where(book => SqlFunctions.Sql.contains(book.Title, "database"))
     .Select(book => new { book.Title, Score = ValkeySearch.Score() })
     .Limit(20)
     .ToListAsync();
 ```
 
-Use `Phrase` for a phrase and `Prefix` for a token prefix. Tokenization and
+Valkey accepts one literal token in `contains`. It escapes punctuation and
+rejects whitespace in the token. Use `ValkeySearch.Phrase` for a phrase and
+`ValkeySearch.Prefix` for a token prefix. Tokenization and
 matching follow the index configuration, not .NET string rules.
 `string.Contains` is not full-text search. `Score()` returns the native
 `double` from `WITHSCORES` on Search 1.3.0 GA. BM25STD is internal to the server
