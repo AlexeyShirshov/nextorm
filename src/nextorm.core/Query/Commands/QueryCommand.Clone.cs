@@ -34,6 +34,7 @@ public partial class QueryCommand
     /// <param name="copyAll">Whether to copy all state by reference instead of cloning the mutable parts.</param>
     protected virtual void CopyTo(QueryCommand dst, bool copyAll)
     {
+        dst.IsAnyTerminalArtifact = IsAnyTerminalArtifact && copyAll && ReferenceEquals(_dataContext, dst._dataContext);
         dst._selectList = _selectList;
         // A raw recipe can restore this projection and then miss the normalized cache. The new
         // mapper must still read a scalar directly rather than treating it as a constructed row.

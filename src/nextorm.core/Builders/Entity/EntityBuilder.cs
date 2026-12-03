@@ -1108,6 +1108,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         ArgumentNullException.ThrowIfNull(childKey);
 
         EnsureValidEagerLoadMode(mode);
+        EnsureSupportsEagerLoading();
         var resolvedMode = ResolveEagerLoadMode(mode);
 
         // Plan-identity normalization: when these explicit keys select exactly a declared 1:N
@@ -1184,6 +1185,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     {
         ArgumentNullException.ThrowIfNull(collection);
         EnsureValidEagerLoadMode(mode);
+        EnsureSupportsEagerLoading();
 
         const string form = "LoadWith(collection)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
@@ -1238,6 +1240,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(childQuery);
         EnsureValidEagerLoadMode(mode);
+        EnsureSupportsEagerLoading();
 
         const string form = "LoadWith(collection, childQuery)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
@@ -1299,6 +1302,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     {
         ArgumentNullException.ThrowIfNull(reference);
         EnsureValidEagerLoadMode(mode);
+        EnsureSupportsEagerLoading();
 
         const string form = "LoadWith(reference)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
@@ -1361,6 +1365,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(childQuery);
         EnsureValidEagerLoadMode(mode);
+        EnsureSupportsEagerLoading();
 
         const string form = "LoadWith(reference, childQuery)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
@@ -1397,6 +1402,14 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         b._loadSpecs = _loadSpecs is null ? [spec] : [.. _loadSpecs, spec];
 
         return b;
+    }
+    private void EnsureSupportsEagerLoading()
+    {
+        if (_dataProvider is IEagerLoadingCapability { SupportsEagerLoading: false })
+        {
+            throw new NotSupportedException(
+                "This provider does not support LoadWith eager loading (split-query, single-query or correlated).");
+        }
     }
     /// <summary>
     /// Validates that <paramref name="mode"/> is a defined <see cref="EagerLoadMode"/> value.

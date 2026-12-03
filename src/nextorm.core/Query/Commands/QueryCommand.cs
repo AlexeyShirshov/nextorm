@@ -777,6 +777,10 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     internal bool DocumentMode { get; set; }
     /// <summary>Whether the command uses a single-row terminal shape.</summary>
     public bool SingleRow { get; set; }
+
+    // Assigned only when core constructs the per-context AnyCommand. Still require the
+    // owning context and the exact exists projection before lowering an Any terminal.
+    internal bool IsAnyTerminalArtifact { get; set; }
     /// <summary>
     /// Whether the query returns distinct rows.
     /// </summary>

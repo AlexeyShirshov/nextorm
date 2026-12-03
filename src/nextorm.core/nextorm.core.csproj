@@ -105,6 +105,8 @@
     <InternalsVisibleTo Include="nextorm.entityframeworkcore" />
     <!-- Packaged query components provide comparison-only descriptors without exposing cache internals. -->
     <InternalsVisibleTo Include="nextorm.extensions" />
+    <!-- Valkey uses the neutral query shape and opts out of builder-managed eager loading. -->
+    <InternalsVisibleTo Include="nextorm.valkey" />
     <!-- The C08 focused JSON-stream-phase2 benchmark drives the recursive writer's native-array path
          (JsonShapeNode/JsonRowWriterFactory) over a fake IDataRecord, so it can measure the array
          recursion without a provider-native array source/container. Same benchmark-only mechanism the
