@@ -161,6 +161,7 @@ public sealed partial class InsertBuilder<TEntity>
     /// <exception cref="QueryFilterException">A written row violates an active filter, or an active filter reads a column the statement does not write.</exception>
     internal void ValidateFilters()
     {
+        ReadPendingEntityValues();
         if (_validate is not null)
         {
             _validate(_filterScope, _dataContext);
@@ -203,6 +204,25 @@ public sealed partial class InsertBuilder<TEntity>
     /// <param name="rows">The entity rows about to be written.</param>
     private void UseEntityValidation(IReadOnlyList<TEntity> rows)
         => _validate = (scope, context) => QueryFilterValidator.ValidateEntities(rows, scope, context, "INSERT");
+
+    private IReadOnlyList<TEntity>? _pendingEntities;
+
+    private void ReadPendingEntityValues()
+    {
+        if (_pendingEntities is not { } rows)
+            return;
+
+        var fill = QueryFilterValidator.CreateEntityFiller<TEntity>(_metadata.Properties, _filterScope, _dataContext);
+        if (fill is not null)
+        {
+            for (var i = 0; i < rows.Count; i++)
+                fill(rows[i]);
+        }
+
+        _columns.Clear();
+        ReadEntityValues(rows);
+        _pendingEntities = null;
+    }
 
     /// <summary>
     /// Installs the column-value validation strategy over the accumulated columns. The snapshot (the
@@ -750,6 +770,7 @@ public sealed partial class InsertBuilder<TEntity>
 
     private InsertCommand BuildCommand(IPropertyMetadata? identityColumn, IReadOnlyList<IPropertyMetadata>? returningColumns = null, OutputIntoClause? outputInto = null, InsertConflictSelect? conflict = null)
     {
+        ReadPendingEntityValues();
         EnsureShardScopeResolved();
 
         if (_onConflictDoNothing)

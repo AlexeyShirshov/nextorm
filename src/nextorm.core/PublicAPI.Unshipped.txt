@@ -1,6 +1,9 @@
 #nullable enable
 NextORM.Core.CteQuery.With<TEntity, TResult>(string! name, NextORM.Core.BulkInsertReturningBuilder<TEntity, TResult>! insert) -> NextORM.Core.MutationCteQuery<TResult>!
+NextORM.Core.DataContext.FillInsertValuesFromQueryFilters.get -> bool
+NextORM.Core.DataContext.FillInsertValuesFromQueryFilters.set -> void
 NextORM.Core.InsertBuilder<TEntity>.OnConflictDoNothing() -> NextORM.Core.InsertBuilder<TEntity>!
+NextORM.Core.InsertBuilder<TEntity>.FillFromQueryFilters() -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.MutationCteQuery<TResult>.With<TEntity, TInserted>(string! name, NextORM.Core.InsertReturningBuilder<TEntity, TInserted>! insert) -> NextORM.Core.MutationCteQuery<TResult>!
 static NextORM.Core.DataContextExtensions.With<TEntity, TResult>(this NextORM.Core.IDataContext! dataContext, string! name, NextORM.Core.BulkInsertReturningBuilder<TEntity, TResult>! insert) -> NextORM.Core.MutationCteQuery<TResult>!
 static NextORM.Core.RepositoryExtensions.JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Func<NextORM.Core.IDataContext!, TNext!>! create, NextORM.Core.IRepository<TJoinEntity>! source, NextORM.Core.JoinType joinType) -> TNext!

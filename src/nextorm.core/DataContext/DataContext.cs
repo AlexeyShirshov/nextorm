@@ -254,6 +254,14 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// </summary>
     public bool QueryCacheEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Fills default-valued writable properties of reference-type entities from active equality
+    /// query filters before INSERT and bulk INSERT. Defaults to <see langword="false"/>.
+    /// With this option enabled, preparing a write can modify the supplied entities, even if
+    /// validation or execution later fails. Non-default values still undergo normal validation.
+    /// </summary>
+    public bool FillInsertValuesFromQueryFilters { get; set; }
+
     // Late-bound provider hooks: only the delegates are created in the constructor, never the values.
     private ISqlDialect GetDialect() => Dialect;
 

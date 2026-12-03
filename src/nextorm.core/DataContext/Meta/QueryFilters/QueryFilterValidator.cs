@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
 
@@ -179,6 +180,114 @@ internal static class QueryFilterValidator
     {
         if (source.HasDataModifyingCte)
             throw new NotSupportedException("A source with a data-modifying CTE cannot be pre-checked against active target query filters without executing the mutation. Disable the applicable filters explicitly to use this source.");
+    }
+
+    internal static Action<TEntity>? CreateEntityFiller<TEntity>(
+        IReadOnlyList<IPropertyMetadata> columns, QueryFilterScope scope, IDataContext dataContext, bool keepIdentity = false)
+    {
+        if (dataContext is not DataContext { FillInsertValuesFromQueryFilters: true } || typeof(TEntity).IsValueType)
+            return null;
+
+        Action<TEntity>? fill = null;
+        foreach (var filter in QueryFilterResolver.GetFilters(typeof(TEntity), scope, dataContext))
+        {
+            if (filter.Lambda is not { } lambda)
+                continue;
+
+            var assignment = EntityInsertAssignment<TEntity>.Cache.GetValue(lambda, EntityInsertAssignment<TEntity>.Create);
+            if (assignment.Member is not { } member)
+                continue;
+
+            for (var i = 0; i < columns.Count; i++)
+            {
+                var column = columns[i];
+                if (!column.IsComputed && (keepIdentity || !column.IsIdentity) && column.RangeColumns is null
+                    && MemberInfoExtensions.SameProperty(column.PropertyInfo, member))
+                {
+                    fill += assignment.Bind!(dataContext);
+                    break;
+                }
+            }
+        }
+
+        return fill;
+    }
+
+    // Filter metadata owns the expression. Weak keys let its compiled accessor disappear when the
+    // metadata is replaced, and the cache never holds a bound context or its current tenant value.
+    private sealed record EntityInsertAssignment<TEntity>(PropertyInfo? Member, Func<IDataContext, Action<TEntity>>? Bind)
+    {
+        internal static readonly ConditionalWeakTable<LambdaExpression, EntityInsertAssignment<TEntity>> Cache = new();
+        private static readonly EntityInsertAssignment<TEntity> Unsupported = new(null, null);
+
+        internal static EntityInsertAssignment<TEntity> Create(LambdaExpression lambda)
+        {
+            if (GetInsertAssignment(typeof(TEntity), lambda) is not { } assignment
+                || assignment.Member.SetMethod is not { } setter
+                || setter.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(IsExternalInit)))
+                return Unsupported;
+
+            var (member, expression) = assignment;
+            var context = Expression.Parameter(typeof(IDataContext), "context");
+            if (lambda.Parameters.Count > 1)
+                expression = ReplaceParameter(lambda.Parameters[1], context).Visit(expression);
+
+            var entity = Expression.Parameter(typeof(TEntity), "entity");
+            var type = member.PropertyType;
+            var property = Expression.Property(entity, member);
+            var defaultComparer = typeof(EqualityComparer<>).MakeGenericType(type);
+            var isDefault = Expression.Call(Expression.Property(null, defaultComparer, nameof(EqualityComparer<int>.Default)),
+                nameof(EqualityComparer<int>.Equals), null, property, Expression.Default(type));
+            var value = Expression.Variable(type);
+            var fill = Expression.Lambda<Action<TEntity>>(
+                Expression.IfThen(isDefault, Expression.Call(entity, setter, value)), entity);
+            var bind = Expression.Lambda<Func<IDataContext, Action<TEntity>>>(
+                Expression.Block([value], Expression.Assign(value, expression), fill), context);
+            return new(member, bind.Compile());
+        }
+    }
+
+    internal static IEnumerable<(PropertyInfo Property, Expression Value)> GetInsertAssignments(
+        Type entityType, QueryFilterScope scope, IDataContext dataContext)
+    {
+        foreach (var filter in QueryFilterResolver.GetFilters(entityType, scope, dataContext))
+        {
+            if (filter.Lambda is not { } lambda || GetInsertAssignment(entityType, lambda) is not { } assignment)
+                continue;
+
+            var (member, value) = assignment;
+            if (lambda.Parameters.Count > 1)
+                value = ReplaceParameter(lambda.Parameters[1], ContextProperty(dataContext)).Visit(value);
+
+            yield return (member, value);
+        }
+    }
+
+    private static (PropertyInfo Member, Expression Value)? GetInsertAssignment(Type entityType, LambdaExpression lambda)
+    {
+        if (lambda is not { Parameters.Count: >= 1, Body: BinaryExpression { NodeType: ExpressionType.Equal } equal })
+            return null;
+
+        var row = lambda.Parameters[0];
+        var value = equal.Right;
+        var column = equal.Left as MemberExpression;
+        if (column?.Expression != row)
+        {
+            column = equal.Right as MemberExpression;
+            value = equal.Left;
+        }
+
+        if (column is not { Member: PropertyInfo property } || column.Expression != row
+            || value.Type != property.PropertyType || ReferencesParameter(value, row))
+            return null;
+
+        // User-defined equality need not mean that either operand can be assigned to the other.
+        if (equal.Method is not null && equal.Method.DeclaringType != typeof(string)
+            && equal.Method.DeclaringType != typeof(Guid) && equal.Method.DeclaringType != typeof(decimal))
+            return null;
+
+        var member = ResolveOnConcreteType(entityType, property);
+        return member.PropertyType == value.Type ? (member, value) : null;
     }
 
     private static List<(string Key, Func<TEntity, bool> Predicate)> BuildEntityPredicates<TEntity>(QueryFilterScope scope, IDataContext dataContext, string operation)
