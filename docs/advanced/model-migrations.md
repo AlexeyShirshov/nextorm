@@ -69,6 +69,10 @@ For an ordinary, non-sharded ClickHouse table, migration generation refuses to c
 
 Write a manual goose migration that defines how to convert existing values and how to handle values that cannot be converted or are outside the `Int32` range. You can still add a nullable non-key column without changing existing column types.
 
+## Require values in an existing ClickHouse String column
+
+For an ordinary, non-sharded ClickHouse table, the generator refuses to tighten an existing non-key column from `Nullable(String)` to `String`. Write a manual migration that decides how to handle existing `NULL` values and makes sure none remain before removing `Nullable`. The generator neither reads the database nor chooses replacement values. You can still generate and apply a migration that adds a new nullable non-key column without changing the existing one.
+
 ## Convert an existing SQL Server nvarchar(max) column to int
 
 For an ordinary, non-sharded SQL Server table, migration generation refuses to change an existing non-key column from `nvarchar(max)` to `int` when the other column properties stay the same. The diagnostic names the table, column, and types. Generation does not query the database or create a migration or snapshot for the refused change.

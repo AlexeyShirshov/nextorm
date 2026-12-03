@@ -75,6 +75,57 @@ public sealed class ClickHouseMigrationHistoryTests
         }
     }
 
+    [Fact]
+    public void Offline_nullable_string_to_string_refusal_leaves_history_unchanged()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var sql = root.CreateSubdirectory("sql").FullName;
+            var snapshots = root.CreateSubdirectory("snapshots").FullName;
+            var options = new DataContextBuilder();
+            var initial = ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename))!.Value;
+            File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);
+            File.WriteAllText(Path.Combine(snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+            File.WriteAllText(Path.Combine(sql, "2_manual.sql"), "-- +goose Up\nSELECT 1;\n");
+            var before = CaptureHistory(root);
+
+            var refusal = FluentActions.Invoking(() => ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, typeof(RequiredNote)))
+                .Should().Throw<NotSupportedException>().Which;
+            refusal.Message.Should().Contain("ClickHouse").And.Contain("`stock`.`note`")
+                .And.Contain("Nullable(String) to String").And.Contain("manual migration")
+                .And.Contain("handle existing NULL values").And.Contain("before removing Nullable");
+            CaptureHistory(root).Should().Equal(before);
+            ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename)).Should().BeNull();
+
+            var additive = ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, typeof(AddedMemo))!.Value;
+            additive.Version.Should().Be(3);
+            additive.Sql.Should().Contain("ADD COLUMN `memo` Nullable(String);").And.NotContain("MODIFY COLUMN");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [SqlTable("stock")]
+    public sealed class RequiredNote
+    {
+        public int Id { get; set; }
+        [Column("note")]
+        public string Note { get; set; } = null!;
+    }
+
+    [SqlTable("stock")]
+    public sealed class AddedMemo
+    {
+        public int Id { get; set; }
+        [Column("note")]
+        public string? Note { get; set; }
+        [Column("memo")]
+        public string? Memo { get; set; }
+    }
+
     [SqlTable("stock")]
     public sealed class ConvertedNote
     {
