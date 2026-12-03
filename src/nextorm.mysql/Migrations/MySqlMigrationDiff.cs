@@ -68,13 +68,13 @@ internal static class MySqlMigrationDiff
                         "Write a manual migration that defines how to convert existing data, including how to handle " +
                         "unconvertible values and values outside the INT range.");
                 }
-                else if (!mariaDb && !removalsOnly && !requireEmptyTables && column is { Type: "text", Key: false, Nullable: true } &&
+                else if (!removalsOnly && !requireEmptyTables && column is { Type: "text", Key: false, Nullable: true } &&
                     next == (column with { Nullable = false }))
                 {
                     var table = MySqlMigrationSchema.Qualify(old);
                     var name = MySqlMigrationSchema.Quote(column.Name);
                     throw new NotSupportedException(
-                        $"MySQL cannot safely change {table}.{name} from TEXT NULL to TEXT NOT NULL. " +
+                        $"{(mariaDb ? "MariaDB" : "MySQL")} cannot safely change {table}.{name} from TEXT NULL to TEXT NOT NULL. " +
                         "Write a manual migration that defines how to handle existing NULL values and brings the data into compliance before setting NOT NULL.");
                 }
                 else if (column != next)

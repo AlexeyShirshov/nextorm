@@ -81,9 +81,9 @@ For an ordinary, non-sharded MySQL or MariaDB table that uses InnoDB, migration 
 
 Write a manual goose migration that defines how to convert existing values, including what to do with values that cannot be converted or are outside the `INT` range. Adding a nullable non-key column without changing existing column types is still supported.
 
-## Make an existing MySQL TEXT column NOT NULL
+## Make an existing MySQL or MariaDB TEXT column NOT NULL
 
-For an ordinary, non-sharded MySQL table that uses InnoDB, the generator refuses to make an existing nullable, non-key `TEXT` column `NOT NULL` without a guarantee that no `NULL` values exist or a rule for handling them. It names the table and column without reading the database or writing migration files.
+For an ordinary, non-sharded MySQL or MariaDB table that uses InnoDB, the generator refuses to make an existing nullable, non-key `TEXT` column `NOT NULL` without a guarantee that no `NULL` values exist or a rule for handling them. It names the table and column without reading the database or writing migration files.
 
 Write a manual goose migration that defines how to handle existing `NULL` values. Bring the data into compliance before setting `NOT NULL`. You can still add a new nullable non-key column without changing the existing column.
 
