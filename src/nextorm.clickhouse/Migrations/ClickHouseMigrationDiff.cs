@@ -80,6 +80,13 @@ internal static class ClickHouseMigrationDiff
                     var name = ClickHouseMigrationSchema.Quote(column.Name);
                     statements.Add($"-- WARNING: data loss: dropping column {table}.{name}.\nALTER TABLE {table} DROP COLUMN {name};");
                 }
+                else if (!removalsOnly && next is { Key: false, Type: "Int32" }
+                    && column is { Key: false, Type: "String" } && column.Nullable == next.Nullable)
+                {
+                    var table = ClickHouseMigrationSchema.Qualify(old);
+                    var name = ClickHouseMigrationSchema.Quote(column.Name);
+                    throw new NotSupportedException($"ClickHouse cannot change {table}.{name} from String to Int32 without a conversion rule. Write a manual migration that defines how to convert existing values and handles values that cannot be converted or are outside the Int32 range.");
+                }
                 else if (column != next)
                     throw new NotSupportedException($"ClickHouse additive migration cannot change or remove '{old.Table}.{column.Name}'.");
             }

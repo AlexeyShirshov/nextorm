@@ -57,6 +57,12 @@ For an ordinary, non-sharded table, the generator does not automatically convert
 
 Write a manual goose migration that defines the conversion for existing values and specifies what to do with values that cannot be converted. Review that rule before applying the migration.
 
+## Convert an existing ClickHouse String column to Int32
+
+For an ordinary, non-sharded ClickHouse table, migration generation refuses to change an existing non-key column from `String` to `Int32` when the other column properties stay the same. Without a conversion rule, the generator cannot safely convert existing values. The diagnostic names the table, column, and types without reading the database or writing migration files.
+
+Write a manual goose migration that defines how to convert existing values and how to handle values that cannot be converted or are outside the `Int32` range. You can still add a nullable non-key column without changing existing column types.
+
 ## Convert an existing SQL Server nvarchar(max) column to int
 
 For an ordinary, non-sharded SQL Server table, migration generation refuses to change an existing non-key column from `nvarchar(max)` to `int` when the other column properties stay the same. The diagnostic names the table, column, and types. Generation does not query the database or create a migration or snapshot for the refused change.

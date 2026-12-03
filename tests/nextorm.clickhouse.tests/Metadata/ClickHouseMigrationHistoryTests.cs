@@ -46,6 +46,43 @@ public sealed class ClickHouseMigrationHistoryTests
         }
     }
 
+    [Fact]
+    public void Offline_string_to_int32_refusal_leaves_history_unchanged()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var sql = root.CreateSubdirectory("sql").FullName;
+            var snapshots = root.CreateSubdirectory("snapshots").FullName;
+            var options = new DataContextBuilder();
+            var initial = ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename))!.Value;
+            File.WriteAllText(Path.Combine(sql, "1_initial.sql"), initial.Sql);
+            File.WriteAllText(Path.Combine(snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+            File.WriteAllText(Path.Combine(sql, "2_manual.sql"), "-- +goose Up\nSELECT 1;\n");
+            var before = CaptureHistory(root);
+
+            var refusal = FluentActions.Invoking(() => ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, typeof(ConvertedNote)))
+                .Should().Throw<NotSupportedException>().Which;
+            refusal.Message.Should().Contain("ClickHouse").And.Contain("`stock`.`note`")
+                .And.Contain("String to Int32").And.Contain("manual migration")
+                .And.Contain("existing values").And.Contain("cannot be converted").And.Contain("outside the Int32 range");
+            CaptureHistory(root).Should().Equal(before);
+            ClickHouseMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename)).Should().BeNull();
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [SqlTable("stock")]
+    public sealed class ConvertedNote
+    {
+        public int Id { get; set; }
+        [Column("note")]
+        public int? Note { get; set; }
+    }
+
     private static string[] CaptureHistory(DirectoryInfo root) =>
         Directory.GetFiles(root.FullName, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
             .Select(path => $"{Path.GetRelativePath(root.FullName, path)}:{Convert.ToHexString(File.ReadAllBytes(path))}").ToArray();
