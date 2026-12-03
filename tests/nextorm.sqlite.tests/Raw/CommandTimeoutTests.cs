@@ -12,6 +12,7 @@ namespace NextORM.Sqlite.Tests;
 /// into its <c>DbCommand.CommandTimeout</c> can be asserted directly; the mutation path runs against a
 /// temp file database observed through an interceptor.
 /// </summary>
+[Collection("Query plan cache")]
 public class CommandTimeoutTests
 {
     private static IDataContext Create(int? seconds = null)

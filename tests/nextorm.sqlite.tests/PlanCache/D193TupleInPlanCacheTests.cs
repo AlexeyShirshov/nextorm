@@ -13,6 +13,7 @@ namespace NextORM.Sqlite.Tests;
 /// its call-local cache suppressed instead of reusing a stale plan. These tests drive a real temp-file
 /// SQLite database (the placeholder <c>:memory:</c> context cannot execute).
 /// </summary>
+[Collection("Query plan cache")]
 public class D193TupleInPlanCacheTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

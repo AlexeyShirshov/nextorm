@@ -17,6 +17,7 @@ namespace NextORM.Sqlite.Tests;
 /// preparation site under test instead of the earlier column stage.
 /// </para>
 /// </summary>
+[Collection("DataContextCache clear")]
 public class SortingGroupingCancellationTests
 {
     private const string SortingSql = "select a, b\n from t241_pair\n order by a, b";

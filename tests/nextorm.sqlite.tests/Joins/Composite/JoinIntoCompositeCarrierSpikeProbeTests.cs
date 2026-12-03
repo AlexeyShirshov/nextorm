@@ -16,7 +16,7 @@ namespace NextORM.Sqlite.Tests;
 /// carries a different last component, so omitting the last component cross-links child 11 to parent 1
 /// (the collision sensitivity oracle).
 /// </summary>
-[Collection("Query cache controls")]
+[Collection("DataContextCache clear")]
 public class JoinIntoCompositeCarrierSpikeProbeTests
 {
     private static IReadOnlyList<IPropertyMetadata> Props<T>()
