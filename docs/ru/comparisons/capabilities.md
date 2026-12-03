@@ -15,7 +15,9 @@ linq2db опирается на [публичный API версии 6.5.1](http
 инструменты. Строка **Итого** считает yes / partial / no в каждом столбце (`n/a` не учитывается,
 перечень провайдеров не оценивается). Это простой подсчёт, а не оценка пригодности: выбирайте по
 обязательным для приложения возможностям и ограничениям целевого провайдера. Ширина API по каждому
-движку описана на странице [«Функции провайдеров»](provider-features.md).
+движку описана на странице [«Функции провайдеров»](provider-features.md). В столбце EF Core
+приведены примеры провайдеров Microsoft и других разработчиков. Совместимость с основной
+версией EF Core проверяйте по ссылке на каталог.
 
 | Область | Nextorm | linq2db | EF Core |
 |---|---|---|---|
@@ -100,7 +102,7 @@ linq2db опирается на [публичный API версии 6.5.1](http
 | Миграции | no | partial (schema API; миграции через сторонние) | yes |
 | Генерация по существующей БД | partial ([отдельный инструмент](../advanced/schema-scaffolding.md): CLI для SQLite, PostgreSQL, MySQL, MariaDB и SQL Server; для ClickHouse — генератор по переданным метаданным) | yes ([CLI и T4](https://github.com/linq2db/docs/blob/master/source/articles/CLI.md)) | yes ([CLI и консоль диспетчера пакетов Visual Studio](https://learn.microsoft.com/en-us/ef/core/managing-schemas/scaffolding/)) |
 | Интеграция с EF Core | yes (read-only MVP, `nextorm.entityframeworkcore`) | yes (`linq2db.EntityFrameworkCore`) | n/a |
-| Провайдеры | SQL Server, PostgreSQL, MySQL, MariaDB, SQLite, ClickHouse, in-memory | SQL Server, PostgreSQL, MySQL/MariaDB, SQLite, Oracle, Firebird, DB2, SAP HANA, Informix, Sybase, Access, SQL CE, ClickHouse, DuckDB, Ydb | SQL Server, PostgreSQL, MySQL, SQLite, Oracle и другие |
+| Провайдеры | SQL Server, PostgreSQL, MySQL, MariaDB, SQLite, ClickHouse, [libSQL (удалённый SQL и локальные реплики)](../connecting-providers/libsql.md), [MongoDB (базовые операции с документами)](../connecting-providers/mongodb.md), чтение из [Valkey Search](../connecting-providers/valkey.md), [CSV/XLSX](../connecting-providers/file.md) и [OData v4](../connecting-providers/web.md), а также встроенные запросы в памяти | SQL Server, PostgreSQL, MySQL/MariaDB, SQLite, Oracle, Firebird, DB2, SAP HANA, Informix, Sybase, Access, SQL CE, ClickHouse, DuckDB, YDB; см. [перечень провайдеров linq2db 6.5.1](https://github.com/linq2db/linq2db/blob/v6.5.1/Source/LinqToDB.CLI/SKILL.md#supported-provider-families) | SQL Server/Azure SQL, SQLite, Azure Cosmos DB for NoSQL и InMemory от Microsoft; PostgreSQL, MySQL/MariaDB, Oracle и [MongoDB](https://www.mongodb.com/docs/entity-framework/current/) от других разработчиков; см. [каталог провайдеров EF Core](https://learn.microsoft.com/en-us/ef/core/providers/) |
 | `SelectMany` / `GroupJoin` | partial (только in-memory; SQL-провайдеры отклоняют) | yes (трансляция в SQL) | yes |
 | In-memory-провайдер (только чтение, зарегистрированные CLR-наборы) | yes | no | partial |
 | Жизненный цикл соединения (`IConnectionManager`: переданное vs собственное, переиспользование, dispose) | yes | yes | yes |
@@ -140,8 +142,9 @@ linq2db опирается на [публичный API версии 6.5.1](http
   объявленным связям, с глобальными фильтрами на дочерних уровнях.
 - Пакет интеграции с EF Core (`nextorm.entityframeworkcore`), использующий соединение, маппинг модели и
   транзакцию EF.
-- **Zero-config миграция на NativeAOT.** В проверенной области — все шесть провайдеров на .NET 11 /
-  `linux-x64` — потребителю достаточно изменить только `PublishAot=true`. Не нужны compiled model,
+- **Zero-config миграция на NativeAOT.** Для проверенных провайдеров (SQLite, PostgreSQL, SQL Server,
+  MySQL, MariaDB и ClickHouse) на .NET 11 `linux-x64` достаточно задать `PublishAot=true`.
+  Не нужны compiled model,
   precompilation, opt-in анализатора или интерцепторов, регистрация сущностей и запросов, linker-
   дескрипторы или roots. EF Core требует compiled model и interceptor-based precompilation и не
   поддерживает динамически компонуемые запросы. Dapper требует `Dapper.AOT`, `[module: DapperAot]`,
@@ -214,9 +217,6 @@ linq2db опирается на [публичный API версии 6.5.1](http
   блокировка не подразумевает отслеживания изменений или identity map.
   В [примере своего Unit of Work](../guide/26-optimistic-concurrency.md#свой-трекер-изменений)
   приложение отслеживает статус заказа и сохраняет изменения в транзакции. Identity map в примере нет.
-- **Широта провайдеров**: помимо общих провайдеров linq2db дополнительно покрывает Oracle, Firebird, DB2,
-  SAP HANA, Informix, Sybase, Access, SQL CE, DuckDB и Ydb, тогда как Nextorm добавляет in-memory object
-  context и отдельные провайдеры MySQL/MariaDB.
 - **DDL / управление схемой**: у linq2db есть `CreateTable`/`DropTable` и schema API; Nextorm меняет схему
   только через `CREATE TABLE AS SELECT` — ad-hoc DDL идёт через `ExecuteRaw` (вне области).
 

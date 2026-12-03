@@ -23,10 +23,11 @@
 
 ## Провайдерное покрытие
 
-Эта таблица показывает доступность провайдеров. В итогах учитываются строки; в последней строке
-сгруппировано несколько движков.
+В таблице перечислены провайдеры Nextorm и linq2db 6.5.1. Итоги считаются по строкам;
+в последней строке сгруппировано несколько движков. Список для EF Core см. в строке
+«Провайдеры» на странице [«Возможности»](capabilities.md).
 
-| Движок | Nextorm | linq2db |
+| Источник данных | Nextorm | linq2db |
 |---|---|---|
 | SQLite | yes | yes |
 | SQL Server | yes | yes |
@@ -34,9 +35,14 @@
 | MySQL | yes (собственный провайдер) | yes |
 | MariaDB | yes (собственный провайдер) | yes (общий MySQL-провайдер, `MySqlVersion.MariaDB10`) |
 | ClickHouse | yes | yes |
+| [libSQL](../connecting-providers/libsql.md) | yes (удалённый SQL и локальные реплики) | no |
+| [MongoDB](../connecting-providers/mongodb.md) | yes (базовые операции с документами) | no |
+| [Valkey Search](../connecting-providers/valkey.md) | yes (только чтение через существующий индекс) | no |
+| [Локальные файлы CSV и XLSX](../connecting-providers/file.md) | yes (только чтение) | no |
+| [OData v4](../connecting-providers/web.md) | yes (только чтение) | no |
 | In-memory object context | yes | no |
 | Oracle, Firebird, DB2, SAP HANA, Informix, Sybase, Access, SQL CE, DuckDB, Ydb | no | yes |
-| **Итого** | 7 / 0 / 1 | 7 / 0 / 1 |
+| **Итого** | 12 / 0 / 1 | 7 / 0 / 6 |
 
 У linq2db нет in-memory object context. Nextorm разделяет MySQL и MariaDB на отдельные провайдеры; linq2db
 моделирует MariaDB как версию MySQL.

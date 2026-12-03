@@ -19,8 +19,9 @@ without creating a result object for each row.
 Splitting data across database servers? See [Sharding and horizontal partitioning](guide/35-sharding-and-horizontal-partitioning.md)
 to route reads and writes by shard key.
 
-Building semantic search? See [AI and vector search](guide/36-ai-and-vector-search.md) to store
-embeddings and find nearest neighbors in PostgreSQL with pgvector or SQL Server 2025+.
+Building semantic search? Use `VectorSearch` to find nearest neighbors in PostgreSQL with pgvector,
+SQL Server 2025+, or an [existing Valkey Search vector index](guide/38-valkey-reader.md#find-the-nearest-vectors).
+See the [AI and vector search guide](guide/36-ai-and-vector-search.md).
 
 Using PostgreSQL 19? [Insert or return an existing row](guide/17-insert-statement.md#postgresql-19-insert-or-return-an-existing-row),
 [control how window functions handle NULLs](guide/11-window-functions.md#postgresql-19-window-null-treatment),
@@ -110,8 +111,16 @@ or [export JSON with native COPY](connecting-providers/postgres.md#native-json-c
 
 - [Provider overview](connecting-providers/overview.md)
 - [SQLite](connecting-providers/sqlite.md)
+- [libSQL](connecting-providers/libsql.md) — run SQL on a remote server or use a local replica with a compatible sync server.
 - [SQL Server](connecting-providers/sqlserver.md)
 - [PostgreSQL](connecting-providers/postgres.md)
+- [MySQL](connecting-providers/mysql.md)
+- [MariaDB](connecting-providers/mariadb.md)
+- [ClickHouse](connecting-providers/clickhouse.md)
+- [MongoDB](connecting-providers/mongodb.md) — query, insert, update, and delete documents in a mapped collection.
+- [Valkey](connecting-providers/valkey.md) — read through an existing Valkey Search index.
+- [Files](connecting-providers/file.md) — query local CSV files and Excel (`.xlsx`) worksheets in read-only mode.
+- [OData](connecting-providers/web.md) — run read-only queries against an OData v4 service.
 - [In-memory](connecting-providers/in-memory.md)
 
 ### Comparisons
@@ -154,14 +163,19 @@ against a published baseline.
 - from package manager `Install-Package nextorm`
 
 Use `--prerelease` only if you want to install a preview.
-To add specific database provider use the following:
+To install a provider for your data source, run the corresponding command:
 
 - `dotnet add package nextorm.sqlserver`
 - `dotnet add package nextorm.sqlite`
+- `dotnet add package nextorm.libsql`
 - `dotnet add package nextorm.postgres`
 - `dotnet add package nextorm.mysql`
 - `dotnet add package nextorm.mariadb`
 - `dotnet add package nextorm.clickhouse`
+- `dotnet add package nextorm.mongodb`
+- `dotnet add package nextorm.valkey`
+- `dotnet add package nextorm.file`
+- `dotnet add package nextorm.web`
 
 Optional packages: `nextorm.extensions` (query components: `SelectGroup`/`SelectGroupHaving`) and
 `nextorm.entityframeworkcore` (run nextorm queries over an existing EF Core `DbContext`).

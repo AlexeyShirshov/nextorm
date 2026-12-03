@@ -22,9 +22,10 @@ Each table ends with a **Total** row: the yes / partial / no counts per library 
 
 ## Provider footprint
 
-This table shows provider availability. The totals count rows; the last row groups several engines.
+This table shows provider availability in Nextorm and linq2db 6.5.1. The totals count rows;
+the last row groups several engines. For EF Core, see the provider row in [Capabilities](capabilities.md).
 
-| Engine | Nextorm | linq2db |
+| Data source | Nextorm | linq2db |
 |---|---|---|
 | SQLite | yes | yes |
 | SQL Server | yes | yes |
@@ -32,9 +33,14 @@ This table shows provider availability. The totals count rows; the last row grou
 | MySQL | yes (own provider) | yes |
 | MariaDB | yes (own provider) | yes (shared MySQL provider, `MySqlVersion.MariaDB10`) |
 | ClickHouse | yes | yes |
+| [libSQL](../connecting-providers/libsql.md) | yes (remote SQL and local replicas) | no |
+| [MongoDB](../connecting-providers/mongodb.md) | yes (basic document operations) | no |
+| [Valkey Search](../connecting-providers/valkey.md) | yes (read-only, existing index) | no |
+| [Local CSV and XLSX files](../connecting-providers/file.md) | yes (read-only) | no |
+| [OData v4](../connecting-providers/web.md) | yes (read-only) | no |
 | In-memory object context | yes | no |
 | Oracle, Firebird, DB2, SAP HANA, Informix, Sybase, Access, SQL CE, DuckDB, Ydb | no | yes |
-| **Total** | 7 / 0 / 1 | 7 / 0 / 1 |
+| **Total** | 12 / 0 / 1 | 7 / 0 / 6 |
 
 linq2db does not ship an in-memory object context. Nextorm splits MySQL and MariaDB into separate providers;
 linq2db models MariaDB as a MySQL version.
