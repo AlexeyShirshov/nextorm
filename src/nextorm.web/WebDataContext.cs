@@ -4,13 +4,15 @@ using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
 
-internal sealed record WebQueryOptions(string? Search, WebExpansion[] Expansions)
+internal sealed record WebQueryOptions(string? Search, WebExpansion[] Expansions, LambdaExpression[]? Fields = null)
 {
     internal static WebQueryOptions Empty { get; } = new(null, []);
 }
 
 internal sealed class WebDataContext(DataContextBuilder options, WebContext web) : SourceDataContext(options)
 {
+    protected override bool SupportsGrouping => true;
+
     protected override IPreparedQueryCommand<TResult> PrepareRows<TEntity, TResult>(
         QueryCommand command, bool streaming, bool exists)
     {
@@ -22,6 +24,16 @@ internal sealed class WebDataContext(DataContextBuilder options, WebContext web)
         var projection = command.ProjectionExpression;
         var aggregate = projection?.Body as MethodCallExpression;
         var count = IsCount(aggregate);
+        if (command.GroupBy is not null || !count && WebAggregation<TResult>.HasAggregate(projection))
+        {
+            if (exists || projection is null || webOptions?.Expansions.Length > 0 ||
+                webOptions?.Search is not null || webOptions?.Fields is not null)
+                throw Unsupported();
+            var aggregation = new WebAggregation<TResult>(web, web.Mapping(typeof(TEntity)), command, projection);
+            return new SourcePreparedQueryCommand<TResult>(this, streaming, aggregation.Read);
+        }
+        if (command.Having is not null)
+            throw Unsupported();
         if ((count && !command.Paging.IsEmpty) || ((count || exists) && webOptions?.Expansions.Length > 0))
             throw Unsupported();
 
@@ -45,7 +57,7 @@ internal sealed class WebDataContext(DataContextBuilder options, WebContext web)
                 return ReadScalar(invocation, token);
             return selector.Project is null
                 ? invocation.StreamEntities<TResult>(token)
-                : invocation.StreamProjection(selector.Fields, selector.Project, token);
+                : invocation.StreamProjection(selector.Fields, selector.Compute?.Invoke(), selector.Project, token);
         }
 
         async IAsyncEnumerable<TResult> ReadScalar(WebQuery<TEntity> invocation, [EnumeratorCancellation] CancellationToken token)
@@ -59,6 +71,16 @@ internal sealed class WebDataContext(DataContextBuilder options, WebContext web)
                 ? (TResult)(object)await invocation.LongCount(token).ConfigureAwait(false)
                 : (TResult)(object)await invocation.Count(token).ConfigureAwait(false);
         }
+    }
+
+    internal Task<(IReadOnlyList<TEntity> Rows, long TotalCount)> ReadWithCount<TEntity>(QueryCommand command,
+        CancellationToken token) where TEntity : class, new()
+    {
+        if (ValidateSource(command) != typeof(TEntity) || command.ProjectionExpression is not null ||
+            command.GroupBy is not null || command.Having is not null || command.CustomData is not (null or WebQueryOptions))
+            throw Unsupported();
+        return web.From<TEntity>().WithCommand(command.Condition, command.Sorting?.ToArray(), command.Paging,
+            command.CustomData as WebQueryOptions).ToListWithCount(token);
     }
 
     internal override object AddExpansion<TChild>(object? options, LambdaExpression navigation,
@@ -80,21 +102,39 @@ internal sealed class WebDataContext(DataContextBuilder options, WebContext web)
             throw Unsupported();
 
         var (property, name) = web.Mapping(navigation.Parameters[0].Type).Resolve(member.Member);
+        var mapping = web.Mapping(typeof(TChild));
         var children = Array.Empty<WebExpansion>();
+        Func<WebCollectionOptions>? collectionOptions = null;
+        string[]? fields = null;
         if (child is not null)
         {
-            if (ValidateSource(child) != typeof(TChild) || child.Condition is not null || !child.Paging.IsEmpty
-                || child.Sorting is { Length: > 0 } || child.CustomData is not (null or WebQueryOptions { Search: null }))
-                throw new NotSupportedException("Nested OData LoadWith supports only further expansions.");
-            children = (child.CustomData as WebQueryOptions)?.Expansions ?? [];
+            if (ValidateSource(child) != typeof(TChild) || child.ProjectionExpression is not null ||
+                child.GroupBy is not null || child.Having is not null ||
+                child.CustomData is not (null or WebQueryOptions))
+                throw Unsupported();
+            var options = child.CustomData as WebQueryOptions;
+            var condition = child.Condition;
+            var sorting = child.Sorting?.ToArray();
+            var paging = child.Paging;
+            if (!Translate().IsEmpty)
+            {
+                if (!collection)
+                    throw new NotSupportedException("OData LoadWith query options require a collection navigation.");
+                collectionOptions = Translate;
+            }
+            children = options?.Expansions ?? [];
+            if (options?.Fields is { } selectors)
+                fields = WebCollectionOptions.SelectFields(mapping, selectors);
+
+            WebCollectionOptions Translate() => WebCollectionOptions.Translate(web, mapping, condition, sorting, paging, options?.Search);
         }
 
         if (property.SetMethod is not { IsPublic: true }
             || (collection ? !property.PropertyType.IsAssignableFrom(typeof(List<TChild>)) : property.PropertyType != typeof(TChild)))
             throw new NotSupportedException($"OData expansion '{name}' requires an assignable writable navigation.");
 
-        return new WebExpansion(property, name, web.Mapping(typeof(TChild)), children,
-            collection ? static IList () => new List<TChild>() : null);
+        return new WebExpansion(property, name, mapping, children,
+            collection ? static IList () => new List<TChild>() : null, collectionOptions, fields);
     }
 
     protected override void Dispose(bool disposing)

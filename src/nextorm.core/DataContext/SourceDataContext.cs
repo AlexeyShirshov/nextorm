@@ -29,13 +29,16 @@ internal abstract class SourceDataContext(DataContextBuilder options) : DataCont
     internal virtual object AddExpansion<TChild>(object? options, LambdaExpression navigation,
         bool collection, Func<IDataContext, EntityBuilder<TChild>>? childQuery) => throw Unsupported();
 
+    protected virtual bool SupportsGrouping => false;
+
     protected Type ValidateSource(QueryCommand command)
     {
         var type = command.EntityType ?? command.ProjectionExpression?.Parameters.FirstOrDefault()?.Type;
         if (type is null || !type.IsClass || type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null
             || !ReferenceEquals(command.DataContext, this) || command.From is not null
-            || command.Joins is { Length: > 0 } || command.UnionQuery is not null || command.GroupBy is not null
-            || command.Having is not null || command.IsDistinct || command.GroupByWithTotals || command.GroupingSets is not null
+            || command.Joins is { Length: > 0 } || command.UnionQuery is not null
+            || (!SupportsGrouping && (command.GroupBy is not null || command.Having is not null))
+            || command.IsDistinct || command.GroupByWithTotals || command.GroupingSets is not null
             || command.GroupingType != GroupingType.None || command.DistinctOn is not null || command.LimitBy is not null
             || command.Paging.HasWithTies || command.ArrayJoinExpressions is { Count: > 0 } || command.Windows is { Count: > 0 }
             || command.ForJsonClause is not null || command.ForXmlClause is not null || command.DocumentMode

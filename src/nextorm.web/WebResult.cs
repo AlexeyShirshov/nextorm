@@ -1,39 +1,59 @@
 using System.Collections;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Xml;
 
 namespace NextORM.Core;
 
 internal sealed record WebExpansion(PropertyInfo Property, string Name, WebMapping Mapping, WebExpansion[] Children,
-    Func<IList>? CollectionFactory)
+    Func<IList>? CollectionFactory, Func<WebCollectionOptions>? CollectionOptions, string[]? Fields)
 {
-    internal static string Render(WebExpansion[] expansions) => string.Join(',', expansions.Select(static e =>
-        e.Children.Length == 0 ? e.Name : e.Name + "($expand=" + Render(e.Children) + ")"));
+    internal static string Render(WebExpansion[] expansions) => string.Join(',', expansions.Select(static expansion =>
+    {
+        var options = new List<string>();
+        if (expansion.CollectionOptions is { } collectionOptions)
+        {
+            var collection = collectionOptions();
+            if (collection.Search is { } search)
+                WebCollectionOptions.ValidateNestedSearch(search);
+            foreach (var (name, value) in collection.Values())
+                if (value is not null)
+                    options.Add("$" + name + "=" + value);
+        }
+        if (expansion.Children.Length != 0)
+            options.Add("$expand=" + Render(expansion.Children));
+        if (expansion.Fields is { } fields)
+            options.Add("$select=" + string.Join(',', fields));
+        return options.Count == 0 ? expansion.Name : expansion.Name + "(" + string.Join(';', options) + ")";
+    }));
 }
 
 internal static class WebResult
 {
     internal static async Task<List<T>> Collect<T>(WebContext context, Uri url, int? take,
-        Func<JsonElement, Uri, WebReadBudget, CancellationToken, ValueTask<T>> materialize, CancellationToken token)
+        Func<JsonElement, Uri, WebReadBudget, CancellationToken, ValueTask<T>> materialize, CancellationToken token,
+        Action<JsonElement>? firstPage = null)
     {
         var result = new List<T>();
-        await foreach (var row in Stream(context, url, take, materialize, token).ConfigureAwait(false))
+        await foreach (var row in Stream(context, url, take, materialize, token, firstPage).ConfigureAwait(false))
             result.Add(row);
         return result;
     }
 
     internal static async IAsyncEnumerable<T> Stream<T>(WebContext context, Uri url, int? take,
         Func<JsonElement, Uri, WebReadBudget, CancellationToken, ValueTask<T>> materialize,
-        [EnumeratorCancellation] CancellationToken token)
+        [EnumeratorCancellation] CancellationToken token, Action<JsonElement>? firstPage = null,
+        string? trustedResourcePath = null)
     {
         token.ThrowIfCancellationRequested();
-        if (take == 0)
+        if (take == 0 && firstPage is null)
             yield break;
 
         using var deadline = new CancellationTokenSource(context.ReadDeadline);
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
-        var pages = ReadPages(context, url, take, materialize, operation.Token).GetAsyncEnumerator();
+        var pages = ReadPages(context, url, take, materialize, firstPage, trustedResourcePath, operation.Token).GetAsyncEnumerator();
         await using var cleanup = pages.ConfigureAwait(false);
         while (true)
         {
@@ -55,6 +75,8 @@ internal static class WebResult
 
     private static async IAsyncEnumerable<T> ReadPages<T>(WebContext context, Uri url, int? take,
         Func<JsonElement, Uri, WebReadBudget, CancellationToken, ValueTask<T>> materialize,
+        Action<JsonElement>? firstPage,
+        string? trustedResourcePath,
         [EnumeratorCancellation] CancellationToken token)
     {
         var count = 0;
@@ -63,6 +85,10 @@ internal static class WebResult
         while (true)
         {
             using var document = await Page(context, url, pages, budget, token).ConfigureAwait(false);
+            firstPage?.Invoke(document.RootElement);
+            firstPage = null;
+            if (take == 0)
+                yield break;
             foreach (var item in Required(document.RootElement, "value").EnumerateArray())
             {
                 budget.StartMaterialization(token);
@@ -72,7 +98,7 @@ internal static class WebResult
                 if (++count == take)
                     yield break;
             }
-            var next = Next(context, document.RootElement, null, url);
+            var next = Next(context, document.RootElement, null, url, trustedResourcePath);
             token.ThrowIfCancellationRequested();
             if (next is null)
                 yield break;
@@ -80,22 +106,72 @@ internal static class WebResult
         }
     }
 
+    internal static long Count(JsonElement page)
+    {
+        if ((!page.TryGetProperty("@odata.count", out var value) && !page.TryGetProperty("@count", out value)) ||
+            value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out var count) || count < 0)
+            throw new InvalidDataException("OData response is missing a non-negative count.");
+        return count;
+    }
+
     internal static object? FieldValue(JsonElement row, string name, Type type)
     {
-        var value = Required(row, name).Deserialize(type);
+        var field = Required(row, name);
+        var scalar = Nullable.GetUnderlyingType(type) ?? type;
+        if (field.ValueKind == JsonValueKind.String)
+        {
+            var text = field.GetString()!;
+            if (scalar == typeof(TimeSpan))
+                return XmlConvert.ToTimeSpan(text);
+            if (scalar == typeof(long))
+                return XmlConvert.ToInt64(text);
+            if (scalar == typeof(decimal))
+                return XmlConvert.ToDecimal(text);
+            if (scalar == typeof(double))
+                return XmlConvert.ToDouble(text);
+            if (scalar == typeof(float))
+                return XmlConvert.ToSingle(text);
+            if (scalar.IsEnum)
+                return Enum.Parse(scalar, text);
+        }
+        var value = field.Deserialize(type);
         if (value is null && type.IsValueType && Nullable.GetUnderlyingType(type) is null)
             throw new InvalidDataException($"OData response returned null for '{name}'.");
         return value;
     }
 
+    internal static Func<JsonElement, TResult> BindProjection<TResult>(LambdaExpression selector, Func<Expression, string> fieldName)
+    {
+        var row = Expression.Parameter(typeof(JsonElement));
+        var body = selector.Body switch
+        {
+            NewExpression n when n.Arguments.Count > 0 => n.Update(n.Arguments.Select(Bind)),
+            MemberInitExpression m when m.NewExpression.Arguments.Count == 0 && m.Bindings.Count != 0 =>
+                m.Update(m.NewExpression, m.Bindings.Select(b => b is MemberAssignment a
+                    ? a.Update(Bind(a.Expression)) : throw SourceDataContext.Unsupported())),
+            _ => Bind(selector.Body)
+        };
+        return Expression.Lambda<Func<JsonElement, TResult>>(Expression.Convert(body, typeof(TResult)), row)
+            .Compile(preferInterpretation: true);
+
+        Expression Bind(Expression expression)
+        {
+            var name = fieldName(expression);
+            var read = ((Func<JsonElement, string, Type, object?>)FieldValue).Method;
+            return Expression.Convert(Expression.Call(read, row, Expression.Constant(name),
+                Expression.Constant(expression.Type, typeof(Type))), expression.Type);
+        }
+    }
+
     internal static async ValueTask<object> Entity(WebContext context, WebMapping mapping, WebExpansion[] expansions,
-        JsonElement row, Uri url, WebReadBudget budget, CancellationToken token)
+        JsonElement row, Uri url, WebReadBudget budget, CancellationToken token, string[]? fields)
     {
         var result = Activator.CreateInstance(mapping.Type)!;
         foreach (var (property, name) in mapping.Properties)
         {
             token.ThrowIfCancellationRequested();
-            if (WebFilter.IsScalar(property.PropertyType) && property.SetMethod is { IsPublic: true })
+            if (WebFilter.IsScalar(property.PropertyType) && property.SetMethod is { IsPublic: true } &&
+                (fields is null || fields.Contains(name, StringComparer.Ordinal)))
                 property.SetValue(result, FieldValue(row, name, property.PropertyType));
         }
         foreach (var expansion in expansions)
@@ -136,19 +212,20 @@ internal static class WebResult
         JsonElement row, Uri url, WebReadBudget budget, CancellationToken token)
     {
         budget.StartMaterialization(token);
-        return Entity(context, expansion.Mapping, expansion.Children, row, url, budget, token);
+        return Entity(context, expansion.Mapping, expansion.Children, row, url, budget, token, expansion.Fields);
     }
 
     private static JsonElement Required(JsonElement entry, string name) => entry.TryGetProperty(name, out var value)
         ? value : throw new InvalidDataException($"OData response is missing '{name}'.");
 
-    private static Uri? Next(WebContext context, JsonElement entry, string? property, Uri page)
+    private static Uri? Next(WebContext context, JsonElement entry, string? property, Uri page, string? trustedResourcePath = null)
     {
-        if (!entry.TryGetProperty(property + "@odata.nextLink", out var value))
+        if (!entry.TryGetProperty(property + "@odata.nextLink", out var value) &&
+            !entry.TryGetProperty(property + "@nextLink", out value))
             return null;
         if (value.ValueKind != JsonValueKind.String)
             throw new InvalidDataException("OData continuation is not a URL string.");
-        return context.Continuation(page, value.GetString()!);
+        return context.Continuation(page, value.GetString()!, trustedResourcePath);
     }
 
     private static async Task<JsonDocument> Page(WebContext context, Uri url, HashSet<Uri> pages, WebReadBudget budget, CancellationToken token)

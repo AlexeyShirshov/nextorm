@@ -34,6 +34,7 @@ internal sealed class ODataService : IAsyncDisposable
         model.EntitySet<RemoteOrder>("AutoPaged");
         model.EntitySet<RemoteLine>("Lines");
         model.EntitySet<RemoteProduct>("Products");
+        model.EnumType<RemoteOrderState>().Namespace = "TestModel";
         builder.Services.AddControllers().AddApplicationPart(typeof(OrdersController).Assembly).AddOData(options => options
             .AddRouteComponents("odata", model.GetEdmModel(), ODataVersion.V4,
                 services => services.AddSingleton<ISearchBinder, OrderSearchBinder>())
@@ -43,7 +44,7 @@ internal sealed class ODataService : IAsyncDisposable
         app.Use(async (ctx, next) =>
         {
             var request = ctx.Request;
-            fixture.Reads.Enqueue(new(request.Method, request.Path.Value!, request.Query.ToDictionary(
+            fixture.Reads.Enqueue(new(request.Method, request.Path.Value!, request.Headers["OData-Version"].ToString(), request.Query.ToDictionary(
                 pair => pair.Key, pair => pair.Value.ToArray())));
             output.WriteLine($"{request.Method} {request.Path}{request.QueryString}");
             // Metadata is deliberately unavailable for every test.
@@ -60,6 +61,19 @@ internal sealed class ODataService : IAsyncDisposable
             await next(ctx);
         });
         app.MapControllers();
+        app.MapGet("/odata/FindOrder(id={id:int})", (int id) =>
+            Results.Json(new { value = new OrdersController().Get().Where(order => order.Id == id) }));
+        app.MapGet("/odata/ShortAnnotations", () => Results.Text("""
+            {"@count":2,"value":[{"Key":1}],"@nextLink":"ShortAnnotationsNext"}
+            """, "application/json"));
+        app.MapGet("/odata/ShortAnnotationsNext", () => Results.Text("""
+            {"value":[{"Key":2}]}
+            """, "application/json"));
+        app.MapGet("/odata/$all", (HttpRequest request) => Results.Text(request.Query.ContainsKey("$skiptoken") ? """
+            {"value":[2]}
+            """ : """
+            {"value":[1],"@nextLink":"?$skiptoken=next"}
+            """, "application/json"));
         // Fault/paging endpoints model feeds with continuation payloads independently of the OData server's page policy.
         app.MapGet("/odata/Paged", () => Results.Text("""
             {"value":[{"Id":1,"Text":"red apple","Amount":10,"Lines":[{"Id":11,"Quantity":3,"Product":{"Id":111,"Name":"A"}}],"Lines@odata.nextLink":"ChildPage"}],"@odata.nextLink":"RootPage"}
@@ -103,16 +117,16 @@ internal sealed class ODataService : IAsyncDisposable
     }
 }
 
-internal sealed record CapturedRead(string Method, string Path, Dictionary<string, string?[]> Options);
+internal sealed record CapturedRead(string Method, string Path, string Version, Dictionary<string, string?[]> Options);
 
 public sealed class OrdersController : ODataController
 {
     [EnableQuery(MaxExpansionDepth = 2)]
     public IQueryable<RemoteOrder> Get() => new[]
     {
-        new RemoteOrder { Id = 1, Amount = 10, Text = "red apple", Lines = [] },
+        new RemoteOrder { Id = 1, Amount = 10, Text = "red apple", State = RemoteOrderState.Open, Lines = [] },
         new RemoteOrder { Id = 2, Amount = 20, Text = "blue", Lines = [new RemoteLine { Id = 20, Quantity = 8 }] },
-        new RemoteOrder { Id = 3, Amount = 30, Text = "red apple green", Lines = [
+        new RemoteOrder { Id = 3, Amount = 30, Text = "red apple green", State = RemoteOrderState.Open | RemoteOrderState.Priority, Lines = [
             new RemoteLine { Id = 30, Quantity = 15, Product = new RemoteProduct { Id = 300, Name = "Part" } }] },
         new RemoteOrder { Id = 4, Amount = 40, Text = "orange", Lines = [] }
     }.Reverse().AsQueryable();
@@ -129,7 +143,17 @@ public sealed class RemoteOrder
     public int Id { get; set; }
     public decimal Amount { get; set; }
     public string Text { get; set; } = "";
+    public RemoteOrderState State { get; set; }
     public List<RemoteLine> Lines { get; set; } = [];
+}
+
+[Flags]
+[ODataTypeName("TestModel.RemoteOrderState")]
+public enum RemoteOrderState
+{
+    None = 0,
+    Open = 1,
+    Priority = 2
 }
 
 public sealed class RemoteLine
@@ -150,6 +174,12 @@ internal sealed class OrderSearchBinder : ISearchBinder
 {
     public Expression BindSearch(SearchClause searchClause, QueryBinderContext context)
     {
+        if (context.ElementClrType == typeof(RemoteLine))
+        {
+            Expression<Func<RemoteLine, bool>> lines = line => Matches(searchClause.Expression,
+                line.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return lines;
+        }
         Expression<Func<RemoteOrder, bool>> result = order => Matches(searchClause.Expression, order.Text);
         return result;
     }

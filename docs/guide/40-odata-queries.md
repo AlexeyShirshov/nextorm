@@ -77,6 +77,20 @@ entities. It doesn't accept paging or eager loading. `AnyAsync()` checks for
 existence by requesting at most one matching item and doesn't accept eager
 loading.
 
+To request the rows and the total in the same collection response, use
+`ToListWithCount()`:
+
+```csharp
+var (rows, totalCount) = await matches
+    .OrderBy(order => order.Id)
+    .Offset(10)
+    .Limit(10)
+    .ToListWithCount();
+```
+
+The provider sends `$count=true`. The total reflects the filter and search
+before pagination. The rows can still span multiple response pages.
+
 ## Query related data
 
 Use the same metadata mapping for properties of related types. The names in
@@ -97,20 +111,82 @@ var withLines = await orders
     .ToListAsync();
 ```
 
-The child configuration can request further expansions but can't filter,
-sort, search, or page child results. `Select` accepts mapped scalar fields,
-doesn't compute CLR expressions, and can't be combined with `LoadWith`.
 For this example, the expansion sent to the service is
 `$expand=Lines($expand=Product)` if the mapped names are `Lines` and `Product`.
+For a collection navigation, you can also use `Where`, `OrderBy`, `Search`,
+and paging in the child query if the service supports those options. Use
+`SelectFields` inside `LoadWith` to choose the child's scalar properties.
+Properties you omit keep their CLR defaults. You can also use `SelectFields`
+on the root query; `Select` creates a separate result shape and can't be
+combined with `LoadWith`.
+
+## Compute and aggregate on the service
+
+Use `Select` to return mapped fields and scalar computations in one result:
+
+```csharp
+var adjusted = await orders
+    .Select(order => new { order.Id, Adjusted = order.Total * 1.05m })
+    .ToListAsync();
+```
+
+The provider requests the calculated value through `$compute`. To group by
+mapped scalar fields, use `GroupBy` and common aggregates such as
+`SqlFunctions.Sql.sum`, `avg`, `min`, or `max` in the projection. The provider
+translates the grouping and aggregates to `$apply`. For an explicit OData
+transformation pipeline, use `web.From<Order>().Apply<TResult>(pipeline)`
+with a `WebContext`. Map the result type's JSON names to the aliases returned
+by the service.
+
+## Use service-specific OData features
+
+The context targets OData 4.0 by default. Pass `new Version(4, 1)` to
+`UseOData` or the `WebContext` constructor to send OData `4.01` headers and
+use 4.01 expression syntax, such as `in` for collection membership. Query
+options and functions still depend on the service's capabilities.
+
+To call a function with mapped fields and captured values, use
+`ODataFunctions.Call<TResult>` in a scalar expression. Pass arguments with
+`ODataFunctions.Parameter` when a service-defined function expects names.
+Use `ODataFunctions.CallBound<TResult>` for a function bound to a mapped
+resource, or use a canonical function name such as `geo.distance` with `Call`.
+Use `ODataFunctions.Expression<TResult>` for trusted OData syntax that has
+no direct C# translation.
+
+For enum comparisons and `HasFlag`, annotate the CLR enum with
+`[ODataTypeName("ServiceNamespace.TypeName")]` using its qualified EDM name.
+
+For resource paths such as a key lookup, a function import, or `/$ref`, use
+`WebContext.ReadResource` to read the response body or `ReadCollection<TResult>`
+to stream the items of a JSON collection. Pass a service-relative path and a
+dictionary of unescaped option values. For example, if the service exposes
+`Orders`, you can read a nested count annotation:
+
+```csharp
+using var web = new WebContext(new Uri("https://example.com/odata/"));
+var options = new Dictionary<string, string> { ["$expand"] = "Lines($count=true)" };
+await foreach (var item in web.ReadCollection<System.Text.Json.JsonElement>(
+    "Orders", options))
+{
+    Console.WriteLine(item);
+}
+```
+
+Use trusted OData syntax for the path and option expressions. For typed
+collection items, use the service's JSON property names.
 
 ## How the provider works
 
 The provider translates supported query expressions into OData options:
 `Where` becomes `$filter`, sorting becomes `$orderby`, and `Offset` and
-`Limit` become `$skip` and `$top`. `Select`, `Search`, and `LoadWith` become
-`$select`, `$search`, and `$expand`. Unsupported expressions are rejected
-instead of being evaluated locally. When you reuse a prepared command, the
-provider renders the filter again with the current values of captured variables.
+`Limit` become `$skip` and `$top`. Scalar projections, `Search`, and
+`LoadWith` use `$select`, `$search`, and `$expand`. Use standard C# expressions for supported
+functions. For example, if `Order` has a mapped `Description` field, use
+`order.Description.Contains("pickup")` for a substring filter or
+`order.Description.Length` as a sort key. Use `Any` or `All` to
+filter by a mapped collection. The provider rejects unsupported expressions
+instead of evaluating them locally. When you reuse a prepared command, filters
+and computed projections use the current values of captured variables.
 
 The context owns an HTTP client and sends GET requests. It reads JSON pages
 and maps the selected fields or entities to CLR results. It follows required

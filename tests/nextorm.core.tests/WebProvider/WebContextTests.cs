@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Net.Http;
 using System.Reflection;
+using System.Text.Json;
 using FluentAssertions;
 using EntityMappingVariant = NextORM.Core.MappingVariant;
 
@@ -8,6 +9,187 @@ namespace NextORM.Core.Tests.WebProvider;
 
 public sealed class WebContextTests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task CountAndPageAreReadInOneRequest()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var (rows, count) = await context.From<Order>().Where(order => order.Total > 10)
+            .OrderBy(order => order.Key).Offset(1).Limit(1).ToListWithCount(TestContext.Current.CancellationToken);
+
+        rows.Select(order => order.Key).Should().Equal(3);
+        count.Should().Be(3);
+        var read = Single(service, "/odata/Orders");
+        read.Options["$count"].Should().Equal("true");
+        read.Options["$skip"].Should().Equal("1");
+        read.Options["$top"].Should().Equal("1");
+    }
+
+    [Fact]
+    public async Task SelectComputesScalarExpressionsOnTheService()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var token = TestContext.Current.CancellationToken;
+        var factor = 2m;
+        var query = context.From<Order>().Where(order => order.Key == 1)
+            .Select(order => new { order.Key, Adjusted = order.Total * factor })
+            .PrepareBuffered(cancellationToken: token);
+
+        (await query.ToListAsync(context, token)).Select(row => row.Adjusted).Should().Equal(20m);
+        factor = 3m;
+        (await query.ToListAsync(context, token)).Select(row => row.Adjusted).Should().Equal(30m);
+        service.Reads.Select(read => read.Options["$compute"].Single()).Should()
+            .Equal("(Amount mul 2) as NextormComputed0", "(Amount mul 3) as NextormComputed0");
+    }
+
+    [Fact]
+    public async Task GroupByAndCommonAggregatesUseApply()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var rows = await context.From<Order>().Where(order => order.Key > 1)
+            .GroupBy(order => order.Title)
+            .Select(order => new { order.Title, Total = SqlFunctions.Sql.sum(order.Total) })
+            .ToListAsync(TestContext.Current.CancellationToken);
+
+        rows.Select(row => row.Total).Should().BeEquivalentTo(new[] { 20m, 30m, 40m });
+        Single(service, "/odata/Orders").Options["$apply"].Should()
+            .Equal("filter((Id gt 1))/groupby((Text),aggregate(Amount with sum as NextormAggregate0))");
+    }
+
+    [Fact]
+    public async Task ReadsFunctionResultsAndAnExplicitAggregationPipeline()
+    {
+        await using var service = await ODataService.Start(output);
+        using var web = new WebContext(service.Root);
+        var token = TestContext.Current.CancellationToken;
+        var items = new List<JsonElement>();
+        await foreach (var row in web.ReadCollection<JsonElement>("FindOrder(id=2)", new Dictionary<string, string>(), token))
+            items.Add(row);
+        items.Single().GetProperty("id").GetInt32().Should().Be(2);
+        Single(service, "/odata/FindOrder(id=2)").Method.Should().Be("GET");
+
+        var totals = await web.From<Order>().Where(order => order.Key > 1)
+            .Apply<JsonElement>("aggregate(Amount with sum as Total)").ToList(token);
+        totals.Single().GetProperty("Total").GetDecimal().Should().Be(90);
+        service.Reads.Last().Options["$apply"].Should().Equal("filter((Id gt 1))/aggregate(Amount with sum as Total)");
+    }
+
+    [Fact]
+    public async Task CollectionMembershipUsesStandardCSharpOnOData401()
+    {
+        await using var service = await ODataService.Start(output);
+        using var web = new WebContext(service.Root, new Version(4, 1));
+        var keys = new[] { 1, 3 };
+        var rows = await web.From<Order>().Where(order => keys.Contains(order.Key)).OrderBy(order => order.Key)
+            .Select(order => order.Key).ToList(TestContext.Current.CancellationToken);
+
+        rows.Should().Equal(1, 3);
+        var read = Single(service, "/odata/Orders");
+        read.Version.Should().Be("4.01");
+        read.Options["$filter"].Should().Equal("(Id in (1,3))");
+    }
+
+    [Fact]
+    public async Task SelectFieldsAppliesInsideLoadWithAndLeavesOtherPropertiesAtTheirDefaults()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var orders = await context.From<Order>().Where(order => order.Key == 3)
+            .LoadWith(order => order.Items, child => child.From<Line>().SelectFields(line => line.Key))
+            .ToListAsync(TestContext.Current.CancellationToken);
+
+        var line = orders.Single().Items.Single();
+        line.Key.Should().Be(30);
+        line.Units.Should().Be(0);
+        Single(service, "/odata/Orders").Options["$expand"].Should().Equal("Lines($select=Id)");
+    }
+
+    [Fact]
+    public async Task SearchCanBeSentOnAnExpandedCollection()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        await context.From<Order>().Where(order => order.Key == 3)
+            .LoadWith(order => order.Items, child => child.From<Line>().Search("\"15\""))
+            .ToListAsync(TestContext.Current.CancellationToken);
+
+        Single(service, "/odata/Orders").Options["$expand"].Should().Equal("Lines($search=\"15\")");
+    }
+
+    [Fact]
+    public async Task ReadsShortCountAndContinuationAnnotations()
+    {
+        await using var service = await ODataService.Start(output);
+        using var web = new WebContext(service.Root, new Version(4, 1))
+        {
+            MetadataProvider = new TestMetadataProvider<PagedOrder>("ShortAnnotations"),
+        };
+        var (rows, count) = await web.From<PagedOrder>().ToListWithCount(TestContext.Current.CancellationToken);
+
+        count.Should().Be(2);
+        rows.Select(row => row.Key).Should().Equal(1, 2);
+        service.Reads.Select(read => read.Path).Should().Equal("/odata/ShortAnnotations", "/odata/ShortAnnotationsNext");
+    }
+
+    [Fact]
+    public async Task ExplicitSystemResourceCanFollowItsOwnContinuation()
+    {
+        await using var service = await ODataService.Start(output);
+        using var web = new WebContext(service.Root, new Version(4, 1));
+        var values = new List<int>();
+        await foreach (var value in web.ReadCollection<int>("$all", new Dictionary<string, string>(),
+            TestContext.Current.CancellationToken))
+            values.Add(value);
+
+        values.Should().Equal(1, 2);
+        service.Reads.Select(read => read.Path).Should().Equal("/odata/$all", "/odata/$all");
+    }
+
+    [Fact]
+    public async Task ExplicitODataFunctionsTranslateTheirArguments()
+    {
+        await using var service = await ODataService.Start(output);
+        using var web = new WebContext(service.Root);
+        var substring = "apple";
+        var rows = await web.From<Order>()
+            .Where(order => ODataFunctions.Call<bool>("contains", order.Title, substring))
+            .OrderBy(order => order.Key).Select(order => order.Key).ToList(TestContext.Current.CancellationToken);
+
+        rows.Should().Equal(1, 3);
+        Single(service, "/odata/Orders").Options["$filter"].Should().Equal("contains(Text,'apple')");
+    }
+
+    [Fact]
+    public async Task ReadsNestedCountThroughTheODataCollectionResource()
+    {
+        await using var service = await ODataService.Start(output);
+        using var web = new WebContext(service.Root);
+        var options = new Dictionary<string, string> { ["$filter"] = "Id eq 3", ["$expand"] = "Lines($count=true)" };
+        var rows = new List<JsonElement>();
+        await foreach (var row in web.ReadCollection<JsonElement>("Orders", options, TestContext.Current.CancellationToken))
+            rows.Add(row);
+
+        rows.Single().GetProperty("Lines@odata.count").GetInt64().Should().Be(1);
+        Single(service, "/odata/Orders").Options["$expand"].Should().Equal("Lines($count=true)");
+    }
+
+    [Fact]
+    public async Task EnumEqualityAndHasFlagUseTheQualifiedServiceType()
+    {
+        await using var service = await ODataService.Start(output);
+        using var web = new WebContext(service.Root);
+        var rows = await web.From<StatusOrder>()
+            .Where(order => order.State.HasFlag(RemoteOrderState.Open) && order.State != RemoteOrderState.Open)
+            .ToList(TestContext.Current.CancellationToken);
+
+        rows.Single().Id.Should().Be(3);
+        rows.Single().State.Should().Be(RemoteOrderState.Open | RemoteOrderState.Priority);
+        Single(service, "/odata/Orders").Options["$filter"].Should()
+            .Equal("((State has TestModel.RemoteOrderState'Open') and (State ne TestModel.RemoteOrderState'Open'))");
+    }
+
     [Fact]
     public async Task DataContextTranslatesStandardCommandsAndNestedEagerLoads()
     {
@@ -27,6 +209,54 @@ public sealed class WebContextTests(ITestOutputHelper output)
         service.Reads.First().Options["$select"].Should().Equal("Id");
         service.Reads.First().Options["$filter"].Should().Equal("(Amount gt 10)");
         service.Reads.Last().Options["$expand"].Should().Equal("Lines($expand=Product)");
+    }
+
+    [Fact]
+    public async Task StandardExpressionsAreEvaluatedByTheODataService()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var orders = await context.From<Order>()
+            .Where(order => order.Title.Contains("apple") && order.Total * 2m > 15m &&
+                order.Items.All(line => line.Units > 10))
+            .OrderBy(order => order.Title.Length)
+            .Select(order => order.Key)
+            .ToListAsync(TestContext.Current.CancellationToken);
+
+        orders.Should().Equal(1, 3);
+        var read = Single(service, "/odata/Orders");
+        read.Options["$filter"].Should().Equal(
+            "((contains(Text,'apple') and ((Amount mul 2) gt 15)) and Lines/all(n0:(n0/Quantity gt 10)))");
+        read.Options["$orderby"].Should().Equal("length(Text)");
+    }
+
+    [Fact]
+    public async Task ExpandedCollectionsSupportStandardFilterOrderAndPaging()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var token = TestContext.Current.CancellationToken;
+        var minimum = 10;
+        var query = context.From<Order>().OrderBy(order => order.Key)
+            .LoadWith(order => order.Items, child => child.From<Line>()
+                .Where(line => line.Units > minimum)
+                .OrderBy(line => line.Key)
+                .Limit(1)
+                .LoadWith(line => line.Part))
+            .ToCommand()
+            .PrepareBuffered(cancellationToken: token);
+
+        var orders = await query.ToListAsync(context, token);
+        orders[1].Items.Should().BeEmpty();
+        orders[2].Items.Single().Part!.Label.Should().Be("Part");
+        Single(service, "/odata/Orders").Options["$expand"].Should().Equal(
+            "Lines($filter=(Quantity gt 10);$orderby=Id;$top=1;$expand=Product)");
+
+        minimum = 5;
+        orders = await query.ToListAsync(context, token);
+        orders[1].Items.Single().Units.Should().Be(8);
+        service.Reads.Last().Options["$expand"].Should().Equal(
+            "Lines($filter=(Quantity gt 5);$orderby=Id;$top=1;$expand=Product)");
     }
 
     [Fact]
@@ -227,7 +457,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
         await using var service = await ODataService.Start(output);
         using var web = Client(service);
         var query = web.From<Order>();
-        FluentActions.Invoking(() => query.Select(x => x.Key + 1)).Should().Throw<NotSupportedException>().WithMessage("*mapped scalar fields*");
+        FluentActions.Invoking(() => query.Select(x => x.Items)).Should().Throw<NotSupportedException>().WithMessage("*scalar projection*");
         FluentActions.Invoking(() => query.LoadWith(x => x.Unmapped)).Should().Throw<NotSupportedException>().WithMessage("*not a mapped OData property or navigation*");
         FluentActions.Invoking(() => query.Take(1).Where(x => x.Key > 1)).Should().Throw<NotSupportedException>().WithMessage("*after paging*");
         typeof(WebContext).GetMethods().Concat(query.GetType().GetMethods()).Select(m => m.Name)
@@ -370,6 +600,13 @@ public sealed class WebContextTests(ITestOutputHelper output)
 
         public string GetColumnName(PropertyInfo property, in EntityMappingVariant variant, INamingConvention? convention)
             => _defaults.GetColumnName(property, variant, convention);
+    }
+
+    [Table("Orders")]
+    public sealed class StatusOrder
+    {
+        public int Id { get; set; }
+        public RemoteOrderState State { get; set; }
     }
 
     [Table("Orders")]
