@@ -143,6 +143,30 @@ For an ordinary, non-sharded table, the generator refuses to make an existing nu
 
 Write a manual goose migration that defines how to handle existing `NULL` values. Bring the data into compliance before setting `NOT NULL`. Adding a new nullable non-key column without changing the existing column is still supported.
 
+## Add a foreign key to an existing SQLite column
+
+NextORM does not automatically add a foreign key to an existing SQLite column. For two ordinary, non-sharded, managed tables in the same database, use a manual goose migration to rebuild the child table. The referenced column must be the parent table’s single-column primary key.
+
+Before migrating, back up the database and check that every non-null child key matches a parent row. Resolve incompatible data separately, and prevent writes between the check and the migration. For this example, `child` has no inbound foreign keys, indexes, or triggers. If your table has dependencies, account for them and preserve its other schema objects in the rebuild.
+
+1. Add a manual SQL file at the next version in the existing goose history. With foreign-key enforcement enabled on the migration connection, use the default goose transaction:
+
+   ```sql
+   -- +goose Up
+   CREATE TABLE child_new (
+       Id INTEGER NOT NULL PRIMARY KEY,
+       OwnerId INTEGER NOT NULL,
+       CONSTRAINT fk_owner FOREIGN KEY (OwnerId) REFERENCES parent (Id)
+   );
+   INSERT INTO child_new (Id, OwnerId) SELECT Id, OwnerId FROM child;
+   DROP TABLE child;
+   ALTER TABLE child_new RENAME TO child;
+   ```
+
+2. Apply the manual file with goose against the same database and history. Verify the copied rows, the foreign key metadata, and that `PRAGMA foreign_key_check` returns no rows.
+3. Use `SqliteMigrationHistory.GenerateWithForeignKey` with the full mapping and `new SqliteMigrationForeignKey("fk_owner", "child", "OwnerId", "parent", "Id")` in empty SQL and snapshot directories. Save only the resulting snapshot in the original snapshot directory at the manual migration’s version. Keep the previous versions and do not apply the temporary Initial SQL.
+4. Generate again with the same FK configuration against the original history. The unchanged mapping should produce no migration. Keep the FK configuration for the next supported additive change so the new snapshot retains the relationship.
+
 ## Opt in to a PostgreSQL foreign key
 
 Call `PostgresMigrationHistory.GenerateWithForeignKey` instead of `Generate` and pass
