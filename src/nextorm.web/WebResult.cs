@@ -32,20 +32,22 @@ internal sealed record WebExpansion(PropertyInfo Property, string Name, WebMappi
 
 internal static class WebResult
 {
-    internal static async Task<List<T>> Collect<T>(WebContext context, Uri url, int? take,
+    internal static async Task<List<T>> Collect<T>(WebContext context, WebReadRequest request, int? take,
         Func<JsonElement, Uri, WebReadBudget, CancellationToken, ValueTask<T>> materialize, CancellationToken token,
-        Action<JsonElement>? firstPage = null)
+        Action<JsonElement>? firstPage = null, byte[]? initialPayload = null, WebReadBudget? sharedBudget = null)
     {
         var result = new List<T>();
-        await foreach (var row in Stream(context, url, take, materialize, token, firstPage).ConfigureAwait(false))
+        await foreach (var row in Stream(context, request, take, materialize, token, firstPage,
+            initialPayload: initialPayload, sharedBudget: sharedBudget).ConfigureAwait(false))
             result.Add(row);
         return result;
     }
 
-    internal static async IAsyncEnumerable<T> Stream<T>(WebContext context, Uri url, int? take,
+    internal static async IAsyncEnumerable<T> Stream<T>(WebContext context, WebReadRequest request, int? take,
         Func<JsonElement, Uri, WebReadBudget, CancellationToken, ValueTask<T>> materialize,
         [EnumeratorCancellation] CancellationToken token, Action<JsonElement>? firstPage = null,
-        string? trustedResourcePath = null)
+        string? trustedResourcePath = null, byte[]? initialPayload = null,
+        WebReadBudget? sharedBudget = null)
     {
         token.ThrowIfCancellationRequested();
         if (take == 0 && firstPage is null)
@@ -53,7 +55,8 @@ internal static class WebResult
 
         using var deadline = new CancellationTokenSource(context.ReadDeadline);
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
-        var pages = ReadPages(context, url, take, materialize, firstPage, trustedResourcePath, operation.Token).GetAsyncEnumerator();
+        var pages = ReadPages(context, request, take, materialize, firstPage, trustedResourcePath, initialPayload,
+            sharedBudget, operation.Token).GetAsyncEnumerator();
         await using var cleanup = pages.ConfigureAwait(false);
         while (true)
         {
@@ -73,18 +76,23 @@ internal static class WebResult
         }
     }
 
-    private static async IAsyncEnumerable<T> ReadPages<T>(WebContext context, Uri url, int? take,
+    private static async IAsyncEnumerable<T> ReadPages<T>(WebContext context, WebReadRequest request, int? take,
         Func<JsonElement, Uri, WebReadBudget, CancellationToken, ValueTask<T>> materialize,
         Action<JsonElement>? firstPage,
         string? trustedResourcePath,
+        byte[]? initialPayload,
+        WebReadBudget? sharedBudget,
         [EnumeratorCancellation] CancellationToken token)
     {
         var count = 0;
-        var budget = new WebReadBudget(context.MaterializationLimit);
+        var budget = sharedBudget ?? new WebReadBudget(context.MaterializationLimit);
         var pages = new HashSet<Uri>();
+        var url = request.Url;
         while (true)
         {
-            using var document = await Page(context, url, pages, budget, token).ConfigureAwait(false);
+            using var document = await Page(context, url, pages, budget, token,
+                queryBody: pages.Count == 0 ? request.QueryBody : null, initialPayload: initialPayload).ConfigureAwait(false);
+            initialPayload = null;
             firstPage?.Invoke(document.RootElement);
             firstPage = null;
             if (take == 0)
@@ -228,13 +236,14 @@ internal static class WebResult
         return context.Continuation(page, value.GetString()!, trustedResourcePath);
     }
 
-    private static async Task<JsonDocument> Page(WebContext context, Uri url, HashSet<Uri> pages, WebReadBudget budget, CancellationToken token)
+    private static async Task<JsonDocument> Page(WebContext context, Uri url, HashSet<Uri> pages, WebReadBudget budget,
+        CancellationToken token, string? queryBody = null, byte[]? initialPayload = null)
     {
         token.ThrowIfCancellationRequested();
         if (!pages.Add(url))
             throw new InvalidDataException("OData continuation is cyclic.");
         budget.StartPage();
-        var bytes = await context.Read(url, token).ConfigureAwait(false);
+        var bytes = initialPayload ?? await context.ReadInitial(new WebReadRequest(url, queryBody), token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         budget.AddBytes(bytes.Length);
         return JsonDocument.Parse(bytes);

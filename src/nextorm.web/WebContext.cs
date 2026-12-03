@@ -1,11 +1,12 @@
 using System.Net.Http;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 
 namespace NextORM.Core;
 
 /// <summary>Reads entities from an OData v4 service using standard Nextorm entity metadata.</summary>
-public sealed class WebContext : IDisposable
+public sealed partial class WebContext : IDisposable
 {
     private readonly HttpClient _client;
     private readonly Uri _root;
@@ -14,6 +15,18 @@ public sealed class WebContext : IDisposable
     internal bool Supports401 { get; }
     internal IEntityMetadataProvider MetadataProvider { get; init; } = new DefaultEntityMetadataProvider();
     internal INamingConvention? NamingConvention { get; init; }
+
+    /// <summary>Sends initial query options in the body of OData 4.01 POST requests to /$query.</summary>
+    public bool UseQueryBody
+    {
+        get;
+        init
+        {
+            if (value && !Supports401)
+                throw new NotSupportedException("OData /$query requires OData 4.01.");
+            field = value;
+        }
+    }
 
     /// <summary>Creates a context for a trusted service root. Automatic redirects and cookies are disabled.</summary>
     public WebContext(Uri serviceRoot) : this(serviceRoot, TimeSpan.FromSeconds(60), 10_000)
@@ -54,16 +67,23 @@ public sealed class WebContext : IDisposable
     /// <summary>Reads an OData resource by service-relative path, returning its response body.</summary>
     /// <remarks>Supply a URL-escaped path when it contains reserved characters, and pass option values unescaped.</remarks>
     public Task<byte[]> ReadResource(string path, IReadOnlyDictionary<string, string> options,
-        CancellationToken cancellationToken = default) => ReadWithDeadline(ResourceUri(path, options), cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        var request = QueryRequest(ResourcePath(path), EncodeOptions(options));
+        return ReadWithDeadline(request, cancellationToken);
+    }
 
     /// <summary>Streams a JSON collection resource across continuation pages.</summary>
     /// <remarks>Use response property names on the item type, or use <see cref="JsonElement"/> for dynamic results.</remarks>
     public IAsyncEnumerable<TResult> ReadCollection<TResult>(string path, IReadOnlyDictionary<string, string> options,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => ReadCollection<TResult>(path, options, null, cancellationToken);
+
+    internal IAsyncEnumerable<TResult> ReadCollection<TResult>(string path, IReadOnlyDictionary<string, string> options,
+        bool? useQueryBody, CancellationToken cancellationToken)
     {
-        var uri = ResourceUri(path, options);
-        return WebResult.Stream(this, uri, null, static (row, _, _, _) => ValueTask.FromResult(row.Deserialize<TResult>()!),
-            cancellationToken, trustedResourcePath: uri.AbsolutePath);
+        var request = QueryRequest(ResourcePath(path), EncodeOptions(options), useQueryBody);
+        return WebResult.Stream(this, request, null, static (row, _, _, _) => ValueTask.FromResult(row.Deserialize<TResult>()!),
+            cancellationToken, trustedResourcePath: request.Url.AbsolutePath);
     }
 
     /// <summary>Disposes the owned HTTP client.</summary>
@@ -97,15 +117,28 @@ public sealed class WebContext : IDisposable
 
     internal Uri RequestUri(string relative) => new(_root, relative);
 
-    private Uri ResourceUri(string path, IReadOnlyDictionary<string, string> options)
+    internal WebReadRequest QueryRequest(Uri resource, string query, bool? useQueryBody = null)
+    {
+        if (!(useQueryBody ?? (UseQueryBody && query.Length != 0)))
+            return new(WithQuery(resource, query), null);
+        if (!Supports401)
+            throw new NotSupportedException("OData /$query requires OData 4.01.");
+        return new(resource, query);
+    }
+
+    private Uri ResourcePath(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        ArgumentNullException.ThrowIfNull(options);
         if (path.StartsWith('/') || path.IndexOfAny(['?', '#', '\\']) >= 0 || Uri.TryCreate(path, UriKind.Absolute, out _) ||
             !Uri.TryCreate(_root, path, out var uri) || !IsWithinRoot(uri) ||
             path.Split('/').Any(static segment => Uri.UnescapeDataString(segment) is "." or ".."))
             throw new ArgumentException("Expected an OData resource path relative to the service root.", nameof(path));
+        return uri;
+    }
 
+    private static string EncodeOptions(IReadOnlyDictionary<string, string> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
         var query = new List<string>(options.Count);
         foreach (var (name, value) in options)
         {
@@ -114,8 +147,11 @@ public sealed class WebContext : IDisposable
             WebMapping.ValidateName(name[0] is '$' or '@' ? name[1..] : name);
             query.Add(name + "=" + Uri.EscapeDataString(value));
         }
-        return new UriBuilder(uri) { Query = string.Join('&', query) }.Uri;
+        return string.Join('&', query);
     }
+
+    private static Uri WithQuery(Uri uri, string query) =>
+        query.Length == 0 ? uri : new UriBuilder(uri) { Query = query }.Uri;
 
     internal Uri Continuation(Uri page, string link, string? trustedResourcePath = null)
     {
@@ -132,13 +168,17 @@ public sealed class WebContext : IDisposable
     private static bool IsContinuationPath(string path) => !path.Contains('%') && !path.Contains('\\') &&
         !path.Split('/').Any(static segment => segment.StartsWith('$'));
 
-    internal async Task<byte[]> ReadWithDeadline(Uri uri, CancellationToken cancellationToken)
+    internal Task<byte[]> ReadWithDeadline(WebReadRequest request, CancellationToken cancellationToken) =>
+        WithDeadline(token => ReadInitial(request, token), cancellationToken);
+
+    private async Task<TResult> WithDeadline<TResult>(Func<CancellationToken, Task<TResult>> read, CancellationToken cancellationToken)
     {
         using var deadline = new CancellationTokenSource(ReadDeadline);
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {
-            return await Read(uri, operation.Token).ConfigureAwait(false);
+            operation.Token.ThrowIfCancellationRequested();
+            return await read(operation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (operation.IsCancellationRequested)
         {
@@ -147,14 +187,40 @@ public sealed class WebContext : IDisposable
         }
     }
 
-    internal async Task<byte[]> Read(Uri uri, CancellationToken token)
+    internal Task<byte[]> ReadInitial(WebReadRequest request, CancellationToken token) =>
+        request.QueryBody is { } query ? ReadQueryBody(request.RequestUrl, query, token) : Read(request.Url, token);
+
+    private async Task<byte[]> ReadQueryBody(Uri url, string query, CancellationToken token)
     {
-        // The service is trusted to provide data within its own root, not to choose another destination.
-        using var response = await _client.GetAsync(uri, token).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"OData service rejected the read (HTTP {(int)response.StatusCode}).", null, response.StatusCode);
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(query, Encoding.UTF8, "text/plain")
+        };
+        using var response = await Send(request, token).ConfigureAwait(false);
         return await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
     }
+
+    internal async Task<byte[]> Read(Uri uri, CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        using var response = await Send(request, token).ConfigureAwait(false);
+        return await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
+    }
+
+    private async Task<HttpResponseMessage> Send(HttpRequestMessage request, CancellationToken token)
+    {
+        var response = await _client.SendAsync(request, token).ConfigureAwait(false);
+        if (response.IsSuccessStatusCode)
+            return response;
+        var status = response.StatusCode;
+        response.Dispose();
+        throw new HttpRequestException($"OData service rejected the read (HTTP {(int)status}).", null, status);
+    }
+}
+
+internal readonly record struct WebReadRequest(Uri Url, string? QueryBody)
+{
+    internal Uri RequestUrl => QueryBody is null ? Url : new Uri(Url.AbsoluteUri.TrimEnd('/') + "/$query");
 }
 
 internal sealed class WebMapping(string set, Type type, (PropertyInfo Property, string Name)[] properties)

@@ -1,17 +1,62 @@
 using System.Collections;
 using System.Linq.Expressions;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
 
-internal sealed record WebQueryOptions(string? Search, WebExpansion[] Expansions, LambdaExpression[]? Fields = null)
+internal sealed record WebQueryOptions(string? Search, WebExpansion[] Expansions, LambdaExpression[]? Fields = null,
+    bool? UseQueryBody = null)
 {
     internal static WebQueryOptions Empty { get; } = new(null, []);
 }
 
-internal sealed class WebDataContext(DataContextBuilder options, WebContext web) : SourceDataContext(options)
+internal sealed class WebDataContext(DataContextBuilder options, WebContext web) : SourceDataContext(options), ISourceReadBatch
 {
+    private static readonly MethodInfo BindBatchQueryMethod = typeof(WebDataContext)
+        .GetMethod(nameof(BindBatchQuery), BindingFlags.NonPublic | BindingFlags.Instance)!;
+
     protected override bool SupportsGrouping => true;
+
+    Task<BatchResult> ISourceReadBatch.ExecuteReadBatch(IReadOnlyList<BatchStepSpec> steps, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        var reads = new WebBatchRead[steps.Count];
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var command = steps[i].Query ?? throw new NotSupportedException("An OData batch accepts only read queries.");
+            var entityType = ValidateSource(command);
+            var resultType = command.ResultType ?? command.ProjectionExpression?.ReturnType ?? entityType;
+            reads[i] = (WebBatchRead)BindBatchQueryMethod.MakeGenericMethod(entityType, resultType)
+                .Invoke(this, BindingFlags.DoNotWrapExceptions, binder: null, [command], culture: null)!;
+        }
+        return web.ExecuteBatch(reads, cancellationToken);
+    }
+
+    private WebBatchRead BindBatchQuery<TEntity, TResult>(QueryCommand command) where TEntity : class, new()
+    {
+        if (command.CustomData is not (null or WebQueryOptions))
+            throw Unsupported();
+        var options = command.CustomData as WebQueryOptions;
+        var projection = command.ProjectionExpression;
+        var aggregate = projection?.Body as MethodCallExpression;
+        var count = IsCount(aggregate);
+        if (command.GroupBy is not null || !count && WebAggregation<TResult>.HasAggregate(projection))
+        {
+            if (projection is null || options?.Expansions.Length > 0 ||
+                options?.Search is not null || options?.Fields is not null)
+                throw Unsupported();
+            return new WebAggregation<TResult>(web, web.Mapping(typeof(TEntity)), command, projection).BatchRead();
+        }
+        if (command.Having is not null || projection is not null && options?.Expansions.Length > 0 ||
+            count && !command.Paging.IsEmpty)
+            throw Unsupported();
+        var query = web.From<TEntity>().WithCommand(command.Condition, command.Sorting?.ToArray(), command.Paging, options);
+        if (count)
+            return query.BatchCount<TResult>(aggregate!.Method.Name == "count_big");
+        return query.BatchRead(projection is null ? default : query.BindProjection<TResult>(projection));
+    }
 
     protected override IPreparedQueryCommand<TResult> PrepareRows<TEntity, TResult>(
         QueryCommand command, bool streaming, bool exists)
@@ -113,6 +158,8 @@ internal sealed class WebDataContext(DataContextBuilder options, WebContext web)
                 child.CustomData is not (null or WebQueryOptions))
                 throw Unsupported();
             var options = child.CustomData as WebQueryOptions;
+            if (options?.UseQueryBody is not null)
+                throw new NotSupportedException("Set the OData request method on the parent LoadWith query.");
             var condition = child.Condition;
             var sorting = child.Sorting?.ToArray();
             var paging = child.Paging;

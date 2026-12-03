@@ -188,12 +188,62 @@ filter by a mapped collection. The provider rejects unsupported expressions
 instead of evaluating them locally. When you reuse a prepared command, filters
 and computed projections use the current values of captured variables.
 
-The context owns an HTTP client and sends GET requests. It reads JSON pages
+The context owns an HTTP client. It reads JSON pages
 and maps the selected fields or entities to CLR results. It follows required
 `@odata.nextLink` values for the root result and expanded collections, but
 only on the same origin under the configured service root and on supported
 paths. It doesn't send application credentials or cookies or follow
 redirects. Dispose the context after using it.
+
+## Send query options in the request body
+
+If your OData 4.01 service supports `/$query`, opt in to send the initial
+query options in a `text/plain` POST body. Use this when a filter or other
+option is too long for a URL:
+
+```csharp
+using var context = new DataContextBuilder()
+    .UseOData(serviceRoot, new Version(4, 1), useQueryBody: true)
+    .CreateDataContext();
+
+var rows = await context.From<Order>()
+    .Where(order => order.Total > 10m)
+    .ToListAsync();
+```
+
+For a standalone `WebContext`, set `UseQueryBody = true` when you create it.
+Continuation requests still use GET with the link supplied by the service.
+
+Use `WithQueryBody()` to send only a specific query as POST. You can call it
+on an entity query, a command returned by `Select`, or a `WebQuery` before
+projection. Use `WithQueryBody(false)` to send a specific query as GET even
+when the context defaults to POST.
+
+## Batch multiple reads
+
+Use `CreateBatchBuilder` with `AddQuery` and `ExecuteAsync` to send multiple
+reads in a single `POST /$batch`:
+
+```csharp
+var orders = context.From<Order>();
+var result = await context.CreateBatchBuilder()
+    .AddQuery(orders.Where(order => order.Total > 10m).Select(order => order.Id))
+    .AddQuery(orders.Where(order => order.Total <= 10m).Select(order => order.Id))
+    .ExecuteAsync();
+
+var largerOrders = result.Read<int>();
+var smallerOrders = result.Read<int>();
+```
+
+Matching result sets are returned in query order. OData 4.0 uses multipart
+batches; 4.01 uses JSON batches. Batch operations use GET by default. On
+OData 4.01, add `WithQueryBody()` to a command before `AddQuery` to send
+that operation as `POST /$query` inside the batch. The service must support
+`/$query` within JSON batches.
+If an operation fails, the batch throws with the operation's HTTP status.
+The provider follows continuation links separately when a result set spans
+multiple pages. OData batches support asynchronous buffered reads, including
+the single-result terminal `Query(...).ToListAsync()`.
 
 ## Read limits and failures
 

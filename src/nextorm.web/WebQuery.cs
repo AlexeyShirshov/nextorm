@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Collections;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -18,13 +19,18 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
     private readonly int? _take;
     private readonly WebExpansion[] _expand;
     private readonly string[]? _fields;
+    private readonly bool? _useQueryBody;
 
     internal WebQuery(WebContext context, WebMapping map) : this(context, map, [], null, null, null, null, []) { }
 
     private WebQuery(WebContext context, WebMapping map, string[] filters, string? order, string? search,
-        int? skip, int? take, WebExpansion[] expand, string[]? fields = null) =>
-        (_context, _map, _filters, _order, _search, _skip, _take, _expand, _fields) =
-        (context, map, filters, order, search, skip, take, expand, fields);
+        int? skip, int? take, WebExpansion[] expand, string[]? fields = null, bool? useQueryBody = null) =>
+        (_context, _map, _filters, _order, _search, _skip, _take, _expand, _fields, _useQueryBody) =
+        (context, map, filters, order, search, skip, take, expand, fields, useQueryBody);
+
+    /// <summary>Overrides whether the initial request uses POST to /$query or GET.</summary>
+    public WebQuery<TEntity> WithQueryBody(bool enabled = true) =>
+        new(_context, _map, _filters, _order, _search, _skip, _take, _expand, _fields, enabled);
 
     /// <summary>Filters rows on the service.</summary>
     public WebQuery<TEntity> Where(Expression<Func<TEntity, bool>> predicate)
@@ -32,7 +38,7 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
         ArgumentNullException.ThrowIfNull(predicate);
         BeforePaging();
         return new(_context, _map, [.. _filters, new WebFilter(_context, _map, predicate.Parameters[0]).Render(predicate.Body)],
-            _order, _search, _skip, _take, _expand, _fields);
+            _order, _search, _skip, _take, _expand, _fields, _useQueryBody);
     }
 
     /// <summary>Orders rows by a supported scalar expression on the service.</summary>
@@ -42,7 +48,7 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
         BeforePaging();
         if (_order is not null)
             throw new NotSupportedException("Only one OData OrderBy is supported.");
-        return new(_context, _map, _filters, WebCollectionOptions.SortKey(_context, _map, keySelector), _search, _skip, _take, _expand, _fields);
+        return new(_context, _map, _filters, WebCollectionOptions.SortKey(_context, _map, keySelector), _search, _skip, _take, _expand, _fields, _useQueryBody);
     }
 
     /// <summary>Sends a complete OData search expression to the service.</summary>
@@ -52,7 +58,7 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
         BeforePaging();
         if (_search is not null)
             throw new NotSupportedException("Only one OData Search expression is supported.");
-        return new(_context, _map, _filters, _order, expression, _skip, _take, _expand, _fields);
+        return new(_context, _map, _filters, _order, expression, _skip, _take, _expand, _fields, _useQueryBody);
     }
 
     /// <summary>Skips rows on the service, before Take.</summary>
@@ -61,14 +67,14 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         if (_take.HasValue)
             throw new NotSupportedException("OData Skip after Take is not supported.");
-        return new(_context, _map, _filters, _order, _search, checked((_skip ?? 0) + count), _take, _expand, _fields);
+        return new(_context, _map, _filters, _order, _search, checked((_skip ?? 0) + count), _take, _expand, _fields, _useQueryBody);
     }
 
     /// <summary>Limits the number of rows returned.</summary>
     public WebQuery<TEntity> Take(int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
-        return new(_context, _map, _filters, _order, _search, _skip, Math.Min(_take ?? count, count), _expand, _fields);
+        return new(_context, _map, _filters, _order, _search, _skip, Math.Min(_take ?? count, count), _expand, _fields, _useQueryBody);
     }
 
     /// <summary>Expands a mapped collection and optionally its nested navigations.</summary>
@@ -114,13 +120,15 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
             child = configure(child) ?? throw new NotSupportedException("OData LoadWith child configuration returned no query.");
         if (!ReferenceEquals(child._context, _context))
             throw new NotSupportedException("OData LoadWith requires a query for the mapped navigation.");
+        if (child._useQueryBody is not null)
+            throw new NotSupportedException("Set the OData request method on the parent LoadWith query.");
         var options = child.Options;
         if (!collection && !options.IsEmpty)
             throw new NotSupportedException("OData LoadWith query options require a collection navigation.");
         var expansion = new WebExpansion(property, name, map, child._expand,
             collection ? static () => new List<TChild>() : null,
             options.IsEmpty ? null : () => options, child._fields);
-        return new(_context, _map, _filters, _order, _search, _skip, _take, [.. _expand, expansion], _fields);
+        return new(_context, _map, _filters, _order, _search, _skip, _take, [.. _expand, expansion], _fields, _useQueryBody);
     }
 
     /// <summary>Loads only the selected scalar properties into the entity, including inside LoadWith.</summary>
@@ -129,19 +137,19 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
         ArgumentNullException.ThrowIfNull(selectors);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(selectors.Length);
         return new(_context, _map, _filters, _order, _search, _skip, _take, _expand,
-            WebCollectionOptions.SelectFields(_map, selectors));
+            WebCollectionOptions.SelectFields(_map, selectors), _useQueryBody);
     }
 
     /// <summary>Projects mapped fields and supported scalar expressions on the service.</summary>
     public WebProjection<TResult> Select<TResult>(Expression<Func<TEntity, TResult>> selector)
     {
         var projection = BindProjection<TResult>(selector);
-        return new(token => WebResult.Collect(_context, UriFor(false, _take, projection.Fields, projection.Compute?.Invoke()),
+        return new(token => WebResult.Collect(_context, RequestFor(false, _take, projection.Fields, projection.Compute?.Invoke()),
             _take, (item, _, _, _) => ValueTask.FromResult(projection.Project(item)), token));
     }
 
     internal IAsyncEnumerable<TResult> StreamProjection<TResult>(string fields, string? compute, Func<JsonElement, TResult> project,
-        CancellationToken token) => WebResult.Stream(_context, UriFor(false, _take, fields, compute), _take,
+        CancellationToken token) => WebResult.Stream(_context, RequestFor(false, _take, fields, compute), _take,
         (item, _, _, _) => ValueTask.FromResult(project(item)), token);
 
     internal (string Fields, Func<string>? Compute, Func<JsonElement, TResult> Project) BindProjection<TResult>(LambdaExpression selector)
@@ -182,7 +190,7 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
 
     /// <summary>Reads the projected entity list, including all required continuation pages.</summary>
     public Task<List<TEntity>> ToList(CancellationToken cancellationToken = default) =>
-        WebResult.Collect(_context, UriFor(false, _take, null), _take,
+        WebResult.Collect(_context, RequestFor(false, _take, null), _take,
             async (item, url, budget, token) => (TEntity)await WebResult.Entity(_context, _map, _expand, item, url, budget, token, _fields).ConfigureAwait(false),
             cancellationToken);
 
@@ -190,7 +198,7 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
     public async Task<(IReadOnlyList<TEntity> Rows, long TotalCount)> ToListWithCount(CancellationToken cancellationToken = default)
     {
         long count = 0;
-        var rows = await WebResult.Collect(_context, UriFor(false, _take, null, includeCount: true), _take,
+        var rows = await WebResult.Collect(_context, RequestFor(false, _take, null, includeCount: true), _take,
             async (item, url, budget, token) => (TEntity)await WebResult.Entity(_context, _map, _expand, item, url, budget, token, _fields)
                 .ConfigureAwait(false), cancellationToken, page => count = WebResult.Count(page)).ConfigureAwait(false);
         return (rows, count);
@@ -209,37 +217,67 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
         return new(async token =>
         {
             var rows = new List<TResult>();
-            await foreach (var row in _context.ReadCollection<TResult>(_map.Set, options, token).ConfigureAwait(false))
+            await foreach (var row in _context.ReadCollection<TResult>(_map.Set, options, _useQueryBody, token).ConfigureAwait(false))
                 rows.Add(row);
             return rows;
         });
     }
 
     internal IAsyncEnumerable<TResult> StreamEntities<TResult>(CancellationToken token) =>
-        WebResult.Stream(_context, UriFor(false, _take, null), _take,
+        WebResult.Stream(_context, RequestFor(false, _take, null), _take,
             async (item, url, budget, ct) => (TResult)await WebResult.Entity(_context, _map, _expand, item, url, budget, ct, _fields).ConfigureAwait(false),
             token);
+
+    internal WebBatchRead BatchRead<TResult>((string Fields, Func<string>? Compute, Func<JsonElement, TResult> Project) selector)
+    {
+        var request = RequestFor(false, _take, selector.Fields, selector.Compute?.Invoke(), batch: true);
+        return new(request, typeof(TResult), async (payload, budget, token) => await WebResult.Collect(
+            _context, request, _take, Materialize, token, initialPayload: payload, sharedBudget: budget).ConfigureAwait(false));
+
+        async ValueTask<TResult> Materialize(JsonElement item, Uri page, WebReadBudget budget, CancellationToken token) =>
+            selector.Project is { } project ? project(item) :
+            (TResult)await WebResult.Entity(_context, _map, _expand, item, page, budget, token, _fields).ConfigureAwait(false);
+    }
+
+    internal WebBatchRead BatchCount<TResult>(bool longCount) =>
+        new(RequestFor(true, null, null, batch: true), typeof(TResult), (payload, budget, token) =>
+        {
+            budget.StartPage();
+            budget.AddBytes(payload.Length);
+            budget.StartMaterialization(token);
+            var count = ParseCount(payload);
+            object value = longCount ? (object)count : ToInt32Count(count);
+            return Task.FromResult<IList>(new List<TResult> { (TResult)value });
+        });
 
     internal WebQuery<TEntity> WithCommand(Expression? predicate, Sorting[]? sorting, Paging paging, WebQueryOptions? options)
     {
         var collection = WebCollectionOptions.Translate(_context, _map, predicate, sorting, paging, options?.Search);
         return new(_context, _map, collection.Filter is { } filter ? [filter] : [], collection.Order,
             collection.Search, collection.Skip, collection.Take, options?.Expansions ?? [],
-            options?.Fields is { } fields ? WebCollectionOptions.SelectFields(_map, fields) : null);
+            options?.Fields is { } fields ? WebCollectionOptions.SelectFields(_map, fields) : null, options?.UseQueryBody);
     }
 
     /// <summary>Reads the server's collection count for the filter and search.</summary>
     public async Task<int> Count(CancellationToken cancellationToken = default)
     {
         var count = await LongCount(cancellationToken).ConfigureAwait(false);
-        return count <= int.MaxValue ? (int)count : throw new InvalidDataException("OData count response is not a non-negative Int32.");
+        return ToInt32Count(count);
     }
 
     internal async Task<long> LongCount(CancellationToken cancellationToken)
     {
         if (_skip.HasValue || _take.HasValue || _expand.Length != 0)
             throw new NotSupportedException("OData scalar Count does not support paging or eager loading.");
-        var bytes = await _context.ReadWithDeadline(UriFor(true, null, null), cancellationToken).ConfigureAwait(false);
+        var bytes = await _context.ReadWithDeadline(RequestFor(true, null, null), cancellationToken).ConfigureAwait(false);
+        return ParseCount(bytes);
+    }
+
+    private static int ToInt32Count(long count) => count <= int.MaxValue ? (int)count :
+        throw new InvalidDataException("OData count response is not a non-negative Int32.");
+
+    private static long ParseCount(byte[] bytes)
+    {
         if (!long.TryParse(Encoding.UTF8.GetString(bytes), NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) || count < 0)
             throw new InvalidDataException("OData count response is not a non-negative integer.");
         return count;
@@ -251,11 +289,12 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
         cancellationToken.ThrowIfCancellationRequested();
         if (_expand.Length != 0)
             throw new NotSupportedException("OData Any does not support eager loading.");
-        return _take != 0 && (await WebResult.Collect(_context, UriFor(false, 1, null), 1,
+        return _take != 0 && (await WebResult.Collect(_context, RequestFor(false, 1, null), 1,
             static (_, _, _, _) => ValueTask.FromResult(true), cancellationToken).ConfigureAwait(false)).Count != 0;
     }
 
-    private Uri UriFor(bool count, int? take, string? select, string? compute = null, bool includeCount = false)
+    private WebReadRequest RequestFor(bool count, int? take, string? select, string? compute = null,
+        bool includeCount = false, bool batch = false)
     {
         var options = new List<string>();
         foreach (var (name, value) in (Options with { Take = take }).Values())
@@ -268,7 +307,8 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
             Add("count", includeCount ? "true" : null);
             Add("expand", _expand.Length == 0 ? null : WebExpansion.Render(_expand));
         }
-        return _context.RequestUri(_map.Set + (count ? "/$count" : "") + (options.Count == 0 ? "" : "?" + string.Join('&', options)));
+        return _context.QueryRequest(_context.RequestUri(_map.Set + (count ? "/$count" : "")),
+            string.Join('&', options), _useQueryBody ?? (batch ? false : null));
 
         void Add(string option, string? value)
         {

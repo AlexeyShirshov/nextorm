@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Net;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.OData;
+using Microsoft.AspNetCore.OData.Abstracts;
+using Microsoft.AspNetCore.OData.Batch;
 using Microsoft.AspNetCore.OData.Query;
 using Microsoft.AspNetCore.OData.Query.Expressions;
 using Microsoft.AspNetCore.OData.Routing.Controllers;
@@ -20,11 +23,14 @@ internal sealed class ODataService : IAsyncDisposable
 {
     private readonly WebApplication _app;
     internal ConcurrentQueue<CapturedRead> Reads { get; } = new();
+    internal ConcurrentQueue<string> QueryBodies { get; } = new();
+    internal ConcurrentQueue<JsonElement> JsonBatches { get; } = new();
     internal Uri Root => new(_app.Urls.Single() + "/odata/");
 
     private ODataService(WebApplication app) => _app = app;
 
-    internal static async Task<ODataService> Start(ITestOutputHelper output)
+    internal static async Task<ODataService> Start(ITestOutputHelper output, ODataVersion version = ODataVersion.V4,
+        bool splitJsonBatch = false)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -36,8 +42,9 @@ internal sealed class ODataService : IAsyncDisposable
         model.EntitySet<RemoteProduct>("Products");
         model.EnumType<RemoteOrderState>().Namespace = "TestModel";
         builder.Services.AddControllers().AddApplicationPart(typeof(OrdersController).Assembly).AddOData(options => options
-            .AddRouteComponents("odata", model.GetEdmModel(), ODataVersion.V4,
-                services => services.AddSingleton<ISearchBinder, OrderSearchBinder>())
+            .AddRouteComponents("odata", model.GetEdmModel(), version, services => services
+                .AddSingleton<ISearchBinder, OrderSearchBinder>()
+                .AddSingleton<ODataBatchHandler, DefaultODataBatchHandler>())
             .Select().Filter().OrderBy().Expand().Count().SetMaxTop(100));
         var app = builder.Build();
         var fixture = new ODataService(app);
@@ -47,6 +54,20 @@ internal sealed class ODataService : IAsyncDisposable
             fixture.Reads.Enqueue(new(request.Method, request.Path.Value!, request.Headers["OData-Version"].ToString(), request.Query.ToDictionary(
                 pair => pair.Key, pair => pair.Value.ToArray())));
             output.WriteLine($"{request.Method} {request.Path}{request.QueryString}");
+            if (HttpMethods.IsPost(request.Method) && request.Path.Value!.EndsWith("/$query", StringComparison.Ordinal))
+            {
+                request.EnableBuffering();
+                using var reader = new StreamReader(request.Body, leaveOpen: true);
+                fixture.QueryBodies.Enqueue(await reader.ReadToEndAsync(ctx.RequestAborted));
+                request.Body.Position = 0;
+            }
+            if (HttpMethods.IsPost(request.Method) && request.Path == "/odata/$batch" && request.HasJsonContentType())
+            {
+                request.EnableBuffering();
+                using var payload = await JsonDocument.ParseAsync(request.Body, cancellationToken: ctx.RequestAborted);
+                fixture.JsonBatches.Enqueue(payload.RootElement.Clone());
+                request.Body.Position = 0;
+            }
             // Metadata is deliberately unavailable for every test.
             if (request.Path.Value!.EndsWith("/$metadata", StringComparison.Ordinal))
             {
@@ -58,8 +79,52 @@ internal sealed class ODataService : IAsyncDisposable
                 ctx.Response.StatusCode = 422;
                 return;
             }
+            if (splitJsonBatch && request.Path == "/odata/$batch")
+            {
+                ctx.Response.ContentType = "application/json";
+                await ctx.Response.WriteAsync(HttpMethods.IsPost(request.Method) ? """
+                    {"responses":[{"id":"2","status":200,"body":{"value":[{"Id":2}]}}],"@nextLink":"?$skiptoken=next"}
+                    """ : """
+                    {"responses":[{"id":"1","status":200,"body":{"value":[{"Text":"red apple"}]}}]}
+                    """, ctx.RequestAborted);
+                return;
+            }
             await next(ctx);
         });
+        app.UseODataBatching();
+        if (version == ODataVersion.V401)
+        {
+            app.Use(async (ctx, next) =>
+            {
+                var request = ctx.Request;
+                if (ctx.Features.Get<IODataBatchFeature>() is null || !HttpMethods.IsPost(request.Method) ||
+                    !request.Path.Value!.EndsWith("/$query", StringComparison.Ordinal))
+                {
+                    await next(ctx);
+                    return;
+                }
+
+                // ODataLib 8.4 puts literal quotes around textual JSON batch bodies. The query parser
+                // needs the unquoted text defined by the OData JSON format.
+                var original = request.Body;
+                using var reader = new StreamReader(original, leaveOpen: true);
+                var body = await reader.ReadToEndAsync(ctx.RequestAborted);
+                if (body.Length >= 2 && body[0] == '"' && body[^1] == '"')
+                    body = body[1..^1];
+                using var normalized = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body), writable: false);
+                request.Body = normalized;
+                try
+                {
+                    await next(ctx);
+                }
+                finally
+                {
+                    request.Body = original;
+                }
+            });
+        }
+        app.UseODataQueryRequest();
+        app.UseRouting();
         app.MapControllers();
         app.MapGet("/odata/FindOrder(id={id:int})", (int id) =>
             Results.Json(new { value = new OrdersController().Get().Where(order => order.Id == id) }));

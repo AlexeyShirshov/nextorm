@@ -5,6 +5,36 @@ namespace NextORM.Core;
 /// <summary>Provides OData-specific query operators.</summary>
 public static class ODataQueryExtensions
 {
+    /// <summary>Sends this query's initial request as POST to /$query.</summary>
+    public static EntityBuilder<TEntity> WithQueryBody<TEntity>(this EntityBuilder<TEntity> builder) =>
+        builder.WithQueryBody(true);
+
+    /// <summary>Overrides whether this OData query sends its initial request as POST to /$query.</summary>
+    public static EntityBuilder<TEntity> WithQueryBody<TEntity>(this EntityBuilder<TEntity> builder, bool enabled)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        if (builder.DataProvider is not WebDataContext)
+            throw new NotSupportedException("WithQueryBody requires the OData provider.");
+        var options = builder.SourceQueryOptions as WebQueryOptions ?? WebQueryOptions.Empty;
+        return builder.WithSourceQueryOptions(options with { UseQueryBody = enabled });
+    }
+
+    /// <summary>Copies the OData command so its initial request is POST to /$query.</summary>
+    public static QueryCommand<TResult> WithQueryBody<TResult>(this QueryCommand<TResult> command) =>
+        command.WithQueryBody(true);
+
+    /// <summary>Copies the OData command with a per-request POST or GET override.</summary>
+    public static QueryCommand<TResult> WithQueryBody<TResult>(this QueryCommand<TResult> command, bool enabled)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (command.DataContext is not WebDataContext || command.CustomData is not (null or WebQueryOptions))
+            throw new NotSupportedException("WithQueryBody requires an OData query command.");
+        var options = command.CustomData as WebQueryOptions ?? WebQueryOptions.Empty;
+        var copy = (QueryCommand<TResult>)command.Clone();
+        copy.CustomData = options with { UseQueryBody = enabled };
+        return copy;
+    }
+
     /// <summary>Applies an OData v4 <c>$search</c> expression to an entity query.</summary>
     /// <typeparam name="TEntity">The mapped entity type.</typeparam>
     /// <param name="builder">The query over an OData entity set.</param>

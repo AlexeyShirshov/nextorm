@@ -11,7 +11,12 @@ public static class WebDataContextBuilderExtensions
         UseOData(builder, serviceRoot, new Version(4, 0));
 
     /// <summary>Uses an OData 4.0 or 4.01 service with the context's standard entity metadata.</summary>
-    public static DataContextBuilder UseOData(this DataContextBuilder builder, Uri serviceRoot, Version protocolVersion)
+    public static DataContextBuilder UseOData(this DataContextBuilder builder, Uri serviceRoot, Version protocolVersion) =>
+        UseOData(builder, serviceRoot, protocolVersion, useQueryBody: false);
+
+    /// <summary>Uses OData with optional initial query options sent in the body of a 4.01 POST to /$query.</summary>
+    public static DataContextBuilder UseOData(this DataContextBuilder builder, Uri serviceRoot, Version protocolVersion,
+        bool useQueryBody)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(serviceRoot);
@@ -20,6 +25,7 @@ public static class WebDataContextBuilderExtensions
         {
             MetadataProvider = options.EntityMetadataProvider,
             NamingConvention = options.NamingConvention,
+            UseQueryBody = useQueryBody,
         });
         return builder;
     }

@@ -3,12 +3,188 @@ using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.OData;
 using EntityMappingVariant = NextORM.Core.MappingVariant;
 
 namespace NextORM.Core.Tests.WebProvider;
 
 public sealed class WebContextTests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task BatchCanMixAQueryBodyPostWithAGet()
+    {
+        await using var service = await ODataService.Start(output, ODataVersion.V401);
+        using var context = new DataContextBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataContext();
+        var orders = context.From<Order>();
+        var result = await context.CreateBatchBuilder()
+            .AddQuery(orders.Where(order => order.Key == 2).Select(order => order.Title).WithQueryBody())
+            .AddQuery(orders.Where(order => order.Key > 2).OrderBy(order => order.Key).Select(order => order.Key))
+            .ExecuteAsync(TestContext.Current.CancellationToken);
+
+        result.Read<string>().Should().Equal("blue");
+        result.Read<int>().Should().Equal(3, 4);
+        service.Reads.Should().ContainSingle().Which.Path.Should().Be("/odata/$batch");
+        var requests = service.JsonBatches.Should().ContainSingle().Which.GetProperty("requests");
+        requests[0].GetProperty("method").GetString().Should().Be("POST");
+        requests[0].GetProperty("url").GetString().Should().Be("/odata/Orders/$query");
+        requests[0].GetProperty("body").GetString().Should().Contain("$filter=%28Id%20eq%202%29");
+        requests[1].GetProperty("method").GetString().Should().Be("GET");
+        requests[1].TryGetProperty("body", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CommandOverrideDoesNotChangeTheOriginalCommand()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = new DataContextBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataContext();
+        var query = context.From<Order>().Where(order => order.Key == 2).Select(order => order.Title);
+        var token = TestContext.Current.CancellationToken;
+
+        (await query.WithQueryBody().ToListAsync(token)).Should().Equal("blue");
+        (await query.ToListAsync(token)).Should().Equal("blue");
+        service.Reads.Select(read => (read.Method, read.Path)).Should()
+            .Equal(("POST", "/odata/Orders/$query"), ("GET", "/odata/Orders"));
+    }
+
+    [Fact]
+    public async Task QueryBodyCanBeDisabledForOneQuery()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = new DataContextBuilder()
+            .UseOData(service.Root, new Version(4, 1), useQueryBody: true).CreateDataContext();
+        var token = TestContext.Current.CancellationToken;
+        var orders = context.From<Order>();
+        (await orders.WithQueryBody(false).Where(order => order.Key == 2).Select(order => order.Title).ToListAsync(token))
+            .Should().Equal("blue");
+        (await orders.Where(order => order.Key == 2).Select(order => order.Title).ToListAsync(token)).Should().Equal("blue");
+        service.Reads.Select(read => (read.Method, read.Path)).Should()
+            .Equal(("GET", "/odata/Orders"), ("POST", "/odata/Orders/$query"));
+    }
+
+    [Fact]
+    public async Task QueryBodyOverrideRequiresOData401()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var query = context.From<Order>().WithQueryBody().Select(order => order.Key);
+        var act = () => query.ToListAsync(TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("4.01");
+        service.Reads.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task StandardBatchBuilderSendsReadQueriesInOneODataRequest(int minor)
+    {
+        await using var service = await ODataService.Start(output, minor == 0 ? ODataVersion.V4 : ODataVersion.V401);
+        using var context = new DataContextBuilder().UseOData(service.Root, new Version(4, minor)).CreateDataContext();
+        var source = context.From<Order>();
+        var result = await context.CreateBatchBuilder()
+            .AddQuery(source.Where(order => order.Key == 2).Select(order => order.Title))
+            .AddQuery(source.Where(order => order.Key > 2).OrderBy(order => order.Key).Select(order => order.Key))
+            .AddQuery(source.Where(order => order.Key > 2).Select(_ => SqlFunctions.Sql.count()))
+            .ExecuteAsync(TestContext.Current.CancellationToken);
+
+        result.Read<string>().Should().Equal("blue");
+        result.Read<int>().Should().Equal(3, 4);
+        result.Read<int>().Should().Equal(2);
+        service.Reads.Should().ContainSingle().Which.Should().Match<CapturedRead>(
+            read => read.Method == "POST" && read.Path == "/odata/$batch");
+    }
+
+    [Fact]
+    public async Task JsonBatchResponsesAreMatchedByIdAcrossEnvelopePages()
+    {
+        await using var service = await ODataService.Start(output, ODataVersion.V401, splitJsonBatch: true);
+        using var context = new DataContextBuilder().UseOData(service.Root, new Version(4, 1)).CreateDataContext();
+        var source = context.From<Order>();
+        var result = await context.CreateBatchBuilder()
+            .AddQuery(source.Where(order => order.Key == 1).Select(order => order.Title))
+            .AddQuery(source.Where(order => order.Key == 2).Select(order => order.Key))
+            .ExecuteAsync(TestContext.Current.CancellationToken);
+
+        result.Read<string>().Should().Equal("red apple");
+        result.Read<int>().Should().Equal(2);
+        service.Reads.Select(read => (read.Method, read.Path)).Should()
+            .Equal(("POST", "/odata/$batch"), ("GET", "/odata/$batch"));
+    }
+
+    [Fact]
+    public async Task StandardSingleResultBatchFollowsCollectionContinuations()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var command = context.From<AutoPagedOrder>().OrderBy(order => order.Id).Select(order => order.Id);
+        var rows = await context.CreateBatchBuilder().Query(command).ToListAsync(TestContext.Current.CancellationToken);
+
+        rows.Should().Equal(1, 2, 3, 4);
+        service.Reads.Select(read => (read.Method, read.Path)).Should()
+            .Equal(("POST", "/odata/$batch"), ("GET", "/odata/AutoPaged"));
+    }
+
+    [Fact]
+    public async Task BodyQueryUsesPostOnlyForTheInitialTypedRequest()
+    {
+        await using var service = await ODataService.Start(output);
+        using var web = new WebContext(service.Root, new Version(4, 1))
+        {
+            UseQueryBody = true,
+            MetadataProvider = new TestMetadataProvider<Order>("AutoPaged")
+        };
+        var rows = await web.From<Order>().Where(order => order.Total > 10m).OrderBy(order => order.Key)
+            .Select(order => order.Key).ToList(TestContext.Current.CancellationToken);
+
+        rows.Should().Equal(2, 3, 4);
+        service.Reads.Select(read => (read.Method, read.Path)).Should()
+            .Equal(("POST", "/odata/AutoPaged/$query"), ("GET", "/odata/AutoPaged"));
+        service.Reads.First().Options.Should().BeEmpty();
+        service.QueryBodies.Should().ContainSingle().Which.Should().Contain("$filter=%28Amount%20gt%2010%29");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueryCanSendOptionsLargerThanAnHttpRequestTarget(bool typed)
+    {
+        await using var service = await ODataService.Start(output);
+        using var web = new WebContext(service.Root, new Version(4, 1)) { UseQueryBody = true };
+        var text = new string('x', 80_000);
+        var rows = new List<int>();
+        var token = TestContext.Current.CancellationToken;
+        if (typed)
+            rows = await web.From<Order>().Where(order => order.Title != text).OrderBy(order => order.Key)
+                .Take(1).Select(order => order.Key).ToList(token);
+        else
+        {
+            var options = new Dictionary<string, string> { ["$filter"] = $"Text ne '{text}'", ["$orderby"] = "Id", ["$top"] = "1" };
+            await foreach (var row in web.ReadCollection<JsonElement>("Orders", options, token))
+                rows.Add(row.GetProperty("Id").GetInt32());
+        }
+
+        rows.Should().Equal(1);
+        service.Reads.Should().ContainSingle().Which.Path.Should().Be("/odata/Orders/$query");
+        service.QueryBodies.Should().ContainSingle().Which.Length.Should().BeGreaterThan(80_000);
+    }
+
+    [Fact]
+    public async Task FailedBatchOperationSurfacesItsOwnStatus()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = new DataContextBuilder().UseOData(service.Root).CreateDataContext();
+        var source = context.From<Order>();
+        var batch = context.CreateBatchBuilder()
+            .AddQuery(source.Select(order => order.Key))
+            .AddQuery(source.Limit(101).Select(order => order.Key));
+
+        var act = () => batch.ExecuteAsync(TestContext.Current.CancellationToken);
+        var error = (await act.Should().ThrowAsync<HttpRequestException>()).Which;
+        error.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
+        error.Message.Should().Contain("operation 2");
+        service.Reads.Should().ContainSingle().Which.Path.Should().Be("/odata/$batch");
+    }
+
     [Fact]
     public async Task CountAndPageAreReadInOneRequest()
     {
@@ -607,6 +783,12 @@ public sealed class WebContextTests(ITestOutputHelper output)
     {
         public int Id { get; set; }
         public RemoteOrderState State { get; set; }
+    }
+
+    [Table("AutoPaged")]
+    public sealed class AutoPagedOrder
+    {
+        public int Id { get; set; }
     }
 
     [Table("Orders")]

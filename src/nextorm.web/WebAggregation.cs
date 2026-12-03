@@ -12,6 +12,7 @@ internal sealed class WebAggregation<TResult>
     private readonly Paging _paging;
     private readonly LambdaExpression? _having;
     private readonly string? _order;
+    private readonly bool? _useQueryBody;
     private readonly Func<System.Text.Json.JsonElement, TResult> _project;
     private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _aggregates = new(StringComparer.Ordinal);
@@ -20,6 +21,7 @@ internal sealed class WebAggregation<TResult>
     {
         (_context, _mapping) = (context, mapping);
         (_condition, _paging, _having) = (command.Condition, command.Paging, command.Having);
+        _useQueryBody = (command.CustomData as WebQueryOptions)?.UseQueryBody;
         if (command.GroupBy is { } group)
         {
             var keys = group.Body is NewExpression composite ? composite.Arguments.AsEnumerable() : [group.Body];
@@ -42,18 +44,27 @@ internal sealed class WebAggregation<TResult>
                 var expression = WebCollectionOptions.SortKey(context, mapping, key, item => Bind(item, parameter));
                 return sort.Direction == OrderDirection.Desc ? expression + " desc" : expression;
             }));
-        _ = BuildUri();
+        _ = BuildRequest();
     }
 
     internal IAsyncEnumerable<TResult> Read(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var take = _paging.Limit == 0 ? (int?)null : _paging.Limit;
-        return WebResult.Stream(_context, BuildUri(), take,
+        return WebResult.Stream(_context, BuildRequest(), take,
             (row, _, _, _) => ValueTask.FromResult(_project(row)), token);
     }
 
-    private Uri BuildUri()
+    internal WebBatchRead BatchRead()
+    {
+        var request = BuildRequest(batch: true);
+        var take = _paging.Limit == 0 ? (int?)null : _paging.Limit;
+        return new(request, typeof(TResult), async (payload, budget, token) => await WebResult.Collect(
+            _context, request, take, (item, _, _, _) => ValueTask.FromResult(_project(item)), token,
+            initialPayload: payload, sharedBudget: budget).ConfigureAwait(false));
+    }
+
+    private WebReadRequest BuildRequest(bool batch = false)
     {
         var query = WebCollectionOptions.Translate(_context, _mapping, _condition, null, _paging, null);
         var aggregate = _aggregates.Count == 0 ? null :
@@ -71,7 +82,8 @@ internal sealed class WebAggregation<TResult>
         foreach (var (name, value) in query.Values())
             if (name is "top" or "skip" && value is not null)
                 parameters.Add("$" + name + "=" + value);
-        return _context.RequestUri(_mapping.Set + "?" + string.Join('&', parameters));
+        return _context.QueryRequest(_context.RequestUri(_mapping.Set), string.Join('&', parameters),
+            _useQueryBody ?? (batch ? false : null));
     }
 
     private string RenderHaving(LambdaExpression having, bool register)
