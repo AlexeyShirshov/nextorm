@@ -2,6 +2,14 @@
 
 Install `nextorm.mongodb` and register an `IMongoDatabase` from the official MongoDB driver. Reuse the client across contexts; disposing a NextORM context does not dispose the client.
 
+## Databases, collections, and C# types
+
+A **collection** is a named group of BSON documents in a MongoDB database. Think of it as a table in SQL: each document is like a row, with named fields.
+
+In this example, `client.GetDatabase("app")` selects the `app` database, and `Product` is the C# type that describes one product. NextORM uses the type name as the collection name by default, so `From<Product>()` reads from the `Product` collection in `app`. The insert, update, and delete builders for `Product` use the same collection. If you already store products in a collection named `products`, apply `[Table("products")]` from `System.ComponentModel.DataAnnotations.Schema` to the class.
+
+Run the following example to insert, read, update, and delete one product:
+
 ```csharp
 using System.ComponentModel.DataAnnotations;
 using MongoDB.Driver;
@@ -25,6 +33,14 @@ public sealed class Product
     public string Name { get; set; } = "";
 }
 ```
+
+If the `Product` collection doesn't exist, MongoDB creates it on the first successful insert. The document looks like this immediately after `Insert()`:
+
+```json
+{ "_id": "P1", "Name": "Pen" }
+```
+
+NextORM maps `Code` to `_id` because `Code` has `[Key]`. The query reads `Name` and returns `"Pen"`; the final call deletes the document.
 
 ## Supported operations
 
