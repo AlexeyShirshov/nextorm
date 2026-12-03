@@ -156,6 +156,26 @@ Back up the database and pause writes to `stock` until the migration finishes. M
 3. Map `reorder_level` as a required column. Use `MySqlMigrationHistory.Generate` with the complete updated mapping and the same MySQL options in empty SQL and snapshot directories. Copy only the resulting snapshot to the original snapshot directory under the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL. A foreign key created only in manual SQL stays outside generator management.
 4. Generate against the original history with the aligned mapping. Expect no migration. The next supported additive change uses the next version without recreating the column or manual foreign key or repeating the backfill.
 
+## Add a required column to a populated MariaDB table
+
+Use a manual goose migration to add a non-key `INT NOT NULL` column to an ordinary, non-sharded InnoDB table. NextORM doesn't choose the value for existing rows or generate the backfill.
+
+Back up the database and pause writes to `stock` until the migration finishes. MariaDB DDL implicitly commits: if a statement fails, inspect the schema and data before retrying rather than assuming goose rolled back the preceding statements.
+
+1. Choose a value for existing rows. In the next SQL file in the existing goose history, add the column as nullable, fill it, then enforce `NOT NULL`. This example assigns `10` without creating a permanent default:
+
+   ```sql
+   -- +goose NO TRANSACTION
+   -- +goose Up
+   ALTER TABLE stock ADD COLUMN reorder_level INT NULL;
+   UPDATE stock SET reorder_level = 10;
+   ALTER TABLE stock MODIFY COLUMN reorder_level INT NOT NULL;
+   ```
+
+2. Apply the file with goose to the same database. Verify that all existing rows have `reorder_level = 10`, their previous values and any existing manual foreign key remain intact, and the column has no server default. Supply a value on future inserts.
+3. Map `reorder_level` as a required column. Use `MariaDbMigrationHistory.Generate` with the complete updated mapping and the same MariaDB options in empty SQL and snapshot directories. Copy only the resulting snapshot to the original snapshot directory under the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL. A foreign key created only in manual SQL stays outside generator management.
+4. Generate against the original history with the aligned mapping. Expect no migration. The next supported additive change uses the next version without recreating the column or manual foreign key or repeating the backfill.
+
 ## Convert an existing MySQL or MariaDB TEXT column to INT
 
 For an ordinary, non-sharded MySQL or MariaDB table that uses InnoDB, migration generation refuses to change an existing non-key column from `TEXT` to `INT` when no conversion rule is supplied and the other column properties stay the same. The diagnostic names the table and column. Generation does not query the database or create a migration or snapshot for the refused change.
