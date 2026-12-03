@@ -14,6 +14,12 @@ public abstract class SqlDialectBase : ISqlDialect
 {
     internal virtual bool SupportsWindowNullTreatment => false;
 
+    internal virtual bool SupportsSqlServerSpatial => false;
+
+    internal virtual object NormalizeSpatialParameterValue(object value) => value;
+
+    internal virtual string FormatValueParameter(string placeholder, object? value) => placeholder;
+
     internal virtual bool SupportsMembershipArray(Type elementType) => false;
 
     internal virtual int GetParameterLimit(DbConnection connection) => int.MaxValue;

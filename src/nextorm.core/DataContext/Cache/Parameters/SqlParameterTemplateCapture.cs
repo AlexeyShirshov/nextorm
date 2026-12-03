@@ -183,7 +183,8 @@ internal static class SqlParameterEmission
             return;
         }
 
-        var placeholder = dialect.MakeParam(parameter.Name);
+        var token = dialect.MakeParam(parameter.Name);
+        var placeholder = dialect is SqlDialectBase provider ? provider.FormatValueParameter(token, parameter.Value) : token;
 
         if (recorder is not null)
         {
@@ -220,7 +221,8 @@ internal static class SqlParameterEmission
         if (paramMode)
             return null;
 
-        var placeholder = dialect.MakeParam(parameter.Name);
+        var token = dialect.MakeParam(parameter.Name);
+        var placeholder = dialect is SqlDialectBase provider ? provider.FormatValueParameter(token, parameter.Value) : token;
         var bindingId = BindingIdOf(parameters, parameter);
         if (bindingId >= 0)
             fragment.RecordPlaceholder(bindingId, role, placeholder);

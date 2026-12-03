@@ -1053,6 +1053,10 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     }
 
     public TResult? ExecuteScalar<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, ReadOnlySpan<object?> @params, bool throwIfNull)
+        => ExecuteScalar(preparedQueryCommand, @params, throwIfNull, allowDatabaseNull: false);
+
+    private TResult? ExecuteScalar<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand,
+        ReadOnlySpan<object?> @params, bool throwIfNull, bool allowDatabaseNull)
     {
         if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
         {
@@ -1086,17 +1090,14 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             }
         }
 
-        if (r is TResult res) return res;
-        if (r is null or DBNull)
-        {
-            if (throwIfNull) throw new InvalidOperationException();
-            return default;
-        }
-
-        return ConvertScalar<TResult>(r);
+        return ResolveScalar<TResult>(r, throwIfNull, allowDatabaseNull);
     }
 
-    public async Task<TResult?> ExecuteScalar<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, bool throwIfNull, CancellationToken cancellationToken)
+    public Task<TResult?> ExecuteScalar<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, bool throwIfNull, CancellationToken cancellationToken)
+        => ExecuteScalar(preparedQueryCommand, @params, throwIfNull, allowDatabaseNull: false, cancellationToken);
+
+    private async Task<TResult?> ExecuteScalar<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand,
+        object[]? @params, bool throwIfNull, bool allowDatabaseNull, CancellationToken cancellationToken)
     {
         if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
         {
@@ -1130,14 +1131,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             }
         }
 
-        if (r is TResult res) return res;
-        if (r is null or DBNull)
-        {
-            if (throwIfNull) throw new InvalidOperationException();
-            return default;
-        }
-
-        return ConvertScalar<TResult>(r);
+        return ResolveScalar<TResult>(r, throwIfNull, allowDatabaseNull);
     }
 
     [Conditional("DEBUG")]
@@ -1281,6 +1275,26 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         }
     }
 
+    private TResult? ResolveScalar<TResult>(object? value, bool throwIfNull, bool allowDatabaseNull)
+    {
+        // DbCommand.ExecuteScalar distinguishes an empty result (null) and a SQL NULL (DBNull).
+        // Cardinality terminals may accept the latter; direct ExecuteScalar keeps its null policy.
+        if (allowDatabaseNull && value is DBNull && default(TResult) is null)
+            return default;
+
+        if (value is TResult result)
+            return result;
+
+        if (value is null or DBNull)
+        {
+            if (throwIfNull)
+                throw new InvalidOperationException();
+            return default;
+        }
+
+        return ConvertScalar<TResult>(value);
+    }
+
     public TResult First<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, ReadOnlySpan<object?> @params)
     {
         if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
@@ -1290,7 +1304,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         // Scalar mode: no row mapper was compiled, read the value directly.
         var mapper = GetInvocationMapper(preparedQueryCommand, compiledQuery);
         if (mapper is null)
-            return ExecuteScalar<TResult>(preparedQueryCommand, @params, true)!;
+            return ExecuteScalar<TResult>(preparedQueryCommand, @params, throwIfNull: true, allowDatabaseNull: true)!;
 
         if (compiledQuery.PendingBatch is { } batch)
         {
@@ -1313,7 +1327,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         // Scalar mode: no row mapper was compiled, read the value directly.
         var mapper = GetInvocationMapper(preparedQueryCommand, compiledQuery);
         if (mapper is null)
-            return (await ExecuteScalar<TResult>(preparedQueryCommand, @params, true, cancellationToken))!;
+            return (await ExecuteScalar<TResult>(preparedQueryCommand, @params, throwIfNull: true, allowDatabaseNull: true, cancellationToken).ConfigureAwait(false))!;
 
         if (compiledQuery.PendingBatch is { } batch)
         {

@@ -1720,7 +1720,8 @@ internal static class SqlMutationBuilder
             return;
         }
 
-        var placeholder = dialect.MakeParam(name);
+        var token = dialect.MakeParam(name);
+        var placeholder = dialect is SqlDialectBase provider ? provider.FormatValueParameter(token, finalValue) : token;
         if (recorder is not null)
         {
             recorder.AdvanceTo(writer.Length);

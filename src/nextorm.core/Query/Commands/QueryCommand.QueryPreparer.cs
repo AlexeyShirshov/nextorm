@@ -93,8 +93,6 @@ public partial class QueryCommand
 #if DEBUG
             if (cmd.Logger?.IsEnabled(LogLevel.Debug) ?? false) cmd.Logger.LogDebug("Preparing command");
 #endif
-            cmd.OneColumn = false;
-
             var srcType = cmd._srcType;
             if (srcType is null)
             {
@@ -653,6 +651,11 @@ public partial class QueryCommand
     private static (SelectExpression[]?, int) PrepareColumns(QueryCommand cmd, bool noHash, Type? srcType, CancellationToken cancellationToken)
         {
             var selectList = cmd._selectList;
+            // A reused select list already carries its scalar/row shape. Reset the flag only
+            // when preparing a new list or when the caller is ignoring columns altogether.
+            if (selectList is null || cmd.IgnoreColumns)
+                cmd.OneColumn = false;
+
             int columnsPlanHash = 7;
             if (selectList is null && !cmd.IgnoreColumns)
             {
@@ -985,6 +988,11 @@ public partial class QueryCommand
                         }
                     }
                     else if (TypeFacts.IsSingleColumnProjection(cmd._exp.Body.Type)
+                         // Boxing a scalar changes the CLR result type, not the SQL column shape.
+                         || (cmd._exp.Body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked,
+                                 Type: var boxedType, Method: null } boxed
+                             && boxedType == typeof(object)
+                             && TypeFacts.IsSingleColumnProjection(boxed.Operand.Type))
                          || (cmd._exp.Body is MemberExpression { Member.DeclaringType: { IsGenericType: true } owner }
                              && owner.GetGenericTypeDefinition() == typeof(SqlFunctions.IRangeMinusMultiRow<>))
                         || bodyIsStreaming
@@ -997,7 +1005,13 @@ public partial class QueryCommand
                         var selectExp = innerQueryVisitor.Visit(cmd._exp);
                         var (scalarDurationUnit, scalarDurationPrecision) = ResolveDuration(srcMetadata, cmd._exp.Body);
 
-                        var selExp = new SelectExpression(cmd._exp.Body.Type)
+                        // SQL supplies the operand type; the mapper boxes the result after null handling.
+                        var columnType = cmd._exp.Body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked,
+                                Type: var boxedResultType, Method: null } conversion
+                            && boxedResultType == typeof(object) && TypeFacts.IsSingleColumnProjection(conversion.Operand.Type)
+                                ? conversion.Operand.Type
+                                : cmd._exp.Body.Type;
+                        var selExp = new SelectExpression(columnType)
                         {
                             // The output alias of a direct member projection (x.Id) is the member name;
                             // storing it lets a typed CTE read over this shape resolve the member by its

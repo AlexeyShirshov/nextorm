@@ -6,6 +6,41 @@
 
 **Prerequisites:** [Querying and projections](../../engine/index.md) · [SQL Server provider](../../connecting-providers/sqlserver.md)
 
+## Spatial columns
+
+Map a SQL Server `geometry` column to `SqlServerGeometry` and a `geography` column to
+`SqlServerGeography`. Construct either value from a NetTopologySuite geometry such as a `Point`
+or `Polygon`; set its `SRID` explicitly. Nextorm binds geometry as a native UDT and lets SQL Server construct geography from
+a binary parameter. It reads both column types back into their respective wrappers. Use `Srid` to inspect the identifier and `ToGeometry()` to extract the value.
+
+`Distance`, `Intersects`, `Contains`, and `Within` call `STDistance`, `STIntersects`, `STContains`,
+and `STWithin` in SQL Server. They work in filters and projections. The results are nullable:
+SQL Server returns `NULL` for a null operand or mismatched SRIDs. Use `== true` to keep only matches
+in a predicate. Other providers reject translation of these methods.
+
+`geometry` uses planar X/Y and distance in the units of that coordinate system. For `geography`,
+NetTopologySuite uses X = longitude, Y = latitude; SQL Server's `geography::Point` takes latitude
+first. Distance uses the units defined by the SRID (metres for 4326). Geography ring winding defines
+the enclosed region; reversing a ring is not a harmless normalization.
+
+Given a `Place` entity with a `SqlServerGeography? Location`, sort on SQL Server by distance:
+
+```csharp
+using NetTopologySuite.Geometries;
+using NextORM.SqlServer;
+
+var origin = new SqlServerGeography(new Point(-122.13, 47.64) { SRID = 4326 });
+var nearest = dataContext.From<Place>()
+    .Where(place => place.Location.Distance(origin) != null)
+    .OrderBy(place => place.Location.Distance(origin))
+    .Select(place => new { place.Id, Meters = place.Location.Distance(origin) })
+    .ToList();
+```
+
+The distinction between planar and geodetic data, explicit SRIDs, and the operation names can be
+reused by other spatial providers. The wrappers, UDT serialization, native method syntax, and
+SQL Server null and distance semantics are SQL Server-specific. This does not enable PostGIS or other providers.
+
 ## `CHOOSE`
 
 `SqlFunctions.SqlServer.choose(index, v1, v2, ...)` renders `CHOOSE(index, v1, v2, ...)`, gated by
