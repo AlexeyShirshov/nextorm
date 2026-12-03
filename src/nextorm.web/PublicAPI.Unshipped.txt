@@ -1,11 +1,8 @@
 #nullable enable
-NextORM.Core.ODataOptions
-NextORM.Core.ODataOptions.Map<TEntity>(string! entitySet) -> void
 NextORM.Core.ODataQueryExtensions
 NextORM.Core.WebContext
 NextORM.Core.WebContext.Dispose() -> void
 NextORM.Core.WebContext.From<TEntity>() -> NextORM.Core.WebQuery<TEntity!>!
-NextORM.Core.WebContext.Map<TEntity>(string! entitySet) -> void
 NextORM.Core.WebContext.WebContext(System.Uri! serviceRoot) -> void
 NextORM.Core.WebDataContextBuilderExtensions
 NextORM.Core.WebProjection<TResult>
@@ -25,4 +22,4 @@ NextORM.Core.WebQuery<TEntity>.Take(int count) -> NextORM.Core.WebQuery<TEntity!
 NextORM.Core.WebQuery<TEntity>.ToList(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TEntity!>!>!
 NextORM.Core.WebQuery<TEntity>.Where(System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>! predicate) -> NextORM.Core.WebQuery<TEntity!>!
 static NextORM.Core.ODataQueryExtensions.Search<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, string! expression) -> NextORM.Core.EntityBuilder<TEntity>!
-static NextORM.Core.WebDataContextBuilderExtensions.UseOData(this NextORM.Core.DataContextBuilder! builder, System.Uri! serviceRoot, System.Action<NextORM.Core.ODataOptions!>! configure) -> NextORM.Core.DataContextBuilder!
+static NextORM.Core.WebDataContextBuilderExtensions.UseOData(this NextORM.Core.DataContextBuilder! builder, System.Uri! serviceRoot) -> NextORM.Core.DataContextBuilder!

@@ -114,7 +114,7 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
         var child = new WebQuery<TChild>(_context, map);
         if (configure is not null)
             child = configure(child) ?? throw new NotSupportedException("OData LoadWith child configuration returned no query.");
-        if (!ReferenceEquals(child._context, _context) || !ReferenceEquals(child._map, map) || child._filters.Length != 0 || child._search is not null ||
+        if (!ReferenceEquals(child._context, _context) || child._filters.Length != 0 || child._search is not null ||
             child._order is not null || child._take.HasValue || child._skip.HasValue)
             throw new NotSupportedException("Nested OData LoadWith supports only further expansions.");
         var expansion = new WebExpansion(property, name, map, child._expand,

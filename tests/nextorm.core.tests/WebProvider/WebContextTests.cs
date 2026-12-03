@@ -1,6 +1,8 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Net.Http;
-using System.Text.Json.Serialization;
+using System.Reflection;
 using FluentAssertions;
+using EntityMappingVariant = NextORM.Core.MappingVariant;
 
 namespace NextORM.Core.Tests.WebProvider;
 
@@ -10,12 +12,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task DataContextTranslatesStandardCommandsAndNestedEagerLoads()
     {
         await using var service = await ODataService.Start(output);
-        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root, options =>
-        {
-            options.Map<Order>("Orders");
-            options.Map<Line>("Lines");
-            options.Map<Product>("Products");
-        }).CreateDataContext();
+        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root).CreateDataContext();
         var token = TestContext.Current.CancellationToken;
         var source = context.From<Order>();
         QueryCommand<int> command = source.Where(x => x.Total > 10m).OrderBy(x => x.Key)
@@ -28,6 +25,7 @@ public sealed class WebContextTests(ITestOutputHelper output)
         rows[2].Items.Single().Part!.Label.Should().Be("Part");
         service.Reads.Select(read => read.Path).Should().Equal("/odata/Orders", "/odata/Orders/$count", "/odata/Orders", "/odata/Orders");
         service.Reads.First().Options["$select"].Should().Equal("Id");
+        service.Reads.First().Options["$filter"].Should().Equal("(Amount gt 10)");
         service.Reads.Last().Options["$expand"].Should().Equal("Lines($expand=Product)");
     }
 
@@ -35,12 +33,13 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task DataContextStreamsPagesAndReusesPreparedCommandsWithCurrentFilters()
     {
         await using var service = await ODataService.Start(output);
-        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root,
-            options => options.Map<Order>("AutoPaged")).CreateDataContext();
+        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root).CreateDataContext();
         var token = TestContext.Current.CancellationToken;
         var minimum = 0;
         const string search = "\"red apple\" OR blue";
-        var command = context.From<Order>().Where(x => x.Key > minimum).Search(search)
+        var orders = context.From<PagedOrder>(configEntity: mapping => mapping
+            .Table("AutoPaged").Property(order => order.Key).HasColumnName("Id"));
+        var command = orders.Where(x => x.Key > minimum).Search(search)
             .OrderBy(x => x.Key).Select(x => x.Key);
         var prepared = command.PrepareStreaming(cancellationToken: token);
 
@@ -254,8 +253,6 @@ public sealed class WebContextTests(ITestOutputHelper output)
     {
         await using var service = await ODataService.Start(output);
         using var web = new WebContext(service.Root, TimeSpan.FromSeconds(30), limit);
-        web.Map<BudgetRow>("Buffered");
-        web.Map<BudgetChild>("Lines");
         var query = web.From<BudgetRow>();
         if (expand)
             query = query.LoadWith(x => x.Lines);
@@ -268,8 +265,6 @@ public sealed class WebContextTests(ITestOutputHelper output)
             atLimit.Should().HaveCount(expand ? 1 : 2);
             probe.Created.Should().Be(limit);
             using var smaller = new WebContext(service.Root, TimeSpan.FromSeconds(30), limit - 1);
-            smaller.Map<BudgetRow>("Buffered");
-            smaller.Map<BudgetChild>("Lines");
             var bounded = smaller.From<BudgetRow>();
             if (expand)
                 bounded = bounded.LoadWith(x => x.Lines).Take(1);
@@ -288,8 +283,10 @@ public sealed class WebContextTests(ITestOutputHelper output)
     public async Task Continuation_uses_the_deadline_of_the_whole_read()
     {
         await using var service = await ODataService.Start(output);
-        using var web = new WebContext(service.Root, TimeSpan.FromSeconds(1.7), 10);
-        web.Map<BudgetRow>("SlowPaged");
+        using var web = new WebContext(service.Root, TimeSpan.FromSeconds(1.7), 10)
+        {
+            MetadataProvider = new TestMetadataProvider<BudgetRow>("SlowPaged"),
+        };
         var act = () => web.From<BudgetRow>().ToList(TestContext.Current.CancellationToken);
         (await act.Should().ThrowAsync<TimeoutException>()).Which.Message.Should().Contain("OData read deadline");
         service.Reads.Select(r => r.Path).Should().Equal("/odata/SlowPaged", "/odata/SlowNext");
@@ -303,8 +300,6 @@ public sealed class WebContextTests(ITestOutputHelper output)
         await using var service = await ODataService.Start(output);
         using var web = new WebContext(service.Root);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        web.Map<BudgetRow>("Buffered");
-        web.Map<BudgetChild>("Lines");
         var query = web.From<BudgetRow>();
         if (expand)
             query = query.LoadWith(x => x.Lines);
@@ -335,17 +330,18 @@ public sealed class WebContextTests(ITestOutputHelper output)
         }
     }
 
+    [Table("Buffered")]
     public sealed class BudgetRow
     {
         public BudgetRow() => BudgetProbe.Value?.Create();
-        [JsonPropertyName("Id")] public int Id { get; set; }
-        [JsonPropertyName("Lines")] public ICollection<BudgetChild> Lines { get; set; } = [];
+        public int Id { get; set; }
+        public ICollection<BudgetChild> Lines { get; set; } = [];
     }
 
     public sealed class BudgetChild
     {
         public BudgetChild() => BudgetProbe.Value?.Create();
-        [JsonPropertyName("Id")] public int Id { get; set; }
+        public int Id { get; set; }
     }
 
     private static CapturedRead Single(ODataService service, string path)
@@ -356,35 +352,52 @@ public sealed class WebContextTests(ITestOutputHelper output)
         return read;
     }
 
-    private static WebContext Client(ODataService service, string set = "Orders")
+    private static WebContext Client(ODataService service, string? set = null)
     {
-        var context = new WebContext(service.Root);
-        context.Map<Order>(set);
-        context.Map<Line>("Lines");
-        context.Map<Product>("Products");
-        return context;
+        return set is null ? new WebContext(service.Root) : new WebContext(service.Root)
+        {
+            MetadataProvider = new TestMetadataProvider<Order>(set),
+        };
     }
 
+    private sealed class TestMetadataProvider<TEntity>(string table) : IEntityMetadataProvider
+    {
+        private readonly DefaultEntityMetadataProvider _defaults = new();
+        private readonly IEntityMetadata _metadata = new EntityMetadataBuilder<TEntity>().Table(table).Build();
+
+        public IEntityMetadata GetMetadata(Type entityType, in EntityMappingVariant variant)
+            => entityType == typeof(TEntity) ? _metadata : _defaults.GetMetadata(entityType, variant);
+
+        public string GetColumnName(PropertyInfo property, in EntityMappingVariant variant, INamingConvention? convention)
+            => _defaults.GetColumnName(property, variant, convention);
+    }
+
+    [Table("Orders")]
     public sealed class Order
     {
-        [JsonPropertyName("Id")] public int Key { get; set; }
-        [JsonPropertyName("Text")] public string Title { get; set; } = "";
-        [JsonPropertyName("Amount")] public decimal Total { get; set; }
-        [JsonPropertyName("Lines")] public ICollection<Line> Items { get; set; } = [];
-        public Product? Unmapped { get; set; }
+        [Column("Id")] public int Key { get; set; }
+        [Column("Text")] public string Title { get; set; } = "";
+        [Column("Amount")] public decimal Total { get; set; }
+        [Column("Lines")] public ICollection<Line> Items { get; set; } = [];
+        public Product? Unmapped => null;
+    }
+
+    public sealed class PagedOrder
+    {
+        public int Key { get; set; }
     }
 
     public sealed class Line
     {
-        [JsonPropertyName("Id")] public int Key { get; set; }
-        [JsonPropertyName("Quantity")] public int Units { get; set; }
-        [JsonPropertyName("Product")] public Product? Part { get; set; }
+        [Column("Id")] public int Key { get; set; }
+        [Column("Quantity")] public int Units { get; set; }
+        [Column("Product")] public Product? Part { get; set; }
     }
 
     public sealed class Product
     {
-        [JsonPropertyName("Id")] public int Key { get; set; }
-        [JsonPropertyName("Name")] public string Label { get; set; } = "";
-        [JsonPropertyName("Parent")] public Product? Parent { get; set; }
+        [Column("Id")] public int Key { get; set; }
+        [Column("Name")] public string Label { get; set; } = "";
+        public Product? Parent { get; set; }
     }
 }

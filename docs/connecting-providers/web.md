@@ -8,8 +8,8 @@ dotnet add package nextorm.web
 
 Import `NextORM.Core` and call `UseOData` on a `DataContextBuilder`. Pass the
 base URL of a trusted service, preferably HTTPS, without an entity-set name,
-credentials, query string, or fragment. Register each model with
-`Map<T>(entitySet)`.
+credentials, query string, or fragment. Map models using the standard Nextorm
+entity metadata.
 
 If you used `WebContext` or `WebQuery<T>` from the core package, add
 `nextorm.web` and rebuild. These types keep the `NextORM.Core` namespace.

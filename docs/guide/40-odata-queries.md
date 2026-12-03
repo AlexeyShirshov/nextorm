@@ -8,14 +8,11 @@ before returning it. The provider is a read-only client for OData v4.
 
 Before running the examples, [install and configure the web provider](../connecting-providers/web.md).
 
-Register each CLR model with
-`Map<T>(entitySet)`, where the *entity set* is a named collection exposed by
-the service, such as `Orders`.
-
-Use a class with a public parameterless constructor. Mark the public writable
-scalar properties and navigations you want to map with `JsonPropertyName`.
-Use the exact service names, even if the CLR property names differ. The
-provider uses this mapping and doesn't fetch `/$metadata`.
+Use a class with a public parameterless constructor and public writable
+properties. The web provider uses the standard Nextorm entity metadata for
+names. Use `[Table]` to specify the *entity set*, a named collection such as
+`Orders`, and `[Column]` for mapped properties whose service names differ
+from their CLR names. You can also configure these names using fluent mapping.
 
 ## Query an entity set
 
@@ -24,12 +21,11 @@ greater than 10 and returns only their IDs and amounts:
 
 ```csharp
 using System;
-using System.Text.Json.Serialization;
+using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 
 using var context = new DataContextBuilder()
-    .UseOData(new Uri("https://example.com/odata/"),
-        options => options.Map<Order>("Orders"))
+    .UseOData(new Uri("https://example.com/odata/"))
     .CreateDataContext();
 
 var orders = context.From<Order>();
@@ -40,12 +36,13 @@ var rows = await orders
     .Select(order => new { order.Id, order.Total })
     .ToListAsync();
 
+[Table("Orders")]
 public sealed class Order
 {
-    [JsonPropertyName("OrderID")]
+    [Column("OrderID")]
     public int Id { get; set; }
 
-    [JsonPropertyName("Amount")]
+    [Column("Amount")]
     public decimal Total { get; set; }
 }
 ```
@@ -56,19 +53,23 @@ the HTTP request uses the service names `OrderID` and `Amount`.
 
 ## Search, page, and count
 
-Use `Offset` and `Limit` for paging and order by a stable key, such as the
-order ID. If the service supports `$search`, pass a complete OData search
-expression to `Search` before applying paging. The service evaluates both
-the search expression and the `Where` filter. For example, request the second
-page of 10 matching orders and count all matching orders separately:
+If the `Orders` entity set supports `$search`, use `Search` to pass an OData
+search expression to the service. The service decides which fields to search
+and applies both `$search` and the `Where` filter. This example searches for
+the phrase `express delivery` or the term `pickup` in orders over 10, counts
+the matches, and retrieves the second page of up to 10 orders, sorted by ID:
 
 ```csharp
 var matches = orders
-    .Search("\"red apple\" OR blue")
+    .Search("\"express delivery\" OR pickup")
     .Where(order => order.Total > 10m);
+
 var count = await matches.CountAsync();
-var page = await matches.OrderBy(order => order.Id)
-    .Offset(10).Limit(10).ToCommand().ToListAsync();
+var page = await matches
+    .OrderBy(order => order.Id)
+    .Offset(10)
+    .Limit(10)
+    .ToListAsync();
 ```
 
 `CountAsync()` requests a scalar from `/$count` without materializing
@@ -78,10 +79,9 @@ loading.
 
 ## Query related data
 
-Map the related CLR types as well as the root type. For example, if the service
-exposes `Lines` and `Products`, add `options.Map<Line>("Lines")` and
-`options.Map<Product>("Products")` to the `UseOData` configuration. Use `Any()` or
-`Any(predicate)` inside `Where` to filter by a mapped collection. For example,
+Use the same metadata mapping for properties of related types. The names in
+`$expand` come from the navigation properties on the parent model. Use `Any()`
+or `Any(predicate)` inside `Where` to filter by a mapped collection. For example,
 `Where(order => order.Lines.Any(line => line.Quantity > 10))` filters the
 orders without loading their lines.
 

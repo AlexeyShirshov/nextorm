@@ -1,17 +1,17 @@
 using System.Net.Http;
 using System.Reflection;
-using System.Text.Json.Serialization;
 
 namespace NextORM.Core;
 
-/// <summary>Reads explicitly mapped entities from an OData v4 service.</summary>
+/// <summary>Reads entities from an OData v4 service using standard Nextorm entity metadata.</summary>
 public sealed class WebContext : IDisposable
 {
     private readonly HttpClient _client;
-    private readonly Dictionary<Type, WebMapping> _mappings = [];
     private readonly Uri _root;
     internal TimeSpan ReadDeadline { get; }
     internal int MaterializationLimit { get; }
+    internal IEntityMetadataProvider MetadataProvider { get; init; } = new DefaultEntityMetadataProvider();
+    internal INamingConvention? NamingConvention { get; init; }
 
     /// <summary>Creates a context for a trusted service root. Automatic redirects and cookies are disabled.</summary>
     public WebContext(Uri serviceRoot) : this(serviceRoot, TimeSpan.FromSeconds(60), 10_000)
@@ -35,24 +35,37 @@ public sealed class WebContext : IDisposable
         _client.DefaultRequestHeaders.Add("OData-MaxVersion", "4.0");
     }
 
-    /// <summary>Registers an entity set. Annotate mapped CLR properties and navigations with JsonPropertyName.</summary>
-    public void Map<TEntity>(string entitySet) where TEntity : class, new()
-        => Map(typeof(TEntity), entitySet);
-
-    internal void Map(Type type, string entitySet)
-    {
-        WebMapping.ValidateName(entitySet);
-        _mappings.Add(type, new WebMapping(entitySet, type));
-    }
-
     /// <summary>Starts a typed read-only query.</summary>
     public WebQuery<TEntity> From<TEntity>() where TEntity : class, new() => new(this, Mapping(typeof(TEntity)));
 
     /// <summary>Disposes the owned HTTP client.</summary>
     public void Dispose() => _client.Dispose();
 
-    internal WebMapping Mapping(Type type) => _mappings.TryGetValue(type, out var mapping)
-        ? mapping : throw new NotSupportedException($"No OData mapping for '{type.Name}'.");
+    internal WebMapping Mapping(Type type)
+    {
+        var metadata = MetadataProvider.GetMetadata(type, MappingVariant.Default);
+        var set = metadata.TableName ?? throw new NotSupportedException($"No OData entity set for '{type.Name}'.");
+        if (metadata.IsTableNameAuto && NamingConvention is { } convention)
+            set = convention.TableName(set, type.IsInterface);
+
+        var properties = new List<(PropertyInfo Property, string Name)>();
+        foreach (var property in metadata.Properties)
+        {
+            var name = property.IsColumnNameAuto && NamingConvention is { } naming
+                ? naming.ColumnName(property.ColumnName)
+                : property.ColumnName;
+            properties.Add((property.PropertyInfo, WebMapping.ValidateName(name)));
+        }
+        foreach (var relationship in metadata.Relationships)
+        {
+            if (relationship.Navigation is { } navigation)
+            {
+                var name = MetadataProvider.GetColumnName(navigation, MappingVariant.Default, NamingConvention);
+                properties.Add((navigation, WebMapping.ValidateName(name)));
+            }
+        }
+        return new WebMapping(WebMapping.ValidateName(set), type, properties.ToArray());
+    }
 
     internal Uri RequestUri(string relative) => new(_root, relative);
 
@@ -80,13 +93,11 @@ public sealed class WebContext : IDisposable
     }
 }
 
-internal sealed class WebMapping(string set, Type type)
+internal sealed class WebMapping(string set, Type type, (PropertyInfo Property, string Name)[] properties)
 {
     internal string Set { get; } = set;
     internal Type Type { get; } = type;
-    internal (PropertyInfo Property, string Name)[] Properties { get; } = type.GetProperties()
-        .Where(static p => p.GetCustomAttribute<JsonPropertyNameAttribute>() is not null)
-        .Select(static p => (p, ValidateName(p.GetCustomAttribute<JsonPropertyNameAttribute>()!.Name))).ToArray();
+    internal (PropertyInfo Property, string Name)[] Properties { get; } = properties;
 
     internal (PropertyInfo Property, string Name) Resolve(MemberInfo member)
     {

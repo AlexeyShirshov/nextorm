@@ -9,14 +9,11 @@
 
 Перед запуском примеров [установите и настройте веб-провайдер](../connecting-providers/web.md).
 
-Зарегистрируйте каждую CLR-модель через `Map<T>(entitySet)`, где набор
-сущностей — именованная коллекция в сервисе, например `Orders`.
-
-Используйте класс с открытым конструктором без параметров. Пометьте
-сопоставляемые открытые скалярные и навигационные свойства с открытыми
-сеттерами атрибутами `JsonPropertyName`. Укажите точные имена из сервиса,
-даже если имена свойств CLR отличаются. Провайдер использует это
-сопоставление и не запрашивает `/$metadata`.
+Используйте класс с открытым конструктором без параметров и открытыми
+свойствами с сеттерами. Веб-провайдер берёт имена из штатных метаданных
+Nextorm. В `[Table]` укажите имя набора сущностей — именованной коллекции
+сервиса, например `Orders`. Используйте `[Column]`, если имя свойства в
+сервисе отличается от имени в CLR. Эти имена можно задать и через fluent API.
 
 ## Запрос к набору сущностей
 
@@ -25,12 +22,11 @@
 
 ```csharp
 using System;
-using System.Text.Json.Serialization;
+using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 
 using var context = new DataContextBuilder()
-    .UseOData(new Uri("https://example.com/odata/"),
-        options => options.Map<Order>("Orders"))
+    .UseOData(new Uri("https://example.com/odata/"))
     .CreateDataContext();
 
 var orders = context.From<Order>();
@@ -41,12 +37,13 @@ var rows = await orders
     .Select(order => new { order.Id, order.Total })
     .ToListAsync();
 
+[Table("Orders")]
 public sealed class Order
 {
-    [JsonPropertyName("OrderID")]
+    [Column("OrderID")]
     public int Id { get; set; }
 
-    [JsonPropertyName("Amount")]
+    [Column("Amount")]
     public decimal Total { get; set; }
 }
 ```
@@ -57,20 +54,23 @@ public sealed class Order
 
 ## Поиск, страницы и подсчёт
 
-Для постраничного чтения используйте `Offset` и `Limit` и сортируйте по
-стабильному ключу, например по идентификатору заказа. Если сервис
-поддерживает `$search`, передайте полное поисковое выражение OData в `Search`
-до применения пагинации. Сервис вычисляет поисковое выражение вместе с
-фильтром `Where`. Например, запросите вторую страницу из 10 заказов и
-отдельно посчитайте все подходящие заказы:
+Если сервис поддерживает `$search` для набора `Orders`, передайте поисковое
+выражение OData в `Search`. Сервис сам определяет, по каким полям искать, и
+применяет и `$search`, и фильтр `Where`. Пример ищет фразу `express delivery`
+или слово `pickup` среди заказов на сумму больше 10, считает все совпадения
+и возвращает вторую страницу: до 10 заказов в порядке их идентификаторов:
 
 ```csharp
 var matches = orders
-    .Search("\"red apple\" OR blue")
+    .Search("\"express delivery\" OR pickup")
     .Where(order => order.Total > 10m);
+
 var count = await matches.CountAsync();
-var page = await matches.OrderBy(order => order.Id)
-    .Offset(10).Limit(10).ToCommand().ToListAsync();
+var page = await matches
+    .OrderBy(order => order.Id)
+    .Offset(10)
+    .Limit(10)
+    .ToListAsync();
 ```
 
 `CountAsync()` запрашивает число через `/$count` без материализации
@@ -80,10 +80,9 @@ var page = await matches.OrderBy(order => order.Id)
 
 ## Запросы к связанным данным
 
-Зарегистрируйте связанные CLR-типы наряду с корневым. Если сервис предоставляет
-наборы `Lines` и `Products`, добавьте `options.Map<Line>("Lines")` и
-`options.Map<Product>("Products")` в настройку `UseOData`. Чтобы отобрать строки
-по сопоставленной коллекции, используйте `Any()` или `Any(predicate)` внутри
+Сопоставляйте свойства связанных типов через те же метаданные. Имена для
+`$expand` берутся из навигационных свойств родительской модели. Чтобы отобрать
+строки по сопоставленной коллекции, используйте `Any()` или `Any(predicate)` внутри
 `Where`. Например, `Where(order => order.Lines.Any(line => line.Quantity > 10))`
 отбирает заказы без загрузки их позиций.
 
