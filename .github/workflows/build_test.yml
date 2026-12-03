@@ -34,7 +34,7 @@ jobs:
     env:
       MIN_LINE_COVERAGE: 85
       MIN_BRANCH_COVERAGE: 75
-      # Dedicated gate for the two live suites (built-in operators + extensions, real databases only).
+      # Dedicated gate for live SQL, local-file, and OData integration scenarios.
       # #364 raised the branch threshold back to a hard 75 % after measuring 75.6 % on the built-in
       # suite (39595/52349). Adding nextorm.extensions.integration.tests keeps it at 75.3 % on
       # 2026-11-07. The 80 % campaign target was not reached: the remaining pool is structurally
@@ -67,18 +67,19 @@ jobs:
       - name: Integration coverage (dedicated gate)
         run: |
           mkdir -p tests/coverage
-          # Both live suites contribute to this gate: the built-in operators project and the
-          # extensions project (SelectGroup/SelectGroupHaving). They share the reused Testcontainers
-          # instances and seed the same tables, so they run sequentially.
-          # Each suite is collected as cobertura, and ReportGenerator unions the two reports:
+          # The two database suites share reused Testcontainers instances and seed the same tables,
+          # so they run sequentially. FileContext and WebContext are exercised separately by
+          # their file and HTTP integration tests in the core test project.
+          # ReportGenerator unions the three Cobertura reports:
           # dotnet-coverage merge cannot be used here — its cobertura output drops branch data
           # (covered/total branches come out as 0/0), which understates the branch gate.
           dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura -o tests/coverage/integration-builtin.cobertura.xml "dotnet test tests/nextorm.integration.tests --no-build --verbosity normal --filter-not-trait Category=Diagnostic"
           dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura -o tests/coverage/integration-extensions.cobertura.xml "dotnet test tests/nextorm.extensions.integration.tests --no-build --verbosity normal --filter-not-trait Category=Diagnostic"
+          dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura -o tests/coverage/integration-file-web.cobertura.xml "dotnet test --project tests/nextorm.core.tests --no-build -- --filter-class NextORM.Core.Tests.FileContextTests --filter-class NextORM.Core.Tests.WebProvider.WebContextTests --filter-not-trait Category=Diagnostic"
           # The in-memory provider is unit-only by policy (AGENTS.md "Tests"), so its paths are outside
           # what the live suites can or should cover; excluded from this gate's denominator only.
           dotnet tool run reportgenerator \
-            -reports:"tests/coverage/integration-builtin.cobertura.xml;tests/coverage/integration-extensions.cobertura.xml" \
+            -reports:"tests/coverage/integration-builtin.cobertura.xml;tests/coverage/integration-extensions.cobertura.xml;tests/coverage/integration-file-web.cobertura.xml" \
             -targetdir:tests/coverage/integration-report \
             -reporttypes:"Html;TextSummary" \
             -classfilters:"-NextORM.Core.InMemory*" \
