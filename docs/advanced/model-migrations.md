@@ -124,6 +124,24 @@ Write a manual goose migration that defines how to convert existing values and h
 
 For an ordinary, non-sharded ClickHouse table, the generator refuses to tighten an existing non-key column from `Nullable(String)` to `String`. Write a manual migration that decides how to handle existing `NULL` values and makes sure none remain before removing `Nullable`. The generator neither reads the database nor chooses replacement values. You can still generate and apply a migration that adds a new nullable non-key column without changing the existing one.
 
+## Add a required column to a populated ClickHouse table
+
+Use a manual goose migration to add a non-key `Int32` column to an ordinary, non-sharded `MergeTree` table. NextORM doesn't choose a value for existing rows. Back up the table and pause writes until you verify the migration. ClickHouse doesn't roll back these statements as a group; if a statement fails, inspect the schema and mutation status before retrying.
+
+1. Choose a value for existing rows. In the next SQL file in the same goose history, add the column with a temporary `DEFAULT`, materialize it, and remove the default only after materialization finishes. Adding the column alone can return `10` on reads without storing it in the existing parts. This example uses `10`:
+
+   ```sql
+   -- +goose NO TRANSACTION
+   -- +goose Up
+   ALTER TABLE stock ADD COLUMN reorder_level Int32 DEFAULT 10;
+   ALTER TABLE stock MATERIALIZE COLUMN reorder_level SETTINGS mutations_sync = 1;
+   ALTER TABLE stock MODIFY COLUMN reorder_level REMOVE DEFAULT;
+   ```
+
+2. Apply the file with goose. Verify that `reorder_level` is `Int32`, not `Nullable(Int32)`, has no declared default, and contains `10` in every existing row. Compare the row count, original values, and remaining schema with their pre-migration state. Supply the column explicitly in later inserts: omitting it can still use the type's implicit value (`0`), not `10`.
+3. Map `reorder_level` as a required column. Run `ClickHouseMigrationHistory.Generate` with the full updated mapping and the same ClickHouse options in empty SQL and snapshot directories. Copy only the generated snapshot into the original snapshot directory at the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL.
+4. Run generation against the original history with the aligned mapping. Verify that it returns no migration. The next supported additive change should keep the column and its values without recreating it or repeating the backfill.
+
 ## Convert an existing SQL Server nvarchar(max) column to int
 
 For an ordinary, non-sharded SQL Server table, migration generation refuses to change an existing non-key column from `nvarchar(max)` to `int` when the other column properties stay the same. The diagnostic names the table, column, and types. Generation does not query the database or create a migration or snapshot for the refused change.
