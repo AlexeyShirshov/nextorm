@@ -8,7 +8,7 @@ Install `nextorm.libsql` and import `NextORM.LibSql`. `UseLibSql` configures a `
 using NextORM.Core;
 using NextORM.LibSql;
 
-await using var db = (LibSqlDataContext)new DataContextBuilder()
+await using var db = new DataContextBuilder()
     .UseLibSql("Data Source=http://127.0.0.1:8080")
     .CreateDataContext();
 ```
