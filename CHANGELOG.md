@@ -24,11 +24,11 @@ Packages target .NET 10 and .NET 11.
   ([#411](https://github.com/AlexeyShirshov/nextorm/issues/411)).
 - **Local CSV and Excel queries.** Use `FileContext` to filter, sort, and stream
   typed rows from a UTF-8 CSV file or a named `.xlsx` worksheet. See
-  [Query a local CSV or Excel file](docs/guide/30-streaming-data.md#query-a-local-csv-or-excel-file)
+  [Query a local CSV or Excel file](docs/guide/39-file-queries.md)
   ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)).
 - **OData v4 queries.** Use `WebContext` to read mapped entity sets and send
   filters, projections, paging, navigation expansions, and search to the
-  service. See [Query an OData service](docs/guide/30-streaming-data.md#query-an-odata-service)
+  service. See [Query an OData service](docs/guide/40-odata-queries.md)
   ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
 - **PostgreSQL insert conflict handling.** Call `OnConflictDoNothing()` on
   `InsertBuilder` with a `VALUES` or `SELECT` source. `Returning()` yields

@@ -550,51 +550,11 @@ await ctx.From<Order>().WriteCsvAsync(file);
 
 ## Query a local CSV or Excel file
 
-Install [`nextorm.file`](../connecting-providers/file.md).
-Configure a `DataContextBuilder` with `UseCsv(path)` for a UTF-8 CSV file, or
-`UseXlsx(path, worksheet)` for a named worksheet in an `.xlsx` workbook.
-For formula cells, the reader
-uses the result cached in the workbook; it does not recalculate formulas.
-A formula without a cached result reports its worksheet and cell. XLS files,
-Excel Tables, ranges, ZIP64 workbooks and input streams are not supported.
-Cell values are read without applying display styles (for example, an Excel
-date serial is not converted to a date by its number format).
+See [Query a local CSV or Excel file](39-file-queries.md).
 
-Use `context.From<T>()` to create a typed query. `T` must be a class with a
-public parameterless constructor. Match each column header to the exact name
-of the corresponding property. The reader converts supported scalar values
-using invariant culture, not the machine's locale.
+## Query an OData service
 
-For example, given a file with an `Amount` header, stream up to 20 invoices
-whose amounts exceed the average for the whole file, ordered by amount:
-
-```csharp
-using NextORM.Core;
-
-using var context = new DataContextBuilder().UseCsv("invoices.csv").CreateDataContext();
-var source = context.From<Invoice>();
-var query = source.Where(row => row.Amount > source.Avg(x => x.Amount));
-
-QueryCommand<Invoice> command = query.OrderBy(row => row.Amount).Limit(20).ToCommand();
-var rows = command.ToEnumerable();
-
-public sealed class Invoice
-{
-    public decimal Amount { get; set; }
-}
-```
-
-The `Avg` expression is independent of the current row. `ToEnumerable()`
-evaluates it once per enumeration, using one pass for the average and another
-for the result rows. Use `Avg(selector)` inside the expression tree.
-
-Use `ToList()` to buffer all result rows, or `ToAsyncEnumerable(cancellationToken)`
-to stream with cancellation. The reader limits a cell to 1,024 characters and a row to 2,048 characters
-and 256 columns. The XLSX ZIP directory is limited to 512 entries and 256 KiB.
-Sorting limits its working memory by writing sorted runs to temporary disk.
-XLSX shared strings also use temporary disk. Disk use can grow with input size.
-A sorted stream processes the input before yielding rows; dispose the enumerator
-(for example, by exiting `foreach`) to release temporary files early. File queries are read-only and do not support joins or correlated subqueries.
+See [Query an OData service](40-odata-queries.md).
 
 ## See also
 
@@ -608,63 +568,3 @@ A sorted stream processes the input before yielding rows; dispose the enumerator
 ---
 
 Source: `src/nextorm.core/Query/Commands/QueryCommand.TResult.cs`, `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs`, `src/nextorm.core/Builders/Entity/EntityBuilderExtensions.cs`, `src/nextorm.core/Query/Json/JsonStreamOptions.cs`, `src/nextorm.core/Query/CsvStreamOptions.cs`.
-
-## Query an OData service
-
-Install [`nextorm.web`](../connecting-providers/web.md).
-Configure a `DataContextBuilder` with `UseOData` for read-only queries to an
-OData v4 service. Register each CLR row type with `Map<T>("ServiceEntitySet")`. Mark
-its public writable scalar properties and navigations with `JsonPropertyName`
-using the exact names the service exposes. The context does not request
-`/$metadata`. Dispose the context when you are done using it.
-
-For example, query the two smallest orders over 10 from a trusted service:
-
-```csharp
-using NextORM.Core;
-using System.Text.Json.Serialization;
-
-using var context = new DataContextBuilder()
-    .UseOData(new Uri("https://example.com/odata/"), options => options.Map<Order>("Orders"))
-    .CreateDataContext();
-var rows = await context.From<Order>()
-    .Where(order => order.Total > 10m)
-    .OrderBy(order => order.Total)
-    .Limit(2)
-    .Select(order => new { order.Id, order.Total })
-    .ToListAsync();
-
-public sealed class Order
-{
-    [JsonPropertyName("OrderID")] public int Id { get; set; }
-    [JsonPropertyName("Amount")] public decimal Total { get; set; }
-}
-```
-
-Replace the example URL, entity set, and names with those of your service.
-Use `Offset` and `Limit` for paging. `CountAsync()` reads the scalar `/$count`
-endpoint without materializing entities; it does not accept paging or eager
-loading. `AnyAsync()` requests at most one matching entity.
-Use collection `Any()` or `Any(predicate)`
-inside `Where` for navigation filtering. To send full-text search, call
-`Search("\"red apple\" OR blue")` before paging. The service evaluates that
-expression and any `Where` predicate together.
-
-Use `LoadWith` for mapped reference and collection navigations. Register the
-related CLR types first. To expand a related collection and a reference on its
-rows, use `LoadWith(order => order.Lines, context => context.From<Line>().LoadWith(line => line.Product))`.
-Child configuration can specify further expansions, but not child filters,
-ordering, search, or paging. `Select` projects mapped scalar fields, not
-computed CLR values, and does not combine with `LoadWith`.
-
-Use a trusted service root (prefer HTTPS). The OData provider does not send
-application credentials or cookies, or follow redirects. It follows required
-continuations only on the same origin under that root, and only for supported
-URL paths. Each page is limited to 16 MiB. A collection read has one 60-second
-deadline across the initial request, continuations, and materialization. It is
-limited to 10,000 pages, 128 MiB of response data, and 10,000 materialized items
-in total (root rows and expanded entities together). If a limit is exceeded
-or a required continuation fails, buffered reads fail and streaming reads throw
-when they reach the failure. The context has no write operations. It
-rejects unsupported query shapes instead of falling back to local execution,
-and surfaces HTTP errors from the service.

@@ -25,12 +25,12 @@
   ([#411](https://github.com/AlexeyShirshov/nextorm/issues/411)).
 - **Запросы к локальным CSV и Excel.** `FileContext` фильтрует, сортирует
   и читает потоком типизированные строки из CSV в UTF-8 или именованного
-  листа `.xlsx`. См. [руководство по работе с файлами](docs/ru/guide/30-streaming-data.md)
+  листа `.xlsx`. См. [руководство по работе с файлами](docs/ru/guide/39-file-queries.md)
   ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)).
 - **Запросы к OData v4.** С помощью `WebContext` читайте сопоставленные
   наборы сущностей, передавая сервису фильтры, проекции, параметры постраничного
   чтения, раскрытие навигаций и поисковое выражение.
-  См. [руководство по OData](docs/ru/guide/30-streaming-data.md#запросы-к-сервису-odata)
+  См. [руководство по OData](docs/ru/guide/40-odata-queries.md)
   ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
 - **Пропуск конфликтов при вставке в PostgreSQL.** Вызовите `OnConflictDoNothing()`
   в `InsertBuilder` с источником `VALUES` или `SELECT`. `Returning()` возвращает

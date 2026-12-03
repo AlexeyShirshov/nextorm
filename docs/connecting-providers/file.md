@@ -1,15 +1,18 @@
 # File provider
 
-Install `nextorm.file` for read-only queries against a local UTF-8 CSV file
-with a header row or a named worksheet in an XLSX workbook:
+Install `nextorm.file` for read-only queries against a local CSV file or an
+XLSX workbook:
 
 ```bash
 dotnet add package nextorm.file
 ```
 
-Import `NextORM.Core` and configure a `DataContextBuilder` with `UseCsv(path)`
-or `UseXlsx(path, worksheet)`. See [Query a local CSV or Excel file](../guide/30-streaming-data.md#query-a-local-csv-or-excel-file)
-for an example and supported query shapes.
+Import `NextORM.Core` and configure `DataContextBuilder` with `UseCsv(path)`
+for a comma-delimited UTF-8 file with headers, or `UseXlsx(path)` for an XLSX
+workbook. Each entity's table mapping identifies the worksheet to query.
 
 If you used `FileContext` or `FileQuery<T>` from the core package, add
 `nextorm.file` and rebuild. These types keep the `NextORM.Core` namespace.
+
+See [Query a local CSV or Excel file](../guide/39-file-queries.md) for row
+models, query examples, and format limits.

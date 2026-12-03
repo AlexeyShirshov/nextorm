@@ -22,6 +22,10 @@
           href: guide/01-query-sources.md
         - name: Запросы к индексу Valkey
           href: guide/38-valkey-reader.md
+        - name: Запросы к локальным файлам CSV и Excel
+          href: guide/39-file-queries.md
+        - name: Запросы к сервису OData
+          href: guide/40-odata-queries.md
         - name: Репозитории и контекст приложения
           href: guide/37-repositories.md
         - name: Проекции
