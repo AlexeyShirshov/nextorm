@@ -1,5 +1,42 @@
 # Журнал релизов
 
+## 1.1.3
+
+В Nextorm 1.1.3 появились провайдеры libSQL и MongoDB, запросы на чтение
+локальных файлов и сервисов OData, а также новые способы использовать строки,
+вставленные в PostgreSQL. Пакеты предназначены для .NET 10 и .NET 11.
+
+### Добавлено
+
+- **libSQL.** Используйте `nextorm.libsql` и `UseLibSql` для выполнения SQL
+  на удалённом сервере или работы с локальной репликой. `Sync` загружает
+  изменения с сервера, а `Push` отправляет зафиксированные изменения.
+  См. [подключение к libSQL](docs/ru/connecting-providers/libsql.md)
+  ([#429](https://github.com/AlexeyShirshov/nextorm/issues/429)).
+- **MongoDB.** Используйте `nextorm.mongodb` и `UseMongoDB` с `IMongoDatabase`,
+  чтобы читать, добавлять, обновлять и удалять документы в сопоставленной
+  коллекции. См. [операции и ограничения MongoDB](docs/ru/connecting-providers/mongodb.md)
+  ([#411](https://github.com/AlexeyShirshov/nextorm/issues/411)).
+- **Запросы к локальным CSV и Excel.** `FileContext` фильтрует, сортирует
+  и читает потоком типизированные строки из CSV в UTF-8 или именованного
+  листа `.xlsx`. См. [руководство по работе с файлами](docs/ru/guide/30-streaming-data.md)
+  ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)).
+- **Запросы к OData v4.** С помощью `WebContext` читайте сопоставленные
+  наборы сущностей, передавая сервису фильтры, проекции, параметры постраничного
+  чтения, раскрытие навигаций и поисковое выражение.
+  См. [руководство по WebContext](docs/ru/guide/30-streaming-data.md)
+  ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
+- **Пропуск конфликтов при вставке в PostgreSQL.** Вызовите `OnConflictDoNothing()`
+  в `InsertBuilder` с источником `VALUES` или `SELECT`. `Returning()` возвращает
+  только вставленные строки: их можно передать зависимым операциям через
+  модифицирующий CTE. См. [пропуск конфликтующих строк](docs/ru/guide/17-insert-statement.md#пропуск-конфликтующих-строк-в-postgresql)
+  ([#445](https://github.com/AlexeyShirshov/nextorm/issues/445)).
+- **Результат массовой вставки в PostgreSQL.** Используйте массовую вставку с
+  `Returning()` в модифицирующем CTE как источник зависимой вставки в том же
+  SQL-операторе. См. [массовую вставку](docs/ru/guide/22-bulk-insert.md).
+
+[Изменения с версии 1.1.2](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.2...v1.1.3)
+
 ## 1.1.2
 
 В Nextorm 1.1.2 появились SQL-батчи для нескольких вариантов маппинга,

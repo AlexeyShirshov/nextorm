@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../nextorm.core/nextorm.core.csproj" />
     <PackageReference Include="MongoDB.Driver" />
+    <None Include="readme.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>
