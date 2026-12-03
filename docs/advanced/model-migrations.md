@@ -63,6 +63,25 @@ For an ordinary, non-sharded table, the generator refuses to make an existing nu
 
 Write a manual goose migration that specifies what to do with existing `NULL` values. Bring the data into compliance before setting `NOT NULL`. Adding a new nullable non-key column without changing the existing column is still supported.
 
+## Backfill a nullable PostgreSQL text column
+
+Use a data-only goose migration to fill one existing non-key `text NULL` column in an ordinary, non-sharded managed table. The example fills missing `stock.value` entries with `unknown` and leaves all other rows and values intact.
+
+1. Add a new versioned SQL file in the same migration directory. Use a version after the latest migration. Keep the model and existing schema snapshots unchanged; do not add a snapshot for this data-only migration.
+2. In the new file, write the `Up` section. Replace the table, column and text literal with the actual names and your chosen value:
+
+   ```sql
+   -- +goose Up
+   UPDATE public.stock
+   SET value = 'unknown'
+   WHERE value IS NULL;
+   ```
+
+3. Apply the file with goose using the same database and migration history. Confirm that the migration is listed as applied and that only the previously missing values changed. Treat this example as forward-only: resetting every `unknown` to `NULL` would also erase pre-existing values.
+4. Generate again with the unchanged model to confirm that there is no schema migration. A later supported schema change uses the next version after the manual migration; leave the manual SQL file in history.
+
+This migration changes data, not the column definition. The column still accepts `NULL`; adding a `NOT NULL` constraint requires a separate schema migration.
+
 ## Convert an existing ClickHouse String column to Int32
 
 For an ordinary, non-sharded ClickHouse table, migration generation refuses to change an existing non-key column from `String` to `Int32` when the other column properties stay the same. Without a conversion rule, the generator cannot safely convert existing values. The diagnostic names the table, column, and types without reading the database or writing migration files.
