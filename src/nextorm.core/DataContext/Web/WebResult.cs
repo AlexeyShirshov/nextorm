@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace NextORM.Core;
@@ -16,28 +17,47 @@ internal static class WebResult
     internal static async Task<List<T>> Collect<T>(WebContext context, Uri url, int? take,
         Func<JsonElement, Uri, WebReadBudget, CancellationToken, ValueTask<T>> materialize, CancellationToken token)
     {
+        var result = new List<T>();
+        await foreach (var row in Stream(context, url, take, materialize, token).ConfigureAwait(false))
+            result.Add(row);
+        return result;
+    }
+
+    internal static async IAsyncEnumerable<T> Stream<T>(WebContext context, Uri url, int? take,
+        Func<JsonElement, Uri, WebReadBudget, CancellationToken, ValueTask<T>> materialize,
+        [EnumeratorCancellation] CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
         if (take == 0)
-            return [];
+            yield break;
 
         using var deadline = new CancellationTokenSource(context.ReadDeadline);
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
-        try
+        var pages = ReadPages(context, url, take, materialize, operation.Token).GetAsyncEnumerator();
+        await using var cleanup = pages.ConfigureAwait(false);
+        while (true)
         {
-            return await CollectPages(context, url, take, materialize, operation.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (operation.IsCancellationRequested)
-        {
-            // Preserve caller cancellation, including the caller's token, if both sources fired.
-            token.ThrowIfCancellationRequested();
-            throw new TimeoutException("OData read deadline exceeded.");
+            bool hasRow;
+            try
+            {
+                hasRow = await pages.MoveNextAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (operation.IsCancellationRequested)
+            {
+                token.ThrowIfCancellationRequested();
+                throw new TimeoutException("OData read deadline exceeded.");
+            }
+            if (!hasRow)
+                yield break;
+            yield return pages.Current;
         }
     }
 
-    private static async Task<List<T>> CollectPages<T>(WebContext context, Uri url, int? take,
-        Func<JsonElement, Uri, WebReadBudget, CancellationToken, ValueTask<T>> materialize, CancellationToken token)
+    private static async IAsyncEnumerable<T> ReadPages<T>(WebContext context, Uri url, int? take,
+        Func<JsonElement, Uri, WebReadBudget, CancellationToken, ValueTask<T>> materialize,
+        [EnumeratorCancellation] CancellationToken token)
     {
-        List<T> result = [];
+        var count = 0;
         var budget = new WebReadBudget(context.MaterializationLimit);
         var pages = new HashSet<Uri>();
         while (true)
@@ -48,14 +68,14 @@ internal static class WebResult
                 budget.StartMaterialization(token);
                 var row = await materialize(item, url, budget, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                result.Add(row);
-                if (result.Count == take)
-                    return result;
+                yield return row;
+                if (++count == take)
+                    yield break;
             }
             var next = Next(context, document.RootElement, null, url);
             token.ThrowIfCancellationRequested();
             if (next is null)
-                return result;
+                yield break;
             url = next;
         }
     }

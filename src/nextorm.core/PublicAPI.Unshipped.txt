@@ -1313,6 +1313,14 @@ NextORM.Core.WebContext.Dispose() -> void
 NextORM.Core.WebContext.From<TEntity>() -> NextORM.Core.WebQuery<TEntity!>!
 NextORM.Core.WebContext.Map<TEntity>(string! entitySet) -> void
 NextORM.Core.WebContext.WebContext(System.Uri! serviceRoot) -> void
+NextORM.Core.ODataOptions
+NextORM.Core.ODataOptions.Map<TEntity>(string! entitySet) -> void
+NextORM.Core.ODataQueryExtensions
+NextORM.Core.SourceDataContextBuilderExtensions
+static NextORM.Core.ODataQueryExtensions.Search<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, string! expression) -> NextORM.Core.EntityBuilder<TEntity>!
+static NextORM.Core.SourceDataContextBuilderExtensions.UseCsv(this NextORM.Core.DataContextBuilder! builder, string! path) -> NextORM.Core.DataContextBuilder!
+static NextORM.Core.SourceDataContextBuilderExtensions.UseOData(this NextORM.Core.DataContextBuilder! builder, System.Uri! serviceRoot, System.Action<NextORM.Core.ODataOptions!>! configure) -> NextORM.Core.DataContextBuilder!
+static NextORM.Core.SourceDataContextBuilderExtensions.UseXlsx(this NextORM.Core.DataContextBuilder! builder, string! path, string! worksheet) -> NextORM.Core.DataContextBuilder!
 NextORM.Core.WebProjection<TResult>
 NextORM.Core.WebProjection<TResult>.ToList(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
 NextORM.Core.WebQuery<TEntity>

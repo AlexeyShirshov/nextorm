@@ -344,6 +344,9 @@ public static class EntityBuilderExtensions
         EntityBuilder<TEntity> builder, ReadOnlySpan<object?> args, CancellationToken token)
     {
         var provider = builder.DataProvider;
+        if (provider is SourceDataContext source)
+            return source.PrepareSource<bool>(builder.ToCommand(), streaming: false, token, exists: true);
+
         var context = provider as DataContext;
         using var activity = context is null ? null : QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
         using var metrics = context?.BeginPreparationMetrics();
@@ -2744,7 +2747,7 @@ public static class EntityBuilderExtensions
             return false;
 
         // In-memory and any non-SQL context stay on their own executor; the SQL contexts own the cache.
-        if (builder.DataProvider is not DataContext sqlContext || !sqlContext.QueryCacheEnabled)
+        if (builder.DataProvider is not DataContext sqlContext || sqlContext is SourceDataContext || !sqlContext.QueryCacheEnabled)
             return false;
 
         // The builder must prove that nothing besides the entity source and the terminal projection can

@@ -125,6 +125,17 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
     /// <summary>Projects mapped scalar fields. Only the requested fields are retrieved.</summary>
     public WebProjection<TResult> Select<TResult>(Expression<Func<TEntity, TResult>> selector)
     {
+        var (fields, project) = BindProjection<TResult>(selector);
+        return new(token => WebResult.Collect(_context, UriFor(false, _take, fields),
+            _take, (item, _, _, _) => ValueTask.FromResult(project(item)), token));
+    }
+
+    internal IAsyncEnumerable<TResult> StreamProjection<TResult>(string fields, Func<JsonElement, TResult> project,
+        CancellationToken token) => WebResult.Stream(_context, UriFor(false, _take, fields), _take,
+        (item, _, _, _) => ValueTask.FromResult(project(item)), token);
+
+    internal (string Fields, Func<JsonElement, TResult> Project) BindProjection<TResult>(LambdaExpression selector)
+    {
         ArgumentNullException.ThrowIfNull(selector);
         if (_expand.Length != 0)
             throw new NotSupportedException("OData Select with LoadWith is not supported.");
@@ -138,9 +149,9 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
                     ? a.Update(Bind(a.Expression)) : throw UnsupportedProjection())),
             _ => Bind(selector.Body)
         };
-        var project = Expression.Lambda<Func<JsonElement, TResult>>(body, row).Compile(preferInterpretation: true);
-        return new(token => WebResult.Collect(_context, UriFor(false, _take, string.Join(',', fields.Distinct(StringComparer.Ordinal))),
-            _take, (item, _, _, _) => ValueTask.FromResult(project(item)), token));
+        var project = Expression.Lambda<Func<JsonElement, TResult>>(Expression.Convert(body, typeof(TResult)), row)
+            .Compile(preferInterpretation: true);
+        return (string.Join(',', fields.Distinct(StringComparer.Ordinal)), project);
 
         Expression Bind(Expression expression)
         {
@@ -161,14 +172,60 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
             async (item, url, budget, token) => (TEntity)await WebResult.Entity(_context, _map, _expand, item, url, budget, token).ConfigureAwait(false),
             cancellationToken);
 
+    internal IAsyncEnumerable<TResult> StreamEntities<TResult>(CancellationToken token) =>
+        WebResult.Stream(_context, UriFor(false, _take, null), _take,
+            async (item, url, budget, ct) => (TResult)await WebResult.Entity(_context, _map, _expand, item, url, budget, ct).ConfigureAwait(false),
+            token);
+
+    internal WebQuery<TEntity> WithCommand(Expression? predicate, Sorting[]? sorting, Paging paging, WebQueryOptions? options)
+    {
+        var filters = predicate switch
+        {
+            null => [],
+            LambdaExpression { Parameters.Count: 1 } condition =>
+                new[] { new WebFilter(_context, _map, condition.Parameters[0]).Render(condition.Body) },
+            _ => throw SourceDataContext.Unsupported()
+        };
+        var order = sorting is { Length: > 0 } sorts
+            ? string.Join(',', sorts.Select(sort =>
+            {
+                if (sort is not { NullsPosition: NullsPosition.Default, SortExpression: LambdaExpression key })
+                    throw SourceDataContext.Unsupported();
+                var (property, name) = Field(key);
+                if (!WebFilter.IsScalar(property.PropertyType))
+                    throw SourceDataContext.Unsupported();
+                return sort.Direction == OrderDirection.Desc ? name + " desc" : name;
+            })) : null;
+        return new(_context, _map, filters, order, options?.Search,
+            paging.Offset == 0 ? null : paging.Offset,
+            paging.Limit == 0 ? null : paging.Limit, options?.Expansions ?? []);
+    }
+
     /// <summary>Reads the server's collection count for the filter and search.</summary>
     public async Task<int> Count(CancellationToken cancellationToken = default)
     {
+        var count = await LongCount(cancellationToken).ConfigureAwait(false);
+        return count <= int.MaxValue ? (int)count : throw new InvalidDataException("OData count response is not a non-negative Int32.");
+    }
+
+    internal async Task<long> LongCount(CancellationToken cancellationToken)
+    {
         if (_skip.HasValue || _take.HasValue || _expand.Length != 0)
             throw new NotSupportedException("OData scalar Count does not support paging or eager loading.");
-        var bytes = await _context.Read(UriFor(true, null, null), cancellationToken).ConfigureAwait(false);
-        if (!int.TryParse(Encoding.UTF8.GetString(bytes), NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) || count < 0)
-            throw new InvalidDataException("OData count response is not a non-negative Int32.");
+        using var deadline = new CancellationTokenSource(_context.ReadDeadline);
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        byte[] bytes;
+        try
+        {
+            bytes = await _context.Read(UriFor(true, null, null), operation.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new TimeoutException("OData read deadline exceeded.");
+        }
+        if (!long.TryParse(Encoding.UTF8.GetString(bytes), NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) || count < 0)
+            throw new InvalidDataException("OData count response is not a non-negative integer.");
         return count;
     }
 
@@ -204,9 +261,13 @@ public sealed class WebQuery<TEntity> where TEntity : class, new()
         }
     }
 
-    private (System.Reflection.PropertyInfo Property, string Name) Field(LambdaExpression lambda) =>
-        lambda.Body is MemberExpression member && member.Expression == lambda.Parameters[0]
+    private (System.Reflection.PropertyInfo Property, string Name) Field(LambdaExpression lambda)
+    {
+        var body = lambda.Body is UnaryExpression { NodeType: ExpressionType.Convert, Type: var type, Method: null } box
+            && type == typeof(object) ? box.Operand : lambda.Body;
+        return lambda.Parameters.Count == 1 && body is MemberExpression member && member.Expression == lambda.Parameters[0]
             ? _map.Resolve(member.Member) : throw new NotSupportedException("Expected a mapped OData property selector.");
+    }
 
     private void BeforePaging()
     {

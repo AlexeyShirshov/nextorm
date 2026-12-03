@@ -844,6 +844,8 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         cmd.CollectionSlotShape = _collectionSlotShape;
         cmd.MappingVariant = ResolveCommandScope();
         cmd.RouteEntityType = _sourceEntityType ?? typeof(TEntity);
+        if (_webOptions is not null)
+            cmd.CustomData = _webOptions;
 
         // Eager-load strategy and graph identity: only commands that actually carry eager loads record
         // them, so a command with no eager loads is never touched. The requested override (or null to
@@ -1185,6 +1187,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         ArgumentNullException.ThrowIfNull(collection);
         EnsureValidEagerLoadMode(mode);
 
+        if (RequireContext is SourceDataContext source)
+            return AddWebExpansion<TChild>(source, collection, collection: true, mode, null);
+
         const string form = "LoadWith(collection)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
             RequireContext, collection, MetadataEagerLoadRoute.Collection, mode, form);
@@ -1238,6 +1243,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(childQuery);
         EnsureValidEagerLoadMode(mode);
+
+        if (RequireContext is SourceDataContext source)
+            return AddWebExpansion(source, collection, collection: true, mode, childQuery);
 
         const string form = "LoadWith(collection, childQuery)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
@@ -1300,6 +1308,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         ArgumentNullException.ThrowIfNull(reference);
         EnsureValidEagerLoadMode(mode);
 
+        if (RequireContext is SourceDataContext source)
+            return AddWebExpansion<TChild>(source, reference, collection: false, mode, null);
+
         const string form = "LoadWith(reference)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
             RequireContext, reference, MetadataEagerLoadRoute.Reference, mode, form);
@@ -1361,6 +1372,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(childQuery);
         EnsureValidEagerLoadMode(mode);
+
+        if (RequireContext is SourceDataContext source)
+            return AddWebExpansion(source, reference, collection: false, mode, childQuery);
 
         const string form = "LoadWith(reference, childQuery)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
@@ -3532,6 +3546,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         dst._joinIntos = _joinIntos;
         dst._joins = _joins is null ? null : [.. _joins];
         dst._eagerLoadMode = _eagerLoadMode;
+        dst._webOptions = _webOptions;
     }
     /// <summary>
     /// Copies every piece of query state whose type does not depend on the projection parameter, so it

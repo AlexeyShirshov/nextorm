@@ -34,6 +34,8 @@ support matrix.
 | You already run MariaDB | `nextorm.mariadb` |
 | You already run ClickHouse | `nextorm.clickhouse` |
 | You already run MongoDB and need basic CRUD | [MongoDB](mongodb.md) |
+| Read a local CSV file or XLSX worksheet | [File provider](../guide/30-streaming-data.md#query-a-local-csv-or-excel-file) (`UseCsv` / `UseXlsx`, core) |
+| Read from an OData v4 service | [OData provider](../guide/30-streaming-data.md#query-an-odata-service) (`UseOData`, core) |
 | Unit tests that must not touch a database, plan-cache tests, query-shape tests | [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) (core) |
 
 Use the choice table to select a package. Use the support matrix as a reference when you need to know

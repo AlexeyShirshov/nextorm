@@ -1,5 +1,11 @@
 # Журнал релизов
 
+## 1.1.4
+
+- Подключайте CSV/XLSX через `UseCsv` или `UseXlsx` ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)),
+  а OData v4 — через `UseOData` ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
+  Оба провайдера используют стандартные `DataContext`, `From<T>()` и `QueryCommand<T>`.
+
 ## 1.1.3
 
 В Nextorm 1.1.3 появились провайдеры libSQL и MongoDB, запросы на чтение
@@ -24,7 +30,7 @@
 - **Запросы к OData v4.** С помощью `WebContext` читайте сопоставленные
   наборы сущностей, передавая сервису фильтры, проекции, параметры постраничного
   чтения, раскрытие навигаций и поисковое выражение.
-  См. [руководство по WebContext](docs/ru/guide/30-streaming-data.md)
+  См. [руководство по OData](docs/ru/guide/30-streaming-data.md#запросы-к-сервису-odata)
   ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
 - **Пропуск конфликтов при вставке в PostgreSQL.** Вызовите `OnConflictDoNothing()`
   в `InsertBuilder` с источником `VALUES` или `SELECT`. `Returning()` возвращает

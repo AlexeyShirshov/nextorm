@@ -7,6 +7,59 @@ namespace NextORM.Core.Tests.WebProvider;
 public sealed class WebContextTests(ITestOutputHelper output)
 {
     [Fact]
+    public async Task DataContextTranslatesStandardCommandsAndNestedEagerLoads()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root, options =>
+        {
+            options.Map<Order>("Orders");
+            options.Map<Line>("Lines");
+            options.Map<Product>("Products");
+        }).CreateDataContext();
+        var token = TestContext.Current.CancellationToken;
+        var source = context.From<Order>();
+        QueryCommand<int> command = source.Where(x => x.Total > 10m).OrderBy(x => x.Key)
+            .Offset(1).Limit(1).Select(x => x.Key);
+        (await command.PrepareBuffered(cancellationToken: token).ToListAsync(context, token)).Should().Equal(3);
+        (await source.Where(x => x.Total > 20m).CountAsync(token)).Should().Be(2);
+        (await source.Where(x => x.Key == 99).ToCommand().AnyAsync(token)).Should().BeFalse();
+        var rows = await source.OrderBy(x => x.Key).LoadWith(x => x.Items, ctx => ctx.From<Line>().LoadWith(l => l.Part))
+            .ToCommand().ToListAsync(token);
+        rows[2].Items.Single().Part!.Label.Should().Be("Part");
+        service.Reads.Select(read => read.Path).Should().Equal("/odata/Orders", "/odata/Orders/$count", "/odata/Orders", "/odata/Orders");
+        service.Reads.First().Options["$select"].Should().Equal("Id");
+        service.Reads.Last().Options["$expand"].Should().Equal("Lines($expand=Product)");
+    }
+
+    [Fact]
+    public async Task DataContextStreamsPagesAndReusesPreparedCommandsWithCurrentFilters()
+    {
+        await using var service = await ODataService.Start(output);
+        using var context = (DataContext)new DataContextBuilder().UseOData(service.Root,
+            options => options.Map<Order>("AutoPaged")).CreateDataContext();
+        var token = TestContext.Current.CancellationToken;
+        var minimum = 0;
+        const string search = "\"red apple\" OR blue";
+        var command = context.From<Order>().Where(x => x.Key > minimum).Search(search)
+            .OrderBy(x => x.Key).Select(x => x.Key);
+        var prepared = command.PrepareStreaming(cancellationToken: token);
+
+        await foreach (var key in prepared.ToAsyncEnumerable(context, token))
+        {
+            key.Should().Be(1);
+            break;
+        }
+        service.Reads.Should().ContainSingle();
+        minimum = 2;
+        var remaining = new List<int>();
+        await foreach (var key in prepared.ToAsyncEnumerable(context, token))
+            remaining.Add(key);
+        remaining.Should().Equal(3);
+        service.Reads.Last().Options["$filter"].Should().Equal("(Id gt 2)");
+        service.Reads.Last().Options["$search"].Should().Equal(search);
+    }
+
+    [Fact]
     public async Task Filter_order_and_take_are_executed_by_service_without_metadata()
     {
         await using var service = await ODataService.Start(output);

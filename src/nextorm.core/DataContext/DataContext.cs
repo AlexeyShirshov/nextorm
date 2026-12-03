@@ -829,6 +829,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <returns>The prepared command, ready to execute.</returns>
     public IPreparedQueryCommand<TResult> GetPreparedQueryCommand<TResult>(QueryCommand<TResult> queryCommand, bool createEnumerator, bool storeInCache, CancellationToken cancellationToken)
     {
+        if (this is SourceDataContext source)
+            return source.PrepareSource<TResult>(queryCommand, createEnumerator, cancellationToken);
+
         var scope = _terminalPreparation;
         if (!ReferenceEquals(scope.Context, this) || !ReferenceEquals(scope.Command, queryCommand))
             return GetPreparedQueryCommand(queryCommand, createEnumerator, storeInCache, PreparedCommandCache.Connection, streamingRows: false, cancellationToken);
@@ -882,6 +885,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private IPreparedQueryCommand<TResult> GetPreparedQueryCommand<TResult>(QueryCommand<TResult> queryCommand, bool createEnumerator, bool storeInCache, PreparedCommandCache cache, bool streamingRows, CancellationToken cancellationToken)
     {
+        if (this is SourceDataContext source)
+            return source.PrepareSource<TResult>(queryCommand, createEnumerator, cancellationToken);
+
         RequireNoBatchOutputSource(queryCommand);
 
         // The check is allocation-free and false for every ordinary query, so the common preparation
@@ -3342,6 +3348,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <returns>The prepared boxed command.</returns>
     internal IPreparedQueryCommand<object?> GetObjectPreparedQueryCommand(QueryCommand queryCommand, bool createEnumerator, bool storeInCache, PreparedCommandCache cache, CancellationToken cancellationToken)
     {
+        if (this is SourceDataContext source)
+            return source.PrepareSource<object?>(queryCommand, createEnumerator, cancellationToken);
+
         RequireNoBatchOutputSource(queryCommand);
 
         // A lazy temporary-table source is a batch (DROP + CREATE TEMPORARY TABLE + read) that must run on
@@ -3407,6 +3416,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <returns>A synchronous enumerator over the result rows.</returns>
     public IEnumerator<TResult> CreateEnumerator<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params)
         => _executor.CreateEnumerator(preparedQueryCommand, @params);
+
+    Task<IEnumerator<TResult>> IRowReaderFactory.CreateEnumeratorAsync<TResult>(
+        IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, CancellationToken cancellationToken)
+        => ((IRowReaderFactory)_executor).CreateEnumeratorAsync(preparedQueryCommand, @params, cancellationToken);
 
     /// <summary>Returns the first row of the result.</summary>
     /// <typeparam name="TResult">The projected result type.</typeparam>

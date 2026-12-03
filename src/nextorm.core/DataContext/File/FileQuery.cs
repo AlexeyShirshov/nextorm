@@ -45,6 +45,42 @@ public sealed class FileQuery<T> where T : class, new()
         }, _take);
     }
 
+    internal FileQuery<T> OrderBy(Sorting[] sorting)
+    {
+        var comparisons = new List<Expression<Comparison<T>>>(sorting.Length);
+        foreach (var sort in sorting)
+        {
+            if (sort is not { NullsPosition: NullsPosition.Default, SortExpression: LambdaExpression { Parameters.Count: 1 } key })
+                throw SourceDataContext.Unsupported();
+
+            var left = Expression.Parameter(typeof(T));
+            var right = Expression.Parameter(typeof(T));
+            var comparer = typeof(Comparer<>).MakeGenericType(key.ReturnType);
+            var body = Expression.Call(Expression.Property(null, comparer, nameof(Comparer<int>.Default)),
+                comparer.GetMethod(nameof(Comparer<int>.Compare), [key.ReturnType, key.ReturnType])!,
+                Expression.Invoke(key, sort.Direction == OrderDirection.Desc ? right : left),
+                Expression.Invoke(key, sort.Direction == OrderDirection.Desc ? left : right));
+            var compare = Expression.Lambda<Comparison<T>>(body, left, right);
+            FileScalarBinding.Validate(compare);
+            comparisons.Add(compare);
+        }
+
+        return new(_context, _predicates, token =>
+        {
+            var keys = comparisons.Select(key => FileScalarBinding.Bind(key, token).Compile()).ToArray();
+            return (left, right) =>
+            {
+                foreach (var compare in keys)
+                {
+                    var result = compare(left, right);
+                    if (result != 0)
+                        return result;
+                }
+                return 0;
+            };
+        }, _take);
+    }
+
     /// <summary>Limits the output after filtering and ordering.</summary>
     /// <param name="count">The maximum number of rows returned.</param>
     public FileQuery<T> Take(int count)

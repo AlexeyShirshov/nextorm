@@ -12,6 +12,37 @@ public sealed class FileContextTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DataContextExecutesFileQueriesThroughQueryCommand(bool xlsx)
+    {
+        using var root = Directory.CreateTempSubdirectory("nextorm-file-tests-").AsCleanup();
+        var path = Path.Combine(root.Path, xlsx ? "fixture.xlsx" : "fixture.csv");
+        if (xlsx)
+            FileWorkbookFixture.Write(path, true, false, missingCache: false);
+        else
+            File.WriteAllText(path, "Label,Amount\nitem0,10\nitem1,2\nitem2,30\n");
+
+        var builder = new DataContextBuilder();
+        using var context = (DataContext)(xlsx ? builder.UseXlsx(path, "Data") : builder.UseCsv(path)).CreateDataContext();
+        var token = TestContext.Current.CancellationToken;
+        var source = context.From<Entry>();
+        QueryCommand<int> command = source.Where(row => row.Amount > 0).OrderBy(row => row.Amount)
+            .Limit(2).Select(row => row.Amount);
+        (await command.FirstAsync(token)).Should().Be(2);
+        (await command.PrepareBuffered(cancellationToken: token).ToListAsync(context, token)).Should().Equal(2, 10);
+        FluentActions.Invoking(() => command.Single()).Should().Throw<InvalidOperationException>();
+        command.ToEnumerable().Should().Equal(2, 10);
+        using var reader = await command.CreateEnumeratorAsync(token);
+        reader.MoveNext().Should().BeTrue();
+        reader.Current.Should().Be(2);
+        (await source.CountAsync(token)).Should().Be(3);
+        var largerThanAverage = source.Where(row => row.Amount > source.Avg(inner => (decimal)inner.Amount))
+            .Select(row => row.Amount);
+        largerThanAverage.ToList().Should().Equal(30);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

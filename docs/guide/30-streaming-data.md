@@ -550,9 +550,9 @@ await ctx.From<Order>().WriteCsvAsync(file);
 
 ## Query a local CSV or Excel file
 
-Use `FileContext` from `NextORM.Core` to query a local file without a database.
-`FileContext.Csv(path)` reads a UTF-8 CSV file. `FileContext.Xlsx(path, worksheet)`
-reads the named worksheet in an `.xlsx` workbook. For formula cells, the reader
+Configure a `DataContextBuilder` with `UseCsv(path)` for a UTF-8 CSV file, or
+`UseXlsx(path, worksheet)` for a named worksheet in an `.xlsx` workbook.
+For formula cells, the reader
 uses the result cached in the workbook; it does not recalculate formulas.
 A formula without a cached result reports its worksheet and cell. XLS files,
 Excel Tables, ranges, ZIP64 workbooks and input streams are not supported.
@@ -570,11 +570,12 @@ whose amounts exceed the average for the whole file, ordered by amount:
 ```csharp
 using NextORM.Core;
 
-var context = FileContext.Csv("invoices.csv");
+using var context = new DataContextBuilder().UseCsv("invoices.csv").CreateDataContext();
 var source = context.From<Invoice>();
-var query = source.Where(row => row.Amount > source.Average(x => x.Amount));
+var query = source.Where(row => row.Amount > source.Avg(x => x.Amount));
 
-var rows = query.OrderBy(row => row.Amount).Take(20).Stream();
+QueryCommand<Invoice> command = query.OrderBy(row => row.Amount).Limit(20).ToCommand();
+var rows = command.ToEnumerable();
 
 public sealed class Invoice
 {
@@ -582,14 +583,12 @@ public sealed class Invoice
 }
 ```
 
-The `Average` expression is independent of the current row. `Stream()`
+The `Avg` expression is independent of the current row. `ToEnumerable()`
 evaluates it once per enumeration, using one pass for the average and another
-for the result rows. Use the one-argument `Average(selector)` overload inside
-the expression tree. For a standalone aggregate, you can also call
-`Average(selector, cancellationToken)`.
+for the result rows. Use `Avg(selector)` inside the expression tree.
 
-Use `ToList()` instead of `Stream()` if you need all result rows in a list.
-Both methods accept an optional cancellation token. The reader limits a cell to 1,024 characters and a row to 2,048 characters
+Use `ToList()` to buffer all result rows, or `ToAsyncEnumerable(cancellationToken)`
+to stream with cancellation. The reader limits a cell to 1,024 characters and a row to 2,048 characters
 and 256 columns. The XLSX ZIP directory is limited to 512 entries and 256 KiB.
 Sorting limits its working memory by writing sorted runs to temporary disk.
 XLSX shared strings also use temporary disk. Disk use can grow with input size.
@@ -609,10 +608,10 @@ A sorted stream processes the input before yielding rows; dispose the enumerator
 
 Source: `src/nextorm.core/Query/Commands/QueryCommand.TResult.cs`, `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs`, `src/nextorm.core/Builders/Entity/EntityBuilderExtensions.cs`, `src/nextorm.core/Query/Json/JsonStreamOptions.cs`, `src/nextorm.core/Query/CsvStreamOptions.cs`.
 
-## Query an OData service with WebContext
+## Query an OData service
 
-Use `WebContext` from `NextORM.Core` for read-only queries to an OData v4
-service. Register each CLR row type with `Map<T>("ServiceEntitySet")`. Mark
+Configure a `DataContextBuilder` with `UseOData` for read-only queries to an
+OData v4 service. Register each CLR row type with `Map<T>("ServiceEntitySet")`. Mark
 its public writable scalar properties and navigations with `JsonPropertyName`
 using the exact names the service exposes. The context does not request
 `/$metadata`. Dispose the context when you are done using it.
@@ -623,14 +622,15 @@ For example, query the two smallest orders over 10 from a trusted service:
 using NextORM.Core;
 using System.Text.Json.Serialization;
 
-using var web = new WebContext(new Uri("https://example.com/odata/"));
-web.Map<Order>("Orders");
-var rows = await web.From<Order>()
+using var context = new DataContextBuilder()
+    .UseOData(new Uri("https://example.com/odata/"), options => options.Map<Order>("Orders"))
+    .CreateDataContext();
+var rows = await context.From<Order>()
     .Where(order => order.Total > 10m)
     .OrderBy(order => order.Total)
-    .Take(2)
+    .Limit(2)
     .Select(order => new { order.Id, order.Total })
-    .ToList();
+    .ToListAsync();
 
 public sealed class Order
 {
@@ -640,29 +640,29 @@ public sealed class Order
 ```
 
 Replace the example URL, entity set, and names with those of your service.
-Use `Skip` before `Take` for paging. `Count()` reads the scalar `/$count`
+Use `Offset` and `Limit` for paging. `CountAsync()` reads the scalar `/$count`
 endpoint without materializing entities; it does not accept paging or eager
-loading. `Any()` requests at most one matching entity and returns `false`
-without an HTTP request for `Take(0)`. Use collection `Any()` or `Any(predicate)`
+loading. `AnyAsync()` requests at most one matching entity.
+Use collection `Any()` or `Any(predicate)`
 inside `Where` for navigation filtering. To send full-text search, call
 `Search("\"red apple\" OR blue")` before paging. The service evaluates that
 expression and any `Where` predicate together.
 
 Use `LoadWith` for mapped reference and collection navigations. Register the
 related CLR types first. To expand a related collection and a reference on its
-rows, use `LoadWith(order => order.Lines, lines => lines.LoadWith(line => line.Product))`.
+rows, use `LoadWith(order => order.Lines, context => context.From<Line>().LoadWith(line => line.Product))`.
 Child configuration can specify further expansions, but not child filters,
 ordering, search, or paging. `Select` projects mapped scalar fields, not
 computed CLR values, and does not combine with `LoadWith`.
 
-Use a trusted service root (prefer HTTPS). `WebContext` does not send
+Use a trusted service root (prefer HTTPS). The OData provider does not send
 application credentials or cookies, or follow redirects. It follows required
 continuations only on the same origin under that root, and only for supported
 URL paths. Each page is limited to 16 MiB. A collection read has one 60-second
 deadline across the initial request, continuations, and materialization. It is
 limited to 10,000 pages, 128 MiB of response data, and 10,000 materialized items
 in total (root rows and expanded entities together). If a limit is exceeded
-or a required continuation fails, the read fails without returning a partial
-page or graph. The context has no write operations. It
+or a required continuation fails, buffered reads fail and streaming reads throw
+when they reach the failure. The context has no write operations. It
 rejects unsupported query shapes instead of falling back to local execution,
 and surfaces HTTP errors from the service.

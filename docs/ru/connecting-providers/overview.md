@@ -34,6 +34,8 @@
 | Вы уже используете MariaDB | `nextorm.mariadb` |
 | Вы уже используете ClickHouse | `nextorm.clickhouse` |
 | Вы уже используете MongoDB и вам нужен базовый CRUD | [MongoDB](mongodb.md) |
+| Чтение локального CSV или листа XLSX | [Файловый провайдер](../guide/30-streaming-data.md#запросы-к-локальным-файлам-csv-и-excel) (`UseCsv` / `UseXlsx`, ядро) |
+| Чтение из сервиса OData v4 | [Провайдер OData](../guide/30-streaming-data.md#запросы-к-сервису-odata) (`UseOData`, ядро) |
 | Модульные тесты, которые не должны обращаться к базе данных, тесты кэша планов, тесты формы запросов | [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) (ядро) |
 
 Выберите пакет по первой таблице. Матрица ниже поможет проверить, как нужная возможность реализована

@@ -37,9 +37,12 @@ public sealed class WebContext : IDisposable
 
     /// <summary>Registers an entity set. Annotate mapped CLR properties and navigations with JsonPropertyName.</summary>
     public void Map<TEntity>(string entitySet) where TEntity : class, new()
+        => Map(typeof(TEntity), entitySet);
+
+    internal void Map(Type type, string entitySet)
     {
         WebMapping.ValidateName(entitySet);
-        _mappings.Add(typeof(TEntity), new WebMapping(entitySet, typeof(TEntity)));
+        _mappings.Add(type, new WebMapping(entitySet, type));
     }
 
     /// <summary>Starts a typed read-only query.</summary>

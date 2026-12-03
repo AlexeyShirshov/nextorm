@@ -552,9 +552,9 @@ await ctx.From<Order>().WriteCsvAsync(file);
 
 ## Запросы к локальным файлам CSV и Excel
 
-Используйте `FileContext` из пространства имён `NextORM.Core`, чтобы читать
-локальные файлы без базы данных. `FileContext.Csv(path)` читает CSV в кодировке
-UTF-8, а `FileContext.Xlsx(path, worksheet)` — указанный лист книги `.xlsx`.
+Настройте `DataContextBuilder` через `UseCsv(path)` для локального CSV в
+кодировке UTF-8 или через `UseXlsx(path, worksheet)` для указанного листа
+книги `.xlsx`.
 Для ячеек с формулами считыватель берёт сохранённый в книге результат, а не
 вычисляет формулы заново. Если результат не сохранён, ошибка указывает лист
 и ячейку. XLS, таблицы Excel, диапазоны, книги ZIP64 и входные потоки не
@@ -574,11 +574,12 @@ UTF-8, а `FileContext.Xlsx(path, worksheet)` — указанный лист к
 ```csharp
 using NextORM.Core;
 
-var context = FileContext.Csv("invoices.csv");
+using var context = new DataContextBuilder().UseCsv("invoices.csv").CreateDataContext();
 var source = context.From<Invoice>();
-var query = source.Where(row => row.Amount > source.Average(x => x.Amount));
+var query = source.Where(row => row.Amount > source.Avg(x => x.Amount));
 
-var rows = query.OrderBy(row => row.Amount).Take(20).Stream();
+QueryCommand<Invoice> command = query.OrderBy(row => row.Amount).Limit(20).ToCommand();
+var rows = command.ToEnumerable();
 
 public sealed class Invoice
 {
@@ -586,14 +587,12 @@ public sealed class Invoice
 }
 ```
 
-Выражение `Average` не зависит от текущей строки. При каждом перечислении
-результата `Stream()` среднее вычисляется один раз: один проход нужен для
-среднего, другой — для строк результата. В дереве выражения используйте
-перегрузку `Average(selector)` с одним аргументом. При отдельном вызове можно
-передать токен отмены: `Average(selector, cancellationToken)`.
+Выражение `Avg` не зависит от текущей строки. При каждом перечислении
+результата `ToEnumerable()` среднее вычисляется один раз: один проход нужен для
+среднего, другой — для строк результата. В дереве выражения используйте `Avg(selector)`.
 
-Если вам нужен список всех строк результата, используйте `ToList()` вместо
-`Stream()`. Оба метода принимают необязательный токен отмены. Пределы чтения —
+Используйте `ToList()`, чтобы собрать результат в список, или
+`ToAsyncEnumerable(cancellationToken)`, чтобы читать строки потоком с отменой. Пределы чтения —
 1 024 символа на ячейку, 2 048 символов и 256 столбцов на строку. Каталог ZIP
 книги XLSX ограничен 512 записями и 256 КиБ. Сортировка ограничивает рабочую
 память, записывая отсортированные серии во временные файлы; общие строки XLSX
@@ -615,9 +614,9 @@ public sealed class Invoice
 
 Источник: `src/nextorm.core/Query/Commands/QueryCommand.TResult.cs`, `src/nextorm.core/Query/Commands/QueryCommandExtensions.cs`, `src/nextorm.core/Builders/Entity/EntityBuilderExtensions.cs`, `src/nextorm.core/Query/Json/JsonStreamOptions.cs`, `src/nextorm.core/Query/CsvStreamOptions.cs`.
 
-## Запросы к сервису OData через WebContext
+## Запросы к сервису OData
 
-Используйте `WebContext` из `NextORM.Core` для чтения из сервиса OData v4.
+Настройте `DataContextBuilder` через `UseOData` для чтения из сервиса OData v4.
 Зарегистрируйте каждый CLR-тип строки через `Map<T>("ServiceEntitySet")`.
 Пометьте его открытые скалярные свойства и навигации с доступной записью
 атрибутом `JsonPropertyName`, точно указав имена из сервиса. Контекст не
@@ -629,14 +628,15 @@ public sealed class Invoice
 using NextORM.Core;
 using System.Text.Json.Serialization;
 
-using var web = new WebContext(new Uri("https://example.com/odata/"));
-web.Map<Order>("Orders");
-var rows = await web.From<Order>()
+using var context = new DataContextBuilder()
+    .UseOData(new Uri("https://example.com/odata/"), options => options.Map<Order>("Orders"))
+    .CreateDataContext();
+var rows = await context.From<Order>()
     .Where(order => order.Total > 10m)
     .OrderBy(order => order.Total)
-    .Take(2)
+    .Limit(2)
     .Select(order => new { order.Id, order.Total })
-    .ToList();
+    .ToListAsync();
 
 public sealed class Order
 {
@@ -646,10 +646,10 @@ public sealed class Order
 ```
 
 Замените URL, набор сущностей и имена на значения вашего сервиса.
-Для постраничного чтения укажите `Skip` перед `Take`. `Count()` читает скалярный
+Для постраничного чтения используйте `Offset` и `Limit`. `CountAsync()` читает скалярный
 результат `/$count` без материализации сущностей и не поддерживает постраничное
-чтение или предзагрузку. `Any()` запрашивает не более одной подходящей сущности
-и возвращает `false` без HTTP-запроса для `Take(0)`. Чтобы отфильтровать строки
+чтение или предзагрузку. `AnyAsync()` запрашивает не более одной подходящей сущности.
+Чтобы отфильтровать строки
 по коллекции, используйте `Any()` или `Any(predicate)` внутри `Where`. Для
 полнотекстового поиска вызовите `Search("\"red apple\" OR blue")` перед
 постраничным ограничением. Сервис вычисляет выражение поиска вместе с условиями
@@ -658,12 +658,12 @@ public sealed class Order
 Для предзагрузки сопоставленных ссылок и коллекций используйте `LoadWith`.
 Сначала зарегистрируйте связанные CLR-типы. Чтобы загрузить коллекцию и ссылку
 на каждой её строке, укажите
-`LoadWith(order => order.Lines, lines => lines.LoadWith(line => line.Product))`.
+`LoadWith(order => order.Lines, context => context.From<Line>().LoadWith(line => line.Product))`.
 Дочерняя настройка поддерживает вложенные загрузки, но не фильтрацию, сортировку,
 поиск или постраничное чтение. `Select` выбирает сопоставленные скалярные поля,
 не вычисляет CLR-выражения и не сочетается с `LoadWith`.
 
-Укажите доверенный корневой URL сервиса, предпочтительно HTTPS. `WebContext`
+Укажите доверенный корневой URL сервиса, предпочтительно HTTPS. Провайдер OData
 не отправляет учётные данные приложения или файлы cookie и не следует за
 перенаправлениями. Контекст запрашивает продолжения только с того же источника,
 в пределах корневого пути сервиса и по поддерживаемым URL. Размер каждой
@@ -671,6 +671,6 @@ public sealed class Order
 первый запрос, продолжения и материализацию. За одну операцию можно прочитать
 не более 10 000 страниц, 128 МиБ данных и материализовать не более 10 000
 элементов (корневых строк и раскрытых сущностей вместе). При превышении лимита
-или ошибке обязательного продолжения чтение завершается без возврата частичной
-страницы или графа. Запись не поддерживается. Контекст отклоняет
+или ошибке обязательного продолжения чтение в список завершается ошибкой.
+При потоковом чтении исключение возникает в момент сбоя. Запись не поддерживается. Контекст отклоняет
 неподдерживаемые запросы вместо локального выполнения и возвращает ошибки HTTP.

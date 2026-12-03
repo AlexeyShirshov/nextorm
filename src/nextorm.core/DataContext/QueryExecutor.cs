@@ -792,6 +792,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public IAsyncEnumerator<TResult> CreateAsyncEnumerator<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, CancellationToken cancellationToken)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return source.ReadAsync(_context, @params is { Length: > 0 }, cancellationToken, stream: true).GetAsyncEnumerator(cancellationToken);
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         if (compiledQuery.PendingBatch is { } batch)
@@ -805,6 +807,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public IEnumerator<TResult> CreateEnumerator<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return source.Read(_context, @params is { Length: > 0 }, stream: true).GetEnumerator();
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         if (compiledQuery.PendingBatch is { } batch)
@@ -820,6 +824,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     async Task<IEnumerator<TResult>> IRowReaderFactory.CreateEnumeratorAsync<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, CancellationToken cancellationToken)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return source.Read(_context, @params is { Length: > 0 }, stream: true, token: cancellationToken).GetEnumerator();
         var compiledQuery = AsDbCommand(preparedQueryCommand, out _);
 
         if (compiledQuery.PendingBatch is { } batch)
@@ -865,6 +871,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public async Task<List<TResult>> ToListAsync<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, CancellationToken cancellationToken)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return await source.ToListAsync(_context, @params is { Length: > 0 }, cancellationToken).ConfigureAwait(false);
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         if (compiledQuery.PendingBatch is { } batch)
@@ -903,6 +911,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public List<TResult> ToList<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, ReadOnlySpan<object?> @params)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return source.Read(_context, !@params.IsEmpty).ToList();
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         if (compiledQuery.PendingBatch is { } batch)
@@ -1044,6 +1054,11 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public TResult? ExecuteScalar<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, ReadOnlySpan<object?> @params, bool throwIfNull)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+        {
+            var value = source.Read(_context, !@params.IsEmpty).FirstOrDefault();
+            return value is null && throwIfNull ? throw new InvalidOperationException("The query returned no scalar value.") : value;
+        }
         ThrowIfTimeOnlyProjectionRefused<TResult>();
 
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
@@ -1083,6 +1098,11 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public async Task<TResult?> ExecuteScalar<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, bool throwIfNull, CancellationToken cancellationToken)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+        {
+            var value = await source.ReadValue(_context, @params is { Length: > 0 }, cancellationToken, single: false, required: throwIfNull).ConfigureAwait(false);
+            return value is null && throwIfNull ? throw new InvalidOperationException("The query returned no scalar value.") : value;
+        }
         CheckDisposed();
         ThrowIfTimeOnlyProjectionRefused<TResult>();
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
@@ -1263,6 +1283,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public TResult First<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, ReadOnlySpan<object?> @params)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return source.Read(_context, !@params.IsEmpty).First();
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         // Scalar mode: no row mapper was compiled, read the value directly.
@@ -1284,6 +1306,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public async Task<TResult> FirstAsync<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, CancellationToken cancellationToken)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return (await source.ReadValue(_context, @params is { Length: > 0 }, cancellationToken, single: false, required: true).ConfigureAwait(false))!;
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         // Scalar mode: no row mapper was compiled, read the value directly.
@@ -1305,6 +1329,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public TResult? FirstOrDefault<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, ReadOnlySpan<object?> @params)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return source.Read(_context, !@params.IsEmpty).FirstOrDefault();
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         // Scalar mode: no row mapper was compiled, read the value directly.
@@ -1323,6 +1349,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public async Task<TResult?> FirstOrDefaultAsync<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, CancellationToken cancellationToken)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return await source.ReadValue(_context, @params is { Length: > 0 }, cancellationToken, single: false, required: false).ConfigureAwait(false);
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         // Scalar mode: no row mapper was compiled, read the value directly.
@@ -1341,6 +1369,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public TResult Single<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, ReadOnlySpan<object?> @params)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return source.Read(_context, !@params.IsEmpty).Single();
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         if (compiledQuery.PendingBatch is { } batch)
@@ -1357,6 +1387,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public async Task<TResult> SingleAsync<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, CancellationToken cancellationToken)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return (await source.ReadValue(_context, @params is { Length: > 0 }, cancellationToken, single: true, required: true).ConfigureAwait(false))!;
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         if (compiledQuery.PendingBatch is { } batch)
@@ -1374,6 +1406,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public TResult? SingleOrDefault<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, ReadOnlySpan<object?> @params)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return source.Read(_context, !@params.IsEmpty).SingleOrDefault();
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         if (compiledQuery.PendingBatch is { } batch)
@@ -1390,6 +1424,8 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     public async Task<TResult?> SingleOrDefaultAsync<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, CancellationToken cancellationToken)
     {
+        if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
+            return await source.ReadValue(_context, @params is { Length: > 0 }, cancellationToken, single: true, required: false).ConfigureAwait(false);
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         if (compiledQuery.PendingBatch is { } batch)

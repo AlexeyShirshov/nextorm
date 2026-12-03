@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.1.4
+
+- Configure CSV/XLSX with `UseCsv` or `UseXlsx` ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50))
+  and OData v4 with `UseOData` ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
+  Both providers use the standard `DataContext`, `From<T>()`, and `QueryCommand<T>` APIs.
+
 ## 1.1.3
 
 Nextorm 1.1.3 adds libSQL and MongoDB providers, read-only queries over local
@@ -22,7 +28,7 @@ Packages target .NET 10 and .NET 11.
   ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)).
 - **OData v4 queries.** Use `WebContext` to read mapped entity sets and send
   filters, projections, paging, navigation expansions, and search to the
-  service. See [Query an OData service with WebContext](docs/guide/30-streaming-data.md#query-an-odata-service-with-webcontext)
+  service. See [Query an OData service](docs/guide/30-streaming-data.md#query-an-odata-service)
   ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
 - **PostgreSQL insert conflict handling.** Call `OnConflictDoNothing()` on
   `InsertBuilder` with a `VALUES` or `SELECT` source. `Returning()` yields
