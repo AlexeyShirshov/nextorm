@@ -1,16 +1,13 @@
 # Обзор провайдеров
 
-> Выберите пакет провайдера для своей базы данных. В каждом SQL-пакете есть правила SQL и подкласс [`DataContext`](xref:NextORM.Core.DataContext), который создаёт соединения и параметры.
+> Выберите пакет провайдера для своего источника данных.
 
 **Предварительные требования:** [Быстрый старт](../getting-started/02-quickstart.md) · [Внедрение зависимостей](../getting-started/04-dependency-injection.md)
 
 ## Обзор
 
-В NextORM есть независимое от провайдера ядро и отдельный пакет для каждой SQL-базы:
-`nextorm.sqlite`, `nextorm.sqlserver`, `nextorm.postgres`, `nextorm.mysql`, `nextorm.mariadb` и
-`nextorm.clickhouse`. Провайдер для работы в памяти входит в пакет ядра.
-Для чтения через существующие индексы Valkey Search используйте отдельный
-[провайдер Valkey](valkey.md), который не использует SQL-диалект.
+Пакет `nextorm` включает движок запросов и провайдер для работы в памяти.
+Для подключения к базе данных, локальному файлу или веб-сервису установите пакет соответствующего провайдера.
 
 Каждый SQL-провайдер предоставляет две части:
 
@@ -27,18 +24,23 @@
 
 ## Выбор провайдера
 
-| Ситуация | Провайдер |
+| Ситуация | Пакет NuGet |
 |---|---|
-| Локальная разработка, тесты, встраиваемая база данных, небольшие приложения | `nextorm.sqlite` |
-| Вы уже используете Microsoft SQL Server / Azure SQL | `nextorm.sqlserver` |
-| Вы уже используете PostgreSQL | `nextorm.postgres` |
-| Вы уже используете MySQL | `nextorm.mysql` |
-| Вы уже используете MariaDB | `nextorm.mariadb` |
-| Вы уже используете ClickHouse | `nextorm.clickhouse` |
-| Вы уже используете MongoDB и вам нужен базовый CRUD | [MongoDB](mongodb.md) |
-| Чтение локального CSV или листа XLSX | [Файловый провайдер](../guide/30-streaming-data.md#запросы-к-локальным-файлам-csv-и-excel) (`UseCsv` / `UseXlsx`, ядро) |
-| Чтение из сервиса OData v4 | [Провайдер OData](../guide/30-streaming-data.md#запросы-к-сервису-odata) (`UseOData`, ядро) |
-| Модульные тесты, которые не должны обращаться к базе данных, тесты кэша планов, тесты формы запросов | [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) (ядро) |
+| Локальная разработка, тесты, встраиваемая база данных, небольшие приложения | [`nextorm.sqlite`](sqlite.md) |
+| Прямое подключение к libSQL или синхронизируемые реплики Turso | [`nextorm.libsql`](libsql.md) |
+| Microsoft SQL Server или Azure SQL | [`nextorm.sqlserver`](sqlserver.md) |
+| PostgreSQL | [`nextorm.postgres`](postgres.md) |
+| MySQL | [`nextorm.mysql`](mysql.md) |
+| MariaDB | [`nextorm.mariadb`](mariadb.md) |
+| ClickHouse | [`nextorm.clickhouse`](clickhouse.md) |
+| Базовый CRUD в MongoDB | [`nextorm.mongodb`](mongodb.md) |
+| Чтение через существующий индекс Valkey Search | [`nextorm.valkey`](valkey.md) |
+| Чтение локального CSV или листа XLSX | [`nextorm.file`](file.md) |
+| Чтение из сервиса OData v4 | [`nextorm.web`](web.md) |
+| Запросы в памяти и тесты без базы данных | [`nextorm`](in-memory.md) |
+
+Дополнительные пакеты: [`nextorm.entityframeworkcore`](../advanced/integration-efcore.md)
+для интеграции с EF Core и [`nextorm.extensions`](../advanced/extensions-package.md) для дополнительных операторов запросов.
 
 Выберите пакет по первой таблице. Матрица ниже поможет проверить, как нужная возможность реализована
 у каждого провайдера. SQL-провайдеры используют общий API запросов, но это не означает, что все

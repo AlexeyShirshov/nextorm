@@ -4,6 +4,12 @@ Use `nextorm.valkey` to read HASH and JSON documents through an existing Valkey
 Search index. `ValkeyDataContext` uses a standalone GLIDE client, not a SQL
 `DataContext` or dialect. It doesn't write documents or manage indexes.
 
+Install the provider package:
+
+```bash
+dotnet add package nextorm.valkey
+```
+
 The deployment target is standalone Valkey Core 9.1.0 or later with Valkey
 Search 1.3.0 GA. For JSON indexes, install a compatible Valkey JSON module.
 The package targets .NET 10 and .NET 11. Live compatibility verification is

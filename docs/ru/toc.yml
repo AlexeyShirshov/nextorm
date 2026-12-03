@@ -142,6 +142,10 @@
       href: connecting-providers/in-memory.md
     - name: Valkey
       href: connecting-providers/valkey.md
+    - name: Файлы CSV и XLSX
+      href: connecting-providers/file.md
+    - name: Веб-провайдер (OData)
+      href: connecting-providers/web.md
 - name: Связи
   items:
     - name: Связи и однозапросная загрузка

@@ -26,6 +26,9 @@ internal abstract class SourceDataContext(DataContextBuilder options) : DataCont
     protected abstract IPreparedQueryCommand<TResult> PrepareRows<TEntity, TResult>(
         QueryCommand command, bool streaming, bool exists) where TEntity : class, new();
 
+    internal virtual object AddExpansion<TChild>(object? options, LambdaExpression navigation,
+        bool collection, Func<IDataContext, EntityBuilder<TChild>>? childQuery) => throw Unsupported();
+
     protected Type ValidateSource(QueryCommand command)
     {
         var type = command.EntityType ?? command.ProjectionExpression?.Parameters.FirstOrDefault()?.Type;

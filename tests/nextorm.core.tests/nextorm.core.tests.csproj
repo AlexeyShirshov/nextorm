@@ -22,6 +22,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\nextorm.core\nextorm.core.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.file\nextorm.file.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.web\nextorm.web.csproj" />
     <!-- Provider extensions moved out of nextorm.core; the in-memory dialect-gating tests call the
          ClickHouse/PostgreSQL/SQL Server fluent members as public extension methods. -->
     <ProjectReference Include="..\..\src\nextorm.clickhouse\nextorm.clickhouse.csproj" />

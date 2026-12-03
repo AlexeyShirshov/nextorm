@@ -552,6 +552,7 @@ await ctx.From<Order>().WriteCsvAsync(file);
 
 ## Запросы к локальным файлам CSV и Excel
 
+Установите [`nextorm.file`](../connecting-providers/file.md).
 Настройте `DataContextBuilder` через `UseCsv(path)` для локального CSV в
 кодировке UTF-8 или через `UseXlsx(path, worksheet)` для указанного листа
 книги `.xlsx`.
@@ -616,6 +617,7 @@ public sealed class Invoice
 
 ## Запросы к сервису OData
 
+Установите [`nextorm.web`](../connecting-providers/web.md).
 Настройте `DataContextBuilder` через `UseOData` для чтения из сервиса OData v4.
 Зарегистрируйте каждый CLR-тип строки через `Map<T>("ServiceEntitySet")`.
 Пометьте его открытые скалярные свойства и навигации с доступной записью

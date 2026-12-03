@@ -550,6 +550,7 @@ await ctx.From<Order>().WriteCsvAsync(file);
 
 ## Query a local CSV or Excel file
 
+Install [`nextorm.file`](../connecting-providers/file.md).
 Configure a `DataContextBuilder` with `UseCsv(path)` for a UTF-8 CSV file, or
 `UseXlsx(path, worksheet)` for a named worksheet in an `.xlsx` workbook.
 For formula cells, the reader
@@ -610,6 +611,7 @@ Source: `src/nextorm.core/Query/Commands/QueryCommand.TResult.cs`, `src/nextorm.
 
 ## Query an OData service
 
+Install [`nextorm.web`](../connecting-providers/web.md).
 Configure a `DataContextBuilder` with `UseOData` for read-only queries to an
 OData v4 service. Register each CLR row type with `Map<T>("ServiceEntitySet")`. Mark
 its public writable scalar properties and navigations with `JsonPropertyName`

@@ -1,16 +1,13 @@
 # Provider overview
 
-> Choose the provider package that matches your database. Each SQL provider supplies SQL-specific rules and a [`DataContext`](xref:NextORM.Core.DataContext) subclass that creates connections and parameters.
+> Choose the provider package that matches your data source.
 
 **Prerequisites:** [Quickstart](../getting-started/02-quickstart.md) · [Dependency injection](../getting-started/04-dependency-injection.md)
 
 ## Overview
 
-NextORM has a provider-neutral core package and a separate package for each SQL database:
-`nextorm.sqlite`, `nextorm.sqlserver`, `nextorm.postgres`, `nextorm.mysql`, `nextorm.mariadb`, and
-`nextorm.clickhouse`. The in-memory provider is included in the core package.
-For read-only queries against existing Valkey Search indexes, use the separate
-[Valkey provider](valkey.md), which doesn't use a SQL dialect.
+The `nextorm` core package includes the query engine and the in-memory provider.
+Install the corresponding provider package to connect to a database, a local file, or a web service.
 
 Each SQL provider supplies two parts:
 
@@ -27,18 +24,23 @@ support matrix.
 
 ## Choosing a provider
 
-| Situation | Provider |
+| Situation | NuGet package |
 |---|---|
-| Local development, tests, embedded database, small apps | `nextorm.sqlite` |
-| You already run Microsoft SQL Server / Azure SQL | `nextorm.sqlserver` |
-| You already run PostgreSQL | `nextorm.postgres` |
-| You already run MySQL | `nextorm.mysql` |
-| You already run MariaDB | `nextorm.mariadb` |
-| You already run ClickHouse | `nextorm.clickhouse` |
-| You already run MongoDB and need basic CRUD | [MongoDB](mongodb.md) |
-| Read a local CSV file or XLSX worksheet | [File provider](../guide/30-streaming-data.md#query-a-local-csv-or-excel-file) (`UseCsv` / `UseXlsx`, core) |
-| Read from an OData v4 service | [OData provider](../guide/30-streaming-data.md#query-an-odata-service) (`UseOData`, core) |
-| Unit tests that must not touch a database, plan-cache tests, query-shape tests | [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) (core) |
+| Local development, tests, embedded database, small apps | [`nextorm.sqlite`](sqlite.md) |
+| Direct libSQL connections or synchronized Turso replicas | [`nextorm.libsql`](libsql.md) |
+| Microsoft SQL Server or Azure SQL | [`nextorm.sqlserver`](sqlserver.md) |
+| PostgreSQL | [`nextorm.postgres`](postgres.md) |
+| MySQL | [`nextorm.mysql`](mysql.md) |
+| MariaDB | [`nextorm.mariadb`](mariadb.md) |
+| ClickHouse | [`nextorm.clickhouse`](clickhouse.md) |
+| Basic CRUD on MongoDB | [`nextorm.mongodb`](mongodb.md) |
+| Read through an existing Valkey Search index | [`nextorm.valkey`](valkey.md) |
+| Read a local CSV file or XLSX worksheet | [`nextorm.file`](file.md) |
+| Read from an OData v4 service | [`nextorm.web`](web.md) |
+| In-memory queries and tests without a database | [`nextorm`](in-memory.md) |
+
+For optional packages, see [`nextorm.entityframeworkcore`](../advanced/integration-efcore.md)
+for EF Core integration and [`nextorm.extensions`](../advanced/extensions-package.md) for extra query operators.
 
 Use the choice table to select a package. Use the support matrix as a reference when you need to know
 whether a feature has a provider-specific implementation. SQL providers share the query API, but that

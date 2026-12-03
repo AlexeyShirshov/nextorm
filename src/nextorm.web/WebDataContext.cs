@@ -61,7 +61,20 @@ internal sealed class WebDataContext(DataContextBuilder options, WebContext web)
         }
     }
 
-    internal WebExpansion Expansion<TChild>(LambdaExpression navigation, bool collection, QueryCommand? child)
+    internal override object AddExpansion<TChild>(object? options, LambdaExpression navigation,
+        bool collection, Func<IDataContext, EntityBuilder<TChild>>? childQuery)
+    {
+        var child = childQuery is null ? null : (childQuery(this)
+            ?? throw new InvalidOperationException("LoadWith child configuration returned no query.")).ToCommand();
+        var expansion = Expansion<TChild>(navigation, collection, child);
+        var webOptions = (WebQueryOptions?)options ?? WebQueryOptions.Empty;
+        if (webOptions.Expansions.Any(item => item.Name == expansion.Name))
+            throw new InvalidOperationException($"OData expansion '{expansion.Name}' was already requested.");
+
+        return webOptions with { Expansions = [.. webOptions.Expansions, expansion] };
+    }
+
+    private WebExpansion Expansion<TChild>(LambdaExpression navigation, bool collection, QueryCommand? child)
     {
         if (navigation.Body is not MemberExpression member || member.Expression != navigation.Parameters[0])
             throw Unsupported();
