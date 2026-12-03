@@ -57,9 +57,9 @@ For an ordinary, non-sharded table, the generator does not automatically convert
 
 Write a manual goose migration that defines the conversion for existing values and specifies what to do with values that cannot be converted. Review that rule before applying the migration.
 
-## Convert an existing MySQL TEXT column to INT
+## Convert an existing MySQL or MariaDB TEXT column to INT
 
-For an ordinary, non-sharded MySQL/InnoDB table, migration generation refuses to change an existing non-key column from `TEXT` to `INT` when no conversion rule is supplied and the other column properties stay the same. The diagnostic names the table and column. Generation does not query the database or create a migration or snapshot for the refused change.
+For an ordinary, non-sharded MySQL or MariaDB table that uses InnoDB, migration generation refuses to change an existing non-key column from `TEXT` to `INT` when no conversion rule is supplied and the other column properties stay the same. The diagnostic names the table and column. Generation does not query the database or create a migration or snapshot for the refused change.
 
 Write a manual goose migration that defines how to convert existing values, including what to do with values that cannot be converted or are outside the `INT` range. Adding a nullable non-key column without changing existing column types is still supported.
 

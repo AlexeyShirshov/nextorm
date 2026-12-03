@@ -116,6 +116,62 @@ public sealed class MariaDbMigrationHistoryTests
         }
     }
 
+    [Fact]
+    public void Offline_text_to_int_refusal_preserves_history_and_allows_nullable_addition()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var sql = root.CreateSubdirectory("sql").FullName;
+            var snapshots = root.CreateSubdirectory("snapshots").FullName;
+            var options = new DataContextBuilder();
+            var initial = MariaDbMigrationHistory.Generate(options, sql, snapshots, false, typeof(BeforeRename))!.Value;
+            var initialPath = Path.Combine(sql, "1_initial.sql");
+            var snapshotPath = Path.Combine(snapshots, "1_initial.snapshot.json");
+            var manualPath = Path.Combine(sql, "2_manual.sql");
+            const string manual = "-- +goose Up\nSELECT 1;\n";
+            File.WriteAllText(initialPath, initial.Sql);
+            File.WriteAllText(snapshotPath, initial.Snapshot);
+            File.WriteAllText(manualPath, manual);
+
+            FluentActions.Invoking(() => MariaDbMigrationHistory.Generate(options, sql, snapshots, false, typeof(IntegerNote)))
+                .Should().Throw<NotSupportedException>()
+                .WithMessage("*MariaDB*`stock`.`note`*TEXT to INT*conversion rule*manual migration*existing data*unconvertible values*outside the INT range*");
+
+            Directory.GetFiles(sql).Should().BeEquivalentTo(new[] { initialPath, manualPath });
+            Directory.GetFiles(snapshots).Should().BeEquivalentTo(new[] { snapshotPath });
+            File.ReadAllText(initialPath).Should().Be(initial.Sql);
+            File.ReadAllText(snapshotPath).Should().Be(initial.Snapshot);
+            File.ReadAllText(manualPath).Should().Be(manual);
+
+            var addition = MariaDbMigrationHistory.Generate(options, sql, snapshots, false, typeof(AdditionalNote))!.Value;
+            addition.Version.Should().Be(3);
+            addition.Sql.Should().Contain("ADD COLUMN `memo` text;").And.NotContain("MODIFY");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [SqlTable("stock")]
+    public sealed class IntegerNote
+    {
+        public int Id { get; set; }
+        [Column("note")]
+        public int? Note { get; set; }
+    }
+
+    [SqlTable("stock")]
+    public sealed class AdditionalNote
+    {
+        public int Id { get; set; }
+        [Column("note")]
+        public string? Note { get; set; }
+        [Column("memo")]
+        public string? Memo { get; set; }
+    }
+
     [SqlTable("stock")]
     public sealed class BeforeRename
     {

@@ -58,13 +58,13 @@ internal static class MySqlMigrationDiff
                     var name = MySqlMigrationSchema.Quote(column.Name);
                     statements.Add($"-- WARNING: data loss: dropping column {table}.{name}.\nALTER TABLE {table} DROP COLUMN {name};");
                 }
-                else if (!mariaDb && !removalsOnly && !column.Key && column.Type == "text" &&
+                else if (!removalsOnly && !column.Key && column.Type == "text" &&
                     next is { Type: "int" } && (column with { Type = next.Type }) == next)
                 {
                     var table = MySqlMigrationSchema.Qualify(old);
                     var name = MySqlMigrationSchema.Quote(column.Name);
                     throw new NotSupportedException(
-                        $"MySQL migration cannot change {table}.{name} from TEXT to INT without a conversion rule. " +
+                        $"{(mariaDb ? "MariaDB" : "MySQL")} migration cannot change {table}.{name} from TEXT to INT without a conversion rule. " +
                         "Write a manual migration that defines how to convert existing data, including how to handle " +
                         "unconvertible values and values outside the INT range.");
                 }
