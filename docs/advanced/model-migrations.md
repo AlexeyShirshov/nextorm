@@ -136,6 +136,23 @@ For an ordinary, non-sharded table, the generator refuses to make an existing nu
 
 Write a manual goose migration that defines how to handle existing `NULL` values and brings the data into compliance before setting `NOT NULL`. Adding a new nullable non-key column without changing the existing column is still supported.
 
+## Add a required column to a populated SQL Server table
+
+For an ordinary, non-sharded table, use a manual goose migration. NextORM doesn't choose a value for existing rows or generate the backfill. Back up the database before you migrate.
+
+1. In the next SQL file in the existing goose history, add the non-key column with a value you choose for existing rows. In this example, `WITH VALUES` fills the rows with `10`, and the next statement drops the temporary `DEFAULT` constraint in the same goose transaction:
+
+   ```sql
+   -- +goose Up
+   ALTER TABLE dbo.stock ADD reorder_level int NOT NULL
+       CONSTRAINT DF_stock_reorder_level_migration DEFAULT (10) WITH VALUES;
+   ALTER TABLE dbo.stock DROP CONSTRAINT DF_stock_reorder_level_migration;
+   ```
+
+2. Apply the file to the same database with goose. Verify that `reorder_level` is `int NOT NULL`, contains `10` in all existing rows, and has no permanent `DEFAULT`. Verify that the original values and manual foreign key remain intact. Supply a value explicitly in subsequent inserts.
+3. Map `reorder_level` as a required column. Run `SqlServerMigrationHistory.Generate` with the full updated mapping and the same SQL Server options in empty SQL and snapshot directories. Copy only the resulting snapshot to the original snapshot directory under the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL. A foreign key created only in manual SQL remains outside generator management.
+4. Run generation against the original history with the aligned mapping. It should produce no migration. The next supported additive change continues the history without recreating the column or manual foreign key or repeating the backfill.
+
 ## Add a required column to a populated MySQL table
 
 Use a manual goose migration to add a non-key `INT NOT NULL` column to an ordinary, non-sharded InnoDB table. NextORM doesn't choose the value for existing rows or generate the backfill.
