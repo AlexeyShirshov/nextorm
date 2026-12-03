@@ -97,6 +97,23 @@ After the backfill, verify that the column contains no `NULL` values. Prevent wr
 3. Update the model mapping to make the column required. Generate an initial snapshot from the complete updated mapping in empty SQL and snapshot directories, using the same PostgreSQL mapping options. Save only that snapshot in the original snapshot directory, with the same version as the manual schema migration. Do not apply or add the temporary initial SQL to the existing history, and do not replace older snapshots.
 4. Generate against the original directories with the aligned model to confirm that no migration is returned. Keep both manual SQL files in history. A subsequent supported additive change uses the next version and retains the `NOT NULL` constraint.
 
+## Add a required column to a populated PostgreSQL table
+
+For an ordinary, non-sharded table, use a manual migration when adding a required column needs a value for existing rows. NextORM does not choose that value or generate the backfill.
+
+1. Choose a value for existing rows. In the next SQL file in the existing goose history, add the column, fill it, and enforce `NOT NULL`. This example uses `10` for every existing row in `public.stock`. Keep the three statements in the same goose transaction; don't add `NO TRANSACTION`:
+
+   ```sql
+   -- +goose Up
+   ALTER TABLE public.stock ADD COLUMN reorder_level integer;
+   UPDATE public.stock SET reorder_level = 10;
+   ALTER TABLE public.stock ALTER COLUMN reorder_level SET NOT NULL;
+   ```
+
+2. Apply the file with goose against the same database and history. Verify that the existing rows and their previous values remain, and that each row now has `reorder_level = 10`. The column is `integer NOT NULL` and has no server default. Supply a value on future inserts.
+3. Add the required column to the model mapping. Generate an initial snapshot from the complete updated mapping in empty SQL and snapshot directories with the same PostgreSQL options. Copy only that snapshot into the original snapshot directory under the manual migration's version. Keep the earlier SQL files and snapshots; don't apply the temporary initial SQL.
+4. Generate from the original directories with the aligned model. Expect no migration. The next supported additive change uses the next version without adding or filling `reorder_level` again.
+
 ## Convert an existing ClickHouse String column to Int32
 
 For an ordinary, non-sharded ClickHouse table, migration generation refuses to change an existing non-key column from `String` to `Int32` when the other column properties stay the same. Without a conversion rule, the generator cannot safely convert existing values. The diagnostic names the table, column, and types without reading the database or writing migration files.
