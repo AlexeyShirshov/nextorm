@@ -1,10 +1,11 @@
 namespace NextORM.Core;
 
-/// <summary>Describes one read-only local CSV file or one explicitly selected XLSX worksheet.</summary>
+/// <summary>Describes a read-only local CSV file or XLSX workbook.</summary>
 public sealed class FileContext
 {
+    private static readonly DefaultEntityMetadataProvider DefaultMetadataProvider = new();
     private readonly string _path;
-    private readonly string? _worksheet;
+    private readonly bool _isWorkbook;
     internal string? ScratchRoot { get; set; }
     internal int SortBudget { get; set; } = 4 * 1024 * 1024;
     internal Action? SourceOpened { get; set; }
@@ -14,7 +15,7 @@ public sealed class FileContext
         ? Directory.CreateDirectory(Path.Combine(root, $".nextorm-file-{Guid.NewGuid():N}"))
         : Directory.CreateTempSubdirectory(".nextorm-file-");
 
-    private FileContext(string path, string extension, string? worksheet)
+    private FileContext(string path, string extension)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal) ||
@@ -22,37 +23,43 @@ public sealed class FileContext
             !string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException($"Expected a local {extension} file.");
         _path = Path.GetFullPath(path);
-        _worksheet = worksheet;
+        _isWorkbook = extension == ".xlsx";
     }
 
     /// <summary>Creates a source over a comma-delimited file with a header row.</summary>
     /// <param name="path">The local file path.</param>
-    public static FileContext Csv(string path) => new(path, ".csv", null);
+    public static FileContext Csv(string path) => new(path, ".csv");
 
-    /// <summary>Creates a source over the named worksheet in an XLSX file.</summary>
+    /// <summary>Creates a source over an XLSX workbook. Entity table names identify worksheets.</summary>
     /// <param name="path">The local workbook path.</param>
-    /// <param name="worksheet">The exact worksheet name, not a range or table.</param>
-    public static FileContext Xlsx(string path, string worksheet)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(worksheet);
-        if (worksheet.Length > 31 || worksheet.IndexOfAny(['[', ']', ':', '*', '?', '/', '\\']) >= 0)
-            throw new ArgumentException("Specify a worksheet name, not a table or range reference.", nameof(worksheet));
-        return new(path, ".xlsx", worksheet);
-    }
+    public static FileContext Xlsx(string path) => new(path, ".xlsx");
 
     /// <summary>Creates a typed query. Writable public properties are mapped by header name.</summary>
     /// <typeparam name="T">A row model with a public parameterless constructor.</typeparam>
-    public FileQuery<T> From<T>() where T : class, new() => new(this);
+    public FileQuery<T> From<T>() where T : class, new() => From<T>(DefaultMetadataProvider);
 
-    internal IEnumerable<string[]> Read(string scratch, CancellationToken cancellationToken)
+    internal FileQuery<T> From<T>(IEntityMetadataProvider metadataProvider) where T : class, new()
+    {
+        if (!_isWorkbook)
+            return new(this, null);
+
+        var worksheet = metadataProvider.GetMetadata(typeof(T), MappingVariant.Default).TableName;
+        if (string.IsNullOrWhiteSpace(worksheet) || worksheet.Length > 31 ||
+            worksheet.IndexOfAny(['[', ']', ':', '*', '?', '/', '\\']) >= 0)
+            throw new InvalidOperationException($"Table mapping '{worksheet}' for '{typeof(T).Name}' must be a worksheet name.");
+
+        return new(this, worksheet);
+    }
+
+    internal IEnumerable<string[]> Read(string? worksheet, string scratch, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         SourceOpened?.Invoke();
         const int cellChars = 1024;
         const int rowChars = 2048;
         const int columns = 256;
-        return _worksheet is null
+        return worksheet is null
             ? FileCsvReader.Read(_path, cellChars, rowChars, columns, cancellationToken)
-            : FileXlsxReader.Read(_path, _worksheet, scratch, cellChars, rowChars, columns, cancellationToken);
+            : FileXlsxReader.Read(_path, worksheet, scratch, cellChars, rowChars, columns, cancellationToken);
     }
 }

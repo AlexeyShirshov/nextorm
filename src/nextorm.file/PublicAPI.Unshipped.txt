@@ -15,6 +15,6 @@ NextORM.Core.FileQuery<T>.ToList(System.Threading.CancellationToken cancellation
 NextORM.Core.FileQuery<T>.Update(T! row) -> void
 NextORM.Core.FileQuery<T>.Where(System.Linq.Expressions.Expression<System.Func<T!, bool>!>! predicate) -> NextORM.Core.FileQuery<T!>!
 static NextORM.Core.FileContext.Csv(string! path) -> NextORM.Core.FileContext!
-static NextORM.Core.FileContext.Xlsx(string! path, string! worksheet) -> NextORM.Core.FileContext!
+static NextORM.Core.FileContext.Xlsx(string! path) -> NextORM.Core.FileContext!
 static NextORM.Core.FileDataContextBuilderExtensions.UseCsv(this NextORM.Core.DataContextBuilder! builder, string! path) -> NextORM.Core.DataContextBuilder!
-static NextORM.Core.FileDataContextBuilderExtensions.UseXlsx(this NextORM.Core.DataContextBuilder! builder, string! path, string! worksheet) -> NextORM.Core.DataContextBuilder!
+static NextORM.Core.FileDataContextBuilderExtensions.UseXlsx(this NextORM.Core.DataContextBuilder! builder, string! path) -> NextORM.Core.DataContextBuilder!

@@ -11,7 +11,7 @@ internal sealed class FileDataContext(DataContextBuilder options, FileContext fi
         if (command.CustomData is not null)
             throw Unsupported();
 
-        var query = file.From<TEntity>();
+        var query = file.From<TEntity>(EntityMetadataProvider);
         if (command.Condition is { } condition)
             query = query.Where((Expression<Func<TEntity, bool>>)condition);
         if (command.Sorting is { Length: > 0 } sorting)

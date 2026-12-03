@@ -7,16 +7,18 @@ namespace NextORM.Core;
 public sealed class FileQuery<T> where T : class, new()
 {
     private readonly FileContext _context;
+    private readonly string? _worksheet;
     private readonly Expression<Func<T, bool>>[] _predicates;
     private readonly Func<CancellationToken, Comparison<T>>? _order;
     private readonly int? _take;
 
-    internal FileQuery(FileContext context) : this(context, [], null, null) { }
+    internal FileQuery(FileContext context, string? worksheet) : this(context, worksheet, [], null, null) { }
 
-    private FileQuery(FileContext context, Expression<Func<T, bool>>[] predicates,
+    private FileQuery(FileContext context, string? worksheet, Expression<Func<T, bool>>[] predicates,
         Func<CancellationToken, Comparison<T>>? order, int? take)
     {
         _context = context;
+        _worksheet = worksheet;
         _predicates = predicates;
         _order = order;
         _take = take;
@@ -28,7 +30,7 @@ public sealed class FileQuery<T> where T : class, new()
     {
         ArgumentNullException.ThrowIfNull(predicate);
         FileScalarBinding.Validate(predicate);
-        return new(_context, [.. _predicates, predicate], _order, _take);
+        return new(_context, _worksheet, [.. _predicates, predicate], _order, _take);
     }
 
     /// <summary>Orders matching rows by a typed ascending key, using scratch disk as needed.</summary>
@@ -38,7 +40,7 @@ public sealed class FileQuery<T> where T : class, new()
     {
         ArgumentNullException.ThrowIfNull(keySelector);
         FileScalarBinding.Validate(keySelector);
-        return new(_context, _predicates, token =>
+        return new(_context, _worksheet, _predicates, token =>
         {
             var key = FileScalarBinding.Bind(keySelector, token).Compile();
             return (left, right) => Comparer<TKey>.Default.Compare(key(left), key(right));
@@ -65,7 +67,7 @@ public sealed class FileQuery<T> where T : class, new()
             comparisons.Add(compare);
         }
 
-        return new(_context, _predicates, token =>
+        return new(_context, _worksheet, _predicates, token =>
         {
             var keys = comparisons.Select(key => FileScalarBinding.Bind(key, token).Compile()).ToArray();
             return (left, right) =>
@@ -86,7 +88,7 @@ public sealed class FileQuery<T> where T : class, new()
     public FileQuery<T> Take(int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
-        return new(_context, _predicates, _order, Math.Min(_take ?? int.MaxValue, count));
+        return new(_context, _worksheet, _predicates, _order, Math.Min(_take ?? int.MaxValue, count));
     }
 
     /// <summary>Streams matching rows. Dispose the enumerator to release operation-owned scratch on early exit.</summary>
@@ -103,7 +105,7 @@ public sealed class FileQuery<T> where T : class, new()
         var scratch = _context.CreateScratch();
         try
         {
-            using var source = _context.Read(scratch.FullName, cancellationToken).GetEnumerator();
+            using var source = _context.Read(_worksheet, scratch.FullName, cancellationToken).GetEnumerator();
             if (!source.MoveNext())
                 throw new InvalidDataException("The file has no header row.");
             var binding = new FileRowBinding<T>(source.Current);

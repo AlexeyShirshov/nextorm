@@ -32,14 +32,35 @@ internal static class FileWorkbookFixture
               <Default Extension="xml" ContentType="application/xml"/>
               <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
               <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+              <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
               <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
               <Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>
               <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
             </Types>
             """);
         Text(zip, "_rels/.rels", $"""<Relationships xmlns="{PackageNamespace}"><Relationship Id="workbook" Type="{RelationshipNamespace}/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
-        Text(zip, "xl/workbook.xml", $"""<workbook xmlns="{SheetNamespace}" xmlns:r="{RelationshipNamespace}"><sheets><sheet name="Data" sheetId="1" r:id="s1"/></sheets><definedNames><definedName name="NamedRange">Data!$A$1:$B$4</definedName></definedNames></workbook>""");
-        Text(zip, "xl/_rels/workbook.xml.rels", $"""<Relationships xmlns="{PackageNamespace}"><Relationship Id="s1" Type="{RelationshipNamespace}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="strings" Type="{RelationshipNamespace}/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="styles" Type="{RelationshipNamespace}/styles" Target="styles.xml"/></Relationships>""");
+        Text(zip, "xl/workbook.xml", $"""
+            <workbook xmlns="{SheetNamespace}" xmlns:r="{RelationshipNamespace}">
+              <sheets><sheet name="Data" sheetId="1" r:id="s1"/><sheet name="Summary" sheetId="2" r:id="s2"/></sheets>
+              <definedNames><definedName name="NamedRange">Data!$A$1:$B$4</definedName></definedNames>
+            </workbook>
+            """);
+        Text(zip, "xl/_rels/workbook.xml.rels", $"""
+            <Relationships xmlns="{PackageNamespace}">
+              <Relationship Id="s1" Type="{RelationshipNamespace}/worksheet" Target="worksheets/sheet1.xml"/>
+              <Relationship Id="s2" Type="{RelationshipNamespace}/worksheet" Target="worksheets/sheet2.xml"/>
+              <Relationship Id="strings" Type="{RelationshipNamespace}/sharedStrings" Target="sharedStrings.xml"/>
+              <Relationship Id="styles" Type="{RelationshipNamespace}/styles" Target="styles.xml"/>
+            </Relationships>
+            """);
+        Text(zip, "xl/worksheets/sheet2.xml", $"""
+            <worksheet xmlns="{SheetNamespace}">
+              <sheetData>
+                <row r="1"><c r="A1" t="s"><v>0</v></c></row>
+                <row r="2"><c r="A2"><v>42</v></c></row>
+              </sheetData>
+            </worksheet>
+            """);
         Text(zip, "xl/worksheets/_rels/sheet1.xml.rels", $"""<Relationships xmlns="{PackageNamespace}"><Relationship Id="table1" Type="{RelationshipNamespace}/table" Target="../tables/table1.xml"/></Relationships>""");
         Text(zip, "xl/tables/table1.xml", $"""<table xmlns="{SheetNamespace}" id="1" name="ExcelTable" displayName="ExcelTable" ref="A1:B4"><tableColumns count="2"><tableColumn id="1" name="Amount"/><tableColumn id="2" name="Label"/></tableColumns></table>""");
         var styleCount = wide ? Math.Min(count, 60000) : 1;
