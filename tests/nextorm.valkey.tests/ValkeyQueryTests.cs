@@ -117,6 +117,88 @@ public sealed class ValkeyQueryTests
         transport.LastRequest.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("join", "*does not support joins*")]
+    [InlineData("subquery", "*not raw SQL or subqueries*")]
+    [InlineData("raw SQL", "*does not support raw SQL commands*")]
+    [InlineData("insert", "*does not support data modification*")]
+    public void UnsupportedOperationsFailBeforeTransport(string operation, string reason)
+    {
+        var transport = new ScriptedTransport();
+        using var context = CreateNumericContext(transport);
+        Action execute = operation switch
+        {
+            "join" => () => context.From<Document>().CrossJoin(context.From<Document>())
+                .Select(row => row.Item1.Sequence).ToList(),
+            "subquery" => () => context.From(context.From<Document>().Select(row => row.Sequence))
+                .Select(row => row).ToList(),
+            "raw SQL" => () => ((IRawCommandExecutor)context).ExecuteRaw("select 1"),
+            "insert" => () => context.CreateInsertBuilder<Document>().Insert(),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+
+        execute.Should().Throw<NotSupportedException>().WithMessage(reason);
+        transport.SchemaReads.Should().Be(0);
+        transport.SearchCalls.Should().Be(0);
+        transport.LastStages.Should().BeNull();
+    }
+
+    [Fact]
+    public void KNearestRejectsCountAndGroupingBeforeTransport()
+    {
+        var transport = new ScriptedTransport();
+        using var context = new ValkeyDataContext(transport);
+        context.RegisterMapping(new ValkeyEntityMapping<Document>("documents", ValkeyStorageKind.Hash,
+            [new(nameof(Document.Sequence), "seq", "sequence", ValkeyFieldKind.Numeric),
+                new(nameof(Document.Embedding), "vec", "embedding", ValkeyFieldKind.Vector, Loadable: false,
+                    Vector: new(2, "L2", "FLAT", "FLOAT32"))]));
+        ReadOnlyMemory<float> vector = new float[] { 0, 0 };
+
+        var count = () => context.From<Document>()
+            .Where(row => ValkeySearch.Nearest(row.Embedding, vector, 2)).Count();
+        var group = () => context.From<Document>()
+            .Where(row => ValkeySearch.Nearest(row.Embedding, vector, 2))
+            .GroupBy(row => new { row.Sequence })
+            .Select(row => new { row.Sequence, Total = SqlFunctions.Sql.count() }).ToList();
+
+        count.Should().Throw<NotSupportedException>().WithMessage("*KNN does not support scalar Count*");
+        group.Should().Throw<NotSupportedException>().WithMessage("*KNN does not support grouping*");
+        transport.SchemaReads.Should().Be(0);
+        transport.SearchCalls.Should().Be(0);
+        transport.LastStages.Should().BeNull();
+    }
+
+    [Fact]
+    public void UpdateAndMergeRejectBeforeTransport()
+    {
+        var transport = new ScriptedTransport();
+        using var context = CreateNumericContext(transport);
+
+        var update = () => context.CreateUpdateBuilder<Document>().Update();
+        var merge = () => context.CreateMergeBuilder<Document>().Merge();
+
+        update.Should().Throw<NotSupportedException>().WithMessage("*does not support data modification*");
+        merge.Should().Throw<NotSupportedException>().WithMessage("*does not support data modification*");
+        transport.SchemaReads.Should().Be(0);
+        transport.SearchCalls.Should().Be(0);
+        transport.LastStages.Should().BeNull();
+    }
+
+    [Fact]
+    public void UserExistsProjectionIsNotTreatedAsTrustedAny()
+    {
+        var transport = new ScriptedTransport();
+        using var context = CreateNumericContext(transport);
+        var subquery = context.From<Document>().Select(row => row.Sequence);
+        var query = () => context.From<Document>()
+            .Select(row => SqlFunctions.Sql.exists(subquery)).ToList();
+
+        query.Should().Throw<NotSupportedException>().WithMessage("*cannot translate projection*Call*");
+        transport.SchemaReads.Should().Be(0);
+        transport.SearchCalls.Should().Be(0);
+        transport.LastStages.Should().BeNull();
+    }
+
     private static ValkeyDataContext CreateNumericContext(ScriptedTransport transport)
     {
         var context = new ValkeyDataContext(transport);

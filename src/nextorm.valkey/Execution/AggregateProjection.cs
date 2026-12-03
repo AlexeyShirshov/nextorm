@@ -24,7 +24,7 @@ internal sealed class AggregateProjection(IValkeyMapping mapping)
         query.Having is not null || query.EffectiveHaving is not null ||
         query.Sorting is { Length: > 1 } ||
         query.Sorting is [var sort] && (sort.SortExpression is not { } order ||
-            Body(order) is not MemberExpression { Expression: ParameterExpression }) ||
+         OrderKey(order) is not MemberExpression { Expression: ParameterExpression }) ||
         query.SelectList?.Any(column => PipelineProbe.Requires(column.Expression)) == true ||
         PipelineProbe.Requires(query.ProjectionExpression);
 
@@ -123,7 +123,7 @@ internal sealed class AggregateProjection(IValkeyMapping mapping)
                     ? output : throw Unsupported("unavailable aggregate sorting ordinal");
             else
             {
-                var expression = Body(sort.SortExpression ?? sort.PreparedExpression ??
+                var expression = OrderKey(sort.SortExpression ?? sort.PreparedExpression ??
                     throw Unsupported("missing sorting expression"));
                 reference = expression is MemberExpression { Expression: ParameterExpression } member
                     ? Reference(Field(member), afterGroup: true)
@@ -318,6 +318,16 @@ internal sealed class AggregateProjection(IValkeyMapping mapping)
         var alias = Alias();
         stages.AddRange(["APPLY", expression, "AS", alias]);
         return "@" + alias;
+    }
+
+    internal static Expression OrderKey(Expression expression)
+    {
+        // Core's object-valued OrderBy selector boxes value-type members.
+        var body = Body(expression);
+        return body is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
+            && conversion.Type == typeof(object)
+            ? conversion.Operand
+            : body;
     }
 
     private string Alias()

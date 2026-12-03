@@ -91,6 +91,112 @@ public sealed class LiveSearchTests
         atBoundary.Should().BeEquivalentTo(new[] { "nebula", "pulsar" });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DecimalSearchAndSumUseIndexedDoubleSemantics(bool json)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await SearchFixture.Create(json, token, includeAmounts: true);
+        var matching = fixture.Context.From<NumericDocument>().Where(doc => doc.Amount == 0.1m);
+
+        var titles = await matching.Select(doc => doc.Title).ToListAsync(token);
+        titles.Should().BeEquivalentTo(new[] { "quasar", "nebula" });
+
+        var results = await matching
+            .Select(doc => new { Total = SqlFunctions.Sql.sum(doc.Amount), Count = SqlFunctions.Sql.count() })
+            .ToListAsync(token);
+        var result = results.Should().ContainSingle().Which;
+        result.Count.Should().Be(2);
+        result.Total.Should().Be(0.2m);
+    }
+
+    [Fact]
+    public async Task SortedProjectionWithoutLimitReturnsAllKeysInNumericOrder()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await SearchFixture.Create(false, token, sortableSequence: true);
+        var keys = await fixture.Context.From<SortedDocument>()
+            .OrderBy(doc => doc.Sequence).Select(doc => doc.Key).Limit(0).ToListAsync(token);
+
+        keys.Should().Equal("nebula", "pulsar", "quasar");
+    }
+
+    public sealed class SortedDocument
+    {
+        public string Key { get; set; } = "";
+        public long Sequence { get; set; }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExplicitStoredVectorProjectionReturnsThePayload(bool json)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await SearchFixture.Create(json, token);
+        fixture.RegisterStoredVector();
+
+        var rows = await fixture.Context.From<DocumentWithStoredVector>()
+            .Where(doc => ValkeySearch.Term(doc.Title, "nebula"))
+            .Select(doc => doc.Embedding).ToListAsync(token);
+
+        rows.Should().ContainSingle().Which.Should().Equal(1f, 0f);
+    }
+
+    [Fact]
+    public async Task NearestTerminalsRespectTheTopKBoundary()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await SearchFixture.Create(false, token);
+        ReadOnlyMemory<float> vector = new float[] { 0, 0 };
+        var nearest = fixture.Context.From<Document>()
+            .Where(doc => ValkeySearch.Nearest(doc.Embedding, vector, 1))
+            .Select(doc => doc.Title).Limit(0);
+
+        (await nearest.AnyAsync(token)).Should().BeTrue();
+        (await nearest.FirstAsync(token)).Should().Be("quasar");
+        (await nearest.SingleAsync(token)).Should().Be("quasar");
+        (await nearest.Offset(1).AnyAsync(token)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AggregateHavingFiltersTheReducedResult()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var fixture = await SearchFixture.Create(false, token, sortableSequence: true);
+        var rows = await fixture.Context.From<SortedDocument>()
+            .Having(doc => SqlFunctions.Sql.sum(doc.Sequence) > 40)
+            .Select(doc => new
+            {
+                Min = SqlFunctions.Sql.min(doc.Sequence),
+                Max = SqlFunctions.Sql.max(doc.Sequence),
+                Average = SqlFunctions.Sql.avg(doc.Sequence)
+            }).ToListAsync(token);
+
+        var row = rows.Should().ContainSingle().Which;
+        row.Min.Should().Be(10);
+        row.Max.Should().Be(30);
+        row.Average.Should().Be(20);
+
+        var filtered = await fixture.Context.From<SortedDocument>()
+            .Having(doc => SqlFunctions.Sql.sum(doc.Sequence) > 70)
+            .Select(doc => SqlFunctions.Sql.max(doc.Sequence)).ToListAsync(token);
+        filtered.Should().BeEmpty();
+    }
+
+    public sealed class DocumentWithStoredVector
+    {
+        public string Title { get; set; } = "";
+        public float[] Embedding { get; set; } = [];
+    }
+
+    public sealed class NumericDocument
+    {
+        public string Title { get; set; } = "";
+        public decimal Amount { get; set; }
+    }
+
     public sealed class Document
     {
         public string Title { get; set; } = "";
@@ -124,22 +230,24 @@ public sealed class LiveSearchTests
         public string Literal { get; set; } = "";
     }
 
-    private sealed class SearchFixture(GlideClient client, bool json) : IAsyncDisposable
+    private sealed class SearchFixture(GlideClient client, bool json, bool includeAmounts, bool sortableSequence) : IAsyncDisposable
     {
         private readonly string _scope = $"nextorm-live-{Guid.NewGuid():N}";
         private string Index => $"{_scope}-index";
         private string Prefix => $"{_scope}:";
         private string TitlePath => json ? "$.details.caption" : "caption";
         private string SequencePath => json ? "$.details.sequence" : "sequence";
+        private string AmountPath => json ? "$.amount" : "amount";
         private string VectorPath => json ? "$.embedding" : "embedding";
         private bool _indexCreated;
 
         public ValkeyDataContext Context { get; } = new(client, ownsClient: false);
 
-        internal static async Task<SearchFixture> Create(bool json, CancellationToken token)
+        internal static async Task<SearchFixture> Create(
+            bool json, CancellationToken token, bool includeAmounts = false, bool sortableSequence = false)
         {
             var client = await Connect(token);
-            var fixture = new SearchFixture(client, json);
+            var fixture = new SearchFixture(client, json, includeAmounts, sortableSequence);
             try
             {
                 await fixture.Seed(token);
@@ -203,7 +311,11 @@ public sealed class LiveSearchTests
             var indexArgs = new List<GlideString>([
                 "FT.CREATE", Index, "ON", json ? "JSON" : "HASH", "PREFIX", "1", Prefix, "SCHEMA",
                 TitlePath, "AS", "title_idx", "TEXT",
-                SequencePath, "AS", "sequence_idx", "NUMERIC",
+                SequencePath, "AS", "sequence_idx", "NUMERIC"
+            ]);
+            if (sortableSequence)
+                indexArgs.Add("SORTABLE");
+            indexArgs.AddRange([
                 VectorPath, "AS", "vector_idx", "VECTOR", "FLAT", "6",
                 "TYPE", "FLOAT32", "DIM", "2", "DISTANCE_METRIC", "L2"
             ]);
@@ -213,6 +325,8 @@ public sealed class LiveSearchTests
                     "$.explicit", "AS", "explicit_idx", "TEXT",
                     "$.literal", "AS", "literal_idx", "TEXT"
                 ]);
+            if (includeAmounts)
+                indexArgs.AddRange([AmountPath, "AS", "amount_idx", "NUMERIC"]);
             await client.CustomCommand(indexArgs);
             _indexCreated = true;
 
@@ -220,7 +334,7 @@ public sealed class LiveSearchTests
                 Index, json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash,
                 [
                     new(nameof(Document.Title), "title_idx", TitlePath, ValkeyFieldKind.Text),
-                    new(nameof(Document.Sequence), "sequence_idx", SequencePath, ValkeyFieldKind.Numeric),
+                    new(nameof(Document.Sequence), "sequence_idx", SequencePath, ValkeyFieldKind.Numeric, Sortable: sortableSequence),
                     new(nameof(Document.Embedding), "vector_idx", VectorPath, ValkeyFieldKind.Vector,
                         Loadable: false, Vector: new ValkeyVectorOptions(2, "L2", "FLAT", "FLOAT32"))
                 ]));
@@ -236,9 +350,31 @@ public sealed class LiveSearchTests
                         new(nameof(JsonDocumentFields.Literal), "literal_idx", "$.literal", ValkeyFieldKind.Text)
                     ]));
 
-            await Write("quasar", 9_007_199_254_740_991L, 0, token);
-            await Write("nebula", 9_007_199_254_740_992L, 1, token);
-            await Write("pulsar", 9_007_199_254_740_993L, 3, token);
+            if (includeAmounts)
+                Context.RegisterMapping(new ValkeyEntityMapping<NumericDocument>(
+                    Index, json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash,
+                    [
+                        new(nameof(NumericDocument.Title), "title_idx", TitlePath, ValkeyFieldKind.Text),
+                        new(nameof(NumericDocument.Amount), "amount_idx", AmountPath, ValkeyFieldKind.Numeric)
+                    ]));
+            if (sortableSequence)
+                Context.RegisterMapping(new ValkeyEntityMapping<SortedDocument>(
+                    Index, ValkeyStorageKind.Hash,
+                    [
+                        new(nameof(SortedDocument.Key), "title_idx", TitlePath, ValkeyFieldKind.Text),
+                        new(nameof(SortedDocument.Sequence), "sequence_idx", SequencePath, ValkeyFieldKind.Numeric, Sortable: true)
+                    ], ValkeyKeyMode.StoredField, nameof(SortedDocument.Key)));
+
+            await Write("quasar", sortableSequence ? 30 : 9_007_199_254_740_991L, 0, token);
+            await Write("nebula", sortableSequence ? 10 : 9_007_199_254_740_992L, 1, token);
+            await Write("pulsar", sortableSequence ? 20 : 9_007_199_254_740_993L, 3, token);
+            if (includeAmounts)
+            {
+                // The first two distinct decimal literals collapse to the same indexed double.
+                await WriteAmount("quasar", "0.1", token);
+                await WriteAmount("nebula", "0.1000000000000000001", token);
+                await WriteAmount("pulsar", "0.5", token);
+            }
 
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
@@ -288,6 +424,22 @@ public sealed class LiveSearchTests
                 ]);
             }
         }
+
+        private Task<object?> WriteAmount(string title, string amount, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return json
+                ? client.CustomCommand(["JSON.SET", Prefix + title, AmountPath, amount])
+                : client.CustomCommand(["HSET", Prefix + title, AmountPath, amount]);
+        }
+
+        internal void RegisterStoredVector() => Context.RegisterMapping(new ValkeyEntityMapping<DocumentWithStoredVector>(
+            Index, json ? ValkeyStorageKind.Json : ValkeyStorageKind.Hash,
+            [
+                new(nameof(DocumentWithStoredVector.Title), "title_idx", TitlePath, ValkeyFieldKind.Text),
+                new(nameof(DocumentWithStoredVector.Embedding), "vector_idx", VectorPath, ValkeyFieldKind.Vector,
+                    Vector: new ValkeyVectorOptions(2, "L2", "FLAT", "FLOAT32", StoredPayload: true))
+            ]));
 
         internal async Task<double> ReadNativeScore(CancellationToken token)
         {

@@ -20,15 +20,23 @@ internal static class GlideAggregate
         arguments.Add(count.ToString(CultureInfo.InvariantCulture));
 
         var reply = await GlideCommand.Send(client, arguments, cancellationToken).ConfigureAwait(false);
-        if (reply is not object?[] { Length: > 0 } entries || entries[0] is not long total ||
-            total < 0 || entries.Length - 1 > count)
+        return DecodePage(reply, count);
+    }
+
+    internal static IReadOnlyList<IReadOnlyDictionary<string, object?>> DecodePage(object? reply, int count)
+    {
+        // GLIDE removes the wire-level page count and converts each output row to a field map.
+        if (reply is not object?[] entries || entries.Length > count)
             throw new InvalidDataException("Invalid FT.AGGREGATE reply: unexpected result window or row layout.");
 
-        // The header is protocol metadata, not a verified count of logical group rows.
-        var rows = new IReadOnlyDictionary<string, object?>[entries.Length - 1];
+        var rows = new IReadOnlyDictionary<string, object?>[entries.Length];
         var budget = SearchPage.MaxReplyBytes;
         for (var i = 0; i < rows.Length; i++)
-            rows[i] = SearchPage.ReadFields(entries[i + 1], ref budget);
+        {
+            if (entries[i] is not IDictionary<GlideString, object?> row)
+                throw new InvalidDataException("Invalid FT.AGGREGATE reply: unexpected result window or row layout.");
+            rows[i] = SearchPage.ReadFields(row, ref budget);
+        }
         return rows;
     }
 }

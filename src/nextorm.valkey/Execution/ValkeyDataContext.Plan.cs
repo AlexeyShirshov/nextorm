@@ -93,8 +93,8 @@ public sealed partial class ValkeyDataContext
         }
         else if (sourceQuery.Sorting is { Length: 1 } sorting)
         {
-            var sortBody = sorting[0].SortExpression is LambdaExpression sortLambda
-                ? sortLambda.Body : sorting[0].SortExpression;
+            var sortBody = sorting[0].SortExpression is { } sortExpression
+                ? AggregateProjection.OrderKey(sortExpression) : null;
             if (sortBody is not MemberExpression { Expression: ParameterExpression } member ||
                 mapping.Fields.FirstOrDefault(field => field.PropertyName == member.Member.Name) is not { Sortable: true } field)
                 throw new NotSupportedException("Valkey Search ordering requires a mapped SORTABLE field.");

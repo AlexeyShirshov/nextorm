@@ -32,7 +32,7 @@ internal static class GlideSchema
         }
     }
 
-    private static void CheckModules(object? reply, ValkeyIndexSchema schema)
+    internal static void CheckModules(object? reply, ValkeyIndexSchema schema)
     {
         CheckBudget(reply);
         if (reply is not object?[] entries)
