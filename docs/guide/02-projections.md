@@ -688,8 +688,10 @@ available:
   independent of the outer row. You can add a matching filter after the
   operation, or after paging an independent inner query.
 - To page matches per outer row, place `Skip` or `Take` inside the collection
-  selector after the filter and ordering. If the filter refers to the outer
-  row, this form requires a database dialect with `APPLY` or `LATERAL`.
+  selector after the filter and ordering. For `Take(range)`, capture a range
+  such as `1..3` or `1..` in a local variable. Indexes must count from the start,
+  and the end can be open. If the filter refers to the outer row, this form
+  requires a database dialect with `APPLY` or `LATERAL`.
 - To project matches in the collection selector, place `Select` after the
   filter and ordering, before or after paging. The projection can refer to
   the outer row. When the projection uses columns, constants, or simple

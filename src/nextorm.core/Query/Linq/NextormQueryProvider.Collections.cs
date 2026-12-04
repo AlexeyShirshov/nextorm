@@ -385,8 +385,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         }
 
         var beforeProjection = source;
-        while (beforeProjection is MethodCallExpression outerWindow
-            && (IsOperator(outerWindow, TakeDefinition) || IsOperator(outerWindow, SkipDefinition)))
+        while (beforeProjection is MethodCallExpression outerWindow && IsCollectionWindow(outerWindow))
             beforeProjection = outerWindow.Arguments[0];
         while (beforeProjection is MethodCallExpression outerOperator
             && (IsOperator(outerOperator, WhereDefinition) || IsOrdering(outerOperator)))
@@ -457,15 +456,33 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private sealed record SqlCollection<T>(QueryCommand<T> Right, Expression<Func<T, bool>> Filter,
         List<Sorting> Ordering, int? Limit, int Offset, bool IsEmpty);
 
+    private static bool IsCollectionWindow(MethodCallExpression call) =>
+        IsOperator(call, TakeDefinition) || IsOperator(call, SkipDefinition) || IsOperator(call, TakeRangeDefinition);
+
     private static SqlCollection<TCollection> ReadSqlCollection<TCollection>(
         IDataContext? context, Expression source, ParameterExpression outer)
     {
         var paging = new Stack<(bool Take, int Count)>();
-        while (source is MethodCallExpression window && (IsOperator(window, TakeDefinition) || IsOperator(window, SkipDefinition)))
+        while (source is MethodCallExpression window && IsCollectionWindow(window))
         {
-            if (window.Arguments[1] is not ConstantExpression { Value: int count })
-                throw UnsupportedShape();
-            paging.Push((IsOperator(window, TakeDefinition), Math.Max(0, count)));
+            var argument = ReadCapturedSource(window.Arguments[1]);
+            if (argument is int count)
+            {
+                paging.Push((IsOperator(window, TakeDefinition), Math.Max(0, count)));
+            }
+            else if (argument is Range range && !range.Start.IsFromEnd && (!range.End.IsFromEnd || range.End.Value == 0))
+            {
+                // Stack order matters: Take(start..end) skips first, then caps the remaining rows.
+                if (!range.End.IsFromEnd)
+                    paging.Push((true, Math.Max(0, range.End.Value - range.Start.Value)));
+                paging.Push((false, range.Start.Value));
+            }
+            else
+            {
+                throw new NotSupportedException(
+                    "SQL SelectMany paging requires a fixed count or a captured range with a start-based index and a start-based or open end.");
+            }
+
             source = window.Arguments[0];
         }
 

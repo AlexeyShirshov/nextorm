@@ -1608,6 +1608,34 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SelectManyAppliesCapturedRangesAndCountsToTheInnerSequence()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var outer = rows.OrderBy(row => row.Id).Take(2);
+            var inner = rows.OrderByDescending(row => row.Id);
+            var range = 1..4;
+            var skip = 1;
+            var take = 2;
+            outer.SelectMany(_ => inner.Select(row => row.Id * 10).Take(range).Skip(skip).Take(take))
+                .ToQueryCommand().ToArray().Should().Equal(30, 20, 30, 20);
+
+            var open = 3..;
+            outer.SelectMany(_ => inner.Take(open), (left, right) => left.Id * 10 + right.Id)
+                .ToArray().Should().Equal(12, 11, 22, 21);
+
+            var empty = 3..2;
+            outer.SelectMany(_ => inner.Select(row => row.Id).Take(empty).DefaultIfEmpty(9))
+                .ToArray().Should().Equal(9, 9);
+            observer.Commands.Should().HaveCount(3);
+        });
+    }
+
+    [Fact]
     public void SelectManyDefaultIfEmptyUsesTheScalarProjectionDefault()
     {
         WithSource((source, observer, setup) =>

@@ -300,6 +300,14 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             var preparedExplicit = Prepare(explicitDefaults.ToQueryCommand(), storeInCache: true);
             Rows(preparedExplicit).Should().Equal(2, null, 4, -4);
             Rows(preparedExplicit).Should().Equal(2, null, 4, -4);
+
+            var range = 1..3;
+            var ranged = source.AsQueryable().OrderBy(row => row.Id)
+                .SelectMany(left => right.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => row.Id + left.Id).Take(range).DefaultIfEmpty(-left.Id));
+            var preparedRange = Prepare(ranged.ToQueryCommand(), storeInCache: true);
+            Rows(preparedRange).Should().Equal(4, 3, 5, -3, -4);
+            Rows(preparedRange).Should().Equal(4, 3, 5, -3, -4);
         }
         finally
         {

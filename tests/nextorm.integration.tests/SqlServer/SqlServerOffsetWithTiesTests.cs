@@ -303,6 +303,12 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
                     .Select(row => row.Id == 6 ? (int?)null : row.Id).Take(2).DefaultIfEmpty(-left.Id))
                 .ToQueryCommand().ToArray().Should().Equal(null, 5, null, -6);
+
+            var range = 1..;
+            source.AsQueryable().OrderBy(row => row.Id).Skip(3)
+                .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id).Take(range),
+                    (left, row) => left.Id * 10 + row.Id)
+                .ToQueryCommand().ToArray().Should().Equal(45);
         }
         finally
         {
