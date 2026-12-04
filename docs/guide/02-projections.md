@@ -661,7 +661,8 @@ available:
   the outer row. When the projection uses columns, constants, or simple
   expressions without function calls, you can add `Where` or `OrderBy` after
   `Select` and before any paging in the collection selector. Inner sort keys
-  must be independent of the outer row.
+  must be independent of the outer row. A later `OrderBy` and its `ThenBy`
+  keys take precedence. Earlier sort keys break ties.
 - To use `DefaultIfEmpty()` after `Select` in the collection selector, project
   a scalar. If the filter or projection uses the outer row, the database
   dialect must support `APPLY` or `LATERAL`. If the inner page can return

@@ -269,7 +269,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     }
 
     private sealed record SqlCollection<T>(QueryCommand<T> Right, Expression<Func<T, bool>> Filter,
-        Stack<Sorting> Ordering, int? Limit, int Offset, bool IsEmpty);
+        List<Sorting> Ordering, int? Limit, int Offset, bool IsEmpty);
 
     private static SqlCollection<TCollection> ReadSqlCollection<TCollection>(
         IDataContext? context, Expression source, ParameterExpression outer)
@@ -283,10 +283,10 @@ internal sealed partial class NextormQueryProvider<TEntity>
             source = window.Arguments[0];
         }
 
-        var ordering = new Stack<Sorting>();
+        var ordering = new List<Sorting>();
+        var clauseStart = 0;
         var inner = Expression.Parameter(typeof(TCollection), "inner");
         var predicates = new Stack<Expression>();
-        var hasPrimaryOrder = false;
         while (source is MethodCallExpression operation)
         {
             if (IsOperator(operation, WhereDefinition))
@@ -299,18 +299,23 @@ internal sealed partial class NextormQueryProvider<TEntity>
             if (!IsOrdering(operation))
                 break;
 
-            if (hasPrimaryOrder)
-                throw new NotSupportedException("SQL SelectMany supports one inner OrderBy clause followed by ThenBy clauses.");
-            hasPrimaryOrder = IsPrimaryOrdering(operation);
             var key = (LambdaExpression)((UnaryExpression)operation.Arguments[1]).Operand;
             if (new UsesParameter(outer).Check(key.Body))
                 throw new NotSupportedException("SQL SelectMany inner sorting keys cannot reference the outer row.");
             var boxed = Expression.Lambda<Func<TCollection, object?>>(Expression.Convert(key.Body, typeof(object)), key.Parameters);
             var direction = IsOperator(operation, OrderByDescendingDefinition) || IsOperator(operation, ThenByDescendingDefinition)
                 ? OrderDirection.Desc : OrderDirection.Asc;
-            ordering.Push(new Sorting(boxed) { Direction = direction });
+            ordering.Add(new Sorting(boxed) { Direction = direction });
+            if (IsPrimaryOrdering(operation))
+            {
+                // Read the latest clause first, but keep its ThenBy keys in their authored order.
+                // Earlier clauses still break ties in a stable LINQ ordering.
+                ordering.Reverse(clauseStart, ordering.Count - clauseStart);
+                clauseStart = ordering.Count;
+            }
             source = operation.Arguments[0];
         }
+        ordering.Reverse(clauseStart, ordering.Count - clauseStart);
 
         var operand = BindCapturedQuery(source);
         var provider = FindOperandProvider(operand)

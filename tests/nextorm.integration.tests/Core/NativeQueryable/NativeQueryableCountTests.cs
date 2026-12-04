@@ -1121,6 +1121,25 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SelectManyReordersTheInnerPageAndKeepsEarlierTieBreakers()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5), (6), (7), (8);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var page = rows.OrderBy(row => row.Id).Take(1)
+                .SelectMany(_ => rows.OrderByDescending(row => row.Id)
+                    .OrderBy(row => row.Id % 2).ThenBy(row => row.Id % 3)
+                    .Skip(2).Take(4).Select(row => row.Id * 10).DefaultIfEmpty());
+
+            page.ToQueryCommand().ToArray().Should().Equal(80, 20, 30, 70);
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("ROW_NUMBER");
+        });
+    }
+
+    [Fact]
     public void SelectManyDefaultIfEmptyUsesTheScalarProjectionDefault()
     {
         WithSource((source, observer, setup) =>
