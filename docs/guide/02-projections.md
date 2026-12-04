@@ -647,6 +647,11 @@ If the query is ordered, keep its sort keys available in the scalar projection.
 For a mapped reference-type entity with a non-nullable value-type key, use
 `DefaultIfEmpty()` to return one `null` when the query has no rows.
 
+For a flat named projection of scalar values, pass a non-null default to
+`DefaultIfEmpty(value)`. When the query returns no rows, NextORM materializes
+one row using the default's projected member values. A real row with `NULL`
+in every projected column still counts as a row.
+
 Use `Join`, `LeftJoin`, or `RightJoin` without a custom comparer to match native
 sources from the same data context and project the joined rows. Use a scalar key
 or a flat anonymous object of scalar key components. You can join projections as

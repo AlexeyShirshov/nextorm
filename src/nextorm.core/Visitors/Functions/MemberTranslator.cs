@@ -1056,8 +1056,11 @@ internal static class MemberTranslator
         QueryCommand innerQuery,
         SelectExpression innerCol)
     {
+        // The SELECT renderer always aliases CASE expressions. Looking up the alias
+        // must not re-render a CASE whose branches read a joined source in another scope.
         if (innerQuery.From?.ColumnShape is not null || IsTypedCteProducer(visitor, innerQuery)
-            || (innerCol.PropertyName is not null && SqlSourceRenderer.HasNamedDerivedProjection(innerQuery)))
+            || (innerCol.PropertyName is not null
+                && (innerCol.Expression is ConditionalExpression || SqlSourceRenderer.HasNamedDerivedProjection(innerQuery))))
             return (true, innerCol.PropertyName!);
 
         var sqlBuilder = new SqlBuilder(visitor.Options with

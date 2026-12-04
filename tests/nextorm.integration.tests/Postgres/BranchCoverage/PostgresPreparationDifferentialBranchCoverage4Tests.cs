@@ -189,6 +189,14 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             Rows(preparedNamedRange).Should().Equal(1);
             Rows(preparedNamedRange).Should().Equal(1);
 
+            var fallback = new { Num = (int?)99, Id = -1 };
+            var absent = tied.Where(row => row.Id < 0);
+            var defaulted = absent.DefaultIfEmpty(fallback);
+            var selected = defaulted.Where(row => row.Num == 99).Select(row => row.Id);
+            var preparedDefault = Prepare(selected.ToQueryCommand(), storeInCache: true);
+            Rows(preparedDefault).Should().Equal(-1);
+            Rows(preparedDefault).Should().Equal(-1);
+
             tied.ElementAt(1).Num.Should().Be(10);
             tied.ElementAt(^2).Num.Should().Be(10);
             tied.ElementAtOrDefault(2).Should().BeNull();

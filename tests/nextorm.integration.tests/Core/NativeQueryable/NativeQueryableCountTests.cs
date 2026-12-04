@@ -395,6 +395,38 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void StandaloneDefaultIfEmptyUsesExplicitNamedProjectionDefaults()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var page = rows.OrderByDescending(row => row.Id)
+                .Select(row => new NamedProjection { Key = row.Id, Value = row.Id % 2 }).Skip(1).Take(2);
+            var fallback = new NamedProjection { Key = 9, Value = 1 };
+            page.DefaultIfEmpty(fallback).ToQueryCommand().ToArray().Select(row => (row.Key, row.Value))
+                .Should().Equal((2, 0), (1, 1));
+            page.DefaultIfEmpty(fallback).Where(row => row.Key < 3)
+                .Select(row => row.Key).ToArray().Should().Equal(2, 1);
+            page.Take(0).DefaultIfEmpty(fallback).Where(row => row.Value == 1).Select(row => row.Key)
+                .Single().Should().Be(9);
+            page.Take(0).DefaultIfEmpty(new NamedProjection { Key = 11, Value = 1 })
+                .Where(row => row.Value == 1).Select(row => row.Key).Single().Should().Be(11);
+
+            var nullable = rows.Where(row => row.Id == 1)
+                .Select(row => new { A = row.Id == 1 ? null : (int?)row.Id, B = (string?)null });
+            var defaultRow = new { A = (int?)9, B = (string?)"default" };
+            nullable.DefaultIfEmpty(defaultRow).ToArray()
+                .Should().Equal(new { A = (int?)null, B = (string?)null });
+            nullable.Where(row => row.A == 7).DefaultIfEmpty(defaultRow).ToArray().Should().Equal(defaultRow);
+            observer.Commands.Should().HaveCount(6).And.OnlyContain(sql =>
+                sql.Contains("left join", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    [Fact]
     public void StandaloneDefaultIfEmptyPreservesMappedRowsAndMaterializesMissingRowsAsNull()
     {
         WithSource((source, observer, setup) =>

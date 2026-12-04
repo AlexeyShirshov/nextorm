@@ -57,11 +57,15 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var seed = context.FromSql("select 1 as nextorm_seed");
         if (!RawMapperFactory.IsScalarType(typeof(TResult)))
         {
+            if (fallback is not null && input.ProjectionExpression?.Body is
+                NewExpression { Members.Count: > 0 } or MemberInitExpression { Bindings.Count: > 0 })
+                return TranslateNamedDefaultIfEmpty(input, source, seed, sorting, fallback);
+
             // Whole-entity join materialization treats an all-NULL row as missing. A
             // non-nullable mapped key ensures a real row cannot look like that padding.
             if (fallback is not null || typeof(TResult).IsValueType || !HasMappedEntityKey<TResult>())
                 throw new NotSupportedException(
-                    "NextORM LINQ DefaultIfEmpty requires a scalar projection or a mapped entity with a non-nullable key and a null default.");
+                    "NextORM LINQ DefaultIfEmpty requires a scalar projection, a flat named projection with an explicit default, or a mapped entity with a non-nullable key and a null default.");
 
             var entity = ProjectCollectionJoin(seed.LeftJoin(ReadDerived(source, input), static (_, _) => true),
                 static (_, value) => value, null, sorting ?? [], preserveLeft: true);
@@ -87,6 +91,48 @@ internal sealed partial class NextormQueryProvider<TEntity>
         }
 
         return result;
+    }
+
+    private static QueryCommand<TResult> TranslateNamedDefaultIfEmpty<TResult>(
+        QueryCommand<TResult> input, EntityBuilder<TResult> source, EntityBuilder<TableAlias> seed,
+        Sorting[]? sorting, TResult fallback)
+    {
+        const string presenceName = "__nextorm_default_present";
+        var marked = ReadDerived(source, input);
+        var projection = marked.ProjectionExpression!;
+        var row = projection.Parameters[0];
+        Expression<Func<TResult, bool>> present = value => SqlFunctions.Column<int?>(value!, presenceName) == 1;
+        var isPresent = JoinIntoSpecHelpers.ReplaceParameter(present.Body, present.Parameters[0], row);
+        Expression<Func<TResult>> defaultValue = () => fallback;
+        var selector = new BindNamedDefault(row, isPresent, defaultValue.Body).Visit(projection.Body);
+        var result = Expression.Lambda<Func<TableAlias, TResult, TResult>>(
+            selector, Expression.Parameter(typeof(TableAlias), "seed"), row);
+
+        // Test the presence marker instead of the projected values. An existing row may
+        // have NULL in every column, including the columns used for ordering.
+        marked.DerivedOutputColumn = (presenceName, Expression.Constant(1));
+        var joined = ProjectJoin(seed.LeftJoin(marked, static (_, _) => true), result, JoinType.Left);
+        if (sorting is null)
+            return joined;
+
+        var ordered = WrapResult(joined);
+        ordered.SetSorting(sorting);
+        return ordered;
+    }
+
+    private sealed class BindNamedDefault(ParameterExpression row, Expression isPresent, Expression fallback)
+        : ExpressionVisitor
+    {
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            if (node.Expression != row)
+                return base.VisitMember(node);
+
+            if (!RawMapperFactory.IsScalarType(node.Type))
+                throw new NotSupportedException("NextORM LINQ DefaultIfEmpty requires scalar members in a named projection.");
+
+            return Expression.Condition(isPresent, node, Expression.MakeMemberAccess(fallback, node.Member));
+        }
     }
 
     private static bool HasMappedEntityKey<T>() =>

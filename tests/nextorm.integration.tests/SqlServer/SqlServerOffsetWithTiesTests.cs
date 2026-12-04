@@ -202,6 +202,9 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 row => new { row.Score, Bucket = row.Id / 4 }, row => new { row.Score, Bucket = row.Id / 4 },
                 (row, matches) => matches.LongCount());
             summary.ToArray().Should().Equal(1L, 2L, 2L);
+            var namedFallback = new { Id = -1, Score = -2 };
+            sqlRows.Where(row => row.Id < 0).Select(row => new { row.Id, row.Score })
+                .DefaultIfEmpty(namedFallback).ToQueryCommand().ToArray().Should().Equal(namedFallback);
             page.Reverse().Select(row => row.Id).ToArray().Should().Equal(4, 3, 2);
             page.ElementAt(^2).Id.Should().Be(3);
             page.Select(row => row.Id * 2).Where(value => value != 6)
