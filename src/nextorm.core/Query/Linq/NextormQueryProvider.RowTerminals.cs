@@ -155,23 +155,59 @@ internal sealed partial class NextormQueryProvider<TEntity>
             throw new NotSupportedException(
                 "NextORM LINQ Take with a start from the end and an end from the start requires an ordered scalar SQL projection.");
 
-        var sorting = TryBindDerivedSorting(command, keys) ?? throw MissingDerivedSortKey();
-        Expression<Func<TResult, WindowOrder[], RangeRow<TResult>>> projection =
-            (row, order) => new RangeRow<TResult>
+        var sorting = TryBindDerivedSorting(command, keys);
+        if (sorting is not null)
+        {
+            return BuildTailToHeadRange(context.From(WithoutPresentationOrder(command)),
+                static (TResult row) => row, sorting, fromEnd, fromStart);
+        }
+
+        if (FindInlineProjection(input) is not { } original)
+            throw MissingDerivedSortKey();
+
+        // Carry the scalar value and its position out of the same SELECT. The original
+        // sort keys can stay on the input side even when the result does not expose them.
+        var (_, projection, rows) = original;
+        Func<Expression, LambdaExpression, int, int, QueryCommand<TResult>> translate =
+            TranslateProjectedTailToHeadRange<TEntity, TResult>;
+        return translate.Method.GetGenericMethodDefinition()
+            .MakeGenericMethod(projection.Parameters[0].Type, typeof(TResult))
+            .CreateDelegate<Func<Expression, LambdaExpression, int, int, QueryCommand<TResult>>>(this)
+            (rows, projection, fromEnd, fromStart);
+    }
+
+    private QueryCommand<TResult> TranslateProjectedTailToHeadRange<TInput, TResult>(
+        Expression input, LambdaExpression projection, int fromEnd, int fromStart)
+    {
+        var command = TranslateCommandSource<TInput>(input, out _);
+        var source = DerivePreservingOrder(command, out var sorting);
+        if (sorting is not { Length: > 0 })
+            throw MissingDerivedSortKey();
+
+        return BuildTailToHeadRange(source, (Expression<Func<TInput, TResult>>)projection, sorting, fromEnd, fromStart);
+    }
+
+    private static QueryCommand<TResult> BuildTailToHeadRange<TInput, TResult>(
+        EntityBuilder<TInput> source, Expression<Func<TInput, TResult>> valueSelector,
+        Sorting[] sorting, int fromEnd, int fromStart)
+    {
+        Expression<Func<TResult, WindowOrder[], RangeRow<TResult>>> template =
+            (value, order) => new RangeRow<TResult>
             {
-                Value = row,
+                Value = value,
                 Position = SqlFunctions.Sql.RowNumber64().Over(order, null)
             };
-        var row = projection.Parameters[0];
+        var row = valueSelector.Parameters[0];
         var order = Expression.NewArrayInit(typeof(WindowOrder), BuildCollectionWindowOrder(sorting, row));
-        var body = JoinIntoSpecHelpers.ReplaceParameter(projection.Body, projection.Parameters[1], order);
-        var numbered = context.From(WithoutPresentationOrder(command))
-            .Select(Expression.Lambda<Func<TResult, RangeRow<TResult>>>(body, row));
+        var body = JoinIntoSpecHelpers.ReplaceParameter(template.Body, template.Parameters[1], order);
+        body = JoinIntoSpecHelpers.ReplaceParameter(body, template.Parameters[0], valueSelector.Body);
+        var numbered = source.Select(Expression.Lambda<Func<TInput, RangeRow<TResult>>>(body, row));
+        var context = source.DataProvider;
         // Keep the last rows by position, then discard those beyond the exclusive end.
         var tail = context.From(numbered).OrderByDescending(static row => row.Position).Limit(fromEnd).ToCommand();
         var selected = context.From(tail).Where(row => row.Position <= fromStart);
         var result = selected.Select(static row => row.Value);
-        if (sorting.Length == 1 && BindCollectionSortKey(sorting[0], row) == row)
+        if (sorting.Length == 1 && valueSelector.Body == row && BindCollectionSortKey(sorting[0], row) == row)
         {
             // Reapply the input's value ordering so composition can bind the sort key
             // across another derived source without exposing the row number.

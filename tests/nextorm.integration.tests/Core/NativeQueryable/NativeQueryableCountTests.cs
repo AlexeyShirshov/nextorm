@@ -420,6 +420,21 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void MixedTakeRangeUsesSortKeysOmittedByTheScalarProjection()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var values = source.AsQueryable().OrderByDescending(row => row.Id).Select(row => row.Id % 2);
+            values.Take(^3..4).ToQueryCommand().ToArray().Should().Equal(1, 0);
+            values.Skip(1).Take(3).Take(^2..2).ToArray().Should().Equal(1);
+            observer.Commands.Should().HaveCount(2);
+        });
+    }
+
+    [Fact]
     public void RowTerminalsPreservePagingAndDoNotMutateTheSuppliedCommand()
     {
         WithSource((source, observer, setupCommand) =>
