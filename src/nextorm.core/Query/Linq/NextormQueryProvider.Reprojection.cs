@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
 namespace NextORM.Core;
@@ -91,16 +92,34 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 }
             }
         }
-        else if (projection?.Body is { } body && RawMapperFactory.IsScalarType(typeof(T))
-            && (sort.ColumnIndex == 1 || SemanticExpressionEqualityComparer.Instance.Equals(body, expression)))
+        else if (projection?.Body is { } body && RawMapperFactory.IsScalarType(typeof(T)))
         {
-            output = row;
+            if (sort.ColumnIndex == 1 || SemanticExpressionEqualityComparer.Instance.Equals(body, expression))
+                output = row;
+            else if (key?.Parameters is [var source] && expression is not null)
+            {
+                // A key such as source.Id % 2 is still available when the result is source.Id.
+                // Rebind its use of the selected value, and reject any remaining source reads.
+                var rebound = new BindScalarProjection(body, row).Visit(expression);
+                if (rebound is not null && !new UsesParameter(source).Check(rebound))
+                    output = rebound;
+            }
         }
 
         if (output is null)
             return null;
 
         return Expression.Lambda<Func<T, object?>>(Expression.Convert(output, typeof(object)), row);
+    }
+
+    private sealed class BindScalarProjection(Expression projection, ParameterExpression row) : ExpressionVisitor
+    {
+        [return: NotNullIfNotNull(nameof(node))]
+        public override Expression? Visit(Expression? node) =>
+            node is not null && node.NodeType == projection.NodeType && node.Type == projection.Type
+                && SemanticExpressionEqualityComparer.Instance.Equals(node, projection)
+                ? row
+                : base.Visit(node);
     }
 
     private static QueryCommand<TResult> ReadDerived<TResult>(

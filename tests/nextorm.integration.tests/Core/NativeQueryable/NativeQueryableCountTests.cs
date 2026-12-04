@@ -532,6 +532,24 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void DerivedScalarPageRebindsComputedSortKeys()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var page = source.OrderBy(row => row.Id % 2).OrderByDescending(row => row.Id)
+                .Limit(4).Select(row => row.Id).AsQueryable();
+            var filtered = page.Where(id => id > 2);
+
+            filtered.ToQueryCommand().ToArray().Should().Equal(4, 5, 3);
+            filtered.Select(id => id + 10).ToArray().Should().Equal(14, 15, 13);
+            observer.Commands.Should().HaveCount(2);
+        });
+    }
+
+    [Fact]
     public void NamedProjectionKeepsHiddenSortKeysAcrossDerivedQueries()
     {
         WithSource((source, observer, setup) =>
