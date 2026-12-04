@@ -312,10 +312,13 @@ internal sealed partial class NextormQueryProvider<TEntity>
             source = operation.Arguments[0];
         }
 
-        if (ReadCapturedSource(source) is not IQueryable<TCollection> { Provider: INextormQueryProvider provider } query)
-            throw new NotSupportedException("SelectMany over arbitrary CLR collections is only available on the in-memory provider. SQL SelectMany requires a captured native query.");
+        var operand = BindCapturedQuery(source);
+        var provider = FindOperandProvider(operand)
+            ?? throw new NotSupportedException("SelectMany over arbitrary CLR collections is only available on the in-memory provider. SQL SelectMany requires a captured native query.");
+        if (new UsesParameter(outer).Check(operand))
+            throw new NotSupportedException("SQL SelectMany cannot bind an outer row inside this inner query operator.");
 
-        var right = provider.TranslateOperand<TCollection>(query.Expression, out var isEmpty);
+        var right = provider.TranslateOperand<TCollection>(operand, out var isEmpty);
         if (!ReferenceEquals(context, right.DataContext))
             throw new NotSupportedException("NextORM LINQ SelectMany operands must use the same data context.");
         var offset = 0;
@@ -340,6 +343,23 @@ internal sealed partial class NextormQueryProvider<TEntity>
             match = Expression.AndAlso(match, predicate);
         return new SqlCollection<TCollection>(right, Expression.Lambda<Func<TCollection, bool>>(match, inner),
             ordering, limit, offset, isEmpty);
+    }
+
+    private static Expression BindCapturedQuery(Expression source)
+    {
+        if (ReadCapturedSource(source) is IQueryable { Provider: INextormQueryProvider } query)
+            return query.Expression;
+
+        if (source is not MethodCallExpression { Arguments.Count: > 0 } call || call.Method.DeclaringType != typeof(Queryable)
+            || !typeof(IQueryable).IsAssignableFrom(call.Type))
+            return source;
+
+        var arguments = call.Arguments.ToArray();
+        arguments[0] = BindCapturedQuery(arguments[0]);
+        if (GetSetOperation(call) != UnionType.None || IsJoin(call) || IsOperator(call, GroupJoinDefinition))
+            arguments[1] = BindCapturedQuery(arguments[1]);
+
+        return call.Update(null, arguments);
     }
 
     private static MethodCallExpression BuildCollectionFilter<T>(EntityBuilder<T> source, Expression<Func<T, bool>> condition)

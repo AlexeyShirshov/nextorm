@@ -649,6 +649,10 @@ available:
   return it from the `SelectMany` collection selector. Add `Queryable.Where` to
   match rows against the outer row. Add `DefaultIfEmpty()` to keep unmatched outer
   rows.
+- To use `Distinct` or a set operation in the collection selector, build it
+  from captured NextORM queries. The inputs of these operations must be
+  independent of the outer row. You can add a matching filter after the
+  operation, or after paging an independent inner query.
 - To page matches per outer row, place `Skip` or `Take` inside the collection
   selector after the filter and ordering. If the filter refers to the outer
   row, this form requires a database dialect with `APPLY` or `LATERAL`.
