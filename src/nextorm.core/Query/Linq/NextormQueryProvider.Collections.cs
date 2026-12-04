@@ -20,6 +20,9 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private static readonly MethodInfo DefaultIfEmptyDefinition =
         ((MethodCallExpression)((Expression<Func<IQueryable<TEntity>, IQueryable<TEntity?>>>)
             (rows => Queryable.DefaultIfEmpty(rows))).Body).Method.GetGenericMethodDefinition();
+    private static readonly MethodInfo DefaultIfEmptyValueDefinition =
+        ((MethodCallExpression)((Expression<Func<IQueryable<TEntity>, TEntity, IQueryable<TEntity>>>)
+            ((rows, value) => Queryable.DefaultIfEmpty(rows, value))).Body).Method.GetGenericMethodDefinition();
     private static readonly MethodInfo EnumerableDefaultIfEmptyDefinition =
         ((MethodCallExpression)((Expression<Func<IEnumerable<TEntity>, IEnumerable<TEntity?>>>)
             (rows => Enumerable.DefaultIfEmpty(rows))).Body).Method.GetGenericMethodDefinition();
@@ -27,6 +30,57 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private static bool IsCollectionOperator(MethodCallExpression call) =>
         IsOperator(call, SelectManyDefinition) || IsOperator(call, SelectManyResultDefinition)
         || IsOperator(call, GroupJoinDefinition);
+
+    private static bool IsStandaloneDefaultIfEmpty(MethodCallExpression call) =>
+        IsOperator(call, DefaultIfEmptyDefinition) || IsOperator(call, DefaultIfEmptyValueDefinition);
+
+    private QueryCommand<TResult> TranslateDefaultIfEmpty<TResult>(MethodCallExpression call)
+    {
+        var input = TranslateCommandSource<TResult>(call.Arguments[0], out var isEmpty);
+        if (input.DataContext is not { } context || context is InMemoryDataContext
+            || !RawMapperFactory.IsScalarType(typeof(TResult)))
+            throw new NotSupportedException("NextORM LINQ DefaultIfEmpty requires a scalar SQL projection.");
+
+        TResult fallback = default!;
+        if (call.Arguments.Count == 2)
+        {
+            if (call.Arguments[1] is not ConstantExpression literal)
+                throw UnsupportedShape();
+
+            if (literal.Value is not null)
+                fallback = (TResult)literal.Value;
+        }
+
+        var seed = context.FromSql("select 1 as nextorm_seed");
+        if (isEmpty)
+            input = ExportEmpty(input);
+
+        var source = DerivePreservingOrder(input, out var sorting);
+        var marked = source.Select(static value => new DefaultIfEmptyRow<TResult> { Value = value, Present = 1 });
+        var result = seed.LeftJoin(marked, static (_, _) => true)
+            .Select(row => row.Item2.Present == 1 ? row.Item2.Value : fallback);
+        if (sorting is not null)
+        {
+            // The fallback is the only row when it appears. Sorting by the returned value
+            // preserves the order of real rows and lets later operators rebind that key.
+            var projection = result.ProjectionExpression!;
+            result.SetSorting(sorting.Select(sort =>
+            {
+                var key = (LambdaExpression)sort.SortExpression!;
+                var body = JoinIntoSpecHelpers.ReplaceParameter(key.Body, key.Parameters[0], projection.Body);
+                return new Sorting(Expression.Lambda(body, projection.Parameters), sort.NullsPosition)
+                    { Direction = sort.Direction };
+            }).ToArray());
+        }
+
+        return result;
+    }
+
+    private sealed class DefaultIfEmptyRow<T>
+    {
+        public T Value { get; init; } = default!;
+        public int Present { get; init; }
+    }
 
     private bool IsSqlGroupJoinCarrier(MethodCallExpression call) =>
         _source.DataProvider is not InMemoryDataContext && IsOperator(call, GroupJoinDefinition)

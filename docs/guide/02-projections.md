@@ -639,6 +639,11 @@ and their `OrDefault` variants operate on the combined rows. Add an `OrderBy`
 before `First` if the choice of row matters. To apply native operations to the
 combination, retrieve its command with `ToQueryCommand()`.
 
+Use `DefaultIfEmpty()` on a scalar SQL query to return one default value
+when the query has no rows. Pass `DefaultIfEmpty(value)` to choose that value.
+A row whose value is SQL `NULL` still counts as a row and keeps its value.
+If the query is ordered, keep its sort keys available in the scalar projection.
+
 Use `Join`, `LeftJoin`, or `RightJoin` without a custom comparer to match native
 sources from the same data context and project the joined rows. Use a scalar key
 or a flat anonymous object of scalar key components. You can join projections as

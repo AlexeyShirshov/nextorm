@@ -243,7 +243,8 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         || IsOperator(call, SkipDefinition) || IsOperator(call, TakeDefinition) || IsOperator(call, TakeRangeDefinition)
         || IsOperator(call, WhereDefinition)
         || IsJoin(call) || IsGroupResult(call)
-        || IsOperator(call, ReverseDefinition) || IsCollectionOperator(call) || GetSetOperation(call) != UnionType.None;
+        || IsOperator(call, ReverseDefinition) || IsCollectionOperator(call) || IsStandaloneDefaultIfEmpty(call)
+        || GetSetOperation(call) != UnionType.None;
 
     private static bool IsPrimaryOrdering(MethodCallExpression call) =>
         IsOperator(call, OrderByDefinition) || IsOperator(call, OrderByDescendingDefinition);
@@ -358,6 +359,12 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         {
             isEmpty = false;
             return TranslateCollection<TResult>(call);
+        }
+
+        if (IsStandaloneDefaultIfEmpty(call))
+        {
+            isEmpty = false;
+            return TranslateDefaultIfEmpty<TResult>(call);
         }
 
         var setOperation = GetSetOperation(call);

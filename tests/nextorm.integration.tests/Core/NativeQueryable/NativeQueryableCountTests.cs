@@ -375,6 +375,26 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void StandaloneDefaultIfEmptyUsesFallbackOnlyForMissingScalarRows()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+
+            var values = source.AsQueryable().OrderByDescending(row => row.Id).Select(row => row.Id);
+            values.Skip(1).Take(2).DefaultIfEmpty(9).ToQueryCommand().ToArray().Should().Equal(2, 1);
+            values.Where(value => value > 3).DefaultIfEmpty().ToArray().Should().Equal(0);
+            values.Take(0).DefaultIfEmpty(9).Where(value => value > 8).Single().Should().Be(9);
+
+            var nullableValues = source.AsQueryable().Where(row => row.Id == 1)
+                .Select(row => row.Id == 1 ? null : (int?)row.Id);
+            nullableValues.DefaultIfEmpty(9).ToArray().Should().Equal([(int?)null]);
+            observer.Commands[0].Should().ContainEquivalentOf("left join");
+        });
+    }
+
+    [Fact]
     public void CommandBackedScalarTerminalsKeepOnlyRowSelectingOrder()
     {
         WithSource((source, observer, setup) =>
