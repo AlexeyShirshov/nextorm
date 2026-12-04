@@ -535,3 +535,109 @@ slot is an expression-only property added on top of the same accumulator. See
 
 Continue with [joins](04-joins.md) to combine values from related tables.
 
+
+## Project through `IQueryable`
+
+Call `AsQueryable()` on a mapped NextORM builder to use the standard LINQ
+provider without Entity Framework. Use a non-indexed `Queryable.Select`,
+optionally preceded by one or more non-indexed `Queryable.Where` calls:
+
+```csharp
+using NextORM.Core;
+
+var root = db.From<Product>().AsQueryable();
+var filtered = Queryable.Where(root, product => product.Id > 0);
+var query = Queryable.Select(filtered, product => new { product.Id });
+var rows = query.ToArray();
+int count = Queryable.Count(root);
+```
+
+The predicate and projection must be supported by NextORM's native `Where`
+and `Select`. Creating the query doesn't read rows; enumerating the query
+executes a NextORM query command. To remove duplicate projected rows, call
+`Distinct()` without a comparer after `Select`. To sort a projection, use
+`OrderBy` or `OrderByDescending`, followed by `ThenBy` or `ThenByDescending`
+for additional keys. Use key selectors supported by NextORM, without a custom
+comparer. Page the projection with `Skip(int)` and `Take(int)`. Repeated
+calls narrow the same window, and `Take(0)` returns no rows without executing
+a command. Apply ordering before paging. For a named or scalar projection,
+`Distinct()` before paging deduplicates the input, while `Distinct()` after
+paging deduplicates only the page. Enumerate a mapped root or a filtered root
+directly to read mapped rows.
+
+You can also order and page a mapped source before calling `Select`.
+You can chain `Where` and `Select` over scalar or named projections, including
+projections that already read from a derived query. After paging, these operators
+process only the selected page. For SQL queries, keep the sort keys available in
+the input projection so NextORM can carry the ordering across the derived query.
+The final `Select` can omit those keys.
+
+`Count()` and `LongCount()` execute native scalar commands and return an `int`
+and a `long`, respectively, without enumerating rows. Use them on a mapped
+root, a filtered root, or a supported projection. Both operators accept a
+predicate on shapes that support `Where`. Use `First`, `FirstOrDefault`,
+`Single`, and `SingleOrDefault` on mapped sources and projections. The
+predicate overloads use the same shapes as `Where`. These row operators don't apply directly
+to set operations or to native pages with ties. Unsupported shapes, including
+indexed overloads, are not evaluated using LINQ to Objects.
+
+Use `Reverse`, `Last`, and `LastOrDefault` on queries that have an explicit
+order and no paging. `ElementAt` and `ElementAtOrDefault` also require
+explicit ordering. An index from the start can address an existing page;
+an index from the end requires an unpaged query. Use enough sort keys to
+make the order deterministic.
+
+Use `Any()` to check whether a root, a filtered root, or a projection contains
+rows. Use `Any(predicate)` and `All(predicate)` to
+test a predicate against a mapped root, a filtered root, or a projection.
+For scalar projections, these predicates and `Contains(value)` without a
+comparer apply directly after `Select`.
+
+Use `Sum`, `Average`, `Min`, and `Max` on supported scalar projections.
+You can also pass a selector to aggregate an unpaged mapped root or a filtered
+mapped root. NextORM executes these terminals as native scalar commands and
+applies LINQ's rule for empty results.
+
+For direct calls to `IQueryProvider`, either `CreateQuery` overload can
+recreate the original root from `root.Expression` without executing a query.
+Either `Execute` overload can execute a supported `Count` or `LongCount`
+expression. The non-generic overload returns a boxed `int` or `long`.
+
+To keep a native query shape, call `AsQueryable()` on a `QueryCommand<T>`.
+For example, you can build a distinct projection natively and then compose
+`OrderBy` and `Take` through LINQ. Call `ToQueryCommand()` on the resulting
+query to use native materialization or output methods on that same query.
+This conversion doesn't execute the query. It also works on mapped and
+filtered roots. When a translated window is known to be empty, the exported
+command filters the result to zero rows.
+
+To combine projections in the same data context, use `Union`, `Concat`,
+`Intersect`, or `Except` without a comparer. NextORM translates these to
+native set operations. Keep the operands unordered and unpaged. You can
+nest set operations, or sort and page the combined result. To apply native
+operations to the combination, retrieve its command with `ToQueryCommand()`.
+
+Use `Join` without a custom comparer to match native sources from the same
+data context and project the joined rows. Use a scalar key or a flat
+anonymous object of scalar key components. You can join projections as
+well as mapped roots. The data context must support joins over the derived
+sources used by the provider.
+
+To group a mapped source or a projection, use `GroupBy` with a result
+selector or follow it with `Select`. Group projections can use the key,
+predicate-free `Count` and `LongCount`, and `Sum`, `Average`, `Min`, or `Max`
+over scalar elements or with a scalar selector. To test or count the groups
+themselves, call `Any`, `All`, `Count`, or `LongCount` on the grouped query.
+Predicates over keys and supported aggregates run as `HAVING`. To enumerate `IGrouping`
+objects in a SQL context, use a scalar key and a provider that supports
+window functions. When grouping a projection, use an element selector that
+returns a scalar. The database assigns each row to a group and NextORM
+buffers the groups for enumeration.
+
+On `InMemoryDataContext`, non-indexed `SelectMany` and comparer-free
+`GroupJoin` use NextORM's native collection operations on mapped and
+projected sources. In a SQL context, use `SelectMany` with another unordered
+NextORM query captured in a local variable. Both queries must use the same
+context. NextORM generates a `CROSS JOIN`, or an inner `JOIN` if the collection
+selector applies `Queryable.Where` to the captured query. The `Where`
+predicate can refer to the outer row.

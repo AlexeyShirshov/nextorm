@@ -161,6 +161,41 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
         }
     }
 
+    [Fact]
+    public void NativeQueryableGroupsTheWholeTiedPage()
+    {
+        CreateFixture();
+        try
+        {
+            var context = _sut.DataProvider;
+            var command = context.From<Ss16Tie>().OrderBy(row => row.Score).Limit(2).WithTies()
+                .Select(row => new { row.Score, row.Id });
+            var expected = context.From(command).GroupBy(row => row.Score)
+                .Select(row => new { row.Score, Count = SqlFunctions.Sql.count() }).ToArray();
+            expected.Should().BeEquivalentTo(new[] { new { Score = 10, Count = 1 }, new { Score = 20, Count = 2 } });
+
+            var scores = context.From(command).OrderBy(row => row.Score).Select(row => row.Score).ToArray();
+            scores.Should().Equal(10, 20, 20);
+            command.AsQueryable().Select(row => row.Score).ToQueryCommand().ToArray().Should().Equal(scores);
+
+            var unpaged = context.From<Ss16Tie>().Select(row => new { row.Score, row.Id })
+                .AsQueryable().OrderBy(row => row.Id).Select(row => row.Score);
+            unpaged.Count().Should().Be(6);
+            unpaged.Any(score => score == 20).Should().BeTrue();
+            unpaged.Min().Should().Be(10);
+
+            var grouped = command.AsQueryable().GroupBy(row => row.Score);
+            grouped.Select(group => new { Score = group.Key, Count = group.Count() })
+                .ToQueryCommand().ToArray().Should().BeEquivalentTo(expected);
+            grouped.Count().Should().Be(2);
+            grouped.Any(group => group.Count() == 2).Should().BeTrue();
+        }
+        finally
+        {
+            DropFixture();
+        }
+    }
+
     /// <summary>
     /// Builds a fresh context with an unopened connection, then runs two attempts of the same request
     /// shape. Both must refuse with the pinned message; the second attempt proves no rejected plan was

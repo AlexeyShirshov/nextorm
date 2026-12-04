@@ -118,6 +118,48 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
         }
     }
 
+    [Fact]
+    public void NativeQueryableGroupsDistinctOnResultsAndExecutesTheExportedPlan()
+    {
+        CreateMarker();
+        try
+        {
+            var input = Context.From<Pg4Marker>()
+                .DistinctOn(row => row.Num)
+                .OrderBy(row => row.Num)
+                .OrderBy(row => row.Id)
+                .Select(row => new { row.Id, row.Grp });
+            var expected = Context.From(input).GroupBy(row => row.Grp)
+                .Select(row => new { Key = row.Grp, Count = SqlFunctions.Sql.count() }).ToArray();
+            expected.Should().BeEquivalentTo(new[] { new { Key = (int?)1, Count = 2 }, new { Key = (int?)2, Count = 1 } });
+
+            var query = input.AsQueryable().GroupBy(row => row.Grp, (key, group) => new { Key = key, Count = group.Count() });
+            query.ToArray().Should().BeEquivalentTo(expected);
+
+            var prepared = Prepare(query.ToQueryCommand(), storeInCache: true);
+            Rows(prepared).Should().BeEquivalentTo(expected);
+            Rows(prepared).Should().BeEquivalentTo(expected);
+
+            var orderedInput = Context.From<Pg4Marker>().DistinctOn(row => row.Num)
+                .OrderBy(row => row.Num).OrderBy(row => row.Id)
+                .Select(row => new { Number = row.Num, row.Id });
+            var filtered = Context.From(orderedInput).Where(row => row.Id > 1)
+                .Select(row => new { row.Number, row.Id });
+            var orderedIds = Context.From(filtered).OrderBy(row => row.Number).OrderBy(row => row.Id)
+                .Select(row => row.Id).ToArray();
+            orderedIds.Should().NotBeEmpty();
+
+            var reprojected = orderedInput.AsQueryable().Where(row => row.Id > 1).Select(row => row.Id);
+            var preparedIds = Prepare(reprojected.ToQueryCommand(), storeInCache: true);
+            Rows(preparedIds).Should().Equal(orderedIds);
+            Rows(preparedIds).Should().Equal(orderedIds);
+        }
+        finally
+        {
+            DropMarker();
+        }
+    }
+
     /// <summary>The row-lock clause (mode/wait) is a descriptor dimension (RawShape 3726), live rows kept.</summary>
     [Fact]
     public void RowLockDifferential_WaitModes_ShouldCompareAndExecuteInsideATransaction()

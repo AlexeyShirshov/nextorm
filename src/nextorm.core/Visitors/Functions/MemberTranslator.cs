@@ -1048,7 +1048,8 @@ internal static class MemberTranslator
         QueryCommand innerQuery,
         SelectExpression innerCol)
     {
-        if (innerQuery.From?.ColumnShape is not null || IsTypedCteProducer(visitor, innerQuery))
+        if (innerQuery.From?.ColumnShape is not null || IsTypedCteProducer(visitor, innerQuery)
+            || (innerCol.PropertyName is not null && SqlSourceRenderer.HasNamedDerivedProjection(innerQuery)))
             return (true, innerCol.PropertyName!);
 
         var sqlBuilder = new SqlBuilder(visitor.Options with

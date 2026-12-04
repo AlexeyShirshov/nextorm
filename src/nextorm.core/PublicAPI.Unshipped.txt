@@ -1288,3 +1288,7 @@ static NextORM.Core.QueryPreparationObservation.operator !=(NextORM.Core.QueryPr
 static NextORM.Core.QueryPreparationObservation.operator ==(NextORM.Core.QueryPreparationObservation left, NextORM.Core.QueryPreparationObservation right) -> bool
 ~override NextORM.Core.QueryPreparationObservation.Equals(object obj) -> bool
 ~override NextORM.Core.QueryPreparationObservation.ToString() -> string
+NextORM.Core.NextormQueryableExtensions
+static NextORM.Core.NextormQueryableExtensions.AsQueryable<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! source) -> System.Linq.IQueryable<TEntity>!
+static NextORM.Core.NextormQueryableExtensions.AsQueryable<TResult>(this NextORM.Core.QueryCommand<TResult>! command) -> System.Linq.IQueryable<TResult>!
+static NextORM.Core.NextormQueryableExtensions.ToQueryCommand<TResult>(this System.Linq.IQueryable<TResult>! query) -> NextORM.Core.QueryCommand<TResult>!

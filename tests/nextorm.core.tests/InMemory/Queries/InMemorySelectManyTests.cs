@@ -77,6 +77,119 @@ public class InMemorySelectManyTests
     }
 
     [Fact]
+    public async Task NativeQueryableSelectManyUsesInMemoryFlatteningAndNativeAsyncMaterialization()
+    {
+        var root = _sut.SimpleEntity.AsQueryable();
+        var flattened = root.SelectMany(row => Enumerable.Range(0, row.Id));
+        flattened.ToArray().Should().Equal(0, 0, 1);
+
+        var projected = root.Where(row => row.Id > 1)
+            .SelectMany(row => Enumerable.Range(0, row.Id), (row, value) => row.Id * 10 + value);
+        var command = projected.ToQueryCommand();
+        (await command.ToListAsync()).Should().Equal(20, 21);
+    }
+
+    [Fact]
+    public void NativeQueryableGroupJoinPreservesEmptyGroupsAndInnerFilters()
+    {
+        var outer = _sut.DataProvider.From<JoinOuter>();
+        outer.WithData(new[] { new JoinOuter { Id = 1 }, new JoinOuter { Id = 2 } });
+        var inner = _sut.DataProvider.From<JoinInner>();
+        inner.WithData(new[]
+        {
+            new JoinInner { OuterId = 1, Name = "keep" },
+            new JoinInner { OuterId = 1, Name = "exclude" },
+        });
+
+        var query = outer.AsQueryable().GroupJoin(inner.AsQueryable().Where(row => row.Name != "exclude"),
+            row => row.Id, row => row.OuterId, (row, matches) => new { row.Id, Count = matches.Count() });
+
+        query.ToArray().Should().Equal(new { Id = 1, Count = 1 }, new { Id = 2, Count = 0 });
+    }
+
+    [Fact]
+    public async Task NativeQueryableSelectManyComposesAfterProjectedAndPagedCommands()
+    {
+        var command = _sut.SimpleEntity.OrderBy(row => -row.Id).Select(row => row.Id).Page(1, 1);
+        var expected = _sut.DataProvider.From(command)
+            .SelectMany(id => Enumerable.Range(0, id + 1), (id, item) => id * 10 + item)
+            .Select(value => value).ToArray();
+        var query = command.AsQueryable()
+            .SelectMany(id => Enumerable.Range(0, id + 1), (id, item) => id * 10 + item);
+
+        expected.Should().Equal(10, 11);
+        command.AsQueryable().ToArray().Should().Equal(1);
+        command.AsQueryable().Count().Should().Be(1);
+        query.ToArray().Should().Equal(expected);
+        (await query.ToQueryCommand().ToListAsync()).Should().Equal(expected);
+        query.SelectMany(value => new[] { value, -value }).ToArray().Should().Equal(10, -10, 11, -11);
+        command.AsQueryable().Take(0).SelectMany(id => new[] { id }).ToArray().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void NativeQueryableGroupJoinComposesWithProjectedOperandsAndEmptyInner()
+    {
+        var ids = _sut.SimpleEntity.Select(row => row.Id);
+        var left = ids.AsQueryable();
+        var right = _sut.SimpleEntity.AsQueryable().Select(row => row.Id + 1);
+        var expected = _sut.DataProvider.From(ids)
+            .GroupJoin(_sut.DataProvider.From(_sut.SimpleEntity.Select(row => row.Id + 1)),
+                id => id, id => id, (id, matches) => new { Id = id, Count = matches.Count() })
+            .Select(row => row).ToArray();
+
+        expected.Should().Equal(new { Id = 1, Count = 0 }, new { Id = 2, Count = 1 });
+        left.GroupJoin(right, id => id, id => id, (id, matches) => new { Id = id, Count = matches.Count() })
+            .ToQueryCommand().ToArray().Should().Equal(expected);
+        left.GroupJoin(right.Take(0), id => id, id => id, (id, matches) => matches.Count())
+            .ToArray().Should().Equal(0, 0);
+    }
+
+    [Fact]
+    public async Task NativeQueryableReprojectsAndFiltersAnOrderedPage()
+    {
+        _sut.SimpleEntity.WithData(Enumerable.Range(1, 5).Select(id => new SimpleEntity { Id = id }).ToArray());
+        var input = _sut.SimpleEntity.Select(row => new { row.Id, Value = -row.Id });
+        var window = input.OrderByDescending(row => row.Id).Page(3, 1);
+        var filtered = _sut.DataProvider.From(window).Where(row => row.Id != 3)
+            .Select(row => new { row.Id, row.Value });
+        var expected = _sut.DataProvider.From(filtered).Select(row => row.Value).ToArray();
+        expected.Should().Equal(-4, -2);
+
+        var query = input.AsQueryable().OrderByDescending(row => row.Id).Skip(1).Take(3)
+            .Where(row => row.Id != 3).Select(row => row.Value);
+        query.ToArray().Should().Equal(expected);
+        (await query.ToQueryCommand().ToListAsync()).Should().Equal(expected);
+    }
+
+    [Fact]
+    public void NativeQueryableGroupByMaterializesRowsWithNullableKeys()
+    {
+        var root = _sut.SimpleEntity.AsQueryable();
+        var groups = root.GroupBy(row => row.Id == 1 ? (int?)null : row.Id).ToArray();
+
+        groups.Select(group => group.Key).Should().Equal(null, 2);
+        groups[0].Select(row => row.Id).Should().Equal(1);
+        groups[1].Select(row => row.Id).Should().Equal(2);
+        root.Select(row => row.Id).Take(0).ToQueryCommand().ToArray().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void NativeQueryableGroupByAggregatesProjectedInput()
+    {
+        var command = _sut.SimpleEntity.Select(row => row.Id * 10);
+        var native = _sut.DataProvider.From(command).GroupBy(id => id % 10)
+            .Select(id => new { Key = id % 10, Count = SqlFunctions.Sql.count() });
+        var grouped = command.AsQueryable().GroupBy(id => id % 10);
+        var expected = native.ToArray();
+
+        expected.Should().Equal(new { Key = 0, Count = 2 });
+        grouped.Select(group => new { group.Key, Count = group.Count() })
+            .ToQueryCommand().ToArray().Should().Equal(expected);
+        grouped.Count(group => group.Count() == 2).Should().Be(1);
+        grouped.Any(group => group.Count() == 1).Should().BeFalse();
+    }
+
+    [Fact]
     public void GroupJoin_ShouldGroupInnerRows()
     {
         var outer = _sut.DataProvider.From<JoinOuter>();

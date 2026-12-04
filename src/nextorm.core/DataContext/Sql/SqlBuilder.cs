@@ -700,6 +700,8 @@ internal readonly struct SqlBuilder
                     selectBuilder!.Append(topStmt).Append(' ');
                 }
 
+                var forceProjectionAliases = _ctx.ForceProjectionAliases
+                    || (_ctx.RequireDerivedScalarOutputName && SqlSourceRenderer.HasNamedDerivedProjection(cmd));
                 var selectListCount = selectList.Length;
                 for (var i = 0; i < selectListCount; i++)
                 {
@@ -750,7 +752,7 @@ internal readonly struct SqlBuilder
                         selectBuilder!.Append(column);
 
                         if (needAliasForColumn
-                            || (_ctx.ForceProjectionAliases && item.PropertyName is not null)
+                            || (forceProjectionAliases && item.PropertyName is not null)
                             || (_ctx.RequireDerivedScalarOutputName && item.PropertyName is null && item.OutputName is not null))
                         {
                             // A generated output name (an unaliased computed scalar) is an alias only for

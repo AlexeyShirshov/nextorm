@@ -1,0 +1,123 @@
+using System.Linq.Expressions;
+
+namespace NextORM.Core;
+
+internal sealed partial class NextormQueryProvider<TEntity>
+{
+    private static EntityBuilder<T> DerivePreservingOrder<T>(QueryCommand<T> input, out Sorting[]? outputSorting)
+    {
+        var context = input.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        outputSorting = null;
+        // The in-memory derived enumerator consumes its input in sequence order. SQL must order
+        // the outer SELECT explicitly, even if the inner ordering already selected a page.
+        if (context is InMemoryDataContext || input.Sorting is not { Length: > 0 } sorting)
+            return context.From(input);
+
+        outputSorting = new Sorting[sorting.Length];
+        for (var i = 0; i < sorting.Length; i++)
+        {
+            var key = BindDerivedSortKey<T>(input.ProjectionExpression, sorting[i]);
+            outputSorting[i] = new Sorting(key, sorting[i].NullsPosition) { Direction = sorting[i].Direction };
+        }
+
+        return context.From(WithoutPresentationOrder(input));
+    }
+
+    private static QueryCommand<T> WithoutPresentationOrder<T>(QueryCommand<T> input)
+    {
+        if (input.DataContext is not InMemoryDataContext && input.Sorting is { Length: > 0 }
+            && input.Paging.IsEmpty && input.DistinctOn is null && input.LimitBy is null)
+        {
+            // An unpaged ORDER BY does not choose rows and SQL Server disallows it in a derived
+            // table. Move it to the consumer without changing the original command.
+            input = input.Page(0, 0);
+            input.SetSorting(null);
+        }
+
+        return input;
+    }
+
+    private static LambdaExpression BindDerivedSortKey<T>(LambdaExpression? projection, Sorting sort)
+    {
+        var key = sort.SortExpression as LambdaExpression;
+        if (key?.Parameters is [{ Type: var type }] && type == typeof(T))
+            return key;
+
+        var row = Expression.Parameter(typeof(T), "row");
+        // Remove the boxing used by the ORDER BY API, but keep casts that change the key.
+        var expression = key?.Body is UnaryExpression { NodeType: ExpressionType.Convert, Type: var target } box
+            && target == typeof(object) ? box.Operand : key?.Body;
+        Expression? output = null;
+        if (projection?.Body is NewExpression { Members: { } members } constructor)
+        {
+            var ordinal = sort.ColumnIndex is not null && constructor.Arguments.All(arg => RawMapperFactory.IsScalarType(arg.Type))
+                ? sort.ColumnIndex : null;
+            for (var i = 0; i < members.Count; i++)
+            {
+                if (ordinal == i + 1 || SemanticExpressionEqualityComparer.Instance.Equals(constructor.Arguments[i], expression))
+                {
+                    output = Expression.MakeMemberAccess(row, members[i]);
+                    break;
+                }
+            }
+        }
+        else if (projection?.Body is { } body && RawMapperFactory.IsScalarType(typeof(T))
+            && (sort.ColumnIndex == 1 || SemanticExpressionEqualityComparer.Instance.Equals(body, expression)))
+        {
+            output = row;
+        }
+
+        if (output is null)
+            throw new NotSupportedException("NextORM LINQ cannot preserve ordering on keys outside the derived result.");
+
+        return Expression.Lambda<Func<T, object?>>(Expression.Convert(output, typeof(object)), row);
+    }
+
+    private static QueryCommand<TResult> ReadDerived<TResult>(
+        EntityBuilder<TResult> source, QueryCommand<TResult> input)
+    {
+        if (RawMapperFactory.IsScalarType(typeof(TResult)) || input.ProjectionExpression is null
+            || input.ProjectionExpression.Body is ParameterExpression)
+            return source.ToCommand();
+
+        return source.Select(Reproject<TResult>(input.ProjectionExpression.Body));
+    }
+
+    private static QueryCommand<TResult> WrapResult<TResult>(QueryCommand<TResult> input)
+    {
+        var context = input.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        return ReadDerived(context.From(input), input);
+    }
+
+    private static QueryCommand<TResult> ExportEmpty<TResult>(QueryCommand<TResult> input)
+    {
+        // Filter the complete result, not its inputs: an aggregate can produce a row from no inputs.
+        var source = input.Page(0, 0);
+        source.Paging = default;
+        source.SetSorting(null);
+        var context = source.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        return ReadDerived(context.From(source).Where(static _ => false), source);
+    }
+
+    private static Expression<Func<TResult, TResult>> Reproject<TResult>(Expression original)
+    {
+        var row = Expression.Parameter(typeof(TResult), "row");
+        Expression projection;
+        if (original is NewExpression { Members: not null } constructor)
+        {
+            projection = constructor.Update(constructor.Members.Select(member => Expression.MakeMemberAccess(row, member)));
+        }
+        else if (original is MemberInitExpression initializer && initializer.NewExpression.Arguments.Count == 0
+            && initializer.Bindings.All(static binding => binding is MemberAssignment))
+        {
+            projection = initializer.Update(initializer.NewExpression,
+                initializer.Bindings.Select(binding => Expression.Bind(binding.Member, Expression.MakeMemberAccess(row, binding.Member))));
+        }
+        else
+        {
+            throw new NotSupportedException("NextORM LINQ requires named output columns to reproject a derived source.");
+        }
+
+        return Expression.Lambda<Func<TResult, TResult>>(projection, row);
+    }
+}

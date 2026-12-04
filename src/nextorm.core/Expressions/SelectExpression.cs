@@ -464,4 +464,7 @@ internal sealed class ProjectionEntityItem
 
     /// <summary>The projection member the entity is assigned to, or <see langword="null"/> for a constructor position.</summary>
     public PropertyInfo? Member { get; }
+
+    /// <summary>Whether the item is the source row itself, which is present even if every column is null.</summary>
+    internal bool IsSourceRow { get; init; }
 }

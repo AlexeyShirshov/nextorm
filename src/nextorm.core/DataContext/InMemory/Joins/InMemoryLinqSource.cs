@@ -35,7 +35,7 @@ internal static class InMemoryLinqSource
         return (queryCommand, cacheEntry, @params, cancellationToken) =>
         {
             var flattened = apply.Invoke(context, [source, @params, cancellationToken])!;
-            return (IAsyncEnumerator<TResult>)createAdapter.Invoke(context, [queryCommand, cacheEntry, flattened])!;
+            return (IAsyncEnumerator<TResult>)createAdapter.Invoke(context, [queryCommand, cacheEntry, flattened, @params])!;
         };
     }
 

@@ -285,7 +285,7 @@ internal static class RowMaterializerBuilder
     {
         var entity = BuildCore(item.EntityType, param, [.. columns], ignoreColumns: false, mapColumn, mapDynamicColumns);
 
-        if (isNull is null)
+        if (isNull is null || item.IsSourceRow)
             return entity;
 
         Expression? anyNotNull = null;

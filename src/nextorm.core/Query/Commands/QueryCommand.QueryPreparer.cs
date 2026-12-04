@@ -2259,7 +2259,7 @@ public partial class QueryCommand
 
             var (columns, _) = EntitySelectListBuilder.Build(itemType, metadata, cancellationToken);
 
-            var group = new ProjectionEntityItem(slot, itemType, member);
+            var group = new ProjectionEntityItem(slot, itemType, member) { IsSourceRow = itemExpression is ParameterExpression };
 
             if (linkKeyColumns is not null)
             {
@@ -3258,7 +3258,19 @@ public partial class QueryCommand
             if (sortParam.Type == projection.Parameters[0].Type)
                 return sortExpression;
 
-            var body = new ProjectionSortRewriter(sortParam, selectList).Visit(lambda.Body);
+            Expression body;
+            if (RawMapperFactory.IsScalarType(sortParam.Type)
+                && selectList is [{ Expression: { } item, PropertyType: var itemType }]
+                && itemType == sortParam.Type)
+            {
+                var value = item is LambdaExpression column ? column.Body : item;
+                body = JoinIntoSpecHelpers.ReplaceParameter(lambda.Body, sortParam, value);
+            }
+            else
+            {
+                body = new ProjectionSortRewriter(sortParam, selectList).Visit(lambda.Body);
+            }
+
             return Expression.Lambda(body, projection.Parameters[0]);
         }
 
