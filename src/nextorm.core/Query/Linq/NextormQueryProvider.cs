@@ -33,6 +33,9 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
     private static readonly MethodInfo TakeDefinition =
         ((MethodCallExpression)((Expression<Func<IQueryable<TEntity>, IQueryable<TEntity>>>)
             (rows => Queryable.Take(rows, 1))).Body).Method.GetGenericMethodDefinition();
+    private static readonly MethodInfo TakeRangeDefinition =
+        ((MethodCallExpression)((Expression<Func<IQueryable<TEntity>, IQueryable<TEntity>>>)
+            (rows => Queryable.Take(rows, Range.All))).Body).Method.GetGenericMethodDefinition();
     private static readonly MethodInfo CountDefinition =
         ((MethodCallExpression)((Expression<Func<IQueryable<TEntity>, int>>)
             (rows => Queryable.Count(rows))).Body).Method.GetGenericMethodDefinition();
@@ -225,7 +228,8 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
 
     private static bool IsCommand(MethodCallExpression call) =>
         IsOperator(call, SelectDefinition) || IsOperator(call, DistinctDefinition) || IsOrdering(call)
-        || IsOperator(call, SkipDefinition) || IsOperator(call, TakeDefinition) || IsOperator(call, WhereDefinition)
+        || IsOperator(call, SkipDefinition) || IsOperator(call, TakeDefinition) || IsOperator(call, TakeRangeDefinition)
+        || IsOperator(call, WhereDefinition)
         || IsJoin(call) || IsGroupResult(call)
         || IsOperator(call, ReverseDefinition) || IsCollectionOperator(call) || GetSetOperation(call) != UnionType.None;
 
@@ -320,6 +324,9 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
 
         if (IsOperator(call, SkipDefinition) || IsOperator(call, TakeDefinition))
             return TranslatePaging<TResult>(call, out isEmpty);
+
+        if (IsOperator(call, TakeRangeDefinition) && call.Arguments[1] is ConstantExpression { Value: Range range })
+            return TranslateCommandSource<TResult>(ExpandRange<TResult>(call.Arguments[0], range), out isEmpty);
 
         if (IsJoin(call))
             return TranslateJoin<TResult>(call, out isEmpty);
@@ -475,6 +482,46 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         }
 
         return source.Page(limit == 0 ? 0 : limit - count, checked(source.Paging.Offset + count));
+    }
+
+    private static Expression ExpandRange<TResult>(Expression input, Range range)
+    {
+        var skip = SkipDefinition.MakeGenericMethod(typeof(TResult));
+        var take = TakeDefinition.MakeGenericMethod(typeof(TResult));
+        var reverse = ReverseDefinition.MakeGenericMethod(typeof(TResult));
+        var (start, end) = (range.Start, range.End);
+
+        if (start.IsFromEnd && !end.IsFromEnd)
+        {
+            if (start.Value == 0 || end.Value == 0)
+                return Expression.Call(take, input, Expression.Constant(0));
+
+            throw new NotSupportedException("NextORM LINQ Take does not support a range starting from the end and ending at a position from the start.");
+        }
+
+        if (!start.IsFromEnd && end.IsFromEnd)
+        {
+            if (start.Value > 0)
+                input = Expression.Call(skip, input, Expression.Constant(start.Value));
+            if (end.Value == 0)
+                return input;
+
+            // Trim the tail in reverse order, then restore the original row order.
+            input = Expression.Call(skip, Expression.Call(reverse, input), Expression.Constant(end.Value));
+            return Expression.Call(reverse, input);
+        }
+
+        var offset = start.IsFromEnd ? end.Value : start.Value;
+        var count = start.IsFromEnd ? start.Value - end.Value : end.Value - start.Value;
+        if (count <= 0)
+            return Expression.Call(take, input, Expression.Constant(0));
+
+        if (start.IsFromEnd)
+            input = Expression.Call(reverse, input);
+        if (offset > 0)
+            input = Expression.Call(skip, input, Expression.Constant(offset));
+        input = Expression.Call(take, input, Expression.Constant(count));
+        return start.IsFromEnd ? Expression.Call(reverse, input) : input;
     }
 
     private QueryCommand<TResult> TranslateOrdering<TResult>(MethodCallExpression call, out bool isEmpty)

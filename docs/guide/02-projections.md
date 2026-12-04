@@ -565,6 +565,12 @@ a command. Apply ordering before paging. For a named or scalar projection,
 paging deduplicates only the page. Enumerate a mapped root or a filtered root
 directly to read mapped rows.
 
+Use `Take(Range)` to select an interval, such as `Take(1..4)`,
+`Take(^3..)`, or `Take(1..^1)`. For indexes that count from the end, specify
+an order and keep its keys available in the projection. A range with a start
+counted from the end and an end counted from the start, such as `^3..5`,
+isn't supported.
+
 You can also order and page a mapped source before calling `Select`.
 You can chain `Where` and `Select` over scalar or named projections, including
 projections that already read from a derived query. After paging, these operators
@@ -580,9 +586,8 @@ and a `long`, respectively, without enumerating rows. Use them on a mapped
 root, a filtered root, or a supported projection. Both operators accept a
 predicate on shapes that support `Where`. Use `First`, `FirstOrDefault`,
 `Single`, and `SingleOrDefault` on mapped sources and projections. The
-predicate overloads use the same shapes as `Where`. These row operators don't apply directly
-to set operations or to native pages with ties. Unsupported shapes, including
-indexed overloads, are not evaluated using LINQ to Objects.
+predicate overloads use the same shapes as `Where`. Unsupported shapes,
+including indexed selectors, are not evaluated using LINQ to Objects.
 
 Use `Reverse`, `Last`, `LastOrDefault`, `ElementAt`, and `ElementAtOrDefault`
 on queries with an explicit order. After `Skip` or `Take`, `OrderBy` and
