@@ -614,9 +614,10 @@ query to use native materialization or output methods on that same query.
 This conversion doesn't execute the query. It also works on mapped and
 filtered roots. When a translated window is known to be empty, the exported
 command filters the result to zero rows.
-On providers that support `WithTies()`, LINQ `Skip` and `Take` page the rows
-returned by the native tied page. Keep its sort keys in the native projection
-so the outer query can use the same ordering.
+On providers that support `WithTies()`, LINQ `Skip`, `Take`, and row terminals
+operate on the rows returned by the native tied page. Keep its sort keys in
+the native projection for operations that depend on row order, such as
+`First`, `Last`, and `ElementAt`.
 
 To combine projections in the same data context, use `Union`, `Concat`,
 `Intersect`, or `Except` without a comparer. NextORM translates these to

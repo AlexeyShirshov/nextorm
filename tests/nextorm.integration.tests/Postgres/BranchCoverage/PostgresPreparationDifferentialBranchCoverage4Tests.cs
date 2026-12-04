@@ -177,6 +177,15 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             Rows(prepared).Should().Equal(10);
             tied.Take(1).Count().Should().Be(1);
             tied.Count().Should().Be(2);
+
+            tied.ElementAt(1).Num.Should().Be(10);
+            tied.ElementAt(^2).Num.Should().Be(10);
+            tied.ElementAtOrDefault(2).Should().BeNull();
+            FluentActions.Invoking(() => tied.Single()).Should().Throw<InvalidOperationException>();
+
+            var hiddenSortKey = Context.From<Pg4Marker>().OrderBy(row => row.Num).Limit(1).WithTies()
+                .Select(row => row.Id).AsQueryable();
+            FluentActions.Invoking(() => hiddenSortKey.Single()).Should().Throw<InvalidOperationException>();
         }
         finally
         {

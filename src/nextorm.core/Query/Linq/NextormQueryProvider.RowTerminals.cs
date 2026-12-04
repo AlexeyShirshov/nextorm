@@ -80,13 +80,20 @@ internal sealed partial class NextormQueryProvider<TEntity>
             throw new InvalidOperationException("Sequence contains no elements");
         }
 
-        if (command.Paging.HasWithTies || command.UnionQuery is not null)
+        if (command.UnionQuery is not null)
             throw TerminalNotSupported(call);
 
         if (terminal is RowTerminal.Last or RowTerminal.LastOrDefault)
         {
             var reversed = ReverseOrdering(command, input);
             return terminal == RowTerminal.LastOrDefault ? reversed.FirstOrDefault() : reversed.First();
+        }
+
+        if (command.Paging.HasWithTies)
+        {
+            command = terminal is RowTerminal.Single or RowTerminal.SingleOrDefault
+                ? WrapResult(command)
+                : TryWrapOrderedPage(command) ?? throw MissingDerivedSortKey();
         }
 
         // Native row terminals set a limit on the command they receive. Use a private clone,
@@ -108,13 +115,16 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var source = TranslateCommandSource<TResult>(call.Arguments[0], out var isEmpty);
         var value = ((ConstantExpression)call.Arguments[1]).Value;
         var offset = value is Index index ? (index.IsFromEnd ? index.Value - 1 : index.Value) : (int)value!;
-        if (!isEmpty && offset >= 0 && (source.Paging.Limit == 0 || offset < source.Paging.Limit))
+        var limit = source.Paging.HasWithTies ? 0 : source.Paging.Limit;
+        if (!isEmpty && offset >= 0 && (limit == 0 || offset < limit))
         {
-            if (source.Paging.HasWithTies || source.UnionQuery is not null || source.Sorting is not { Length: > 0 })
-                throw new NotSupportedException("NextORM LINQ ElementAt requires explicit ordering on a query without WITH TIES or set operations.");
+            if (source.UnionQuery is not null || source.Sorting is not { Length: > 0 })
+                throw new NotSupportedException("NextORM LINQ ElementAt requires explicit ordering on a query without set operations.");
 
             if (value is Index { IsFromEnd: true })
                 source = ReverseOrdering(source, call.Arguments[0]);
+            else if (source.Paging.HasWithTies)
+                source = TryWrapOrderedPage(source) ?? throw MissingDerivedSortKey();
 
             using var rows = source.Page(1, checked(source.Paging.Offset + offset)).ToEnumerable().GetEnumerator();
             if (rows.MoveNext())

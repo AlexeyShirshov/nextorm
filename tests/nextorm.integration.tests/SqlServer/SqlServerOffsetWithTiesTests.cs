@@ -185,6 +185,12 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
             tied.Take(2).ToArray().Select(row => row.Score).Should().Equal(10, 20);
             tied.Skip(3).Count().Should().Be(0);
             tied.Count().Should().Be(3);
+            tied.First().Score.Should().Be(10);
+            tied.Last().Score.Should().Be(20);
+            tied.ElementAt(2).Score.Should().Be(20);
+            tied.ElementAt(^3).Score.Should().Be(10);
+            tied.ElementAtOrDefault(^4).Should().BeNull();
+            FluentActions.Invoking(() => tied.SingleOrDefault()).Should().Throw<InvalidOperationException>();
 
             var page = context.From<Ss16Tie>().AsQueryable().OrderBy(row => row.Id).Skip(1).Take(3);
             page.Reverse().Select(row => row.Id).ToArray().Should().Equal(4, 3, 2);
