@@ -180,6 +180,12 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
             command.AsQueryable().OrderByDescending(row => row.Id).ToArray().Select(row => row.Id)
                 .Should().Equal(3, 2, 1);
 
+            var tied = command.AsQueryable();
+            tied.Skip(2).Take(1).ToQueryCommand().ToArray().Select(row => row.Score).Should().Equal(20);
+            tied.Take(2).ToArray().Select(row => row.Score).Should().Equal(10, 20);
+            tied.Skip(3).Count().Should().Be(0);
+            tied.Count().Should().Be(3);
+
             var page = context.From<Ss16Tie>().AsQueryable().OrderBy(row => row.Id).Skip(1).Take(3);
             page.Reverse().Select(row => row.Id).ToArray().Should().Equal(4, 3, 2);
             page.ElementAt(^2).Id.Should().Be(3);

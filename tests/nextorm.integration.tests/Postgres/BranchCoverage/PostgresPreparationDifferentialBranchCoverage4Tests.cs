@@ -161,6 +161,30 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
     }
 
     [Fact]
+    public void NativeQueryablePagesAfterAWithTiesPage()
+    {
+        CreateMarker();
+        try
+        {
+            var input = Context.From<Pg4Marker>().OrderBy(row => row.Num).Limit(1).WithTies()
+                .Select(row => new { row.Num, row.Id });
+            var tied = input.AsQueryable();
+            var page = tied.Skip(1).Take(2).Select(row => row.Num);
+
+            page.ToArray().Should().Equal(10);
+            var prepared = Prepare(page.ToQueryCommand(), storeInCache: true);
+            Rows(prepared).Should().Equal(10);
+            Rows(prepared).Should().Equal(10);
+            tied.Take(1).Count().Should().Be(1);
+            tied.Count().Should().Be(2);
+        }
+        finally
+        {
+            DropMarker();
+        }
+    }
+
+    [Fact]
     public void NativeQueryableSelectManyAppliesALimitPerOuterRow()
     {
         CreateMarker();
