@@ -196,6 +196,18 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
                 .SelectMany(left => right.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
                     .Select(row => row.Id + left.Id).Where(match => match != 5).Take(1))
                 .ToArray().Should().Equal(4, 6, 7);
+
+            var scalarDefaults = source.AsQueryable().OrderBy(row => row.Id)
+                .SelectMany(left => right.Where(row => row.Id == left.Id + 1)
+                    .Select(row => row.Id + left.Id).Take(1).DefaultIfEmpty(),
+                    (left, match) => new { left.Id, Match = match });
+            var defaulted = new[]
+            {
+                new { Id = 1, Match = 3 }, new { Id = 2, Match = 5 },
+                new { Id = 3, Match = 7 }, new { Id = 4, Match = 0 },
+            };
+            scalarDefaults.ToArray().Should().Equal(defaulted);
+            Rows(Prepare(scalarDefaults.ToQueryCommand(), storeInCache: true)).Should().Equal(defaulted);
         }
         finally
         {

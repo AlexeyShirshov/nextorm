@@ -250,6 +250,11 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
                     .Select(row => left.Id * 10 + row.Id).Take(3).Skip(1))
                 .ToArray().Should().Equal(15, 14, 25, 24, 35, 34);
+
+            source.AsQueryable().OrderBy(row => row.Id)
+                .SelectMany(left => inner.Where(row => row.Id == left.Id + 1)
+                    .Select(row => (int?)(left.Id * 10 + row.Id)).DefaultIfEmpty())
+                .ToArray().Should().Equal(12, 23, 34, 45, 56, null);
         }
         finally
         {

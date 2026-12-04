@@ -657,6 +657,9 @@ available:
   the outer row. When the projection uses columns, constants, or simple
   expressions without function calls, you can add `Where` after `Select`
   and before any paging in the collection selector.
+- To use `DefaultIfEmpty()` after `Select` in the collection selector, project
+  a scalar and omit inner ordering. If the filter or projection uses the
+  outer row, the database dialect must support `APPLY` or `LATERAL`.
 - To flatten a `GroupJoin`, carry the group in an anonymous projection and use
   `SelectMany` over that group. Add `DefaultIfEmpty()` to translate the
   combination to a left join.

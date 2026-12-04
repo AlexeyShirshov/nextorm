@@ -1095,6 +1095,28 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SelectManyDefaultIfEmptyUsesTheScalarProjectionDefault()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var ordered = rows.OrderBy(row => row.Id);
+            ordered.SelectMany(_ => rows.Where(row => row.Id == 2).Select(row => row.Id * 10).DefaultIfEmpty(),
+                    (row, value) => row.Id + value)
+                .ToArray().Should().Equal(21, 22, 23);
+
+            ordered.SelectMany(left => rows.Select(right => right.Id + left.Id).Take(0).DefaultIfEmpty())
+                .ToQueryCommand().ToArray().Should().Equal(0, 0, 0);
+
+            observer.Commands.Should().HaveCount(2).And.OnlyContain(sql =>
+                sql.Contains("LEFT JOIN", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    [Fact]
     public void OuterJoinsPreserveUnmatchedRowsAndEmptyOperands()
     {
         WithSource((source, observer, setup) =>

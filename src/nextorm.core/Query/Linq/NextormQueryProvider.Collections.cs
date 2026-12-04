@@ -197,6 +197,10 @@ internal sealed partial class NextormQueryProvider<TEntity>
         Expression<Func<TInput, TCollection, TResult>> result)
     {
         var source = TypeFacts.UnwrapConvert(collection.Body);
+        var preserveLeft = source is MethodCallExpression defaultIfEmpty && IsOperator(defaultIfEmpty, DefaultIfEmptyDefinition);
+        if (preserveLeft)
+            source = ((MethodCallExpression)source).Arguments[0];
+
         var beforeProjection = source;
         while (beforeProjection is MethodCallExpression outerWindow
             && (IsOperator(outerWindow, TakeDefinition) || IsOperator(outerWindow, SkipDefinition)))
@@ -206,20 +210,69 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         if (beforeProjection is MethodCallExpression select && IsOperator(select, SelectDefinition))
         {
-            Func<EntityBuilder<TInput>, Sorting[]?, Expression, MethodCallExpression, ParameterExpression,
+            Func<EntityBuilder<TInput>, Sorting[]?, Expression, MethodCallExpression, ParameterExpression, bool,
                 Expression<Func<TInput, TCollection, TResult>>, QueryCommand<TResult>> project =
                 TranslateProjectedSqlCollection<TInput, TCollection, TCollection, TResult>;
             return project.Method.GetGenericMethodDefinition()
                 .MakeGenericMethod(typeof(TInput), select.Method.GetGenericArguments()[0], typeof(TCollection), typeof(TResult))
-                .CreateDelegate<Func<EntityBuilder<TInput>, Sorting[]?, Expression, MethodCallExpression, ParameterExpression,
+                .CreateDelegate<Func<EntityBuilder<TInput>, Sorting[]?, Expression, MethodCallExpression, ParameterExpression, bool,
                     Expression<Func<TInput, TCollection, TResult>>, QueryCommand<TResult>>>()
-                (left, outerSorting, source, select, collection.Parameters[0], result);
+                (left, outerSorting, source, select, collection.Parameters[0], preserveLeft, result);
         }
 
-        var preserveLeft = source is MethodCallExpression defaultIfEmpty && IsOperator(defaultIfEmpty, DefaultIfEmptyDefinition);
-        if (preserveLeft)
-            source = ((MethodCallExpression)source).Arguments[0];
+        var outer = collection.Parameters[0];
+        var (right, innerFilter, ordering, limit, offset, isEmpty) = ReadSqlCollection<TCollection>(left.DataProvider, source, outer);
+        var match = innerFilter.Body;
+        var inner = innerFilter.Parameters[0];
+        var condition = Expression.Lambda<Func<TInput, TCollection, bool>>(match, outer, inner);
 
+        if (isEmpty)
+        {
+            // An empty operand has no matches regardless of the original predicate.
+            var empty = ExportEmpty(right);
+            var always = Expression.Lambda<Func<TInput, TCollection, bool>>(Expression.Constant(true), outer, inner);
+            return ProjectCollectionJoin(preserveLeft ? left.LeftJoin(empty, always)
+                : left.CrossJoin(empty), result, outerSorting, [], preserveLeft);
+        }
+
+        var rightSource = DerivePreservingOrder(right, out var capturedSorting);
+        var sorting = ordering.Concat(capturedSorting ?? []).ToArray();
+        if (limit is null && offset == 0)
+        {
+            right = WithoutPresentationOrder(right);
+            var joined = preserveLeft ? left.LeftJoin(right, condition)
+                : match is ConstantExpression { Value: true } ? left.CrossJoin(right)
+                : left.Join(right, condition);
+            return ProjectCollectionJoin(joined, result, outerSorting, sorting, preserveLeft);
+        }
+
+        foreach (var sort in sorting)
+            rightSource = rightSource.OrderBy((Expression<Func<TCollection, object?>>)sort.SortExpression!, sort.Direction, sort.NullsPosition);
+        rightSource = rightSource.Page(limit ?? 0, offset);
+        if (!new UsesParameter(outer).Check(match))
+        {
+            var paged = ReadDerived(match is ConstantExpression { Value: true } ? rightSource : rightSource.Where(innerFilter), right);
+            var always = Expression.Lambda<Func<TInput, TCollection, bool>>(Expression.Constant(true), outer, inner);
+            return ProjectCollectionJoin(preserveLeft ? left.LeftJoin(paged, always)
+                : left.CrossJoin(paged), result, outerSorting, sorting, preserveLeft);
+        }
+
+        // The native APPLY preparation binds the free outer parameter as an SQL column.
+        var filtered = BuildCollectionFilter(rightSource, innerFilter);
+        Expression<Func<EntityBuilder<TCollection>, QueryCommand<TCollection>>> read =
+            builder => ReadDerived(builder, right);
+        var applied = Expression.Lambda<Func<TInput, QueryCommand<TCollection>>>(
+            JoinIntoSpecHelpers.ReplaceParameter(read.Body, read.Parameters[0], filtered), outer);
+        return ProjectCollectionJoin(preserveLeft ? left.OuterApply(applied) : left.CrossApply(applied),
+            result, outerSorting, sorting, preserveLeft);
+    }
+
+    private sealed record SqlCollection<T>(QueryCommand<T> Right, Expression<Func<T, bool>> Filter,
+        Stack<Sorting> Ordering, int? Limit, int Offset, bool IsEmpty);
+
+    private static SqlCollection<TCollection> ReadSqlCollection<TCollection>(
+        IDataContext? context, Expression source, ParameterExpression outer)
+    {
         var paging = new Stack<(bool Take, int Count)>();
         while (source is MethodCallExpression window && (IsOperator(window, TakeDefinition) || IsOperator(window, SkipDefinition)))
         {
@@ -249,7 +302,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 throw new NotSupportedException("SQL SelectMany supports one inner OrderBy clause followed by ThenBy clauses.");
             hasPrimaryOrder = IsPrimaryOrdering(operation);
             var key = (LambdaExpression)((UnaryExpression)operation.Arguments[1]).Operand;
-            if (new UsesParameter(collection.Parameters[0]).Check(key.Body))
+            if (new UsesParameter(outer).Check(key.Body))
                 throw new NotSupportedException("SQL SelectMany inner sorting keys cannot reference the outer row.");
             var boxed = Expression.Lambda<Func<TCollection, object?>>(Expression.Convert(key.Body, typeof(object)), key.Parameters);
             var direction = IsOperator(operation, OrderByDescendingDefinition) || IsOperator(operation, ThenByDescendingDefinition)
@@ -262,7 +315,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             throw new NotSupportedException("SelectMany over arbitrary CLR collections is only available on the in-memory provider. SQL SelectMany requires a captured native query.");
 
         var right = provider.TranslateOperand<TCollection>(query.Expression, out var isEmpty);
-        if (!ReferenceEquals(left.DataProvider, right.DataContext))
+        if (!ReferenceEquals(context, right.DataContext))
             throw new NotSupportedException("NextORM LINQ SelectMany operands must use the same data context.");
         var offset = 0;
         int? limit = null;
@@ -284,63 +337,68 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var match = predicates.Count == 0 ? Expression.Constant(true) : predicates.Pop();
         while (predicates.TryPop(out var predicate))
             match = Expression.AndAlso(match, predicate);
-        var condition = Expression.Lambda<Func<TInput, TCollection, bool>>(match, collection.Parameters[0], inner);
+        return new SqlCollection<TCollection>(right, Expression.Lambda<Func<TCollection, bool>>(match, inner),
+            ordering, limit, offset, isEmpty);
+    }
 
-        if (isEmpty)
-        {
-            // An empty operand has no matches regardless of the original predicate.
-            var empty = ExportEmpty(right);
-            var always = Expression.Lambda<Func<TInput, TCollection, bool>>(Expression.Constant(true), collection.Parameters[0], inner);
-            return ProjectCollectionJoin(preserveLeft ? left.LeftJoin(empty, always)
-                : left.CrossJoin(empty), result, outerSorting, [], preserveLeft);
-        }
-
-        var rightSource = DerivePreservingOrder(right, out var capturedSorting);
-        var sorting = ordering.Concat(capturedSorting ?? []).ToArray();
-        if (limit is null && offset == 0)
-        {
-            right = WithoutPresentationOrder(right);
-            var joined = preserveLeft ? left.LeftJoin(right, condition)
-                : match is ConstantExpression { Value: true } ? left.CrossJoin(right)
-                : left.Join(right, condition);
-            return ProjectCollectionJoin(joined, result, outerSorting, sorting, preserveLeft);
-        }
-
-        foreach (var sort in sorting)
-            rightSource = rightSource.OrderBy((Expression<Func<TCollection, object?>>)sort.SortExpression!, sort.Direction, sort.NullsPosition);
-        rightSource = rightSource.Page(limit ?? 0, offset);
-        var innerFilter = Expression.Lambda<Func<TCollection, bool>>(match, inner);
-        if (!new UsesParameter(collection.Parameters[0]).Check(match))
-        {
-            var paged = ReadDerived(match is ConstantExpression { Value: true } ? rightSource : rightSource.Where(innerFilter), right);
-            var always = Expression.Lambda<Func<TInput, TCollection, bool>>(Expression.Constant(true), collection.Parameters[0], inner);
-            return ProjectCollectionJoin(preserveLeft ? left.LeftJoin(paged, always)
-                : left.CrossJoin(paged), result, outerSorting, sorting, preserveLeft);
-        }
-
-        // Pass a native builder expression to APPLY. Its preparation binds the free outer
-        // parameter as an SQL column reference before it builds the inner command.
-        Expression<Func<EntityBuilder<TCollection>, Expression<Func<TCollection, bool>>, EntityBuilder<TCollection>>> where =
+    private static MethodCallExpression BuildCollectionFilter<T>(EntityBuilder<T> source, Expression<Func<T, bool>> condition)
+    {
+        Expression<Func<EntityBuilder<T>, Expression<Func<T, bool>>, EntityBuilder<T>>> where =
             (builder, predicate) => builder.Where(predicate);
-        var filtered = Expression.Call(Expression.Constant(rightSource), ((MethodCallExpression)where.Body).Method, Expression.Quote(innerFilter));
-        Expression<Func<EntityBuilder<TCollection>, QueryCommand<TCollection>>> read =
-            builder => ReadDerived(builder, right);
-        var applied = Expression.Lambda<Func<TInput, QueryCommand<TCollection>>>(
-            JoinIntoSpecHelpers.ReplaceParameter(read.Body, read.Parameters[0], filtered), collection.Parameters);
-        return ProjectCollectionJoin(preserveLeft ? left.OuterApply(applied) : left.CrossApply(applied),
-            result, outerSorting, sorting, preserveLeft);
+        return Expression.Call(Expression.Constant(source), ((MethodCallExpression)where.Body).Method, Expression.Quote(condition));
     }
 
     private static QueryCommand<TResult> TranslateProjectedSqlCollection<TInput, TInner, TCollection, TResult>(
         EntityBuilder<TInput> left, Sorting[]? outerSorting, Expression source, MethodCallExpression select, ParameterExpression outer,
+        bool preserveLeft,
         Expression<Func<TInput, TCollection, TResult>> result)
     {
         var projection = GetCollectionLambda<Func<TInner, TCollection>>(select.Arguments[1]);
+        var input = MoveCollectionOperators(source, select, projection);
+        if (preserveLeft)
+            return TranslateDefaultedSqlProjection(left, outerSorting, input, outer, projection, result);
+
         var body = JoinIntoSpecHelpers.ReplaceParameter(result.Body, result.Parameters[0], outer);
         body = InlineProjection(body, result.Parameters[1], projection.Body);
         return TranslateSqlSelectMany(left, outerSorting,
-            Expression.Lambda<Func<TInput, IEnumerable<TInner>>>(MoveCollectionOperators(source, select, projection), outer),
+            Expression.Lambda<Func<TInput, IEnumerable<TInner>>>(input, outer),
             Expression.Lambda<Func<TInput, TInner, TResult>>(body, outer, projection.Parameters[0]));
+    }
+
+    private static QueryCommand<TResult> TranslateDefaultedSqlProjection<TInput, TInner, TCollection, TResult>(
+        EntityBuilder<TInput> left, Sorting[]? outerSorting, Expression source, ParameterExpression outer,
+        Expression<Func<TInner, TCollection>> projection, Expression<Func<TInput, TCollection, TResult>> result)
+    {
+        if (!RawMapperFactory.IsScalarType(typeof(TCollection)))
+            throw new NotSupportedException("SQL SelectMany supports DefaultIfEmpty after scalar projections only.");
+
+        var (right, filter, ordering, limit, offset, isEmpty) = ReadSqlCollection<TInner>(left.DataProvider, source, outer);
+        if (!isEmpty && (ordering.Count > 0 || right.Sorting is { Length: > 0 }))
+            throw new NotSupportedException("SQL SelectMany does not support inner ordering with DefaultIfEmpty after a projection.");
+
+        var context = right.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+        var always = (Expression<Func<TInput, TCollection, bool>>)((_, _) => true);
+        if (isEmpty)
+        {
+            var empty = context.From(ExportEmpty(right)).Select(static _ => default(TCollection)!);
+            return ProjectCollectionJoin(left.LeftJoin(empty, always), result, outerSorting, [], preserveLeft: true);
+        }
+
+        var rightSource = context.From(right).Page(limit ?? 0, offset);
+        var correlated = new UsesParameter(outer);
+        if (!correlated.Check(filter.Body) && !correlated.Check(projection.Body))
+        {
+            var projected = rightSource.Where(filter).Select(projection);
+            return ProjectCollectionJoin(left.LeftJoin(projected, always), result, outerSorting, [], preserveLeft: true);
+        }
+
+        // Compute the scalar inside APPLY so the missing row null-extends the computed value.
+        var filtered = BuildCollectionFilter(rightSource, filter);
+        Expression<Func<EntityBuilder<TInner>, Expression<Func<TInner, TCollection>>, QueryCommand<TCollection>>> select =
+            (builder, selector) => builder.Select(selector);
+        var projectedBody = Expression.Call(filtered, ((MethodCallExpression)select.Body).Method, Expression.Quote(projection));
+        var applied = Expression.Lambda<Func<TInput, QueryCommand<TCollection>>>(projectedBody, outer);
+        return ProjectCollectionJoin(left.OuterApply(applied), result, outerSorting, [], preserveLeft: true);
     }
 
     private static Expression InlineProjection(Expression body, ParameterExpression parameter, Expression projection)
