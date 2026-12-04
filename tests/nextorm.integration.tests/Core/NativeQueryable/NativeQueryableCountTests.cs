@@ -435,6 +435,30 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void NamedProjectionKeepsExposedSortKeysAcrossDerivedQueries()
+    {
+        WithSource((source, _, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var page = source.AsQueryable().OrderByDescending(row => row.Id)
+                .Select(row => new NamedProjection { Key = row.Id, Value = row.Id % 2 })
+                .Skip(1).Take(3);
+
+            page.Where(row => row.Value == 0).ToQueryCommand().ToArray().Select(row => row.Key).Should().Equal(4, 2);
+            page.Reverse().ToArray().Select(row => row.Key).Should().Equal(2, 3, 4);
+            page.Select(row => row.Key).ToArray().Should().Equal(4, 3, 2);
+        });
+    }
+
+    private sealed class NamedProjection
+    {
+        public int Key { get; init; }
+        public int Value { get; init; }
+    }
+
+    [Fact]
     public void ExplicitRowDefaultsApplyOnlyToEmptySqlResults()
     {
         WithSource((source, observer, setup) =>

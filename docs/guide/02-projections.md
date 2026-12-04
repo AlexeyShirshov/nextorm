@@ -578,6 +578,8 @@ You can chain `Where` and `Select` over scalar or named projections, including
 projections that already read from a derived query. After paging, these operators
 process only the selected page. For SQL queries, keep the sort keys available in
 the input projection so NextORM can carry the ordering across the derived query.
+For example, `Select(row => new ProductSummary { Key = row.Id })` exposes
+`Id` as `Key` for a subsequent filter on the page.
 The final `Select` can omit those keys. When a LINQ `Select` produces a scalar
 or flat named projection from columns, constants, or simple expressions without
 function calls, NextORM can preserve the omitted keys through a subsequent

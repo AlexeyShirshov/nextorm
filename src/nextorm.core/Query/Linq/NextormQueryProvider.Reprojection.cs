@@ -76,6 +76,21 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 }
             }
         }
+        else if (projection?.Body is MemberInitExpression initializer)
+        {
+            var ordinal = sort.ColumnIndex is not null && initializer.Bindings.All(static binding =>
+                binding is MemberAssignment assignment && RawMapperFactory.IsScalarType(assignment.Expression.Type))
+                    ? sort.ColumnIndex : null;
+            for (var i = 0; i < initializer.Bindings.Count; i++)
+            {
+                if (initializer.Bindings[i] is MemberAssignment assignment
+                    && (ordinal == i + 1 || SemanticExpressionEqualityComparer.Instance.Equals(assignment.Expression, expression)))
+                {
+                    output = Expression.MakeMemberAccess(row, assignment.Member);
+                    break;
+                }
+            }
+        }
         else if (projection?.Body is { } body && RawMapperFactory.IsScalarType(typeof(T))
             && (sort.ColumnIndex == 1 || SemanticExpressionEqualityComparer.Instance.Equals(body, expression)))
         {
