@@ -1340,6 +1340,32 @@ public partial class QueryCommand
                 }
             }
 
+            if (!cmd.IgnoreColumns && cmd.DerivedOutputColumn is { } output && selectList is { Length: > 0 })
+            {
+                foreach (var column in selectList)
+                {
+                    if (column.IsDynamicColumnsStore)
+                        throw new NotSupportedException("A derived query cannot add an internal column to a dynamic column store.");
+
+                    var physicalName = column.PropertyInfo?.GetPropertyColumnName(cmd.NamingConvention);
+                    if (string.Equals(output.Name, column.PropertyName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(output.Name, column.OutputName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(output.Name, column.PhysicalColumnName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(output.Name, physicalName, StringComparison.OrdinalIgnoreCase))
+                        throw new NotSupportedException($"The derived query already exposes a column named '{output.Name}'.");
+                }
+
+                var extra = new SelectExpression(output.Expression.Type)
+                {
+                    PropertyName = output.Name,
+                    Expression = output.Expression,
+                    Index = selectList.Length
+                };
+                selectList = [.. selectList, extra];
+                if (!cmd._dontCache && !noHash)
+                    columnsPlanHash = unchecked(columnsPlanHash * 13 + cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(extra));
+            }
+
             return (selectList, columnsPlanHash);
         }
 

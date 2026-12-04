@@ -748,14 +748,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return command;
         }
 
+        if (outerKey.Body is NewExpression && innerKey.Body is NewExpression { Members: not null })
+            return TranslateCompositeGroupJoinSummary(left, sorting, right, outerKey, innerKey, result);
+
         var summary = Expression.Parameter(typeof(GroupJoinSummary<TKey>), "summary");
         var key = Expression.Property(summary, nameof(GroupJoinSummary<TKey>.Key));
         var rows = Expression.Property(summary, nameof(GroupJoinSummary<TKey>.Rows));
-        var count = Expression.Coalesce(rows, Expression.Constant(0L));
-        var body = new BindGroupJoinSummary(group, count).Visit(result.Body);
-        if (new UsesParameter(group).Check(body))
-            throw new NotSupportedException(
-                "NextORM LINQ SQL GroupJoin results can reference the group through Any() or LongCount(). A standalone GroupJoin with other uses of the group is only available on the in-memory provider.");
 
         var match = Expression.Lambda<Func<TInput, GroupJoinSummary<TKey>, bool>>(
             MatchScalarKey(outerKey.Body, key, matchNulls: false), outerKey.Parameters[0], summary);
@@ -768,8 +766,39 @@ internal sealed partial class NextormQueryProvider<TEntity>
         // including duplicates, and an unmatched outer row gets a count of zero.
         var grouped = left.DataProvider.From(WithoutPresentationOrder(right)).GroupBy(innerKey).Select(project);
         var joined = left.LeftJoin(grouped, match);
-        var selector = Expression.Lambda<Func<TInput, GroupJoinSummary<TKey>, TResult>>(body, outer, summary);
+        var selector = BindGroupJoinResult<TInput, TInner, GroupJoinSummary<TKey>, TResult>(result, summary, rows);
         return ProjectCollectionJoin(joined, selector, sorting, [], preserveLeft: true);
+    }
+
+    private static QueryCommand<TResult> TranslateCompositeGroupJoinSummary<TInput, TInner, TKey, TResult>(
+        EntityBuilder<TInput> left, Sorting[]? sorting, QueryCommand<TInner> right,
+        Expression<Func<TInput, TKey>> outerKey, Expression<Func<TInner, TKey>> innerKey,
+        Expression<Func<TInput, IEnumerable<TInner>, TResult>> result)
+    {
+        const string countName = "__nextorm_group_join_count";
+        var innerShape = Reproject<TKey>(innerKey.Body);
+        var match = Expression.Lambda<Func<TInput, TKey, bool>>(
+            MatchJoinKey(outerKey.Body, innerShape.Body), outerKey.Parameters[0], innerShape.Parameters[0]);
+        var grouped = left.DataProvider.From(WithoutPresentationOrder(right)).GroupBy(innerKey).Select(innerKey);
+        Expression<Func<long>> count = () => SqlFunctions.Sql.count_big();
+        grouped.DerivedOutputColumn = (countName, count.Body);
+
+        Expression<Func<TKey, long?>> rows = key => SqlFunctions.Column<long?>(key!, countName);
+        var selector = BindGroupJoinResult<TInput, TInner, TKey, TResult>(result, rows.Parameters[0], rows.Body);
+        return ProjectCollectionJoin(left.LeftJoin(grouped, match), selector, sorting, [], preserveLeft: true);
+    }
+
+    private static Expression<Func<TInput, TSummary, TResult>> BindGroupJoinResult<TInput, TInner, TSummary, TResult>(
+        Expression<Func<TInput, IEnumerable<TInner>, TResult>> result, ParameterExpression summary, Expression rows)
+    {
+        var group = result.Parameters[1];
+        var count = Expression.Coalesce(rows, Expression.Constant(0L));
+        var body = new BindGroupJoinSummary(group, count).Visit(result.Body);
+        if (new UsesParameter(group).Check(body))
+            throw new NotSupportedException(
+                "NextORM LINQ SQL GroupJoin results can reference the group through Any() or LongCount(). A standalone GroupJoin with other uses of the group is only available on the in-memory provider.");
+
+        return Expression.Lambda<Func<TInput, TSummary, TResult>>(body, result.Parameters[0], summary);
     }
 
     private sealed class GroupJoinSummary<TKey>

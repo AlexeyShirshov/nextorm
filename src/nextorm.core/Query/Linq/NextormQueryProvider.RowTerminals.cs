@@ -179,11 +179,19 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return TranslateCommandSource<TResult>(ExpandRange<TResult>(input, range.Start..Index.End), out isEmpty);
 
         if (command.DataContext is not { } context || context is InMemoryDataContext
-            || !RawMapperFactory.IsScalarType(typeof(TResult)) || command.Sorting is not { Length: > 0 } keys)
+            || command.Sorting is not { Length: > 0 } keys)
             throw new NotSupportedException(
-                "NextORM LINQ Take with a start from the end and an end from the start requires an ordered scalar SQL projection.");
+                "NextORM LINQ Take with a start from the end and an end from the start requires an ordered SQL query.");
 
         var sorting = TryBindDerivedSorting(command, keys);
+        if (!RawMapperFactory.IsScalarType(typeof(TResult)))
+        {
+            if (sorting is null)
+                throw MissingDerivedSortKey();
+
+            return BuildRowTailToHeadRange(command, sorting, fromEnd, fromStart);
+        }
+
         if (sorting is not null)
         {
             return BuildTailToHeadRange(context.From(WithoutPresentationOrder(command)),
@@ -255,6 +263,31 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         public T Value { get; init; } = default!;
         public long Position { get; init; }
+    }
+
+    private static QueryCommand<T> BuildRowTailToHeadRange<T>(
+        QueryCommand<T> command, Sorting[] sorting, int fromEnd, int fromStart)
+    {
+        const string positionName = "__nextorm_range_position";
+        var context = command.DataContext!;
+        var numbered = ReadDerived(context.From(WithoutPresentationOrder(command)), command);
+        var row = Expression.Parameter(typeof(T), "row");
+        var order = Expression.NewArrayInit(typeof(WindowOrder), BuildCollectionWindowOrder(sorting, row));
+        Expression<Func<WindowOrder[], long>> number = keys => SqlFunctions.Sql.RowNumber64().Over(keys, null);
+        numbered.DerivedOutputColumn = (positionName,
+            JoinIntoSpecHelpers.ReplaceParameter(number.Body, number.Parameters[0], order));
+
+        // The intermediate page keeps its position as a SQL column, while the final
+        // projection uses the same entity or named column shape as the original input.
+        Expression<Func<T, long>> position = value => SqlFunctions.Column<long>(value!, positionName);
+        var tail = ReadDerived(context.From(numbered)
+            .OrderByDescending(value => SqlFunctions.Column<long>(value!, positionName)).Limit(fromEnd), command);
+        tail.DerivedOutputColumn = (positionName, position.Body);
+
+        var selected = context.From(tail).Where(value => SqlFunctions.Column<long>(value!, positionName) <= fromStart);
+        var result = ReadDerived(selected, command);
+        result.SetSorting(sorting);
+        return result;
     }
 
     private QueryCommand<TResult> ReverseOrdering<TResult>(QueryCommand<TResult> source, Expression input)

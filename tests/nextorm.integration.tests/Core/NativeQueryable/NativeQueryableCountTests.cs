@@ -540,6 +540,29 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void MixedTakeRangeKeepsMappedAndNamedRowsComposable()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var ordered = source.AsQueryable().OrderByDescending(row => row.Id);
+            ordered.Take(^3..4).ToQueryCommand().ToArray().Select(row => row.Id).Should().Equal(3, 2);
+            ordered.Take(^2..2).ToArray().Should().BeEmpty();
+
+            var page = ordered.Select(row => new NamedProjection { Key = row.Id, Value = row.Id % 2 }).Skip(1).Take(4);
+            var slice = page.Take(^3..3);
+            slice.ToArray().Select(row => (row.Key, row.Value)).Should().Equal((3, 1), (2, 0));
+            slice.Where(row => row.Value == 0).Select(row => row.Key).ToArray().Should().Equal(2);
+            page.Take(^2..3).Select(row => row.Key).ToArray().Should().Equal(2);
+
+            observer.Commands.Should().HaveCount(5).And.OnlyContain(sql =>
+                sql.Contains("row_number", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    [Fact]
     public void MixedTakeRangeUsesSortKeysOmittedByTheScalarProjection()
     {
         WithSource((source, observer, setup) =>
@@ -811,6 +834,32 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             var empty = outer.GroupJoin(inner.Take(0), id => id, row => row.Id, (id, group) => group.LongCount());
             empty.ToArray().Should().Equal(0L, 0L, 0L, 0L);
             observer.Commands.Should().HaveCount(3).And.OnlyContain(sql =>
+                sql.Contains("left join", StringComparison.OrdinalIgnoreCase)
+                && sql.Contains("group by", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    [Fact]
+    public void StandaloneGroupJoinMatchesNullableComponentsOfCompositeKeys()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5), (6);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var outer = rows.Where(row => row.Id < 4).OrderBy(row => row.Id);
+            var inner = rows.Where(row => row.Id > 3);
+            var query = outer.GroupJoin(inner,
+                row => new { Bucket = row.Id % 2, Part = row.Id == 2 ? (int?)null : 1 },
+                row => new { Bucket = row.Id % 2, Part = row.Id == 5 ? (int?)1 : null },
+                (row, matches) => new { row.Id, Rows = matches.LongCount(), HasMatches = matches.Any() });
+
+            query.ToQueryCommand().ToArray().Should().Equal(
+                new { Id = 1, Rows = 1L, HasMatches = true },
+                new { Id = 2, Rows = 2L, HasMatches = true },
+                new { Id = 3, Rows = 1L, HasMatches = true });
+            observer.Commands.Should().ContainSingle(sql =>
                 sql.Contains("left join", StringComparison.OrdinalIgnoreCase)
                 && sql.Contains("group by", StringComparison.OrdinalIgnoreCase));
         });

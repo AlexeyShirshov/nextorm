@@ -569,7 +569,7 @@ Use `Take(Range)` to select an interval, such as `Take(1..4)`,
 `Take(^3..)`, or `Take(1..^1)`. For indexes that count from the end, specify
 an order and keep its keys available in the projection. For a range such as
 `^3..5`, with a start counted from the end and an end counted from the start,
-use an ordered scalar SQL projection.
+use an ordered SQL query over mapped rows or a scalar or flat named projection.
 For simple scalar projections, the mixed range can use the input ordering even
 when the projected value omits its sort keys.
 
@@ -697,6 +697,6 @@ available:
 - To flatten a `GroupJoin`, carry the group in an anonymous projection and use
   `SelectMany` over that group. Add `DefaultIfEmpty()` to translate the
   combination to a left join.
-- To summarize a `GroupJoin` with scalar keys, call `Any()` or `LongCount()`
-  on the group in the result selector. An unmatched outer row returns `false`
-  or `0`, respectively.
+- To summarize a `GroupJoin` with scalar or flat anonymous keys, call `Any()`
+  or `LongCount()` on the group in the result selector. An unmatched outer row
+  returns `false` or `0`, respectively.

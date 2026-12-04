@@ -184,6 +184,11 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             Rows(preparedRange).Should().Equal(10);
             Rows(preparedRange).Should().Equal(10);
 
+            var namedRange = tied.OrderBy(row => row.Id).Take(^2..1).Select(row => row.Id);
+            var preparedNamedRange = Prepare(namedRange.ToQueryCommand(), storeInCache: true);
+            Rows(preparedNamedRange).Should().Equal(1);
+            Rows(preparedNamedRange).Should().Equal(1);
+
             tied.ElementAt(1).Num.Should().Be(10);
             tied.ElementAt(^2).Num.Should().Be(10);
             tied.ElementAtOrDefault(2).Should().BeNull();

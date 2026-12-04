@@ -196,6 +196,12 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 .Select(row => row.Score).AsQueryable().Take(^2..2).ToArray().Should().Equal(20);
 
             var page = context.From<Ss16Tie>().AsQueryable().OrderBy(row => row.Id).Skip(1).Take(3);
+            page.Take(^2..2).ToQueryCommand().ToArray().Select(row => row.Id).Should().Equal(3);
+            var sqlRows = context.From<Ss16Tie>().AsQueryable();
+            var summary = sqlRows.Where(row => row.Id <= 3).OrderBy(row => row.Id).GroupJoin(sqlRows,
+                row => new { row.Score, Bucket = row.Id / 4 }, row => new { row.Score, Bucket = row.Id / 4 },
+                (row, matches) => matches.LongCount());
+            summary.ToArray().Should().Equal(1L, 2L, 2L);
             page.Reverse().Select(row => row.Id).ToArray().Should().Equal(4, 3, 2);
             page.ElementAt(^2).Id.Should().Be(3);
             page.Select(row => row.Id * 2).Where(value => value != 6)
