@@ -255,6 +255,13 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 .SelectMany(left => inner.Where(row => row.Id == left.Id + 1)
                     .Select(row => (int?)(left.Id * 10 + row.Id)).DefaultIfEmpty())
                 .ToArray().Should().Equal(12, 23, 34, 45, 56, null);
+
+            source.AsQueryable().OrderBy(row => row.Id).Skip(3)
+                .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => row.Id).Take(2).DefaultIfEmpty(),
+                    (left, value) => new { left.Id, Match = value })
+                .ToArray().Should().Equal(new { Id = 4, Match = 6 }, new { Id = 4, Match = 5 },
+                    new { Id = 5, Match = 6 }, new { Id = 6, Match = 0 });
         }
         finally
         {

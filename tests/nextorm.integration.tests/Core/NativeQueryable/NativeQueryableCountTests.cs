@@ -1111,8 +1111,18 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             ordered.SelectMany(left => rows.Select(right => right.Id + left.Id).Take(0).DefaultIfEmpty())
                 .ToQueryCommand().ToArray().Should().Equal(0, 0, 0);
 
-            observer.Commands.Should().HaveCount(2).And.OnlyContain(sql =>
+            ordered.Take(1).SelectMany(_ => rows.Select(row => row.Id * 10)
+                    .OrderByDescending(value => value).DefaultIfEmpty())
+                .ToArray().Should().Equal(30, 20, 10);
+
+            observer.Commands.Should().HaveCount(3).And.OnlyContain(sql =>
                 sql.Contains("LEFT JOIN", StringComparison.OrdinalIgnoreCase));
+            observer.Commands.Clear();
+
+            FluentActions.Invoking(() => ordered.SelectMany(_ => rows.OrderBy(row => row.Id)
+                    .Select(row => row.Id * 10).DefaultIfEmpty()).ToArray())
+                .Should().Throw<NotSupportedException>().WithMessage("*carry the inner ordering key*");
+            observer.Commands.Should().BeEmpty();
         });
     }
 

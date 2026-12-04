@@ -655,10 +655,12 @@ available:
 - To project matches in the collection selector, place `Select` after the
   filter and ordering, before or after paging. The projection can refer to
   the outer row. When the projection uses columns, constants, or simple
-  expressions without function calls, you can add `Where` after `Select`
-  and before any paging in the collection selector.
+  expressions without function calls, you can add `Where` or `OrderBy` after
+  `Select` and before any paging in the collection selector. Inner sort keys
+  must be independent of the outer row.
 - To use `DefaultIfEmpty()` after `Select` in the collection selector, project
-  a scalar and omit inner ordering. If the filter or projection uses the
+  a scalar. For an ordered collection, return the sort key as the scalar or
+  limit the inner page to one match. If the filter or projection uses the
   outer row, the database dialect must support `APPLY` or `LATERAL`.
 - To flatten a `GroupJoin`, carry the group in an anonymous projection and use
   `SelectMany` over that group. Add `DefaultIfEmpty()` to translate the

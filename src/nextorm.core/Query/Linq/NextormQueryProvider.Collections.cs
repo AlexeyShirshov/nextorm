@@ -205,8 +205,9 @@ internal sealed partial class NextormQueryProvider<TEntity>
         while (beforeProjection is MethodCallExpression outerWindow
             && (IsOperator(outerWindow, TakeDefinition) || IsOperator(outerWindow, SkipDefinition)))
             beforeProjection = outerWindow.Arguments[0];
-        while (beforeProjection is MethodCallExpression outerFilter && IsOperator(outerFilter, WhereDefinition))
-            beforeProjection = outerFilter.Arguments[0];
+        while (beforeProjection is MethodCallExpression outerOperator
+            && (IsOperator(outerOperator, WhereDefinition) || IsOrdering(outerOperator)))
+            beforeProjection = outerOperator.Arguments[0];
 
         if (beforeProjection is MethodCallExpression select && IsOperator(select, SelectDefinition))
         {
@@ -373,23 +374,30 @@ internal sealed partial class NextormQueryProvider<TEntity>
             throw new NotSupportedException("SQL SelectMany supports DefaultIfEmpty after scalar projections only.");
 
         var (right, filter, ordering, limit, offset, isEmpty) = ReadSqlCollection<TInner>(left.DataProvider, source, outer);
-        if (!isEmpty && (ordering.Count > 0 || right.Sorting is { Length: > 0 }))
-            throw new NotSupportedException("SQL SelectMany does not support inner ordering with DefaultIfEmpty after a projection.");
-
-        var context = right.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
-        var always = (Expression<Func<TInput, TCollection, bool>>)((_, _) => true);
+        Expression<Func<TInput, TCollection, bool>> always = (_, _) => true;
         if (isEmpty)
         {
+            var context = right.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
             var empty = context.From(ExportEmpty(right)).Select(static _ => default(TCollection)!);
             return ProjectCollectionJoin(left.LeftJoin(empty, always), result, outerSorting, [], preserveLeft: true);
         }
 
-        var rightSource = context.From(right).Page(limit ?? 0, offset);
+        var rightSource = DerivePreservingOrder(right, out var capturedSorting);
+        var sorting = ordering.Concat(capturedSorting ?? []).ToArray();
+        // When a page has at most one match, its order chooses the match but need not be repeated outside.
+        var projectedSorting = limit == 1 ? [] : BindDefaultedProjectionSorting(projection, sorting);
+        if (limit is not null || offset != 0)
+        {
+            foreach (var sort in sorting)
+                rightSource = rightSource.OrderBy((Expression<Func<TInner, object?>>)sort.SortExpression!, sort.Direction, sort.NullsPosition);
+            rightSource = rightSource.Page(limit ?? 0, offset);
+        }
+
         var correlated = new UsesParameter(outer);
         if (!correlated.Check(filter.Body) && !correlated.Check(projection.Body))
         {
             var projected = rightSource.Where(filter).Select(projection);
-            return ProjectCollectionJoin(left.LeftJoin(projected, always), result, outerSorting, [], preserveLeft: true);
+            return ProjectCollectionJoin(left.LeftJoin(projected, always), result, outerSorting, projectedSorting, preserveLeft: true);
         }
 
         // Compute the scalar inside APPLY so the missing row null-extends the computed value.
@@ -398,7 +406,31 @@ internal sealed partial class NextormQueryProvider<TEntity>
             (builder, selector) => builder.Select(selector);
         var projectedBody = Expression.Call(filtered, ((MethodCallExpression)select.Body).Method, Expression.Quote(projection));
         var applied = Expression.Lambda<Func<TInput, QueryCommand<TCollection>>>(projectedBody, outer);
-        return ProjectCollectionJoin(left.OuterApply(applied), result, outerSorting, [], preserveLeft: true);
+        return ProjectCollectionJoin(left.OuterApply(applied), result, outerSorting, projectedSorting, preserveLeft: true);
+    }
+
+    private static Sorting[] BindDefaultedProjectionSorting<TInner, TCollection>(
+        Expression<Func<TInner, TCollection>> projection, Sorting[] sorting)
+    {
+        if (sorting.Length == 0)
+            return [];
+
+        Expression<Func<TCollection, object?>> scalar = value => (object?)value;
+        var rebound = new Sorting[sorting.Length];
+        for (var i = 0; i < sorting.Length; i++)
+        {
+            var sort = sorting[i];
+            var key = (LambdaExpression)sort.SortExpression!;
+            var body = key.Body is UnaryExpression { NodeType: ExpressionType.Convert, Type: var type } box
+                && type == typeof(object) ? box.Operand : key.Body;
+            body = JoinIntoSpecHelpers.ReplaceParameter(body, key.Parameters[0], projection.Parameters[0]);
+            if (!SemanticExpressionEqualityComparer.Instance.Equals(body, projection.Body))
+                throw new NotSupportedException("SQL SelectMany with DefaultIfEmpty requires the projected scalar to carry the inner ordering key, unless the page has at most one match.");
+
+            rebound[i] = new Sorting(scalar, sort.NullsPosition) { Direction = sort.Direction };
+        }
+
+        return rebound;
     }
 
     private static Expression InlineProjection(Expression body, ParameterExpression parameter, Expression projection)
@@ -417,6 +449,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         var operation = (MethodCallExpression)source;
         var input = MoveCollectionOperators(operation.Arguments[0], select, projection);
+        var method = operation.Method.GetGenericMethodDefinition();
         var argument = operation.Arguments[1];
         if (IsOperator(operation, WhereDefinition))
         {
@@ -429,8 +462,18 @@ internal sealed partial class NextormQueryProvider<TEntity>
             var body = InlineProjection(predicate.Body, predicate.Parameters[0], projection.Body);
             argument = Expression.Quote(Expression.Lambda<Func<TInner, bool>>(body, projection.Parameters));
         }
+        else if (IsOrdering(operation))
+        {
+            if (!CanInlineFilteredProjection(projection.Body))
+                throw new NotSupportedException("SQL SelectMany sorts over projected values require column expressions without function calls.");
 
-        return Expression.Call(operation.Method.GetGenericMethodDefinition().MakeGenericMethod(typeof(TInner)), input, argument);
+            var key = (LambdaExpression)((UnaryExpression)argument).Operand;
+            var body = InlineProjection(key.Body, key.Parameters[0], projection.Body);
+            return Expression.Call(method.MakeGenericMethod(typeof(TInner), key.ReturnType), input,
+                Expression.Quote(Expression.Lambda(body, projection.Parameters)));
+        }
+
+        return Expression.Call(method.MakeGenericMethod(typeof(TInner)), input, argument);
     }
 
     private static bool CanInlineFilteredProjection(Expression projection) =>

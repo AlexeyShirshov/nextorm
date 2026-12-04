@@ -208,6 +208,11 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             };
             scalarDefaults.ToArray().Should().Equal(defaulted);
             Rows(Prepare(scalarDefaults.ToQueryCommand(), storeInCache: true)).Should().Equal(defaulted);
+
+            source.AsQueryable().OrderBy(row => row.Id)
+                .SelectMany(left => right.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Skip(1).Take(1).Select(row => row.Id + left.Id).DefaultIfEmpty())
+                .ToQueryCommand().ToArray().Should().Equal(4, 5, 0, 0);
         }
         finally
         {
