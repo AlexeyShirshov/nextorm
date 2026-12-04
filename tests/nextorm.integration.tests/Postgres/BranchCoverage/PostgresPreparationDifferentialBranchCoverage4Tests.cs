@@ -178,6 +178,12 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             tied.Take(1).Count().Should().Be(1);
             tied.Count().Should().Be(2);
 
+            var mixedRange = Context.From<Pg4Marker>().OrderBy(row => row.Num).Limit(1).WithTies()
+                .Select(row => row.Num).AsQueryable().Take(^2..1);
+            var preparedRange = Prepare(mixedRange.ToQueryCommand(), storeInCache: true);
+            Rows(preparedRange).Should().Equal(10);
+            Rows(preparedRange).Should().Equal(10);
+
             tied.ElementAt(1).Num.Should().Be(10);
             tied.ElementAt(^2).Num.Should().Be(10);
             tied.ElementAtOrDefault(2).Should().BeNull();

@@ -567,9 +567,9 @@ directly to read mapped rows.
 
 Use `Take(Range)` to select an interval, such as `Take(1..4)`,
 `Take(^3..)`, or `Take(1..^1)`. For indexes that count from the end, specify
-an order and keep its keys available in the projection. A range with a start
-counted from the end and an end counted from the start, such as `^3..5`,
-isn't supported.
+an order and keep its keys available in the projection. For a range such as
+`^3..5`, with a start counted from the end and an end counted from the start,
+use an ordered scalar SQL projection.
 
 You can also order and page a mapped source before calling `Select`.
 You can chain `Where` and `Select` over scalar or named projections, including

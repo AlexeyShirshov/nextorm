@@ -401,6 +401,25 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void TakeRangeFromTailToHeadUsesThePositionsOfTheInputPage()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var ordered = source.AsQueryable().OrderBy(row => row.Id).Select(row => row.Id);
+            ordered.Take(^3..4).ToQueryCommand().ToArray().Should().Equal(3, 4);
+            ordered.Take(^2..2).ToArray().Should().BeEmpty();
+            ordered.Take(^10..2).ToArray().Should().Equal(1, 2);
+            ordered.Skip(1).Take(3).Take(^2..2).ToArray().Should().Equal(3);
+            ordered.Take(^3..4).Count().Should().Be(2);
+            ordered.Take(^3..4).Where(id => id >= 3).Take(^1..).ToArray().Should().Equal(4);
+            observer.Commands.Should().HaveCount(6);
+        });
+    }
+
+    [Fact]
     public void RowTerminalsPreservePagingAndDoNotMutateTheSuppliedCommand()
     {
         WithSource((source, observer, setupCommand) =>

@@ -326,7 +326,12 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             return TranslatePaging<TResult>(call, out isEmpty);
 
         if (IsOperator(call, TakeRangeDefinition) && call.Arguments[1] is ConstantExpression { Value: Range range })
+        {
+            if (range.Start.IsFromEnd && !range.End.IsFromEnd && range.Start.Value > 0 && range.End.Value > 0)
+                return TranslateTailToHeadRange<TResult>(call.Arguments[0], range, out isEmpty);
+
             return TranslateCommandSource<TResult>(ExpandRange<TResult>(call.Arguments[0], range), out isEmpty);
+        }
 
         if (IsJoin(call))
             return TranslateJoin<TResult>(call, out isEmpty);
@@ -492,12 +497,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         var (start, end) = (range.Start, range.End);
 
         if (start.IsFromEnd && !end.IsFromEnd)
-        {
-            if (start.Value == 0 || end.Value == 0)
-                return Expression.Call(take, input, Expression.Constant(0));
-
-            throw new NotSupportedException("NextORM LINQ Take does not support a range starting from the end and ending at a position from the start.");
-        }
+            return Expression.Call(take, input, Expression.Constant(0));
 
         if (!start.IsFromEnd && end.IsFromEnd)
         {

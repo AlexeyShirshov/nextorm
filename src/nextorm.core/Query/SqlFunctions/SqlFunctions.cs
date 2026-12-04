@@ -2004,6 +2004,8 @@ public static partial class SqlFunctions
         /// <summary>Sequential row number within the window partition.</summary>
         public WindowFunction<int> row_number() => default!;
 
+        internal WindowFunction<long> RowNumber64() => default!;
+
         /// <summary>Rank with gaps within the window partition.</summary>
         public WindowFunction<int> rank() => default!;
 

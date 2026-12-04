@@ -139,6 +139,60 @@ internal sealed partial class NextormQueryProvider<TEntity>
         throw new ArgumentOutOfRangeException("index");
     }
 
+    private QueryCommand<TResult> TranslateTailToHeadRange<TResult>(Expression input, Range range, out bool isEmpty)
+    {
+        var command = TranslateCommandSource<TResult>(input, out isEmpty);
+        if (isEmpty)
+            return command;
+
+        var fromEnd = range.Start.Value;
+        var fromStart = range.End.Value;
+        if (!command.Paging.HasWithTies && command.Paging.Limit is > 0 && command.Paging.Limit <= fromStart)
+            return TranslateCommandSource<TResult>(ExpandRange<TResult>(input, range.Start..Index.End), out isEmpty);
+
+        if (command.DataContext is not { } context || context is InMemoryDataContext
+            || !RawMapperFactory.IsScalarType(typeof(TResult)) || command.Sorting is not { Length: > 0 } keys)
+            throw new NotSupportedException(
+                "NextORM LINQ Take with a start from the end and an end from the start requires an ordered scalar SQL projection.");
+
+        var sorting = TryBindDerivedSorting(command, keys) ?? throw MissingDerivedSortKey();
+        Expression<Func<TResult, WindowOrder[], RangeRow<TResult>>> projection =
+            (row, order) => new RangeRow<TResult>
+            {
+                Value = row,
+                Position = SqlFunctions.Sql.RowNumber64().Over(order, null)
+            };
+        var row = projection.Parameters[0];
+        var order = Expression.NewArrayInit(typeof(WindowOrder), BuildCollectionWindowOrder(sorting, row));
+        var body = JoinIntoSpecHelpers.ReplaceParameter(projection.Body, projection.Parameters[1], order);
+        var numbered = context.From(WithoutPresentationOrder(command))
+            .Select(Expression.Lambda<Func<TResult, RangeRow<TResult>>>(body, row));
+        // Keep the last rows by position, then discard those beyond the exclusive end.
+        var tail = context.From(numbered).OrderByDescending(static row => row.Position).Limit(fromEnd).ToCommand();
+        var selected = context.From(tail).Where(row => row.Position <= fromStart);
+        var result = selected.Select(static row => row.Value);
+        if (sorting.Length == 1 && BindCollectionSortKey(sorting[0], row) == row)
+        {
+            // Reapply the input's value ordering so composition can bind the sort key
+            // across another derived source without exposing the row number.
+            Expression<Func<RangeRow<TResult>, object?>> value = row => row.Value;
+            result.SetSorting([new Sorting(value, sorting[0].NullsPosition) { Direction = sorting[0].Direction }]);
+        }
+        else
+        {
+            Expression<Func<RangeRow<TResult>, object?>> position = row => row.Position;
+            result.SetSorting([new Sorting(position)]);
+        }
+
+        return result;
+    }
+
+    private sealed class RangeRow<T>
+    {
+        public T Value { get; init; } = default!;
+        public long Position { get; init; }
+    }
+
     private QueryCommand<TResult> ReverseOrdering<TResult>(QueryCommand<TResult> source, Expression input)
     {
         if (source.UnionQuery is not null || source.Sorting is not { Length: > 0 })

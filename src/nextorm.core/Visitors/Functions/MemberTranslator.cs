@@ -1101,10 +1101,10 @@ internal static class MemberTranslator
         if (!visitor.DontNeedAlias && visitor.ColumnsProvider.HasAliases && visitor.AliasProvider is { } aliases)
             visitor.Builder!.Append(aliases.FindAlias(index)).Append('.');
 
-        if (string.IsNullOrEmpty(name))
-            AppendDerivedColumn(visitor, shape, column);
+        if (column.PropertyName is null && column.OutputName is { Length: > 0 } output)
+            visitor.Builder!.Append(visitor.Dialect.MakeColumnReference(output));
         else
-            visitor.Builder!.Append(visitor.Dialect.MakeColumnReference(name));
+            AppendDerivedColumn(visitor, shape, column);
         visitor.ColumnName = name;
         return true;
     }
