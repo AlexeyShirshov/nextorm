@@ -49,7 +49,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         MethodCallExpression grouping, LambdaExpression? predicate)
     {
         var key = GetCollectionLambda<Func<TInput, TKey>>(grouping.Arguments[1]);
-        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0], preserveOrder: false, out _).GroupBy(key);
+        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0], preserveOrder: false, out _, out _).GroupBy(key);
 
         if (predicate is not null)
         {
@@ -82,9 +82,10 @@ internal sealed partial class NextormQueryProvider<TEntity>
         new GroupingQuery<TInput, TKey, TElement>(this, grouping);
 
     private EntityBuilder<TInput> TranslateGroupingSource<TInput>(
-        Expression input, bool preserveOrder, out Sorting[]? sorting)
+        Expression input, bool preserveOrder, out Sorting[]? sorting, out LambdaExpression? projection)
     {
         sorting = null;
+        projection = null;
         if (_rootCommand is null && typeof(TInput) == typeof(TEntity) && IsOwnedSource(input))
         {
             var source = (EntityBuilder<TInput>)(object)TranslateSource(input);
@@ -96,7 +97,10 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (isEmpty)
             command = ExportEmpty(command);
         if (preserveOrder)
+        {
+            projection = command.ProjectionExpression;
             return DerivePreservingOrder(command, out sorting);
+        }
 
         var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
         return context.From(WithoutPresentationOrder(command));
@@ -106,39 +110,62 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var key = GetCollectionLambda<Func<TInput, TKey>>(grouping.Arguments[1]);
         var element = BindGroupElement<TInput>(grouping, key.Parameters[0]);
-        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0], preserveOrder: true, out var sorting);
+        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0], preserveOrder: true, out var sorting, out var inputProjection);
 
         if (source.DataProvider is InMemoryDataContext)
         {
-            Expression<Func<TElement, TKey, GroupRow<TKey, TElement>>> project = (row, value) =>
-                new GroupRow<TKey, TElement>(value, row, 0);
+            Expression<Func<TElement, TKey, QueryableGroupRow<TKey, TElement>>> project = (row, value) =>
+                new QueryableGroupRow<TKey, TElement>(value, row, 0);
             foreach (var group in ReadGroups(source, key, element, project, sorting, static row => ValueTuple.Create(row.Key)))
                 yield return group;
         }
         else
         {
-            if (!RawMapperFactory.IsScalarType(typeof(TKey)) || typeof(TKey) == typeof(byte[]))
-                throw new NotSupportedException("NextORM LINQ group enumeration requires a scalar SQL key.");
+            if (element == key.Parameters[0] && inputProjection?.Body is NewExpression { Members: not null } shape
+                && shape.Arguments.All(value => TypeFacts.IsSingleColumnProjection(value.Type) || RawMapperFactory.IsScalarType(value.Type)))
+            {
+                var read = Reproject<TInput>(shape);
+                element = JoinIntoSpecHelpers.ReplaceParameter(read.Body, read.Parameters[0], key.Parameters[0]);
+            }
 
-            Expression<Func<TElement, TKey, GroupRow<TKey, TElement>>> project = (row, value) =>
-                new GroupRow<TKey, TElement>(value, row, SqlFunctions.Sql.dense_rank().Over(SqlFunctions.Sql.asc(() => value)));
+            IReadOnlyList<Expression> components;
+            if (IsGroupKeyScalar(key.Body))
+                components = [key.Body];
+            else if (key.Body is NewExpression { Members: not null, Arguments.Count: > 0 } composite
+                && composite.Arguments.All(IsGroupKeyScalar))
+                components = composite.Arguments;
+            else
+                throw new NotSupportedException("NextORM LINQ group enumeration requires a scalar SQL key or a flat key of scalar SQL components.");
+
+            Expression<Func<TElement, TKey, WindowOrder[], QueryableGroupRow<TKey, TElement>>> template =
+                (row, value, orderBy) => new QueryableGroupRow<TKey, TElement>(value, row, SqlFunctions.Sql.dense_rank().Over(orderBy, null));
+            Expression<Func<object?, WindowOrder>> order = value => SqlFunctions.Sql.asc(() => value);
+            var orders = components.Select(component =>
+                JoinIntoSpecHelpers.ReplaceParameter(order.Body, order.Parameters[0], Expression.Convert(component, typeof(object))));
+            var projection = JoinIntoSpecHelpers.ReplaceParameter(
+                template.Body, template.Parameters[2], Expression.NewArrayInit(typeof(WindowOrder), orders));
+            var project = Expression.Lambda<Func<TElement, TKey, QueryableGroupRow<TKey, TElement>>>(
+                projection, template.Parameters[0], template.Parameters[1]);
             foreach (var group in ReadGroups(source, key, element, project, sorting, static row => row.Rank))
                 yield return group;
         }
     }
 
+    private static bool IsGroupKeyScalar(Expression key) =>
+        RawMapperFactory.IsScalarType(key.Type) && key.Type != typeof(byte[]);
+
     private static List<IGrouping<TKey, TElement>> ReadGroups<TInput, TKey, TElement, TBucket>(
         EntityBuilder<TInput> source,
         Expression<Func<TInput, TKey>> key,
         Expression element,
-        Expression<Func<TElement, TKey, GroupRow<TKey, TElement>>> projection,
+        Expression<Func<TElement, TKey, QueryableGroupRow<TKey, TElement>>> projection,
         Sorting[]? sorting,
-        Func<GroupRow<TKey, TElement>, TBucket> bucketKey)
+        Func<QueryableGroupRow<TKey, TElement>, TBucket> bucketKey)
         where TBucket : notnull
     {
         var body = JoinIntoSpecHelpers.ReplaceParameter(projection.Body, projection.Parameters[1], key.Body);
         body = JoinIntoSpecHelpers.ReplaceParameter(body, projection.Parameters[0], element);
-        var command = source.Select(Expression.Lambda<Func<TInput, GroupRow<TKey, TElement>>>(body, key.Parameters));
+        var command = source.Select(Expression.Lambda<Func<TInput, QueryableGroupRow<TKey, TElement>>>(body, key.Parameters));
         command.SetSorting(sorting);
         var groups = new List<IGrouping<TKey, TElement>>();
         var buckets = new Dictionary<TBucket, MaterializedGroup<TKey, TElement>>();
@@ -185,7 +212,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var key = GetCollectionLambda<Func<TInput, TKey>>(grouping.Arguments[1]);
         var element = BindGroupElement<TInput>(grouping, key.Parameters[0]);
-        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0], preserveOrder: false, out _);
+        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0], preserveOrder: false, out _, out _);
 
         Expression body;
         if (ReferenceEquals(grouping, call) && call.Arguments[^1] is UnaryExpression
@@ -273,8 +300,6 @@ internal sealed partial class NextormQueryProvider<TEntity>
         }
     }
 
-    private sealed record GroupRow<TKey, TElement>(TKey Key, TElement Element, long Rank);
-
     private sealed class MaterializedGroup<TKey, TElement>(TKey key) : IGrouping<TKey, TElement>
     {
         private readonly List<TElement> _elements = [];
@@ -298,3 +323,5 @@ internal sealed partial class NextormQueryProvider<TEntity>
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }
+
+internal sealed record QueryableGroupRow<TKey, TElement>(TKey Key, TElement Element, long Rank);

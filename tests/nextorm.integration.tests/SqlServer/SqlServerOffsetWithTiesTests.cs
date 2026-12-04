@@ -192,6 +192,10 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 .ToQueryCommand().ToArray().Should().BeEquivalentTo(expected);
             grouped.Count().Should().Be(2);
             grouped.Any(group => group.Count() == 2).Should().BeTrue();
+
+            var composite = command.AsQueryable().GroupBy(row => new { row.Score, Bucket = row.Id / 4 }).ToArray();
+            composite.Select(group => group.Key).Should().Equal(new { Score = 10, Bucket = 0 }, new { Score = 20, Bucket = 0 });
+            composite[1].Select(row => row.Id).Should().BeEquivalentTo([2, 3]);
         }
         finally
         {
@@ -223,6 +227,17 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
             context.ToList(prepared).Should().Equal(expected);
             context.ToList(prepared).Should().Equal(expected);
             query.Count().Should().Be(expected.Length);
+
+            var projected = source.AsQueryable().OrderBy(row => row.Id).Take(3).SelectMany(
+                left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id).Take(2)
+                    .Select(row => left.Id * 10 + row.Id));
+            projected.ToQueryCommand().ToArray().Should().Equal(16, 15, 26, 25, 36, 35);
+            projected.Count().Should().Be(expected.Length);
+
+            source.AsQueryable().OrderBy(row => row.Id).Take(3).SelectMany(
+                left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => left.Id * 10 + row.Id).Take(3).Skip(1))
+                .ToArray().Should().Equal(15, 14, 25, 24, 35, 34);
         }
         finally
         {

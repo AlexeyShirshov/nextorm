@@ -629,9 +629,10 @@ predicate-free `Count` and `LongCount`, and `Sum`, `Average`, `Min`, or `Max`
 over scalar elements or with a scalar selector. To test or count the groups
 themselves, call `Any`, `All`, `Count`, or `LongCount` on the grouped query.
 Predicates over keys and supported aggregates run as `HAVING`. To enumerate `IGrouping`
-objects in a SQL context, use a scalar key and a provider that supports
-window functions. When grouping a projection, use an element selector that
-returns a scalar. The database assigns each row to a group and NextORM
+objects in a SQL context, use a provider that supports window functions and
+group by a scalar key or a flat anonymous object of scalar components.
+The elements can be mapped rows, flat anonymous projections of scalar
+columns, or scalar values. The database assigns each row to a group and NextORM
 buffers the groups for enumeration. To control the order in which groups and
 their elements are enumerated, order the source before `GroupBy` and keep the
 ordering keys available in its result.
@@ -647,6 +648,9 @@ available:
 - To page matches per outer row, place `Skip` or `Take` inside the collection
   selector after the filter and ordering. If the filter refers to the outer
   row, this form requires a database dialect with `APPLY` or `LATERAL`.
+- To project matches in the collection selector, place `Select` after the
+  filter and ordering, before or after paging. The projection can refer to
+  the outer row.
 - To flatten a `GroupJoin`, carry the group in an anonymous projection and use
   `SelectMany` over that group. Add `DefaultIfEmpty()` to translate the
   combination to a left join.

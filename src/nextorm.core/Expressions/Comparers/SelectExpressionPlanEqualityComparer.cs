@@ -76,6 +76,7 @@ public sealed class SelectExpressionPlanEqualityComparer : IEqualityComparer<Sel
             if (xItem.EntityType != yItem.EntityType) return false;
             if (xItem.Slot != yItem.Slot) return false;
             if (xItem.IsSourceRow != yItem.IsSourceRow) return false;
+            if (!object.Equals(xItem.ValueConstructor, yItem.ValueConstructor)) return false;
             // #173: the target member (the property the rebuilt entity is assigned to) is part of the
             // materialized shape, so it must participate in the plan identity. A null member is a
             // constructor position and compares equal only to another null member.
@@ -128,6 +129,7 @@ public sealed class SelectExpressionPlanEqualityComparer : IEqualityComparer<Sel
             // contributes zero, so null/null hashes alike and null/non-null hashes apart.
             hash.Add(obj.ProjectionItem?.Member);
             hash.Add(obj.ProjectionItem?.IsSourceRow ?? false);
+            hash.Add(obj.ProjectionItem?.ValueConstructor);
 
             if (obj.PlanConverterIdentity is { } converterIdentity)
                 hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(converterIdentity));

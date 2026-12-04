@@ -197,6 +197,23 @@ internal sealed partial class NextormQueryProvider<TEntity>
         Expression<Func<TInput, TCollection, TResult>> result)
     {
         var source = TypeFacts.UnwrapConvert(collection.Body);
+        var beforeProjection = source;
+        while (beforeProjection is MethodCallExpression outerWindow
+            && (IsOperator(outerWindow, TakeDefinition) || IsOperator(outerWindow, SkipDefinition)))
+            beforeProjection = outerWindow.Arguments[0];
+
+        if (beforeProjection is MethodCallExpression select && IsOperator(select, SelectDefinition))
+        {
+            Func<EntityBuilder<TInput>, Sorting[]?, Expression, MethodCallExpression, ParameterExpression,
+                Expression<Func<TInput, TCollection, TResult>>, QueryCommand<TResult>> project =
+                TranslateProjectedSqlCollection<TInput, TCollection, TCollection, TResult>;
+            return project.Method.GetGenericMethodDefinition()
+                .MakeGenericMethod(typeof(TInput), select.Method.GetGenericArguments()[0], typeof(TCollection), typeof(TResult))
+                .CreateDelegate<Func<EntityBuilder<TInput>, Sorting[]?, Expression, MethodCallExpression, ParameterExpression,
+                    Expression<Func<TInput, TCollection, TResult>>, QueryCommand<TResult>>>()
+                (left, outerSorting, source, select, collection.Parameters[0], result);
+        }
+
         var preserveLeft = source is MethodCallExpression defaultIfEmpty && IsOperator(defaultIfEmpty, DefaultIfEmptyDefinition);
         if (preserveLeft)
             source = ((MethodCallExpression)source).Arguments[0];
@@ -307,6 +324,33 @@ internal sealed partial class NextormQueryProvider<TEntity>
             JoinIntoSpecHelpers.ReplaceParameter(read.Body, read.Parameters[0], filtered), collection.Parameters);
         return ProjectCollectionJoin(preserveLeft ? left.OuterApply(applied) : left.CrossApply(applied),
             result, outerSorting, sorting, preserveLeft);
+    }
+
+    private static QueryCommand<TResult> TranslateProjectedSqlCollection<TInput, TInner, TCollection, TResult>(
+        EntityBuilder<TInput> left, Sorting[]? outerSorting, Expression source, MethodCallExpression select, ParameterExpression outer,
+        Expression<Func<TInput, TCollection, TResult>> result)
+    {
+        var projection = GetCollectionLambda<Func<TInner, TCollection>>(select.Arguments[1]);
+        var body = JoinIntoSpecHelpers.ReplaceParameter(result.Body, result.Parameters[0], outer);
+        body = projection.Body is NewExpression { Members: not null } constructor
+            ? new BindGroupJoinCarrier(result.Parameters[1], constructor).Visit(body)
+            : body;
+        body = JoinIntoSpecHelpers.ReplaceParameter(body, result.Parameters[1], projection.Body);
+        return TranslateSqlSelectMany(left, outerSorting,
+            Expression.Lambda<Func<TInput, IEnumerable<TInner>>>(MoveCollectionPaging<TInner>(source, select), outer),
+            Expression.Lambda<Func<TInput, TInner, TResult>>(body, outer, projection.Parameters[0]));
+    }
+
+    private static Expression MoveCollectionPaging<TInner>(Expression source, MethodCallExpression select)
+    {
+        if (source == select)
+            return select.Arguments[0];
+
+        // A projection changes each match's value without changing its position in the window.
+        var window = (MethodCallExpression)source;
+        var input = MoveCollectionPaging<TInner>(window.Arguments[0], select);
+        return Expression.Call(window.Method.GetGenericMethodDefinition().MakeGenericMethod(typeof(TInner)),
+            input, window.Arguments[1]);
     }
 
     private static QueryCommand<TResult> ProjectCollectionJoin<TInput, TCollection, TResult>(

@@ -779,6 +779,54 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void GroupEnumerationMaterializesCompositeKeysIncludingAnAllNullKey()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5), (6);";
+            setup.ExecuteNonQuery();
+            var query = source.AsQueryable()
+                .Select(row => new { row.Id, Parity = row.Id % 2 })
+                .OrderByDescending(row => row.Id).Take(5)
+                .GroupBy(row => new
+                {
+                    Parity = row.Id > 4 ? (int?)null : row.Parity,
+                    Bucket = row.Id > 4 ? (int?)null : row.Id / 4,
+                }, row => row.Id);
+
+            for (var run = 0; run < 2; run++)
+            {
+                var groups = query.ToArray();
+                groups.Select(group => (group.Key.Parity, group.Key.Bucket))
+                    .Should().Equal((null, null), (0, 1), (1, 0), (0, 0));
+                groups[0].Should().Equal(6, 5);
+                groups[1].Should().Equal(4);
+                groups[2].Should().Equal(3);
+                groups[3].Should().Equal(2);
+                observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("dense_rank");
+                observer.Commands.Clear();
+            }
+        });
+    }
+
+    [Fact]
+    public void GroupEnumerationMaterializesFlatProjectedElements()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+            var projected = source.AsQueryable().Select(row => new { row.Id, Parity = row.Id % 2 })
+                .OrderByDescending(row => row.Id);
+            var groups = projected.GroupBy(row => row.Parity).ToArray();
+            groups.Select(group => group.Key).Should().Equal(1, 0);
+            groups[0].Should().Equal(new { Id = 3, Parity = 1 }, new { Id = 1, Parity = 1 });
+            groups[1].Should().Equal(new { Id = 2, Parity = 0 });
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("dense_rank");
+        });
+    }
+
+    [Fact]
     public void GroupTerminalsEvaluatePredicatesAsHaving()
     {
         WithSource((source, observer, setup) =>
@@ -946,6 +994,31 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             var right = source.AsQueryable();
             var result = source.AsQueryable().SelectMany(left => right.Where(item => item.Id == left.Id));
             result.ToArray().Select(row => row.Id).Should().BeEquivalentTo(new[] { 1, 2, 3 });
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("join");
+        });
+    }
+
+    [Fact]
+    public void SelectManyFusesCorrelatedCollectionProjectionsIntoTheJoin()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+            var all = source.AsQueryable();
+            var query = all.OrderBy(left => left.Id).SelectMany(
+                left => all.Where(right => right.Id > left.Id).OrderByDescending(right => right.Id)
+                    .Select(right => new { right.Id, Score = left.Id * 10 + right.Id }),
+                (left, value) => new { Left = left.Id, Right = value.Id, value.Score });
+            query.ToQueryCommand().ToArray().Should().Equal(
+                new { Left = 1, Right = 3, Score = 13 },
+                new { Left = 1, Right = 2, Score = 12 },
+                new { Left = 2, Right = 3, Score = 23 });
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("join");
+            observer.Commands.Clear();
+
+            all.SelectMany(left => all.Where(right => right.Id > left.Id).Select(right => right.Id - left.Id))
+                .ToArray().Should().BeEquivalentTo([1, 1, 2]);
             observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("join");
         });
     }

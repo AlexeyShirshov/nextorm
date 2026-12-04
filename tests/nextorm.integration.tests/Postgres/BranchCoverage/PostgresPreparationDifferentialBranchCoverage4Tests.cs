@@ -184,6 +184,13 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             Rows(prepared).Should().Equal(expected);
             Rows(prepared).Should().Equal(expected);
             query.Count().Should().Be(expected.Length);
+
+            var projected = source.AsQueryable().OrderBy(row => row.Id)
+                .SelectMany(left => right.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => new { Match = row.Id + left.Id }).Skip(1).Take(2),
+                    (left, row) => new { left.Id, row.Match });
+            projected.ToQueryCommand().ToArray().Should().Equal(
+                new { Id = 1, Match = 4 }, new { Id = 1, Match = 3 }, new { Id = 2, Match = 5 });
         }
         finally
         {

@@ -283,6 +283,9 @@ internal static class RowMaterializerBuilder
         Func<SelectExpression, int, DynamicColumns, Expression>? mapDynamicColumns,
         Func<SelectExpression, Expression>? isNull)
     {
+        if (item.ValueConstructor is { } constructor)
+            return Expression.New(constructor, columns.Select(mapColumn));
+
         var entity = BuildCore(item.EntityType, param, [.. columns], ignoreColumns: false, mapColumn, mapDynamicColumns);
 
         if (isNull is null || item.IsSourceRow)

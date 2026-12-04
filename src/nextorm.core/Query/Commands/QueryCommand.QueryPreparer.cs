@@ -927,12 +927,31 @@ public partial class QueryCommand
 
                         var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
                         using var outerScope = innerQueryVisitor.PushOuter(cmd._exp.Parameters[0]);
+                        var isGroupRow = cmd._dataContext!.NeedMapping
+                            && ctor.Type.IsGenericType && ctor.Type.GetGenericTypeDefinition() == typeof(QueryableGroupRow<,>);
                         for (var idx = 0; idx < argsCount; idx++)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
 
                             var arg = args[idx];
                             var ctorParam = ctor.Constructor!.GetParameters()[idx];
+
+                            if (isGroupRow && idx < 2 && arg is NewExpression { Constructor: { } valueConstructor,
+                                Members: not null, Arguments.Count: > 0 } valueShape
+                                && valueShape.Arguments.All(value => TypeFacts.IsSingleColumnProjection(value.Type)
+                                    || RawMapperFactory.IsScalarType(value.Type)))
+                            {
+                                var item = new ProjectionEntityItem(idx, arg.Type, null) { ValueConstructor = valueConstructor };
+                                for (var component = 0; component < valueShape.Arguments.Count; component++)
+                                {
+                                    var value = valueShape.Arguments[component];
+                                    var column = BuildColumn(value, value.Type, $"{ctorParam.Name}_{component}", null);
+                                    column.ProjectionItem = item;
+                                    expanded.Add(column);
+                                }
+
+                                continue;
+                            }
 
                             // An entity-typed projection item (for example Right = p.Item2) is expanded
                             // into its mapped scalar columns so the SQL row mapper can read them; the
@@ -942,32 +961,29 @@ public partial class QueryCommand
                                 && TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, innerQueryVisitor, expanded, cancellationToken))
                                 continue;
 
-                            var (durationUnit, durationPrecision) = ResolveDuration(srcMetadata, arg);
-                            var converter = ResolveConverter(srcMetadata, arg) ?? ResolveShapeConverter(cmd, arg);
+                            // Carry authored members into the mapper instead of resolving them from the result type by name.
+                            expanded.Add(BuildColumn(arg, ctorParam.ParameterType, ctorParam.Name!, ctor.Members?[idx] as PropertyInfo));
+                        }
 
-                            var selExp = new SelectExpression(ctorParam.ParameterType)
+                        SelectExpression BuildColumn(Expression argument, Type type, string name, PropertyInfo? member)
+                        {
+                            var (durationUnit, durationPrecision) = ResolveDuration(srcMetadata, argument);
+                            var converter = ResolveConverter(srcMetadata, argument) ?? ResolveShapeConverter(cmd, argument);
+                            var column = new SelectExpression(type)
                             {
                                 Index = expanded.Count,
-                                PropertyName = ctorParam.Name!,
-                                // A NewExpression that constructs a property-carrying type (an anonymous
-                                // type, a positional record/DTO) exposes the target members here. The row
-                                // materializer binds a non-item value through this member, so it travels
-                                // with the column instead of being re-resolved from the result type by
-                                // name (a trimming hazard on the runtime-typed result type). It is not
-                                // PropertyInfo: a projected anonymous/DTO column is not entity-derived.
-                                MaterializerMember = ctor.Members is { } members && idx < members.Count
-                                    ? members[idx] as PropertyInfo
-                                    : null,
-                                Expression = innerQueryVisitor.Visit(arg),
+                                PropertyName = name,
+                                MaterializerMember = member,
+                                Expression = innerQueryVisitor.Visit(argument),
                                 DurationUnit = durationUnit,
                                 DurationPrecision = durationPrecision,
                                 ProviderType = converter?.ProviderType,
                                 Converter = converter,
-                                IsLobStreaming = TableAliasAccessors.IsStreaming(arg),
+                                IsLobStreaming = TableAliasAccessors.IsStreaming(argument),
                             };
-                            selExp.DefaultOnNull = !selExp.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(arg);
-                            TagWideCountNarrowing(selExp, cmd);
-                            expanded.Add(selExp);
+                            column.DefaultOnNull = !column.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(argument);
+                            TagWideCountNarrowing(column, cmd);
+                            return column;
                         }
 
                         selectList = expanded.ToArray();
