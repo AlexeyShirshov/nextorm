@@ -716,20 +716,86 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private QueryCommand<TResult> TranslateGroupJoin<TInput, TInner, TKey, TResult>(MethodCallExpression call)
     {
-        var left = TranslateCollectionSource<TInput>(call.Arguments[0], out _);
-        if (left.DataProvider is not InMemoryDataContext)
-            throw new NotSupportedException("NextORM LINQ GroupJoin is only available on the in-memory provider.");
+        var left = TranslateCollectionSource<TInput>(call.Arguments[0], out var sorting);
         var rightProvider = FindOperandProvider(call.Arguments[1])
             ?? throw new NotSupportedException("NextORM LINQ group joins require two native NextORM queries.");
         var rightCommand = rightProvider.TranslateOperand<TInner>(call.Arguments[1], out var isEmpty);
-        var right = ToCollectionSource(rightCommand, isEmpty);
-        if (!ReferenceEquals(left.DataProvider, right.DataProvider))
+        if (!ReferenceEquals(left.DataProvider, rightCommand.DataContext))
             throw new NotSupportedException("NextORM LINQ group join operands must use the same data context.");
 
         var outerKey = GetCollectionLambda<Func<TInput, TKey>>(call.Arguments[2]);
         var innerKey = GetCollectionLambda<Func<TInner, TKey>>(call.Arguments[3]);
         var result = GetCollectionLambda<Func<TInput, IEnumerable<TInner>, TResult>>(call.Arguments[4]);
-        return left.GroupJoin(right, outerKey, innerKey, result).Select(static value => value);
+        if (left.DataProvider is InMemoryDataContext)
+            return left.GroupJoin(ToCollectionSource(rightCommand, isEmpty), outerKey, innerKey, result)
+                .Select(static value => value);
+
+        return TranslateSqlGroupJoinSummary(left, sorting, isEmpty ? ExportEmpty(rightCommand) : rightCommand,
+            outerKey, innerKey, result);
+    }
+
+    private static QueryCommand<TResult> TranslateSqlGroupJoinSummary<TInput, TInner, TKey, TResult>(
+        EntityBuilder<TInput> left, Sorting[]? sorting, QueryCommand<TInner> right,
+        Expression<Func<TInput, TKey>> outerKey, Expression<Func<TInner, TKey>> innerKey,
+        Expression<Func<TInput, IEnumerable<TInner>, TResult>> result)
+    {
+        var outer = result.Parameters[0];
+        var group = result.Parameters[1];
+        if (!new UsesParameter(group).Check(result.Body))
+        {
+            var command = left.Select(Expression.Lambda<Func<TInput, TResult>>(result.Body, outer));
+            command.SetSorting(sorting);
+            return command;
+        }
+
+        var summary = Expression.Parameter(typeof(GroupJoinSummary<TKey>), "summary");
+        var key = Expression.Property(summary, nameof(GroupJoinSummary<TKey>.Key));
+        var rows = Expression.Property(summary, nameof(GroupJoinSummary<TKey>.Rows));
+        var count = Expression.Coalesce(rows, Expression.Constant(0L));
+        var body = new BindGroupJoinSummary(group, count).Visit(result.Body);
+        if (new UsesParameter(group).Check(body))
+            throw new NotSupportedException(
+                "NextORM LINQ SQL GroupJoin results can reference the group through Any() or LongCount(). A standalone GroupJoin with other uses of the group is only available on the in-memory provider.");
+
+        var match = Expression.Lambda<Func<TInput, GroupJoinSummary<TKey>, bool>>(
+            MatchScalarKey(outerKey.Body, key, matchNulls: false), outerKey.Parameters[0], summary);
+        Expression<Func<TKey, GroupJoinSummary<TKey>>> template = value =>
+            new GroupJoinSummary<TKey> { Key = value, Rows = SqlFunctions.Sql.count_big() };
+        var project = Expression.Lambda<Func<TInner, GroupJoinSummary<TKey>>>(
+            JoinIntoSpecHelpers.ReplaceParameter(template.Body, template.Parameters[0], innerKey.Body), innerKey.Parameters);
+
+        // Group only the inner rows. Joining the summaries keeps each outer occurrence,
+        // including duplicates, and an unmatched outer row gets a count of zero.
+        var grouped = left.DataProvider.From(WithoutPresentationOrder(right)).GroupBy(innerKey).Select(project);
+        var joined = left.LeftJoin(grouped, match);
+        var selector = Expression.Lambda<Func<TInput, GroupJoinSummary<TKey>, TResult>>(body, outer, summary);
+        return ProjectCollectionJoin(joined, selector, sorting, [], preserveLeft: true);
+    }
+
+    private sealed class GroupJoinSummary<TKey>
+    {
+        public TKey Key { get; init; } = default!;
+        public long? Rows { get; init; }
+    }
+
+    private sealed class BindGroupJoinSummary(ParameterExpression group, Expression count) : ExpressionVisitor
+    {
+        private static readonly MethodInfo AnyMethod =
+            ((MethodCallExpression)((Expression<Func<IEnumerable<TEntity>, bool>>)
+                (rows => Enumerable.Any(rows))).Body).Method.GetGenericMethodDefinition();
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node.Arguments is [var source] && source == group)
+            {
+                if (IsOperator(node, GroupLongCountDefinition))
+                    return count;
+                if (IsOperator(node, AnyMethod))
+                    return Expression.GreaterThan(count, Expression.Constant(0L));
+            }
+
+            return base.VisitMethodCall(node);
+        }
     }
 
     private static Expression<TDelegate> GetCollectionLambda<TDelegate>(Expression expression) =>

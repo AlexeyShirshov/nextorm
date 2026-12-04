@@ -697,3 +697,6 @@ available:
 - To flatten a `GroupJoin`, carry the group in an anonymous projection and use
   `SelectMany` over that group. Add `DefaultIfEmpty()` to translate the
   combination to a left join.
+- To summarize a `GroupJoin` with scalar keys, call `Any()` or `LongCount()`
+  on the group in the result selector. An unmatched outer row returns `false`
+  or `0`, respectively.

@@ -784,6 +784,39 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void StandaloneGroupJoinProjectsSqlSummariesWithoutCollapsingOuterRows()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var outer = rows.Where(row => row.Id <= 3).Select(row => row.Id)
+                .Concat(rows.Where(row => row.Id == 2).Select(row => row.Id))
+                .OrderByDescending(id => id);
+            var inner = rows.Where(row => row.Id >= 2);
+            var query = outer.GroupJoin(inner, id => id == 1 ? (int?)null : id % 2,
+                row => row.Id == 4 ? (int?)null : row.Id % 2,
+                (id, group) => new { Id = id, Matches = group.LongCount(), HasMatches = group.Any() });
+
+            query.ToQueryCommand().ToArray().Should().Equal(
+                new { Id = 3, Matches = 1L, HasMatches = true },
+                new { Id = 2, Matches = 1L, HasMatches = true },
+                new { Id = 2, Matches = 1L, HasMatches = true },
+                new { Id = 1, Matches = 0L, HasMatches = false });
+
+            query.Where(row => row.Matches > 0).Select(row => row.Id).ToArray().Should().Equal(3, 2, 2);
+
+            var empty = outer.GroupJoin(inner.Take(0), id => id, row => row.Id, (id, group) => group.LongCount());
+            empty.ToArray().Should().Equal(0L, 0L, 0L, 0L);
+            observer.Commands.Should().HaveCount(3).And.OnlyContain(sql =>
+                sql.Contains("left join", StringComparison.OrdinalIgnoreCase)
+                && sql.Contains("group by", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    [Fact]
     public void JoinTranslatesScalarKeysAndKeepsBothSourcePredicates()
     {
         WithSource((source, observer, setupCommand) =>
