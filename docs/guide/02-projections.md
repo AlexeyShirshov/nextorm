@@ -646,6 +646,9 @@ If the query is ordered, keep its sort keys available in the scalar projection.
 
 For a mapped reference-type entity with a non-nullable value-type key, use
 `DefaultIfEmpty()` to return one `null` when the query has no rows.
+Use `DefaultIfEmpty(entity)` to supply mapped property values instead. This form
+requires a public parameterless constructor and writable scalar properties
+mapped directly to individual columns without value converters.
 
 For a flat named projection of scalar values, pass a non-null default to
 `DefaultIfEmpty(value)`. When the query returns no rows, NextORM materializes

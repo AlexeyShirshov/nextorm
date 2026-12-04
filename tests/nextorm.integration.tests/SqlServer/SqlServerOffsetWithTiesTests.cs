@@ -207,6 +207,9 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
             var namedFallback = new { Id = -1, Score = -2 };
             sqlRows.Where(row => row.Id < 0).Select(row => new { row.Id, row.Score })
                 .DefaultIfEmpty(namedFallback).ToQueryCommand().ToArray().Should().Equal(namedFallback);
+            var mappedFallback = new Ss16Tie { Id = -1, Score = -2, Label = "fallback" };
+            page.Skip(3).DefaultIfEmpty(mappedFallback).ToQueryCommand().ToArray()
+                .Select(row => (row.Id, row.Score, row.Label)).Should().Equal((-1, -2, "fallback"));
             page.Reverse().Select(row => row.Id).ToArray().Should().Equal(4, 3, 2);
             page.ElementAt(^2).Id.Should().Be(3);
             page.Select(row => row.Id * 2).Where(value => value != 6)

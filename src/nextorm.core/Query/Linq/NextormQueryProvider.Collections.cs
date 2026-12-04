@@ -57,15 +57,20 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var seed = context.FromSql("select 1 as nextorm_seed");
         if (!RawMapperFactory.IsScalarType(typeof(TResult)))
         {
-            if (fallback is not null && input.ProjectionExpression?.Body is
-                NewExpression { Members.Count: > 0 } or MemberInitExpression { Bindings.Count: > 0 })
-                return TranslateNamedDefaultIfEmpty(input, source, seed, sorting, fallback);
+            if (fallback is not null)
+            {
+                var rowSource = input.ProjectionExpression?.Body is
+                    NewExpression { Members.Count: > 0 } or MemberInitExpression { Bindings.Count: > 0 }
+                    ? ReadDerived(source, input)
+                    : ProjectMappedDefaultSource(input, source);
+                return TranslateExplicitRowDefault(rowSource, seed, sorting, fallback);
+            }
 
             // Whole-entity join materialization treats an all-NULL row as missing. A
             // non-nullable mapped key ensures a real row cannot look like that padding.
-            if (fallback is not null || typeof(TResult).IsValueType || !HasMappedEntityKey<TResult>())
+            if (typeof(TResult).IsValueType || !HasMappedEntityKey<TResult>())
                 throw new NotSupportedException(
-                    "NextORM LINQ DefaultIfEmpty requires a scalar projection, a flat named projection with an explicit default, or a mapped entity with a non-nullable key and a null default.");
+                    "NextORM LINQ DefaultIfEmpty with a null row default requires a mapped reference entity with a non-nullable key.");
 
             var entity = ProjectCollectionJoin(seed.LeftJoin(ReadDerived(source, input), static (_, _) => true),
                 static (_, value) => value, null, sorting ?? [], preserveLeft: true);
@@ -93,12 +98,44 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return result;
     }
 
-    private static QueryCommand<TResult> TranslateNamedDefaultIfEmpty<TResult>(
-        QueryCommand<TResult> input, EntityBuilder<TResult> source, EntityBuilder<TableAlias> seed,
+    private static QueryCommand<TResult> ProjectMappedDefaultSource<TResult>(
+        QueryCommand<TResult> input, EntityBuilder<TResult> source)
+    {
+        if ((input.ProjectionExpression?.Body is null or ParameterExpression
+                || IsWholeMappedJoinItem<TResult>(input.ProjectionExpression))
+            && typeof(TResult).GetConstructor(Type.EmptyTypes) is { } constructor
+            && DataContextCache.Metadata.TryGetValue(typeof(TResult), out var metadata)
+            && metadata.Properties.Count > 0)
+        {
+            var row = Expression.Parameter(typeof(TResult), "row");
+            var bindings = new List<MemberBinding>(metadata.Properties.Count);
+            foreach (var column in metadata.Properties)
+            {
+                var property = column.PropertyInfo;
+                if (property.SetMethod is not { IsPublic: true } || !RawMapperFactory.IsScalarType(property.PropertyType)
+                    || column.Converter is not null || column.DurationUnit is not null || column.RangeColumns is not null
+                    || column.IsDynamicColumnsStore)
+                    break;
+
+                bindings.Add(Expression.Bind(property, Expression.Property(row, property)));
+            }
+
+            if (bindings.Count == metadata.Properties.Count)
+            {
+                var projection = Expression.MemberInit(Expression.New(constructor), bindings);
+                return source.Select(Expression.Lambda<Func<TResult, TResult>>(projection, row));
+            }
+        }
+
+        throw new NotSupportedException(
+            "NextORM LINQ DefaultIfEmpty requires a flat named projection or a mapped entity with a public parameterless constructor and writable, directly mapped scalar properties.");
+    }
+
+    private static QueryCommand<TResult> TranslateExplicitRowDefault<TResult>(
+        QueryCommand<TResult> marked, EntityBuilder<TableAlias> seed,
         Sorting[]? sorting, TResult fallback)
     {
         const string presenceName = "__nextorm_default_present";
-        var marked = ReadDerived(source, input);
         var projection = marked.ProjectionExpression!;
         var row = projection.Parameters[0];
         Expression<Func<TResult, bool>> present = value => SqlFunctions.Column<int?>(value!, presenceName) == 1;

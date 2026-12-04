@@ -203,6 +203,14 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             Rows(preparedDefault).Should().Equal(-1);
             Rows(preparedDefault).Should().Equal(-1);
 
+            var mappedDefault = Context.From<Pg4Marker>().AsQueryable().Where(row => row.Id < 0)
+                .DefaultIfEmpty(new Pg4Marker { Id = -1, Num = 99, Label = "fallback" })
+                .Where(row => row.Num == 99);
+            var preparedMappedDefault = Prepare(mappedDefault.ToQueryCommand(), storeInCache: true);
+            Rows(preparedMappedDefault).Select(row => (row.Id, row.Num, row.Label, row.Grp))
+                .Should().Equal((-1, (int?)99, "fallback", (int?)null));
+            Rows(preparedMappedDefault).Select(row => row.Id).Should().Equal(-1);
+
             tied.ElementAt(1).Num.Should().Be(10);
             tied.ElementAt(^2).Num.Should().Be(10);
             tied.ElementAtOrDefault(2).Should().BeNull();

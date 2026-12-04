@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
 using System.Linq.Expressions;
 using FluentAssertions;
@@ -445,6 +446,33 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             observer.Commands.Should().HaveCount(5).And.OnlyContain(sql =>
                 sql.Contains("left join", StringComparison.OrdinalIgnoreCase));
         });
+    }
+
+    [Fact]
+    public void StandaloneDefaultIfEmptyUsesExplicitMappedDefaults()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (0), (1), (2);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.DataProvider.From<DefaultMappedRow>().AsQueryable().OrderByDescending(row => row.Key);
+            var fallback = new DefaultMappedRow { Key = 9 };
+            rows.DefaultIfEmpty(fallback).ToQueryCommand().ToArray()
+                .Select(row => row.Key).Should().Equal(2, 1, 0);
+            rows.Where(row => row.Key > 2).DefaultIfEmpty(fallback).Where(row => row.Key == 9)
+                .Select(row => row.Key).Single().Should().Be(9);
+            rows.Take(0).DefaultIfEmpty(new DefaultMappedRow { Key = 12 }).Single().Key.Should().Be(12);
+            observer.Commands.Should().HaveCount(3).And.OnlyContain(sql =>
+                sql.Contains("left join", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    [SqlTable("simple_entity")]
+    public sealed class DefaultMappedRow
+    {
+        [Column("id")]
+        public int Key { get; set; }
     }
 
     [Fact]
