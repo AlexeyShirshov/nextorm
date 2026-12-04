@@ -644,6 +644,33 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ProjectionAndPositionalOperatorsPreserveHiddenSortKeys()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5), (6);";
+            setup.ExecuteNonQuery();
+
+            var ordered = source.AsQueryable().OrderByDescending(row => row.Id);
+            ordered.Select(row => row.Id * 2).Select(value => value + 1)
+                .ToArray().Should().Equal(13, 11, 9, 7, 5, 3);
+
+            var page = ordered.Select(row => new { Value = row.Id * 2 }).Skip(1).Take(3);
+            page.Select(row => row.Value + 1).ToQueryCommand().ToArray().Should().Equal(11, 9, 7);
+            page.OrderBy(row => row.Value % 4).ToArray().Select(row => row.Value).Should().Equal(8, 10, 6);
+            page.OrderBy(row => row.Value % 4).ThenBy(row => row.Value)
+                .ToArray().Select(row => row.Value).Should().Equal(8, 6, 10);
+            page.Reverse().ToArray().Select(row => row.Value).Should().Equal(6, 8, 10);
+            page.Last().Value.Should().Be(6);
+            page.ElementAt(^2).Value.Should().Be(8);
+            page.ToArray().Select(row => row.Value).Should().Equal(10, 8, 6);
+
+            observer.Commands.Should().HaveCount(8).And.OnlyContain(sql =>
+                sql.Contains("ORDER BY", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    [Fact]
     public void WhereAfterPagingPreservesTheWindowAndItsOrder()
     {
         WithSource((source, observer, setup) =>

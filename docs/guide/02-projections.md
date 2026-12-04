@@ -570,9 +570,10 @@ You can chain `Where` and `Select` over scalar or named projections, including
 projections that already read from a derived query. After paging, these operators
 process only the selected page. For SQL queries, keep the sort keys available in
 the input projection so NextORM can carry the ordering across the derived query.
-The final `Select` can omit those keys. When you filter a scalar or flat named
-projection built from columns, constants, or simple expressions without
-function calls, `Where` can also preserve ordering on omitted keys.
+The final `Select` can omit those keys. When a LINQ `Select` produces a scalar
+or flat named projection from columns, constants, or simple expressions without
+function calls, NextORM can preserve the omitted keys through a subsequent
+`Where` or `Select`.
 
 `Count()` and `LongCount()` execute native scalar commands and return an `int`
 and a `long`, respectively, without enumerating rows. Use them on a mapped
@@ -586,8 +587,9 @@ indexed overloads, are not evaluated using LINQ to Objects.
 Use `Reverse`, `Last`, `LastOrDefault`, `ElementAt`, and `ElementAtOrDefault`
 on queries with an explicit order. After `Skip` or `Take`, `OrderBy` and
 `Reverse` reorder the selected rows, and positional operators count from the
-start or end of that page. Keep the original sort keys available in the
-page's result and use enough keys to make the order deterministic.
+start or end of that page. Use enough keys to make the order deterministic.
+Keep those keys available in the page's result unless the query uses a simple
+LINQ projection that NextORM can move after the operation.
 
 Use `Any()` to check whether a root, a filtered root, or a projection contains
 rows. Use `Any(predicate)` and `All(predicate)` to

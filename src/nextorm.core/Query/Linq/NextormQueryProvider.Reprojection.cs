@@ -104,13 +104,42 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return ReadDerived(context.From(input), input);
     }
 
-    private static QueryCommand<TResult> WrapOrderedPage<TResult>(QueryCommand<TResult> input)
+    private static QueryCommand<TResult>? TryWrapOrderedPage<TResult>(QueryCommand<TResult> input)
     {
+        var sorting = input.Sorting is { Length: > 0 } keys ? TryBindDerivedSorting(input, keys) : [];
+        if (sorting is null)
+            return null;
+
         var result = WrapResult(input);
-        if (input.Sorting is { Length: > 0 } sorting)
-            result.SetSorting(TryBindDerivedSorting(input, sorting) ?? throw MissingDerivedSortKey());
+        if (sorting.Length > 0)
+            result.SetSorting(sorting);
 
         return result;
+    }
+
+    private static (MethodCallExpression Select, LambdaExpression Projection, Expression Source)? FindInlineProjection(
+        Expression expression)
+    {
+        var windows = new Stack<MethodCallExpression>();
+        while (expression is MethodCallExpression window
+            && (IsOperator(window, SkipDefinition) || IsOperator(window, TakeDefinition)))
+        {
+            windows.Push(window);
+            expression = window.Arguments[0];
+        }
+
+        if (expression is not MethodCallExpression select || !IsOperator(select, SelectDefinition)
+            || select.Arguments[1] is not UnaryExpression { Operand: LambdaExpression projection }
+            || !CanInlineFilteredProjection(projection.Body))
+            return null;
+
+        var rowType = projection.Parameters[0].Type;
+        Expression input = select.Arguments[0];
+        // Moving a simple projection past Skip/Take leaves the selected rows unchanged.
+        foreach (var window in windows)
+            input = Expression.Call(window.Method.GetGenericMethodDefinition().MakeGenericMethod(rowType), input, window.Arguments[1]);
+
+        return (select, projection, input);
     }
 
     private static QueryCommand<TResult> ExportEmpty<TResult>(QueryCommand<TResult> input)

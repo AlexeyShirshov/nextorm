@@ -85,7 +85,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         if (terminal is RowTerminal.Last or RowTerminal.LastOrDefault)
         {
-            var reversed = ReverseOrdering(command);
+            var reversed = ReverseOrdering(command, input);
             return terminal == RowTerminal.LastOrDefault ? reversed.FirstOrDefault() : reversed.First();
         }
 
@@ -114,7 +114,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 throw new NotSupportedException("NextORM LINQ ElementAt requires explicit ordering on a query without WITH TIES or set operations.");
 
             if (value is Index { IsFromEnd: true })
-                source = ReverseOrdering(source);
+                source = ReverseOrdering(source, call.Arguments[0]);
 
             using var rows = source.Page(1, checked(source.Paging.Offset + offset)).ToEnumerable().GetEnumerator();
             if (rows.MoveNext())
@@ -127,13 +127,26 @@ internal sealed partial class NextormQueryProvider<TEntity>
         throw new ArgumentOutOfRangeException("index");
     }
 
-    private static QueryCommand<TResult> ReverseOrdering<TResult>(QueryCommand<TResult> source)
+    private QueryCommand<TResult> ReverseOrdering<TResult>(QueryCommand<TResult> source, Expression input)
     {
         if (source.UnionQuery is not null || source.Sorting is not { Length: > 0 })
             throw new NotSupportedException("NextORM LINQ reverse ordering requires an ordered query without set operations.");
 
         if (!source.Paging.IsEmpty)
-            source = WrapOrderedPage(source);
+        {
+            var page = TryWrapOrderedPage(source);
+            if (page is null)
+            {
+                if (FindInlineProjection(input) is not { } original)
+                    throw MissingDerivedSortKey();
+
+                var (select, projection, rows) = original;
+                var reverse = Expression.Call(ReverseDefinition.MakeGenericMethod(projection.Parameters[0].Type), rows);
+                return TranslateProjection<TResult>(select.Update(select.Object, [reverse, select.Arguments[1]]), out _);
+            }
+
+            source = page;
+        }
 
         var reversed = (Sorting[])source.Sorting!.Clone();
         for (var i = 0; i < reversed.Length; i++)

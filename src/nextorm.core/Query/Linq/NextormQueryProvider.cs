@@ -315,7 +315,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         if (IsOperator(call, ReverseDefinition))
         {
             var input = TranslateCommandSource<TResult>(call.Arguments[0], out isEmpty);
-            return isEmpty ? input : ReverseOrdering(input);
+            return isEmpty ? input : ReverseOrdering(input, call.Arguments[0]);
         }
 
         if (IsOperator(call, SkipDefinition) || IsOperator(call, TakeDefinition))
@@ -401,26 +401,11 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
     private static MethodCallExpression? FilterWithinProjection<TResult>(
         Expression expression, Stack<Expression<Func<TResult, bool>>> predicates)
     {
-        var windows = new Stack<MethodCallExpression>();
-        while (expression is MethodCallExpression window
-            && (IsOperator(window, SkipDefinition) || IsOperator(window, TakeDefinition)))
-        {
-            windows.Push(window);
-            expression = window.Arguments[0];
-        }
-
-        if (expression is not MethodCallExpression select || !IsOperator(select, SelectDefinition)
-            || select.Arguments[1] is not UnaryExpression { Operand: LambdaExpression projection }
-            || !CanInlineFilteredProjection(projection.Body))
+        if (FindInlineProjection(expression) is not { } original)
             return null;
 
-        var rowType = projection.Parameters[0].Type;
-        Expression input = select.Arguments[0];
-        // Paging counts input rows; the filter still runs outside that page.
-        foreach (var window in windows)
-            input = Expression.Call(window.Method.GetGenericMethodDefinition().MakeGenericMethod(rowType), input, window.Arguments[1]);
-
-        var where = WhereDefinition.MakeGenericMethod(rowType);
+        var (select, projection, input) = original;
+        var where = WhereDefinition.MakeGenericMethod(projection.Parameters[0].Type);
         foreach (var predicate in predicates)
         {
             var body = InlineProjection(predicate.Body, predicate.Parameters[0], projection.Body);
@@ -510,7 +495,23 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             return source;
 
         if (!source.Paging.IsEmpty)
-            source = WrapOrderedPage(source);
+        {
+            var page = TryWrapOrderedPage(source);
+            if (page is null)
+            {
+                if (FindInlineProjection(input) is not { } original)
+                    throw MissingDerivedSortKey();
+
+                var (select, projection, rows) = original;
+                var body = InlineProjection(selector.Body, selector.Parameters[0], projection.Body);
+                var order = call.Method.GetGenericMethodDefinition()
+                    .MakeGenericMethod(projection.Parameters[0].Type, selector.ReturnType);
+                var ordered = Expression.Call(order, rows, Expression.Quote(Expression.Lambda(body, projection.Parameters)));
+                return TranslateProjection<TResult>(select.Update(select.Object, [ordered, select.Arguments[1]]), out isEmpty);
+            }
+
+            source = page;
+        }
         else if (source.UnionQuery is not null)
             source = WrapResult(source);
 
@@ -605,7 +606,20 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             return context.From(command).Select(projection);
         }
 
-        var result = DerivePreservingOrder(command, out var outputSorting).Select(projection);
+        var source = TryDerivePreservingOrder(command, out var outputSorting);
+        if (source is null)
+        {
+            if (FindInlineProjection(input) is not { } original)
+                throw MissingDerivedSortKey();
+
+            var (_, previous, rows) = original;
+            var body = InlineProjection(projection.Body, projection.Parameters[0], previous.Body);
+            var select = SelectDefinition.MakeGenericMethod(previous.Parameters[0].Type, typeof(TResult));
+            var combined = Expression.Call(select, rows, Expression.Quote(Expression.Lambda(body, previous.Parameters)));
+            return TranslateProjection<TResult>(combined, out isEmpty);
+        }
+
+        var result = source.Select(projection);
         result.SetSorting(outputSorting);
         return result;
     }
