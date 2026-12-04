@@ -435,6 +435,31 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ExplicitRowDefaultsApplyOnlyToEmptySqlResults()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+
+            var values = source.AsQueryable().OrderBy(row => row.Id).Select(row => row.Id);
+            values.Take(0).FirstOrDefault(-1).Should().Be(-1);
+            observer.Commands.Should().BeEmpty();
+
+            values.FirstOrDefault(value => value > 3, -1).Should().Be(-1);
+            values.LastOrDefault(value => value < 3, -1).Should().Be(2);
+            values.Take(2).LastOrDefault(-1).Should().Be(2);
+            values.Where(value => value < 0).SingleOrDefault(-1).Should().Be(-1);
+            values.SingleOrDefault(value => value == 3, -1).Should().Be(3);
+            FluentActions.Invoking(() => values.SingleOrDefault(-1)).Should().Throw<InvalidOperationException>();
+
+            var nullableValues = source.AsQueryable().OrderBy(row => row.Id).Select(row => row.Id == 1 ? null : (int?)row.Id);
+            nullableValues.FirstOrDefault((int?)9).Should().BeNull();
+            observer.Commands.Should().HaveCount(7);
+        });
+    }
+
+    [Fact]
     public void RowTerminalsPreservePagingAndDoNotMutateTheSuppliedCommand()
     {
         WithSource((source, observer, setupCommand) =>

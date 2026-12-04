@@ -27,20 +27,15 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (call.Method.DeclaringType != typeof(Queryable))
             return RowTerminal.None;
 
-        if (call.Arguments is [_, ConstantExpression { Value: int or Index }])
+        if (call.Method.Name is nameof(Queryable.ElementAt) or nameof(Queryable.ElementAtOrDefault))
         {
-            return call.Method.Name switch
-            {
-                nameof(Queryable.ElementAt) => RowTerminal.ElementAt,
-                nameof(Queryable.ElementAtOrDefault) => RowTerminal.ElementAtOrDefault,
-                _ => RowTerminal.None,
-            };
+            if (call.Arguments is not [_, ConstantExpression { Value: int or Index }])
+                return RowTerminal.None;
+
+            return call.Method.Name == nameof(Queryable.ElementAt) ? RowTerminal.ElementAt : RowTerminal.ElementAtOrDefault;
         }
 
-        if (call.Arguments.Count != 1 && call.Arguments is not [_, UnaryExpression { NodeType: ExpressionType.Quote }])
-            return RowTerminal.None;
-
-        return call.Method.Name switch
+        var terminal = call.Method.Name switch
         {
             nameof(Queryable.First) => RowTerminal.First,
             nameof(Queryable.FirstOrDefault) => RowTerminal.FirstOrDefault,
@@ -50,6 +45,16 @@ internal sealed partial class NextormQueryProvider<TEntity>
             nameof(Queryable.LastOrDefault) => RowTerminal.LastOrDefault,
             _ => RowTerminal.None,
         };
+
+        if (call.Arguments.Count == 1 || call.Arguments is [_, UnaryExpression { NodeType: ExpressionType.Quote }])
+            return terminal;
+
+        if (terminal is RowTerminal.FirstOrDefault or RowTerminal.LastOrDefault or RowTerminal.SingleOrDefault
+            && call.Arguments is [_, ConstantExpression]
+                or [_, UnaryExpression { NodeType: ExpressionType.Quote }, ConstantExpression])
+            return terminal;
+
+        return RowTerminal.None;
     }
 
     private object? ExecuteUntypedRow(MethodCallExpression call, RowTerminal terminal)
@@ -68,14 +73,15 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (terminal is RowTerminal.ElementAt or RowTerminal.ElementAtOrDefault)
             return ExecuteElementAt<TResult>(call, terminal);
 
-        if (call.Arguments.Count == 2)
+        if (call.Arguments.Count >= 2 && call.Arguments[1] is UnaryExpression { NodeType: ExpressionType.Quote })
             input = ApplyTerminalPredicate(call);
 
+        var explicitDefault = call.Arguments.Count >= 2 ? call.Arguments[^1] as ConstantExpression : null;
         var command = TranslateCommandSource<TResult>(input, out var isEmpty);
         if (isEmpty)
         {
             if (terminal is RowTerminal.FirstOrDefault or RowTerminal.SingleOrDefault or RowTerminal.LastOrDefault)
-                return default;
+                return explicitDefault is null ? default : (TResult?)explicitDefault.Value;
 
             throw new InvalidOperationException("Sequence contains no elements");
         }
@@ -83,6 +89,9 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (terminal is RowTerminal.Last or RowTerminal.LastOrDefault)
         {
             var reversed = ReverseOrdering(command, input);
+            if (explicitDefault is not null)
+                return ReadRowWithDefault(reversed.Limit(1), (TResult?)explicitDefault.Value, single: false);
+
             return terminal == RowTerminal.LastOrDefault ? reversed.FirstOrDefault() : reversed.First();
         }
 
@@ -103,13 +112,32 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (command.Paging.Limit == 1 || terminal is RowTerminal.First or RowTerminal.FirstOrDefault)
         {
             var first = command.Limit(1);
+            if (explicitDefault is not null)
+                return ReadRowWithDefault(first, (TResult?)explicitDefault.Value, single: false);
+
             return terminal is RowTerminal.FirstOrDefault or RowTerminal.SingleOrDefault
                 ? first.FirstOrDefault()
                 : first.First();
         }
 
         var single = command.Limit(2);
+        if (explicitDefault is not null)
+            return ReadRowWithDefault(single, (TResult?)explicitDefault.Value, single: true);
+
         return terminal == RowTerminal.SingleOrDefault ? single.SingleOrDefault() : single.Single();
+    }
+
+    private static TResult? ReadRowWithDefault<TResult>(QueryCommand<TResult> command, TResult? defaultValue, bool single)
+    {
+        using var rows = command.ToEnumerable().GetEnumerator();
+        if (!rows.MoveNext())
+            return defaultValue;
+
+        var result = rows.Current;
+        if (single && rows.MoveNext())
+            throw new InvalidOperationException("Sequence contains more than one element");
+
+        return result;
     }
 
     private TResult? ExecuteElementAt<TResult>(MethodCallExpression call, RowTerminal terminal)

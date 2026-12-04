@@ -588,7 +588,9 @@ and a `long`, respectively, without enumerating rows. Use them on a mapped
 root, a filtered root, or a supported projection. Both operators accept a
 predicate on shapes that support `Where`. Use `First`, `FirstOrDefault`,
 `Single`, and `SingleOrDefault` on mapped sources and projections. The
-predicate overloads use the same shapes as `Where`. Unsupported shapes,
+predicate overloads use the same shapes as `Where`. You can pass an explicit
+default to `FirstOrDefault`, `LastOrDefault`, or `SingleOrDefault` to use when
+the query returns no rows. Unsupported shapes,
 including indexed selectors, are not evaluated using LINQ to Objects.
 
 Use `Reverse`, `Last`, `LastOrDefault`, `ElementAt`, and `ElementAtOrDefault`
