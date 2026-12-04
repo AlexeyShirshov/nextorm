@@ -1082,7 +1082,8 @@ internal static class MemberTranslator
         var joinedSource = node.Type != visitor.EntityType;
         (int Index, QueryCommand? Command)? source = joinedSource
             ? visitor.ColumnsProvider.FindInScopeQueryCommand(node, fromProjection: false)
-            : visitor.ColumnsProvider.FindQueryCommand(visitor.EntityType, visitor.IncludeNestedSources);
+            : visitor.ColumnsProvider.FindInScopeQueryCommand(node.Type)
+                ?? visitor.ColumnsProvider.FindQueryCommand(node.Type, visitor.IncludeNestedSources);
 
         // Only a projection source (a command registered as a column shape) with exactly one readable
         // column whose type is the row type itself can stand for the bare parameter.

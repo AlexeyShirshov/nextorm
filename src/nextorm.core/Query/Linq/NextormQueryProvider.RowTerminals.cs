@@ -148,12 +148,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var limit = source.Paging.HasWithTies ? 0 : source.Paging.Limit;
         if (!isEmpty && offset >= 0 && (limit == 0 || offset < limit))
         {
-            if (source.UnionQuery is not null || source.Sorting is not { Length: > 0 })
-                throw new NotSupportedException("NextORM LINQ ElementAt requires explicit ordering on a query without set operations.");
+            if (source.Sorting is not { Length: > 0 })
+                throw new NotSupportedException("NextORM LINQ ElementAt requires explicit ordering.");
 
             if (value is Index { IsFromEnd: true })
                 source = ReverseOrdering(source, call.Arguments[0]);
-            else if (source.Paging.HasWithTies)
+            else if (source.UnionQuery is not null || source.Paging.HasWithTies)
                 source = TryWrapOrderedPage(source) ?? throw MissingDerivedSortKey();
 
             using var rows = source.Page(1, checked(source.Paging.Offset + offset)).ToEnumerable().GetEnumerator();
@@ -259,10 +259,10 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private QueryCommand<TResult> ReverseOrdering<TResult>(QueryCommand<TResult> source, Expression input)
     {
-        if (source.UnionQuery is not null || source.Sorting is not { Length: > 0 })
-            throw new NotSupportedException("NextORM LINQ reverse ordering requires an ordered query without set operations.");
+        if (source.Sorting is not { Length: > 0 })
+            throw new NotSupportedException("NextORM LINQ reverse ordering requires explicit ordering.");
 
-        if (!source.Paging.IsEmpty)
+        if (source.UnionQuery is not null || !source.Paging.IsEmpty)
         {
             var page = TryWrapOrderedPage(source);
             if (page is null)

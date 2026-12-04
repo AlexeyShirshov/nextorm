@@ -450,6 +450,32 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void PositionalOperatorsUseOrderedSetResults()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable().Select(row => row.Id);
+            var combined = rows.Where(id => id <= 2).Union(rows.Where(id => id >= 2));
+            var ordered = combined.OrderBy(id => id);
+
+            ordered.ElementAt(1).Should().Be(2);
+            ordered.ElementAt(^1).Should().Be(3);
+            ordered.Reverse().ToQueryCommand().ToArray().Should().Equal(3, 2, 1);
+
+            var nativeOrdered = combined.ToQueryCommand().OrderByDescending(1).AsQueryable();
+            nativeOrdered.ElementAt(0).Should().Be(3);
+            nativeOrdered.ElementAt(^1).Should().Be(1);
+            nativeOrdered.Last().Should().Be(1);
+            nativeOrdered.Skip(1).Take(1).ToArray().Should().Equal(2);
+            observer.Commands.Should().HaveCount(7).And.OnlyContain(sql =>
+                sql.Contains("union", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    [Fact]
     public void TakeRangePreservesOrderAndComposesWithNativePaging()
     {
         WithSource((source, observer, setup) =>
@@ -545,6 +571,24 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
 
             filtered.ToQueryCommand().ToArray().Should().Equal(4, 5, 3);
             filtered.Select(id => id + 10).ToArray().Should().Equal(14, 15, 13);
+            observer.Commands.Should().HaveCount(2);
+        });
+    }
+
+    [Fact]
+    public void DerivedNamedPagesRebindComputedSortKeys()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var ordered = source.OrderBy(row => row.Id % 2).OrderByDescending(row => row.Id).Limit(4);
+            var anonymous = ordered.Select(row => new { Key = row.Id }).AsQueryable();
+            var named = ordered.Select(row => new NamedProjection { Key = row.Id, Value = row.Id * 2 }).AsQueryable();
+
+            anonymous.Where(row => row.Key > 2).Select(row => row.Key).ToArray().Should().Equal(4, 5, 3);
+            named.Where(row => row.Key > 2).Select(row => row.Value).ToArray().Should().Equal(8, 10, 6);
             observer.Commands.Should().HaveCount(2);
         });
     }

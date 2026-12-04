@@ -64,6 +64,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var expression = key?.Body is UnaryExpression { NodeType: ExpressionType.Convert, Type: var target } box
             && target == typeof(object) ? box.Operand : key?.Body;
         Expression? output = null;
+        List<(Expression Input, Expression Output)>? columns = null;
         if (projection?.Body is NewExpression { Members: { } members } constructor)
         {
             var ordinal = sort.ColumnIndex is not null && constructor.Arguments.All(arg => RawMapperFactory.IsScalarType(arg.Type))
@@ -75,6 +76,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
                     output = Expression.MakeMemberAccess(row, members[i]);
                     break;
                 }
+
+                (columns ??= []).Add((constructor.Arguments[i], Expression.MakeMemberAccess(row, members[i])));
             }
         }
         else if (projection?.Body is MemberInitExpression initializer)
@@ -84,26 +87,35 @@ internal sealed partial class NextormQueryProvider<TEntity>
                     ? sort.ColumnIndex : null;
             for (var i = 0; i < initializer.Bindings.Count; i++)
             {
-                if (initializer.Bindings[i] is MemberAssignment assignment
-                    && (ordinal == i + 1 || SemanticExpressionEqualityComparer.Instance.Equals(assignment.Expression, expression)))
+                if (initializer.Bindings[i] is not MemberAssignment assignment)
+                    continue;
+
+                var member = Expression.MakeMemberAccess(row, assignment.Member);
+                if (ordinal == i + 1 || SemanticExpressionEqualityComparer.Instance.Equals(assignment.Expression, expression))
                 {
-                    output = Expression.MakeMemberAccess(row, assignment.Member);
+                    output = member;
                     break;
                 }
+
+                (columns ??= []).Add((assignment.Expression, member));
             }
         }
-        else if (projection?.Body is { } body && RawMapperFactory.IsScalarType(typeof(T)))
+        else if (RawMapperFactory.IsScalarType(typeof(T)))
         {
-            if (sort.ColumnIndex == 1 || SemanticExpressionEqualityComparer.Instance.Equals(body, expression))
+            var body = projection?.Body;
+            if (sort.ColumnIndex == 1
+                || (body is not null && SemanticExpressionEqualityComparer.Instance.Equals(body, expression)))
                 output = row;
-            else if (key?.Parameters is [var source] && expression is not null)
-            {
-                // A key such as source.Id % 2 is still available when the result is source.Id.
-                // Rebind its use of the selected value, and reject any remaining source reads.
-                var rebound = new BindScalarProjection(body, row).Visit(expression);
-                if (rebound is not null && !new UsesParameter(source).Check(rebound))
-                    output = rebound;
-            }
+            else if (body is not null)
+                columns = [(body, row)];
+        }
+
+        if (output is null && columns is not null && key?.Parameters is [var source] && expression is not null)
+        {
+            // Reuse projected columns in a computed key, but reject any remaining source reads.
+            var rebound = new BindProjectedColumns(columns).Visit(expression);
+            if (!new UsesParameter(source).Check(rebound))
+                output = rebound;
         }
 
         if (output is null)
@@ -112,14 +124,23 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return Expression.Lambda<Func<T, object?>>(Expression.Convert(output, typeof(object)), row);
     }
 
-    private sealed class BindScalarProjection(Expression projection, ParameterExpression row) : ExpressionVisitor
+    private sealed class BindProjectedColumns(List<(Expression Input, Expression Output)> columns) : ExpressionVisitor
     {
         [return: NotNullIfNotNull(nameof(node))]
-        public override Expression? Visit(Expression? node) =>
-            node is not null && node.NodeType == projection.NodeType && node.Type == projection.Type
-                && SemanticExpressionEqualityComparer.Instance.Equals(node, projection)
-                ? row
-                : base.Visit(node);
+        public override Expression? Visit(Expression? node)
+        {
+            if (node is not null)
+            {
+                foreach (var (input, output) in columns)
+                {
+                    if (node.NodeType == input.NodeType && node.Type == input.Type
+                        && SemanticExpressionEqualityComparer.Instance.Equals(node, input))
+                        return output;
+                }
+            }
+
+            return base.Visit(node);
+        }
     }
 
     private static QueryCommand<TResult> ReadDerived<TResult>(
@@ -144,7 +165,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (sorting is null)
             return null;
 
-        var result = WrapResult(input);
+        var result = WrapResult(WithoutPresentationOrder(input));
         if (sorting.Length > 0)
             result.SetSorting(sorting);
 
