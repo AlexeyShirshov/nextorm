@@ -39,7 +39,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var groupSelector = (LambdaExpression)((UnaryExpression)groupJoin.Arguments[4]).Operand;
         var collection = (LambdaExpression)((UnaryExpression)call.Arguments[1]).Operand;
         var carrier = (NewExpression)groupSelector.Body;
-        var carrierBinding = new BindGroupJoinCarrier(collection.Parameters[0], carrier);
+        var carrierBinding = new BindProjectionMembers(collection.Parameters[0], carrier);
         var source = TypeFacts.UnwrapConvert(carrierBinding.Visit(collection.Body));
         var preserveLeft = source is MethodCallExpression defaultIfEmpty && IsOperator(defaultIfEmpty, EnumerableDefaultIfEmptyDefinition);
         if (preserveLeft)
@@ -55,7 +55,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         {
             var selector = (LambdaExpression)((UnaryExpression)call.Arguments[2]).Operand;
             result = selector.Parameters[1];
-            var binder = new BindGroupJoinCarrier(selector.Parameters[0], carrier);
+            var binder = new BindProjectionMembers(selector.Parameters[0], carrier);
             body = binder.Visit(selector.Body);
             if (binder.UsesCarrier || new UsesParameter(groupSelector.Parameters[1]).Check(body))
                 throw new NotSupportedException("SQL GroupJoin cannot return the grouped collection as part of a flattened result.");
@@ -70,14 +70,29 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return TranslateJoin<TResult>(flattened, out _);
     }
 
-    private sealed class BindGroupJoinCarrier(ParameterExpression parameter, NewExpression carrier) : ExpressionVisitor
+    private sealed class BindProjectionMembers(ParameterExpression parameter, Expression projection) : ExpressionVisitor
     {
         public bool UsesCarrier { get; private set; }
 
         protected override Expression VisitMember(MemberExpression node)
         {
-            if (node.Expression == parameter && carrier.Members!.IndexOf(node.Member) is var index and >= 0)
-                return carrier.Arguments[index];
+            if (node.Expression == parameter)
+            {
+                if (projection is NewExpression { Members: { } members } constructor
+                    && members.IndexOf(node.Member) is var index and >= 0)
+                    return constructor.Arguments[index];
+
+                if (projection is MemberInitExpression initializer)
+                {
+                    foreach (var binding in initializer.Bindings)
+                    {
+                        if (binding is MemberAssignment assignment && assignment.Member == node.Member)
+                            return assignment.Expression;
+                    }
+
+                    throw new NotSupportedException("NextORM LINQ cannot inline a member that the projection does not assign.");
+                }
+            }
 
             return base.VisitMember(node);
         }
@@ -527,8 +542,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static Expression InlineProjection(Expression body, ParameterExpression parameter, Expression projection)
     {
-        if (projection is NewExpression { Members: not null } constructor)
-            body = new BindGroupJoinCarrier(parameter, constructor).Visit(body);
+        if (projection is NewExpression { Members: not null } or MemberInitExpression)
+            body = new BindProjectionMembers(parameter, projection).Visit(body);
 
         return JoinIntoSpecHelpers.ReplaceParameter(body, parameter, projection);
     }
@@ -568,10 +583,14 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return Expression.Call(method.MakeGenericMethod(typeof(TInner)), input, argument);
     }
 
-    private static bool CanInlineFilteredProjection(Expression projection) =>
-        projection is NewExpression { Members: not null } constructor
-            ? constructor.Arguments.All(CanInlineFilteredValue)
-            : CanInlineFilteredValue(projection);
+    private static bool CanInlineFilteredProjection(Expression projection) => projection switch
+    {
+        NewExpression { Members: not null } constructor => constructor.Arguments.All(CanInlineFilteredValue),
+        MemberInitExpression { NewExpression.Arguments.Count: 0 } initializer =>
+            initializer.Bindings.All(static binding =>
+                binding is MemberAssignment assignment && CanInlineFilteredValue(assignment.Expression)),
+        _ => CanInlineFilteredValue(projection)
+    };
 
     private static bool CanInlineFilteredValue(Expression expression) => expression switch
     {
