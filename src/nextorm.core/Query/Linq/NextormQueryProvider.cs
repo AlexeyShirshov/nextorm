@@ -470,9 +470,8 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             return source;
 
         if (!source.Paging.IsEmpty)
-            throw new NotSupportedException("NextORM IQueryable cannot reorder a projection with existing paging.");
-
-        if (source.UnionQuery is not null)
+            source = WrapOrderedPage(source);
+        else if (source.UnionQuery is not null)
             source = WrapResult(source);
 
         var command = source.OrderBy(key, direction);
@@ -539,6 +538,14 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             return projection;
 
         var shaped = TranslateCommandSource<TEntity>(input, out isEmpty);
+        if (!ReferenceEquals(shaped.FromQuery, projection.FromQuery))
+        {
+            var derived = DerivePreservingOrder(shaped, out var sorting);
+            var result = derived.Select(selector);
+            result.SetSorting(sorting);
+            return result;
+        }
+
         projection.Paging = shaped.Paging;
         projection.SetSorting(shaped.Sorting);
         return projection;

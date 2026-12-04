@@ -174,6 +174,13 @@ public class InMemorySelectManyTests
             .Where(row => row.Id != 3).Select(row => row.Value);
         query.ToArray().Should().Equal(expected);
         (await query.ToQueryCommand().ToListAsync()).Should().Equal(expected);
+
+        var nativePage = window.AsQueryable();
+        nativePage.OrderBy(row => row.Id % 2).Select(row => row.Id).ToArray().Should().Equal(4, 2, 3);
+        nativePage.Reverse().Select(row => row.Id).ToArray().Should().Equal(2, 3, 4);
+        (await nativePage.Reverse().Select(row => row.Id).ToQueryCommand().ToListAsync()).Should().Equal(2, 3, 4);
+        nativePage.Last().Id.Should().Be(2);
+        nativePage.ElementAt(^2).Id.Should().Be(3);
     }
 
     [Fact]

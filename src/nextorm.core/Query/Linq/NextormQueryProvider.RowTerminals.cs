@@ -129,10 +129,13 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static QueryCommand<TResult> ReverseOrdering<TResult>(QueryCommand<TResult> source)
     {
-        if (!source.Paging.IsEmpty || source.UnionQuery is not null || source.Sorting is not { Length: > 0 } sorting)
-            throw new NotSupportedException("NextORM LINQ reverse ordering requires an ordered, unpaged query without set operations.");
+        if (source.UnionQuery is not null || source.Sorting is not { Length: > 0 })
+            throw new NotSupportedException("NextORM LINQ reverse ordering requires an ordered query without set operations.");
 
-        var reversed = (Sorting[])sorting.Clone();
+        if (!source.Paging.IsEmpty)
+            source = WrapOrderedPage(source);
+
+        var reversed = (Sorting[])source.Sorting!.Clone();
         for (var i = 0; i < reversed.Length; i++)
         {
             ref var key = ref reversed[i];

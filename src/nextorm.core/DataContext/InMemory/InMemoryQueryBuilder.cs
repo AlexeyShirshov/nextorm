@@ -247,14 +247,6 @@ internal static class InMemoryQueryBuilder
             throw new NotSupportedException($"Aggregate '{asyncAggregateName}' over an async source is not supported by the in-memory provider.");
         if (queryCommand.GroupBy is not null)
             throw new NotSupportedException("GroupBy over an async source is not supported by the in-memory provider.");
-        if (queryCommand.Sorting is not null)
-        {
-            // An async source cannot be sorted lazily without buffering; wrap it in an iterator that
-            // materialises once and then serves the ordered rows. The raw source is cached above so a
-            // repeat call does not wrap an already-wrapped sequence.
-            var ordered = InMemoryOrdering.OrderAsyncEnumerable(context, asyncData, queryCommand, cancellationToken, context.SortingSelectorCache);
-            return CreateEnumeratorAdapter(context, queryCommand, cacheEntry, ordered.GetAsyncEnumerator(cancellationToken), @params);
-        }
         return CreateEnumeratorAdapter(context, queryCommand, cacheEntry, asyncData.GetAsyncEnumerator(cancellationToken), @params);
 
     next:
@@ -441,6 +433,9 @@ internal static class InMemoryQueryBuilder
 
             return new InMemoryScalarEnumerator<TResult>((TResult)aggregateValue!);
         }
+
+        if (queryCommand.Sorting is { Length: > 0 })
+            enumerator = InMemoryOrdering.OrderEnumerator(context, enumerator, queryCommand);
 
         return new InMemoryEnumeratorAdapter<TResult, TEntity>(compiledQuery, enumerator, queryCommand.IsDistinct);
     }

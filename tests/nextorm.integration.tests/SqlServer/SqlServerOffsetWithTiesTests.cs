@@ -177,6 +177,12 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
             var scores = context.From(command).OrderBy(row => row.Score).Select(row => row.Score).ToArray();
             scores.Should().Equal(10, 20, 20);
             command.AsQueryable().Select(row => row.Score).ToQueryCommand().ToArray().Should().Equal(scores);
+            command.AsQueryable().OrderByDescending(row => row.Id).ToArray().Select(row => row.Id)
+                .Should().Equal(3, 2, 1);
+
+            var page = context.From<Ss16Tie>().AsQueryable().OrderBy(row => row.Id).Skip(1).Take(3);
+            page.Reverse().Select(row => row.Id).ToArray().Should().Equal(4, 3, 2);
+            page.ElementAt(^2).Id.Should().Be(3);
 
             var unpaged = context.From<Ss16Tie>().Select(row => new { row.Score, row.Id })
                 .AsQueryable().OrderBy(row => row.Id).Select(row => row.Score);

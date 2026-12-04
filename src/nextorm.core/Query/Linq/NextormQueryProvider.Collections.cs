@@ -201,6 +201,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
         while (beforeProjection is MethodCallExpression outerWindow
             && (IsOperator(outerWindow, TakeDefinition) || IsOperator(outerWindow, SkipDefinition)))
             beforeProjection = outerWindow.Arguments[0];
+        while (beforeProjection is MethodCallExpression outerFilter && IsOperator(outerFilter, WhereDefinition))
+            beforeProjection = outerFilter.Arguments[0];
 
         if (beforeProjection is MethodCallExpression select && IsOperator(select, SelectDefinition))
         {
@@ -228,29 +230,32 @@ internal sealed partial class NextormQueryProvider<TEntity>
         }
 
         var ordering = new Stack<Sorting>();
+        var inner = Expression.Parameter(typeof(TCollection), "inner");
+        var predicates = new Stack<Expression>();
         var hasPrimaryOrder = false;
-        while (source is MethodCallExpression order && IsOrdering(order))
+        while (source is MethodCallExpression operation)
         {
+            if (IsOperator(operation, WhereDefinition))
+            {
+                var predicate = GetCollectionLambda<Func<TCollection, bool>>(operation.Arguments[1]);
+                predicates.Push(JoinIntoSpecHelpers.ReplaceParameter(predicate.Body, predicate.Parameters[0], inner));
+                source = operation.Arguments[0];
+                continue;
+            }
+            if (!IsOrdering(operation))
+                break;
+
             if (hasPrimaryOrder)
                 throw new NotSupportedException("SQL SelectMany supports one inner OrderBy clause followed by ThenBy clauses.");
-            hasPrimaryOrder = IsPrimaryOrdering(order);
-            var key = (LambdaExpression)((UnaryExpression)order.Arguments[1]).Operand;
+            hasPrimaryOrder = IsPrimaryOrdering(operation);
+            var key = (LambdaExpression)((UnaryExpression)operation.Arguments[1]).Operand;
             if (new UsesParameter(collection.Parameters[0]).Check(key.Body))
                 throw new NotSupportedException("SQL SelectMany inner sorting keys cannot reference the outer row.");
             var boxed = Expression.Lambda<Func<TCollection, object?>>(Expression.Convert(key.Body, typeof(object)), key.Parameters);
-            var direction = IsOperator(order, OrderByDescendingDefinition) || IsOperator(order, ThenByDescendingDefinition)
+            var direction = IsOperator(operation, OrderByDescendingDefinition) || IsOperator(operation, ThenByDescendingDefinition)
                 ? OrderDirection.Desc : OrderDirection.Asc;
             ordering.Push(new Sorting(boxed) { Direction = direction });
-            source = order.Arguments[0];
-        }
-
-        var inner = Expression.Parameter(typeof(TCollection), "inner");
-        var predicates = new Stack<Expression>();
-        while (source is MethodCallExpression filter && IsOperator(filter, WhereDefinition))
-        {
-            var predicate = GetCollectionLambda<Func<TCollection, bool>>(filter.Arguments[1]);
-            predicates.Push(JoinIntoSpecHelpers.ReplaceParameter(predicate.Body, predicate.Parameters[0], inner));
-            source = filter.Arguments[0];
+            source = operation.Arguments[0];
         }
 
         if (ReadCapturedSource(source) is not IQueryable<TCollection> { Provider: INextormQueryProvider provider } query)
@@ -332,26 +337,58 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var projection = GetCollectionLambda<Func<TInner, TCollection>>(select.Arguments[1]);
         var body = JoinIntoSpecHelpers.ReplaceParameter(result.Body, result.Parameters[0], outer);
-        body = projection.Body is NewExpression { Members: not null } constructor
-            ? new BindGroupJoinCarrier(result.Parameters[1], constructor).Visit(body)
-            : body;
-        body = JoinIntoSpecHelpers.ReplaceParameter(body, result.Parameters[1], projection.Body);
+        body = InlineCollectionProjection(body, result.Parameters[1], projection.Body);
         return TranslateSqlSelectMany(left, outerSorting,
-            Expression.Lambda<Func<TInput, IEnumerable<TInner>>>(MoveCollectionPaging<TInner>(source, select), outer),
+            Expression.Lambda<Func<TInput, IEnumerable<TInner>>>(MoveCollectionOperators(source, select, projection), outer),
             Expression.Lambda<Func<TInput, TInner, TResult>>(body, outer, projection.Parameters[0]));
     }
 
-    private static Expression MoveCollectionPaging<TInner>(Expression source, MethodCallExpression select)
+    private static Expression InlineCollectionProjection(Expression body, ParameterExpression parameter, Expression projection)
+    {
+        if (projection is NewExpression { Members: not null } constructor)
+            body = new BindGroupJoinCarrier(parameter, constructor).Visit(body);
+
+        return JoinIntoSpecHelpers.ReplaceParameter(body, parameter, projection);
+    }
+
+    private static Expression MoveCollectionOperators<TInner, TCollection>(
+        Expression source, MethodCallExpression select, Expression<Func<TInner, TCollection>> projection)
     {
         if (source == select)
             return select.Arguments[0];
 
-        // A projection changes each match's value without changing its position in the window.
-        var window = (MethodCallExpression)source;
-        var input = MoveCollectionPaging<TInner>(window.Arguments[0], select);
-        return Expression.Call(window.Method.GetGenericMethodDefinition().MakeGenericMethod(typeof(TInner)),
-            input, window.Arguments[1]);
+        var operation = (MethodCallExpression)source;
+        var input = MoveCollectionOperators(operation.Arguments[0], select, projection);
+        var argument = operation.Arguments[1];
+        if (IsOperator(operation, WhereDefinition))
+        {
+            // The predicate and the outer SELECT can each evaluate the projection.
+            // Only substitute expressions that are safe to evaluate twice.
+            var canInline = projection.Body is NewExpression { Members: not null } constructor
+                ? constructor.Arguments.All(CanInlineFilteredCollectionValue)
+                : CanInlineFilteredCollectionValue(projection.Body);
+            if (!canInline)
+                throw new NotSupportedException("SQL SelectMany filters over projected values require column expressions without function calls.");
+
+            var predicate = GetCollectionLambda<Func<TCollection, bool>>(argument);
+            var body = InlineCollectionProjection(predicate.Body, predicate.Parameters[0], projection.Body);
+            argument = Expression.Quote(Expression.Lambda<Func<TInner, bool>>(body, projection.Parameters));
+        }
+
+        return Expression.Call(operation.Method.GetGenericMethodDefinition().MakeGenericMethod(typeof(TInner)), input, argument);
     }
+
+    private static bool CanInlineFilteredCollectionValue(Expression expression) => expression switch
+    {
+        ParameterExpression or ConstantExpression => true,
+        MemberExpression { Expression: { } owner } => CanInlineFilteredCollectionValue(owner),
+        UnaryExpression { Method: null } unary => CanInlineFilteredCollectionValue(unary.Operand),
+        BinaryExpression { Method: null, Conversion: null } binary =>
+            CanInlineFilteredCollectionValue(binary.Left) && CanInlineFilteredCollectionValue(binary.Right),
+        ConditionalExpression conditional => CanInlineFilteredCollectionValue(conditional.Test)
+            && CanInlineFilteredCollectionValue(conditional.IfTrue) && CanInlineFilteredCollectionValue(conditional.IfFalse),
+        _ => false
+    };
 
     private static QueryCommand<TResult> ProjectCollectionJoin<TInput, TCollection, TResult>(
         JoinedEntityBuilder<TInput, TCollection> joined, Expression<Func<TInput, TCollection, TResult>> result,

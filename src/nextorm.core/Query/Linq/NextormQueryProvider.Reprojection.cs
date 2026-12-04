@@ -13,15 +13,14 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (context is InMemoryDataContext || input.Sorting is not { Length: > 0 } sorting)
             return context.From(input);
 
-        outputSorting = new Sorting[sorting.Length];
-        for (var i = 0; i < sorting.Length; i++)
-        {
-            var key = BindDerivedSortKey<T>(input.ProjectionExpression, sorting[i]);
-            outputSorting[i] = new Sorting(key, sorting[i].NullsPosition) { Direction = sorting[i].Direction };
-        }
-
+        outputSorting = BindDerivedSorting(input, sorting);
         return context.From(WithoutPresentationOrder(input));
     }
+
+    private static Sorting[] BindDerivedSorting<T>(QueryCommand<T> input, Sorting[] sorting) =>
+        Array.ConvertAll(sorting, sort =>
+            new Sorting(BindDerivedSortKey<T>(input.ProjectionExpression, sort), sort.NullsPosition)
+            { Direction = sort.Direction });
 
     private static QueryCommand<T> WithoutPresentationOrder<T>(QueryCommand<T> input)
     {
@@ -87,6 +86,15 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var context = input.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
         return ReadDerived(context.From(input), input);
+    }
+
+    private static QueryCommand<TResult> WrapOrderedPage<TResult>(QueryCommand<TResult> input)
+    {
+        var result = WrapResult(input);
+        if (input.Sorting is { Length: > 0 } sorting)
+            result.SetSorting(BindDerivedSorting(input, sorting));
+
+        return result;
     }
 
     private static QueryCommand<TResult> ExportEmpty<TResult>(QueryCommand<TResult> input)

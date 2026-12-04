@@ -227,11 +227,6 @@ public partial class InMemoryDataContext : IDataContext
     private IEnumerable<TEntity> ApplyOrdering<TEntity>(IEnumerable<TEntity> data, QueryCommand queryCommand)
         => InMemoryOrdering.ApplyOrdering(this, data, queryCommand, _sortingSelectorCache);
 
-    private IAsyncEnumerable<TEntity> OrderAsyncEnumerable<TEntity>(
-        IAsyncEnumerable<TEntity> source,
-        QueryCommand queryCommand,
-        CancellationToken cancellationToken)
-        => InMemoryOrdering.OrderAsyncEnumerable(this, source, queryCommand, cancellationToken, _sortingSelectorCache);
 #if !PARAM_CONDITION
     private Func<TEntity, bool>? GetCondition<TEntity>(Expression? condition, object[] @params)
     {

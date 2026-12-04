@@ -581,11 +581,11 @@ predicate overloads use the same shapes as `Where`. These row operators don't ap
 to set operations or to native pages with ties. Unsupported shapes, including
 indexed overloads, are not evaluated using LINQ to Objects.
 
-Use `Reverse`, `Last`, and `LastOrDefault` on queries that have an explicit
-order and no paging. `ElementAt` and `ElementAtOrDefault` also require
-explicit ordering. An index from the start can address an existing page;
-an index from the end requires an unpaged query. Use enough sort keys to
-make the order deterministic.
+Use `Reverse`, `Last`, `LastOrDefault`, `ElementAt`, and `ElementAtOrDefault`
+on queries with an explicit order. After `Skip` or `Take`, `OrderBy` and
+`Reverse` reorder the selected rows, and positional operators count from the
+start or end of that page. Keep the original sort keys available in the
+page's result and use enough keys to make the order deterministic.
 
 Use `Any()` to check whether a root, a filtered root, or a projection contains
 rows. Use `Any(predicate)` and `All(predicate)` to
@@ -650,7 +650,9 @@ available:
   row, this form requires a database dialect with `APPLY` or `LATERAL`.
 - To project matches in the collection selector, place `Select` after the
   filter and ordering, before or after paging. The projection can refer to
-  the outer row.
+  the outer row. When the projection uses columns, constants, or simple
+  expressions without function calls, you can add `Where` after `Select`
+  and before any paging in the collection selector.
 - To flatten a `GroupJoin`, carry the group in an anonymous projection and use
   `SelectMany` over that group. Add `DefaultIfEmpty()` to translate the
   combination to a left join.

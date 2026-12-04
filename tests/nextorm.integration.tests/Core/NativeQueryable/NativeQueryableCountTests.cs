@@ -1020,6 +1020,20 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             all.SelectMany(left => all.Where(right => right.Id > left.Id).Select(right => right.Id - left.Id))
                 .ToArray().Should().BeEquivalentTo([1, 1, 2]);
             observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("join");
+            observer.Commands.Clear();
+
+            all.OrderBy(left => left.Id).SelectMany(left => all.OrderByDescending(right => right.Id)
+                    .Where(right => right.Id > left.Id)
+                    .Select(right => new { Score = left.Id * 10 + right.Id })
+                    .Where(value => value.Score != 13),
+                (_, value) => value.Score).ToArray().Should().Equal(12, 23);
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("join");
+            observer.Commands.Clear();
+
+            FluentActions.Invoking(() => all.SelectMany(left => all.Where(right => right.Id > left.Id)
+                    .Select(_ => Guid.NewGuid()).Where(value => value != Guid.Empty)).ToArray())
+                .Should().Throw<NotSupportedException>().WithMessage("*without function calls*");
+            observer.Commands.Should().BeEmpty();
         });
     }
 
@@ -1203,6 +1217,32 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             ordered.ElementAtOrDefault(-1).Should().BeNull();
             ordered.ElementAtOrDefault(^0).Should().BeNull();
             observer.Commands.Should().BeEmpty();
+        });
+    }
+
+    [Fact]
+    public void OrderingAndFromEndTerminalsOperateInsideTheSelectedPage()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5), (6);";
+            setup.ExecuteNonQuery();
+
+            var mappedPage = source.AsQueryable().OrderByDescending(row => row.Id).Skip(1).Take(3);
+            mappedPage.OrderBy(row => row.Id % 2).Select(row => row.Id).ToArray().Should().Equal(4, 5, 3);
+
+            var page = mappedPage.Select(row => new { row.Id });
+            page.OrderBy(row => row.Id % 2).ThenBy(row => row.Id)
+                .ToQueryCommand().ToArray().Select(row => row.Id).Should().Equal(4, 3, 5);
+            page.Reverse().ToArray().Select(row => row.Id).Should().Equal(3, 4, 5);
+            page.Last().Id.Should().Be(3);
+            page.ElementAt(^2).Id.Should().Be(4);
+            page.ElementAtOrDefault(^4).Should().BeNull();
+            page.ToArray().Select(row => row.Id).Should().Equal(5, 4, 3);
+
+            observer.Commands.Should().HaveCount(6).And.OnlyContain(sql =>
+                sql.Contains("ORDER BY", StringComparison.OrdinalIgnoreCase)
+                && sql.Contains("LIMIT", StringComparison.OrdinalIgnoreCase));
         });
     }
 
