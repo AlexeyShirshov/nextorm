@@ -37,9 +37,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private QueryCommand<TResult> TranslateDefaultIfEmpty<TResult>(MethodCallExpression call)
     {
         var input = TranslateCommandSource<TResult>(call.Arguments[0], out var isEmpty);
-        if (input.DataContext is not { } context || context is InMemoryDataContext
-            || !RawMapperFactory.IsScalarType(typeof(TResult)))
-            throw new NotSupportedException("NextORM LINQ DefaultIfEmpty requires a scalar SQL projection.");
+        if (input.DataContext is not { } context || context is InMemoryDataContext)
+            throw new NotSupportedException("NextORM LINQ DefaultIfEmpty requires a SQL source.");
 
         TResult fallback = default!;
         if (call.Arguments.Count == 2)
@@ -51,11 +50,25 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 fallback = (TResult)literal.Value;
         }
 
-        var seed = context.FromSql("select 1 as nextorm_seed");
         if (isEmpty)
             input = ExportEmpty(input);
 
         var source = DerivePreservingOrder(input, out var sorting);
+        var seed = context.FromSql("select 1 as nextorm_seed");
+        if (!RawMapperFactory.IsScalarType(typeof(TResult)))
+        {
+            // Whole-entity join materialization treats an all-NULL row as missing. A
+            // non-nullable mapped key ensures a real row cannot look like that padding.
+            if (fallback is not null || typeof(TResult).IsValueType || !HasMappedEntityKey<TResult>())
+                throw new NotSupportedException(
+                    "NextORM LINQ DefaultIfEmpty requires a scalar projection or a mapped entity with a non-nullable key and a null default.");
+
+            var entity = ProjectCollectionJoin(seed.LeftJoin(ReadDerived(source, input), static (_, _) => true),
+                static (_, value) => value, null, sorting ?? [], preserveLeft: true);
+            entity.NeedsOuterJoinNullSettings = true;
+            return entity;
+        }
+
         var marked = source.Select(static value => new DefaultIfEmptyRow<TResult> { Value = value, Present = 1 });
         var result = seed.LeftJoin(marked, static (_, _) => true)
             .Select(row => row.Item2.Present == 1 ? row.Item2.Value : fallback);
@@ -75,6 +88,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         return result;
     }
+
+    private static bool HasMappedEntityKey<T>() =>
+        DataContextCache.Metadata.TryGetValue(typeof(T), out var metadata)
+        && metadata.Properties.Any(static property =>
+            property.IsKey && property.PropertyInfo.PropertyType is { IsValueType: true } type
+            && Nullable.GetUnderlyingType(type) is null);
 
     private sealed class DefaultIfEmptyRow<T>
     {

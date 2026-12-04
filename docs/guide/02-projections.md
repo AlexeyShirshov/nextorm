@@ -644,6 +644,9 @@ when the query has no rows. Pass `DefaultIfEmpty(value)` to choose that value.
 A row whose value is SQL `NULL` still counts as a row and keeps its value.
 If the query is ordered, keep its sort keys available in the scalar projection.
 
+For a mapped reference-type entity with a non-nullable value-type key, use
+`DefaultIfEmpty()` to return one `null` when the query has no rows.
+
 Use `Join`, `LeftJoin`, or `RightJoin` without a custom comparer to match native
 sources from the same data context and project the joined rows. Use a scalar key
 or a flat anonymous object of scalar key components. You can join projections as

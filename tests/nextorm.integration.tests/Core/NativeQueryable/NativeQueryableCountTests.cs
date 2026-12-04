@@ -395,6 +395,27 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void StandaloneDefaultIfEmptyPreservesMappedRowsAndMaterializesMissingRowsAsNull()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (0), (1), (2);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable().OrderByDescending(row => row.Id);
+            var defaults = rows.DefaultIfEmpty();
+            defaults.ToQueryCommand().ToArray().Select(row => row!.Id).Should().Equal(2, 1, 0);
+            defaults.Last()!.Id.Should().Be(0);
+            defaults.Select(row => row!.Id).ToArray().Should().Equal(2, 1, 0);
+
+            rows.Where(row => row.Id > 2).DefaultIfEmpty().Single().Should().BeNull();
+            rows.Take(0).DefaultIfEmpty(null).ToQueryCommand().ToArray().Should().Equal([(ISimpleEntity?)null]);
+            observer.Commands.Should().HaveCount(5).And.OnlyContain(sql =>
+                sql.Contains("left join", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    [Fact]
     public void CommandBackedScalarTerminalsKeepOnlyRowSelectingOrder()
     {
         WithSource((source, observer, setup) =>

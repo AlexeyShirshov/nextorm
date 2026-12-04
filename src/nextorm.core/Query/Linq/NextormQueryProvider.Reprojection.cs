@@ -109,6 +109,10 @@ internal sealed partial class NextormQueryProvider<TEntity>
             else if (body is not null)
                 columns = [(body, row)];
         }
+        else if (IsWholeMappedJoinItem<T>(projection))
+        {
+            columns = [(projection!.Body, row)];
+        }
 
         if (output is null && columns is not null && key?.Parameters is [var source] && expression is not null)
         {
@@ -147,11 +151,19 @@ internal sealed partial class NextormQueryProvider<TEntity>
         EntityBuilder<TResult> source, QueryCommand<TResult> input)
     {
         if (RawMapperFactory.IsScalarType(typeof(TResult)) || input.ProjectionExpression is null
-            || input.ProjectionExpression.Body is ParameterExpression)
+            || input.ProjectionExpression.Body is ParameterExpression
+            || IsWholeMappedJoinItem<TResult>(input.ProjectionExpression))
             return source.ToCommand();
 
         return source.Select(Reproject<TResult>(input.ProjectionExpression.Body));
     }
+
+    private static bool IsWholeMappedJoinItem<T>(LambdaExpression? projection) =>
+        projection?.Body is MemberExpression { Expression: ParameterExpression input } member
+        && member.Type == typeof(T)
+        && typeof(IProjection).IsAssignableFrom(input.Type)
+        && DataContextCache.Metadata.TryGetValue(typeof(T), out var metadata)
+        && metadata.Properties.Count > 0;
 
     private static QueryCommand<TResult> WrapResult<TResult>(QueryCommand<TResult> input)
     {
