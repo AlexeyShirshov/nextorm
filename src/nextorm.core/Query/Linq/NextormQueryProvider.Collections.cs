@@ -26,6 +26,9 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private static readonly MethodInfo EnumerableDefaultIfEmptyDefinition =
         ((MethodCallExpression)((Expression<Func<IEnumerable<TEntity>, IEnumerable<TEntity?>>>)
             (rows => Enumerable.DefaultIfEmpty(rows))).Body).Method.GetGenericMethodDefinition();
+    private static readonly MethodInfo EnumerableDefaultIfEmptyValueDefinition =
+        ((MethodCallExpression)((Expression<Func<IEnumerable<TEntity>, TEntity, IEnumerable<TEntity>>>)
+            ((rows, value) => Enumerable.DefaultIfEmpty(rows, value))).Body).Method.GetGenericMethodDefinition();
 
     private static bool IsCollectionOperator(MethodCallExpression call) =>
         IsOperator(call, SelectManyDefinition) || IsOperator(call, SelectManyResultDefinition)
@@ -368,9 +371,18 @@ internal sealed partial class NextormQueryProvider<TEntity>
         Expression<Func<TInput, TCollection, TResult>> result)
     {
         var source = TypeFacts.UnwrapConvert(collection.Body);
-        var preserveLeft = source is MethodCallExpression defaultIfEmpty && IsOperator(defaultIfEmpty, DefaultIfEmptyDefinition);
-        if (preserveLeft)
-            source = ((MethodCallExpression)source).Arguments[0];
+        var outer = collection.Parameters[0];
+        var preserveLeft = false;
+        Expression? fallback = null;
+        if (source is MethodCallExpression defaultIfEmpty &&
+            (IsStandaloneDefaultIfEmpty(defaultIfEmpty) || IsOperator(defaultIfEmpty, EnumerableDefaultIfEmptyDefinition)
+                || IsOperator(defaultIfEmpty, EnumerableDefaultIfEmptyValueDefinition)))
+        {
+            preserveLeft = true;
+            source = TypeFacts.UnwrapConvert(defaultIfEmpty.Arguments[0]);
+            if (defaultIfEmpty.Arguments.Count == 2)
+                fallback = defaultIfEmpty.Arguments[1];
+        }
 
         var beforeProjection = source;
         while (beforeProjection is MethodCallExpression outerWindow
@@ -382,17 +394,20 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         if (beforeProjection is MethodCallExpression select && IsOperator(select, SelectDefinition))
         {
-            Func<EntityBuilder<TInput>, Sorting[]?, Expression, MethodCallExpression, ParameterExpression, bool,
+            Func<EntityBuilder<TInput>, Sorting[]?, Expression, MethodCallExpression, ParameterExpression, bool, Expression?,
                 Expression<Func<TInput, TCollection, TResult>>, QueryCommand<TResult>> project =
                 TranslateProjectedSqlCollection<TInput, TCollection, TCollection, TResult>;
             return project.Method.GetGenericMethodDefinition()
                 .MakeGenericMethod(typeof(TInput), select.Method.GetGenericArguments()[0], typeof(TCollection), typeof(TResult))
-                .CreateDelegate<Func<EntityBuilder<TInput>, Sorting[]?, Expression, MethodCallExpression, ParameterExpression, bool,
+                .CreateDelegate<Func<EntityBuilder<TInput>, Sorting[]?, Expression, MethodCallExpression, ParameterExpression, bool, Expression?,
                     Expression<Func<TInput, TCollection, TResult>>, QueryCommand<TResult>>>()
-                (left, outerSorting, source, select, collection.Parameters[0], preserveLeft, result);
+                (left, outerSorting, source, select, outer, preserveLeft, fallback, result);
         }
 
-        var outer = collection.Parameters[0];
+        if (fallback is not null)
+            return TranslateDefaultedSqlProjection(left, outerSorting, source, outer,
+                static (TCollection value) => value, result, fallback);
+
         var (right, innerFilter, ordering, limit, offset, isEmpty) = ReadSqlCollection<TCollection>(left.DataProvider, source, outer);
         var match = innerFilter.Body;
         var inner = innerFilter.Parameters[0];
@@ -547,13 +562,13 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static QueryCommand<TResult> TranslateProjectedSqlCollection<TInput, TInner, TCollection, TResult>(
         EntityBuilder<TInput> left, Sorting[]? outerSorting, Expression source, MethodCallExpression select, ParameterExpression outer,
-        bool preserveLeft,
+        bool preserveLeft, Expression? fallback,
         Expression<Func<TInput, TCollection, TResult>> result)
     {
         var projection = GetCollectionLambda<Func<TInner, TCollection>>(select.Arguments[1]);
         var input = MoveCollectionOperators(source, select, projection);
         if (preserveLeft)
-            return TranslateDefaultedSqlProjection(left, outerSorting, input, outer, projection, result);
+            return TranslateDefaultedSqlProjection(left, outerSorting, input, outer, projection, result, fallback);
 
         var body = JoinIntoSpecHelpers.ReplaceParameter(result.Body, result.Parameters[0], outer);
         body = InlineProjection(body, result.Parameters[1], projection.Body);
@@ -564,7 +579,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static QueryCommand<TResult> TranslateDefaultedSqlProjection<TInput, TInner, TCollection, TResult>(
         EntityBuilder<TInput> left, Sorting[]? outerSorting, Expression source, ParameterExpression outer,
-        Expression<Func<TInner, TCollection>> projection, Expression<Func<TInput, TCollection, TResult>> result)
+        Expression<Func<TInner, TCollection>> projection, Expression<Func<TInput, TCollection, TResult>> result,
+        Expression? fallback)
     {
         if (!RawMapperFactory.IsScalarType(typeof(TCollection)))
             throw new NotSupportedException("SQL SelectMany supports DefaultIfEmpty after scalar projections only.");
@@ -572,6 +588,15 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var (right, filter, ordering, limit, offset, isEmpty) = ReadSqlCollection<TInner>(left.DataProvider, source, outer);
         if (isEmpty)
         {
+            if (fallback is not null)
+            {
+                var value = JoinIntoSpecHelpers.ReplaceParameter(fallback, outer, result.Parameters[0]);
+                var body = JoinIntoSpecHelpers.ReplaceParameter(result.Body, result.Parameters[1], value);
+                var defaulted = left.Select(Expression.Lambda<Func<TInput, TResult>>(body, result.Parameters[0]));
+                defaulted.SetSorting(outerSorting);
+                return defaulted;
+            }
+
             var context = right.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
             var empty = context.From(ExportEmpty(right)).Select(static _ => default(TCollection)!);
             return ProjectCollectionJoin(left.LeftJoin(empty, static (_, _) => true), result, outerSorting, [], preserveLeft: true);
@@ -588,8 +613,9 @@ internal sealed partial class NextormQueryProvider<TEntity>
             rightSource = rightSource.Page(limit ?? 0, offset);
         }
 
-        if (projectedSorting is null)
-            return ProjectOrderedDefaultedCollection(left, outerSorting, rightSource, filter, outer, projection, result, sorting);
+        if (fallback is not null || projectedSorting is null)
+            return ProjectMarkedDefaultedCollection(left, outerSorting, rightSource, filter, outer, projection, result,
+                limit == 1 ? [] : sorting, fallback);
 
         return JoinDefaultedProjection(left, outerSorting, rightSource, filter, outer, projection, result, projectedSorting);
     }
@@ -617,34 +643,53 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return ProjectCollectionJoin(left.OuterApply(applied), result, outerSorting, projectedSorting, preserveLeft: true);
     }
 
-    private static QueryCommand<TResult> ProjectOrderedDefaultedCollection<TInput, TInner, TCollection, TResult>(
+    private static QueryCommand<TResult> ProjectMarkedDefaultedCollection<TInput, TInner, TCollection, TResult>(
         EntityBuilder<TInput> left, Sorting[]? outerSorting, EntityBuilder<TInner> rightSource,
         Expression<Func<TInner, bool>> filter, ParameterExpression outer,
-        Expression<Func<TInner, TCollection>> projection, Expression<Func<TInput, TCollection, TResult>> result, Sorting[] sorting)
+        Expression<Func<TInner, TCollection>> projection, Expression<Func<TInput, TCollection, TResult>> result,
+        Sorting[] sorting, Expression? fallback)
     {
         Expression<Func<TCollection, WindowOrder[], OrderedCollectionValue<TCollection>>> template =
             (value, order) => new OrderedCollectionValue<TCollection>
             {
                 Value = value,
+                Present = 1,
                 Position = SqlFunctions.Sql.row_number().Over(order, null)
             };
         var keys = Expression.NewArrayInit(typeof(WindowOrder), BuildCollectionWindowOrder(sorting, projection.Parameters[0]));
-        var projectedBody = JoinIntoSpecHelpers.ReplaceParameter(template.Body, template.Parameters[0], projection.Body);
+        var initializer = (MemberInitExpression)template.Body;
+        var projectedBody = JoinIntoSpecHelpers.ReplaceParameter(initializer.Update(initializer.NewExpression,
+            initializer.Bindings.Where(binding => binding.Member.Name switch
+            {
+                nameof(OrderedCollectionValue<TCollection>.Present) => fallback is not null,
+                nameof(OrderedCollectionValue<TCollection>.Position) => sorting.Length > 0,
+                _ => true
+            })), template.Parameters[0], projection.Body);
         projectedBody = JoinIntoSpecHelpers.ReplaceParameter(projectedBody, template.Parameters[1], keys);
         var ranked = Expression.Lambda<Func<TInner, OrderedCollectionValue<TCollection>>>(projectedBody, projection.Parameters);
 
         var match = Expression.Parameter(typeof(OrderedCollectionValue<TCollection>), "match");
         var value = Expression.Property(match, nameof(OrderedCollectionValue<TCollection>.Value));
-        var resultBody = JoinIntoSpecHelpers.ReplaceParameter(result.Body, result.Parameters[1], DefaultMissingScalar(value));
+        Expression selected = DefaultMissingScalar(value);
+        if (fallback is not null)
+        {
+            var present = Expression.Property(match, nameof(OrderedCollectionValue<TCollection>.Present));
+            var defaultValue = JoinIntoSpecHelpers.ReplaceParameter(fallback, outer, result.Parameters[0]);
+            selected = Expression.Condition(Expression.Equal(present, Expression.Constant(1)), value, defaultValue);
+        }
+
+        var resultBody = JoinIntoSpecHelpers.ReplaceParameter(result.Body, result.Parameters[1], selected);
         var resultSelector = Expression.Lambda<Func<TInput, OrderedCollectionValue<TCollection>, TResult>>(
             resultBody, result.Parameters[0], match);
         Expression<Func<OrderedCollectionValue<TCollection>, object?>> position = row => row.Position;
-        return JoinDefaultedProjection(left, outerSorting, rightSource, filter, outer, ranked, resultSelector, [new Sorting(position)]);
+        return JoinDefaultedProjection(left, outerSorting, rightSource, filter, outer, ranked, resultSelector,
+            sorting.Length > 0 ? [new Sorting(position)] : []);
     }
 
     private sealed class OrderedCollectionValue<T>
     {
         public T Value { get; init; } = default!;
+        public int Present { get; init; }
         public int Position { get; init; }
     }
 

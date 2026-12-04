@@ -1647,6 +1647,30 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SelectManyUsesExplicitScalarDefaultsOnlyForMissingRows()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var ordered = rows.OrderBy(row => row.Id);
+            ordered.Take(1).SelectMany(_ => rows.OrderByDescending(row => row.Id)
+                    .Select(row => row.Id == 2 ? (int?)null : row.Id * 10).DefaultIfEmpty(99))
+                .ToQueryCommand().ToArray().Should().Equal(30, null, 10);
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("ROW_NUMBER");
+
+            IEnumerable<int> empty = rows.Where(row => row.Id < 0).Select(row => row.Id);
+            var fallback = 9;
+            ordered.SelectMany(_ => empty.DefaultIfEmpty(fallback), (left, value) => left.Id + value)
+                .ToArray().Should().Equal(10, 11, 12);
+            ordered.SelectMany(left => rows.Select(row => row.Id).Take(0).DefaultIfEmpty(left.Id * 100))
+                .ToArray().Should().Equal(100, 200, 300);
+        });
+    }
+
+    [Fact]
     public void OuterJoinsPreserveUnmatchedRowsAndEmptyOperands()
     {
         WithSource((source, observer, setup) =>

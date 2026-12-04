@@ -298,6 +298,11 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                     (left, value) => new { left.Id, Match = value + 100 })
                 .ToQueryCommand().ToArray().Should().Equal(new { Id = 4, Match = 110 }, new { Id = 4, Match = 109 },
                     new { Id = 5, Match = 111 }, new { Id = 6, Match = 100 });
+
+            source.AsQueryable().OrderBy(row => row.Id).Skip(3)
+                .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => row.Id == 6 ? (int?)null : row.Id).Take(2).DefaultIfEmpty(-left.Id))
+                .ToQueryCommand().ToArray().Should().Equal(null, 5, null, -6);
         }
         finally
         {
