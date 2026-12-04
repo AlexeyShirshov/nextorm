@@ -617,9 +617,9 @@ native set operations. Keep the operands unordered and unpaged. You can
 nest set operations, or sort and page the combined result. To apply native
 operations to the combination, retrieve its command with `ToQueryCommand()`.
 
-Use `Join` without a custom comparer to match native sources from the same
-data context and project the joined rows. Use a scalar key or a flat
-anonymous object of scalar key components. You can join projections as
+Use `Join`, `LeftJoin`, or `RightJoin` without a custom comparer to match native
+sources from the same data context and project the joined rows. Use a scalar key
+or a flat anonymous object of scalar key components. You can join projections as
 well as mapped roots. The data context must support joins over the derived
 sources used by the provider.
 
@@ -632,12 +632,21 @@ Predicates over keys and supported aggregates run as `HAVING`. To enumerate `IGr
 objects in a SQL context, use a scalar key and a provider that supports
 window functions. When grouping a projection, use an element selector that
 returns a scalar. The database assigns each row to a group and NextORM
-buffers the groups for enumeration.
+buffers the groups for enumeration. To control the order in which groups and
+their elements are enumerated, order the source before `GroupBy` and keep the
+ordering keys available in its result.
 
-On `InMemoryDataContext`, non-indexed `SelectMany` and comparer-free
-`GroupJoin` use NextORM's native collection operations on mapped and
-projected sources. In a SQL context, use `SelectMany` with another unordered
-NextORM query captured in a local variable. Both queries must use the same
-context. NextORM generates a `CROSS JOIN`, or an inner `JOIN` if the collection
-selector applies `Queryable.Where` to the captured query. The `Where`
-predicate can refer to the outer row.
+On `InMemoryDataContext`, non-indexed `SelectMany` and comparer-free `GroupJoin`
+work on mapped and projected sources. In a SQL context, these forms are
+available:
+
+- Capture another NextORM query from the same context in a local variable and
+  return it from the `SelectMany` collection selector. Add `Queryable.Where` to
+  match rows against the outer row. Add `DefaultIfEmpty()` to keep unmatched outer
+  rows.
+- To page matches per outer row, place `Skip` or `Take` inside the collection
+  selector after the filter and ordering. If the filter refers to the outer
+  row, this form requires a database dialect with `APPLY` or `LATERAL`.
+- To flatten a `GroupJoin`, carry the group in an anonymous projection and use
+  `SelectMany` over that group. Add `DefaultIfEmpty()` to translate the
+  combination to a left join.

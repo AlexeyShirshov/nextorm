@@ -160,6 +160,37 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
         }
     }
 
+    [Fact]
+    public void NativeQueryableSelectManyAppliesALimitPerOuterRow()
+    {
+        CreateMarker();
+        try
+        {
+            var source = Context.From<Pg4Marker>();
+            var right = source.Select(row => new { row.Id }).AsQueryable();
+            var query = source.AsQueryable().OrderBy(row => row.Id)
+                .SelectMany(left => right.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id).Skip(1).Take(2).DefaultIfEmpty(),
+                    (left, row) => new { left.Id, Match = (int?)row!.Id });
+            var expected = new[]
+            {
+                new { Id = 1, Match = (int?)3 }, new { Id = 1, Match = (int?)2 },
+                new { Id = 2, Match = (int?)3 }, new { Id = 3, Match = (int?)null },
+                new { Id = 4, Match = (int?)null },
+            };
+
+            query.ToArray().Should().Equal(expected);
+            var command = query.ToQueryCommand();
+            var prepared = Prepare(command, storeInCache: true);
+            Rows(prepared).Should().Equal(expected);
+            Rows(prepared).Should().Equal(expected);
+            query.Count().Should().Be(expected.Length);
+        }
+        finally
+        {
+            DropMarker();
+        }
+    }
+
     /// <summary>The row-lock clause (mode/wait) is a descriptor dimension (RawShape 3726), live rows kept.</summary>
     [Fact]
     public void RowLockDifferential_WaitModes_ShouldCompareAndExecuteInsideATransaction()

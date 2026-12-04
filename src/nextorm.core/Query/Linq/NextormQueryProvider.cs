@@ -226,7 +226,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
     private static bool IsCommand(MethodCallExpression call) =>
         IsOperator(call, SelectDefinition) || IsOperator(call, DistinctDefinition) || IsOrdering(call)
         || IsOperator(call, SkipDefinition) || IsOperator(call, TakeDefinition) || IsOperator(call, WhereDefinition)
-        || IsOperator(call, JoinDefinition) || IsGroupResult(call)
+        || IsJoin(call) || IsGroupResult(call)
         || IsOperator(call, ReverseDefinition) || IsCollectionOperator(call) || GetSetOperation(call) != UnionType.None;
 
     private static bool IsPrimaryOrdering(MethodCallExpression call) =>
@@ -241,7 +241,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
     private static Type GetCommandElementType(MethodCallExpression call)
     {
         var types = call.Method.GetGenericArguments();
-        if (IsOperator(call, JoinDefinition) || IsOperator(call, GroupJoinDefinition))
+        if (IsJoin(call) || IsOperator(call, GroupJoinDefinition))
             return types[3];
         if (IsGroupResult(call))
             return types[^1];
@@ -282,6 +282,9 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
 
     private IQueryable<TResult> CreateCommandQuery<TResult>(MethodCallExpression call)
     {
+        if (IsSqlGroupJoinCarrier(call))
+            return new SqlGroupJoinCarrier<TResult>(this, call);
+
         var command = TranslateCommand<TResult>(call, out var isEmpty);
         if (IsOrdering(call))
             return new OrderedQuery<TResult>(this, call, command, isEmpty);
@@ -318,7 +321,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         if (IsOperator(call, SkipDefinition) || IsOperator(call, TakeDefinition))
             return TranslatePaging<TResult>(call, out isEmpty);
 
-        if (IsOperator(call, JoinDefinition))
+        if (IsJoin(call))
             return TranslateJoin<TResult>(call, out isEmpty);
 
         if (IsGroupResult(call))

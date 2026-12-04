@@ -763,6 +763,22 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void GroupEnumerationPreservesOrderInsideAndBetweenGroups()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+            var ordered = source.AsQueryable().OrderByDescending(row => row.Id).Take(4);
+            var groups = ordered.GroupBy(row => row.Id % 2, row => row.Id).ToArray();
+            groups.Select(group => group.Key).Should().Equal(1, 0);
+            groups[0].Should().Equal(5, 3);
+            groups[1].Should().Equal(4, 2);
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("dense_rank");
+        });
+    }
+
+    [Fact]
     public void GroupTerminalsEvaluatePredicatesAsHaving()
     {
         WithSource((source, observer, setup) =>
@@ -931,6 +947,95 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             var result = source.AsQueryable().SelectMany(left => right.Where(item => item.Id == left.Id));
             result.ToArray().Select(row => row.Id).Should().BeEquivalentTo(new[] { 1, 2, 3 });
             observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("join");
+        });
+    }
+
+    [Fact]
+    public void OuterJoinsPreserveUnmatchedRowsAndEmptyOperands()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+            var all = source.AsQueryable();
+            var filtered = all.Where(row => row.Id == 2);
+
+            all.LeftJoin(filtered, left => left.Id, right => right.Id,
+                (left, right) => new { left.Id, Match = (int?)right!.Id })
+                .OrderBy(row => row.Id).ToArray().Select(row => row.Match)
+                .Should().Equal(null, 2, null);
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("left join");
+            observer.Commands.Clear();
+
+            filtered.RightJoin(all, left => left.Id, right => right.Id,
+                (left, right) => new { right.Id, Match = (int?)left!.Id })
+                .OrderBy(row => row.Id).ToArray().Select(row => row.Match)
+                .Should().Equal(null, 2, null);
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("right join");
+
+            all.LeftJoin(filtered.Take(0), left => left.Id, right => right.Id, (left, right) => (int?)right!.Id)
+                .ToQueryCommand().ToArray().Should().Equal(new int?[] { null, null, null });
+            filtered.Take(0).RightJoin(all, left => left.Id, right => right.Id, (left, right) => (int?)left!.Id)
+                .ToQueryCommand().ToArray().Should().Equal(new int?[] { null, null, null });
+
+            var scalar = filtered.Select(right => right.Id);
+            all.LeftJoin(scalar, left => left.Id, id => id, (left, id) => left.Id * 10 + id)
+                .ToArray().Should().BeEquivalentTo(new[] { 10, 22, 30 });
+        });
+    }
+
+    [Fact]
+    public void SelectManyPreservesOrderingAndDefaultIfEmpty()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+            var all = source.AsQueryable();
+            var outer = all.OrderByDescending(row => row.Id).Take(2);
+            var result = outer.SelectMany(left => all.Where(right => right.Id > left.Id).OrderBy(right => right.Id).DefaultIfEmpty(),
+                (left, right) => new { left.Id, Match = (int?)right!.Id });
+            result.ToArray().Should().Equal(new { Id = 3, Match = (int?)null }, new { Id = 2, Match = (int?)3 });
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("left join");
+
+            var inner = all.OrderByDescending(row => row.Id).Take(2);
+            outer.SelectMany(_ => inner, (left, right) => left.Id * 10 + right.Id)
+                .ToQueryCommand().ToArray().Should().Equal(33, 32, 23, 22);
+
+            var ids = all.Select(row => row.Id);
+            outer.SelectMany(_ => ids.Where(id => id > 1).OrderByDescending(id => id).Take(2).Skip(1),
+                (left, id) => left.Id * 10 + id).ToArray().Should().Equal(32, 22);
+            outer.SelectMany(_ => ids.Take(1).Skip(1).DefaultIfEmpty(), (left, id) => left.Id * 10 + id)
+                .ToArray().Should().Equal(30, 20);
+        });
+    }
+
+    [Fact]
+    public void GroupJoinFlattensToInnerOrLeftJoin()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+            var all = source.AsQueryable();
+            var grouped = from left in all
+                          join right in all.Where(row => row.Id > 1) on left.Id equals right.Id into matches
+                          select new { left, matches };
+            observer.Commands.Should().BeEmpty();
+
+            grouped.SelectMany(group => group.matches, (group, row) => group.left.Id + row.Id)
+                .ToArray().Should().BeEquivalentTo(new[] { 4, 6 });
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf(" join ").And.NotContainEquivalentOf("left join");
+            observer.Commands.Clear();
+
+            var query = from entry in grouped
+                        from row in entry.matches.DefaultIfEmpty()
+                        select new { entry.left.Id, Match = (int?)row!.Id };
+            query.ToQueryCommand().ToArray().Should().BeEquivalentTo(new[]
+            {
+                new { Id = 1, Match = (int?)null }, new { Id = 2, Match = (int?)2 }, new { Id = 3, Match = (int?)3 },
+            });
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("left join");
         });
     }
 

@@ -183,12 +183,46 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
             unpaged.Count().Should().Be(6);
             unpaged.Any(score => score == 20).Should().BeTrue();
             unpaged.Min().Should().Be(10);
+            unpaged.GroupBy(score => score).Count().Should().Be(5);
+            unpaged.GroupBy(score => score, (score, group) => new { Score = score, Count = group.Count() })
+                .ToArray().Should().ContainSingle(row => row.Score == 20 && row.Count == 2);
 
             var grouped = command.AsQueryable().GroupBy(row => row.Score);
             grouped.Select(group => new { Score = group.Key, Count = group.Count() })
                 .ToQueryCommand().ToArray().Should().BeEquivalentTo(expected);
             grouped.Count().Should().Be(2);
             grouped.Any(group => group.Count() == 2).Should().BeTrue();
+        }
+        finally
+        {
+            DropFixture();
+        }
+    }
+
+    [Fact]
+    public void NativeQueryableSelectManyUsesCrossApplyForACorrelatedPage()
+    {
+        CreateFixture();
+        try
+        {
+            var context = (DataContext)_sut.DataProvider;
+            var source = context.From<Ss16Tie>();
+            var inner = source.Select(row => new { row.Id }).AsQueryable();
+            var query = source.AsQueryable().OrderBy(row => row.Id).Take(3)
+                .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id).Take(2),
+                    (left, right) => new { left.Id, Match = right.Id });
+            var expected = new[]
+            {
+                new { Id = 1, Match = 6 }, new { Id = 1, Match = 5 },
+                new { Id = 2, Match = 6 }, new { Id = 2, Match = 5 },
+                new { Id = 3, Match = 6 }, new { Id = 3, Match = 5 },
+            };
+
+            var prepared = context.GetPreparedQueryCommand(query.ToQueryCommand(), createEnumerator: false,
+                storeInCache: true, CancellationToken.None);
+            context.ToList(prepared).Should().Equal(expected);
+            context.ToList(prepared).Should().Equal(expected);
+            query.Count().Should().Be(expected.Length);
         }
         finally
         {

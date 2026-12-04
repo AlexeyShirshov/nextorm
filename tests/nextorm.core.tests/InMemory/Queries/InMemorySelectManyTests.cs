@@ -108,6 +108,21 @@ public class InMemorySelectManyTests
     }
 
     [Fact]
+    public void NativeQueryableOuterJoinsUseFilteredOperandsAndKeepDefaultValues()
+    {
+        var left = _sut.SimpleEntity.AsQueryable().Select(row => row.Id);
+        var right = left.Where(id => id == 2).Select(id => id + 1);
+        right.ToArray().Should().Equal(3);
+
+        left.LeftJoin(right, id => id + 1, id => id, (id, match) => id * 10 + match)
+            .ToQueryCommand().ToArray().Should().Equal(10, 23);
+        left.Take(0).RightJoin(right, id => id + 1, id => id, (match, id) => match * 10 + id)
+            .ToArray().Should().Equal(3);
+        left.LeftJoin(right, id => id == 1 ? (int?)null : id + 1, _ => (int?)null,
+            (id, match) => id * 10 + match).ToArray().Should().Equal(10, 20);
+    }
+
+    [Fact]
     public async Task NativeQueryableSelectManyComposesAfterProjectedAndPagedCommands()
     {
         var command = _sut.SimpleEntity.OrderBy(row => -row.Id).Select(row => row.Id).Page(1, 1);

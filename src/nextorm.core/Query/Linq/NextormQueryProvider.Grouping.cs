@@ -49,9 +49,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         MethodCallExpression grouping, LambdaExpression? predicate)
     {
         var key = GetCollectionLambda<Func<TInput, TKey>>(grouping.Arguments[1]);
-        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0]).GroupBy(key);
-        if (!source.Paging.IsEmpty)
-            throw new NotSupportedException("NextORM LINQ cannot group a paged source.");
+        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0], preserveOrder: false, out _).GroupBy(key);
 
         if (predicate is not null)
         {
@@ -83,29 +81,38 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private IQueryable CreateGrouping<TInput, TKey, TElement>(MethodCallExpression grouping) =>
         new GroupingQuery<TInput, TKey, TElement>(this, grouping);
 
-    private EntityBuilder<TInput> TranslateGroupingSource<TInput>(Expression input)
+    private EntityBuilder<TInput> TranslateGroupingSource<TInput>(
+        Expression input, bool preserveOrder, out Sorting[]? sorting)
     {
+        sorting = null;
         if (_rootCommand is null && typeof(TInput) == typeof(TEntity) && IsOwnedSource(input))
-            return (EntityBuilder<TInput>)(object)TranslateSource(input);
+        {
+            var source = (EntityBuilder<TInput>)(object)TranslateSource(input);
+            if (source.Paging.IsEmpty && source.Sorting is not { Count: > 0 })
+                return source;
+        }
 
         var command = TranslateCommandSource<TInput>(input, out var isEmpty);
+        if (isEmpty)
+            command = ExportEmpty(command);
+        if (preserveOrder)
+            return DerivePreservingOrder(command, out sorting);
+
         var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
-        return context.From(isEmpty ? ExportEmpty(command) : command);
+        return context.From(WithoutPresentationOrder(command));
     }
 
     private IEnumerable<IGrouping<TKey, TElement>> MaterializeGroups<TInput, TKey, TElement>(MethodCallExpression grouping)
     {
         var key = GetCollectionLambda<Func<TInput, TKey>>(grouping.Arguments[1]);
         var element = BindGroupElement<TInput>(grouping, key.Parameters[0]);
-        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0]);
-        if (!source.Paging.IsEmpty)
-            throw new NotSupportedException("NextORM LINQ cannot group a paged source.");
+        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0], preserveOrder: true, out var sorting);
 
         if (source.DataProvider is InMemoryDataContext)
         {
             Expression<Func<TElement, TKey, GroupRow<TKey, TElement>>> project = (row, value) =>
                 new GroupRow<TKey, TElement>(value, row, 0);
-            foreach (var group in ReadGroups(source, key, element, project, static row => ValueTuple.Create(row.Key)))
+            foreach (var group in ReadGroups(source, key, element, project, sorting, static row => ValueTuple.Create(row.Key)))
                 yield return group;
         }
         else
@@ -115,7 +122,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
             Expression<Func<TElement, TKey, GroupRow<TKey, TElement>>> project = (row, value) =>
                 new GroupRow<TKey, TElement>(value, row, SqlFunctions.Sql.dense_rank().Over(SqlFunctions.Sql.asc(() => value)));
-            foreach (var group in ReadGroups(source, key, element, project, static row => row.Rank))
+            foreach (var group in ReadGroups(source, key, element, project, sorting, static row => row.Rank))
                 yield return group;
         }
     }
@@ -125,12 +132,14 @@ internal sealed partial class NextormQueryProvider<TEntity>
         Expression<Func<TInput, TKey>> key,
         Expression element,
         Expression<Func<TElement, TKey, GroupRow<TKey, TElement>>> projection,
+        Sorting[]? sorting,
         Func<GroupRow<TKey, TElement>, TBucket> bucketKey)
         where TBucket : notnull
     {
         var body = JoinIntoSpecHelpers.ReplaceParameter(projection.Body, projection.Parameters[1], key.Body);
         body = JoinIntoSpecHelpers.ReplaceParameter(body, projection.Parameters[0], element);
         var command = source.Select(Expression.Lambda<Func<TInput, GroupRow<TKey, TElement>>>(body, key.Parameters));
+        command.SetSorting(sorting);
         var groups = new List<IGrouping<TKey, TElement>>();
         var buckets = new Dictionary<TBucket, MaterializedGroup<TKey, TElement>>();
         foreach (var row in command.ToEnumerable())
@@ -176,9 +185,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var key = GetCollectionLambda<Func<TInput, TKey>>(grouping.Arguments[1]);
         var element = BindGroupElement<TInput>(grouping, key.Parameters[0]);
-        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0]);
-        if (!source.Paging.IsEmpty)
-            throw new NotSupportedException("NextORM LINQ cannot group a paged source.");
+        var source = TranslateGroupingSource<TInput>(grouping.Arguments[0], preserveOrder: false, out _);
 
         Expression body;
         if (ReferenceEquals(grouping, call) && call.Arguments[^1] is UnaryExpression
