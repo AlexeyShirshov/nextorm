@@ -315,6 +315,20 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 .SelectMany(left => inner.OrderByDescending(row => row.Id).Take(tail).Where(row => row.Id > left.Id),
                     (left, row) => left.Id * 10 + row.Id)
                 .ToQueryCommand().ToArray().Should().Equal(13, 12, 23);
+
+            source.AsQueryable().OrderBy(row => row.Id).Skip(2)
+                .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Take(tail).DefaultIfEmpty(), (left, row) => new { left.Id, Match = (int?)row!.Id })
+                .ToArray().Should().Equal(
+                    new { Id = 3, Match = (int?)6 }, new { Id = 3, Match = (int?)5 },
+                    new { Id = 4, Match = (int?)6 }, new { Id = 5, Match = (int?)null },
+                    new { Id = 6, Match = (int?)null });
+
+            var openTail = ^2..;
+            source.AsQueryable().OrderBy(row => row.Id).Take(2)
+                .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id).Take(openTail),
+                    (left, row) => left.Id * 10 + row.Id)
+                .ToQueryCommand().ToArray().Should().Equal(13, 12, 24, 23);
         }
         finally
         {

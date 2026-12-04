@@ -315,6 +315,13 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
                     (left, row) => left.Id * 10 + row.Id);
             var preparedTail = Prepare(independentTail.ToQueryCommand(), storeInCache: true);
             Rows(preparedTail).Should().Equal(13, 12, 23);
+
+            var correlatedTail = source.AsQueryable().OrderBy(row => row.Id)
+                .SelectMany(left => right.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => row.Id == 3 ? (int?)null : row.Id).Take(tail).DefaultIfEmpty(-left.Id));
+            var preparedCorrelatedTail = Prepare(correlatedTail.ToQueryCommand(), storeInCache: true);
+            Rows(preparedCorrelatedTail).Should().Equal(4, null, 4, -3, -4);
+            Rows(preparedCorrelatedTail).Should().Equal(4, null, 4, -3, -4);
         }
         finally
         {

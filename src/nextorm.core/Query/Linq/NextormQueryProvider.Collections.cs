@@ -407,7 +407,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return TranslateDefaultedSqlProjection(left, outerSorting, source, outer,
                 static (TCollection value) => value, result, fallback);
 
-        var (right, innerFilter, ordering, limit, offset, isEmpty) = ReadSqlCollection<TCollection>(left.DataProvider, source, outer);
+        var (right, innerFilter, ordering, limit, offset, reversePage, isEmpty) = ReadSqlCollection<TCollection>(left.DataProvider, source, outer);
         var match = innerFilter.Body;
         var inner = innerFilter.Parameters[0];
         var condition = Expression.Lambda<Func<TInput, TCollection, bool>>(match, outer, inner);
@@ -432,9 +432,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return ProjectCollectionJoin(joined, result, outerSorting, sorting, preserveLeft);
         }
 
-        foreach (var sort in sorting)
-            rightSource = rightSource.OrderBy((Expression<Func<TCollection, object?>>)sort.SortExpression!, sort.Direction, sort.NullsPosition);
-        rightSource = rightSource.Page(limit ?? 0, offset);
+        rightSource = ApplyCollectionPage(rightSource, sorting, limit, offset, reversePage);
         if (!new UsesParameter(outer).Check(match))
         {
             var paged = ReadDerived(match is ConstantExpression { Value: true } ? rightSource : rightSource.Where(innerFilter), right);
@@ -454,7 +452,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     }
 
     private sealed record SqlCollection<T>(QueryCommand<T> Right, Expression<Func<T, bool>> Filter,
-        List<Sorting> Ordering, int? Limit, int Offset, bool IsEmpty);
+        List<Sorting> Ordering, int? Limit, int Offset, bool ReversePage, bool IsEmpty);
 
     private static bool IsCollectionWindow(MethodCallExpression call) =>
         IsOperator(call, TakeDefinition) || IsOperator(call, SkipDefinition) || IsOperator(call, TakeRangeDefinition);
@@ -464,6 +462,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var windowedSource = source;
         var paging = new Stack<(bool Take, int Count)>();
+        var reversePage = false;
         while (source is MethodCallExpression window && IsCollectionWindow(window))
         {
             var argument = ReadCapturedSource(window.Arguments[1]);
@@ -476,7 +475,18 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 if (range.Start.IsFromEnd || (range.End.IsFromEnd && range.End.Value != 0))
                 {
                     if (new UsesParameter(outer).Check(windowedSource))
-                        throw new NotSupportedException("SQL SelectMany ranges with indexes from the end require an inner sequence independent of the outer row.");
+                    {
+                        if (!range.Start.IsFromEnd || !range.End.IsFromEnd || window != windowedSource
+                            || window.Arguments[0] is MethodCallExpression previous && IsCollectionWindow(previous))
+                            throw new NotSupportedException("SQL SelectMany supports a single end-based range (such as ^3..^1 or ^3..) over correlated matches.");
+
+                        // Select the tail in reverse, then use the original keys for the final result.
+                        reversePage = true;
+                        paging.Push((true, Math.Max(0, range.Start.Value - range.End.Value)));
+                        paging.Push((false, range.End.Value));
+                        source = window.Arguments[0];
+                        continue;
+                    }
 
                     // Reuse the standalone SQL range translator for the complete window chain.
                     source = windowedSource;
@@ -561,7 +571,34 @@ internal sealed partial class NextormQueryProvider<TEntity>
         while (predicates.TryPop(out var predicate))
             match = Expression.AndAlso(match, predicate);
         return new SqlCollection<TCollection>(right, Expression.Lambda<Func<TCollection, bool>>(match, inner),
-            ordering, limit, offset, isEmpty);
+            ordering, limit, offset, reversePage, isEmpty);
+    }
+
+    private static EntityBuilder<T> ApplyCollectionPage<T>(EntityBuilder<T> source, Sorting[] sorting,
+        int? limit, int offset, bool reverse)
+    {
+        if (reverse && sorting.Length == 0)
+            throw new NotSupportedException("SQL SelectMany ranges with indexes from the end require explicit inner ordering.");
+
+        foreach (var sort in sorting)
+        {
+            var direction = sort.Direction;
+            var nulls = sort.NullsPosition;
+            if (reverse)
+            {
+                direction = direction == OrderDirection.Desc ? OrderDirection.Asc : OrderDirection.Desc;
+                nulls = nulls switch
+                {
+                    NullsPosition.First => NullsPosition.Last,
+                    NullsPosition.Last => NullsPosition.First,
+                    _ => nulls
+                };
+            }
+
+            source = source.OrderBy((Expression<Func<T, object?>>)sort.SortExpression!, direction, nulls);
+        }
+
+        return source.Page(limit ?? 0, offset);
     }
 
     private static Expression BindCapturedQuery(Expression source)
@@ -616,7 +653,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (!RawMapperFactory.IsScalarType(typeof(TCollection)))
             throw new NotSupportedException("SQL SelectMany supports DefaultIfEmpty after scalar projections only.");
 
-        var (right, filter, ordering, limit, offset, isEmpty) = ReadSqlCollection<TInner>(left.DataProvider, source, outer);
+        var (right, filter, ordering, limit, offset, reversePage, isEmpty) = ReadSqlCollection<TInner>(left.DataProvider, source, outer);
         if (isEmpty)
         {
             if (fallback is not null)
@@ -638,11 +675,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         // When a page has at most one match, its order chooses the match but need not be repeated outside.
         var projectedSorting = limit == 1 ? [] : TryBindDefaultedProjectionSorting(projection, sorting);
         if (limit is not null || offset != 0)
-        {
-            foreach (var sort in sorting)
-                rightSource = rightSource.OrderBy((Expression<Func<TInner, object?>>)sort.SortExpression!, sort.Direction, sort.NullsPosition);
-            rightSource = rightSource.Page(limit ?? 0, offset);
-        }
+            rightSource = ApplyCollectionPage(rightSource, sorting, limit, offset, reversePage);
 
         if (fallback is not null || projectedSorting is null)
             return ProjectMarkedDefaultedCollection(left, outerSorting, rightSource, filter, outer, projection, result,
