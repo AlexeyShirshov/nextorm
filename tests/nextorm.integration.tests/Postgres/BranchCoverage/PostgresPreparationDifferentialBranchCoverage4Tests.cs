@@ -322,6 +322,14 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             var preparedCorrelatedTail = Prepare(correlatedTail.ToQueryCommand(), storeInCache: true);
             Rows(preparedCorrelatedTail).Should().Equal(4, null, 4, -3, -4);
             Rows(preparedCorrelatedTail).Should().Equal(4, null, 4, -3, -4);
+
+            var trim = 1..^1;
+            var trimmed = source.AsQueryable().OrderBy(row => row.Id)
+                .SelectMany(left => right.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => row.Id == 3 ? (int?)null : row.Id).Take(trim).DefaultIfEmpty(-left.Id));
+            var preparedTrim = Prepare(trimmed.ToQueryCommand(), storeInCache: true);
+            Rows(preparedTrim).Should().Equal(null, -2, -3, -4);
+            Rows(preparedTrim).Should().Equal(null, -2, -3, -4);
         }
         finally
         {
