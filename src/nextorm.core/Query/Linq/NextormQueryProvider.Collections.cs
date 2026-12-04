@@ -337,13 +337,13 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var projection = GetCollectionLambda<Func<TInner, TCollection>>(select.Arguments[1]);
         var body = JoinIntoSpecHelpers.ReplaceParameter(result.Body, result.Parameters[0], outer);
-        body = InlineCollectionProjection(body, result.Parameters[1], projection.Body);
+        body = InlineProjection(body, result.Parameters[1], projection.Body);
         return TranslateSqlSelectMany(left, outerSorting,
             Expression.Lambda<Func<TInput, IEnumerable<TInner>>>(MoveCollectionOperators(source, select, projection), outer),
             Expression.Lambda<Func<TInput, TInner, TResult>>(body, outer, projection.Parameters[0]));
     }
 
-    private static Expression InlineCollectionProjection(Expression body, ParameterExpression parameter, Expression projection)
+    private static Expression InlineProjection(Expression body, ParameterExpression parameter, Expression projection)
     {
         if (projection is NewExpression { Members: not null } constructor)
             body = new BindGroupJoinCarrier(parameter, constructor).Visit(body);
@@ -364,29 +364,31 @@ internal sealed partial class NextormQueryProvider<TEntity>
         {
             // The predicate and the outer SELECT can each evaluate the projection.
             // Only substitute expressions that are safe to evaluate twice.
-            var canInline = projection.Body is NewExpression { Members: not null } constructor
-                ? constructor.Arguments.All(CanInlineFilteredCollectionValue)
-                : CanInlineFilteredCollectionValue(projection.Body);
-            if (!canInline)
+            if (!CanInlineFilteredProjection(projection.Body))
                 throw new NotSupportedException("SQL SelectMany filters over projected values require column expressions without function calls.");
 
             var predicate = GetCollectionLambda<Func<TCollection, bool>>(argument);
-            var body = InlineCollectionProjection(predicate.Body, predicate.Parameters[0], projection.Body);
+            var body = InlineProjection(predicate.Body, predicate.Parameters[0], projection.Body);
             argument = Expression.Quote(Expression.Lambda<Func<TInner, bool>>(body, projection.Parameters));
         }
 
         return Expression.Call(operation.Method.GetGenericMethodDefinition().MakeGenericMethod(typeof(TInner)), input, argument);
     }
 
-    private static bool CanInlineFilteredCollectionValue(Expression expression) => expression switch
+    private static bool CanInlineFilteredProjection(Expression projection) =>
+        projection is NewExpression { Members: not null } constructor
+            ? constructor.Arguments.All(CanInlineFilteredValue)
+            : CanInlineFilteredValue(projection);
+
+    private static bool CanInlineFilteredValue(Expression expression) => expression switch
     {
         ParameterExpression or ConstantExpression => true,
-        MemberExpression { Expression: { } owner } => CanInlineFilteredCollectionValue(owner),
-        UnaryExpression { Method: null } unary => CanInlineFilteredCollectionValue(unary.Operand),
+        MemberExpression { Expression: { } owner } => CanInlineFilteredValue(owner),
+        UnaryExpression { Method: null } unary => CanInlineFilteredValue(unary.Operand),
         BinaryExpression { Method: null, Conversion: null } binary =>
-            CanInlineFilteredCollectionValue(binary.Left) && CanInlineFilteredCollectionValue(binary.Right),
-        ConditionalExpression conditional => CanInlineFilteredCollectionValue(conditional.Test)
-            && CanInlineFilteredCollectionValue(conditional.IfTrue) && CanInlineFilteredCollectionValue(conditional.IfFalse),
+            CanInlineFilteredValue(binary.Left) && CanInlineFilteredValue(binary.Right),
+        ConditionalExpression conditional => CanInlineFilteredValue(conditional.Test)
+            && CanInlineFilteredValue(conditional.IfTrue) && CanInlineFilteredValue(conditional.IfFalse),
         _ => false
     };
 

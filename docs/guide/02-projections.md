@@ -570,7 +570,9 @@ You can chain `Where` and `Select` over scalar or named projections, including
 projections that already read from a derived query. After paging, these operators
 process only the selected page. For SQL queries, keep the sort keys available in
 the input projection so NextORM can carry the ordering across the derived query.
-The final `Select` can omit those keys.
+The final `Select` can omit those keys. When you filter a scalar or flat named
+projection built from columns, constants, or simple expressions without
+function calls, `Where` can also preserve ordering on omitted keys.
 
 `Count()` and `LongCount()` execute native scalar commands and return an `int`
 and a `long`, respectively, without enumerating rows. Use them on a mapped

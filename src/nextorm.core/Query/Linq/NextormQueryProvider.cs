@@ -381,13 +381,53 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         var input = TranslateCommandSource<TResult>(expression, out isEmpty);
         if (isEmpty)
             return input;
-        var source = DerivePreservingOrder(input, out var outputSorting);
+        var source = TryDerivePreservingOrder(input, out var outputSorting);
+        if (source is null)
+        {
+            // A filter attached directly to a mapped builder runs before its native paging.
+            var rewritten = _rootCommand is null && !_source.Paging.IsEmpty
+                ? null : FilterWithinProjection(expression, predicates);
+            return rewritten is not null ? TranslateProjection<TResult>(rewritten, out isEmpty) : throw MissingDerivedSortKey();
+        }
+
         foreach (var predicate in predicates)
             source = source.Where(predicate);
 
         var filtered = ReadDerived(source, input);
         filtered.SetSorting(outputSorting);
         return filtered;
+    }
+
+    private static MethodCallExpression? FilterWithinProjection<TResult>(
+        Expression expression, Stack<Expression<Func<TResult, bool>>> predicates)
+    {
+        var windows = new Stack<MethodCallExpression>();
+        while (expression is MethodCallExpression window
+            && (IsOperator(window, SkipDefinition) || IsOperator(window, TakeDefinition)))
+        {
+            windows.Push(window);
+            expression = window.Arguments[0];
+        }
+
+        if (expression is not MethodCallExpression select || !IsOperator(select, SelectDefinition)
+            || select.Arguments[1] is not UnaryExpression { Operand: LambdaExpression projection }
+            || !CanInlineFilteredProjection(projection.Body))
+            return null;
+
+        var rowType = projection.Parameters[0].Type;
+        Expression input = select.Arguments[0];
+        // Paging counts input rows; the filter still runs outside that page.
+        foreach (var window in windows)
+            input = Expression.Call(window.Method.GetGenericMethodDefinition().MakeGenericMethod(rowType), input, window.Arguments[1]);
+
+        var where = WhereDefinition.MakeGenericMethod(rowType);
+        foreach (var predicate in predicates)
+        {
+            var body = InlineProjection(predicate.Body, predicate.Parameters[0], projection.Body);
+            input = Expression.Call(where, input, Expression.Quote(Expression.Lambda(body, projection.Parameters)));
+        }
+
+        return select.Update(select.Object, [input, select.Arguments[1]]);
     }
 
     private static MethodCallExpression FilterBeforeOrdering<TResult>(

@@ -614,6 +614,36 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void WherePreservesAnOrderingKeyOmittedFromItsInputProjection()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var ordered = source.AsQueryable().OrderByDescending(row => row.Id);
+            ordered.Select(row => row.Id * 2).Where(value => value > 4).ToQueryCommand()
+                .ToArray().Should().Equal(10, 8, 6);
+
+            var page = ordered.Skip(1).Select(row => new { Value = row.Id * 2 }).Take(3);
+            var filtered = page.Where(row => row.Value != 6).Where(row => row.Value < 9);
+            filtered.ToArray().Select(row => row.Value).Should().Equal(8, 4);
+            page.ToArray().Select(row => row.Value).Should().Equal(8, 6, 4);
+
+            observer.Commands.Should().HaveCount(3).And.OnlyContain(sql =>
+                sql.Contains("ORDER BY", StringComparison.OrdinalIgnoreCase));
+            observer.Commands.Clear();
+
+            FluentActions.Invoking(() => ordered.Select(_ => Guid.NewGuid()).Where(value => value != Guid.Empty).ToArray())
+                .Should().Throw<NotSupportedException>().WithMessage("*keys outside the derived result*");
+            var nativePage = source.OrderBy(row => row.Id).Page(3, 1).AsQueryable().Select(row => row.Id * 2);
+            FluentActions.Invoking(() => nativePage.Where(value => value != 6).ToArray())
+                .Should().Throw<NotSupportedException>().WithMessage("*keys outside the derived result*");
+            observer.Commands.Should().BeEmpty();
+        });
+    }
+
+    [Fact]
     public void WhereAfterPagingPreservesTheWindowAndItsOrder()
     {
         WithSource((source, observer, setup) =>

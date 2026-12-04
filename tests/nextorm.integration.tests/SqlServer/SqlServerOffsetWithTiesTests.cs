@@ -183,6 +183,8 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
             var page = context.From<Ss16Tie>().AsQueryable().OrderBy(row => row.Id).Skip(1).Take(3);
             page.Reverse().Select(row => row.Id).ToArray().Should().Equal(4, 3, 2);
             page.ElementAt(^2).Id.Should().Be(3);
+            page.Select(row => row.Id * 2).Where(value => value != 6)
+                .ToQueryCommand().ToArray().Should().Equal(4, 8);
 
             var unpaged = context.From<Ss16Tie>().Select(row => new { row.Score, row.Id })
                 .AsQueryable().OrderBy(row => row.Id).Select(row => row.Score);

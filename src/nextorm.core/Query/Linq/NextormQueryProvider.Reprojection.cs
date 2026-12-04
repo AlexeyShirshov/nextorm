@@ -5,6 +5,9 @@ namespace NextORM.Core;
 internal sealed partial class NextormQueryProvider<TEntity>
 {
     private static EntityBuilder<T> DerivePreservingOrder<T>(QueryCommand<T> input, out Sorting[]? outputSorting)
+        => TryDerivePreservingOrder(input, out outputSorting) ?? throw MissingDerivedSortKey();
+
+    private static EntityBuilder<T>? TryDerivePreservingOrder<T>(QueryCommand<T> input, out Sorting[]? outputSorting)
     {
         var context = input.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
         outputSorting = null;
@@ -13,14 +16,27 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (context is InMemoryDataContext || input.Sorting is not { Length: > 0 } sorting)
             return context.From(input);
 
-        outputSorting = BindDerivedSorting(input, sorting);
-        return context.From(WithoutPresentationOrder(input));
+        outputSorting = TryBindDerivedSorting(input, sorting);
+        return outputSorting is null ? null : context.From(WithoutPresentationOrder(input));
     }
 
-    private static Sorting[] BindDerivedSorting<T>(QueryCommand<T> input, Sorting[] sorting) =>
-        Array.ConvertAll(sorting, sort =>
-            new Sorting(BindDerivedSortKey<T>(input.ProjectionExpression, sort), sort.NullsPosition)
-            { Direction = sort.Direction });
+    private static Sorting[]? TryBindDerivedSorting<T>(QueryCommand<T> input, Sorting[] sorting)
+    {
+        var rebound = new Sorting[sorting.Length];
+        for (var i = 0; i < sorting.Length; i++)
+        {
+            var key = FindDerivedSortKey<T>(input.ProjectionExpression, sorting[i]);
+            if (key is null)
+                return null;
+
+            rebound[i] = new Sorting(key, sorting[i].NullsPosition) { Direction = sorting[i].Direction };
+        }
+
+        return rebound;
+    }
+
+    private static NotSupportedException MissingDerivedSortKey() =>
+        new("NextORM LINQ cannot preserve ordering on keys outside the derived result.");
 
     private static QueryCommand<T> WithoutPresentationOrder<T>(QueryCommand<T> input)
     {
@@ -36,7 +52,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return input;
     }
 
-    private static LambdaExpression BindDerivedSortKey<T>(LambdaExpression? projection, Sorting sort)
+    private static LambdaExpression? FindDerivedSortKey<T>(LambdaExpression? projection, Sorting sort)
     {
         var key = sort.SortExpression as LambdaExpression;
         if (key?.Parameters is [{ Type: var type }] && type == typeof(T))
@@ -67,7 +83,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         }
 
         if (output is null)
-            throw new NotSupportedException("NextORM LINQ cannot preserve ordering on keys outside the derived result.");
+            return null;
 
         return Expression.Lambda<Func<T, object?>>(Expression.Convert(output, typeof(object)), row);
     }
@@ -92,7 +108,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var result = WrapResult(input);
         if (input.Sorting is { Length: > 0 } sorting)
-            result.SetSorting(BindDerivedSorting(input, sorting));
+            result.SetSorting(TryBindDerivedSorting(input, sorting) ?? throw MissingDerivedSortKey());
 
         return result;
     }
