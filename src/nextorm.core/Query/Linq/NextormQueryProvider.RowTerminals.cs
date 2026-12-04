@@ -99,11 +99,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
         {
             if (terminal is RowTerminal.Single or RowTerminal.SingleOrDefault)
                 command = WrapResult(WithoutPresentationOrder(command));
+            else if (TryWrapOrderedPage(command) is { } ordered)
+                command = ordered;
             else
             {
-                var source = DerivePreservingOrder(command, out var sorting);
-                command = ReadDerived(source, command);
-                command.SetSorting(sorting);
+                var take = Expression.Call(TakeDefinition.MakeGenericMethod(typeof(TResult)), input, Expression.Constant(1));
+                command = TranslatePaging<TResult>(take, out _);
             }
         }
 
@@ -151,14 +152,36 @@ internal sealed partial class NextormQueryProvider<TEntity>
             if (source.Sorting is not { Length: > 0 })
                 throw new NotSupportedException("NextORM LINQ ElementAt requires explicit ordering.");
 
-            if (value is Index { IsFromEnd: true })
-                source = ReverseOrdering(source, call.Arguments[0]);
-            else if (source.UnionQuery is not null || source.Paging.HasWithTies)
-                source = TryWrapOrderedPage(source) ?? throw MissingDerivedSortKey();
+            QueryCommand<TResult> page;
+            if (value is not Index { IsFromEnd: true }
+                && (source.UnionQuery is not null || source.Paging.HasWithTies))
+            {
+                if (TryWrapOrderedPage(source) is { } ordered)
+                {
+                    page = ordered.Page(1, checked(ordered.Paging.Offset + offset));
+                }
+                else
+                {
+                    var skip = Expression.Call(SkipDefinition.MakeGenericMethod(typeof(TResult)),
+                        call.Arguments[0], Expression.Constant(offset));
+                    var take = Expression.Call(TakeDefinition.MakeGenericMethod(typeof(TResult)), skip, Expression.Constant(1));
+                    page = TranslatePaging<TResult>(take, out isEmpty);
+                }
+            }
+            else
+            {
+                if (value is Index { IsFromEnd: true })
+                    source = ReverseOrdering(source, call.Arguments[0]);
 
-            using var rows = source.Page(1, checked(source.Paging.Offset + offset)).ToEnumerable().GetEnumerator();
-            if (rows.MoveNext())
-                return rows.Current;
+                page = source.Page(1, checked(source.Paging.Offset + offset));
+            }
+
+            if (!isEmpty)
+            {
+                using var rows = page.ToEnumerable().GetEnumerator();
+                if (rows.MoveNext())
+                    return rows.Current;
+            }
         }
 
         if (terminal == RowTerminal.ElementAtOrDefault)
@@ -184,16 +207,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 "NextORM LINQ Take with a start from the end and an end from the start requires an ordered SQL query.");
 
         var sorting = TryBindDerivedSorting(command, keys);
-        if (!RawMapperFactory.IsScalarType(typeof(TResult)))
-        {
-            if (sorting is null)
-                throw MissingDerivedSortKey();
-
-            return BuildRowTailToHeadRange(command, sorting, fromEnd, fromStart);
-        }
-
+        var isScalar = RawMapperFactory.IsScalarType(typeof(TResult));
         if (sorting is not null)
         {
+            if (!isScalar)
+                return BuildRowTailToHeadRange(command, sorting, fromEnd, fromStart);
+
             return BuildTailToHeadRange(context.From(WithoutPresentationOrder(command)),
                 static (TResult row) => row, sorting, fromEnd, fromStart);
         }
@@ -201,9 +220,18 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (FindInlineProjection(input) is not { } original)
             throw MissingDerivedSortKey();
 
+        var (select, projection, rows) = original;
+        if (!isScalar)
+        {
+            // A simple projection preserves row positions. Slice its input first so the
+            // window can use keys that the named result does not expose.
+            var take = TakeRangeDefinition.MakeGenericMethod(projection.Parameters[0].Type);
+            var sliced = Expression.Call(take, rows, Expression.Constant(range));
+            return TranslateProjection<TResult>(select.Update(select.Object, [sliced, select.Arguments[1]]), out isEmpty);
+        }
+
         // Carry the scalar value and its position out of the same SELECT. The original
         // sort keys can stay on the input side even when the result does not expose them.
-        var (_, projection, rows) = original;
         Func<Expression, LambdaExpression, int, int, QueryCommand<TResult>> translate =
             TranslateProjectedTailToHeadRange<TEntity, TResult>;
         return translate.Method.GetGenericMethodDefinition()

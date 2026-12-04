@@ -491,7 +491,21 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         // The native page can contain more rows than its nominal limit. Apply LINQ paging to
         // those rows rather than combining limits and changing the ties selected by the source.
         if (source.Paging.HasWithTies || source.UnionQuery is not null)
-            source = TryWrapOrderedPage(source) ?? throw MissingDerivedSortKey();
+        {
+            var wrapped = TryWrapOrderedPage(source);
+            if (wrapped is null)
+            {
+                if (FindInlineProjection(call.Arguments[0]) is not { } original)
+                    throw MissingDerivedSortKey();
+
+                var (select, projection, rows) = original;
+                var window = call.Method.GetGenericMethodDefinition().MakeGenericMethod(projection.Parameters[0].Type);
+                var paged = Expression.Call(window, rows, call.Arguments[1]);
+                return TranslateProjection<TResult>(select.Update(select.Object, [paged, select.Arguments[1]]), out isEmpty);
+            }
+
+            source = wrapped;
+        }
 
         var limit = source.Paging.Limit;
         if (take)

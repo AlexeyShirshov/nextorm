@@ -189,7 +189,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var windows = new Stack<MethodCallExpression>();
         while (expression is MethodCallExpression window
-            && (IsOperator(window, SkipDefinition) || IsOperator(window, TakeDefinition)))
+            && (IsOperator(window, SkipDefinition) || IsOperator(window, TakeDefinition)
+                || IsOperator(window, TakeRangeDefinition)))
         {
             windows.Push(window);
             expression = window.Arguments[0];
@@ -202,7 +203,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         var rowType = projection.Parameters[0].Type;
         Expression input = select.Arguments[0];
-        // Moving a simple projection past Skip/Take leaves the selected rows unchanged.
+        // Moving a simple projection past a positional window leaves the selected rows unchanged.
         foreach (var window in windows)
             input = Expression.Call(window.Method.GetGenericMethodDefinition().MakeGenericMethod(rowType), input, window.Arguments[1]);
 

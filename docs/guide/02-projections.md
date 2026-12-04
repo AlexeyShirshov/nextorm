@@ -570,8 +570,8 @@ Use `Take(Range)` to select an interval, such as `Take(1..4)`,
 an order and keep its keys available in the projection. For a range such as
 `^3..5`, with a start counted from the end and an end counted from the start,
 use an ordered SQL query over mapped rows or a scalar or flat named projection.
-For simple scalar projections, the mixed range can use the input ordering even
-when the projected value omits its sort keys.
+For simple scalar or flat named projections, the mixed range can use the input
+ordering even when the projection omits the sort keys.
 
 You can also order and page a mapped source before calling `Select`.
 You can chain `Where` and `Select` over scalar or named projections, including

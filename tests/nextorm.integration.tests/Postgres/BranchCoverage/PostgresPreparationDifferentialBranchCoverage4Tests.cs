@@ -189,6 +189,12 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             Rows(preparedNamedRange).Should().Equal(1);
             Rows(preparedNamedRange).Should().Equal(1);
 
+            var hiddenNamedRange = tied.OrderByDescending(row => row.Id)
+                .Select(row => new { Value = -row.Id }).Take(^2..1);
+            var preparedHiddenRange = Prepare(hiddenNamedRange.ToQueryCommand(), storeInCache: true);
+            Rows(preparedHiddenRange).Select(row => row.Value).Should().Equal(-2);
+            Rows(preparedHiddenRange).Select(row => row.Value).Should().Equal(-2);
+
             var fallback = new { Num = (int?)99, Id = -1 };
             var absent = tied.Where(row => row.Id < 0);
             var defaulted = absent.DefaultIfEmpty(fallback);
@@ -205,6 +211,14 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             var hiddenSortKey = Context.From<Pg4Marker>().OrderBy(row => row.Num).Limit(1).WithTies()
                 .Select(row => row.Id).AsQueryable();
             FluentActions.Invoking(() => hiddenSortKey.Single()).Should().Throw<InvalidOperationException>();
+
+            var hiddenProjectedTies = Context.From<Pg4Marker>().OrderBy(row => row.Num).Limit(1).WithTies()
+                .AsQueryable().Select(row => new { row.Id });
+            hiddenProjectedTies.Skip(1).Take(1).ToQueryCommand().ToArray()
+                .Should().ContainSingle(row => row.Id == 1 || row.Id == 2);
+            hiddenProjectedTies.First().Id.Should().BeOneOf(1, 2);
+            hiddenProjectedTies.ElementAt(1).Id.Should().BeOneOf(1, 2);
+            hiddenProjectedTies.ElementAtOrDefault(2).Should().BeNull();
         }
         finally
         {

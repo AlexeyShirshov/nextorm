@@ -595,6 +595,27 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void MixedTakeRangeUsesSortKeysOmittedByNamedProjections()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var ordered = source.AsQueryable().OrderByDescending(row => row.Id);
+            var named = ordered.Select(row => new NamedProjection { Key = -row.Id, Value = row.Id % 2 });
+            var anonymous = ordered.Select(row => new { Value = -row.Id });
+
+            named.Skip(1).Take(4).Take(^3..3).ToQueryCommand().ToArray()
+                .Select(row => (row.Key, row.Value)).Should().Equal((-3, 1), (-2, 0));
+            anonymous.Take(^3..4).Select(row => row.Value).ToArray().Should().Equal(-3, -2);
+            anonymous.Take(^1..2).ToArray().Should().BeEmpty();
+            observer.Commands.Should().HaveCount(3).And.OnlyContain(sql =>
+                sql.Contains("row_number", StringComparison.OrdinalIgnoreCase));
+        });
+    }
+
+    [Fact]
     public void MixedTakeRangeUsesSortKeysOmittedByTheScalarProjection()
     {
         WithSource((source, observer, setup) =>
