@@ -1636,6 +1636,32 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SelectManySlicesIndependentInnerSequencesFromTheEnd()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var inner = rows.OrderByDescending(row => row.Id);
+            var outer = rows.OrderBy(row => row.Id).Take(2);
+            var tail = ^3..^1;
+            var head = 1..^2;
+            var mixed = ^3..4;
+            var skip = 1;
+            outer.SelectMany(_ => inner.Skip(skip).Take(tail).Select(row => row.Id * 10))
+                .ToQueryCommand().ToArray().Should().Equal(30, 20, 30, 20);
+            outer.SelectMany(_ => inner.Take(head), (left, right) => left.Id * 10 + right.Id)
+                .ToArray().Should().Equal(14, 13, 24, 23);
+            outer.SelectMany(left => inner.Take(mixed).Where(row => row.Id > left.Id),
+                    (left, right) => left.Id * 10 + right.Id)
+                .ToArray().Should().Equal(13, 12, 23);
+            observer.Commands.Should().HaveCount(3);
+        });
+    }
+
+    [Fact]
     public void SelectManyDefaultIfEmptyUsesTheScalarProjectionDefault()
     {
         WithSource((source, observer, setup) =>

@@ -462,6 +462,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private static SqlCollection<TCollection> ReadSqlCollection<TCollection>(
         IDataContext? context, Expression source, ParameterExpression outer)
     {
+        var windowedSource = source;
         var paging = new Stack<(bool Take, int Count)>();
         while (source is MethodCallExpression window && IsCollectionWindow(window))
         {
@@ -470,8 +471,19 @@ internal sealed partial class NextormQueryProvider<TEntity>
             {
                 paging.Push((IsOperator(window, TakeDefinition), Math.Max(0, count)));
             }
-            else if (argument is Range range && !range.Start.IsFromEnd && (!range.End.IsFromEnd || range.End.Value == 0))
+            else if (argument is Range range)
             {
+                if (range.Start.IsFromEnd || (range.End.IsFromEnd && range.End.Value != 0))
+                {
+                    if (new UsesParameter(outer).Check(windowedSource))
+                        throw new NotSupportedException("SQL SelectMany ranges with indexes from the end require an inner sequence independent of the outer row.");
+
+                    // Reuse the standalone SQL range translator for the complete window chain.
+                    source = windowedSource;
+                    paging.Clear();
+                    break;
+                }
+
                 // Stack order matters: Take(start..end) skips first, then caps the remaining rows.
                 if (!range.End.IsFromEnd)
                     paging.Push((true, Math.Max(0, range.End.Value - range.Start.Value)));
@@ -479,8 +491,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             }
             else
             {
-                throw new NotSupportedException(
-                    "SQL SelectMany paging requires a fixed count or a captured range with a start-based index and a start-based or open end.");
+                throw new NotSupportedException("SQL SelectMany paging requires a fixed or captured count or range.");
             }
 
             source = window.Arguments[0];
@@ -566,6 +577,9 @@ internal sealed partial class NextormQueryProvider<TEntity>
         arguments[0] = BindCapturedQuery(arguments[0]);
         if (GetSetOperation(call) != UnionType.None || IsJoin(call) || IsOperator(call, GroupJoinDefinition))
             arguments[1] = BindCapturedQuery(arguments[1]);
+        else if (IsCollectionWindow(call) && arguments[1] is not ConstantExpression
+            && ReadCapturedSource(arguments[1]) is { } argument && argument is int or Range)
+            arguments[1] = Expression.Constant(argument, arguments[1].Type);
 
         return call.Update(null, arguments);
     }
