@@ -1119,10 +1119,17 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
                 sql.Contains("LEFT JOIN", StringComparison.OrdinalIgnoreCase));
             observer.Commands.Clear();
 
-            FluentActions.Invoking(() => ordered.SelectMany(_ => rows.OrderBy(row => row.Id)
-                    .Select(row => row.Id * 10).DefaultIfEmpty()).ToArray())
-                .Should().Throw<NotSupportedException>().WithMessage("*carry the inner ordering key*");
-            observer.Commands.Should().BeEmpty();
+            ordered.Take(1).SelectMany(_ => rows.OrderBy(row => row.Id % 2).ThenByDescending(row => row.Id)
+                    .Select(row => row.Id * 10).DefaultIfEmpty())
+                .ToQueryCommand().ToArray().Should().Equal(20, 30, 10);
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("ROW_NUMBER");
+            observer.Commands.Clear();
+
+            var nullsLast = source.Select(row => new { row.Id, Key = row.Id == 1 ? (int?)null : row.Id })
+                .OrderBy(row => row.Key, NullsPosition.Last).AsQueryable();
+            ordered.Take(1).SelectMany(_ => nullsLast.Select(row => row.Id).DefaultIfEmpty())
+                .ToArray().Should().Equal(2, 3, 1);
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("ROW_NUMBER");
         });
     }
 

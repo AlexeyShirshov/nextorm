@@ -659,9 +659,10 @@ available:
   `Select` and before any paging in the collection selector. Inner sort keys
   must be independent of the outer row.
 - To use `DefaultIfEmpty()` after `Select` in the collection selector, project
-  a scalar. For an ordered collection, return the sort key as the scalar or
-  limit the inner page to one match. If the filter or projection uses the
-  outer row, the database dialect must support `APPLY` or `LATERAL`.
+  a scalar. If the filter or projection uses the outer row, the database
+  dialect must support `APPLY` or `LATERAL`. If the inner page can return
+  multiple matches and the scalar omits an inner sort key, the dialect also
+  needs window functions to preserve the order.
 - To flatten a `GroupJoin`, carry the group in an anonymous projection and use
   `SelectMany` over that group. Add `DefaultIfEmpty()` to translate the
   combination to a left join.

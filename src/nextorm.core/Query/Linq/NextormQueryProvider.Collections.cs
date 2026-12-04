@@ -374,18 +374,17 @@ internal sealed partial class NextormQueryProvider<TEntity>
             throw new NotSupportedException("SQL SelectMany supports DefaultIfEmpty after scalar projections only.");
 
         var (right, filter, ordering, limit, offset, isEmpty) = ReadSqlCollection<TInner>(left.DataProvider, source, outer);
-        Expression<Func<TInput, TCollection, bool>> always = (_, _) => true;
         if (isEmpty)
         {
             var context = right.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
             var empty = context.From(ExportEmpty(right)).Select(static _ => default(TCollection)!);
-            return ProjectCollectionJoin(left.LeftJoin(empty, always), result, outerSorting, [], preserveLeft: true);
+            return ProjectCollectionJoin(left.LeftJoin(empty, static (_, _) => true), result, outerSorting, [], preserveLeft: true);
         }
 
         var rightSource = DerivePreservingOrder(right, out var capturedSorting);
         var sorting = ordering.Concat(capturedSorting ?? []).ToArray();
         // When a page has at most one match, its order chooses the match but need not be repeated outside.
-        var projectedSorting = limit == 1 ? [] : BindDefaultedProjectionSorting(projection, sorting);
+        var projectedSorting = limit == 1 ? [] : TryBindDefaultedProjectionSorting(projection, sorting);
         if (limit is not null || offset != 0)
         {
             foreach (var sort in sorting)
@@ -393,23 +392,87 @@ internal sealed partial class NextormQueryProvider<TEntity>
             rightSource = rightSource.Page(limit ?? 0, offset);
         }
 
+        if (projectedSorting is null)
+            return ProjectOrderedDefaultedCollection(left, outerSorting, rightSource, filter, outer, projection, result, sorting);
+
+        return JoinDefaultedProjection(left, outerSorting, rightSource, filter, outer, projection, result, projectedSorting);
+    }
+
+    private static QueryCommand<TResult> JoinDefaultedProjection<TInput, TInner, TProjected, TResult>(
+        EntityBuilder<TInput> left, Sorting[]? outerSorting, EntityBuilder<TInner> rightSource,
+        Expression<Func<TInner, bool>> filter, ParameterExpression outer,
+        Expression<Func<TInner, TProjected>> projection, Expression<Func<TInput, TProjected, TResult>> result,
+        Sorting[] projectedSorting)
+    {
         var correlated = new UsesParameter(outer);
         if (!correlated.Check(filter.Body) && !correlated.Check(projection.Body))
         {
             var projected = rightSource.Where(filter).Select(projection);
-            return ProjectCollectionJoin(left.LeftJoin(projected, always), result, outerSorting, projectedSorting, preserveLeft: true);
+            return ProjectCollectionJoin(left.LeftJoin(projected, static (_, _) => true), result,
+                outerSorting, projectedSorting, preserveLeft: true);
         }
 
         // Compute the scalar inside APPLY so the missing row null-extends the computed value.
         var filtered = BuildCollectionFilter(rightSource, filter);
-        Expression<Func<EntityBuilder<TInner>, Expression<Func<TInner, TCollection>>, QueryCommand<TCollection>>> select =
+        Expression<Func<EntityBuilder<TInner>, Expression<Func<TInner, TProjected>>, QueryCommand<TProjected>>> select =
             (builder, selector) => builder.Select(selector);
         var projectedBody = Expression.Call(filtered, ((MethodCallExpression)select.Body).Method, Expression.Quote(projection));
-        var applied = Expression.Lambda<Func<TInput, QueryCommand<TCollection>>>(projectedBody, outer);
+        var applied = Expression.Lambda<Func<TInput, QueryCommand<TProjected>>>(projectedBody, outer);
         return ProjectCollectionJoin(left.OuterApply(applied), result, outerSorting, projectedSorting, preserveLeft: true);
     }
 
-    private static Sorting[] BindDefaultedProjectionSorting<TInner, TCollection>(
+    private static QueryCommand<TResult> ProjectOrderedDefaultedCollection<TInput, TInner, TCollection, TResult>(
+        EntityBuilder<TInput> left, Sorting[]? outerSorting, EntityBuilder<TInner> rightSource,
+        Expression<Func<TInner, bool>> filter, ParameterExpression outer,
+        Expression<Func<TInner, TCollection>> projection, Expression<Func<TInput, TCollection, TResult>> result, Sorting[] sorting)
+    {
+        Expression<Func<TCollection, WindowOrder[], OrderedCollectionValue<TCollection>>> template =
+            (value, order) => new OrderedCollectionValue<TCollection>
+            {
+                Value = value,
+                Position = SqlFunctions.Sql.row_number().Over(order, null)
+            };
+        var keys = Expression.NewArrayInit(typeof(WindowOrder), BuildCollectionWindowOrder(sorting, projection.Parameters[0]));
+        var projectedBody = JoinIntoSpecHelpers.ReplaceParameter(template.Body, template.Parameters[0], projection.Body);
+        projectedBody = JoinIntoSpecHelpers.ReplaceParameter(projectedBody, template.Parameters[1], keys);
+        var ranked = Expression.Lambda<Func<TInner, OrderedCollectionValue<TCollection>>>(projectedBody, projection.Parameters);
+
+        var match = Expression.Parameter(typeof(OrderedCollectionValue<TCollection>), "match");
+        var value = Expression.Property(match, nameof(OrderedCollectionValue<TCollection>.Value));
+        var resultBody = JoinIntoSpecHelpers.ReplaceParameter(result.Body, result.Parameters[1], DefaultMissingScalar(value));
+        var resultSelector = Expression.Lambda<Func<TInput, OrderedCollectionValue<TCollection>, TResult>>(
+            resultBody, result.Parameters[0], match);
+        Expression<Func<OrderedCollectionValue<TCollection>, object?>> position = row => row.Position;
+        return JoinDefaultedProjection(left, outerSorting, rightSource, filter, outer, ranked, resultSelector, [new Sorting(position)]);
+    }
+
+    private sealed class OrderedCollectionValue<T>
+    {
+        public T Value { get; init; } = default!;
+        public int Position { get; init; }
+    }
+
+    private static IEnumerable<Expression> BuildCollectionWindowOrder(Sorting[] sorting, ParameterExpression row)
+    {
+        Expression<Func<object?, WindowOrder>> ascending = value => SqlFunctions.Sql.asc(() => value);
+        Expression<Func<object?, WindowOrder>> descending = value => SqlFunctions.Sql.desc(() => value);
+        foreach (var sort in sorting)
+        {
+            var key = BindCollectionSortKey(sort, row);
+            if (sort.NullsPosition != NullsPosition.Default && (!key.Type.IsValueType || Nullable.GetUnderlyingType(key.Type) is not null))
+            {
+                var nullsFirst = sort.NullsPosition == NullsPosition.First;
+                var rank = Expression.Condition(Expression.Equal(key, Expression.Constant(null, key.Type)),
+                    Expression.Constant(nullsFirst ? 0 : 1), Expression.Constant(nullsFirst ? 1 : 0));
+                yield return JoinIntoSpecHelpers.ReplaceParameter(ascending.Body, ascending.Parameters[0], Expression.Convert(rank, typeof(object)));
+            }
+
+            var order = sort.Direction == OrderDirection.Desc ? descending : ascending;
+            yield return JoinIntoSpecHelpers.ReplaceParameter(order.Body, order.Parameters[0], Expression.Convert(key, typeof(object)));
+        }
+    }
+
+    private static Sorting[]? TryBindDefaultedProjectionSorting<TInner, TCollection>(
         Expression<Func<TInner, TCollection>> projection, Sorting[] sorting)
     {
         if (sorting.Length == 0)
@@ -420,17 +483,21 @@ internal sealed partial class NextormQueryProvider<TEntity>
         for (var i = 0; i < sorting.Length; i++)
         {
             var sort = sorting[i];
-            var key = (LambdaExpression)sort.SortExpression!;
-            var body = key.Body is UnaryExpression { NodeType: ExpressionType.Convert, Type: var type } box
-                && type == typeof(object) ? box.Operand : key.Body;
-            body = JoinIntoSpecHelpers.ReplaceParameter(body, key.Parameters[0], projection.Parameters[0]);
-            if (!SemanticExpressionEqualityComparer.Instance.Equals(body, projection.Body))
-                throw new NotSupportedException("SQL SelectMany with DefaultIfEmpty requires the projected scalar to carry the inner ordering key, unless the page has at most one match.");
+            if (!SemanticExpressionEqualityComparer.Instance.Equals(BindCollectionSortKey(sort, projection.Parameters[0]), projection.Body))
+                return null;
 
             rebound[i] = new Sorting(scalar, sort.NullsPosition) { Direction = sort.Direction };
         }
 
         return rebound;
+    }
+
+    private static Expression BindCollectionSortKey(Sorting sort, ParameterExpression row)
+    {
+        var key = (LambdaExpression)sort.SortExpression!;
+        var body = key.Body is UnaryExpression { NodeType: ExpressionType.Convert, Type: var type } box
+            && type == typeof(object) ? box.Operand : key.Body;
+        return JoinIntoSpecHelpers.ReplaceParameter(body, key.Parameters[0], row);
     }
 
     private static Expression InlineProjection(Expression body, ParameterExpression parameter, Expression projection)

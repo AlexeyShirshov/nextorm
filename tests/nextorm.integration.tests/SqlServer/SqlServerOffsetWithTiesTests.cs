@@ -262,6 +262,13 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                     (left, value) => new { left.Id, Match = value })
                 .ToArray().Should().Equal(new { Id = 4, Match = 6 }, new { Id = 4, Match = 5 },
                     new { Id = 5, Match = 6 }, new { Id = 6, Match = 0 });
+
+            source.AsQueryable().OrderBy(row => row.Id).Skip(3)
+                .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => row.Id + left.Id).Take(2).DefaultIfEmpty(),
+                    (left, value) => new { left.Id, Match = value + 100 })
+                .ToQueryCommand().ToArray().Should().Equal(new { Id = 4, Match = 110 }, new { Id = 4, Match = 109 },
+                    new { Id = 5, Match = 111 }, new { Id = 6, Match = 100 });
         }
         finally
         {

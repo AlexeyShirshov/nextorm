@@ -213,6 +213,12 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
                 .SelectMany(left => right.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
                     .Skip(1).Take(1).Select(row => row.Id + left.Id).DefaultIfEmpty())
                 .ToQueryCommand().ToArray().Should().Equal(4, 5, 0, 0);
+
+            var ranked = source.AsQueryable().OrderBy(row => row.Id).Skip(1)
+                .SelectMany(left => right.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Take(2).Select(row => row.Id + left.Id).DefaultIfEmpty());
+            ranked.ToArray().Should().Equal(6, 5, 7, 0);
+            Rows(Prepare(ranked.ToQueryCommand(), storeInCache: true)).Should().Equal(6, 5, 7, 0);
         }
         finally
         {
