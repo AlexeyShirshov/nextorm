@@ -354,6 +354,29 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void RowTerminalsApplyToTheCombinedResultsOfSetOperations()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+
+            var root = source.AsQueryable();
+            var low = root.Where(row => row.Id <= 2).Select(row => row.Id);
+            var high = root.Where(row => row.Id >= 2).Select(row => row.Id);
+            var overlap = low.Intersect(high);
+            overlap.Single().Should().Be(2);
+            low.Except(low).FirstOrDefault().Should().Be(0);
+            low.Union(high).First().Should().BeOneOf(1, 2, 3);
+
+            var repeated = overlap.Concat(overlap);
+            FluentActions.Invoking(() => repeated.SingleOrDefault()).Should().Throw<InvalidOperationException>();
+            repeated.ToQueryCommand().ToArray().Should().Equal(2, 2);
+            observer.Commands.Should().HaveCount(5);
+        });
+    }
+
+    [Fact]
     public void RowTerminalsPreservePagingAndDoNotMutateTheSuppliedCommand()
     {
         WithSource((source, observer, setupCommand) =>

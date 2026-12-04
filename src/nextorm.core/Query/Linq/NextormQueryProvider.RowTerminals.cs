@@ -80,20 +80,22 @@ internal sealed partial class NextormQueryProvider<TEntity>
             throw new InvalidOperationException("Sequence contains no elements");
         }
 
-        if (command.UnionQuery is not null)
-            throw TerminalNotSupported(call);
-
         if (terminal is RowTerminal.Last or RowTerminal.LastOrDefault)
         {
             var reversed = ReverseOrdering(command, input);
             return terminal == RowTerminal.LastOrDefault ? reversed.FirstOrDefault() : reversed.First();
         }
 
-        if (command.Paging.HasWithTies)
+        if (command.UnionQuery is not null || command.Paging.HasWithTies)
         {
-            command = terminal is RowTerminal.Single or RowTerminal.SingleOrDefault
-                ? WrapResult(command)
-                : TryWrapOrderedPage(command) ?? throw MissingDerivedSortKey();
+            if (terminal is RowTerminal.Single or RowTerminal.SingleOrDefault)
+                command = WrapResult(WithoutPresentationOrder(command));
+            else
+            {
+                var source = DerivePreservingOrder(command, out var sorting);
+                command = ReadDerived(source, command);
+                command.SetSorting(sorting);
+            }
         }
 
         // Native row terminals set a limit on the command they receive. Use a private clone,
