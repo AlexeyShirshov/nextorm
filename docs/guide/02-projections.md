@@ -632,8 +632,9 @@ the native projection for operations that depend on row order, such as
 
 To combine projections in the same data context, use `Union`, `Concat`,
 `Intersect`, or `Except` without a comparer. NextORM translates these to
-native set operations. Keep the operands unordered and unpaged. You can
-nest set operations, or sort and page the combined result. `First` and `Single`
+native set operations. On SQL queries, you can page each operand before
+combining them. Apply `OrderBy` to the combined result when its order matters.
+You can also nest set operations or page the combined result. `First` and `Single`
 and their `OrDefault` variants operate on the combined rows. Add an `OrderBy`
 before `First` if the choice of row matters. To apply native operations to the
 combination, retrieve its command with `ToQueryCommand()`.

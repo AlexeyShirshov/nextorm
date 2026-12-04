@@ -41,12 +41,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return ExecuteExists(context.From(grouped)) != all;
         }
 
-        if (!contains && call.Arguments.Count == 2 && IsOwnedSource(input)
+        if (_rootCommand is null && !contains && call.Arguments.Count == 2 && IsOwnedSource(input)
             && call.Arguments[1] is UnaryExpression
                 { NodeType: ExpressionType.Quote, Operand: Expression<Func<TEntity, bool>> predicate })
             return IsMatch(TranslateSource(input), predicate, all);
 
-        if (call.Arguments.Count == 1 && IsOwnedSource(input))
+        if (_rootCommand is null && call.Arguments.Count == 1 && IsOwnedSource(input))
             return TranslateSource(input).Any();
 
         if (input is MethodCallExpression command && IsCommand(command))

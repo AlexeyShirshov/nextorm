@@ -171,10 +171,18 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             return CountCommand<GroupMarker, TScalar>(TranslateGroupTerminal(grouping, predicate));
         }
 
+        if (IsRoot(input) && _rootCommand is { } root)
+        {
+            var predicate = call.Arguments.Count == 2
+                ? (Expression<Func<TEntity, bool>>)((UnaryExpression)call.Arguments[1]).Operand
+                : null;
+            return CountCommand<TEntity, TScalar>(root, predicate);
+        }
+
         if (call.Arguments.Count == 2)
             input = ApplyTerminalPredicate(call);
 
-        if ((_rootCommand is null && IsOwnedSource(input)) || IsRoot(input))
+        if (_rootCommand is null && IsOwnedSource(input))
             return executeRoot(TranslateSource(input));
 
         if (input is MethodCallExpression command && IsCommand(command))
@@ -197,10 +205,14 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         return CountCommand<TResult, TScalar>(command);
     }
 
-    private static TScalar CountCommand<TResult, TScalar>(QueryCommand<TResult> command)
+    private static TScalar CountCommand<TResult, TScalar>(
+        QueryCommand<TResult> command, Expression<Func<TResult, bool>>? predicate = null)
     {
         var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
         var source = context.From(WithoutPresentationOrder(command));
+        if (predicate is not null)
+            source = source.Where(predicate);
+
         if (typeof(TScalar) == typeof(long))
             return (TScalar)(object)source.LongCount();
 

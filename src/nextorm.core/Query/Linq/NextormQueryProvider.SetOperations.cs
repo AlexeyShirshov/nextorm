@@ -74,10 +74,17 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private static QueryCommand<TResult> PrepareSetOperand<TResult>(QueryCommand<TResult> command)
     {
-        if (!command.Paging.IsEmpty || command.Sorting is { Length: > 0 })
+        if (command.DataContext is InMemoryDataContext
+            && (!command.Paging.IsEmpty || command.Sorting is { Length: > 0 }))
             throw new NotSupportedException("NextORM LINQ set operands must be unordered and unpaged.");
 
-        return command.UnionQuery is null ? command : WrapResult(command);
+        // Set operations consume each complete operand. Keep row-selecting clauses
+        // inside it and leave presentation ordering to the combined query.
+        command = WithoutPresentationOrder(command);
+        return command.UnionQuery is not null || !command.Paging.IsEmpty
+            || command.DistinctOn is not null || command.LimitBy is not null
+            ? WrapResult(command)
+            : command;
     }
 
     private static INextormQueryProvider? FindOperandProvider(Expression expression)

@@ -354,6 +354,59 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SetOperationsCombineTheRowsOfEachInputPage()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var root = source.AsQueryable();
+            var left = root.OrderByDescending(row => row.Id).Skip(1).Take(2).Select(row => row.Id % 3);
+            var right = root.OrderBy(row => row.Id).Take(2).Select(row => row.Id);
+
+            left.Union(right).OrderBy(id => id).ToQueryCommand().ToArray().Should().Equal(0, 1, 2);
+            left.Concat(right).OrderBy(id => id).ToArray().Should().Equal(0, 1, 1, 2);
+            left.Intersect(right).ToArray().Should().Equal(1);
+            left.Except(right).ToArray().Should().Equal(0);
+            left.Union(right.Take(0)).OrderBy(id => id).ToArray().Should().Equal(0, 1);
+            observer.Commands.Should().HaveCount(5);
+        });
+    }
+
+    [Fact]
+    public void CommandBackedScalarTerminalsKeepOnlyRowSelectingOrder()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+
+            var ordered = source.OrderByDescending(row => row.Id).Select(row => row.Id);
+            var query = ordered.AsQueryable();
+
+            query.Count().Should().Be(3);
+            query.LongCount().Should().Be(3);
+            query.Any().Should().BeTrue();
+            query.Any(value => value == 1).Should().BeTrue();
+            query.All(value => value > 0).Should().BeTrue();
+            observer.Commands.Should().HaveCount(5);
+            observer.Commands.Should().OnlyContain(sql => !sql.Contains("order by", StringComparison.OrdinalIgnoreCase));
+
+            var page = ordered.Limit(1).AsQueryable();
+            page.Count().Should().Be(1);
+            page.Any(value => value == 1).Should().BeFalse();
+            observer.Commands[^2].Should().ContainEquivalentOf("order by");
+            observer.Commands[^1].Should().ContainEquivalentOf("order by");
+
+            var hiddenKeyPage = source.OrderByDescending(row => row.Id).Limit(1)
+                .Select(row => row.Id % 3).AsQueryable();
+            hiddenKeyPage.Count(value => value == 0).Should().Be(1);
+            hiddenKeyPage.LongCount(value => value == 1).Should().Be(0);
+        });
+    }
+
+    [Fact]
     public void RowTerminalsApplyToTheCombinedResultsOfSetOperations()
     {
         WithSource((source, observer, setup) =>

@@ -498,8 +498,9 @@ internal readonly struct SqlBuilder
                         }).Append(SqlText.NewLine);
                     }
 
-                    var builder = new SqlBuilder(_ctx with { AliasProvider = new DefaultAliasProvider() });
-                    var sql = builder.MakeSelect(cmd.UnionQuery);
+                    // Both branches register sources in the same columns provider.
+                    // Keep alias indexes aligned with those registrations across the set.
+                    var sql = MakeSelect(cmd.UnionQuery);
                     if (!_ctx.ParamMode) sqlBuilder!.Append(sql);
                 }
 
