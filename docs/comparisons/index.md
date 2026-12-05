@@ -19,7 +19,7 @@ The comparison has four parts:
 - **[Benchmarks](benchmarks.md)** — SQLite query scenarios and PostgreSQL batch execution, with links
   to the full BenchmarkDotNet reports.
 - **[Feature benchmarks](feature-benchmarks.md)** — per-feature results grouped by query shape. This
-  view uses Nextorm's implicit plan cache, omits `Prepare()` runs, and puts the libraries in
+  view uses Nextorm's implicit plan cache, excludes explicitly prepared queries, and puts the libraries in
   columns.
 
 ## How to read the marks

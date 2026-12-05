@@ -12,7 +12,7 @@ of **2026-12-03** for the end-to-end and allocations tables; the SQLite Category
 **bold** — the fastest in the time tables and the smallest allocation in the allocations table.
 <!-- benchmarks:conditions:end -->
 
-> **Feature-level view:** a per-feature, tiered comparison — no `Prepare()` arms, one table per tier,
+> **Feature-level view:** a per-feature, tiered comparison — no explicitly prepared queries, one table per tier,
 > competitors as columns — is in [Feature benchmarks](feature-benchmarks.md).
 
 ## End-to-end scenarios
@@ -50,7 +50,7 @@ Allocations for the same fastest method per library (BenchmarkDotNet `Allocated`
 The end-to-end table reports the fastest method for each library, but those methods use different
 query-reuse strategies. The SQLite feature comparison separates them into two categories:
 
-- **Category A — prepared / compiled / raw:** Nextorm through `Prepare()` against the closest
+- **Category A — prepared / compiled / raw:** explicitly prepared Nextorm queries against the closest
   *compiled* form of the same query (`EF.CompileAsyncQuery`, `LinqToDB.CompiledQuery.Compile`) and
   raw Dapper, whose IL is cached by SQL text. This compares reusable query forms: compiled against
   compiled, with Dapper's raw-SQL path as its available arm.
@@ -177,7 +177,7 @@ source-generator analyzer; all 11 build/runtime hash rows matched those outputs.
 measurement time.
 <!-- benchmarks:tier1-run-info:end -->
 
-The reuse categories match the feature comparison: **Category A** compares Nextorm `Prepare()` with
+The reuse categories match the feature comparison: **Category A** compares explicitly prepared Nextorm queries with
 the closest *compiled* form (`EF.CompileAsyncQuery`, `LinqToDB.CompiledQuery.Compile`) and raw
 Dapper. **Category B** compares Nextorm's implicit plan cache with regular (non-compiled) EF Core
 and linq2db, and raw Dapper. Dapper has no separate compiled-query or compiled-reader variant in
@@ -379,9 +379,9 @@ see the [NativeAOT guide](../infrastructure/05-nativeaot.md).
 
 - Within a comparison, all libraries use the same ADO.NET driver: `Microsoft.Data.Sqlite` for
   SQLite or `Npgsql` for PostgreSQL. The SQLite database runs on tmpfs.
-- Nextorm reports both reuse paths: the implicit plan cache and explicit `Prepare()`. For Nextorm,
-  the end-to-end table shows the faster of its two reuse paths. See [Query reuse: cache vs
-  Prepare](../engine/03-plan-cache-and-reuse.md).
+- The reports cover both Nextorm reuse paths: the implicit plan cache and explicit preparation.
+  The end-to-end table shows the faster of the two. For the current API, see
+  [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md).
 - Each report records its BenchmarkDotNet job and toolchain. Treat small differences in the
   in-process runs as noise and check the error and standard deviation before drawing conclusions.
 - Reproduce the scenarios with your own data and hardware to assess the impact on your workload.
@@ -447,4 +447,4 @@ Actions tab. It opens a pull request with the new reports and tables.
 ## See also
 
 - [Capabilities](capabilities.md) — what each library supports.
-- [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md).
+- [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md).

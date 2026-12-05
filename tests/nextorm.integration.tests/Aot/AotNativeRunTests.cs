@@ -49,9 +49,10 @@ public sealed class AotNativeRunTests
         var hostOs = OperatingSystem.IsWindows() ? "windows" : "linux";
         var runtimeIdentifier = OperatingSystem.IsWindows() ? "win-x64" : "linux-x64";
         var executableName = OperatingSystem.IsWindows() ? "nextorm.aot.runner.exe" : "nextorm.aot.runner";
-        var binaryPath = Path.Combine(repositoryRoot, "tests", "nextorm.aot.runner", "bin", hostOs, "Release", "net11.0", runtimeIdentifier, "publish", executableName);
+        var binaryPath = Environment.GetEnvironmentVariable("NEXTORM_AOT_SQLITE_NATIVE")
+            ?? Path.Combine(repositoryRoot, "tests", "nextorm.aot.runner", "bin", hostOs, "Release", "net11.0", runtimeIdentifier, "publish", executableName);
         // The NativeAOT runner is a published evidence artifact, not part of the ordinary build:
-        // `dotnet build` never produces it. The CI job `aot` publishes it and runs this harness with
+        // `dotnet build` never produces it. The CI job passes its package consumer executable with
         // NEXTORM_AOT_EVIDENCE=1; a local run without that variable skips when the binary is absent,
         // while the explicit opt-in path never degrades into a silent skip.
         var publishCommand = $"dotnet publish tests/nextorm.aot.runner -c Release -r {runtimeIdentifier}";

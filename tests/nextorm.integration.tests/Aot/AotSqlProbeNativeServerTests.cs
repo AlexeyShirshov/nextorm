@@ -7,6 +7,8 @@ namespace NextORM.Integration.Tests;
 /// <summary>Runs the provider SQL probe from JIT and NativeAOT against live database engines.</summary>
 public sealed class AotSqlProbeNativeServerTests
 {
+    private const int ExpectedShapeCount = 30;
+
     private static readonly string[] GraphOracles =
     [
         "[GRAPH] relationship-load-with: 1[10,11];2[];commands=2",
@@ -25,7 +27,12 @@ public sealed class AotSqlProbeNativeServerTests
         var nativePath = Environment.GetEnvironmentVariable("NEXTORM_AOT_SQLPROBE_NATIVE");
         var jitAssembly = Environment.GetEnvironmentVariable("NEXTORM_AOT_SQLPROBE_JIT");
         if (string.IsNullOrWhiteSpace(nativePath) || string.IsNullOrWhiteSpace(jitAssembly))
+        {
+            if (Environment.GetEnvironmentVariable("NEXTORM_AOT_EVIDENCE") == "1")
+                throw new InvalidOperationException("Native AOT evidence requires both server probe artifacts.");
+
             Assert.Skip("Set NEXTORM_AOT_SQLPROBE_NATIVE and NEXTORM_AOT_SQLPROBE_JIT to run the live AOT probe.");
+        }
 
         if (!File.Exists(nativePath))
             throw new FileNotFoundException("The NativeAOT SQL probe executable is missing.", nativePath);
@@ -67,10 +74,18 @@ public sealed class AotSqlProbeNativeServerTests
                     continue;
                 }
 
-                if (!jit.Stdout.Contains("dynamic-code-supported=True", StringComparison.Ordinal))
-                    errors.Add($"{provider.Name}: JIT control did not report dynamic-code-supported=True ({jit.LogPath}).");
-                if (!native.Stdout.Contains("dynamic-code-supported=False", StringComparison.Ordinal))
-                    errors.Add($"{provider.Name}: native run did not report dynamic-code-supported=False ({native.LogPath}).");
+                if (!jit.Stdout.Contains("dynamic-code-supported=True dynamic-code-compiled=True", StringComparison.Ordinal))
+                    errors.Add($"{provider.Name}: JIT control did not report compiled dynamic code ({jit.LogPath}).");
+                if (!native.Stdout.Contains("dynamic-code-supported=False dynamic-code-compiled=False", StringComparison.Ordinal))
+                    errors.Add($"{provider.Name}: native run did not report disabled dynamic code ({native.LogPath}).");
+
+                var expectedSummary = $"{ExpectedShapeCount}/{ExpectedShapeCount} shapes completed; 0 failed; 0 unsupported.";
+                foreach (var run in new[] { jit, native })
+                {
+                    if (!run.OutcomeLines.Contains(expectedSummary, StringComparer.Ordinal)
+                        || run.OutcomeLines.Count(line => line.StartsWith("[ OK ] ", StringComparison.Ordinal)) != ExpectedShapeCount)
+                        errors.Add($"{provider.Name}: expected all {ExpectedShapeCount} shapes to run and pass ({run.LogPath}).");
+                }
 
                 foreach (var oracle in GraphOracles)
                 {
