@@ -1,18 +1,15 @@
 # Comparisons: Nextorm vs Dapper, linq2db and EF Core
 
 Use this section to choose a library based on the query features, database providers, and
-change-tracking needs of your application. It compares Nextorm with the libraries it is most often
-measured against; the results are a dated snapshot, not a universal ranking:
+change-tracking needs of your application. The table summarizes all four libraries in the
+comparison:
 
 | Library | Profile |
 |---|---|
+| **Nextorm** | Query builder and mapper for reporting and analytic queries. Generates provider-portable SQL and supports explicit writes against an existing schema. |
 | **Dapper** | Micro-ORM: hand-written SQL with object mapping; no LINQ and no change tracking. |
 | **linq2db** | LINQ-to-SQL ORM with associations, explicit writes, broad provider coverage, and database-first tooling. No automatic change tracking. |
 | **Entity Framework Core** | Full ORM with change tracking, relationships, migrations and LINQ. |
-
-Nextorm is a **query builder and mapper without change tracking**. It supports reporting and
-analytic queries, plus explicit write commands against an existing schema. It generates
-provider-portable SQL; the benchmark results cover only the shipped scenarios.
 
 The comparison has four parts:
 
@@ -38,8 +35,8 @@ see the [guide](../engine/index.md) and [API reference](../advanced/api-referenc
 ## Scope and fairness
 
 - Capability marks describe the library, not a specific database. Per-provider restrictions are noted inline.
-- Benchmark results apply to the listed workloads and setups. See the [benchmarks](benchmarks.md)
-  page for methodology and caveats.
+- Benchmark results are a snapshot of the listed workloads and setups. See the
+  [benchmarks](benchmarks.md) page for methodology and caveats.
 - The tables cover shared and library-specific features. Nextorm supports declared relationships and
   eager loading; writes are explicit and don't use change tracking.
 
