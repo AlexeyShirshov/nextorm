@@ -293,26 +293,32 @@ internal sealed partial class NextormQueryProvider<TEntity>
         public long Position { get; init; }
     }
 
-    private static QueryCommand<T> BuildRowTailToHeadRange<T>(
-        QueryCommand<T> command, Sorting[] sorting, int fromEnd, int fromStart)
+    private const string RangePositionColumn = "__nextorm_range_position";
+
+    private static void AddRangePosition<T>(QueryCommand<T> command, Sorting[] sorting)
     {
-        const string positionName = "__nextorm_range_position";
-        var context = command.DataContext!;
-        var numbered = ReadDerived(context.From(WithoutPresentationOrder(command)), command);
         var row = Expression.Parameter(typeof(T), "row");
         var order = Expression.NewArrayInit(typeof(WindowOrder), BuildCollectionWindowOrder(sorting, row));
         Expression<Func<WindowOrder[], long>> number = keys => SqlFunctions.Sql.RowNumber64().Over(keys, null);
-        numbered.DerivedOutputColumn = (positionName,
+        command.DerivedOutputColumn = (RangePositionColumn,
             JoinIntoSpecHelpers.ReplaceParameter(number.Body, number.Parameters[0], order));
+    }
+
+    private static QueryCommand<T> BuildRowTailToHeadRange<T>(
+        QueryCommand<T> command, Sorting[] sorting, int fromEnd, int fromStart)
+    {
+        var context = command.DataContext!;
+        var numbered = ReadDerived(context.From(WithoutPresentationOrder(command)), command);
+        AddRangePosition(numbered, sorting);
 
         // The intermediate page keeps its position as a SQL column, while the final
         // projection uses the same entity or named column shape as the original input.
-        Expression<Func<T, long>> position = value => SqlFunctions.Column<long>(value!, positionName);
+        Expression<Func<T, long>> position = value => SqlFunctions.Column<long>(value!, RangePositionColumn);
         var tail = ReadDerived(context.From(numbered)
-            .OrderByDescending(value => SqlFunctions.Column<long>(value!, positionName)).Limit(fromEnd), command);
-        tail.DerivedOutputColumn = (positionName, position.Body);
+            .OrderByDescending(value => SqlFunctions.Column<long>(value!, RangePositionColumn)).Limit(fromEnd), command);
+        tail.DerivedOutputColumn = (RangePositionColumn, position.Body);
 
-        var selected = context.From(tail).Where(value => SqlFunctions.Column<long>(value!, positionName) <= fromStart);
+        var selected = context.From(tail).Where(value => SqlFunctions.Column<long>(value!, RangePositionColumn) <= fromStart);
         var result = ReadDerived(selected, command);
         result.SetSorting(sorting);
         return result;

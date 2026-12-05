@@ -330,6 +330,15 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             var preparedTrim = Prepare(trimmed.ToQueryCommand(), storeInCache: true);
             Rows(preparedTrim).Should().Equal(null, -2, -3, -4);
             Rows(preparedTrim).Should().Equal(null, -2, -3, -4);
+
+            var ids = source.Select(row => row.Id).AsQueryable();
+            var mixed = ^2..2;
+            var mixedRange = source.AsQueryable().OrderBy(row => row.Id)
+                .SelectMany(left => ids.Where(id => id > left.Id).OrderByDescending(id => id)
+                    .Select(id => id == 3 ? (int?)null : id).Take(mixed).DefaultIfEmpty(-left.Id));
+            var preparedMixed = Prepare(mixedRange.ToQueryCommand(), storeInCache: true);
+            Rows(preparedMixed).Should().Equal(null, 4, null, 4, -4);
+            Rows(preparedMixed).Should().Equal(null, 4, null, 4, -4);
         }
         finally
         {

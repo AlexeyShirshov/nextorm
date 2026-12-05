@@ -691,10 +691,11 @@ available:
   selector after the filter and ordering. For `Take(range)`, capture a range
   in a local variable. If the filter before `Take` refers to the outer row, use
   a dialect with `APPLY` or `LATERAL`. You can use a start-based range such as
-  `1..3` or `1..`. To apply `^3..^1`, `^2..`, or `1..^2` to each outer row,
-  specify an inner ordering and use a single paging operation. For ranges
-  such as `^3..4`, or to combine a from-end range with other paging operations,
-  slice an independent inner query before filtering by the outer row.
+  `1..3` or `1..`. To use an index from the end, as in `^3..^1`, `^2..`,
+  `1..^2`, or `^3..4`, specify an inner ordering and use a single paging
+  operation. A range such as `^3..4` also requires window functions. To combine
+  a from-end range with other paging operations, slice an independent inner
+  query before filtering by the outer row.
 - To project matches in the collection selector, place `Select` after the
   filter and ordering, before or after paging. The projection can refer to
   the outer row. When the projection uses columns, constants, or simple
