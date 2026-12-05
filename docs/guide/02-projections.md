@@ -711,6 +711,10 @@ available:
   scalar members. The fallback may use the outer row. SQL `NULL` values in an
   existing match stay `NULL`. For multiple ordered matches with an explicit
   fallback, the dialect needs window functions.
+- You can also supply an explicit default when the collection selector reads
+  a captured flat named query or a mapped entity. For a mapped entity, use
+  the same constructor and property mapping requirements as for standalone
+  `DefaultIfEmpty(entity)`.
 - To flatten a `GroupJoin`, carry the group in an anonymous projection and use
   `SelectMany` over that group. Add `DefaultIfEmpty()` to translate the
   combination to a left join.

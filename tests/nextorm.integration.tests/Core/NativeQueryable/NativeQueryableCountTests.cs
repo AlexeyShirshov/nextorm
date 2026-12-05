@@ -1748,6 +1748,17 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
                     .Select(row => new { Value = (int?)row.Id }).Take(0)
                     .DefaultIfEmpty(new { Value = (int?)(-left.Id) }), (_, right) => right.Value)
                 .ToArray().Should().Equal(-1, -2, -3);
+
+            var named = source.Select(row => new { Value = (int?)row.Id }).AsQueryable();
+            first.SelectMany(_ => named.Where(match => match.Value > 10).DefaultIfEmpty(fallback))
+                .ToArray().Should().Equal(fallback);
+
+            var mapped = source.DataProvider.From<DefaultMappedRow>().AsQueryable();
+            var mappedFallback = new DefaultMappedRow { Key = 9 };
+            first.SelectMany(_ => mapped.OrderByDescending(match => match.Key).DefaultIfEmpty(mappedFallback))
+                .ToQueryCommand().ToArray().Select(row => row.Key).Should().Equal(3, 2, 1);
+            first.SelectMany(_ => mapped.Where(match => match.Key > 10).DefaultIfEmpty(mappedFallback))
+                .Single().Key.Should().Be(9);
         });
     }
 

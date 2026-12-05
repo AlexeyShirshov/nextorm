@@ -62,10 +62,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         {
             if (fallback is not null)
             {
-                var rowSource = input.ProjectionExpression?.Body is
-                    NewExpression { Members.Count: > 0 } or MemberInitExpression { Bindings.Count: > 0 }
-                    ? ReadDerived(source, input)
-                    : ProjectMappedDefaultSource(input, source);
+                var rowSource = source.Select(BuildDefaultRowProjection(input));
                 return TranslateExplicitRowDefault(rowSource, seed, sorting, fallback);
             }
 
@@ -101,9 +98,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return result;
     }
 
-    private static QueryCommand<TResult> ProjectMappedDefaultSource<TResult>(
-        QueryCommand<TResult> input, EntityBuilder<TResult> source)
+    private static Expression<Func<TResult, TResult>> BuildDefaultRowProjection<TResult>(QueryCommand<TResult> input)
     {
+        if (input.ProjectionExpression?.Body is
+            NewExpression { Members.Count: > 0 } or MemberInitExpression { Bindings.Count: > 0 })
+            return Reproject<TResult>(input.ProjectionExpression.Body);
+
         if ((input.ProjectionExpression?.Body is null or ParameterExpression
                 || IsWholeMappedJoinItem<TResult>(input.ProjectionExpression))
             && typeof(TResult).GetConstructor(Type.EmptyTypes) is { } constructor
@@ -126,7 +126,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             if (bindings.Count == metadata.Properties.Count)
             {
                 var projection = Expression.MemberInit(Expression.New(constructor), bindings);
-                return source.Select(Expression.Lambda<Func<TResult, TResult>>(projection, row));
+                return Expression.Lambda<Func<TResult, TResult>>(projection, row);
             }
         }
 
@@ -144,7 +144,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         Expression<Func<TResult, bool>> present = value => SqlFunctions.Column<int?>(value!, presenceName) == 1;
         var isPresent = JoinIntoSpecHelpers.ReplaceParameter(present.Body, present.Parameters[0], row);
         Expression<Func<TResult>> defaultValue = () => fallback;
-        var selector = new BindNamedDefault(row, isPresent, defaultValue.Body).Visit(projection.Body);
+        var selector = new BindNamedDefault(row, isPresent, defaultValue.Body, useOutputNames: false).Visit(projection.Body);
         var result = Expression.Lambda<Func<TableAlias, TResult, TResult>>(
             selector, Expression.Parameter(typeof(TableAlias), "seed"), row);
 
@@ -160,7 +160,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return ordered;
     }
 
-    private sealed class BindNamedDefault(ParameterExpression row, Expression isPresent, Expression fallback)
+    private sealed class BindNamedDefault(ParameterExpression row, Expression isPresent, Expression fallback, bool useOutputNames)
         : ExpressionVisitor
     {
         protected override Expression VisitMember(MemberExpression node)
@@ -174,7 +174,13 @@ internal sealed partial class NextormQueryProvider<TEntity>
             var defaultMember = fallback is NewExpression { Members: not null } or MemberInitExpression
                 ? new BindProjectionMembers(row, fallback).Visit(node)
                 : Expression.MakeMemberAccess(fallback, node.Member);
-            return Expression.Condition(isPresent, node, defaultMember);
+            // A marked collection exposes the projection's aliases, which can differ
+            // from the physical columns of a mapped entity with the same CLR type.
+            Expression value = useOutputNames
+                ? Expression.Call(typeof(SqlFunctions), nameof(SqlFunctions.Column), [node.Type],
+                    Expression.Convert(row, typeof(object)), Expression.Constant(node.Member.Name))
+                : node;
+            return Expression.Condition(isPresent, value, defaultMember);
         }
     }
 
@@ -746,12 +752,17 @@ internal sealed partial class NextormQueryProvider<TEntity>
         Expression? fallback)
     {
         var scalar = RawMapperFactory.IsScalarType(typeof(TCollection));
-        if (!scalar && (fallback is null or ConstantExpression { Value: null } or DefaultExpression
-                || projection.Body is not (NewExpression { Members.Count: > 0 } or MemberInitExpression { Bindings.Count: > 0 })))
-            throw new NotSupportedException("SQL SelectMany requires an explicit non-null default for a flat named projection.");
+        if (!scalar && (fallback is null or ConstantExpression { Value: null } or DefaultExpression))
+            throw new NotSupportedException("SQL SelectMany requires an explicit non-null default after projecting a row.");
 
         var (right, filter, ordering, page, slices, isEmpty) =
             ReadSqlCollection<TInner>(left.DataProvider, source, outer);
+        if (!scalar && projection.Body == projection.Parameters[0] && typeof(TInner) == typeof(TCollection))
+        {
+            var shape = BuildDefaultRowProjection(right);
+            projection = Expression.Lambda<Func<TInner, TCollection>>(shape.Body, shape.Parameters);
+        }
+
         if (isEmpty)
         {
             if (fallback is not null)
@@ -839,9 +850,9 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var marker = JoinIntoSpecHelpers.ReplaceParameter(position.Body, position.Parameters[0], shape.Parameters[0]);
         var present = Expression.NotEqual(marker, Expression.Constant(null, typeof(long?)));
         fallback = JoinIntoSpecHelpers.ReplaceParameter(fallback, outer, result.Parameters[0]);
-        var defaulted = new BindNamedDefault(shape.Parameters[0], present, fallback).Visit(shape.Body);
-        defaulted = JoinIntoSpecHelpers.ReplaceParameter(defaulted, shape.Parameters[0], result.Parameters[1]);
+        var defaulted = new BindNamedDefault(shape.Parameters[0], present, fallback, useOutputNames: true).Visit(shape.Body);
         var resultBody = InlineProjection(result.Body, result.Parameters[1], defaulted);
+        resultBody = JoinIntoSpecHelpers.ReplaceParameter(resultBody, shape.Parameters[0], result.Parameters[1]);
         var selector = Expression.Lambda<Func<TInput, TCollection, TResult>>(resultBody, result.Parameters);
         if (sorting.Length == 0)
             return JoinDefaultedProjection(left, outerSorting, rightSource, filter, outer, projection, selector, [], filtered,
