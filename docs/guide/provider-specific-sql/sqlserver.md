@@ -37,6 +37,35 @@ var nearest = dataContext.From<Place>()
     .ToList();
 ```
 
+Nextorm sends the origin as a `varbinary` command parameter. For a `Place` table with `Id` and
+`Location` columns, the parameterized SQL takes this form (using `@origin` as the parameter name):
+
+```sql
+select p.Id,
+       p.Location.STDistance(
+           case when @origin is null then cast(null as geography)
+                else geography::STGeomFromWKB(
+                    substring(@origin, 5, 2147483647),
+                    convert(int, substring(@origin, 1, 4)))
+           end) as [Meters]
+ from [Place] as p
+ where p.Location.STDistance(
+           case when @origin is null then cast(null as geography)
+                else geography::STGeomFromWKB(
+                    substring(@origin, 5, 2147483647),
+                    convert(int, substring(@origin, 1, 4)))
+           end) is not null
+ order by p.Location.STDistance(
+           case when @origin is null then cast(null as geography)
+                else geography::STGeomFromWKB(
+                    substring(@origin, 5, 2147483647),
+                    convert(int, substring(@origin, 1, 4)))
+           end);
+```
+
+SQL Server reconstructs the `geography` value from the Well-Known Binary (WKB) payload and the
+SRID stored in the parameter's first four bytes.
+
 The distinction between planar and geodetic data, explicit SRIDs, and the operation names can be
 reused by other spatial providers. The wrappers, UDT serialization, native method syntax, and
 SQL Server null and distance semantics are SQL Server-specific. This does not enable PostGIS or other providers.
