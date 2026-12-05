@@ -322,6 +322,15 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 .DefaultIfEmpty().Where(row => row == null).Select(row => row == null ? -1 : row.Id)
                 .ToQueryCommand().ToArray().Should().Equal(-1);
 
+            var groups = source.AsQueryable().OrderBy(row => row.Id).Take(3)
+                .GroupJoin(inner.OrderByDescending(row => row.Id).Take(2),
+                    left => left.Id % 3, right => right.Id % 3, (left, matches) => new { left.Id, Matches = matches })
+                .ToArray();
+            groups.Select(row => row.Id).Should().Equal(1, 2, 3);
+            groups[0].Matches.Should().BeEmpty();
+            groups[1].Matches.Select(row => row.Id).Should().Equal(5);
+            groups[2].Matches.Select(row => row.Id).Should().Equal(6);
+
             var range = 1..;
             source.AsQueryable().OrderBy(row => row.Id).Skip(3)
                 .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id).Take(range),

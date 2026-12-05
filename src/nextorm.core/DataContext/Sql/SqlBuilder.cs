@@ -703,6 +703,7 @@ internal readonly struct SqlBuilder
 
                 var forceProjectionAliases = _ctx.ForceProjectionAliases
                     || (_ctx.RequireDerivedScalarOutputName && SqlSourceRenderer.HasNamedDerivedProjection(cmd));
+                var derivedOutputName = cmd.DerivedOutputColumn?.Name;
                 var selectListCount = selectList.Length;
                 for (var i = 0; i < selectListCount; i++)
                 {
@@ -753,6 +754,7 @@ internal readonly struct SqlBuilder
                         selectBuilder!.Append(column);
 
                         if (needAliasForColumn
+                            || (derivedOutputName is not null && derivedOutputName == item.PropertyName)
                             || (forceProjectionAliases && item.PropertyName is not null)
                             || (_ctx.RequireDerivedScalarOutputName && item.PropertyName is null && item.OutputName is not null))
                         {

@@ -991,6 +991,51 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void StandaloneGroupJoinMaterializesNestedCollectionsWithoutMergingOuterOccurrences()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var outer = rows.Where(row => row.Id < 4).Concat(rows.Where(row => row.Id == 2))
+                .OrderByDescending(row => row.Id);
+            var inner = rows.Where(row => row.Id > 2).OrderByDescending(row => row.Id);
+            var query = outer.GroupJoin(inner, row => row.Id == 1 ? (int?)null : 1,
+                row => row.Id == 5 ? (int?)null : 1,
+                (row, matches) => new { row.Id, Nested = new { Matches = matches } });
+            observer.Commands.Should().BeEmpty();
+
+            var result = query.ToArray();
+            result.Select(row => row.Id).Should().Equal(3, 2, 2, 1);
+            result.Take(3).Should().OnlyContain(row => row.Nested.Matches.Select(match => match.Id).SequenceEqual(new[] { 4, 3 }));
+            result[3].Nested.Matches.Should().BeEmpty();
+            result[1].Nested.Matches.Should().NotBeSameAs(result[2].Nested.Matches);
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("left join");
+
+            var exported = query.ToQueryCommand().ToArray();
+            exported.Select(row => row.Id).Should().Equal(3, 2, 2, 1);
+            exported[0].Nested.Matches.Select(row => row.Id).Should().Equal(4, 3);
+            exported[3].Nested.Matches.Should().BeEmpty();
+
+            var reimported = query.ToQueryCommand().AsQueryable();
+            reimported.ToArray().Select(row => row.Id).Should().Equal(3, 2, 2, 1);
+            FluentActions.Invoking(() => reimported.Where(row => row.Id > 1))
+                .Should().Throw<NotSupportedException>().WithMessage("*collection result supports*");
+
+            var empty = rows.Where(row => row.Id == 1).GroupJoin(rows.Take(0),
+                left => left.Id, right => right.Id, (_, matches) => matches).ToArray();
+            empty.Should().ContainSingle().Which.Should().BeEmpty();
+
+            var named = rows.Where(row => row.Id == 3).Select(row => new { Value = row.Id == 3 ? null : (int?)row.Id });
+            var namedGroup = rows.Where(row => row.Id == 1).GroupJoin(named,
+                left => left.Id > 0, _ => true, (_, matches) => matches).ToArray();
+            namedGroup.Should().ContainSingle().Which.Should().Equal(new { Value = (int?)null });
+        });
+    }
+
+    [Fact]
     public void JoinTranslatesScalarKeysAndKeepsBothSourcePredicates()
     {
         WithSource((source, observer, setupCommand) =>

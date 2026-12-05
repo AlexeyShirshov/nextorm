@@ -387,6 +387,17 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             var preparedMapped = Prepare(mappedDefaults.ToQueryCommand(), storeInCache: true);
             Rows(preparedMapped).Should().Equal(2, 3, 4, -4);
             Rows(preparedMapped).Should().Equal(2, 3, 4, -4);
+
+            var grouped = mapped.OrderBy(row => row.Id)
+                .GroupJoin(mapped.Where(row => row.Id > 1).OrderByDescending(row => row.Id),
+                    left => left.Id == 1 ? (int?)null : left.Id % 2, right => (int?)(right.Id % 2),
+                    (left, matches) => new { left.Id, Matches = matches });
+            var groups = grouped.ToQueryCommand().ToArray();
+            groups.Select(row => row.Id).Should().Equal(1, 2, 3, 4);
+            groups[0].Matches.Should().BeEmpty();
+            groups[1].Matches.Select(row => row.Id).Should().Equal(4, 2);
+            groups[2].Matches.Select(row => row.Id).Should().Equal(3);
+            groups[3].Matches.Select(row => row.Id).Should().Equal(4, 2);
         }
         finally
         {

@@ -341,7 +341,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         public Expression Expression => expression;
         public IQueryProvider Provider => provider;
         public QueryCommand<T> GetCommand() => provider.TranslateCollection<T>(expression);
-        public IEnumerator<T> GetEnumerator() => GetCommand().ToEnumerable().GetEnumerator();
+        public IEnumerator<T> GetEnumerator() => GetCommand().ToList().GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
@@ -1162,8 +1162,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return left.GroupJoin(ToCollectionSource(rightCommand, isEmpty), outerKey, innerKey, result)
                 .Select(static value => value);
 
-        return TranslateSqlGroupJoinSummary(left, sorting, isEmpty ? ExportEmpty(rightCommand) : rightCommand,
-            outerKey, innerKey, result);
+        if (isEmpty)
+            rightCommand = ExportEmpty(rightCommand);
+
+        return IsGroupJoinCollectionResult(result)
+            ? TranslateMaterializedGroupJoin(left, sorting, rightCommand, outerKey, innerKey, result)
+            : TranslateSqlGroupJoinSummary(left, sorting, rightCommand, outerKey, innerKey, result);
     }
 
     private static QueryCommand<TResult> TranslateSqlGroupJoinSummary<TInput, TInner, TKey, TResult>(

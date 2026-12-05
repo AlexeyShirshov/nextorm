@@ -299,7 +299,8 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
 
     private IQueryable<TResult> CreateCommandQuery<TResult>(MethodCallExpression call)
     {
-        if (IsSqlGroupJoinCarrier(call))
+        if (IsSqlGroupJoinCarrier(call) || (_source.DataProvider is not InMemoryDataContext && IsOperator(call, GroupJoinDefinition)
+            && call.Arguments[4] is UnaryExpression { Operand: LambdaExpression selector } && IsGroupJoinCollectionResult(selector)))
             return new SqlGroupJoinCarrier<TResult>(this, call);
 
         var command = TranslateCommand<TResult>(call, out var isEmpty);
@@ -379,6 +380,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         if (IsRoot(expression) && _rootCommand is QueryCommand<TResult> command)
         {
             isEmpty = false;
+            RejectBufferedGroupJoinComposition(command);
             return command;
         }
 
@@ -388,7 +390,15 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             return (QueryCommand<TResult>)(object)TranslateSource(expression).ToCommand();
         }
 
-        return TranslateCommand<TResult>(RequireCommand(expression), out isEmpty);
+        var translated = TranslateCommand<TResult>(RequireCommand(expression), out isEmpty);
+        RejectBufferedGroupJoinComposition(translated);
+        return translated;
+    }
+
+    private static void RejectBufferedGroupJoinComposition(QueryCommand command)
+    {
+        if (command.CollectionSlotCarrier is CollectionSlotCarrier group && group is IBufferedGroupJoinCarrier)
+            throw new NotSupportedException(group.UnsupportedTerminal());
     }
 
     private QueryCommand<TResult> TranslateProjectedFilter<TResult>(MethodCallExpression call, out bool isEmpty)
@@ -728,13 +738,20 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         public Expression Expression { get; }
         public IQueryProvider Provider { get; }
 
-        public IEnumerator<TEntity> GetEnumerator() =>
-            GetCommand().ToEnumerable().GetEnumerator();
+        public IEnumerator<TEntity> GetEnumerator()
+        {
+            var command = GetCommand();
+            return command.CollectionSlotCarrier is IBufferedGroupJoinCarrier
+                ? command.ToList().GetEnumerator()
+                : command.ToEnumerable().GetEnumerator();
+        }
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
         public QueryCommand<TEntity> GetCommand() =>
-            _provider.TranslateCommandSource<TEntity>(Expression, out _);
+            _provider.IsRoot(Expression) && _provider._rootCommand is { } command
+                ? command
+                : _provider.TranslateCommandSource<TEntity>(Expression, out _);
     }
 
     private class ProjectedQuery<TResult>(
