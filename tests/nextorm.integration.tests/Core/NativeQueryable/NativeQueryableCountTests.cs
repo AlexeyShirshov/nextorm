@@ -1725,6 +1725,33 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SelectManyUsesExplicitNamedDefaultsOnlyForMissingRows()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var first = rows.OrderBy(row => row.Id).Take(1);
+            var fallback = new { Value = (int?)99 };
+            first.SelectMany(_ => rows.OrderByDescending(row => row.Id)
+                    .Select(row => new { Value = row.Id == 2 ? (int?)null : row.Id }).DefaultIfEmpty(fallback))
+                .ToArray().Should().Equal(new { Value = (int?)3 }, new { Value = (int?)null }, new { Value = (int?)1 });
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("left join");
+
+            first.SelectMany(_ => rows.Where(row => row.Id < 0)
+                    .Select(row => new { Value = (int?)row.Id }).DefaultIfEmpty(fallback))
+                .ToQueryCommand().ToArray().Should().Equal(fallback);
+
+            rows.OrderBy(row => row.Id).SelectMany(left => rows
+                    .Select(row => new { Value = (int?)row.Id }).Take(0)
+                    .DefaultIfEmpty(new { Value = (int?)(-left.Id) }), (_, right) => right.Value)
+                .ToArray().Should().Equal(-1, -2, -3);
+        });
+    }
+
+    [Fact]
     public void OuterJoinsPreserveUnmatchedRowsAndEmptyOperands()
     {
         WithSource((source, observer, setup) =>

@@ -707,9 +707,10 @@ available:
   dialect must support `APPLY` or `LATERAL`. If the inner page can return
   multiple matches and the scalar omits an inner sort key, the dialect also
   needs window functions to preserve the order. Use `DefaultIfEmpty(value)`
-  to supply a scalar for a missing match. The fallback may use the outer row;
-  an existing match whose value is SQL `NULL` keeps that value. For multiple
-  ordered matches with an explicit fallback, the dialect needs window functions.
+  to supply a scalar or a non-null default for a flat named projection with
+  scalar members. The fallback may use the outer row. SQL `NULL` values in an
+  existing match stay `NULL`. For multiple ordered matches with an explicit
+  fallback, the dialect needs window functions.
 - To flatten a `GroupJoin`, carry the group in an anonymous projection and use
   `SelectMany` over that group. Add `DefaultIfEmpty()` to translate the
   combination to a left join.

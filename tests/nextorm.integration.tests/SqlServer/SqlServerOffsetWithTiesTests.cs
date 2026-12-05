@@ -358,6 +358,12 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
                     .Take(mixed).Take(second), (left, row) => left.Id * 10 + row.Id)
                 .ToArray().Should().Equal(14, 25, 24, 35);
+
+            mapped.OrderBy(row => row.Id).Skip(3)
+                .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => new { Value = row.Id == 6 ? (int?)null : row.Id }).Take(2)
+                    .DefaultIfEmpty(new { Value = (int?)(-left.Id) }), (_, match) => match.Value)
+                .ToQueryCommand().ToArray().Should().Equal(null, 5, null, -6);
         }
         finally
         {

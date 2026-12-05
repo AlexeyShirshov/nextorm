@@ -356,6 +356,14 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             var preparedSlices = Prepare(slicedTwice.ToQueryCommand(), storeInCache: true);
             Rows(preparedSlices).Should().Equal(null, 4, 4, -4);
             Rows(preparedSlices).Should().Equal(null, 4, 4, -4);
+
+            var namedDefaults = source.AsQueryable().OrderBy(row => row.Id)
+                .SelectMany(left => right.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => new { Value = row.Id == 3 ? (int?)null : row.Id })
+                    .DefaultIfEmpty(new { Value = (int?)(-left.Id) }), (_, match) => match.Value);
+            var preparedNamed = Prepare(namedDefaults.ToQueryCommand(), storeInCache: true);
+            Rows(preparedNamed).Should().Equal(4, null, 2, 4, null, 4, -4);
+            Rows(preparedNamed).Should().Equal(4, null, 2, 4, null, 4, -4);
         }
         finally
         {
