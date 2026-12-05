@@ -1394,10 +1394,20 @@ public partial class QueryCommand
                         throw new NotSupportedException($"The derived query already exposes a column named '{output.Name}'.");
                 }
 
-                var extra = new SelectExpression(output.Expression.Type)
+                var expression = output.Expression;
+                if (expression is LambdaExpression lambda)
+                {
+                    // A scoped output can contain correlated expressions, just like an ordinary projection.
+                    var visitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken,
+                        cmd._dataContext!.Logger) { ProjectionMode = true };
+                    using var outerScope = visitor.PushOuter(lambda.Parameters[0]);
+                    expression = visitor.Visit(lambda.Body);
+                }
+
+                var extra = new SelectExpression(expression.Type)
                 {
                     PropertyName = output.Name,
-                    Expression = output.Expression,
+                    Expression = expression,
                     Index = selectList.Length
                 };
                 selectList = [.. selectList, extra];

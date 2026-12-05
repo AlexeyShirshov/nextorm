@@ -741,5 +741,6 @@ available:
   by members that come from the outer row. With a mapped or flat named outer
   row, you can filter groups using `Where` with `Any()`, `Any(predicate)`,
   `All(predicate)`, `Count()`, or `LongCount()` on the matches. `Count()` and
-  `LongCount()` also accept a predicate. Each returned group still contains
-  all its matches.
+  `LongCount()` also accept a predicate. Use the same expressions with
+  `OrderBy` and `ThenBy` (or their descending variants) to sort groups before
+  paging. Each returned group still contains all its matches.

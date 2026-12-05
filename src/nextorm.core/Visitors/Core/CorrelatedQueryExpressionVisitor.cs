@@ -272,6 +272,11 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                 }
             }
 
+            // Window ordering markers wrap expressions that can contain scalar subqueries.
+            if (node.Method.DeclaringType == typeof(CommonFunctions)
+                && node.Method.Name is nameof(CommonFunctions.asc) or nameof(CommonFunctions.desc))
+                return base.VisitMethodCall(node);
+
             return node;
         }
         else if (TryLowerCollectionTerminalCall(node, out var collectionResult))

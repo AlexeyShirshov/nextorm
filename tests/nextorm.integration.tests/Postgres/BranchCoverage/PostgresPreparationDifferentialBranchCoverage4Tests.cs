@@ -403,6 +403,11 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
                 && row.Matches.Count() == 2 && row.Matches.LongCount(match => match.Id >= row.Id) == 2L)
                 .ToQueryCommand().ToArray();
             countedGroups.Should().ContainSingle().Which.Matches.Select(row => row.Id).Should().Equal(4, 2);
+
+            var rankedGroups = grouped.OrderByDescending(row => row.Matches.LongCount(match => match.Id > row.Id))
+                .ThenByDescending(row => row.Matches.Count()).Take(2).ToQueryCommand().ToArray();
+            rankedGroups.Select(row => row.Id).Should().Equal(2, 4);
+            rankedGroups.Should().OnlyContain(row => row.Matches.Select(match => match.Id).SequenceEqual(new[] { 4, 2 }));
         }
         finally
         {

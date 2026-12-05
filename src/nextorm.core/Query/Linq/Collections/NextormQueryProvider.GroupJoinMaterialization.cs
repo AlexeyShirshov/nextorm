@@ -40,7 +40,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             var body = new BindBufferedGroupResult(key.Parameters[0], result.Body).Visit(key.Body);
             if (new UsesParameter(group).Check(body))
             {
-                if (!IsOperator(call, WhereDefinition) || RawMapperFactory.IsScalarType(result.Parameters[0].Type))
+                if (RawMapperFactory.IsScalarType(result.Parameters[0].Type))
                     return null;
 
                 Func<MethodCallExpression, LambdaExpression, Expression, Expression> bind =
@@ -93,14 +93,15 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         var outerKey = GetCollectionLambda<Func<TOuter, TKey>>(groupJoin.Arguments[2]);
         var innerKey = GetCollectionLambda<Func<TInner, TKey>>(groupJoin.Arguments[3]);
-        var match = MatchJoinKey(JoinIntoSpecHelpers.ReplaceParameter(outerKey.Body, outerKey.Parameters[0], result.Parameters[0]),
-            innerKey.Body);
+        var match = isEmpty ? Expression.Constant(false)
+            : MatchJoinKey(JoinIntoSpecHelpers.ReplaceParameter(outerKey.Body, outerKey.Parameters[0], result.Parameters[0]),
+                innerKey.Body);
         return new BindBufferedGroupAggregates<TInner>(result.Parameters[1], innerKey.Parameters[0], match,
-            isEmpty ? null : context.From(WithoutPresentationOrder(inner))).Visit(predicate);
+            context.From(WithoutPresentationOrder(inner)), isEmpty).Visit(predicate);
     }
 
     private sealed class BindBufferedGroupAggregates<TInner>(ParameterExpression group, ParameterExpression inner,
-        Expression match, EntityBuilder<TInner>? source) : ExpressionVisitor
+        Expression match, EntityBuilder<TInner> source, bool isEmpty) : ExpressionVisitor
     {
         private static readonly MethodInfo AnyMethod = GetOperator(rows => rows.Any());
         private static readonly MethodInfo AnyPredicateMethod = GetOperator(rows => rows.Any(row => true));
@@ -127,17 +128,9 @@ internal sealed partial class NextormQueryProvider<TEntity>
             if (!all && !count && !longCount && !IsOperator(node, AnyMethod) && !IsOperator(node, AnyPredicateMethod))
                 return base.VisitMethodCall(node);
 
-            if (source is null)
-            {
-                if (count)
-                    return Expression.Constant(0);
-                if (longCount)
-                    return Expression.Constant(0L);
-                return Expression.Constant(all);
-            }
-
             var condition = match;
-            if (node.Arguments.Count == 2)
+            // Keep an empty match set as a subquery: a literal cannot order a SQL Server window.
+            if (!isEmpty && node.Arguments.Count == 2)
             {
                 var predicate = (LambdaExpression)node.Arguments[1];
                 var body = JoinIntoSpecHelpers.ReplaceParameter(predicate.Body, predicate.Parameters[0], inner);
@@ -204,7 +197,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var context = left.DataProvider;
         var numberedLeft = outerShape is null ? left.ToCommand() : left.Select(outerShape);
         var leftKeys = leftSorting is { Length: > 0 } ? leftSorting : [GroupJoinDefaultOrder(outerKey.Parameters[0], outerShape)];
-        numberedLeft.DerivedOutputColumn = (QueryCommand.NamedRowPresenceColumn, BuildGroupJoinOrdinal(leftKeys, outerKey.Parameters[0]));
+        var ordinal = BuildGroupJoinOrdinal(leftKeys, outerKey.Parameters[0]);
+        numberedLeft.DerivedOutputColumn = (QueryCommand.NamedRowPresenceColumn, Expression.Lambda(ordinal, outerKey.Parameters));
 
         var rightSource = DerivePreservingOrder(right, out var rightSorting);
         var markedRight = ReadDerived(rightSource, right);

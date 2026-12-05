@@ -350,6 +350,15 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 .ToArray().Select(row => row.Row.Id).Should().Equal(5, 4);
             projectedQuery.Where(row => row.Matches.Count() == 1 && row.Matches.LongCount(value => value <= row.Row.Id) == 1L)
                 .ToQueryCommand().ToArray().Select(row => row.Row.Id).Should().Equal(6, 5);
+            projectedQuery.OrderBy(row => row.Matches.Count())
+                .ThenByDescending(row => row.Matches.LongCount(value => value < 6))
+                .Take(2).ToQueryCommand().ToArray().Select(row => row.Row.Id).Should().Equal(4, 5);
+            projectedQuery.OrderBy(row => row.Matches.Any()).ToArray()
+                .Select(row => row.Row.Id).Should().Equal(4, 6, 5);
+            namedOuter.GroupJoin(scalarInner.Take(0), row => row.Key, value => value % 3,
+                    (row, matches) => new { row.Id, Matches = matches })
+                .OrderBy(row => row.Matches.Count()).ToArray()
+                .Select(row => row.Id).Should().Equal(6, 5, 4);
 
             var range = 1..;
             source.AsQueryable().OrderBy(row => row.Id).Skip(3)

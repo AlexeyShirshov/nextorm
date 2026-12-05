@@ -1060,12 +1060,24 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             minimum = 2;
             counted.ToArray().Should().BeEmpty();
 
+            observer.Commands.Clear();
+            var ranked = query.OrderBy(row => row.Nested.Matches.Count())
+                .ThenBy(row => row.Nested.Matches.LongCount(match => match.Id > row.Id))
+                .Skip(1).Take(2).ToQueryCommand().ToArray();
+            ranked.Select(row => row.Id).Should().Equal(3, 2);
+            ranked.Should().OnlyContain(row => row.Nested.Matches.Select(match => match.Id).SequenceEqual(new[] { 4, 3 }));
+            observer.Commands.Should().ContainSingle(sql =>
+                sql.Contains("count(", StringComparison.OrdinalIgnoreCase)
+                && sql.Contains("order by", StringComparison.OrdinalIgnoreCase)
+                && sql.Contains("limit", StringComparison.OrdinalIgnoreCase));
+
             var empty = rows.Where(row => row.Id == 1).GroupJoin(rows.Take(0),
                 left => left.Id, right => right.Id, (_, matches) => matches);
             empty.ToArray().Should().ContainSingle().Which.Should().BeEmpty();
             empty.Where(matches => matches.Any()).ToArray().Should().BeEmpty();
             empty.Where(matches => matches.All(match => match.Id > 0)).ToArray().Should().ContainSingle();
             empty.Where(matches => matches.Count() == 0 && matches.LongCount() == 0L).ToArray().Should().ContainSingle();
+            empty.OrderByDescending(matches => matches.Any()).ToArray().Should().ContainSingle().Which.Should().BeEmpty();
 
             var named = rows.Where(row => row.Id == 3).Select(row => new { Value = row.Id == 3 ? null : (int?)row.Id });
             var namedGroup = rows.Where(row => row.Id == 1).GroupJoin(named,
