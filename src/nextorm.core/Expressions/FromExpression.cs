@@ -52,6 +52,7 @@ public sealed class FromExpression
            Schema = schema;
            IsAutoMapped = isAutoMapped;
            SourceIsInterface = sourceIsInterface;
+           HasMappedTableProvenance = true;
       }
      /// <summary>Creates a source from a derived-table subquery.</summary>
      /// <param name="subQuery">The subquery that produces the rows.</param>
@@ -229,7 +230,9 @@ public sealed class FromExpression
      /// <c>EntityBuilder&lt;TEntity&gt;.WithTableExpression</c>.
      /// </summary>
       internal readonly string? TableExpressionOverride;
-      internal bool IsExplicitTableSource { get; init; }
+       internal bool IsExplicitTableSource { get; init; }
+       // Only metadata-backed physical sources use the internal table constructor.
+       internal bool HasMappedTableProvenance { get; }
      /// <summary>
      /// Optional entity binding declared through <c>EntityBuilder&lt;TableAlias&gt;.BindEntity&lt;TEntity&gt;</c>
      /// for a direct raw source (<c>FromSql</c>/<c>From(string)</c>); <c>null</c> for an unbound source.
@@ -269,7 +272,8 @@ public sealed class FromExpression
           DatabaseOverride = database ?? source.DatabaseOverride;
           ServerOverride = server ?? source.ServerOverride;
            TableExpressionOverride = tableExpression ?? source.TableExpressionOverride;
-           IsExplicitTableSource = source.IsExplicitTableSource;
+            IsExplicitTableSource = source.IsExplicitTableSource;
+           HasMappedTableProvenance = source.HasMappedTableProvenance;
           SubQueryHint = source.SubQueryHint;
           SourceLock = source.SourceLock;
           SourceBinding = sourceBinding ?? source.SourceBinding;

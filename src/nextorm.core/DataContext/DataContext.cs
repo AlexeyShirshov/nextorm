@@ -2824,7 +2824,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 return;
             if (!source.IsPrepared)
                 source.PrepareCommand(false, cancellationToken);
-            if (source.ContainsRawSql())
+            if (source.ContainsRawSql(includeUnmappedSqlSources: true))
                 CheckRawSqlAllowed();
         }
     }

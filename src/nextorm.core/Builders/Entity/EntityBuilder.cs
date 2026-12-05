@@ -5661,7 +5661,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
 
         var t = _sourceEntityType ?? typeof(TEntity);
         if (DataContextCache.Metadata.TryGetValue(t, out var entity) && !string.IsNullOrEmpty(entity.TableName))
-            return new FromExpression(entity.TableName, entity.IsTableNameAuto, t.IsInterface);
+            return new FromExpression(entity.TableName, schema: null, entity.IsTableNameAuto, t.IsInterface);
 
         throw new BuildSqlCommandException(
             $"Table name is not registered for type {t}. Materialize the entity first (for example with {nameof(DataContextExtensions.From)}<{t.Name}>()) so its metadata is registered.");

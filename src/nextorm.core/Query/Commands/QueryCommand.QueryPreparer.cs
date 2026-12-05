@@ -41,6 +41,13 @@ public partial class QueryCommand
         // not reentrant (they only read the command graph), so clearing at entry/exit is enough.
         [ThreadStatic] private static HashSet<QueryCommand>? _unkeyedScanVisited;
 
+        // These SELECT sources describe a row shape, not an entity mapping. Mapped table
+        // sources resolved by the planner, and composed sources whose origin can be
+        // inspected by the command graph walk, do not use this test.
+        internal static bool IsUnmappedSqlSource(FromExpression? source) =>
+            source is { SourceBinding: null } and
+                ({ TableFunction: not null } or { DerivedFragment: not null } or { XmlNodes: not null });
+
         internal static void Prepare(QueryCommand cmd, bool dontCalculateHash, CancellationToken cancellationToken)
         {
             if (cmd._dataContext is null) throw new InvalidOperationException("Cannot prepare command in cache");

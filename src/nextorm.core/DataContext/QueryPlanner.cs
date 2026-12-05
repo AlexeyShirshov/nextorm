@@ -169,7 +169,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!source.IsPrepared)
             source.PrepareCommand(false, CancellationToken.None);
 
-        if (_context is DataContext { DisallowRawSql: true } context && source.ContainsRawSql())
+        if (_context is DataContext { DisallowRawSql: true } context && source.ContainsRawSql(includeUnmappedSqlSources: true))
             context.CheckRawSqlAllowed();
 
         using var activity = paramMode ? null : QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
@@ -1061,7 +1061,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                     {
                         var staged = queryCommand.Clone();
                         rawCandidate.ApplyTo(staged);
-                        if (MatchesRawPlan(staged, rawCandidate.Plan))
+                        if (MatchesRawPlan(staged, rawCandidate.Plan)
+                            && opaquePlan.UsesRawSql == staged.ContainsRawSql(includeUnmappedSqlSources: true))
                         {
                             if (createEnumerator)
                                 opaquePlan.EnableStreaming();
@@ -1083,7 +1084,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!queryCommand.IsPrepared) queryCommand.PrepareCommand(!storeInCache, cancellationToken);
         else queryCommand.RefreshInValuesShape();
         // CTE preparation establishes the declaration order that is actually rendered.
-        var usesRawSql = queryCommand.ContainsRawSql();
+        var usesRawSql = queryCommand.ContainsRawSql(includeUnmappedSqlSources: true);
 
         if (queryCommand.HasUnkeyedTupleInValues)
             storeInCache = false;
@@ -1484,7 +1485,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
     private FromExpression GetFrom(Type t) => GetFrom(t, _scopeResolver.Resolve(t));
 
-    private FromExpression GetFrom(Type t, MappingVariant variant)
+    private FromExpression GetFrom(Type t, MappingVariant variant, bool preparingSelect = false)
     {
         // Only the built-in default mapping is process-wide. A custom provider can supply a
         // different physical source even for MappingVariant.Default.
@@ -1497,8 +1498,12 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // registers the entity before a query can reach this renderer. Scoped providers may then
         // derive the variant-specific variant from that registered entity.
         if (!DataContextCache.Metadata.TryGetValue(t, out var registered) || string.IsNullOrEmpty(registered.TableName))
+        {
+            if (preparingSelect && _context is DataContext context)
+                context.CheckRawSqlAllowed();
             throw new BuildSqlCommandException(
                 $"Table name is not registered for type {t}. Materialize the entity first (for example with {nameof(DataContextExtensions.From)}<{t.Name}>()) so its metadata is registered.");
+        }
 
         var entity = _metadataProvider.GetMetadata(t, variant);
         if (!string.IsNullOrEmpty(entity.TableName))
@@ -1512,6 +1517,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // Table names come from the entity metadata, registered the first time the entity is
         // materialized (From<T>()/EntityBuilder<T>). Reaching this point means the type was never
         // registered, so a table name cannot be produced.
+        if (preparingSelect && _context is DataContext dataContext)
+            dataContext.CheckRawSqlAllowed();
         throw new BuildSqlCommandException(
             $"Table name is not registered for type {t}. Materialize the entity first (for example with {nameof(DataContextExtensions.From)}<{t.Name}>()) so its metadata is registered.");
     }
@@ -1527,7 +1534,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 var scope = queryCommand is { MappingVariant: var selected } && selected != MappingVariant.Default
                     ? selected
                     : _scopeResolver.Resolve(propT1.PropertyType);
-                var f = GetFrom(propT1.PropertyType, scope);
+                var f = GetFrom(propT1.PropertyType, scope, preparingSelect: true);
 
                 return f;
             }
@@ -1536,7 +1543,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 var scope = queryCommand is { MappingVariant: var selected } && selected != MappingVariant.Default
                     ? selected
                     : _scopeResolver.Resolve(srcType);
-                return GetFrom(srcType, scope);
+                return GetFrom(srcType, scope, preparingSelect: queryCommand is not null);
             }
         }
         else

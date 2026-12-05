@@ -1333,23 +1333,32 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         return false;
     }
 
-    internal bool ContainsRawSql()
+    internal bool ContainsRawSql(bool includeUnmappedSqlSources = false)
     {
         if (CustomData is RawSqlOverride ||
-            (Ctes is not { Count: > 0 } && IsDirectRawSource(From, null)))
+            (Ctes is not { Count: > 0 } && IsDirectRawSource(From, null, includeUnmappedSqlSources)))
             return true;
         if (From is not ({ SubQuery: not null } or { TemporarySource: not null } or { Pivot: not null }) &&
             Joins is not { Length: > 0 } && UnionQuery is null &&
             Ctes is not { Count: > 0 } && ReferencedQueries is not { Count: > 0 })
             return false;
-        return ContainsRawSql(this, new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance), null);
+        return ContainsRawSql(this, new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance), null, includeUnmappedSqlSources);
     }
 
-    private static bool IsDirectRawSource(FromExpression? source, RawSqlCteScope? scope) =>
+    private static bool IsDirectRawSource(FromExpression? source, RawSqlCteScope? scope, bool includeUnmappedSqlSources) =>
         source is { RawSqlSource: not null } or { TableExpressionOverride: not null } ||
+        (includeUnmappedSqlSources &&
+         (QueryPreparer.IsUnmappedSqlSource(source) || IsUnmappedNamedSource(source, scope))) ||
         (source is { IsExplicitTableSource: true, SourceBinding: null } &&
          (source.HasQualificationOverride ||
-          !(scope?.Contains(source.Table) ?? false)));
+           !(scope?.Contains(source.Table) ?? false)));
+
+    private static bool IsUnmappedNamedSource(FromExpression? source, RawSqlCteScope? scope) =>
+        source is
+        {
+            Table.Length: > 0, HasMappedTableProvenance: false, SourceBinding: null,
+            HasColumnShape: false, TemporarySource: null, IsTableVariableSource: false, BatchTableVariableOwner: null
+        } && (source.HasQualificationOverride || !(scope?.Contains(source.Table) ?? false));
 
     private sealed record RawSqlCteScope(string Name, RawSqlCteScope? Parent)
     {
@@ -1362,7 +1371,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         }
     }
 
-    private static bool ContainsRawSql(QueryCommand command, HashSet<QueryCommand> active, RawSqlCteScope? scope)
+    private static bool ContainsRawSql(QueryCommand command, HashSet<QueryCommand> active, RawSqlCteScope? scope, bool includeUnmappedSqlSources)
     {
         if (!active.Add(command))
             return false;
@@ -1374,7 +1383,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             {
                 foreach (var cte in ctes)
                 {
-                    if (ContainsRawSql(cte.Mutation?.Source ?? cte.Query, active, scope))
+                    if (ContainsRawSql(cte.Mutation?.Source ?? cte.Query, active, scope, includeUnmappedSqlSources))
                         return true;
                     scope = new RawSqlCteScope(cte.Name, scope);
                 }
@@ -1385,11 +1394,11 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
                 foreach (var join in joins)
                     if (IsRawSource(join.From))
                         return true;
-            if (command.UnionQuery is { } union && ContainsRawSql(union, active, scope))
+            if (command.UnionQuery is { } union && ContainsRawSql(union, active, scope, includeUnmappedSqlSources))
                 return true;
             if (command.ReferencedQueries is { } references)
                 foreach (var reference in references)
-                    if (ContainsRawSql(reference, active, scope))
+                    if (ContainsRawSql(reference, active, scope, includeUnmappedSqlSources))
                         return true;
             return false;
         }
@@ -1400,9 +1409,9 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         }
 
         bool IsRawSource(FromExpression? source) =>
-            IsDirectRawSource(source, scope) ||
-            (source?.SubQuery is { } subquery && ContainsRawSql(subquery, active, scope)) ||
-            (source?.TemporarySource is { } temporary && ContainsRawSql(temporary.Source, active, null)) ||
+            IsDirectRawSource(source, scope, includeUnmappedSqlSources) ||
+            (source?.SubQuery is { } subquery && ContainsRawSql(subquery, active, scope, includeUnmappedSqlSources)) ||
+            (source?.TemporarySource is { } temporary && ContainsRawSql(temporary.Source, active, null, includeUnmappedSqlSources)) ||
             (source?.Pivot is { } pivot && IsRawSource(pivot.Inner));
     }
     /// <summary>

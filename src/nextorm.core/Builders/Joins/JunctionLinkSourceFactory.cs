@@ -311,7 +311,7 @@ internal static class JunctionLinkSourceFactory
         }
 
         return !string.IsNullOrEmpty(metadata.TableName)
-            ? new FromExpression(metadata.TableName!, metadata.IsTableNameAuto, junctionType.IsInterface)
+            ? new FromExpression(metadata.TableName!, schema: null, metadata.IsTableNameAuto, junctionType.IsInterface)
             : new FromExpression(junctionType);
     }
 
