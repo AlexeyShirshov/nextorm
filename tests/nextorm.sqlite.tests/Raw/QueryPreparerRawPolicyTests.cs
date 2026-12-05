@@ -69,6 +69,30 @@ public sealed class QueryPreparerRawPolicyTests
         reused.UsesRawSql.Should().BeFalse();
     }
 
+    [Fact]
+    public void ReusedTableFunctionPlan_EnforcesThePolicyOfTheExecutingContext()
+    {
+        using var permissive = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        using var restricted = new SqliteDataContext(connection, new DataContextBuilder { DisallowRawSql = true });
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var first = TableFunctionQuery(permissive);
+        var second = TableFunctionQuery(restricted);
+
+        var original = permissive.GetPreparedQueryCommand(first, false, true, cancellationToken);
+        var reused = restricted.GetPreparedQueryCommand(second, false, true, cancellationToken);
+
+        reused.Should().BeSameAs(original);
+        first.ToList().Should().Equal("cache");
+        FluentActions.Invoking(() => second.ToList()).Should().Throw<InvalidOperationException>()
+            .WithMessage("Raw SQL execution is disabled for this data context.");
+        connection.State.Should().Be(ConnectionState.Closed);
+
+        static QueryCommand<string?> TableFunctionQuery(SqliteDataContext context) =>
+            context.From(() => SqlFunctions.Sqlite.json_each("[\"cache\"]"))
+                .WithTag("table function raw-policy cache reuse").Select(row => row.Value);
+    }
+
     [SqlTable("qp_rows")]
     private sealed class MappedRow
     {
