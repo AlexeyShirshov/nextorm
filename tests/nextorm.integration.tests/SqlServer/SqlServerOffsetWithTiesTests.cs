@@ -348,6 +348,8 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 .ToQueryCommand().ToArray().Select(row => row.Row.Id).Should().Equal(6, 5);
             projectedQuery.Where(row => row.Matches.All(value => value < 6))
                 .ToArray().Select(row => row.Row.Id).Should().Equal(5, 4);
+            projectedQuery.Where(row => row.Matches.Count() == 1 && row.Matches.LongCount(value => value <= row.Row.Id) == 1L)
+                .ToQueryCommand().ToArray().Select(row => row.Row.Id).Should().Equal(6, 5);
 
             var range = 1..;
             source.AsQueryable().OrderBy(row => row.Id).Skip(3)

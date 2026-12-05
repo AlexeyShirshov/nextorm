@@ -398,6 +398,11 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             groups[1].Matches.Select(row => row.Id).Should().Equal(4, 2);
             groups[2].Matches.Select(row => row.Id).Should().Equal(3);
             groups[3].Matches.Select(row => row.Id).Should().Equal(4, 2);
+
+            var countedGroups = grouped.Where(row => row.Matches.Any(match => match.Id > row.Id)
+                && row.Matches.Count() == 2 && row.Matches.LongCount(match => match.Id >= row.Id) == 2L)
+                .ToQueryCommand().ToArray();
+            countedGroups.Should().ContainSingle().Which.Matches.Select(row => row.Id).Should().Equal(4, 2);
         }
         finally
         {

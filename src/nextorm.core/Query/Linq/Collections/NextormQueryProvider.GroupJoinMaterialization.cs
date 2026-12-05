@@ -95,18 +95,26 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var innerKey = GetCollectionLambda<Func<TInner, TKey>>(groupJoin.Arguments[3]);
         var match = MatchJoinKey(JoinIntoSpecHelpers.ReplaceParameter(outerKey.Body, outerKey.Parameters[0], result.Parameters[0]),
             innerKey.Body);
-        return new BindBufferedGroupExistence<TInner>(result.Parameters[1], innerKey.Parameters[0], match,
+        return new BindBufferedGroupAggregates<TInner>(result.Parameters[1], innerKey.Parameters[0], match,
             isEmpty ? null : context.From(WithoutPresentationOrder(inner))).Visit(predicate);
     }
 
-    private sealed class BindBufferedGroupExistence<TInner>(ParameterExpression group, ParameterExpression inner,
+    private sealed class BindBufferedGroupAggregates<TInner>(ParameterExpression group, ParameterExpression inner,
         Expression match, EntityBuilder<TInner>? source) : ExpressionVisitor
     {
         private static readonly MethodInfo AnyMethod = GetOperator(rows => rows.Any());
         private static readonly MethodInfo AnyPredicateMethod = GetOperator(rows => rows.Any(row => true));
         private static readonly MethodInfo AllMethod = GetOperator(rows => rows.All(row => true));
+        private static readonly MethodInfo CountMethod = GetOperator(rows => rows.Count());
+        private static readonly MethodInfo CountPredicateMethod = GetOperator(rows => rows.Count(row => true));
+        private static readonly MethodInfo LongCountMethod = GetOperator(rows => rows.LongCount());
+        private static readonly MethodInfo LongCountPredicateMethod = GetOperator(rows => rows.LongCount(row => true));
         private static readonly Expression<Func<EntityBuilder<TInner>, Expression<Func<TInner, bool>>, bool>> Exists =
             (rows, predicate) => SqlFunctions.Sql.exists(rows.Where(predicate));
+        private static readonly Expression<Func<EntityBuilder<TInner>, Expression<Func<TInner, bool>>, int>> Count =
+            (rows, predicate) => rows.Where(predicate).Count();
+        private static readonly Expression<Func<EntityBuilder<TInner>, Expression<Func<TInner, bool>>, long>> LongCount =
+            (rows, predicate) => rows.Where(predicate).LongCount();
 
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
@@ -114,15 +122,22 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 return base.VisitMethodCall(node);
 
             var all = IsOperator(node, AllMethod);
-            var hasPredicate = all || IsOperator(node, AnyPredicateMethod);
-            if (!hasPredicate && !IsOperator(node, AnyMethod))
+            var count = IsOperator(node, CountMethod) || IsOperator(node, CountPredicateMethod);
+            var longCount = IsOperator(node, LongCountMethod) || IsOperator(node, LongCountPredicateMethod);
+            if (!all && !count && !longCount && !IsOperator(node, AnyMethod) && !IsOperator(node, AnyPredicateMethod))
                 return base.VisitMethodCall(node);
 
             if (source is null)
+            {
+                if (count)
+                    return Expression.Constant(0);
+                if (longCount)
+                    return Expression.Constant(0L);
                 return Expression.Constant(all);
+            }
 
             var condition = match;
-            if (hasPredicate)
+            if (node.Arguments.Count == 2)
             {
                 var predicate = (LambdaExpression)node.Arguments[1];
                 var body = JoinIntoSpecHelpers.ReplaceParameter(predicate.Body, predicate.Parameters[0], inner);
@@ -132,12 +147,13 @@ internal sealed partial class NextormQueryProvider<TEntity>
             }
 
             var filter = Expression.Quote(Expression.Lambda<Func<TInner, bool>>(condition, inner));
-            var exists = JoinIntoSpecHelpers.ReplaceParameter(Exists.Body, Exists.Parameters[0], Expression.Constant(source));
-            exists = JoinIntoSpecHelpers.ReplaceParameter(exists, Exists.Parameters[1], filter);
-            return all ? Expression.Not(exists) : exists;
+            LambdaExpression template = count ? Count : longCount ? LongCount : Exists;
+            var subquery = JoinIntoSpecHelpers.ReplaceParameter(template.Body, template.Parameters[0], Expression.Constant(source));
+            subquery = JoinIntoSpecHelpers.ReplaceParameter(subquery, template.Parameters[1], filter);
+            return all ? Expression.Not(subquery) : subquery;
         }
 
-        private static MethodInfo GetOperator(Expression<Func<IEnumerable<TInner>, bool>> expression) =>
+        private static MethodInfo GetOperator<TResult>(Expression<Func<IEnumerable<TInner>, TResult>> expression) =>
             ((MethodCallExpression)expression.Body).Method.GetGenericMethodDefinition();
     }
 

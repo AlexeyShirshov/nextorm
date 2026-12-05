@@ -1049,12 +1049,23 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             query.Where(row => !row.Nested.Matches.Any()).ToArray().Select(row => row.Id).Should().Equal(1);
             query.Where(row => row.Nested.Matches.All(match => match.Id < 4)).ToArray()
                 .Select(row => row.Id).Should().Equal(1);
+            query.Where(row => row.Nested.Matches.Count() == 0).ToArray()
+                .Select(row => row.Id).Should().Equal(1);
+            var minimum = 1;
+            var counted = query.Where(row => row.Nested.Matches.Count(match => match.Id > 3) >= minimum
+                && row.Nested.Matches.LongCount(match => match.Id > row.Id) == 2L).ToQueryCommand();
+            var countedRows = counted.ToArray();
+            countedRows.Select(row => row.Id).Should().Equal(2, 2);
+            countedRows.Should().OnlyContain(row => row.Nested.Matches.Select(match => match.Id).SequenceEqual(new[] { 4, 3 }));
+            minimum = 2;
+            counted.ToArray().Should().BeEmpty();
 
             var empty = rows.Where(row => row.Id == 1).GroupJoin(rows.Take(0),
                 left => left.Id, right => right.Id, (_, matches) => matches);
             empty.ToArray().Should().ContainSingle().Which.Should().BeEmpty();
             empty.Where(matches => matches.Any()).ToArray().Should().BeEmpty();
             empty.Where(matches => matches.All(match => match.Id > 0)).ToArray().Should().ContainSingle();
+            empty.Where(matches => matches.Count() == 0 && matches.LongCount() == 0L).ToArray().Should().ContainSingle();
 
             var named = rows.Where(row => row.Id == 3).Select(row => new { Value = row.Id == 3 ? null : (int?)row.Id });
             var namedGroup = rows.Where(row => row.Id == 1).GroupJoin(named,
