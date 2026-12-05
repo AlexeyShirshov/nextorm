@@ -1,107 +1,89 @@
 # Интерцепторы
 
-> Наблюдайте за жизненным циклом выполнения команд и соединения контекста без наследования от `DataContext` и без логгера.
-
-**Предварительные требования:** [Соединения](01-connections.md) · [Переиспользование запросов](../engine/03-plan-cache-and-reuse.md) · [Внедрение зависимостей](../getting-started/04-dependency-injection.md).
+Используйте интерцепторы, чтобы отслеживать подготовку SQL-запросов, выполнение команд или открытие соединения без наследования от `DataContext`.
 
 ## Обзор
 
-Интерцептор — это небольшой объект, зарегистрированный на контексте. Он получает обратные вызовы до и после работы контекста. Эти два интерфейса наблюдают операции ADO.NET:
+Выберите интерцептор в зависимости от того, что нужно отслеживать:
 
-В таблице указано, за чем наблюдает каждый интерфейс и какие обратные вызовы он получает:
-
-| Интерфейс | Что наблюдает | Обратные вызовы |
+| Интерфейс | Что отслеживает | Обратные вызовы |
 |---|---|---|
-| [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor) | выполнение команд | `CommandInitialized`, `CommandExecuting`, `CommandExecuted`, `CommandFailed` |
-| [`IConnectionInterceptor`](xref:NextORM.Core.IConnectionInterceptor) | открытие соединения | `ConnectionOpening`, `ConnectionOpened` |
+| [`IQueryPreparationInterceptor`](xref:NextORM.Core.IQueryPreparationInterceptor) | [Подготовка запросов](#диагностика-подготовки-запросов) | `OnPreparation` |
+| [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor) | [Выполнение команд](#интерцептор-запросов) | `CommandInitialized`, `CommandExecuting`, `CommandExecuted`, `CommandFailed` |
+| [`IConnectionInterceptor`](xref:NextORM.Core.IConnectionInterceptor) | [Открытие соединения](#интерцептор-соединения) | `ConnectionOpening`, `ConnectionOpened` |
 
-Каждый обратный вызов получает данные события ([`CommandEventData`](xref:NextORM.Core.CommandEventData)
-или [`ConnectionEventData`](xref:NextORM.Core.ConnectionEventData)) и задействованный объект ADO.NET
-(`DbCommand` или `DbConnection`). Контекст вызывает события при выполнении команды или открытии
-соединения. Сама команда события не вызывает: `DbCommand` — структура данных, которая не может
-логировать или профилировать себя.
+## Диагностика подготовки запросов
 
-Интерцепторы используют для замера времени и сбора метрик, структурированного журналирования SQL и
-настройки параметров команды, специфичных для провайдера, например таймаута.
+Используйте `IQueryPreparationInterceptor`, чтобы считать попадания в кэш планов, промахи и обходы кэша или измерять длительность этапов подготовки, например построения ключа кэша и генерации SQL. Приложение агрегирует и экспортирует эти данные независимо от семплирования трассировки.
 
-## Регистрация интерцептора
+### Реализация обработчика подготовки
 
-Зарегистрируйте интерцептор на builder, чтобы он применялся ко всем контекстам, которые создаёт этот builder:
+В конце подготовки NextORM вызывает `OnPreparation(in QueryPreparationObservation observation)` для каждого зафиксированного события, выбранного через `Events`. Чтобы запросить замеры длительности для отдельных событий, задайте `TimedEvents`. По умолчанию `Events` включает все виды событий, а `TimedEvents` не включает ни одного.
+
+Тип события доступен в `observation.Event`. Если для события не запрошен замер, `observation.Elapsed` равен `null`. Свойство `Outcome` заполнено у событий, которые сообщают результат работы с кэшем или подготовки.
+
+Успешная подготовка даёт один логический результат: `Hit`, `Miss` или `Bypass`. Проверки кэша и успешные записи в кэш — отдельные события; их число может отличаться от числа логических результатов. Неуспешная подготовка не даёт успешного результата, а исключение в интерцепторе не меняет исход запроса.
+
+Этот пример подписывается на события `Result` и выводит результат подготовки:
 
 ```csharp
+using System;
 using NextORM.Core;
 
+public sealed class PreparationLogger : IQueryPreparationInterceptor
+{
+    public QueryPreparationEvents Events => QueryPreparationEvents.Result;
+
+    public void OnPreparation(in QueryPreparationObservation observation)
+        => Console.WriteLine($"Query preparation: {observation.Outcome}");
+}
+```
+
+### Регистрация интерцептора подготовки запросов
+
+Чтобы зарегистрировать экземпляр, вызовите `AddPreparationInterceptor` на builder до создания контекста:
+
+```csharp
 var builder = new DataContextBuilder()
     .UseSqlite("app.db")
-    .AddInterceptor(new TimingInterceptor());
+    .AddPreparationInterceptor(new PreparationLogger());
 
 using var ctx = builder.CreateDataContext();
 ```
 
-Интерцепторы вызываются в порядке регистрации. Поскольку интерфейсы используют **default interface methods**, реализация переопределяет только нужные обратные вызовы — остальные остаются no-op. Те же регистрации работают через dependency injection:
+Чтобы получать интерцептор из контейнера зависимостей (DI), зарегистрируйте реализацию как сервис и вызовите `AddInterceptor<T>()` в конфигурации контекста:
 
 ```csharp
-services.AddNextOrmContext(o => o
-    .UseSqlite(connectionString)
-    .AddInterceptor(new TimingInterceptor()));
-```
-
-### Регистрация интерцептора через dependency injection
-
-Когда контейнер создаёт [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder) (options-путь),
-регистрация **по типу** или **обобщённая регистрация** заставляет builder разрешать интерцептор из
-своей области видимости:
-
-```csharp
-services.AddScoped<TimingInterceptor>();
+services.AddScoped<PreparationLogger>();
 
 services.AddNextOrmContext(builder => builder
     .UseSqlite(connectionString)
-    .AddInterceptor<TimingInterceptor>()); // или .AddInterceptor(typeof(TimingInterceptor))
+    .AddInterceptor<PreparationLogger>());
 ```
 
-`AddInterceptor<T>()` и `AddInterceptor(Type)` разрешают сервис через `GetRequiredService` один раз
-при создании контекста, из области, которая создала builder. Времена жизни контейнера сохраняются:
-scoped-интерцептор переиспользуется внутри области, но отличается между областями; singleton общий;
-transient разрешается для каждого контекста. Контейнер владеет интерцептором и освобождает его.
-Builder никогда не освобождает экземпляр, разрешённый из контейнера.
-
-Тип должен быть закрытым ссылочным типом, реализующим хотя бы один из интерфейсов:
-[`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor),
-[`IConnectionInterceptor`](xref:NextORM.Core.IConnectionInterceptor) или
-[`IQueryPreparationInterceptor`](xref:NextORM.Core.IQueryPreparationInterceptor).
-Разрешённый объект подключается к каждому конвейеру, интерфейс которого он реализует. Открытый
-generic-тип или тип-значение отклоняется сразу с `ArgumentException`, а `null` — с
-`ArgumentNullException`.
-
-Регистрации дедуплицируются по точному ключу: `instance.GetType()` для экземпляра и переданный
-`Type` для регистрации типа. Первая регистрация побеждает, в том числе при смешении этих вариантов.
-Поэтому повторная регистрация того же типа разрешается и вызывается только один раз.
-
-Регистрация типа требует builder, созданный через dependency injection. Для отдельного
-`new DataContextBuilder()` вызов `CreateDataContext()` бросает `InvalidOperationException`.
-Если сервис не зарегистрирован, контейнер бросает собственную ошибку `GetRequiredService`. Оба сбоя
-происходят **до** вызова фабрики контекста, поэтому частично созданный контекст не появляется.
-
-Мост EF Core (`CreateNextOrmContext`) создаёт контекст из отдельного builder без доступа к контейнеру.
-Поэтому регистрация интерцептора по типу при создании контекста приводит к тому же
-`InvalidOperationException`. Вместо неё зарегистрируйте экземпляр:
-`configure: builder => builder.AddInterceptor(new TimingInterceptor())`.
-
-Контекст, созданный из builder, может добавить интерцепторы на время своей жизни:
-
-```csharp
-using var ctx = builder.CreateDataContext();
-ctx.AddInterceptor(new AuditInterceptor());
-```
-
-`AddInterceptor` доступен на [`DataContext`](xref:NextORM.Core.DataContext), а не на фасаде [`IDataContext`](xref:NextORM.Core.IDataContext), поэтому при работе через интерфейс нужно привести контекст к типу.
+Оба способа настраивают контексты, которые создаёт builder. Добавить интерцептор подготовки в уже созданный `DataContext` нельзя.
 
 ## Интерцептор запросов
 
-Пример записывает SQL перед выполнением, затраченное время после успеха и тип исключения после ошибки:
+Используйте `IQueryInterceptor`, чтобы записывать выполняемый SQL, замерять длительность команд, регистрировать ошибки провайдера или задавать настройки команды, например таймаут. Обработчики получают события обычных SQL-команд, включая мутации. Выполнение SQL-батчей эти обработчики не отслеживают. См. [Трассировка SQL-батчей](06-telemetry.md#трассировка-sql-батчей).
+
+### Реализация обработчиков команд
+
+Каждый обработчик получает [`CommandEventData`](xref:NextORM.Core.CommandEventData) и `DbCommand`. У методов интерфейса есть пустые реализации по умолчанию, поэтому реализуйте только нужные обработчики:
+
+| Обработчик | Когда NextORM его вызывает |
+|---|---|
+| `CommandInitialized` | После создания команды и привязки параметров. Срабатывает в том числе при первом использовании на соединении плана из кэша, построенного на другом соединении. При переиспользовании команды на том же соединении не срабатывает; для некэшируемой команды мутации срабатывает при каждом выполнении. |
+| `CommandExecuting` | Непосредственно перед каждым выполнением, со значениями параметров этого вызова. |
+| `CommandExecuted` | После успешного выполнения команды провайдером. Обработчик получает затраченное время как `TimeSpan`. Для команд чтения замер заканчивается, когда провайдер возвращает объект чтения, до чтения строк. |
+| `CommandFailed` | Если выполнение завершилось исключением. Обработчик получает исключение провайдера, которое NextORM пробрасывает без изменений. |
+
+Используйте `CommandInitialized` для настроек вроде таймаута. Не меняйте `CommandText`: NextORM может повторно использовать команду на том же соединении.
+
+Этот пример выводит SQL до выполнения, затраченное время после успеха и тип исключения после ошибки:
 
 ```csharp
+using System;
 using System.Data.Common;
 using NextORM.Core;
 
@@ -110,30 +92,56 @@ public sealed class TimingInterceptor : IQueryInterceptor
     public void CommandExecuting(CommandEventData eventData, DbCommand command)
         => Console.WriteLine($"executing: {eventData.Sql}");
 
-    public void CommandExecuted(CommandEventData eventData, DbCommand command, TimeSpan elapsed)
+    public void CommandExecuted(
+        CommandEventData eventData, DbCommand command, TimeSpan elapsed)
         => Console.WriteLine($"executed in {elapsed.TotalMilliseconds:F1} ms");
 
-    public void CommandFailed(CommandEventData eventData, DbCommand command, Exception exception)
+    public void CommandFailed(
+        CommandEventData eventData, DbCommand command, Exception exception)
         => Console.WriteLine($"failed: {exception.GetType().Name}");
 }
 ```
 
-Жизненный цикл буферизующего терминала (`ToList`, `First`, `ExecuteScalar`, ...), стримингового терминала (`ToAsyncEnumerable`) и DML-оператора (`Insert`, `Update`, `Delete`, `Merge`, `Truncate`) выглядит так:
+### Регистрация интерцептора запросов
 
-```text
-CommandInitialized -> CommandExecuting -> CommandExecuted
-                                      \-> CommandFailed   (при ошибке провайдера)
+Чтобы применить экземпляр ко всем контекстам, которые создаёт builder, вызовите на нём `AddInterceptor`:
+
+```csharp
+var builder = new DataContextBuilder()
+    .UseSqlite("app.db")
+    .AddInterceptor(new TimingInterceptor());
+
+using var ctx = builder.CreateDataContext();
 ```
 
-* `CommandInitialized` срабатывает, когда команда создана и её параметры привязаны. Для запроса это происходит **один раз, при построении плана** (попадание в план-кэш повторно его не поднимает); для DML-оператора — **на каждом выполнении**, потому что команды мутаций не кэшируются.
-* `CommandExecuting` срабатывает непосредственно перед выполнением, с полностью привязанной командой — здесь интерцептор может прочитать `command.Parameters`.
-* `CommandExecuted` несёт затраченный `TimeSpan`; `CommandFailed` несёт исключение провайдера, которое затем пробрасывается без изменений.
+Чтобы получать интерцептор из DI, зарегистрируйте его тип и вызовите `AddInterceptor<T>()`:
+
+```csharp
+services.AddScoped<TimingInterceptor>();
+
+services.AddNextOrmContext(builder => builder
+    .UseSqlite(connectionString)
+    .AddInterceptor<TimingInterceptor>());
+```
+
+Чтобы добавить экземпляр в один уже созданный контекст, вызовите `ctx.AddInterceptor(new TimingInterceptor())` на `DataContext`. В интерфейсе `IDataContext` этого метода нет.
 
 ## Интерцептор соединения
 
-Пример записывает тип соединения и источник данных при открытии соединения:
+Используйте `IConnectionInterceptor`, чтобы отслеживать открытие соединения, например записывать источник данных или считать открытия.
+
+### Реализация обработчиков соединения
+
+NextORM вызывает `ConnectionOpening` непосредственно перед открытием соединения, а `ConnectionOpened` — после успешного открытия. Оба обработчика получают [`ConnectionEventData`](xref:NextORM.Core.ConnectionEventData): свойство `Connection` содержит `DbConnection`. У обоих методов есть пустые реализации по умолчанию.
+
+Обработчики срабатывают и при синхронном, и при асинхронном открытии. Если запрос переиспользует уже открытое соединение, NextORM их не вызывает.
+
+Этот пример выводит тип соединения перед открытием и источник данных после открытия:
 
 ```csharp
+using System;
+using NextORM.Core;
+
 public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 {
     public void ConnectionOpening(ConnectionEventData eventData)
@@ -144,61 +152,52 @@ public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 }
 ```
 
-Соединение открывается лениво и переиспользуется, поэтому `ConnectionOpening`/`ConnectionOpened` срабатывают только на переходе из закрытого состояния в открытое — не на каждом запросе. Их поднимают и синхронный [`EnsureConnectionOpen`](xref:NextORM.Core.DataContext.EnsureConnectionOpen), и асинхронный [`EnsureConnectionOpenAsync`](xref:NextORM.Core.DataContext.EnsureConnectionOpenAsync(System.Threading.CancellationToken)).
+### Регистрация интерцептора соединения
 
-## Гарантии
+Чтобы применить экземпляр ко всем контекстам, которые создаёт builder, вызовите на нём `AddInterceptor`:
 
-* **Порядок регистрации** сохраняется; каждый интерцептор типа получает каждое событие в порядке добавления, после настроенных на builder.
-* **Потокобезопасность**: если один экземпляр интерцептора зарегистрирован в независимых контекстах, его обработчики могут вызываться параллельно. На каждом контексте и соединении допускается только одна активная операция. Регистрация использует снимок списка интерцепторов и не меняет обработчики, уже выбранные для события.
-* **Нулевая цена без интерцепторов**: если интерцепторы не зарегистрированы, путь исполнения делает ветвление и вызывает провайдер напрямую — никакие объекты событий, отметки времени, делегаты и async-машины состояний не аллоцируются.
+```csharp
+var builder = new DataContextBuilder()
+    .UseSqlite("app.db")
+    .AddInterceptor(new AuditConnectionInterceptor());
+
+using var ctx = builder.CreateDataContext();
+```
+
+Чтобы получать интерцептор из DI, зарегистрируйте его тип и вызовите `AddInterceptor<T>()`:
+
+```csharp
+services.AddScoped<AuditConnectionInterceptor>();
+
+services.AddNextOrmContext(builder => builder
+    .UseSqlite(connectionString)
+    .AddInterceptor<AuditConnectionInterceptor>());
+```
+
+Чтобы добавить экземпляр в один уже созданный контекст, вызовите `ctx.AddInterceptor(new AuditConnectionInterceptor())` на `DataContext`. В интерфейсе `IDataContext` этого метода нет.
+
+## Правила регистрации
+
+`AddInterceptor<T>()` и `AddInterceptor(Type)` требуют builder с доступом к DI. Builder получает сервис указанного типа из своей области видимости один раз при создании контекста. Контейнер управляет временем жизни интерцептора и освобождает его.
+
+Указанный тип должен быть закрытым ссылочным типом и реализовывать хотя бы один интерфейс интерцептора. Открытый обобщённый тип или тип значения приводит к `ArgumentException`, а `null` — к `ArgumentNullException`. Полученный экземпляр подключается к каждому конвейеру, интерфейс которого он реализует.
+
+Для экземпляра ключ регистрации — его фактический тип, для регистрации по типу — указанный тип сервиса. При совпадении ключей действует первая регистрация, даже если вы смешиваете оба способа. В каждом конвейере NextORM вызывает интерцепторы в порядке регистрации. Интерцепторы, добавленные непосредственно в контекст, вызываются после зарегистрированных на builder.
+
+Если у builder нет доступа к DI, при регистрации по типу `CreateDataContext()` выбрасывает `InvalidOperationException` до вызова фабрики. Это относится и к мосту EF Core (`CreateNextOrmContext`): в `configure` передайте builder экземпляр. Если builder имеет доступ к DI, но сервис не зарегистрирован, ошибка возникает при получении сервиса, также до вызова фабрики.
+
+Если вы используете один экземпляр интерцептора в нескольких контекстах, его обработчики могут вызываться параллельно. На одном контексте и соединении выполняйте только одну операцию за раз. Добавление интерцептора команд или соединений в контекст не меняет обработчики, уже выбранные для события.
 
 ## Ограничения
 
-* **Не меняйте `CommandText`.** NextORM может повторно использовать `DbCommand` на том же соединении. Изменение текста может нарушить последующие выполнения. Используйте `CommandInitialized` для настроек, которые не меняют SQL, например таймаута команды.
-* **Трансляция исключений вне области.** Exception-интерцептора нет: чтобы отобразить исключение провайдера на доменный тип, оберните явный вызов терминала (или метод репозитория) в `try`/`catch`. Единственный пробел — отложенное/стриминговое выполнение, где ошибка всплывает во время перечисления `IAsyncEnumerable`, а не в точке вызова.
-* **Нет интерцепторов для in-memory провайдера.** У [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) нет команды и соединения, поэтому `AddInterceptor` влияет только на контексты с базой данных.
-* **`CommandInitialized` и общий кэш планов.** Контекст выполнения вызывает событие при создании `DbCommand`, в том числе при первом использовании на соединении плана, уже построенного на другом соединении. При повторном использовании команды на том же соединении событие не вызывается. `CommandExecuting` срабатывает при каждом выполнении и получает команду со значениями параметров этого вызова.
+* Эти интерцепторы применяются к SQL-контекстам. `InMemoryDataContext` их не вызывает.
+* Обработчики команд не отслеживают выполнение SQL-батчей. См. [Трассировка SQL-батчей](06-telemetry.md#трассировка-sql-батчей).
+* Отдельного интерцептора преобразования исключений нет. Чтобы преобразовать исключение провайдера в исключение приложения, обработайте его вокруг терминальной операции. Для потокового запроса обработайте исключение во время перечисления результатов.
 
 ## См. также
 
-* [Телеметрия](06-telemetry.md)
-
+* [Телеметрия и трассировка](06-telemetry.md)
 * [Соединения](01-connections.md)
-* [Переиспользование запросов: кэш и `PrepareBuffered`](../engine/03-plan-cache-and-reuse.md)
+* [Кэш планов и переиспользование запросов](../engine/03-plan-cache-and-reuse.md)
 * [Внедрение зависимостей](../getting-started/04-dependency-injection.md)
 * [Справочник API](../advanced/api-reference.md)
-
----
-
-Источник: `src/nextorm.core/Interceptors/IQueryInterceptor.cs`,
-`src/nextorm.core/Interceptors/IConnectionInterceptor.cs`,
-`src/nextorm.core/DataContext/QueryExecutor.cs`,
-`src/nextorm.core/DataContext/Infrastructure/DbConnectionManager.cs`,
-`tests/nextorm.sqlite.tests/Interceptors/InterceptorTests.cs`.
-## Диагностика подготовки запросов
-
-Зарегистрируйте `IQueryPreparationInterceptor` через
-`AddPreparationInterceptor(instance)` в `DataContextBuilder`. При использовании
-DI зарегистрируйте реализацию в коллекции сервисов и вызовите
-`AddInterceptor<T>()` в конфигурации контекста. Приложение само агрегирует и
-экспортирует события.
-
-Выбирайте события через `Events`, а длительности — отдельно через `TimedEvents`.
-Успешная подготовка даёт один логический результат (`Hit`, `Miss` или `Bypass`).
-Физические пробы и успешные записи в кэш — отдельные события; их количество
-может отличаться от количества логических результатов. Неуспешная подготовка
-не даёт логического результата. Ошибка подписчика не подменяет исход запроса.
-Длительности не зависят от трассировки и семплирования.
-
-Для трассировки используйте `ActivityListener` или OpenTelemetry
-`AddSource("NextORM")`. Трассировка не требует интерцептора или настройки
-контекста. `IQueryInterceptor` по-прежнему наблюдает обычные SQL-команды,
-но не исполнение батчей.
-
-Для поддерживаемых транспортов `DbBatch` и объединённого `DbCommand`
-`nextorm.batch.prepare` завершается до отправки, а `nextorm.batch.execute`
-охватывает один вызов драйвера для получения reader, но не чтение строк,
-переход между наборами результатов или маппинг. `Prepare` и `ToSql` не
-отправляют батч. Повторное исполнение подготовленного батча не повторяет
-подготовку. Спанов на отдельные команды и отдельной регистрации метрик
-батчей нет.
