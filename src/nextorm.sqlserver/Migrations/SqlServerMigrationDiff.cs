@@ -163,7 +163,9 @@ internal static class SqlServerMigrationDiff
             if (table is null || string.IsNullOrWhiteSpace(table.Schema) || string.IsNullOrWhiteSpace(table.Table)
                 || table.Columns is not { Length: > 0 }
                 || table.Columns.Any(column => column is null || string.IsNullOrWhiteSpace(column.Name)
-                    || column.Type is not ("varbinary(max)" or "bit" or "tinyint" or "smallint" or "int" or "bigint" or "real" or "float" or "decimal(38,18)" or "nvarchar(max)" or "uniqueidentifier" or "date" or "time(7)" or "datetime2(7)" or "datetimeoffset(7)") || column.Key && column.Nullable)
+                    || (column.Type is not ("varbinary(max)" or "bit" or "tinyint" or "smallint" or "int" or "bigint" or "real" or "float" or "nvarchar(max)" or "uniqueidentifier" or "date" or "time(7)" or "datetime2(7)" or "datetimeoffset(7)")
+                        && !SqlServerMigrationSchema.IsDecimalStorageType(column.Type))
+                    || column.Key && column.Nullable)
                 || table.Columns.Select(column => column.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != table.Columns.Length
                 || !result.TryAdd((table.Schema, table.Table), table))
                 throw new NotSupportedException("SQL Server additive migration requires distinct ordinary tables and columns.");

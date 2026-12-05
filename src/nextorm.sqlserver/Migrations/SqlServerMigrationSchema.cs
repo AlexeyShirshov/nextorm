@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
 using NextORM.Core;
 
@@ -29,7 +30,12 @@ internal static class SqlServerMigrationSchema
             var name = options.EntityMetadataProvider.GetColumnName(member, in variant, options.NamingConvention);
             var nullable = Nullable.GetUnderlyingType(member.PropertyType) is not null
                 || (!member.PropertyType.IsValueType && nullability.Create(member).ReadState != NullabilityState.NotNull);
-            var storageType = StorageType(property.Converter?.ProviderType ?? member.PropertyType);
+            var providerType = property.Converter?.ProviderType ?? member.PropertyType;
+            var storageType = StorageType(providerType);
+            if (storageType == "decimal(38,18)"
+                && member.GetCustomAttribute<ColumnAttribute>()?.TypeName is { } explicitType
+                && IsDecimalStorageType(explicitType))
+                storageType = explicitType;
             return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey);
         }).ToArray();
 
@@ -63,6 +69,35 @@ internal static class SqlServerMigrationSchema
         if (name.Length > 128)
             throw new NotSupportedException("SQL Server migration identifiers cannot exceed 128 UTF-16 units.");
         return "[" + name.Replace("]", "]]", StringComparison.Ordinal) + "]";
+    }
+
+    // Snapshot types are also emitted into DDL. Accept only the canonical decimal(p,s) spelling.
+    internal static bool IsDecimalStorageType(string? type)
+    {
+        if (type is null || !type.StartsWith("decimal(", StringComparison.Ordinal) || type[^1] != ')')
+            return false;
+
+        var arguments = type.AsSpan(8, type.Length - 9);
+        var comma = arguments.IndexOf(',');
+        return comma >= 0
+            && TryReadDecimalArgument(arguments[..comma], out var precision)
+            && precision is >= 1 and <= 38
+            && TryReadDecimalArgument(arguments[(comma + 1)..], out var scale)
+            && scale <= precision;
+    }
+
+    private static bool TryReadDecimalArgument(ReadOnlySpan<char> text, out int value)
+    {
+        value = 0;
+        if (text.Length is < 1 or > 2 || text.Length == 2 && text[0] == '0')
+            return false;
+        foreach (var digit in text)
+        {
+            if (digit is < '0' or > '9')
+                return false;
+            value = value * 10 + digit - '0';
+        }
+        return true;
     }
 
     private static string StorageType(Type type)
