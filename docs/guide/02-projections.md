@@ -734,17 +734,19 @@ available:
   collection. To control the order of matches, order the inner query before
   `GroupJoin`. Enumerate the result or call `ToList()` or `ToArray()`.
   The command returned by `ToQueryCommand()` supports `ToEnumerable()`,
-  `ToList()`, `ToArray()`, `ToListAsync()`, and `ToArrayAsync()`. Order the
-  outer query to define the row positions.
+  `ToAsyncEnumerable()`, `Pipeline()`, `ToList()`, `ToArray()`, `ToListAsync()`,
+  and `ToArrayAsync()`. Enumeration buffers the groups before yielding the
+  first result. Order the outer query to define the row positions.
   On the LINQ result, `Skip`, `Take`, and `Reverse` apply to the outer rows
   and keep each selected row's full collection. If the
   result selector returns an anonymous object, you can also filter and sort
   by members that come from the outer row. You can filter groups using
   `Where` with `Any()`, `Any(predicate)`,
   `All(predicate)`, `Count()`, or `LongCount()` on the matches. `Count()` and
-  `LongCount()` also accept a predicate. Use the same expressions with
-  `OrderBy` and `ThenBy` (or their descending variants) to sort groups before
-  paging. Each returned group still contains all its matches.
+  `LongCount()` also accept a predicate. You can call `Where` on the matches
+  before any of these operations. Use the same expressions with `OrderBy`
+  and `ThenBy` (or their descending variants) to sort groups before paging.
+  Each returned group still contains all its matches.
   Use `Select` to keep the collection itself or place it in a new result
   alongside outer-row members. When you compose directly on the LINQ
   `GroupJoin`, `Count`, `LongCount`, `Any`, and `All` run in SQL without

@@ -402,6 +402,19 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             await FluentActions.Awaiting(() => groupCommand.ToListAsync(new CancellationToken(canceled: true)))
                 .Should().ThrowAsync<OperationCanceledException>();
 
+            var streamedIds = new List<int>();
+            await foreach (var group in groupCommand.ToAsyncEnumerable(TestContext.Current.CancellationToken))
+                streamedIds.Add(group.Id);
+
+            streamedIds.Should().Equal(1, 2, 3, 4);
+            using var cancelEnumeration = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            await using var enumerator = groupCommand.Pipeline().GetAsyncEnumerator(cancelEnumeration.Token);
+            (await enumerator.MoveNextAsync()).Should().BeTrue();
+            enumerator.Current.Matches.Should().BeEmpty();
+            cancelEnumeration.Cancel();
+            await FluentActions.Awaiting(async () => { await enumerator.MoveNextAsync(); })
+                .Should().ThrowAsync<OperationCanceledException>();
+
             var countedGroups = grouped.Where(row => row.Matches.Any(match => match.Id > row.Id)
                 && row.Matches.Count() == 2 && row.Matches.LongCount(match => match.Id >= row.Id) == 2L)
                 .ToQueryCommand().ToArray();

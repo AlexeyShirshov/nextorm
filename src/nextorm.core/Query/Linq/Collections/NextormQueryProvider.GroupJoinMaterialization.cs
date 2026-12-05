@@ -166,6 +166,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private sealed class BindBufferedGroupAggregates<TInner>(ParameterExpression group, ParameterExpression inner,
         Expression match, EntityBuilder<TInner> source, bool isEmpty) : ExpressionVisitor
     {
+        private static readonly MethodInfo WhereMethod = GetOperator(rows => rows.Where(row => true));
         private static readonly MethodInfo AnyMethod = GetOperator(rows => rows.Any());
         private static readonly MethodInfo AnyPredicateMethod = GetOperator(rows => rows.Any(row => true));
         private static readonly MethodInfo AllMethod = GetOperator(rows => rows.All(row => true));
@@ -182,7 +183,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
-            if (node.Arguments.Count == 0 || node.Arguments[0] != group)
+            if (node.Arguments.Count == 0)
                 return base.VisitMethodCall(node);
 
             var all = IsOperator(node, AllMethod);
@@ -191,15 +192,38 @@ internal sealed partial class NextormQueryProvider<TEntity>
             if (!all && !count && !longCount && !IsOperator(node, AnyMethod) && !IsOperator(node, AnyPredicateMethod))
                 return base.VisitMethodCall(node);
 
+            var operand = node.Arguments[0];
+            Stack<LambdaExpression>? filters = null;
+            while (operand is MethodCallExpression where && IsOperator(where, WhereMethod))
+            {
+                (filters ??= new()).Push((LambdaExpression)where.Arguments[1]);
+                operand = where.Arguments[0];
+            }
+
+            if (operand != group)
+                return base.VisitMethodCall(node);
+
             var condition = match;
             // Keep an empty match set as a subquery: a literal cannot order a SQL Server window.
-            if (!isEmpty && node.Arguments.Count == 2)
+            if (!isEmpty)
             {
-                var predicate = (LambdaExpression)node.Arguments[1];
-                var body = JoinIntoSpecHelpers.ReplaceParameter(predicate.Body, predicate.Parameters[0], inner);
-                // SQL UNKNOWN also fails All, as it does in the standalone LINQ terminal.
-                var test = all ? Expression.Condition(body, Expression.Constant(false), Expression.Constant(true)) : body;
-                condition = Expression.AndAlso(condition, test);
+                if (filters is not null)
+                {
+                    foreach (var filterPredicate in filters)
+                    {
+                        var test = JoinIntoSpecHelpers.ReplaceParameter(filterPredicate.Body, filterPredicate.Parameters[0], inner);
+                        condition = Expression.AndAlso(condition, test);
+                    }
+                }
+
+                if (node.Arguments.Count == 2)
+                {
+                    var predicate = (LambdaExpression)node.Arguments[1];
+                    var body = JoinIntoSpecHelpers.ReplaceParameter(predicate.Body, predicate.Parameters[0], inner);
+                    // Only rows passing the preceding Where filters can violate All.
+                    var test = all ? Expression.Condition(body, Expression.Constant(false), Expression.Constant(true)) : body;
+                    condition = Expression.AndAlso(condition, test);
+                }
             }
 
             var filter = Expression.Quote(Expression.Lambda<Func<TInner, bool>>(condition, inner));
@@ -374,7 +398,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         : CollectionSlotCarrier<TResult>, IBufferedGroupJoinCarrier, IAsyncCollectionSlotCarrier<TResult>
     {
         internal override string UnsupportedTerminal() =>
-            "NextORM LINQ GroupJoin with a collection result supports synchronous enumeration and synchronous or asynchronous list and array materialization.";
+            "NextORM LINQ GroupJoin with a collection result supports enumeration and list and array materialization, synchronously or asynchronously.";
 
         internal override List<TResult> ToList(ReadOnlySpan<object?> @params) =>
             CollectGroups(rows.ToList(@params), CancellationToken.None);

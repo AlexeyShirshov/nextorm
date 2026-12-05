@@ -1098,6 +1098,16 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
                 && !sql.Contains("__nextorm_collection_present", StringComparison.OrdinalIgnoreCase));
 
             observer.Commands.Clear();
+            query.Count(row => row.Nested.Matches.Where(match => match.Id > row.Id).Where(match => match.Id != 4).Any())
+                .Should().Be(2);
+            query.Count(row => row.Nested.Matches.Where(match => match.Id > row.Id).All(match => match.Id >= 4))
+                .Should().Be(2);
+            query.Count(row => row.Nested.Matches.Where(match => match.Id > row.Id).LongCount() == 2L)
+                .Should().Be(2);
+            observer.Commands.Should().HaveCount(3).And.OnlyContain(sql =>
+                !sql.Contains("left join", StringComparison.OrdinalIgnoreCase));
+
+            observer.Commands.Clear();
             query.First(row => row.Nested.Matches.Any()).Nested.Matches.Select(match => match.Id).Should().Equal(4, 3);
             observer.Commands.Should().ContainSingle(sql =>
                 sql.Contains("left join", StringComparison.OrdinalIgnoreCase)

@@ -144,6 +144,14 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         [EnumeratorCancellation] CancellationToken cancellationToken,
         params object[] @params)
     {
+        if (CollectionSlotCarrier is IAsyncCollectionSlotCarrier<TResult> carrier)
+        {
+            await foreach (var group in EnumerateBufferedGroupsAsync(carrier, @params, cancellationToken).ConfigureAwait(false))
+                yield return group;
+
+            yield break;
+        }
+
         var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, true, true, cancellationToken);
 
         await using var enumerator = _dataContext.CreateAsyncEnumerator<TResult>(preparedCommand, @params, cancellationToken);
@@ -168,6 +176,14 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     // member to sequential access (see DataContext.GetStreamingRowsQueryCommand).
     private async IAsyncEnumerable<TResult> ToAsyncEnumerableCore([EnumeratorCancellation] CancellationToken cancellationToken, object[] @params)
     {
+        if (CollectionSlotCarrier is IAsyncCollectionSlotCarrier<TResult> carrier)
+        {
+            await foreach (var group in EnumerateBufferedGroupsAsync(carrier, @params, cancellationToken).ConfigureAwait(false))
+                yield return group;
+
+            yield break;
+        }
+
         var dataContext = _dataContext!;
         var preparedCommand = dataContext is DataContext db
             ? db.GetStreamingRowsQueryCommand(this, cancellationToken)
@@ -175,6 +191,17 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
         await foreach (var row in dataContext.GetAsyncEnumerable<TResult>(preparedCommand, cancellationToken, @params).ConfigureAwait(false))
             yield return row;
+    }
+
+    private static async IAsyncEnumerable<TResult> EnumerateBufferedGroupsAsync(
+        IAsyncCollectionSlotCarrier<TResult> carrier, object[] args, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var groups = await carrier.ToListAsync(cancellationToken, args).ConfigureAwait(false);
+        foreach (var group in groups)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return group;
+        }
     }
 
     /// <summary>
