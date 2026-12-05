@@ -132,7 +132,6 @@ or [export JSON with native COPY](connecting-providers/postgres.md#native-json-c
 - [Global query filters](advanced/query-filters.md)
 - [Entity Framework Core integration](advanced/integration-efcore.md)
 - [Limitations and out-of-scope features](advanced/limitations.md)
-- [Migrate from the built-in extreme-row operators](advanced/select-where-extrema-native.md)
 - [Extensibility: custom SQL dialects and renderers](advanced/extensibility.md)
 - [API reference](advanced/api-reference.md)
 

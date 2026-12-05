@@ -214,8 +214,6 @@
       href: advanced/limitations.md
     - name: Провайдеры и параметры генерации
       href: advanced/schema-scaffolding.md
-    - name: Переход со встроенных операторов выбора экстремальной строки
-      href: advanced/select-where-extrema-native.md
     - name: "Расширяемость"
       href: advanced/extensibility.md
     - name: Пакет расширений (`nextorm.extensions`)

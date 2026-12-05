@@ -132,7 +132,6 @@ Nextorm не создаёт объект результата для каждо�
 - [Глобальные фильтры запросов](advanced/query-filters.md)
 - [Интеграция с Entity Framework Core](advanced/integration-efcore.md)
 - [Ограничения и что вне области](advanced/limitations.md)
-- [Переход со встроенных операторов выбора экстремальной строки](advanced/select-where-extrema-native.md)
 - [Расширяемость: пользовательские SQL-диалекты и рендереры](advanced/extensibility.md)
 - [Краткий справочник API](advanced/api-reference.md)
 

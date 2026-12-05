@@ -105,7 +105,7 @@ and adds SQL Server change capture. Packages target .NET 10 and .NET 11.
 - For SQL queries that use `SelectWhereMinOld` or `SelectWhereMaxOld`, install `nextorm.extensions`
   and switch to `SelectWhereMin` or `SelectWhereMax`. The replacements don't support the
   in-memory provider. The old dialect hooks are also removed. See the
-  [extreme-row migration guide](docs/advanced/select-where-extrema-native.md).
+  [migration notes in Extensions package](docs/advanced/extensions-package.md#migrate-from-the-built-in-operators).
 - PostgreSQL `crc32` and `crc32c` return `long?` instead of `int?` to preserve the full checksum
   range. Recompile callers and update typed projections. These functions require an explicitly
   configured PostgreSQL 18 or later. See [PostgreSQL checksums](docs/scalar-functions/01-string-functions.md#postgresql-checksums).
