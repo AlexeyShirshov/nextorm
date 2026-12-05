@@ -269,7 +269,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var context = source.DataProvider;
         // Keep the last rows by position, then discard those beyond the exclusive end.
         var tail = context.From(numbered).OrderByDescending(static row => row.Position).Limit(fromEnd).ToCommand();
-        var selected = context.From(tail).Where(row => row.Position <= fromStart);
+        var selected = context.From(tail).Where(RangeEndPredicate<RangeRow<TResult>>(static row => row.Position, fromStart));
         var result = selected.Select(static row => row.Value);
         if (sorting.Length == 1 && valueSelector.Body == row && BindCollectionSortKey(sorting[0], row) == row)
         {
@@ -295,6 +295,13 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private const string RangePositionColumn = "__nextorm_range_position";
 
+    private static Expression<Func<T, bool>> RangeEndPredicate<T>(Expression<Func<T, long>> position, int end)
+    {
+        // Each range has its own bound, even when nested ranges have the same predicate shape.
+        var body = Expression.LessThanOrEqual(position.Body, Expression.Constant((long)end));
+        return Expression.Lambda<Func<T, bool>>(body, position.Parameters);
+    }
+
     private static void AddRangePosition<T>(QueryCommand<T> command, Sorting[] sorting)
     {
         var row = Expression.Parameter(typeof(T), "row");
@@ -318,7 +325,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             .OrderByDescending(value => SqlFunctions.Column<long>(value!, RangePositionColumn)).Limit(fromEnd), command);
         tail.DerivedOutputColumn = (RangePositionColumn, position.Body);
 
-        var selected = context.From(tail).Where(value => SqlFunctions.Column<long>(value!, RangePositionColumn) <= fromStart);
+        var selected = context.From(tail).Where(RangeEndPredicate(position, fromStart));
         var result = ReadDerived(selected, command);
         result.SetSorting(sorting);
         return result;

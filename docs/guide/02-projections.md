@@ -692,8 +692,8 @@ available:
   in a local variable. If the filter before `Take` refers to the outer row, use
   a dialect with `APPLY` or `LATERAL`. You can use a start-based range such as
   `1..3` or `1..`. To use an index from the end, as in `^3..^1`, `^2..`,
-  `1..^2`, or `^3..4`, specify an inner ordering. You can use `Skip` and
-  `Take` with a count before or after one such range. A range such as
+  `1..^2`, or `^3..4`, specify an inner ordering. You can chain ranges
+  with each other and with `Skip` and `Take` counts. A range such as
   `^3..4` also requires window functions.
 - To project matches in the collection selector, place `Select` after the
   filter and ordering, before or after paging. The projection can refer to

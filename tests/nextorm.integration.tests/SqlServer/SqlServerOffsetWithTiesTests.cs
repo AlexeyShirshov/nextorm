@@ -352,6 +352,12 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
                     .Take(4).Take(trim).Skip(1), (left, row) => left.Id * 10 + row.Id)
                 .ToArray().Should().Equal(14, 24);
+
+            var second = ^2..2;
+            mapped.OrderBy(row => row.Id).Take(3)
+                .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Take(mixed).Take(second), (left, row) => left.Id * 10 + row.Id)
+                .ToArray().Should().Equal(14, 25, 24, 35);
         }
         finally
         {

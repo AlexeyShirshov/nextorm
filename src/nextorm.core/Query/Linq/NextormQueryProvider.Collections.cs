@@ -407,7 +407,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return TranslateDefaultedSqlProjection(left, outerSorting, source, outer,
                 static (TCollection value) => value, result, fallback);
 
-        var (right, innerFilter, ordering, page, slice, isEmpty) =
+        var (right, innerFilter, ordering, page, slices, isEmpty) =
             ReadSqlCollection<TCollection>(left.DataProvider, source, outer);
         var match = innerFilter.Body;
         var inner = innerFilter.Parameters[0];
@@ -424,7 +424,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         var rightSource = DerivePreservingOrder(right, out var capturedSorting);
         var sorting = ordering.Concat(capturedSorting ?? []).ToArray();
-        if (!page.HasPaging && slice is null)
+        if (!page.HasPaging && slices is null)
         {
             right = WithoutPresentationOrder(right);
             var joined = preserveLeft ? left.LeftJoin(right, condition)
@@ -433,7 +433,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return ProjectCollectionJoin(joined, result, outerSorting, sorting, preserveLeft);
         }
 
-        if (slice is null)
+        if (slices is null)
             rightSource = ApplyCollectionPage(rightSource, sorting, page.Limit, page.Offset, reverse: false);
         if (!new UsesParameter(outer).Check(match))
         {
@@ -444,7 +444,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         }
 
         // The native APPLY preparation binds the free outer parameter as an SQL column.
-        var filtered = BuildCollectionFilter(rightSource, innerFilter, right, sorting, page, slice);
+        var filtered = BuildCollectionFilter(rightSource, innerFilter, right, sorting, page, slices);
         Expression<Func<EntityBuilder<TCollection>, QueryCommand<TCollection>>> read =
             builder => ReadDerived(builder, right);
         var applied = Expression.Lambda<Func<TInput, QueryCommand<TCollection>>>(
@@ -454,14 +454,20 @@ internal sealed partial class NextormQueryProvider<TEntity>
     }
 
     private sealed record SqlCollection<T>(QueryCommand<T> Right, Expression<Func<T, bool>> Filter,
-        List<Sorting> Ordering, CollectionPage Page, CollectionSlice? Slice, bool IsEmpty);
+        List<Sorting> Ordering, CollectionPage Page, List<CollectionSlice>? Slices, bool IsEmpty);
 
     private readonly record struct CollectionPage(int? Limit, int Offset)
     {
         public bool HasPaging => Limit is not null || Offset != 0;
     }
 
-    private readonly record struct CollectionSlice(Range Range, CollectionPage After);
+    private readonly record struct CollectionSlice(Range Range, CollectionPage After)
+    {
+        public bool IsEmpty => After.Limit == 0
+            || (Range.Start.IsFromEnd && Range.Start.Value == 0)
+            || (!Range.End.IsFromEnd && Range.End.Value == 0)
+            || (Range.Start.IsFromEnd && Range.End.IsFromEnd && Range.Start.Value <= Range.End.Value);
+    }
 
     private static bool IsCollectionWindow(MethodCallExpression call) =>
         IsOperator(call, TakeDefinition) || IsOperator(call, SkipDefinition) || IsOperator(call, TakeRangeDefinition);
@@ -471,7 +477,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var windowedSource = source;
         var paging = new Stack<(bool Take, int Count)>();
-        CollectionSlice? slice = null;
+        List<CollectionSlice>? slices = null;
+        bool? isCorrelated = null;
         while (source is MethodCallExpression window && IsCollectionWindow(window))
         {
             var argument = ReadCapturedSource(window.Arguments[1]);
@@ -483,12 +490,10 @@ internal sealed partial class NextormQueryProvider<TEntity>
             {
                 if (range.Start.IsFromEnd || (range.End.IsFromEnd && range.End.Value != 0))
                 {
-                    if (new UsesParameter(outer).Check(windowedSource))
+                    isCorrelated ??= new UsesParameter(outer).Check(windowedSource);
+                    if (isCorrelated.Value)
                     {
-                        if (slice is not null)
-                            throw new NotSupportedException("SQL SelectMany supports one range with indexes from the end in a correlated paging chain.");
-
-                        slice = new CollectionSlice(range, ReadCollectionPage(paging));
+                        (slices ??= []).Add(new CollectionSlice(range, ReadCollectionPage(paging)));
                         source = window.Arguments[0];
                         continue;
                     }
@@ -558,20 +563,17 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         var page = ReadCollectionPage(paging);
         isEmpty |= page.Limit == 0;
-        if (slice is { } windowSlice)
+        if (slices is not null)
         {
-            var range = windowSlice.Range;
-            isEmpty |= windowSlice.After.Limit == 0
-                || (range.Start.IsFromEnd && range.Start.Value == 0)
-                || (!range.End.IsFromEnd && range.End.Value == 0)
-                || (range.Start.IsFromEnd && range.End.IsFromEnd && range.Start.Value <= range.End.Value);
+            foreach (var slice in slices)
+                isEmpty |= slice.IsEmpty;
         }
 
         var match = predicates.Count == 0 ? Expression.Constant(true) : predicates.Pop();
         while (predicates.TryPop(out var predicate))
             match = Expression.AndAlso(match, predicate);
         return new SqlCollection<TCollection>(right, Expression.Lambda<Func<TCollection, bool>>(match, inner),
-            ordering, page, slice, isEmpty);
+            ordering, page, slices, isEmpty);
     }
 
     private static CollectionPage ReadCollectionPage(Stack<(bool Take, int Count)> paging)
@@ -644,35 +646,39 @@ internal sealed partial class NextormQueryProvider<TEntity>
     }
 
     private static Expression BuildCollectionFilter<T>(EntityBuilder<T> source, Expression<Func<T, bool>> condition,
-        QueryCommand<T> right, Sorting[] sorting, CollectionPage page, CollectionSlice? slice)
+        QueryCommand<T> right, Sorting[] sorting, CollectionPage page, List<CollectionSlice>? slices)
     {
         Expression<Func<EntityBuilder<T>, Expression<Func<T, bool>>, EntityBuilder<T>>> where =
             (builder, predicate) => builder.Where(predicate);
         var filtered = Expression.Call(Expression.Constant(source), ((MethodCallExpression)where.Body).Method, Expression.Quote(condition));
-        if (slice is not { } windowSlice)
+        if (slices is null)
             return filtered;
 
         Expression<Func<EntityBuilder<T>, EntityBuilder<T>>> apply =
-            builder => ApplyCollectionSlice(builder, right, sorting, page, windowSlice);
+            builder => ApplyCollectionSlices(builder, right, sorting, page, slices);
         return JoinIntoSpecHelpers.ReplaceParameter(apply.Body, apply.Parameters[0], filtered);
     }
 
-    private static EntityBuilder<T> ApplyCollectionSlice<T>(EntityBuilder<T> source, QueryCommand<T> shape,
-        Sorting[] sorting, CollectionPage before, CollectionSlice slice)
+    private static EntityBuilder<T> ApplyCollectionSlices<T>(EntityBuilder<T> source, QueryCommand<T> shape,
+        Sorting[] sorting, CollectionPage page, List<CollectionSlice> slices)
     {
-        if (before.HasPaging)
+        // The parser sees the last range first. Each range must see only the rows
+        // left by the previous one, in their original order.
+        for (var index = slices.Count - 1; index >= 0; index--)
         {
-            source = DeriveCollectionPage(ApplyCollectionPage(source, sorting, before.Limit, before.Offset, reverse: false), shape);
+            if (page.HasPaging)
+                source = DeriveCollectionPage(ApplyCollectionPage(source, sorting, page.Limit, page.Offset, reverse: false), shape);
+
+            var slice = slices[index];
+            source = SliceCollectionMatches(source, shape, sorting, slice.Range);
+            page = slice.After;
+            if (index > 0 || page.HasPaging)
+                source = DeriveCollectionPage(source, shape);
         }
 
-        source = SliceCollectionMatches(source, shape, sorting, slice.Range);
-        if (slice.After.HasPaging)
-        {
-            source = ApplyCollectionPage(DeriveCollectionPage(source, shape), sorting,
-                slice.After.Limit, slice.After.Offset, reverse: false);
-        }
-
-        return source;
+        return page.HasPaging
+            ? ApplyCollectionPage(source, sorting, page.Limit, page.Offset, reverse: false)
+            : source;
     }
 
     private static EntityBuilder<T> DeriveCollectionPage<T>(EntityBuilder<T> page, QueryCommand<T> shape) =>
@@ -710,8 +716,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
         // The window numbers all matches before the reversed limit selects the tail.
         var tail = ReadDerived(ApplyCollectionPage(source, sorting, range.Start.Value, 0, reverse: true), shape);
         AddRangePosition(tail, sorting);
-        var end = range.End.Value;
-        return context.From(tail).Where(value => SqlFunctions.Column<long>(value!, RangePositionColumn) <= end);
+        return context.From(tail).Where(RangeEndPredicate<T>(
+            value => SqlFunctions.Column<long>(value!, RangePositionColumn), range.End.Value));
     }
 
     private static QueryCommand<TResult> TranslateProjectedSqlCollection<TInput, TInner, TCollection, TResult>(
@@ -739,7 +745,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (!RawMapperFactory.IsScalarType(typeof(TCollection)))
             throw new NotSupportedException("SQL SelectMany supports DefaultIfEmpty after scalar projections only.");
 
-        var (right, filter, ordering, page, slice, isEmpty) =
+        var (right, filter, ordering, page, slices, isEmpty) =
             ReadSqlCollection<TInner>(left.DataProvider, source, outer);
         if (isEmpty)
         {
@@ -760,12 +766,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var rightSource = DerivePreservingOrder(right, out var capturedSorting);
         var sorting = ordering.Concat(capturedSorting ?? []).ToArray();
         // When a page has at most one match, its order chooses the match but need not be repeated outside.
-        var singleMatch = (slice?.After ?? page).Limit == 1;
+        var singleMatch = (slices is null ? page : slices[0].After).Limit == 1;
         var projectedSorting = singleMatch ? [] : TryBindDefaultedProjectionSorting(projection, sorting);
-        if (slice is null && page.HasPaging)
+        if (slices is null && page.HasPaging)
             rightSource = ApplyCollectionPage(rightSource, sorting, page.Limit, page.Offset, reverse: false);
 
-        var filtered = BuildCollectionFilter(rightSource, filter, right, sorting, page, slice);
+        var filtered = BuildCollectionFilter(rightSource, filter, right, sorting, page, slices);
         if (fallback is not null || projectedSorting is null)
             return ProjectMarkedDefaultedCollection(left, outerSorting, rightSource, filter, outer, projection, result,
                 singleMatch ? [] : sorting, fallback, filtered);
