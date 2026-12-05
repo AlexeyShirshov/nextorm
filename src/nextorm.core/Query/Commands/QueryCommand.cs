@@ -1332,6 +1332,79 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
 
         return false;
     }
+
+    internal bool ContainsRawSql()
+    {
+        if (CustomData is RawSqlOverride ||
+            (Ctes is not { Count: > 0 } && IsDirectRawSource(From, null)))
+            return true;
+        if (From is not ({ SubQuery: not null } or { TemporarySource: not null } or { Pivot: not null }) &&
+            Joins is not { Length: > 0 } && UnionQuery is null &&
+            Ctes is not { Count: > 0 } && ReferencedQueries is not { Count: > 0 })
+            return false;
+        return ContainsRawSql(this, new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance), null);
+    }
+
+    private static bool IsDirectRawSource(FromExpression? source, RawSqlCteScope? scope) =>
+        source is { RawSqlSource: not null } or { TableExpressionOverride: not null } ||
+        (source is { IsExplicitTableSource: true, SourceBinding: null } &&
+         (source.HasQualificationOverride ||
+          !(scope?.Contains(source.Table) ?? false)));
+
+    private sealed record RawSqlCteScope(string Name, RawSqlCteScope? Parent)
+    {
+        internal bool Contains(string? name)
+        {
+            for (RawSqlCteScope? scope = this; scope is not null; scope = scope.Parent)
+                if (string.Equals(scope.Name, name, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+    }
+
+    private static bool ContainsRawSql(QueryCommand command, HashSet<QueryCommand> active, RawSqlCteScope? scope)
+    {
+        if (!active.Add(command))
+            return false;
+        try
+        {
+            if (command.CustomData is RawSqlOverride)
+                return true;
+            if (command.Ctes is { } ctes)
+            {
+                foreach (var cte in ctes)
+                {
+                    if (ContainsRawSql(cte.Mutation?.Source ?? cte.Query, active, scope))
+                        return true;
+                    scope = new RawSqlCteScope(cte.Name, scope);
+                }
+            }
+            if (IsRawSource(command.From))
+                return true;
+            if (command.Joins is { } joins)
+                foreach (var join in joins)
+                    if (IsRawSource(join.From))
+                        return true;
+            if (command.UnionQuery is { } union && ContainsRawSql(union, active, scope))
+                return true;
+            if (command.ReferencedQueries is { } references)
+                foreach (var reference in references)
+                    if (ContainsRawSql(reference, active, scope))
+                        return true;
+            return false;
+        }
+        finally
+        {
+            // A shared node may be reached from another scope; only break cycles on this path.
+            active.Remove(command);
+        }
+
+        bool IsRawSource(FromExpression? source) =>
+            IsDirectRawSource(source, scope) ||
+            (source?.SubQuery is { } subquery && ContainsRawSql(subquery, active, scope)) ||
+            (source?.TemporarySource is { } temporary && ContainsRawSql(temporary.Source, active, null)) ||
+            (source?.Pivot is { } pivot && IsRawSource(pivot.Inner));
+    }
     /// <summary>
     /// Statement-level query hints attached to this command (for example SQL Server <c>RECOMPILE</c>),
     /// or <c>null</c> when the command has none. How they are rendered is provider specific; a dialect

@@ -1,5 +1,14 @@
 # Raw SQL
 
+## Disable raw SQL execution
+
+Set `DataContextBuilder.DisallowRawSql` to `true` before creating a context to reject
+raw SQL execution through that context. The default is `false`. Binding an entity
+with `BindEntity` does not allow a raw SQL source when the flag is on.
+The flag also applies to raw SQL inside a prepared query or a batch. A batch
+containing a prohibited operation is rejected before its first statement runs.
+The setting does not restrict SQL run over a separate ADO.NET connection.
+
 > Replace a query's generated SQL with hand-written text while keeping nextorm's row mapping.
 
 **Prerequisites:** [Querying and projections](../engine/index.md) · [Entities and metadata](../getting-started/03-entities-and-metadata.md) · [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md)

@@ -19,6 +19,8 @@ internal abstract class SourceDataContext(DataContextBuilder options) : DataCont
         ObjectDisposedException.ThrowIf(IsDisposed, this);
         token.ThrowIfCancellationRequested();
         var type = ValidateSource(command);
+        if (DisallowRawSql && command.ContainsRawSql())
+            CheckRawSqlAllowed();
         return (IPreparedQueryCommand<TResult>)PrepareMethod.MakeGenericMethod(type, typeof(TResult))
             .Invoke(this, BindingFlags.DoNotWrapExceptions, binder: null, [command, streaming, exists], culture: null)!;
     }

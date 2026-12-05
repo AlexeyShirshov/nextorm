@@ -20,6 +20,90 @@ namespace NextORM.Sqlite.Tests;
 [Collection("DataContextCache clear")]
 public class RawCommandTests
 {
+    [Fact]
+    public async Task DisallowRawSql_RejectsDirectCommandsBeforeOpeningConnection()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        using var context = new SqliteDataContext(connection, new DataContextBuilder { DisallowRawSql = true });
+
+        FluentActions.Invoking(() => context.ExecuteRaw("select 1")).Should()
+            .Throw<InvalidOperationException>().WithMessage("Raw SQL execution is disabled for this data context.");
+        await FluentActions.Awaiting(() => context.ExecuteRawAsync("select 1")).Should()
+            .ThrowAsync<InvalidOperationException>().WithMessage("Raw SQL execution is disabled for this data context.");
+
+        connection.State.Should().Be(ConnectionState.Closed);
+    }
+
+    [Fact]
+    public async Task DisallowRawSql_RejectsBoundSourceNamedTableAndCsvBeforeEffects()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        using var context = new SqliteDataContext(connection, new DataContextBuilder { DisallowRawSql = true });
+        using var output = new MemoryStream();
+        const string refusal = "Raw SQL execution is disabled for this data context.";
+
+        FluentActions.Invoking(() => context.FromSql("select 1 as id")
+            .BindEntity<RawOrder>(["id"]).Select(row => row.Id).ToList())
+            .Should().Throw<InvalidOperationException>().WithMessage(refusal);
+        FluentActions.Invoking(() => context.From("raw_orders").Select(row => row["id"].AsInt).ToList())
+            .Should().Throw<InvalidOperationException>().WithMessage(refusal);
+        await FluentActions.Awaiting(() => context.FromSql("select 1 as id").Select(row => row["id"].AsInt)
+            .WriteCsvAsync(output)).Should().ThrowAsync<InvalidOperationException>().WithMessage(refusal);
+
+        output.Length.Should().Be(0);
+        connection.State.Should().Be(ConnectionState.Closed);
+    }
+
+    [Fact]
+    public void DisallowRawSql_RejectsRawPlanPreparedOnAnUnrestrictedContext()
+    {
+        using var permissive = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        using var restricted = new SqliteDataContext(connection, new DataContextBuilder { DisallowRawSql = true });
+        var plan = permissive.From<RawOrder>().Select(row => row.Id)
+            .PrepareFromSql("select 1", TestContext.Current.CancellationToken);
+
+        plan.ToList(permissive).Should().Equal(1);
+        FluentActions.Invoking(() => plan.ToList(restricted)).Should().Throw<InvalidOperationException>()
+            .WithMessage("Raw SQL execution is disabled for this data context.");
+        connection.State.Should().Be(ConnectionState.Closed);
+    }
+
+    [Fact]
+    public void DisallowRawSql_AllowsMappedQueriesWhenEnabled()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var seed = connection.CreateCommand();
+        seed.CommandText = "CREATE TABLE raw_orders (id INTEGER); INSERT INTO raw_orders (id) VALUES (17);";
+        seed.ExecuteNonQuery();
+        using var restricted = new SqliteDataContext(connection, new DataContextBuilder { DisallowRawSql = true });
+
+        restricted.From<RawOrder>().Select(row => row.Id).ToList().Should().Equal(17);
+        var typedCte = restricted.From<RawOrder>().Select(row => new { row.Id }).AsCte("typed_rows");
+        restricted.From(typedCte).Select(row => row.Id).ToList().Should().Equal(17);
+    }
+
+    [Fact]
+    public void DisallowRawSql_RejectsAnEntireBatchBeforeOpeningConnection()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        using var restricted = new SqliteDataContext(connection, new DataContextBuilder { DisallowRawSql = true });
+        const string refusal = "Raw SQL execution is disabled for this data context.";
+
+        var typed = restricted.From<RawOrder>().Select(row => row.Id);
+        var raw = restricted.FromSql("select 1 as id").Select(row => row["id"].AsInt);
+        var explicitRaw = restricted.CreateBatchBuilder().Raw("create table unexpected (id integer)").AddQuery(typed);
+        var nestedRaw = restricted.CreateBatchBuilder().AddQuery(typed).AddQuery(raw);
+        var rawCte = restricted.FromSql("select 1 as id").Select(row => new { Id = row["id"].AsInt }).AsCte("raw_rows");
+
+        FluentActions.Invoking(() => explicitRaw.Execute()).Should().Throw<InvalidOperationException>().WithMessage(refusal);
+        FluentActions.Invoking(() => nestedRaw.Execute()).Should().Throw<InvalidOperationException>().WithMessage(refusal);
+        FluentActions.Invoking(() => restricted.From(rawCte).Select(row => row.Id).ToList())
+            .Should().Throw<InvalidOperationException>().WithMessage(refusal);
+        connection.State.Should().Be(ConnectionState.Closed);
+    }
+
     [SqlTable("raw_orders")]
     private sealed class RawOrder
     {

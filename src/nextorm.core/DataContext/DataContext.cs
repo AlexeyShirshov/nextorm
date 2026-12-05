@@ -101,6 +101,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         EntityVariantResolver = optionsBuilder.EntityVariantResolver;
 
         QueryCacheEnabled = optionsBuilder.QueryCacheEnabled;
+        DisallowRawSql = optionsBuilder.DisallowRawSql;
 
         // The context-wide default eager-load strategy is snapshotted here; it never mutates a
         // static/global value, so two contexts can carry different defaults concurrently.
@@ -1661,6 +1662,14 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         return new ProcedureResult(this, owner);
     }
 
+    internal bool DisallowRawSql { get; }
+
+    internal void CheckRawSqlAllowed()
+    {
+        if (DisallowRawSql)
+            throw new InvalidOperationException("Raw SQL execution is disabled for this data context.");
+    }
+
     /// <summary>
     /// Asynchronously executes <paramref name="sql"/> with <paramref name="parameters"/> and returns a
     /// <see cref="ProcedureResult"/> owning the reader and command. See
@@ -2253,6 +2262,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             var fragment = new VariantTemporaryBatch(this, variant);
             configure(fragment);
             fragment.RequireComplete();
+            CheckBatchRawSql(fragment.Steps, CancellationToken.None);
             IConnectionManager? manager = null;
             var kind = BatchKind(fragment.Steps);
             var followsReturningUpdate = false;
@@ -2450,6 +2460,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         if (steps.Count == 0)
             throw new InvalidOperationException("A batch must contain at least one statement.");
+
+        CheckBatchRawSql(steps, CancellationToken.None);
 
         var firstResult = -1;
         var resultCount = 0;
@@ -2732,6 +2744,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     internal BatchPlan? TryRenderShardReadBatch(IReadOnlyList<BatchStepSpec> steps, CancellationToken cancellationToken)
     {
+        CheckBatchRawSql(steps, cancellationToken);
         IConnectionManager? manager = null;
         foreach (var step in steps)
         {
@@ -2778,6 +2791,42 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         }
 
         return plan;
+    }
+
+    private void CheckBatchRawSql(IReadOnlyList<BatchStepSpec> steps, CancellationToken cancellationToken)
+    {
+        if (!DisallowRawSql)
+            return;
+
+        foreach (var step in steps)
+            if (step.RawSql is not null)
+                CheckRawSqlAllowed();
+
+        foreach (var step in steps)
+        {
+            CheckSource(step.Query);
+            CheckSource(step.TableVariableQuery);
+            CheckSource(step.CreateTableAs?.Source);
+            CheckSource((step.Capture?.Mutation ?? step.Mutation) switch
+            {
+                CreateTempViewCommand view => view.Source,
+                InsertCommand insert => insert.Source,
+                MergeCommand merge => merge.Source,
+                UpdateJoinCommand update => update.Source,
+                DeleteJoinCommand delete => delete.Source,
+                _ => null,
+            });
+        }
+
+        void CheckSource(QueryCommand? source)
+        {
+            if (source is null)
+                return;
+            if (!source.IsPrepared)
+                source.PrepareCommand(false, cancellationToken);
+            if (source.ContainsRawSql())
+                CheckRawSqlAllowed();
+        }
     }
 
     private int _batchReadTemplateHits;

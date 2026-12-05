@@ -88,6 +88,9 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     /// </summary>
     internal BatchPlan? PendingBatch { get; set; }
 
+    // Provenance belongs to the immutable plan, not the context that happened to prepare it.
+    internal bool UsesRawSql { get; init; }
+
     /// <summary>
     /// The immutable guarded parameter-refresh recipe for this plan, or <see langword="null"/> when the
     /// plan does not support the scalar subset and the original <c>ExtractParams</c> refresh path must be

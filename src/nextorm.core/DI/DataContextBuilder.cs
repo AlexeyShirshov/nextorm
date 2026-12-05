@@ -104,6 +104,13 @@ public class DataContextBuilder
     /// per-command <c>QueryCommand.Cache</c> flag is never mutated.
     /// </summary>
     public bool QueryCacheEnabled { get; private set; } = true;
+
+    /// <summary>
+    /// Prohibits raw SQL execution on contexts created by this builder. The default is
+    /// <see langword="false"/>. Binding an entity to a raw SQL source does not bypass this setting.
+    /// </summary>
+    public bool DisallowRawSql { get; set; }
+
     // public bool CacheQueryCommand { get; set; } = true;
     // public bool CacheExpressions { get; set; } = true;
 

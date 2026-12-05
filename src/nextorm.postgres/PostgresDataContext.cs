@@ -792,6 +792,7 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
         if (schema.Contains('\0') || table.Contains('\0'))
             throw new ArgumentException("COPY relation names cannot contain NUL characters.");
 
+        CheckRawSqlAllowed();
         await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
         var connection = (NpgsqlConnection)GetConnection();
         if (connection.PostgreSqlVersion.Major < 19)
@@ -851,6 +852,7 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
         if (schema.Contains('\0') || table.Contains('\0'))
             throw new ArgumentException("COPY relation names cannot contain NUL characters.");
 
+        CheckRawSqlAllowed();
         await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
         var connection = (NpgsqlConnection)GetConnection();
         if (connection.PostgreSqlVersion.Major < minimumMajor)

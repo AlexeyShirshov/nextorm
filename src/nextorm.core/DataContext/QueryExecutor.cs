@@ -281,6 +281,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// </summary>
     private CommandLease AcquireLease<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, ReadOnlySpan<object?> @params, object?[]? boundValues = null)
     {
+        CheckPreparedRawSql(compiledQuery);
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         connectionManager.EnsureConnectionOpen();
         var conn = ExecutionConnection(connectionManager);
@@ -300,6 +301,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Bug", "S2583:Conditionally executed code should be reachable", Justification = "A pooled connection may be open or closed depending on prior use, so the connection-state check is reachable on both sides; the analyzer cannot assume state across the pool.")]
     private async ValueTask<CommandLease> AcquireLeaseAsync<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, object?[]? @params, CancellationToken cancellationToken, object?[]? boundValues = null)
     {
+        CheckPreparedRawSql(compiledQuery);
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         await connectionManager.EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
         var conn = ExecutionConnection(connectionManager);
@@ -415,6 +417,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     internal CommandReaderOwner OpenReader(string commandText, IReadOnlyList<ProcedureParameter> parameters, CommandType commandType)
     {
         CheckDisposed();
+        (_context as DataContext)?.CheckRawSqlAllowed();
         DbCommand? command = null;
         try
         {
@@ -450,6 +453,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     internal async Task<CommandReaderOwner> OpenReaderAsync(string commandText, IReadOnlyList<ProcedureParameter> parameters, CommandType commandType, CancellationToken cancellationToken)
     {
         CheckDisposed();
+        (_context as DataContext)?.CheckRawSqlAllowed();
         DbCommand? command = null;
         try
         {
@@ -753,17 +757,26 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// representation it produces itself (mixing storage backends is not supported). Foreign
     /// implementations are rejected here, once, instead of in every overload.
     /// </summary>
-    private static DbPreparedQueryCommand<TResult> AsDbCommand<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, out object?[]? boundValues)
+    private DbPreparedQueryCommand<TResult> AsDbCommand<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, out object?[]? boundValues)
     {
         if (preparedQueryCommand is BoundQueryInvocation<TResult> invocation)
         {
             boundValues = invocation.Values.Length == 0 ? null : invocation.Values;
+            CheckPreparedRawSql(invocation.Plan);
             return invocation.Plan;
         }
 
         boundValues = null;
-        return preparedQueryCommand as DbPreparedQueryCommand<TResult>
+        var plan = preparedQueryCommand as DbPreparedQueryCommand<TResult>
             ?? throw new ArgumentException($"Expected {nameof(DbPreparedQueryCommand<TResult>)}, got {preparedQueryCommand.GetType().Name}", nameof(preparedQueryCommand));
+        CheckPreparedRawSql(plan);
+        return plan;
+    }
+
+    private void CheckPreparedRawSql<TResult>(DbPreparedQueryCommand<TResult> plan)
+    {
+        if (plan.UsesRawSql)
+            (_context as DataContext)?.CheckRawSqlAllowed();
     }
 
     private static Func<IDataRecord, TResult>? GetInvocationMapper<TResult>(

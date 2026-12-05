@@ -169,6 +169,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!source.IsPrepared)
             source.PrepareCommand(false, CancellationToken.None);
 
+        if (_context is DataContext { DisallowRawSql: true } context && source.ContainsRawSql())
+            context.CheckRawSqlAllowed();
+
         using var activity = paramMode ? null : QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
         var @params = parameters ?? new List<Parameter>();
         var ctx = new SqlBuildContext
@@ -369,6 +372,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         var @params = parameters ?? new List<Parameter>();
         if (command.PreparedCondition is null)
             return (string.Empty, @params);
+
+        if (_context is DataContext { DisallowRawSql: true } context && command.ContainsRawSql())
+            context.CheckRawSqlAllowed();
 
         var ctx = new SqlBuildContext
         {
@@ -1003,6 +1009,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         IDbCommandHolder? planCache = null;
 
         var ext = queryCommand.CustomData as RawSqlOverride;
+        var rawBeforePreparation = queryCommand.ContainsRawSql();
 
         // D201-3 pre-preparation reuse. Verify the fresh descriptor before applying any stored state:
         // a normalized key built after applying the owner's fields cannot prove they belonged to the caller.
@@ -1015,6 +1022,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             && queryCommand.Cache
             && storeInCache
             && ext is null
+            && !rawBeforePreparation
             && !streamingRowsRequested
             && !queryCommand.HasDataModifyingCte
             && !queryCommand.HasTemporarySource()
@@ -1074,6 +1082,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         if (!queryCommand.IsPrepared) queryCommand.PrepareCommand(!storeInCache, cancellationToken);
         else queryCommand.RefreshInValuesShape();
+        // CTE preparation establishes the declaration order that is actually rendered.
+        var usesRawSql = queryCommand.ContainsRawSql();
 
         if (queryCommand.HasUnkeyedTupleInValues)
             storeInCache = false;
@@ -1121,6 +1131,12 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape, metrics);
             var probeStarted = metrics?.Start(QueryPreparationEvents.CacheProbe);
             var cacheHit = QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out var storedPlan);
+            if (planCache is DbPreparedQueryCommand<TRow> existing && existing.UsesRawSql != usesRawSql)
+            {
+                cacheHit = false;
+                planCache = null;
+                storeInCache = false;
+            }
             metrics?.Record(QueryPreparationEvents.CacheProbe, cacheHit ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, probeStarted);
             if (cacheHit)
             {
@@ -1263,6 +1279,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 RouteEntityType = queryCommand.RouteEntityType,
                 RouteSources = CommandRouteSources.Collect(queryCommand),
                 ParameterLimitDialect = _dialect(),
+                UsesRawSql = usesRawSql,
             };
 
             // Attach the policy the planning dialect resolved and, when the statement is planner-rendered,
@@ -1301,6 +1318,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                         || winner.Behavior != compiledQuery.Behavior
                         || winner.NeedsParamRefresh != compiledQuery.NeedsParamRefresh
                         || winner.RequiresInvocationMapper != compiledQuery.RequiresInvocationMapper
+                        || winner.UsesRawSql != compiledQuery.UsesRawSql
                         || !winner.ParamSeeds.SequenceEqual(compiledQuery.ParamSeeds))
                     {
                         return Complete(BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper), QueryPreparationOutcome.Miss);
