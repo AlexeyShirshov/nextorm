@@ -226,6 +226,9 @@ The full comparison — capabilities and benchmarks, with methodology — is in 
 Stable. The packages target .NET 10 and .NET 11. Package validation checks public API compatibility
 against a published baseline.
 
+<!-- test-summary:start -->
+<!-- test-summary:end -->
+
 ## Contributing
 
 Contributions are welcome! [`nextorm.extensions`](src/nextorm.extensions) is designed for
