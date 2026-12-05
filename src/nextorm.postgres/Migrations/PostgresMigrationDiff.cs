@@ -16,31 +16,61 @@ internal static class PostgresMigrationDiff
     /// <param name="models">The full target set of ordinary, non-sharded model types.</param>
     /// <param name="requireEmptyTables">The caller ensures affected tables remain empty through application.</param>
     /// <param name="foreignKey">An explicitly requested foreign key, if any.</param>
+    /// <param name="mappingVariant">An explicit variant, or null to resolve each model as before.</param>
     /// <returns>Up SQL and the complete target snapshot, or no value when the schema is unchanged.</returns>
     /// <exception cref="NotSupportedException">The transition is outside the supported additive scope.</exception>
     /// <exception cref="JsonException">The previous snapshot is not valid JSON for this schema.</exception>
     /// <exception cref="ArgumentException">The previous snapshot exceeds the size limit.</exception>
     internal static (string Sql, string Snapshot)? Generate(
         DataContextBuilder options, string previousSnapshot, Type[] models, bool requireEmptyTables = false,
-        PostgresMigrationForeignKey? foreignKey = null)
-        => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables, foreignKey);
+        PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null)
+        => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables, foreignKey, mappingVariant);
 
     /// <summary>Generates removals or a reviewable drop/add transition for one compatible nullable column.</summary>
     /// <param name="options">The application's mapping options.</param>
     /// <param name="previousSnapshot">The last snapshot for the same managed set, at most 1,048,576 UTF-16 code units.</param>
     /// <param name="models">All remaining managed models. Omission means removal; verify dependencies before applying.</param>
+    /// <param name="mappingVariant">An explicit variant, or null to resolve each model as before.</param>
     /// <returns>Up SQL with a data-loss warning per removal and the complete target snapshot, or null for no change.</returns>
     internal static (string Sql, string Snapshot)? GenerateRemovals(
-        DataContextBuilder options, string previousSnapshot, params Type[] models)
-        => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
+        DataContextBuilder options, string previousSnapshot, Type[] models, MappingVariant? mappingVariant = null)
+        => GenerateCore(options, previousSnapshot, models, removalsOnly: true, mappingVariant: mappingVariant);
+
+    internal const string BucketTemplate = "bucket_${BUCKET}";
+
+    internal static (string GlobalSql, string BucketSql, string Snapshot) GenerateMixed(
+        DataContextBuilder options, string previousSnapshot, Type globalModel, Type bucketModel,
+        MappingVariant bucketVariant, string bucketSchema)
+    {
+        var global = PostgresMigrationSchema.Project(globalModel, options);
+        var bucket = PostgresMigrationSchema.Project(bucketModel, options, bucketVariant);
+        if (global.Schema != "public" || bucket.Schema != bucketSchema)
+            throw new NotSupportedException("Mixed PostgreSQL history requires a public model and a matching bucket-local model.");
+        if (PostgresMigrationSchema.CreateTable(bucket).Contains('$'))
+            throw new NotSupportedException("Mixed PostgreSQL history does not support dollar signs in bucket identifiers.");
+        var bucketStatements = new List<string>();
+        var result = GenerateProjected(previousSnapshot, [bucket with { Schema = BucketTemplate }, global],
+            removalsOnly: false, requireEmptyTables: false, foreignKey: null, bucketStatements)!.Value;
+        return (result.Sql, "-- +goose Up\n-- +goose envsub on\n" + string.Join("\n", bucketStatements)
+            + "\n-- +goose envsub off\n", result.Snapshot);
+    }
 
     private static (string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
-        PostgresMigrationForeignKey? foreignKey = null)
+        PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(previousSnapshot);
         ArgumentNullException.ThrowIfNull(models);
+        var desired = models.Select(model => PostgresMigrationSchema.Project(model, options, mappingVariant))
+            .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
+        return GenerateProjected(previousSnapshot, desired, removalsOnly, requireEmptyTables, foreignKey);
+    }
+
+    private static (string Sql, string Snapshot)? GenerateProjected(
+        string previousSnapshot, MigrationTable[] desired, bool removalsOnly, bool requireEmptyTables,
+        PostgresMigrationForeignKey? foreignKey, List<string>? bucketStatements = null)
+    {
+        ArgumentNullException.ThrowIfNull(previousSnapshot);
         if (previousSnapshot.Length > MaxSnapshotLength)
             throw new ArgumentException("PostgreSQL snapshot exceeds 1,048,576 UTF-16 code units.", nameof(previousSnapshot));
 
@@ -52,10 +82,10 @@ internal static class PostgresMigrationDiff
             || provider.GetString() != "postgresql" || !root.TryGetProperty("Tables", out var tables))
             throw new JsonException("Expected a PostgreSQL migration snapshot.");
         var previous = tables.Deserialize<MigrationTable[]>();
-        var desired = models.Select(model => PostgresMigrationSchema.Project(model, options))
-            .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
         var oldByName = Index(previous, allowEmpty: removalsOnly);
         var newByName = Index(desired, allowEmpty: removalsOnly);
+        if (bucketStatements is not null && !oldByName.ContainsKey((BucketTemplate, desired[0].Table)))
+            throw new NotSupportedException("Mixed PostgreSQL history requires an existing bucket template in the previous snapshot.");
         var statements = new List<string>();
 
         var hasReplacement = false;
@@ -130,7 +160,7 @@ internal static class PostgresMigrationDiff
                         throw new NotSupportedException($"PostgreSQL cannot add required column {tableName}.{PostgresMigrationSchema.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type.");
                     statements.Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
                 }
-                statements.Add($"ALTER TABLE {tableName} ADD COLUMN {PostgresMigrationSchema.Define(added)};");
+                StatementsFor(old).Add($"ALTER TABLE {tableName} ADD COLUMN {PostgresMigrationSchema.Define(added)};");
             }
         }
 
@@ -138,7 +168,7 @@ internal static class PostgresMigrationDiff
         {
             if (removalsOnly)
                 throw new NotSupportedException($"PostgreSQL removal migration cannot add table '{table.Table}'.");
-            statements.Add(PostgresMigrationSchema.CreateTable(table));
+            StatementsFor(table).Add(PostgresMigrationSchema.CreateTable(table));
         }
 
         if (hasReplacement && statements.Count != 2)
@@ -148,9 +178,14 @@ internal static class PostgresMigrationDiff
             ? keys.Deserialize<PostgresMigrationForeignKey[]>() ?? throw new JsonException("Expected PostgreSQL foreign keys.")
             : [];
         var targetKeys = PostgresMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements);
+        if (bucketStatements is not null && (statements.Count == 0 || bucketStatements.Count == 0))
+            throw new NotSupportedException("Mixed PostgreSQL history requires changes in both public and bucket scope.");
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
                 PostgresMigrationForeignKeys.Snapshot(desired, targetKeys));
+
+        List<string> StatementsFor(MigrationTable table)
+            => bucketStatements is not null && table.Schema == BucketTemplate ? bucketStatements : statements;
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)
@@ -164,7 +199,9 @@ internal static class PostgresMigrationDiff
             if (table is null || string.IsNullOrWhiteSpace(table.Schema) || string.IsNullOrWhiteSpace(table.Table)
                 || table.Columns is not { Length: > 0 }
                 || table.Columns.Any(column => column is null || string.IsNullOrWhiteSpace(column.Name)
-                    || column.Type is not ("text" or "smallint" or "integer" or "bigint" or "real" or "double precision" or "bytea" or "numeric" or "boolean" or "uuid" or "date" or "time without time zone" or "timestamp with time zone") || column.Key && column.Nullable)
+                     || (column.Type is not ("text" or "smallint" or "integer" or "bigint" or "real" or "double precision" or "bytea" or "numeric" or "boolean" or "uuid" or "date" or "time without time zone" or "timestamp with time zone")
+                         && !PostgresMigrationSchema.IsNumericTypmod(column.Type))
+                     || column.Key && column.Nullable)
                 || table.Columns.Select(column => column.Name).Distinct(StringComparer.Ordinal).Count() != table.Columns.Length
                 || !result.TryAdd((table.Schema, table.Table), table))
                 throw new NotSupportedException("PostgreSQL additive migration requires distinct ordinary tables and columns.");

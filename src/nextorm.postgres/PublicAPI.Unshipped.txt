@@ -1,6 +1,7 @@
 #nullable enable
 NextORM.Postgres.PostgresMigrationHistory
 static NextORM.Postgres.PostgresMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.Postgres.PostgresMigrationHistory.GenerateForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
 NextORM.Postgres.PgBit
 NextORM.Postgres.PgBit.Equals(NextORM.Postgres.PgBit other) -> bool
 NextORM.Postgres.PgBit.Length.get -> int
@@ -98,3 +99,5 @@ override NextORM.Postgres.PostgresMigrationForeignKey.ToString() -> string!
 static NextORM.Postgres.PostgresMigrationForeignKey.operator !=(NextORM.Postgres.PostgresMigrationForeignKey? left, NextORM.Postgres.PostgresMigrationForeignKey? right) -> bool
 static NextORM.Postgres.PostgresMigrationForeignKey.operator ==(NextORM.Postgres.PostgresMigrationForeignKey? left, NextORM.Postgres.PostgresMigrationForeignKey? right) -> bool
 static NextORM.Postgres.PostgresMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.Postgres.PostgresMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.Postgres.PostgresMigrationHistory.GenerateBucketInitial(NextORM.Core.DataContextBuilder! options, int bucketId, string! migrationDirectory, string! snapshotDirectory, System.Type! model) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.Postgres.PostgresMigrationHistory.GenerateMixedBucketUpgrade(NextORM.Core.DataContextBuilder! options, int bucketId, long previousVersion, string! previousSnapshotPath, System.Type! globalModel, System.Type! bucketModel) -> (long Version, string! GlobalSql, string! BucketSql, string! Snapshot)

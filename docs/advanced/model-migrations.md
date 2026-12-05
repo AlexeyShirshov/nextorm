@@ -25,6 +25,24 @@ history. Otherwise save the returned goose SQL and snapshot as a matching pair. 
 add support for sharded models or new schema transitions. For trimmed applications, use an explicit
 type list rather than assembly scanning.
 
+## Generate a migration for one PostgreSQL bucket
+
+For a `SchemaPerBucket` mapping, call `GenerateForVariant` with the explicit bucket variant and
+models belonging to that migration set. Use the same variant and history for initial and later migrations.
+
+```csharp
+using NextORM.Core;
+using NextORM.Postgres;
+
+var next = PostgresMigrationHistory.GenerateForVariant(applicationMappingOptions,
+    new MappingVariant("52"), migrationDirectory, snapshotDirectory, false, typeof(LedgerEntry));
+```
+
+The SQL targets the physical bucket schema (for example, `bucket_52`). Changing the owner alone
+requires no new migration. Provision the bucket schema before applying the SQL and select the target
+connection yourself. The generator neither contacts shard owners nor moves data. Keep using `Generate`
+for ordinary models; do not mix ordinary and bucket models in the same migration history.
+
 ## Review an ambiguous column rename
 
 The generator compares column names; it cannot know whether removing `note` and adding `memo`
@@ -376,3 +394,40 @@ Ordinary `Generate` adds no new foreign keys. Switching back to `Generate` neith
 nor replaces the managed constraint; later snapshots retain it. Unmodeled manual constraints
 and history are left alone. This workflow does not support composite or cross-shard keys,
 other dialects, automatic foreign-key removal or replacement, or complex transitions.
+
+## Share one PostgreSQL Initial across bucket schemas
+
+For one schema-per-bucket model, call `PostgresMigrationHistory.GenerateBucketInitial(options,
+52, migrationDirectory, snapshotDirectory, typeof(LedgerEntry))`. Save the returned SQL and
+snapshot as `1_initial.sql` and `1_initial.snapshot.json` in the respective shared directories.
+The bucket ID selects mapping metadata; neither that ID nor the owner is stored in the artifacts.
+Projecting the same unchanged model for another bucket against the shared snapshot returns `null`.
+This mode supports only Initial, not Down or later migrations.
+
+Provision each target schema beforehand. Set `GOOSE_DRIVER=postgres` and configure `GOOSE_DBSTRING`
+privately. Run the following Bash snippet with `BUCKET` set for each invocation. Keep validation
+immediately before goose: `envsub` interpolates raw text, not a SQL parameter. Each bucket uses its
+own goose journal but the same migration directory. Do not invoke goose directly with unchecked input.
+
+```bash
+bucket=${BUCKET-}
+if [[ ! $bucket =~ ^(0|[123456789][0123456789]{0,9})$ ]] ||
+   (( 10#$bucket > 2147483647 )); then
+    printf '%s\n' 'BUCKET must be a canonical nonnegative 32-bit integer' >&2
+    exit 2
+fi
+BUCKET="$bucket" goose -dir "$migration_dir" -table "goose_bucket_${bucket}" up
+```
+
+### Generate a mixed public and bucket upgrade
+
+Call `PostgresMigrationHistory.GenerateMixedBucketUpgrade` with the previous version,
+its shared snapshot path, a representative bucket ID, and the public and bucket model
+types. Both scopes must have additive changes. The method returns the next version,
+two Up scripts and one target snapshot; it does not write files or connect to a database.
+
+Save both SQL scripts with the returned version prefix in separate Goose directories.
+Keep the shared Initial SQL in the bucket directory and save the target snapshot once,
+outside both SQL directories. Apply the public script once with a dedicated public journal.
+Then apply the bucket script to each provisioned bucket with the validated `BUCKET` value
+and its own journal, as shown above. Do not point one Goose journal at both directories.

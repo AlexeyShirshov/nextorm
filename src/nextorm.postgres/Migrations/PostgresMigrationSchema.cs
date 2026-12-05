@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations.Schema;
+using System.Globalization;
 using System.Reflection;
 using NextORM.Core;
 
@@ -5,10 +7,10 @@ namespace NextORM.Postgres;
 
 internal static class PostgresMigrationSchema
 {
-    internal static MigrationTable Project(Type type, DataContextBuilder options)
+    internal static MigrationTable Project(Type type, DataContextBuilder options, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var variant = options.EntityVariantResolver.Resolve(type);
+        var variant = mappingVariant ?? options.EntityVariantResolver.Resolve(type);
         var metadata = options.EntityMetadataProvider.GetMetadata(type, in variant);
         if (metadata.TableName is not { Length: > 0 } table
             || metadata.DynamicColumnsStore is not null)
@@ -26,10 +28,18 @@ internal static class PostgresMigrationSchema
                 throw new NotSupportedException($"PostgreSQL Initial cannot represent the special mapping of '{property.ColumnName}'.");
 
             var member = property.PropertyInfo;
-            var name = options.EntityMetadataProvider.GetColumnName(member, in variant, options.NamingConvention);
+            // The default provider's member lookup starts at DeclaringType. For an inherited
+            // member, use the mapping already resolved for the table being projected instead.
+            var name = member.DeclaringType != type && options.EntityMetadataProvider is DefaultEntityMetadataProvider
+                ? (property.IsColumnNameAuto ? options.NamingConvention?.ColumnName(property.ColumnName) : null) ?? property.ColumnName
+                : options.EntityMetadataProvider.GetColumnName(member, in variant, options.NamingConvention);
             var nullable = Nullable.GetUnderlyingType(member.PropertyType) is not null
                 || (!member.PropertyType.IsValueType && nullability.Create(member).ReadState != NullabilityState.NotNull);
             var storageType = StorageType(property.Converter?.ProviderType ?? member.PropertyType);
+            if (storageType == "numeric"
+                && TryParseNumericTypmod(member.GetCustomAttribute<ColumnAttribute>(inherit: true)?.TypeName,
+                    out var precision, out var scale))
+                storageType = FormattableString.Invariant($"numeric({precision},{scale})");
             return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey);
         }).ToArray();
 
@@ -53,6 +63,31 @@ internal static class PostgresMigrationSchema
 
     internal static string Define(MigrationColumn column) =>
         $"{Quote(column.Name)} {column.Type}{(column.Nullable ? "" : " NOT NULL")}";
+
+    // Recognize only the decimal typmod, never emit an arbitrary attribute or snapshot string as SQL.
+    internal static bool IsNumericTypmod(string? type) => TryParseNumericTypmod(type, out _, out _);
+
+    private static bool TryParseNumericTypmod(string? type, out int precision, out int scale)
+    {
+        precision = scale = 0;
+        if (type is null || !type.StartsWith("numeric(", StringComparison.Ordinal) || !type.EndsWith(')'))
+            return false;
+
+        var args = type.AsSpan(8, type.Length - 9);
+        var comma = args.IndexOf(',');
+        if (comma <= 0)
+            return false;
+
+        var p = args[..comma].Trim();
+        var s = args[(comma + 1)..].Trim();
+        var digits = s.StartsWith("-", StringComparison.Ordinal) ? s[1..] : s;
+        return p.Length is >= 1 and <= 4 && digits.Length is >= 1 and <= 4
+            && p.IndexOfAnyExceptInRange('0', '9') < 0 && digits.IndexOfAnyExceptInRange('0', '9') < 0
+            && int.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out precision)
+            && precision is >= 1 and <= 1000
+            && int.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out scale)
+            && scale is >= -1000 and <= 1000;
+    }
 
     internal static string Quote(string name)
     {
