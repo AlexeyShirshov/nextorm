@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -7,6 +8,30 @@ namespace NextORM.Core;
 
 public partial class QueryCommand
 {
+    internal const string NamedRowPresenceColumn = "__nextorm_collection_present";
+
+    internal static bool TryGetNamedRowPresence(Expression? expression,
+        [NotNullWhen(true)] out ConditionalExpression? row, [NotNullWhen(true)] out MethodCallExpression? marker)
+    {
+        if (expression is ConditionalExpression
+            {
+                IfFalse: ConstantExpression { Value: null },
+                Test: BinaryExpression { NodeType: ExpressionType.NotEqual, Left: MethodCallExpression column,
+                    Right: ConstantExpression { Value: null } },
+            } shape
+            && column.Method.DeclaringType == typeof(SqlFunctions) && column.Method.Name == nameof(SqlFunctions.Column)
+            && column.Arguments[1] is ConstantExpression { Value: NamedRowPresenceColumn })
+        {
+            row = shape;
+            marker = column;
+            return true;
+        }
+
+        row = null;
+        marker = null;
+        return false;
+    }
+
     /// <summary>AND-combines two single-parameter source predicates over a shared parameter.</summary>
     private static LambdaExpression CombinePredicates(LambdaExpression left, LambdaExpression right)
     {
@@ -832,6 +857,19 @@ public partial class QueryCommand
                                 columnsPlanHash = columnsPlanHash * 13 + selectList[i].PlanHashCode;
                         }
                     }
+                    else if (cmd._dataContext!.NeedMapping && PrepareNullableNamedRow(cmd, cancellationToken) is { } nullableRow)
+                    {
+                        selectList = nullableRow;
+                        if (!cmd._dontCache && !noHash)
+                        {
+                            var comparer = cmd.GetSelectExpressionPlanEqualityComparer();
+                            foreach (var column in nullableRow)
+                            {
+                                column.PlanHashCode = comparer.GetHashCode(column);
+                                columnsPlanHash = unchecked(columnsPlanHash * 13 + column.PlanHashCode);
+                            }
+                        }
+                    }
                     else if (TryGetDirectEntityItem(cmd, out var directItemType, out var directSlot, out var directMemberName, out var directItemExpression))
                     {
                         // A direct whole-entity projection of a recognized joined projection item
@@ -958,7 +996,8 @@ public partial class QueryCommand
                             // materializer rebuilds the entity from the group (and produces null when
                             // every column is SQL NULL, i.e. the missing side of an outer join).
                             if (cmd._dataContext!.NeedMapping
-                                && TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, innerQueryVisitor, expanded, cancellationToken))
+                                && (TryExpandNullableNamedRow(arg, idx, ctor.Members?[idx] as PropertyInfo, innerQueryVisitor, expanded)
+                                    || TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, innerQueryVisitor, expanded, cancellationToken)))
                                 continue;
 
                             // Carry authored members into the mapper instead of resolving them from the result type by name.
@@ -2277,6 +2316,60 @@ public partial class QueryCommand
 
             itemType = itemTypes[n - 1];
             return true;
+        }
+
+        private static SelectExpression[]? PrepareNullableNamedRow(QueryCommand command, CancellationToken cancellationToken)
+        {
+            if (!TryGetNamedRowPresence(command._exp!.Body, out _, out _))
+                return null;
+
+            var visitor = new CorrelatedQueryExpressionVisitor(command._dataContext!, command, cancellationToken,
+                command._dataContext!.Logger) { ProjectionMode = true };
+            using var outer = visitor.PushOuter(command._exp.Parameters[0]);
+            var columns = new List<SelectExpression>();
+            return TryExpandNullableNamedRow(command._exp.Body, 0, null, visitor, columns) ? [.. columns] : null;
+        }
+
+        private static bool TryExpandNullableNamedRow(Expression expression, int slot, PropertyInfo? member,
+            CorrelatedQueryExpressionVisitor visitor, List<SelectExpression> columns)
+        {
+            if (!TryGetNamedRowPresence(expression, out var row, out var marker))
+                return false;
+
+            switch (row.IfTrue)
+            {
+                case NewExpression { Members: not null, Constructor: { } constructor } shape
+                    when shape.Arguments.All(static argument => RawMapperFactory.IsScalarType(argument.Type)):
+                    var constructorItem = new ProjectionEntityItem(slot, row.Type, member)
+                        { ValueConstructor = constructor, HasPresenceColumn = true };
+                    Append(marker, member: null, constructorItem);
+                    for (var i = 0; i < shape.Arguments.Count; i++)
+                        Append(shape.Arguments[i], shape.Members[i], constructorItem);
+                    return true;
+                case MemberInitExpression { NewExpression: { Constructor: { } constructor, Arguments.Count: 0 } } shape
+                    when shape.Bindings.All(static binding => binding is MemberAssignment { Member: PropertyInfo } assignment
+                        && RawMapperFactory.IsScalarType(assignment.Expression.Type)):
+                    var initializerItem = new ProjectionEntityItem(slot, row.Type, member)
+                        { ValueConstructor = constructor, HasPresenceColumn = true };
+                    Append(marker, member: null, initializerItem);
+                    foreach (var binding in shape.Bindings.Cast<MemberAssignment>())
+                        Append(binding.Expression, binding.Member, initializerItem);
+                    return true;
+                default:
+                    return false;
+            }
+
+            void Append(Expression value, MemberInfo? member, ProjectionEntityItem item)
+            {
+                columns.Add(new SelectExpression(value.Type)
+                {
+                    Index = columns.Count,
+                    PropertyName = member?.Name ?? NamedRowPresenceColumn,
+                    MaterializerMember = member as PropertyInfo,
+                    Expression = visitor.Visit(value),
+                    ProjectionItem = item,
+                });
+            }
         }
 
         /// <summary>

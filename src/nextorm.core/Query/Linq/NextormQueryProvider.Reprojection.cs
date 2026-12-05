@@ -65,7 +65,15 @@ internal sealed partial class NextormQueryProvider<TEntity>
             && target == typeof(object) ? box.Operand : key?.Body;
         Expression? output = null;
         List<(Expression Input, Expression Output)>? columns = null;
-        if (projection?.Body is NewExpression { Members: { } members } constructor)
+        var shape = projection?.Body;
+        if (QueryCommand.TryGetNamedRowPresence(shape, out var nullableRow, out var presence))
+        {
+            if (SemanticExpressionEqualityComparer.Instance.Equals(presence, expression))
+                output = ReadNamedRowPresence(row);
+            shape = nullableRow.IfTrue;
+        }
+
+        if (output is null && shape is NewExpression { Members: { } members } constructor)
         {
             var ordinal = sort.ColumnIndex is not null && constructor.Arguments.All(arg => RawMapperFactory.IsScalarType(arg.Type))
                 ? sort.ColumnIndex : null;
@@ -80,7 +88,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 (columns ??= []).Add((constructor.Arguments[i], Expression.MakeMemberAccess(row, members[i])));
             }
         }
-        else if (projection?.Body is MemberInitExpression initializer)
+        else if (output is null && shape is MemberInitExpression initializer)
         {
             var ordinal = sort.ColumnIndex is not null && initializer.Bindings.All(static binding =>
                 binding is MemberAssignment assignment && RawMapperFactory.IsScalarType(assignment.Expression.Type))
@@ -223,6 +231,10 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private static Expression<Func<TResult, TResult>> Reproject<TResult>(Expression original)
     {
         var row = Expression.Parameter(typeof(TResult), "row");
+        var nullable = QueryCommand.TryGetNamedRowPresence(original, out var nullableRow, out _);
+        if (nullable)
+            original = nullableRow!.IfTrue;
+
         Expression projection;
         if (original is NewExpression { Members: not null } constructor)
         {
@@ -238,6 +250,10 @@ internal sealed partial class NextormQueryProvider<TEntity>
         {
             throw new NotSupportedException("NextORM LINQ requires named output columns to reproject a derived source.");
         }
+
+        if (nullable)
+            projection = Expression.Condition(NamedRowIsPresent(ReadNamedRowPresence(row)), projection,
+                Expression.Constant(null, typeof(TResult)));
 
         return Expression.Lambda<Func<TResult, TResult>>(projection, row);
     }

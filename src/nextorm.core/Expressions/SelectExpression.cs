@@ -468,6 +468,9 @@ internal sealed class ProjectionEntityItem
     /// <summary>Whether the item is the source row itself, which is present even if every column is null.</summary>
     internal bool IsSourceRow { get; init; }
 
-    /// <summary>The explicit constructor of a value that is present even if every component is null.</summary>
+    /// <summary>The explicit constructor used when the item is present, even if every value is null.</summary>
     internal ConstructorInfo? ValueConstructor { get; init; }
+
+    // The first column is a SQL presence marker, not a constructor argument.
+    internal bool HasPresenceColumn { get; init; }
 }

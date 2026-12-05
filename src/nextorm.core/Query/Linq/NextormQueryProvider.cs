@@ -422,7 +422,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         }
 
         foreach (var predicate in predicates)
-            source = source.Where(predicate);
+            source = source.Where(BindNamedRowNullTests(predicate, input));
 
         var filtered = ReadDerived(source, input);
         filtered.SetSorting(outputSorting);
@@ -698,7 +698,10 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             return TranslateProjection<TResult>(combined, out isEmpty);
         }
 
-        var result = source.Select(projection);
+        var result = projection.Body == projection.Parameters[0] && typeof(TInput) == typeof(TResult)
+            && QueryCommand.TryGetNamedRowPresence(command.ProjectionExpression?.Body, out _, out _)
+            ? (QueryCommand<TResult>)(QueryCommand)ReadDerived(source, command)
+            : source.Select(BindNamedRowNullTests(projection, command));
         result.SetSorting(outputSorting);
         return result;
     }

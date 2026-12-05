@@ -312,6 +312,16 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                 storeInCache: true, CancellationToken.None);
             context.ToList(capturedPlan).Should().Equal(null, 5, null, -6);
 
+            source.AsQueryable().OrderBy(row => row.Id).Skip(3)
+                .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => new { Value = row.Id == 6 ? (int?)null : row.Id }).Take(2).DefaultIfEmpty())
+                .ToQueryCommand().ToArray()
+                .Should().Equal(new { Value = (int?)null }, new { Value = (int?)5 }, new { Value = (int?)null }, null);
+
+            inner.Where(row => row.Id > 6).OrderBy(row => row.Id).Select(row => new { row.Id })
+                .DefaultIfEmpty().Where(row => row == null).Select(row => row == null ? -1 : row.Id)
+                .ToQueryCommand().ToArray().Should().Equal(-1);
+
             var range = 1..;
             source.AsQueryable().OrderBy(row => row.Id).Skip(3)
                 .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id).Take(range),

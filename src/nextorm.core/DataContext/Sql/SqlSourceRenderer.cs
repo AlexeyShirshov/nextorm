@@ -1646,8 +1646,9 @@ internal static class SqlSourceRenderer
     // A projection over another derived table can resolve its members only in its own FROM scope.
     // Give the consumer stable identifiers so it never re-renders those expressions in its scope.
     internal static bool HasNamedDerivedProjection(QueryCommand command) =>
-        command.From?.SubQuery is not null
-        && command.ProjectionExpression?.Body is NewExpression { Members: not null } or MemberInitExpression;
+        (command.From?.SubQuery is not null
+            && command.ProjectionExpression?.Body is NewExpression { Members: not null } or MemberInitExpression)
+        || QueryCommand.TryGetNamedRowPresence(command.ProjectionExpression?.Body, out _, out _);
 
     internal static (bool NeedAliasForColumn, string Column) MakeColumn(in SqlBuildContext ctx, SelectExpression selExp, Type entityType, bool dontNeedAlias, bool renameAware = false, bool selectList = false, bool bridgeVectorToText = true)
     {

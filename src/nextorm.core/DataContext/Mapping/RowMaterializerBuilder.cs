@@ -283,6 +283,18 @@ internal static class RowMaterializerBuilder
         Func<SelectExpression, int, DynamicColumns, Expression>? mapDynamicColumns,
         Func<SelectExpression, Expression>? isNull)
     {
+        if (item.HasPresenceColumn)
+        {
+            var presence = columns[0];
+            var values = columns.Skip(1);
+            var rowConstructor = item.ValueConstructor!;
+            Expression row = rowConstructor.GetParameters().Length == 0
+                ? Expression.MemberInit(Expression.New(rowConstructor),
+                    values.Select(column => Expression.Bind(column.BoundMember!, mapColumn(column))))
+                : Expression.New(rowConstructor, values.Select(mapColumn));
+            return Expression.Condition(isNull!(presence), Expression.Constant(null, item.EntityType), row);
+        }
+
         if (item.ValueConstructor is { } constructor)
             return Expression.New(constructor, columns.Select(mapColumn));
 

@@ -43,7 +43,8 @@ internal sealed class MapperColumnShape : IEquatable<MapperColumnShape>
                     groups.Add(item, firstColumn = i);
                 }
 
-                projection = new(firstColumn, item.Slot, item.EntityType, item.Member, item.IsSourceRow, item.ValueConstructor);
+                projection = new(firstColumn, item.Slot, item.EntityType, item.Member, item.IsSourceRow, item.ValueConstructor,
+                    item.HasPresenceColumn);
             }
 
             columns[i] = new(
@@ -75,5 +76,6 @@ internal sealed class MapperColumnShape : IEquatable<MapperColumnShape>
         ProjectionGroup? Projection);
 
     private readonly record struct ProjectionGroup(
-        int FirstColumn, int Slot, Type EntityType, PropertyInfo? Member, bool IsSourceRow, ConstructorInfo? ValueConstructor);
+        int FirstColumn, int Slot, Type EntityType, PropertyInfo? Member, bool IsSourceRow, ConstructorInfo? ValueConstructor,
+        bool HasPresenceColumn);
 }

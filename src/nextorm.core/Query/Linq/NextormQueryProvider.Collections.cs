@@ -60,10 +60,19 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var seed = context.FromSql("select 1 as nextorm_seed");
         if (!RawMapperFactory.IsScalarType(typeof(TResult)))
         {
-            if (fallback is not null)
+        if (fallback is not null)
+        {
+            var rowSource = source.Select(BuildDefaultRowProjection(input));
+            return TranslateExplicitRowDefault(rowSource, seed, sorting, fallback);
+        }
+
+            if (!typeof(TResult).IsValueType && input.ProjectionExpression?.Body is
+                NewExpression { Members.Count: > 0 } or MemberInitExpression { Bindings.Count: > 0 })
             {
-                var rowSource = source.Select(BuildDefaultRowProjection(input));
-                return TranslateExplicitRowDefault(rowSource, seed, sorting, fallback);
+                var shape = BuildDefaultRowProjection(input);
+                return ProjectNamedDefaultedCollection(seed, outerSorting: null, source, static _ => true,
+                    Expression.Parameter(typeof(TableAlias)), shape, static (_, row) => row,
+                    sorting ?? [], fallback: null, Expression.Constant(source));
             }
 
             // Whole-entity join materialization treats an all-NULL row as missing. A
@@ -160,7 +169,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return ordered;
     }
 
-    private sealed class BindNamedDefault(ParameterExpression row, Expression isPresent, Expression fallback, bool useOutputNames)
+    private sealed class BindNamedDefault(ParameterExpression row, Expression isPresent, Expression? fallback, bool useOutputNames)
         : ExpressionVisitor
     {
         protected override Expression VisitMember(MemberExpression node)
@@ -171,16 +180,52 @@ internal sealed partial class NextormQueryProvider<TEntity>
             if (!RawMapperFactory.IsScalarType(node.Type))
                 throw new NotSupportedException("NextORM LINQ DefaultIfEmpty requires scalar members in a named projection.");
 
-            var defaultMember = fallback is NewExpression { Members: not null } or MemberInitExpression
-                ? new BindProjectionMembers(row, fallback).Visit(node)
-                : Expression.MakeMemberAccess(fallback, node.Member);
             // A marked collection exposes the projection's aliases, which can differ
             // from the physical columns of a mapped entity with the same CLR type.
             Expression value = useOutputNames
                 ? Expression.Call(typeof(SqlFunctions), nameof(SqlFunctions.Column), [node.Type],
                     Expression.Convert(row, typeof(object)), Expression.Constant(node.Member.Name))
                 : node;
+            if (fallback is null)
+                return value;
+
+            var defaultMember = fallback is NewExpression { Members: not null } or MemberInitExpression
+                ? new BindProjectionMembers(row, fallback).Visit(node)
+                : Expression.MakeMemberAccess(fallback, node.Member);
             return Expression.Condition(isPresent, value, defaultMember);
+        }
+    }
+
+    private static bool IsNullRowDefault(Expression? expression) =>
+        expression is null || TypeFacts.UnwrapConvert(expression) is ConstantExpression { Value: null } or DefaultExpression;
+
+    private static MethodCallExpression ReadNamedRowPresence(Expression row) =>
+        Expression.Call(typeof(SqlFunctions), nameof(SqlFunctions.Column), [typeof(long?)],
+            Expression.Convert(row, typeof(object)), Expression.Constant(QueryCommand.NamedRowPresenceColumn));
+
+    private static BinaryExpression NamedRowIsPresent(Expression marker) =>
+        Expression.NotEqual(marker, Expression.Constant(null, typeof(long?)));
+
+    private static Expression<TDelegate> BindNamedRowNullTests<TDelegate>(Expression<TDelegate> selector, QueryCommand input)
+    {
+        if (!QueryCommand.TryGetNamedRowPresence(input.ProjectionExpression?.Body, out _, out _))
+            return selector;
+
+        var row = selector.Parameters[0];
+        var body = new BindCollectionNullTests(row, NamedRowIsPresent(ReadNamedRowPresence(row))).Visit(selector.Body);
+        return selector.Update(body, selector.Parameters);
+    }
+
+    private sealed class BindCollectionNullTests(ParameterExpression row, Expression present) : ExpressionVisitor
+    {
+        protected override Expression VisitBinary(BinaryExpression node)
+        {
+            if (node.Method is null && node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
+                && ((TypeFacts.UnwrapConvert(node.Left) == row && IsNullRowDefault(node.Right))
+                    || (TypeFacts.UnwrapConvert(node.Right) == row && IsNullRowDefault(node.Left))))
+                return node.NodeType == ExpressionType.Equal ? Expression.Not(present) : present;
+
+            return base.VisitBinary(node);
         }
     }
 
@@ -412,12 +457,17 @@ internal sealed partial class NextormQueryProvider<TEntity>
                 (left, outerSorting, source, select, outer, preserveLeft, fallback, result);
         }
 
-        if (fallback is not null)
+        if (fallback is not null && (RawMapperFactory.IsScalarType(typeof(TCollection)) || !IsNullRowDefault(fallback)))
             return TranslateDefaultedSqlProjection(left, outerSorting, source, outer,
                 static (TCollection value) => value, result, fallback);
 
-        var (right, innerFilter, ordering, page, slices, isEmpty) =
-            ReadSqlCollection<TCollection>(left.DataProvider, source, outer);
+        var collectionSource = ReadSqlCollection<TCollection>(left.DataProvider, source, outer);
+        var (right, innerFilter, ordering, page, slices, isEmpty) = collectionSource;
+        if (preserveLeft && !typeof(TCollection).IsValueType && right.ProjectionExpression?.Body is
+            NewExpression { Members.Count: > 0 } or MemberInitExpression { Bindings.Count: > 0 })
+            return TranslateDefaultedSqlProjection(left, outerSorting, source, outer,
+                static (TCollection value) => value, result, fallback: null, collectionSource);
+
         var match = innerFilter.Body;
         var inner = innerFilter.Parameters[0];
         var condition = Expression.Lambda<Func<TInput, TCollection, bool>>(match, outer, inner);
@@ -749,14 +799,15 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private static QueryCommand<TResult> TranslateDefaultedSqlProjection<TInput, TInner, TCollection, TResult>(
         EntityBuilder<TInput> left, Sorting[]? outerSorting, Expression source, ParameterExpression outer,
         Expression<Func<TInner, TCollection>> projection, Expression<Func<TInput, TCollection, TResult>> result,
-        Expression? fallback)
+        Expression? fallback, SqlCollection<TInner>? collectionSource = null)
     {
         var scalar = RawMapperFactory.IsScalarType(typeof(TCollection));
-        if (!scalar && (fallback is null or ConstantExpression { Value: null } or DefaultExpression))
-            throw new NotSupportedException("SQL SelectMany requires an explicit non-null default after projecting a row.");
+        var nullRowDefault = !scalar && IsNullRowDefault(fallback);
+        if (nullRowDefault && typeof(TCollection).IsValueType)
+            throw new NotSupportedException("SQL SelectMany requires an explicit default for a projected value type.");
 
         var (right, filter, ordering, page, slices, isEmpty) =
-            ReadSqlCollection<TInner>(left.DataProvider, source, outer);
+            collectionSource ?? ReadSqlCollection<TInner>(left.DataProvider, source, outer);
         if (!scalar && projection.Body == projection.Parameters[0] && typeof(TInner) == typeof(TCollection))
         {
             var shape = BuildDefaultRowProjection(right);
@@ -765,6 +816,13 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         if (isEmpty)
         {
+            if (nullRowDefault)
+            {
+                var emptySource = right.DataContext!.From(ExportEmpty(right));
+                return ProjectNamedDefaultedCollection(left, outerSorting, emptySource, static _ => true, outer,
+                    projection, result, [], null, Expression.Constant(emptySource));
+            }
+
             if (fallback is not null)
             {
                 var value = JoinIntoSpecHelpers.ReplaceParameter(fallback, outer, result.Parameters[0]);
@@ -789,7 +847,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         var filtered = BuildCollectionFilter(rightSource, filter, right, sorting, page, slices);
         if (!scalar)
             return ProjectNamedDefaultedCollection(left, outerSorting, rightSource, filter, outer, projection, result,
-                singleMatch ? [] : sorting, fallback!, filtered);
+                singleMatch ? [] : sorting, nullRowDefault ? null : fallback, filtered);
 
         var projectedSorting = singleMatch ? [] : TryBindDefaultedProjectionSorting(projection, sorting);
         if (fallback is not null || projectedSorting is null)
@@ -842,29 +900,51 @@ internal sealed partial class NextormQueryProvider<TEntity>
         EntityBuilder<TInput> left, Sorting[]? outerSorting, EntityBuilder<TInner> rightSource,
         Expression<Func<TInner, bool>> filter, ParameterExpression outer,
         Expression<Func<TInner, TCollection>> projection, Expression<Func<TInput, TCollection, TResult>> result,
-        Sorting[] sorting, Expression fallback, Expression filtered)
+        Sorting[] sorting, Expression? fallback, Expression filtered)
     {
-        const string presenceName = "__nextorm_collection_present";
-        Expression<Func<TCollection, long?>> position = match => SqlFunctions.Column<long?>(match!, presenceName);
+        const string presenceName = QueryCommand.NamedRowPresenceColumn;
         var shape = Reproject<TCollection>(projection.Body);
-        var marker = JoinIntoSpecHelpers.ReplaceParameter(position.Body, position.Parameters[0], shape.Parameters[0]);
-        var present = Expression.NotEqual(marker, Expression.Constant(null, typeof(long?)));
-        fallback = JoinIntoSpecHelpers.ReplaceParameter(fallback, outer, result.Parameters[0]);
+        var present = NamedRowIsPresent(ReadNamedRowPresence(shape.Parameters[0]));
+        if (fallback is not null)
+            fallback = JoinIntoSpecHelpers.ReplaceParameter(fallback, outer, result.Parameters[0]);
+
         var defaulted = new BindNamedDefault(shape.Parameters[0], present, fallback, useOutputNames: true).Visit(shape.Body);
-        var resultBody = InlineProjection(result.Body, result.Parameters[1], defaulted);
+        var resultBody = result.Body;
+        if (fallback is null)
+        {
+            // Bind scalar expressions directly. A whole row keeps the marker for materialization.
+            resultBody = new BindCollectionNullTests(result.Parameters[1], present).Visit(resultBody);
+            var bindMembers = new BindProjectionMembers(result.Parameters[1], defaulted);
+            resultBody = bindMembers.Visit(resultBody);
+            if (bindMembers.UsesCarrier)
+            {
+                var nullableRow = Expression.Condition(present, defaulted, Expression.Constant(null, typeof(TCollection)));
+                resultBody = JoinIntoSpecHelpers.ReplaceParameter(resultBody, result.Parameters[1], nullableRow);
+            }
+        }
+        else
+        {
+            resultBody = InlineProjection(resultBody, result.Parameters[1], defaulted);
+        }
+
         resultBody = JoinIntoSpecHelpers.ReplaceParameter(resultBody, shape.Parameters[0], result.Parameters[1]);
         var selector = Expression.Lambda<Func<TInput, TCollection, TResult>>(resultBody, result.Parameters);
-        if (sorting.Length == 0)
-            return JoinDefaultedProjection(left, outerSorting, rightSource, filter, outer, projection, selector, [], filtered,
-                (presenceName, Expression.Constant(1)));
+        Expression presence = Expression.Constant(1);
+        Sorting[] projectedSorting = [];
+        if (sorting.Length > 0)
+        {
+            // An ordinal is both a presence marker and an ordering key when the projection hides the original keys.
+            var keys = Expression.NewArrayInit(typeof(WindowOrder), BuildCollectionWindowOrder(sorting, projection.Parameters[0]));
+            Expression<Func<WindowOrder[], long>> ordinal = order => SqlFunctions.Sql.RowNumber64().Over(order, null);
+            presence = JoinIntoSpecHelpers.ReplaceParameter(ordinal.Body, ordinal.Parameters[0], keys);
+            Expression<Func<TCollection, object?>> orderByPosition = match => SqlFunctions.Column<long?>(match!, presenceName);
+            projectedSorting = [new Sorting(orderByPosition)];
+        }
 
-        // An ordinal is both a presence marker and an ordering key when the projection hides the original keys.
-        var keys = Expression.NewArrayInit(typeof(WindowOrder), BuildCollectionWindowOrder(sorting, projection.Parameters[0]));
-        Expression<Func<WindowOrder[], long>> ordinal = order => SqlFunctions.Sql.RowNumber64().Over(order, null);
-        var rank = JoinIntoSpecHelpers.ReplaceParameter(ordinal.Body, ordinal.Parameters[0], keys);
-        Expression<Func<TCollection, object?>> orderByPosition = match => SqlFunctions.Column<long?>(match!, presenceName);
-        return JoinDefaultedProjection(left, outerSorting, rightSource, filter, outer, projection, selector,
-            [new Sorting(orderByPosition)], filtered, (presenceName, rank));
+        var command = JoinDefaultedProjection(left, outerSorting, rightSource, filter, outer, projection, selector,
+            projectedSorting, filtered, (presenceName, presence));
+        command.NeedsOuterJoinNullSettings = true;
+        return command;
     }
 
     private static QueryCommand<TResult> ProjectMarkedDefaultedCollection<TInput, TInner, TCollection, TResult>(

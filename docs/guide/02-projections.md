@@ -650,10 +650,11 @@ Use `DefaultIfEmpty(entity)` to supply mapped property values instead. This form
 requires a public parameterless constructor and writable scalar properties
 mapped directly to individual columns without value converters.
 
-For a flat named projection of scalar values, pass a non-null default to
-`DefaultIfEmpty(value)`. When the query returns no rows, NextORM materializes
-one row using the default's projected member values. A real row with `NULL`
-in every projected column still counts as a row.
+For a flat named reference-type projection of scalar values, use
+`DefaultIfEmpty()` or `DefaultIfEmpty(null)` to return one `null` when the
+query returns no rows. Pass a non-null object to use its projected member
+values instead. A row with `NULL` in every projected column still
+materializes as an object.
 
 Use `Join`, `LeftJoin`, or `RightJoin` without a custom comparer to match native
 sources from the same data context and project the joined rows. Use a scalar key
@@ -703,10 +704,13 @@ available:
   must be independent of the outer row. A later `OrderBy` and its `ThenBy`
   keys take precedence. Earlier sort keys break ties.
 - To use `DefaultIfEmpty()` after `Select` in the collection selector, project
-  a scalar. If the filter or projection uses the outer row, the database
+  a scalar or a flat named reference type with scalar members. For a named
+  projection, you can return the matching object or test for `null` in the
+  result selector. If the filter or projection uses the outer row, the database
   dialect must support `APPLY` or `LATERAL`. If the inner page can return
   multiple matches and the scalar omits an inner sort key, the dialect also
-  needs window functions to preserve the order. Use `DefaultIfEmpty(value)`
+  needs window functions to preserve the order. Ordered named projections
+  with multiple matches also need window functions. Use `DefaultIfEmpty(value)`
   to supply a scalar or a non-null default for a flat named projection with
   scalar members. The fallback may use the outer row. SQL `NULL` values in an
   existing match stay `NULL`. For multiple ordered matches with an explicit

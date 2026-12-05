@@ -365,6 +365,20 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
             Rows(preparedNamed).Should().Equal(4, null, 2, 4, null, 4, -4);
             Rows(preparedNamed).Should().Equal(4, null, 2, 4, null, 4, -4);
 
+            var missingNamed = source.AsQueryable().OrderBy(row => row.Id)
+                .SelectMany(left => right.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id)
+                    .Select(row => new { Value = row.Id == 3 ? (int?)null : row.Id })
+                    .DefaultIfEmpty(), (left, match) => match == null ? -left.Id : match.Value);
+            var preparedMissingNamed = Prepare(missingNamed.ToQueryCommand(), storeInCache: true);
+            Rows(preparedMissingNamed).Should().Equal(4, null, 2, 4, null, 4, -4);
+            Rows(preparedMissingNamed).Should().Equal(4, null, 2, 4, null, 4, -4);
+
+            var absent = source.AsQueryable().Where(row => row.Id > 4).Select(row => new { row.Num })
+                .DefaultIfEmpty().Where(row => row == null).Select(row => row == null ? -1 : row.Num);
+            var preparedAbsent = Prepare(absent.ToQueryCommand(), storeInCache: true);
+            Rows(preparedAbsent).Should().Equal(-1);
+            Rows(preparedAbsent).Should().Equal(-1);
+
             var mapped = source.AsQueryable();
             var mappedDefaults = mapped.OrderBy(left => left.Id)
                 .SelectMany(left => mapped.Where(row => row.Id == left.Id + 1)

@@ -763,6 +763,50 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SelectManyNamedNullDefaultDistinguishesMissingRowsFromNullColumns()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var named = source.Select(row => new { Value = row.Id == 2 ? (int?)null : row.Id }).AsQueryable();
+            var ordered = rows.OrderBy(row => row.Id);
+            ordered.SelectMany(_ => named.OrderByDescending(match => match.Value == null)
+                    .DefaultIfEmpty(), (_, match) => match != null ? match.Value : -1)
+                .ToQueryCommand().ToArray().Should().Equal(null, 1, null, 1);
+            ordered.SelectMany(_ => named.Where(match => match.Value > 5).DefaultIfEmpty(null),
+                    (left, match) => null == match ? -left.Id : match.Value)
+                .ToArray().Should().Equal(-1, -2);
+            ordered.SelectMany(_ => rows.Select(row => new { Value = (int?)row.Id }).Take(0).DefaultIfEmpty(),
+                    (left, match) => match == null ? -left.Id : match.Value)
+                .ToArray().Should().Equal(-1, -2);
+
+            var nullable = named.Where(match => match.Value == null);
+            nullable.DefaultIfEmpty().ToQueryCommand().ToArray()
+                .Should().Equal(new { Value = (int?)null });
+            var missing = named.Where(match => match.Value > 5).DefaultIfEmpty(null);
+            missing.ToArray().Should().ContainSingle().Which.Should().BeNull();
+            missing.Where(match => match == null).Select(match => match == null ? -1 : match.Value)
+                .ToArray().Should().Equal(-1);
+            nullable.DefaultIfEmpty().Where(match => match != null).Select(match => match!.Value)
+                .ToArray().Should().Equal((int?)null);
+            ordered.Select(row => new { row.Id }).DefaultIfEmpty().Where(row => row != null)
+                .Select(row => row!.Id).ToArray().Should().Equal(1, 2);
+            ordered.Where(left => left.Id == 1).SelectMany(_ => nullable.DefaultIfEmpty())
+                .ToArray().Should().Equal(new { Value = (int?)null });
+            ordered.SelectMany(_ => named.Where(match => match.Value > 5).DefaultIfEmpty(),
+                    (left, match) => new { left.Id, Match = match })
+                .ToQueryCommand().ToArray().Should().OnlyContain(row => row.Match == null);
+
+            var dto = rows.Select(row => new NamedProjection { Key = row.Id, Value = row.Id * 2 });
+            dto.DefaultIfEmpty().ToArray().Select(row => row!.Value).Should().Equal(2, 4);
+            dto.Take(0).DefaultIfEmpty().ToArray().Should().ContainSingle().Which.Should().BeNull();
+        });
+    }
+
+    [Fact]
     public void RowTerminalsPreservePagingAndDoNotMutateTheSuppliedCommand()
     {
         WithSource((source, observer, setupCommand) =>
