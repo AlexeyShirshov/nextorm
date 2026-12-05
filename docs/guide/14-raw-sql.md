@@ -2,9 +2,20 @@
 
 ## Disable raw SQL execution
 
-Set `DataContextBuilder.DisallowRawSql` to `true` before creating a context to reject
-raw SQL execution through that context. The default is `false`. Binding an entity
-with `BindEntity` does not allow a raw SQL source when the flag is on.
+To reject raw SQL, call the following once at application startup, before creating
+any nextorm SQL context:
+
+```csharp
+NextORM.Core.DataContext.ConfigureRawSqlPolicy(disallowRawSql: true);
+```
+
+The setting applies to all nextorm SQL contexts in the process, including contexts
+created directly and those resolved through dependency injection in any host.
+If you omit the call, the first SQL context fixes the default at `false`.
+Any later configuration call throws, even if it specifies the same value.
+
+If nextorm cannot identify an entity from its metadata, it treats the unmapped SQL
+source as raw SQL. Binding an entity with `BindEntity` does not exempt a raw source.
 The flag also applies to raw SQL inside a prepared query or a batch. A batch
 containing a prohibited operation is rejected before its first statement runs.
 The setting does not restrict SQL run over a separate ADO.NET connection.

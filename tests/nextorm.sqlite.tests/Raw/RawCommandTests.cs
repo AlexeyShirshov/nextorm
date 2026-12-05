@@ -21,10 +21,11 @@ namespace NextORM.Sqlite.Tests;
 public class RawCommandTests
 {
     [Fact]
-    public async Task DisallowRawSql_RejectsDirectCommandsBeforeOpeningConnection()
+    public Task DisallowRawSql_RejectsDirectCommandsBeforeOpeningConnection()
+        => RawPolicyProcess.Run<RawCommandTests>(nameof(DisallowRawSql_RejectsDirectCommandsBeforeOpeningConnection), async _ =>
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
-        using var context = new SqliteDataContext(connection, new DataContextBuilder { DisallowRawSql = true });
+        using var context = new SqliteDataContext(connection, new DataContextBuilder());
 
         FluentActions.Invoking(() => context.ExecuteRaw("select 1")).Should()
             .Throw<InvalidOperationException>().WithMessage("Raw SQL execution is disabled for this data context.");
@@ -32,13 +33,14 @@ public class RawCommandTests
             .ThrowAsync<InvalidOperationException>().WithMessage("Raw SQL execution is disabled for this data context.");
 
         connection.State.Should().Be(ConnectionState.Closed);
-    }
+    });
 
     [Fact]
-    public async Task DisallowRawSql_RejectsBoundSourceNamedTableAndCsvBeforeEffects()
+    public Task DisallowRawSql_RejectsBoundSourceNamedTableAndCsvBeforeEffects()
+        => RawPolicyProcess.Run<RawCommandTests>(nameof(DisallowRawSql_RejectsBoundSourceNamedTableAndCsvBeforeEffects), async _ =>
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
-        using var context = new SqliteDataContext(connection, new DataContextBuilder { DisallowRawSql = true });
+        using var context = new SqliteDataContext(connection, new DataContextBuilder());
         using var output = new MemoryStream();
         const string refusal = "Raw SQL execution is disabled for this data context.";
 
@@ -52,43 +54,52 @@ public class RawCommandTests
 
         output.Length.Should().Be(0);
         connection.State.Should().Be(ConnectionState.Closed);
-    }
+    });
 
     [Fact]
-    public void DisallowRawSql_RejectsRawPlanPreparedOnAnUnrestrictedContext()
+    public Task RawPlan_UsesTheProcessPolicyAcrossContexts()
+        => RawPolicyProcess.Run<RawCommandTests>(nameof(RawPlan_UsesTheProcessPolicyAcrossContexts), restricted =>
     {
-        using var permissive = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        using var origin = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
         using var connection = new SqliteConnection("Data Source=:memory:");
-        using var restricted = new SqliteDataContext(connection, new DataContextBuilder { DisallowRawSql = true });
-        var plan = permissive.From<RawOrder>().Select(row => row.Id)
+        using var other = new SqliteDataContext(connection, new DataContextBuilder());
+        var plan = origin.From<RawOrder>().Select(row => row.Id)
             .PrepareFromSql("select 1", TestContext.Current.CancellationToken);
 
-        plan.ToList(permissive).Should().Equal(1);
-        FluentActions.Invoking(() => plan.ToList(restricted)).Should().Throw<InvalidOperationException>()
+        if (!restricted)
+        {
+            plan.ToList(origin).Should().Equal(1);
+            plan.ToList(other).Should().Equal(1);
+            return;
+        }
+
+        FluentActions.Invoking(() => plan.ToList(other)).Should().Throw<InvalidOperationException>()
             .WithMessage("Raw SQL execution is disabled for this data context.");
         connection.State.Should().Be(ConnectionState.Closed);
-    }
+    }, bothPolicies: true);
 
     [Fact]
-    public void DisallowRawSql_AllowsMappedQueriesWhenEnabled()
+    public Task DisallowRawSql_AllowsMappedQueriesWhenEnabled()
+        => RawPolicyProcess.Run<RawCommandTests>(nameof(DisallowRawSql_AllowsMappedQueriesWhenEnabled), _ =>
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         using var seed = connection.CreateCommand();
         seed.CommandText = "CREATE TABLE raw_orders (id INTEGER); INSERT INTO raw_orders (id) VALUES (17);";
         seed.ExecuteNonQuery();
-        using var restricted = new SqliteDataContext(connection, new DataContextBuilder { DisallowRawSql = true });
+        using var restricted = new SqliteDataContext(connection, new DataContextBuilder());
 
         restricted.From<RawOrder>().Select(row => row.Id).ToList().Should().Equal(17);
         var typedCte = restricted.From<RawOrder>().Select(row => new { row.Id }).AsCte("typed_rows");
         restricted.From(typedCte).Select(row => row.Id).ToList().Should().Equal(17);
-    }
+    });
 
     [Fact]
-    public void DisallowRawSql_RejectsAnEntireBatchBeforeOpeningConnection()
+    public Task DisallowRawSql_RejectsAnEntireBatchBeforeOpeningConnection()
+        => RawPolicyProcess.Run<RawCommandTests>(nameof(DisallowRawSql_RejectsAnEntireBatchBeforeOpeningConnection), _ =>
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
-        using var restricted = new SqliteDataContext(connection, new DataContextBuilder { DisallowRawSql = true });
+        using var restricted = new SqliteDataContext(connection, new DataContextBuilder());
         const string refusal = "Raw SQL execution is disabled for this data context.";
 
         var typed = restricted.From<RawOrder>().Select(row => row.Id);
@@ -102,7 +113,7 @@ public class RawCommandTests
         FluentActions.Invoking(() => restricted.From(rawCte).Select(row => row.Id).ToList())
             .Should().Throw<InvalidOperationException>().WithMessage(refusal);
         connection.State.Should().Be(ConnectionState.Closed);
-    }
+    });
 
     [SqlTable("raw_orders")]
     private sealed class RawOrder

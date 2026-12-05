@@ -101,7 +101,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         EntityVariantResolver = optionsBuilder.EntityVariantResolver;
 
         QueryCacheEnabled = optionsBuilder.QueryCacheEnabled;
-        DisallowRawSql = optionsBuilder.DisallowRawSql;
+        if (this is not SourceDataContext)
+            DisallowRawSql = Interlocked.CompareExchange(ref _rawSqlPolicy, RawSqlAllowed, RawSqlUnconfigured) == RawSqlDisallowed;
 
         // The context-wide default eager-load strategy is snapshotted here; it never mutates a
         // static/global value, so two contexts can carry different defaults concurrently.
@@ -1663,6 +1664,24 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     }
 
     internal bool DisallowRawSql { get; }
+
+    private const int RawSqlUnconfigured = 0;
+    private const int RawSqlAllowed = 1;
+    private const int RawSqlDisallowed = 2;
+    private static int _rawSqlPolicy;
+
+    /// <summary>
+    /// Sets the process-wide raw SQL policy once at startup, before creating any SQL context.
+    /// Without an explicit setting, the first SQL context locks in <see langword="false"/>.
+    /// </summary>
+    /// <param name="disallowRawSql">Whether to prohibit raw SQL execution.</param>
+    /// <exception cref="InvalidOperationException">The process-wide policy has already been set.</exception>
+    public static void ConfigureRawSqlPolicy(bool disallowRawSql)
+    {
+        var policy = disallowRawSql ? RawSqlDisallowed : RawSqlAllowed;
+        if (Interlocked.CompareExchange(ref _rawSqlPolicy, policy, RawSqlUnconfigured) != RawSqlUnconfigured)
+            throw new InvalidOperationException("The process-wide raw SQL policy is already set.");
+    }
 
     internal void CheckRawSqlAllowed()
     {

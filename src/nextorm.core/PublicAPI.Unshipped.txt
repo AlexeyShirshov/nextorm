@@ -1,6 +1,5 @@
 #nullable enable
-NextORM.Core.DataContextBuilder.DisallowRawSql.get -> bool
-NextORM.Core.DataContextBuilder.DisallowRawSql.set -> void
+static NextORM.Core.DataContext.ConfigureRawSqlPolicy(bool disallowRawSql) -> void
 NextORM.Core.CteQuery.With<TEntity, TResult>(string! name, NextORM.Core.BulkInsertReturningBuilder<TEntity, TResult>! insert) -> NextORM.Core.MutationCteQuery<TResult>!
 NextORM.Core.DataContext.FillInsertValuesFromQueryFilters.get -> bool
 NextORM.Core.DataContext.FillInsertValuesFromQueryFilters.set -> void
