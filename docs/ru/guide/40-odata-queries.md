@@ -52,6 +52,13 @@ public sealed class Order
 не более двух строк со свойствами `Id` и `Total`; HTTP-запрос использует
 имена сервиса `OrderID` и `Amount`.
 
+При выполнении запроса провайдер переводит его `QueryCommand` в такой
+OData-запрос. В примерах GET значения параметров показаны до URL-кодирования:
+
+```text
+GET /odata/Orders?$filter=(Amount gt 10)&$orderby=Amount&$top=2&$select=OrderID,Amount
+```
+
 ## Поиск, страницы и подсчёт
 
 Если сервис поддерживает `$search` для набора `Orders`, передайте поисковое
@@ -73,6 +80,14 @@ var page = await matches
     .ToListAsync();
 ```
 
+Эти вызовы отправляют два запроса. Запрос подсчёта использует те же фильтр и
+поисковое выражение, что и запрос страницы, без сортировки и пагинации:
+
+```text
+GET /odata/Orders/$count?$filter=(Amount gt 10)&$search="express delivery" OR pickup
+GET /odata/Orders?$filter=(Amount gt 10)&$search="express delivery" OR pickup&$orderby=OrderID&$skip=10&$top=10
+```
+
 `CountAsync()` запрашивает число через `/$count` без материализации
 сущностей. Он не поддерживает пагинацию или предзагрузку. `AnyAsync()`
 проверяет наличие результата: запрашивает не более одного подходящего
@@ -91,6 +106,11 @@ var (rows, totalCount) = await matches
 
 Провайдер отправляет `$count=true`. Сервис считает совпадения с учётом
 фильтра и поиска до пагинации. Строки могут прийти на нескольких страницах.
+Первый запрос выглядит так:
+
+```text
+GET /odata/Orders?$filter=(Amount gt 10)&$search="express delivery" OR pickup&$orderby=OrderID&$skip=10&$top=10&$count=true
+```
 
 ## Запросы к связанным данным
 
@@ -98,7 +118,12 @@ var (rows, totalCount) = await matches
 `$expand` берутся из навигационных свойств родительской модели. Чтобы отобрать
 строки по сопоставленной коллекции, используйте `Any()` или `Any(predicate)` внутри
 `Where`. Например, `Where(order => order.Lines.Any(line => line.Quantity > 10))`
-отбирает заказы без загрузки их позиций.
+отбирает заказы без загрузки их позиций. Если сопоставленные имена —
+`Lines` и `Quantity`, провайдер отправляет такой запрос:
+
+```text
+GET /odata/Orders?$filter=Lines/any(n0:(n0/Quantity gt 10))
+```
 
 Вызовите `LoadWith`, чтобы загрузить сопоставленную ссылку или коллекцию
 вместе с каждой строкой результата. Если у `Order` есть коллекция `Lines`,
@@ -112,8 +137,12 @@ var withLines = await orders
     .ToListAsync();
 ```
 
-Если сопоставленные имена — `Lines` и `Product`, провайдер отправит сервису
-`$expand=Lines($expand=Product)`.
+Если сопоставленные имена — `Lines` и `Product`, запрос выглядит так:
+
+```text
+GET /odata/Orders?$expand=Lines($expand=Product)
+```
+
 Если сервис поддерживает соответствующие параметры, в дочернем запросе к
 коллекции можно использовать `Where`, `OrderBy`, `Search` и пагинацию.
 Вызовите `SelectFields` внутри `LoadWith`, чтобы выбрать скалярные свойства
@@ -132,11 +161,24 @@ var adjusted = await orders
     .ToListAsync();
 ```
 
-Провайдер запрашивает вычисленное значение через `$compute`. Для группировки
-по сопоставленным скалярным полям используйте `GroupBy` и общие агрегаты,
+Провайдер задаёт вычисление через `$compute` и добавляет сгенерированное
+имя в `$select`. В результате это значение доступно как `Adjusted`:
+
+```text
+GET /odata/Orders?$select=OrderID,NextormComputed0&$compute=(Amount mul 1.05) as NextormComputed0
+```
+
+Для группировки по сопоставленным скалярным полям используйте `GroupBy` и агрегаты,
 например `SqlFunctions.Sql.sum`, `avg`, `min` или `max`, в проекции. Провайдер
-переводит группировку и агрегаты в `$apply`. Чтобы передать готовую цепочку
-преобразований OData, вызовите `web.From<Order>().Apply<TResult>(pipeline)`
+переводит группировку и агрегаты в `$apply`. Например, при группировке
+по сопоставленному полю `CustomerId` и суммировании `Total` запрос выглядит так:
+
+```text
+GET /odata/Orders?$apply=groupby((CustomerId),aggregate(Amount with sum as NextormAggregate0))
+```
+
+Чтобы передать готовую цепочку преобразований OData, вызовите
+`web.From<Order>().Apply<TResult>(pipeline)`
 через `WebContext`. Сопоставьте JSON-имена полей результата с именами,
 которые возвращает сервис.
 
@@ -215,6 +257,15 @@ using var context = new DataContextBuilder()
 var rows = await context.From<Order>()
     .Where(order => order.Total > 10m)
     .ToListAsync();
+```
+
+В первом запросе провайдер передаёт закодированный параметр `$filter` в теле:
+
+```http
+POST /odata/Orders/$query
+Content-Type: text/plain; charset=utf-8
+
+$filter=%28Amount%20gt%2010%29
 ```
 
 Если вы создаёте `WebContext` напрямую, задайте `UseQueryBody = true`.

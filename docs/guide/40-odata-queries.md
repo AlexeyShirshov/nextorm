@@ -51,6 +51,14 @@ Replace the example URL, set name, and field names with those of your service.
 The result contains at most two rows and uses the CLR names `Id` and `Total`;
 the HTTP request uses the service names `OrderID` and `Amount`.
 
+When you execute the query, the provider translates its `QueryCommand` into
+this OData request. The GET examples show query option values before URL
+encoding:
+
+```text
+GET /odata/Orders?$filter=(Amount gt 10)&$orderby=Amount&$top=2&$select=OrderID,Amount
+```
+
 ## Search, page, and count
 
 If the `Orders` entity set supports `$search`, use `Search` to pass an OData
@@ -72,6 +80,14 @@ var page = await matches
     .ToListAsync();
 ```
 
+The two calls send separate requests. The count uses the same filter and search
+as the page, without the sort or paging options:
+
+```text
+GET /odata/Orders/$count?$filter=(Amount gt 10)&$search="express delivery" OR pickup
+GET /odata/Orders?$filter=(Amount gt 10)&$search="express delivery" OR pickup&$orderby=OrderID&$skip=10&$top=10
+```
+
 `CountAsync()` requests a scalar from `/$count` without materializing
 entities. It doesn't accept paging or eager loading. `AnyAsync()` checks for
 existence by requesting at most one matching item and doesn't accept eager
@@ -90,6 +106,11 @@ var (rows, totalCount) = await matches
 
 The provider sends `$count=true`. The total reflects the filter and search
 before pagination. The rows can still span multiple response pages.
+The initial request is:
+
+```text
+GET /odata/Orders?$filter=(Amount gt 10)&$search="express delivery" OR pickup&$orderby=OrderID&$skip=10&$top=10&$count=true
+```
 
 ## Query related data
 
@@ -97,7 +118,12 @@ Use the same metadata mapping for properties of related types. The names in
 `$expand` come from the navigation properties on the parent model. Use `Any()`
 or `Any(predicate)` inside `Where` to filter by a mapped collection. For example,
 `Where(order => order.Lines.Any(line => line.Quantity > 10))` filters the
-orders without loading their lines.
+orders without loading their lines. With the mapped names `Lines` and
+`Quantity`, the request is:
+
+```text
+GET /odata/Orders?$filter=Lines/any(n0:(n0/Quantity gt 10))
+```
 
 Use `LoadWith` to load a mapped reference or collection with each result.
 If the model has an `Order.Lines` collection and each `Line` has a `Product`
@@ -111,8 +137,12 @@ var withLines = await orders
     .ToListAsync();
 ```
 
-For this example, the expansion sent to the service is
-`$expand=Lines($expand=Product)` if the mapped names are `Lines` and `Product`.
+With the mapped names `Lines` and `Product`, the request is:
+
+```text
+GET /odata/Orders?$expand=Lines($expand=Product)
+```
+
 For a collection navigation, you can also use `Where`, `OrderBy`, `Search`,
 and paging in the child query if the service supports those options. Use
 `SelectFields` inside `LoadWith` to choose the child's scalar properties.
@@ -130,11 +160,24 @@ var adjusted = await orders
     .ToListAsync();
 ```
 
-The provider requests the calculated value through `$compute`. To group by
-mapped scalar fields, use `GroupBy` and common aggregates such as
+The provider defines the calculation with `$compute` and includes its
+generated alias in `$select`. The result exposes that value as `Adjusted`:
+
+```text
+GET /odata/Orders?$select=OrderID,NextormComputed0&$compute=(Amount mul 1.05) as NextormComputed0
+```
+
+To group by mapped scalar fields, use `GroupBy` and common aggregates such as
 `SqlFunctions.Sql.sum`, `avg`, `min`, or `max` in the projection. The provider
-translates the grouping and aggregates to `$apply`. For an explicit OData
-transformation pipeline, use `web.From<Order>().Apply<TResult>(pipeline)`
+translates the grouping and aggregates to `$apply`. For example, grouping by
+a mapped `CustomerId` property and summing `Total` produces this request:
+
+```text
+GET /odata/Orders?$apply=groupby((CustomerId),aggregate(Amount with sum as NextormAggregate0))
+```
+
+For an explicit OData transformation pipeline, use
+`web.From<Order>().Apply<TResult>(pipeline)`
 with a `WebContext`. Map the result type's JSON names to the aliases returned
 by the service.
 
@@ -209,6 +252,15 @@ using var context = new DataContextBuilder()
 var rows = await context.From<Order>()
     .Where(order => order.Total > 10m)
     .ToListAsync();
+```
+
+The initial request puts the encoded `$filter` option in the body:
+
+```http
+POST /odata/Orders/$query
+Content-Type: text/plain; charset=utf-8
+
+$filter=%28Amount%20gt%2010%29
 ```
 
 For a standalone `WebContext`, set `UseQueryBody = true` when you create it.
