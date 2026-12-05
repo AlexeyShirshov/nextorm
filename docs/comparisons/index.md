@@ -37,8 +37,10 @@ see the [guide](../engine/index.md) and [API reference](../advanced/api-referenc
 - Capability marks describe the library, not a specific database. Per-provider restrictions are noted inline.
 - Benchmark results are a snapshot of the listed workloads and setups. See the
   [benchmarks](benchmarks.md) page for methodology and caveats.
-- The tables cover shared and library-specific features. Nextorm supports declared relationships and
-  eager loading; writes are explicit and don't use change tracking.
+- The tables cover shared and library-specific features. Nextorm supports declared relationships,
+  [nested eager loading with `LoadWith`](../relationships/eager-loading.md), and
+  [`JoinInto` with composite relationship keys](../relationships/relationships.md). Writes are explicit
+  and don't use change tracking.
 
 ## Where Nextorm leads
 
@@ -49,7 +51,7 @@ features and provider limits:
   MariaDB temporal tables, and ClickHouse `PREWHERE`, `LIMIT BY`, and `WITH TOTALS`.
 - **A complete explicit write surface** with no change tracking: `INSERT`/`UPDATE`/`DELETE`/full `MERGE`,
   bulk insert (`COPY`/`SqlBulkCopy` or chunked `VALUES`), `CREATE TABLE AS SELECT`/temporary tables and
-  transactions — all explicit commands, no `SaveChanges`.
+  transactions.
 - **More of the type and mapping surface**: native `Range<T>` (and the `[RangeColumns]` pair mapping the
   others lack), arrays and higher-order array functions, row values/tuples, dynamic result schemas,
   captured-collection lookup and an optional mapped entity type.
@@ -84,30 +86,25 @@ features and provider limits:
 
 ## Growth points
 
-The in-scope work still ahead is separate from deliberate boundaries. This distinction helps you
-tell an implementation gap from a feature Nextorm does not aim to provide:
-
 - **Warm-path performance**: the implicit plan cache still trails Dapper by roughly 1.32–1.75× on the
   4-table join, CTE, recursive CTE and IN-list (inline as well as captured), and its allocations stay
   above the prepared path; closing that gap is ongoing (see [Benchmarks](benchmarks.md)).
-- **EF Core integration**: the `ToNextOrm` adapter translates only a bounded operator subset —
-  `Select`, `Include`/navigations, `Join`, `GroupBy`,
-  `EF.Property`/`EF.Functions`, `AsSplitQuery`, raw-SQL roots and subqueries are not translated — and the
-  MariaDB shared-connection and ClickHouse no-EF-adapter slices remain open (see
-  [EF Core integration](../advanced/integration-efcore.md)).
-- **Eager loading and relationships**: `LoadWith` eager loading covers finite nested graphs (level 2+,
-  with a single graph-wide mode and per-level ordering/top-N) in split and expressible single-query;
-  `JoinInto` joins and groups on every declared key component, composite foreign, principal and junction
-  keys included, while loading a many-to-many graph in a single eager-loading query remains out of scope.
+- **EF Core integration**: `ToNextOrm` doesn't translate `Select`, `Include`/navigations, `Join`,
+  `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, raw-SQL roots, or subqueries. The bridge
+  doesn't recognize a ClickHouse EF Core provider. See [EF Core integration](../advanced/integration-efcore.md).
+- **Eager loading**: `SingleQuery` can't load a nested graph below a reference or many-to-many
+  navigation. See [Eager loading](../relationships/eager-loading.md).
 - **Deeper query forms**: `SelectMany`/`GroupJoin` are not translated on the SQL providers, `APPLY`/`LATERAL`
   cannot take a join projection, and in-memory correlation stops at depth one.
-- **Dynamic SQL assembly**: building SQL at runtime stays outside the builder surface.
+
+## Scope and provider limits
+
 - **Provider-gated native types**: native range/multirange, native JSON columns and arrays are not available
   on every provider; the others fall back to the pair/text mappings or reject them.
 - **Provider breadth**: fewer providers than linq2db and EF Core (no Oracle, Firebird, DB2, SAP HANA,
   Informix, Sybase or SQL CE).
 
-Nextorm doesn't provide change tracking, `SaveChanges`, or migrations. Database-first code
+Nextorm doesn't provide change tracking or migrations. Database-first code
 generation is available through a separate tool. See [Database-first workflows](capabilities.md#database-first-workflows)
 for the supported inputs and generated code. For runtime boundaries, see
 [Limitations and out-of-scope features](../advanced/limitations.md).
