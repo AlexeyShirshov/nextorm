@@ -2,7 +2,7 @@
 
 > Заменяйте генерируемый SQL запроса вручную написанным текстом, сохраняя сопоставление строк nextorm.
 
-**Предварительные требования:** [Запросы и проекции](../engine/index.md) · [Сущности и метаданные](../getting-started/03-entities-and-metadata.md) · [Переиспользование запросов: кэш против Prepare](../engine/03-plan-cache-and-reuse.md)
+**Предварительные требования:** [Запросы и проекции](../engine/index.md) · [Сущности и метаданные](../getting-started/03-entities-and-metadata.md) · [Кэш планов и переиспользование](../engine/03-plan-cache-and-reuse.md)
 
 ## Обзор
 
@@ -125,7 +125,7 @@ select id from simple_entity where id = @id
 ## [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String))
 
 Используйте `PrepareFromSql`, чтобы подготовить необработанную инструкцию и выполнить её через контекст.
-Передавайте параметры времени выполнения методу выполнения, как и для `Prepare(...)`:
+Передавайте значения параметров при вызове метода, который выполняет команду:
 
 ```csharp
 var prepared = dataContext.From<ISimpleEntity>()
@@ -870,7 +870,7 @@ NextORM строит и выполняет запросы приложения �
 
 ## См. также
 
-* [Переиспользование запросов: кэш против Prepare](../engine/03-plan-cache-and-reuse.md) — компромиссы `PrepareOptions` / `storeInCache`.
+* [Кэш планов и переиспользование](../engine/03-plan-cache-and-reuse.md) — способы переиспользования запросов.
 * [Скалярные функции](../scalar-functions/index.md) — оставайтесь в LINQ вместо перехода к необработанному SQL.
 * [Обзор провайдеров](../connecting-providers/overview.md) — заполнитель параметра для каждого провайдера.
 

@@ -118,7 +118,7 @@ Avoid rebuilding a query plan on every execution in two independent ways: the **
 (used automatically by the terminal methods) and the explicit
 preparation methods `PrepareBuffered()` and `PrepareStreaming()`, which return separate interfaces.
 They differ in cost, lifetime and thread-safety rules — see
-[Query reuse: cache vs Prepare](https://alexeyshirshov.github.io/nextorm/engine/03-plan-cache-and-reuse.html).
+[Plan cache and reuse](https://alexeyshirshov.github.io/nextorm/engine/03-plan-cache-and-reuse.html).
 
 ## Extensibility
 
@@ -185,7 +185,7 @@ BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`). End-to-end suite
 **1.1.2-14-g33b0c4cca4d0**. Each method name links to its BenchmarkDotNet report, and the **Code** column
 links to the benchmark source in this repository — the exact code behind the row. The twelve feature rows are
 the basic-feature scenarios (Category A in the [comparison
-article](https://alexeyshirshov.github.io/nextorm/comparisons/benchmarks.html)): Nextorm through `Prepare()`
+article](https://alexeyshirshov.github.io/nextorm/comparisons/benchmarks.html)): explicitly prepared Nextorm queries
 against the compiled form of EF Core and linq2db and raw Dapper, ten queries per iteration, so each cell there
 is the per-query mean. Those rows come from the Category A suite run on **1.1.2-14-g33b0c4cca4d0**. Batch
 execution (network) shows the total mean time for two primary-key reads over PostgreSQL TCP. Nextorm uses a

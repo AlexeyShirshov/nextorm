@@ -173,7 +173,7 @@ The following table summarizes how this provider differs from SQL providers:
 - [SQLite](sqlite.md)
 - [SQL Server](sqlserver.md)
 - [PostgreSQL](postgres.md)
-- [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md)
+- [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md)
 - [Limitations and out-of-scope features](../advanced/limitations.md)
 
 ---

@@ -2,7 +2,7 @@
 
 > Replace a query's generated SQL with hand-written text while keeping nextorm's row mapping.
 
-**Prerequisites:** [Querying and projections](../engine/index.md) · [Entities and metadata](../getting-started/03-entities-and-metadata.md) · [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md)
+**Prerequisites:** [Querying and projections](../engine/index.md) · [Entities and metadata](../getting-started/03-entities-and-metadata.md) · [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md)
 
 ## Overview
 
@@ -121,7 +121,7 @@ Output:
 ## [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String))
 
 Use `PrepareFromSql` to prepare a raw statement for execution through the context. Pass runtime parameters
-to the execution method, as you do with `Prepare(...)`:
+to the execution method:
 
 ```csharp
 var prepared = dataContext.From<ISimpleEntity>()
@@ -860,7 +860,7 @@ If your application writes to a PostgreSQL 19 primary and reads from an asynchro
 
 ## See also
 
-* [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md) - the `PrepareOptions` / `storeInCache` trade-offs.
+* [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md) - options for reusing queries.
 * [Scalar functions](../scalar-functions/index.md) - stay in LINQ instead of dropping to raw SQL.
 * [Provider overview](../connecting-providers/overview.md) - parameter placeholder per provider.
 
