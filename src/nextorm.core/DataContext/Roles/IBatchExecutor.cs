@@ -423,6 +423,8 @@ internal sealed class BatchPlan
 
     internal bool DrainTrailingEffects { get; }
 
+    internal EntityAccessRequirements? AccessRequirements { get; init; }
+
     // A bound prepared batch can share an indexed placeholder across several statements.
     internal int? JoinedParameterCount { get; }
 

@@ -52,6 +52,9 @@ internal interface IEagerLoadNodeSpec
     /// <returns>The resolved child builder, viewed as an eager-load node source.</returns>
     IEagerLoadNodeSource ResolveChildNodeSource(IDataContext context);
 
+    void DescribeSplitAccess(DataContext context, QueryFilterScope parentScope,
+        List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken);
+
     /// <summary>
     /// The number of flattened projection items this declaration <b>alone</b> occupies in a single-query
     /// result row, its descendants excluded: one child item for a one-to-many or reference declaration, the
@@ -101,7 +104,9 @@ internal interface IEagerLoadSpec<TEntity> : IEagerLoadNodeSpec
     /// <param name="context">The data context the child query is built from.</param>
     /// <param name="parentScope">The parent command's global-query-filter scope, inherited by the child side.</param>
     /// <param name="parents">The already materialized parents, in the order the parent query returned them.</param>
-    void Execute(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents);
+    /// <param name="accessGrant">The split invocation's preflight authorization.</param>
+    void Execute(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+        EntityAccessRequirements.Grant? accessGrant = null);
 
     /// <summary>
     /// Asynchronously loads and assigns the child collection after the parent query.
@@ -112,7 +117,9 @@ internal interface IEagerLoadSpec<TEntity> : IEagerLoadNodeSpec
     /// <param name="parents">The already materialized parents, in the order the parent query returned them.</param>
     /// <param name="cancellationToken">A token used to cancel the operation.</param>
     /// <returns>A task that completes when the children have been loaded and assigned.</returns>
-    Task ExecuteAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents, CancellationToken cancellationToken);
+    /// <param name="accessGrant">The split invocation's preflight authorization.</param>
+    Task ExecuteAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+        CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant = null);
 
     /// <summary>
     /// Builds the single-query (<c>EagerLoadMode.SingleQuery</c>) equivalent of this split-query specification: an
@@ -530,12 +537,14 @@ internal sealed class MetadataEagerLoadKeyPlan<TEntity, TChild>
     /// <param name="parents">The materialized parents.</param>
     /// <param name="loaded">Receives every loaded child, so the caller can recurse into nested declarations.</param>
     /// <returns>The children grouped by their full key.</returns>
-    public Dictionary<object, List<TChild>> Load(EntityBuilder<TChild> child, IReadOnlyList<TEntity> parents, List<TChild>? loaded)
+    /// <param name="accessGrant">The split invocation's preflight authorization.</param>
+    public Dictionary<object, List<TChild>> Load(EntityBuilder<TChild> child, IReadOnlyList<TEntity> parents,
+        List<TChild>? loaded, EntityAccessRequirements.Grant? accessGrant = null)
     {
         var grouped = new Dictionary<object, List<TChild>>();
         foreach (var chunk in Chunks(parents))
         {
-            var children = BuildChildCommand(child, chunk).ToList();
+            var children = EntityBuilderEagerLoading.ReadSplit(BuildChildCommand(child, chunk), accessGrant);
             loaded?.AddRange(children);
             AddChildren(grouped, children);
         }
@@ -549,17 +558,18 @@ internal sealed class MetadataEagerLoadKeyPlan<TEntity, TChild>
     /// <param name="loaded">Receives every loaded child.</param>
     /// <param name="cancellationToken">A token used to cancel the operation.</param>
     /// <returns>The children grouped by their full key.</returns>
+    /// <param name="accessGrant">The split invocation's preflight authorization.</param>
     public async Task<Dictionary<object, List<TChild>>> LoadAsync(
         EntityBuilder<TChild> child,
         IReadOnlyList<TEntity> parents,
         List<TChild>? loaded,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant = null)
     {
         var grouped = new Dictionary<object, List<TChild>>();
         foreach (var chunk in Chunks(parents))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var children = await BuildChildCommand(child, chunk).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var children = await EntityBuilderEagerLoading.ReadSplitAsync(BuildChildCommand(child, chunk), accessGrant, cancellationToken).ConfigureAwait(false);
             loaded?.AddRange(children);
             AddChildren(grouped, children);
         }
@@ -1232,7 +1242,12 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
         _ => false,
     };
 
-    void IEagerLoadSpec<TEntity>.Execute(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents)
+    void IEagerLoadNodeSpec.DescribeSplitAccess(DataContext context, QueryFilterScope parentScope,
+        List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
+        => EntityBuilderEagerLoading.DescribeSplitChild(context, BuildChild(context, parentScope), requirements, cancellationToken);
+
+    void IEagerLoadSpec<TEntity>.Execute(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+        EntityAccessRequirements.Grant? accessGrant)
     {
         if (parents.Count == 0)
             return;
@@ -1242,25 +1257,26 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
         var child = BuildChild(context, parentScope);
         var nested = ((IEagerLoadNodeSource)child).EagerLoadNodeSpecs is { Count: > 0 };
         List<TChild>? loaded = nested ? [] : null;
-        Assign(parents, Load(child, parents, loaded));
+        Assign(parents, Load(child, parents, loaded, accessGrant));
 
         // Descendant orchestration: recurse into the child builder's own eager-load declarations with the
         // children just materialized as the next level's parents. A child with no nested declaration
         // allocates no child list and returns immediately, so level-one behavior is allocation-neutral.
         if (loaded is not null)
-            EntityBuilderEagerLoading.ExecuteLoadedChildren(child, loaded);
+            EntityBuilderEagerLoading.ExecuteLoadedChildren(child, loaded, accessGrant);
     }
 
-    async Task IEagerLoadSpec<TEntity>.ExecuteAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents, CancellationToken cancellationToken)
+    async Task IEagerLoadSpec<TEntity>.ExecuteAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+        CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         if (parents.Count == 0)
             return;
 
         var child = BuildChild(context, parentScope);
         var loaded = new List<TChild>();
-        Assign(parents, await LoadAsync(child, parents, loaded, cancellationToken).ConfigureAwait(false));
+        Assign(parents, await LoadAsync(child, parents, loaded, cancellationToken, accessGrant).ConfigureAwait(false));
 
-        await EntityBuilderEagerLoading.ExecuteLoadedChildrenAsync(child, loaded, cancellationToken).ConfigureAwait(false);
+        await EntityBuilderEagerLoading.ExecuteLoadedChildrenAsync(child, loaded, cancellationToken, accessGrant).ConfigureAwait(false);
     }
 
     private EntityBuilder<TChild> BuildChild(IDataContext context, QueryFilterScope parentScope)
@@ -1303,15 +1319,16 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
     /// <paramref name="loaded"/>, so the caller can recurse into the child builder's own nested
     /// declarations with exactly this level's materialized children as the next level's parents.
     /// </summary>
-    private Dictionary<TKey, List<TChild>> Load(EntityBuilder<TChild> child, IReadOnlyList<TEntity> parents, List<TChild>? loaded)
+    private Dictionary<TKey, List<TChild>> Load(EntityBuilder<TChild> child, IReadOnlyList<TEntity> parents,
+        List<TChild>? loaded, EntityAccessRequirements.Grant? accessGrant)
     {
         if (_metadataKey is not null)
-            return ToTyped(_metadataKey.Load(child, parents, loaded));
+            return ToTyped(_metadataKey.Load(child, parents, loaded, accessGrant));
 
         var grouped = new Dictionary<TKey, List<TChild>>();
         foreach (var chunk in KeyChunks(parents))
         {
-            var children = BuildChildCommand(child, chunk).ToList();
+            var children = EntityBuilderEagerLoading.ReadSplit(BuildChildCommand(child, chunk), accessGrant);
             loaded?.AddRange(children);
             AddChildren(grouped, children);
         }
@@ -1320,16 +1337,17 @@ internal sealed class EagerLoadSpec<TEntity, TChild, TKey> : IEagerLoadSpec<TEnt
     }
 
     /// <summary>Asynchronously runs one child query per key chunk and groups the children by their key.</summary>
-    private async Task<Dictionary<TKey, List<TChild>>> LoadAsync(EntityBuilder<TChild> child, IReadOnlyList<TEntity> parents, List<TChild>? loaded, CancellationToken cancellationToken)
+    private async Task<Dictionary<TKey, List<TChild>>> LoadAsync(EntityBuilder<TChild> child, IReadOnlyList<TEntity> parents,
+        List<TChild>? loaded, CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         if (_metadataKey is not null)
-            return ToTyped(await _metadataKey.LoadAsync(child, parents, loaded, cancellationToken).ConfigureAwait(false));
+            return ToTyped(await _metadataKey.LoadAsync(child, parents, loaded, cancellationToken, accessGrant).ConfigureAwait(false));
 
         var grouped = new Dictionary<TKey, List<TChild>>();
         foreach (var chunk in KeyChunks(parents))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var children = await BuildChildCommand(child, chunk).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var children = await EntityBuilderEagerLoading.ReadSplitAsync(BuildChildCommand(child, chunk), accessGrant, cancellationToken).ConfigureAwait(false);
             loaded?.AddRange(children);
             AddChildren(grouped, children);
         }
@@ -1555,14 +1573,16 @@ internal static class EntityBuilderEagerLoading
     /// <typeparam name="TEntity">The parent entity type.</typeparam>
     /// <param name="builder">The builder whose specifications run.</param>
     /// <param name="parents">The materialized parents for this level.</param>
-    internal static void ExecuteLoadedChildren<TEntity>(EntityBuilder<TEntity> builder, IReadOnlyList<TEntity> parents)
+    /// <param name="accessGrant">The split invocation's preflight authorization.</param>
+    internal static void ExecuteLoadedChildren<TEntity>(EntityBuilder<TEntity> builder, IReadOnlyList<TEntity> parents,
+        EntityAccessRequirements.Grant? accessGrant = null)
     {
         var specs = builder.LoadSpecs;
         if (specs is not { Count: > 0 })
             return;
 
         for (var i = 0; i < specs.Count; i++)
-            specs[i].Execute(builder.DataProvider, builder.FilterScope, parents);
+            specs[i].Execute(builder.DataProvider, builder.FilterScope, parents, accessGrant);
     }
 
     /// <summary>Asynchronously runs every load specification on <paramref name="builder"/>.</summary>
@@ -1589,7 +1609,9 @@ internal static class EntityBuilderEagerLoading
     /// <param name="parents">The materialized parents for this level.</param>
     /// <param name="cancellationToken">A token used to cancel the operation.</param>
     /// <returns>A task that completes when every specification has finished.</returns>
-    internal static async Task ExecuteLoadedChildrenAsync<TEntity>(EntityBuilder<TEntity> builder, IReadOnlyList<TEntity> parents, CancellationToken cancellationToken)
+    /// <param name="accessGrant">The split invocation's preflight authorization.</param>
+    internal static async Task ExecuteLoadedChildrenAsync<TEntity>(EntityBuilder<TEntity> builder, IReadOnlyList<TEntity> parents,
+        CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant = null)
     {
         var specs = builder.LoadSpecs;
         if (specs is not { Count: > 0 })
@@ -1598,8 +1620,54 @@ internal static class EntityBuilderEagerLoading
         for (var i = 0; i < specs.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await specs[i].ExecuteAsync(builder.DataProvider, builder.FilterScope, parents, cancellationToken).ConfigureAwait(false);
+            await specs[i].ExecuteAsync(builder.DataProvider, builder.FilterScope, parents, cancellationToken, accessGrant).ConfigureAwait(false);
         }
+    }
+
+    internal static void DescribeSplitChildren<TEntity>(DataContext context, EntityBuilder<TEntity> builder,
+        List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
+    {
+        EagerLoadGraph.Build(builder, context);
+        DescribeChildren(context, builder, requirements, cancellationToken);
+    }
+
+    internal static void DescribeSplitChild<TEntity>(DataContext context, EntityBuilder<TEntity> child,
+        List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(child.DataProvider, context))
+            throw new UnauthorizedAccessException("Entity access denied: split source uses another data context.");
+        var command = child.ToCommand();
+        command.PrepareCommand(false, cancellationToken);
+        requirements.Add(EntityAccessRequirements.ForQuery(command));
+        DescribeChildren(context, child, requirements, cancellationToken);
+    }
+
+    private static void DescribeChildren<TEntity>(DataContext context, EntityBuilder<TEntity> builder,
+        List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
+    {
+        if (builder.LoadSpecs is { } specs)
+            foreach (var spec in specs)
+                spec.DescribeSplitAccess(context, builder.FilterScope, requirements, cancellationToken);
+    }
+
+    internal static List<TResult> ReadSplit<TResult>(QueryCommand<TResult> command, EntityAccessRequirements.Grant? accessGrant)
+    {
+        if (accessGrant is null)
+            return command.ToList();
+        var context = (DataContext)command.DataContext!;
+        var prepared = context.PrepareTerminal(command, CancellationToken.None, null);
+        return context.ReadAuthorizedList(prepared, accessGrant);
+    }
+
+    internal static Task<List<TResult>> ReadSplitAsync<TResult>(QueryCommand<TResult> command,
+        EntityAccessRequirements.Grant? accessGrant, CancellationToken cancellationToken)
+    {
+        if (accessGrant is null)
+            return command.ToListAsync(cancellationToken);
+        var context = (DataContext)command.DataContext!;
+        var prepared = context.PrepareTerminal(command, cancellationToken, null);
+        return context.ReadAuthorizedListAsync(prepared, accessGrant, cancellationToken);
     }
 
     /// <summary>

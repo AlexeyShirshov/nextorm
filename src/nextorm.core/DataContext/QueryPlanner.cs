@@ -1062,7 +1062,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                         var staged = queryCommand.Clone();
                         rawCandidate.ApplyTo(staged);
                         if (MatchesRawPlan(staged, rawCandidate.Plan)
-                            && opaquePlan.UsesRawSql == staged.ContainsRawSql(includeUnmappedSqlSources: true))
+                            && opaquePlan.UsesRawSql == staged.ContainsRawSql(includeUnmappedSqlSources: true)
+                            && Equals(opaquePlan.AccessRequirements, EntityAccessRequirements.ForQuery(staged)))
                         {
                             if (createEnumerator)
                                 opaquePlan.EnableStreaming();
@@ -1085,6 +1086,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         else queryCommand.RefreshInValuesShape();
         // CTE preparation establishes the declaration order that is actually rendered.
         var usesRawSql = queryCommand.ContainsRawSql(includeUnmappedSqlSources: true);
+        var accessRequirements = EntityAccessRequirements.ForQuery(queryCommand);
 
         if (queryCommand.HasUnkeyedTupleInValues)
             storeInCache = false;
@@ -1132,7 +1134,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape, metrics);
             var probeStarted = metrics?.Start(QueryPreparationEvents.CacheProbe);
             var cacheHit = QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out var storedPlan);
-            if (planCache is DbPreparedQueryCommand<TRow> existing && existing.UsesRawSql != usesRawSql)
+            if (planCache is DbPreparedQueryCommand<TRow> existing
+                && (existing.UsesRawSql != usesRawSql || !Equals(existing.AccessRequirements, accessRequirements)))
             {
                 cacheHit = false;
                 planCache = null;
@@ -1281,6 +1284,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 RouteSources = CommandRouteSources.Collect(queryCommand),
                 ParameterLimitDialect = _dialect(),
                 UsesRawSql = usesRawSql,
+                AccessRequirements = accessRequirements,
             };
 
             // Attach the policy the planning dialect resolved and, when the statement is planner-rendered,
@@ -1320,6 +1324,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                         || winner.NeedsParamRefresh != compiledQuery.NeedsParamRefresh
                         || winner.RequiresInvocationMapper != compiledQuery.RequiresInvocationMapper
                         || winner.UsesRawSql != compiledQuery.UsesRawSql
+                        || !Equals(winner.AccessRequirements, compiledQuery.AccessRequirements)
                         || !winner.ParamSeeds.SequenceEqual(compiledQuery.ParamSeeds))
                     {
                         return Complete(BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper), QueryPreparationOutcome.Miss);

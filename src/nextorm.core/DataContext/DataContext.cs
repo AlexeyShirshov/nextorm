@@ -1533,6 +1533,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     {
         EnsureIdentityFunctionSupported();
         var (sql, parameters) = BuildInsertSql((InsertCommand)command);
+        DemandMutationAccess(command);
         // The identity function runs in the same batch as the insert: SCOPE_IDENTITY() is scoped to the
         // batch, so issuing it as a separate command would return NULL on SQL Server.
         return _executor.ExecuteScalar(sql + "; " + Dialect.MakeIdentityFunction(KeywordCase), parameters, command.MappingVariant, command.EntityType, command.RouteSources);
@@ -1542,18 +1543,21 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     {
         EnsureIdentityFunctionSupported();
         var (sql, parameters) = BuildInsertSql((InsertCommand)command);
+        DemandMutationAccess(command);
         return await _executor.ExecuteScalarAsync(sql + "; " + Dialect.MakeIdentityFunction(KeywordCase), parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
     }
 
     int IMutationExecutor.Execute(MutationCommand command)
     {
         var (sql, parameters) = BuildMutationSql(command);
+        DemandMutationAccess(command);
         return _executor.ExecuteNonQuery(sql, parameters, command.MappingVariant, command.EntityType, command.RouteSources);
     }
 
     async Task<int> IMutationExecutor.Execute(MutationCommand command, CancellationToken cancellationToken)
     {
         var (sql, parameters) = BuildMutationSql(command);
+        DemandMutationAccess(command);
         return await _executor.ExecuteNonQueryAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
     }
 
@@ -1562,6 +1566,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         if (Dialect.SupportsReturning || Dialect.SupportsOutput)
         {
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
+            DemandMutationAccess(command);
             return _executor.ExecuteScalar(sql, parameters, command.MappingVariant, command.EntityType, command.RouteSources);
         }
 
@@ -1569,6 +1574,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         {
             EnsureIdentityColumn(command);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
+            DemandMutationAccess(command);
             _executor.ExecuteNonQuery(sql, parameters, command.MappingVariant, command.EntityType, command.RouteSources);
             return _executor.ExecuteScalar(Dialect.MakeLastInsertId(KeywordCase), [], command.MappingVariant, command.EntityType, command.RouteSources);
         }
@@ -1582,6 +1588,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         if (Dialect.SupportsReturning || Dialect.SupportsOutput)
         {
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
+            DemandMutationAccess(command);
             return await _executor.ExecuteScalarAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
         }
 
@@ -1589,6 +1596,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         {
             EnsureIdentityColumn(command);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
+            DemandMutationAccess(command);
             await _executor.ExecuteNonQueryAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
             return await _executor.ExecuteScalarAsync(Dialect.MakeLastInsertId(KeywordCase), [], cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
         }
@@ -1602,6 +1610,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         EnsureReturningSupported(command);
         EnsureReturningMaterializable<TResult>(oneColumn);
         var (sql, parameters) = BuildReturningSql(command);
+        DemandMutationAccess(command);
         var mapper = RowMapperFactory.GetOrBuild<TResult>(sql, GetType(), selectList, oneColumn, MapColumnExpression);
         return _executor.ExecuteReader(sql, parameters, mapper, command.MappingVariant, command.EntityType, command.RouteSources);
     }
@@ -1611,9 +1620,71 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         EnsureReturningSupported(command);
         EnsureReturningMaterializable<TResult>(oneColumn);
         var (sql, parameters) = BuildReturningSql(command);
+        DemandMutationAccess(command);
         var mapper = RowMapperFactory.GetOrBuild<TResult>(sql, GetType(), selectList, oneColumn, MapColumnExpression);
         return await _executor.ExecuteReaderAsync(sql, parameters, mapper, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
     }
+
+    private void DemandMutationAccess(MutationCommand command)
+    {
+        var interceptors = _interceptors.EntityAccessInterceptors;
+        if (interceptors.Length != 0)
+            EntityAccessRequirements.Demand(this, interceptors, EntityAccessRequirements.ForMutation(command));
+    }
+
+    internal void DemandOpaqueEntityAccess()
+        => EntityAccessRequirements.Demand(this, _interceptors.EntityAccessInterceptors, null);
+
+    internal bool HasEntityAccessInterceptor => _interceptors.EntityAccessInterceptors.Length != 0;
+
+    internal (IPreparedQueryCommand<TResult>[] Plans, EntityAccessRequirements.Grant Grant)
+        PrepareAuthorizedLists<TResult>(IReadOnlyList<QueryCommand<TResult>> commands, CancellationToken cancellationToken)
+    {
+        var plans = new IPreparedQueryCommand<TResult>[commands.Count];
+        for (var i = 0; i < plans.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            plans[i] = _planner.PrepareTerminal(commands[i], true, cancellationToken, null);
+        }
+        return (plans, PreflightPrepared(plans));
+    }
+
+    internal EntityAccessRequirements.Grant PreflightPrepared<TResult>(IEnumerable<IPreparedQueryCommand<TResult>> plans)
+        => PreflightAccess(plans.Select(DescribePreparedAccess));
+
+    internal EntityAccessRequirements.Grant PreflightAccess(IEnumerable<EntityAccessRequirements?> requirements)
+        => EntityAccessRequirements.Preflight(this, _interceptors.EntityAccessInterceptors, requirements);
+
+    internal static EntityAccessRequirements? DescribePreparedAccess<TResult>(IPreparedQueryCommand<TResult> plan)
+    {
+        var dbPlan = BoundQueryInvocation<TResult>.GetPlan(plan);
+        return dbPlan?.PendingBatch is { } batch ? batch.AccessRequirements : dbPlan?.AccessRequirements;
+    }
+
+    internal TResult ReadAuthorizedScalar<TResult>(IPreparedQueryCommand<TResult> plan, EntityAccessRequirements.Grant grant)
+        => _executor.ExecuteScalar(plan, [], throwIfNull: true, allowDatabaseNull: false, grant)!;
+
+    internal TResult ReadAuthorizedFirst<TResult>(IPreparedQueryCommand<TResult> plan, EntityAccessRequirements.Grant grant)
+        => _executor.First(plan, [], grant);
+
+    internal TResult ReadAuthorizedSingle<TResult>(IPreparedQueryCommand<TResult> plan, EntityAccessRequirements.Grant grant)
+        => _executor.Single(plan, [], grant);
+
+    internal List<TResult> ReadAuthorizedList<TResult>(IPreparedQueryCommand<TResult> plan,
+        EntityAccessRequirements.Grant grant)
+        => _executor.ToList(plan, [], grant);
+
+    internal List<TResult> ReadAuthorizedList<TResult>(IPreparedQueryCommand<TResult> plan, ReadOnlySpan<object?> args,
+        EntityAccessRequirements.Grant grant)
+        => _executor.ToList(plan, args, grant);
+
+    internal Task<List<TResult>> ReadAuthorizedListAsync<TResult>(IPreparedQueryCommand<TResult> plan,
+        EntityAccessRequirements.Grant grant, CancellationToken cancellationToken)
+        => _executor.ToListAsync(plan, null, grant, cancellationToken);
+
+    internal Task<List<TResult>> ReadAuthorizedListAsync<TResult>(IPreparedQueryCommand<TResult> plan, object[] args,
+        EntityAccessRequirements.Grant grant, CancellationToken cancellationToken)
+        => _executor.ToListAsync(plan, args, grant, cancellationToken);
 
     // Raw command execution (IRawCommandExecutor). Public so a concrete context exposes the entry
     // point directly; the role interface carries a throwing default for providers without raw support.
@@ -1814,6 +1885,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     // when the provider has no native bulk API.
     int IBulkInsertExecutor.BulkInsert(BulkInsertCommand command)
     {
+        DemandBulkInsertAccess(command);
         var rows = command.SyncRows
             ?? throw new InvalidOperationException("BulkInsert is synchronous but the source is async; use BulkInsertAsync instead.");
 
@@ -1831,6 +1903,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     async Task<int> IBulkInsertExecutor.BulkInsertAsync(BulkInsertCommand command, CancellationToken cancellationToken)
     {
+        DemandBulkInsertAccess(command);
         var rows = command.AsyncRows ?? new SyncToAsyncEnumerable<object?[]>(command.SyncRows!);
 
         return await BulkInsertRowsAsync(
@@ -1844,6 +1917,13 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             command.NotifyEvery,
             command.BulkCopy,
             cancellationToken).ConfigureAwait(false);
+    }
+
+    private void DemandBulkInsertAccess(BulkInsertCommand command)
+    {
+        var interceptors = _interceptors.EntityAccessInterceptors;
+        if (interceptors.Length != 0)
+            EntityAccessRequirements.Demand(this, interceptors, EntityAccessRequirements.ForBulkInsert(command));
     }
 
     private string[] ResolveBulkColumnNames(IReadOnlyList<IPropertyMetadata> columns)
@@ -2190,7 +2270,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <param name="cancellationToken">Cancels the database operation.</param>
     public Task CreateEmptyTempTable(string name, IReadOnlyList<(string Name, Type Type)> columns, string primaryKey,
         bool withoutRowId, CancellationToken cancellationToken)
-        => _executor.ExecuteNonQueryAsync(EmptyTempTableSql.Build(Dialect, KeywordCase, name, columns, primaryKey, withoutRowId), [], cancellationToken);
+    {
+        DemandOpaqueEntityAccess();
+        return _executor.ExecuteNonQueryAsync(EmptyTempTableSql.Build(Dialect, KeywordCase, name, columns, primaryKey, withoutRowId), [], cancellationToken);
+    }
 
     private (string Sql, List<Parameter> Parameters) BuildCreateTempViewSql(
         CreateTempViewCommand command, bool forceProjectionAliases = false)
@@ -2275,6 +2358,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             throw new ArgumentException("Specify one or more distinct variants.", nameof(variants));
 
         var groups = new Dictionary<DbConnection, VariantBatchGroup>(ReferenceEqualityComparer.Instance);
+        var interceptors = _interceptors.EntityAccessInterceptors;
+        var declarations = interceptors.Length == 0
+            ? null
+            : new List<(VariantTemporaryBatch Fragment, IConnectionManager Owner)>(variants.Count);
         var resultOffset = 0;
         foreach (var variant in variants)
         {
@@ -2356,6 +2443,23 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 manager = current;
             }
             var owner = manager ?? _connectionManager;
+            if (declarations is null)
+                AddFragment(fragment, owner);
+            else
+                declarations.Add((fragment, owner));
+        }
+
+        EntityAccessRequirements.Grant? accessGrant = null;
+        if (declarations is not null)
+        {
+            var steps = declarations.SelectMany(static declaration => declaration.Fragment.Steps).ToArray();
+            accessGrant = EntityAccessRequirements.Preflight(this, interceptors, [EntityAccessRequirements.ForBatch(steps)]);
+            foreach (var (fragment, owner) in declarations)
+                AddFragment(fragment, owner);
+        }
+
+        void AddFragment(VariantTemporaryBatch fragment, IConnectionManager owner)
+        {
             var connection = owner.GetConnection();
             if (!groups.TryGetValue(connection, out var group))
                 groups.Add(connection, group = new VariantBatchGroup(owner));
@@ -2371,17 +2475,26 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             Batch: BindVariantBatch(RenderVariantBatch(group.Steps, group.Manager, deferredSourcesExpanded: true),
                 (executor, plan, index) => group.Factories[index](executor, plan, index)),
             group.ResultPositions)).ToArray();
+        if (accessGrant is not null)
+            foreach (var (batch, _) in work)
+                accessGrant.Require(this, batch.Plan.AccessRequirements);
+
         if (work.Length == 1)
         {
             var (batch, _) = work[0];
-            return batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers);
+            return accessGrant is null
+                ? batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers)
+                : _executor.RunPreflightedBatchMultiple(batch.Plan, batch.Materializers, accessGrant);
         }
 
         var results = new (BatchResult Result, IReadOnlyList<int> Positions)[work.Length];
         Parallel.For(0, work.Length, i =>
         {
             var (batch, positions) = work[i];
-            results[i] = (batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers), positions);
+            var result = accessGrant is null
+                ? batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers)
+                : _executor.RunPreflightedBatchMultiple(batch.Plan, batch.Materializers, accessGrant);
+            results[i] = (result, positions);
         });
         return BatchResult.MergeVariantGroups(results, resultOffset);
     }
@@ -2754,7 +2867,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // only when both the drop/create pair and the complete set of reads were proven.
         return new BatchPlan(statements, results, route, forceJoinedCommand || Dialect.BatchUsesJoinedCommand, MultilineBatchSql,
             cacheExecutable: cacheExecutable && (!hasDeferredTableDrop || readScope is not null),
-            resolvedManager: resolvedManager, drainTrailingEffects: orderedEffects);
+            resolvedManager: resolvedManager, drainTrailingEffects: orderedEffects)
+        {
+            AccessRequirements = EntityAccessRequirements.ForBatch(steps)
+        };
     }
 
     // The public batch can share session state across its steps. Only the independent SELECTs

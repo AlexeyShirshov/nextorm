@@ -46,15 +46,19 @@ internal sealed class InterceptorHooks
 {
     private readonly object _sync = new();
     private IQueryInterceptor[] _query;
+    private IEntityAccessInterceptor[] _entityAccess;
     private IConnectionInterceptor[] _connection;
 
     internal InterceptorHooks(IQueryInterceptor[] query, IConnectionInterceptor[] connection)
     {
         _query = query;
+        _entityAccess = query.OfType<IEntityAccessInterceptor>().ToArray();
         _connection = connection;
     }
 
     internal IQueryInterceptor[] QueryInterceptors => Volatile.Read(ref _query);
+
+    internal IEntityAccessInterceptor[] EntityAccessInterceptors => Volatile.Read(ref _entityAccess);
 
     internal IConnectionInterceptor[] ConnectionInterceptors => Volatile.Read(ref _connection);
 
@@ -65,6 +69,8 @@ internal sealed class InterceptorHooks
             var next = new IQueryInterceptor[_query.Length + 1];
             Array.Copy(_query, next, _query.Length);
             next[^1] = interceptor;
+            if (interceptor is IEntityAccessInterceptor access)
+                Volatile.Write(ref _entityAccess, [.. _entityAccess, access]);
             Volatile.Write(ref _query, next);
         }
     }

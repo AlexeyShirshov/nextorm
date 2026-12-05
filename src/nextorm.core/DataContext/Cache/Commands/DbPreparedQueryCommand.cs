@@ -90,6 +90,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
 
     // Provenance belongs to the immutable plan, not the context that happened to prepare it.
     internal bool UsesRawSql { get; init; }
+    internal EntityAccessRequirements? AccessRequirements { get; init; }
 
     /// <summary>
     /// The immutable guarded parameter-refresh recipe for this plan, or <see langword="null"/> when the

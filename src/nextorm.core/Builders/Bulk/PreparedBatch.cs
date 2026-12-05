@@ -175,7 +175,10 @@ internal sealed class PreparedBatchPlan
         }
 
         return new BatchPlan(statements, _plan.Results, _plan.Route, _plan.UseJoinedCommand, _plan.Multiline,
-            _plan.CacheExecutable, _plan.ResolvedManager, joinedParameterCount: _joinedParameterCount);
+            _plan.CacheExecutable, _plan.ResolvedManager, joinedParameterCount: _joinedParameterCount)
+        {
+            AccessRequirements = _plan.AccessRequirements,
+        };
     }
 
     private readonly record struct RuntimeBinding(int StatementIndex, int ParameterIndex, int RuntimeIndex);

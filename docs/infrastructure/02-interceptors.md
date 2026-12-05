@@ -1,6 +1,6 @@
 # Interceptors
 
-> Observe the command execution and connection lifecycle of a context without deriving from `DataContext`, and without a logger.
+> Observe command execution and connection events, or enforce entity-level access for SQL operations, without deriving from `DataContext`.
 
 **Prerequisites:** [Connections](01-connections.md) · [Query reuse](../engine/03-plan-cache-and-reuse.md) · [Dependency injection](../getting-started/04-dependency-injection.md).
 
@@ -90,6 +90,48 @@ ctx.AddInterceptor(new AuditInterceptor());
 ```
 
 `AddInterceptor` is available on [`DataContext`](xref:NextORM.Core.DataContext), not on the [`IDataContext`](xref:NextORM.Core.IDataContext) facade, so cast the context when you hold the interface.
+
+## Authorize SQL operations on entities
+
+Implement [`IEntityAccessInterceptor`](xref:NextORM.Core.IEntityAccessInterceptor)
+to apply your application's access rules to mapped entities. The interface
+extends `IQueryInterceptor`. Implement this method:
+
+```csharp
+bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext);
+```
+
+`entityType` is the mapped CLR entity type, not the table name or projection
+type. `operation` is an [`EntityOperation`](xref:NextORM.Core.EntityOperation):
+`Select`, `Insert`, `Update`, or `Delete`. Use `dataContext`, the context executing
+the operation, to apply the current caller's permissions. Your application
+identifies the caller; NextORM doesn't provide an access-control list.
+
+Register an instance with `builder.AddInterceptor(instance)`. For a builder
+created through dependency injection, register your implementation as a
+service and use `AddInterceptor<T>()` or `AddInterceptor(Type)`. No separate
+policy registration or flag is required.
+
+NextORM checks each distinct required entity and operation pair at execution
+time. For example, a query that joins two mapped entities requires `Select`
+on both, and an insert from a query requires `Insert` on the target and
+`Select` on its mapped sources. Return `true` to allow a pair or `false` to
+deny it. If any pair is denied, NextORM throws `UnauthorizedAccessException`
+before executing any part of the operation or emitting any results, including
+for streamed results. NextORM checks again on each execution, even when it
+reuses a prepared or cached plan. It doesn't cache authorization decisions.
+
+With an entity access interceptor registered, NextORM rejects opaque SQL:
+commands whose required pairs it can't determine, such as user-supplied SQL
+or stored procedure calls. `BindEntity` doesn't exempt raw SQL from this
+restriction. The [raw SQL prohibition](../guide/14-raw-sql.md) remains
+independent: turning it off doesn't disable entity access checks, and an
+interceptor's approval doesn't override it.
+
+This policy applies only to SQL execution through NextORM. It doesn't affect
+InMemory, File, or Web contexts, cover direct ADO.NET access, or replace
+database row-level security. Without an entity access interceptor, existing
+behavior is unchanged.
 
 ## A query interceptor
 
