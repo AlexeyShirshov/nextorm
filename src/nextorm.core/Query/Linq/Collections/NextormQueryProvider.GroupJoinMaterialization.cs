@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -8,7 +9,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         new UsesParameter(selector.Parameters[1]).Check(selector.Body)
         && IsGroupJoinMaterializationShape(selector.Body, selector.Parameters[0], selector.Parameters[1]);
 
-    private static MethodCallExpression? MoveBufferedGroupJoinOperators(MethodCallExpression call)
+    private MethodCallExpression? MoveBufferedGroupJoinOperators(MethodCallExpression call)
     {
         if (IsOperator(call, GroupJoinDefinition))
             return call.Arguments[4] is UnaryExpression { Operand: LambdaExpression selector }
@@ -31,14 +32,24 @@ internal sealed partial class NextormQueryProvider<TEntity>
         {
             var result = (LambdaExpression)((UnaryExpression)groupJoin.Arguments[4]).Operand;
             var key = (LambdaExpression)((UnaryExpression)call.Arguments[1]).Operand;
-            if (result.Body is not NewExpression { Members: not null } shape
-                || !RelationshipKeySelectorParser.IsAnonymousType(shape.Type))
+            var group = result.Parameters[1];
+            if (result.Body != group && (result.Body is not NewExpression { Members: not null } shape
+                || !RelationshipKeySelectorParser.IsAnonymousType(shape.Type)))
                 return null;
 
-            var binder = new BindProjectionMembers(key.Parameters[0], shape);
-            var body = binder.Visit(key.Body);
-            if (binder.UsesCarrier || new UsesParameter(result.Parameters[1]).Check(body))
-                return null;
+            var body = new BindBufferedGroupResult(key.Parameters[0], result.Body).Visit(key.Body);
+            if (new UsesParameter(group).Check(body))
+            {
+                if (!IsOperator(call, WhereDefinition) || RawMapperFactory.IsScalarType(result.Parameters[0].Type))
+                    return null;
+
+                Func<MethodCallExpression, LambdaExpression, Expression, Expression> bind =
+                    BindBufferedGroupPredicate<TEntity, TEntity, int>;
+                body = bind.Method.GetGenericMethodDefinition().MakeGenericMethod(groupJoin.Method.GetGenericArguments()[..3])
+                    .CreateDelegate<Func<MethodCallExpression, LambdaExpression, Expression, Expression>>(this)(groupJoin, result, body);
+                if (new UsesParameter(group).Check(body))
+                    return null;
+            }
 
             var bound = Expression.Quote(Expression.Lambda(body, result.Parameters[0]));
             var types = IsOrdering(call) ? new[] { outerType, key.ReturnType } : [outerType];
@@ -51,6 +62,83 @@ internal sealed partial class NextormQueryProvider<TEntity>
         }
 
         return groupJoin.Update(null, [moved, .. groupJoin.Arguments.Skip(1)]);
+    }
+
+    private sealed class BindBufferedGroupResult(ParameterExpression parameter, Expression result) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == parameter ? result : node;
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            var owner = Visit(node.Expression);
+            if (owner is NewExpression { Members: { } members } shape
+                && RelationshipKeySelectorParser.IsAnonymousType(shape.Type)
+                && members.IndexOf(node.Member) is var index and >= 0)
+                return shape.Arguments[index];
+
+            return node.Update(owner);
+        }
+    }
+
+    private Expression BindBufferedGroupPredicate<TOuter, TInner, TKey>(
+        MethodCallExpression groupJoin, LambdaExpression result, Expression predicate)
+    {
+        var innerOperand = groupJoin.Arguments[1];
+        var provider = FindOperandProvider(innerOperand)
+            ?? throw new NotSupportedException("NextORM LINQ group joins require two native NextORM queries.");
+        var inner = provider.TranslateOperand<TInner>(innerOperand, out var isEmpty);
+        var context = _source.DataProvider;
+        if (!ReferenceEquals(context, inner.DataContext))
+            throw new NotSupportedException("NextORM LINQ group join operands must use the same data context.");
+
+        var outerKey = GetCollectionLambda<Func<TOuter, TKey>>(groupJoin.Arguments[2]);
+        var innerKey = GetCollectionLambda<Func<TInner, TKey>>(groupJoin.Arguments[3]);
+        var match = MatchJoinKey(JoinIntoSpecHelpers.ReplaceParameter(outerKey.Body, outerKey.Parameters[0], result.Parameters[0]),
+            innerKey.Body);
+        return new BindBufferedGroupExistence<TInner>(result.Parameters[1], innerKey.Parameters[0], match,
+            isEmpty ? null : context.From(WithoutPresentationOrder(inner))).Visit(predicate);
+    }
+
+    private sealed class BindBufferedGroupExistence<TInner>(ParameterExpression group, ParameterExpression inner,
+        Expression match, EntityBuilder<TInner>? source) : ExpressionVisitor
+    {
+        private static readonly MethodInfo AnyMethod = GetOperator(rows => rows.Any());
+        private static readonly MethodInfo AnyPredicateMethod = GetOperator(rows => rows.Any(row => true));
+        private static readonly MethodInfo AllMethod = GetOperator(rows => rows.All(row => true));
+        private static readonly Expression<Func<EntityBuilder<TInner>, Expression<Func<TInner, bool>>, bool>> Exists =
+            (rows, predicate) => SqlFunctions.Sql.exists(rows.Where(predicate));
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node.Arguments.Count == 0 || node.Arguments[0] != group)
+                return base.VisitMethodCall(node);
+
+            var all = IsOperator(node, AllMethod);
+            var hasPredicate = all || IsOperator(node, AnyPredicateMethod);
+            if (!hasPredicate && !IsOperator(node, AnyMethod))
+                return base.VisitMethodCall(node);
+
+            if (source is null)
+                return Expression.Constant(all);
+
+            var condition = match;
+            if (hasPredicate)
+            {
+                var predicate = (LambdaExpression)node.Arguments[1];
+                var body = JoinIntoSpecHelpers.ReplaceParameter(predicate.Body, predicate.Parameters[0], inner);
+                // SQL UNKNOWN also fails All, as it does in the standalone LINQ terminal.
+                var test = all ? Expression.Condition(body, Expression.Constant(false), Expression.Constant(true)) : body;
+                condition = Expression.AndAlso(condition, test);
+            }
+
+            var filter = Expression.Quote(Expression.Lambda<Func<TInner, bool>>(condition, inner));
+            var exists = JoinIntoSpecHelpers.ReplaceParameter(Exists.Body, Exists.Parameters[0], Expression.Constant(source));
+            exists = JoinIntoSpecHelpers.ReplaceParameter(exists, Exists.Parameters[1], filter);
+            return all ? Expression.Not(exists) : exists;
+        }
+
+        private static MethodInfo GetOperator(Expression<Func<IEnumerable<TInner>, bool>> expression) =>
+            ((MethodCallExpression)expression.Body).Method.GetGenericMethodDefinition();
     }
 
     private static bool IsGroupJoinMaterializationShape(Expression expression, ParameterExpression outer, ParameterExpression group) =>

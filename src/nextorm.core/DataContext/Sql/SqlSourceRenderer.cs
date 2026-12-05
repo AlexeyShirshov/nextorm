@@ -927,9 +927,10 @@ internal static class SqlSourceRenderer
                     ExactProjectionAliases = false,
                     RequireDerivedScalarOutputName = true,
                     MappingVariant = cmd.MappingVariant,
-                    // A nested APPLY body binds to its owning command's registry. A wrapper
-                    // such as COUNT over that command has a separate registry of its own.
-                    QueryProvider = cmd.OuterRegistry is not null ? cmd.RootRegistry : ctx.QueryProvider,
+                    // An APPLY body or a derived table containing a subquery resolves reference
+                    // indices in the registry used to prepare that body, not the wrapping SELECT.
+                    QueryProvider = cmd.OuterRegistry is not null || cmd.ReferencedQueries is { Count: > 0 }
+                        ? cmd.RootRegistry : ctx.QueryProvider,
                 }).MakeSelect(cmd);
 
                 if (ctx.ParamMode) return string.Empty;

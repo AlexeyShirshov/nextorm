@@ -738,4 +738,7 @@ available:
   On the LINQ result, `Skip`, `Take`, and `Reverse` apply to the outer rows
   and keep each selected row's full collection. If the
   result selector returns an anonymous object, you can also filter and sort
-  by members that come from the outer row.
+  by members that come from the outer row. With a mapped or flat named outer
+  row, you can filter groups using `Where` with `Any()`, `Any(predicate)`, or
+  `All(predicate)` on the matches. The predicate selects groups; each returned
+  group still contains all its matches.

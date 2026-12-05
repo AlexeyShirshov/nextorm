@@ -1035,17 +1035,32 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
 
             query.Take(1..^1).ToArray().Select(row => row.Id).Should().Equal(2, 2);
             query.Take(0).ToArray().Should().BeEmpty();
-            FluentActions.Invoking(() => query.Where(row => row.Nested.Matches.Any()))
+            FluentActions.Invoking(() => query.Where(row => row.Nested.Matches.First().Id > 0))
                 .Should().Throw<NotSupportedException>();
 
+            observer.Commands.Clear();
+            var matched = query.Where(row => row.Nested.Matches.Any(match => match.Id == row.Id + 1))
+                .Take(2).ToQueryCommand().ToArray();
+            matched.Select(row => row.Id).Should().Equal(3, 2);
+            matched.Should().OnlyContain(row => row.Nested.Matches.Select(match => match.Id).SequenceEqual(new[] { 4, 3 }));
+            observer.Commands.Should().ContainSingle(sql =>
+                sql.Contains("exists", StringComparison.OrdinalIgnoreCase)
+                && sql.Contains("left join", StringComparison.OrdinalIgnoreCase));
+            query.Where(row => !row.Nested.Matches.Any()).ToArray().Select(row => row.Id).Should().Equal(1);
+            query.Where(row => row.Nested.Matches.All(match => match.Id < 4)).ToArray()
+                .Select(row => row.Id).Should().Equal(1);
+
             var empty = rows.Where(row => row.Id == 1).GroupJoin(rows.Take(0),
-                left => left.Id, right => right.Id, (_, matches) => matches).ToArray();
-            empty.Should().ContainSingle().Which.Should().BeEmpty();
+                left => left.Id, right => right.Id, (_, matches) => matches);
+            empty.ToArray().Should().ContainSingle().Which.Should().BeEmpty();
+            empty.Where(matches => matches.Any()).ToArray().Should().BeEmpty();
+            empty.Where(matches => matches.All(match => match.Id > 0)).ToArray().Should().ContainSingle();
 
             var named = rows.Where(row => row.Id == 3).Select(row => new { Value = row.Id == 3 ? null : (int?)row.Id });
             var namedGroup = rows.Where(row => row.Id == 1).GroupJoin(named,
-                left => left.Id > 0, _ => true, (_, matches) => matches).ToArray();
-            namedGroup.Should().ContainSingle().Which.Should().Equal(new { Value = (int?)null });
+                left => left.Id > 0, _ => true, (_, matches) => matches);
+            namedGroup.ToArray().Should().ContainSingle().Which.Should().Equal(new { Value = (int?)null });
+            namedGroup.Where(matches => matches.All(match => match.Value > 0)).ToArray().Should().BeEmpty();
         });
     }
 

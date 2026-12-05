@@ -344,6 +344,10 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
             var projectedPage = projectedQuery.Where(row => row.Row.Id >= 4).OrderBy(row => row.Row.Id)
                 .ThenByDescending(row => row.Row.Key).Skip(1).Take(1).ToArray();
             projectedPage.Should().ContainSingle().Which.Matches.Should().Equal(5);
+            projectedQuery.Where(row => row.Matches.Any(value => value == row.Row.Id))
+                .ToQueryCommand().ToArray().Select(row => row.Row.Id).Should().Equal(6, 5);
+            projectedQuery.Where(row => row.Matches.All(value => value < 6))
+                .ToArray().Select(row => row.Row.Id).Should().Equal(5, 4);
 
             var range = 1..;
             source.AsQueryable().OrderBy(row => row.Id).Skip(3)

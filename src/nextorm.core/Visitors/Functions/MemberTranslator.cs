@@ -596,6 +596,22 @@ internal static class MemberTranslator
                     return node;
                 }
 
+                // Named projections have no entity metadata. Resolve their column from the
+                // enclosing source occurrence instead of emitting the outer marker's slot index.
+                if (memberAccessExp.Expression is ParameterExpression outerParameter
+                    && visitor.SourceProvider is IOuterSlotSourceRegistry sources
+                    && visitor.ColumnsProvider!.FindAlias(outerParameter, fromProjection: false,
+                        includeOuterScopes: true, includeNestedSources: visitor.IncludeNestedSources) is int sourceIndex
+                    && sources.FindSourceCommand(sourceIndex) is { } outerCommand
+                    && FindDerivedSlotColumn(outerCommand, memberAccessExp.Member) is { } outerColumn
+                    && !string.IsNullOrEmpty(tableAliasForColumn))
+                {
+                    visitor.Builder!.Append(tableAliasForColumn).Append('.');
+                    AppendDerivedColumn(visitor, outerCommand, outerColumn);
+                    visitor.ColumnName = outerColumn.PropertyName;
+                    return node;
+                }
+
                 // #324: a bare projection item (`p.Item3`) over a scalar APPLY/derived slot has no
                 // mapped column of its own — the slot denotes the derived source's single exposed
                 // column. Rendering the projection member name would emit an unaddressable fragment.
