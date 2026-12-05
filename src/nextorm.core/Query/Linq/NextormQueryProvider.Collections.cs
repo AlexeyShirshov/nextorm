@@ -345,9 +345,14 @@ internal sealed partial class NextormQueryProvider<TEntity>
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    private EntityBuilder<TInput> TranslateCollectionSource<TInput>(Expression expression, out Sorting[]? sorting)
+    private EntityBuilder<TInput> TranslateCollectionSource<TInput>(Expression expression, out Sorting[]? sorting) =>
+        TranslateCollectionSource<TInput>(expression, out sorting, out _);
+
+    private EntityBuilder<TInput> TranslateCollectionSource<TInput>(Expression expression, out Sorting[]? sorting,
+        out LambdaExpression? projection)
     {
         sorting = null;
+        projection = null;
         if (_rootCommand is null && typeof(TInput) == typeof(TEntity) && IsOwnedSource(expression))
         {
             var source = (EntityBuilder<TInput>)(object)TranslateSource(expression);
@@ -359,6 +364,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (command.DataContext is InMemoryDataContext)
             return ToCollectionSource(command, isEmpty);
 
+        projection = command.ProjectionExpression;
         return DerivePreservingOrder(isEmpty ? ExportEmpty(command) : command, out sorting);
     }
 
@@ -1148,7 +1154,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private QueryCommand<TResult> TranslateGroupJoin<TInput, TInner, TKey, TResult>(MethodCallExpression call)
     {
-        var left = TranslateCollectionSource<TInput>(call.Arguments[0], out var sorting);
+        var left = TranslateCollectionSource<TInput>(call.Arguments[0], out var sorting, out var projection);
         var rightProvider = FindOperandProvider(call.Arguments[1])
             ?? throw new NotSupportedException("NextORM LINQ group joins require two native NextORM queries.");
         var rightCommand = rightProvider.TranslateOperand<TInner>(call.Arguments[1], out var isEmpty);
@@ -1166,7 +1172,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             rightCommand = ExportEmpty(rightCommand);
 
         return IsGroupJoinCollectionResult(result)
-            ? TranslateMaterializedGroupJoin(left, sorting, rightCommand, outerKey, innerKey, result)
+            ? TranslateMaterializedGroupJoin(left, sorting, projection, rightCommand, outerKey, innerKey, result.Compile())
             : TranslateSqlGroupJoinSummary(left, sorting, rightCommand, outerKey, innerKey, result);
     }
 

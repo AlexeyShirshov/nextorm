@@ -1036,6 +1036,64 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void StandaloneGroupJoinMaterializesScalarOperands()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var outer = rows.Where(row => row.Id <= 3).Select(row => row.Id).OrderByDescending(value => value);
+            var inner = rows.Where(row => row.Id >= 3).Select(row => row.Id == 5 ? null : (int?)row.Id)
+                .OrderByDescending(value => value);
+            var query = outer.GroupJoin(inner, value => value == 1 ? 1 : 2, _ => 2,
+                (value, matches) => new { Value = value, Matches = matches });
+
+            var result = query.ToQueryCommand().ToArray();
+            result.Select(row => row.Value).Should().Equal(3, 2, 1);
+            result[0].Matches.Should().Equal(4, 3, null);
+            result[1].Matches.Should().Equal(4, 3, null);
+            result[2].Matches.Should().BeEmpty();
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("left join");
+
+            var zero = rows.Where(row => row.Id == 2).Select(row => row.Id - 2);
+            var values = outer.GroupJoin(zero, value => value - 2, value => value, (_, matches) => matches).ToArray();
+            values[0].Should().BeEmpty();
+            values[1].Should().Equal(0);
+            values[2].Should().BeEmpty();
+        });
+    }
+
+    [Fact]
+    public void StandaloneGroupJoinMaterializesNamedOuterRows()
+    {
+        WithSource((source, observer, setup) =>
+        {
+            setup.CommandText = "insert into simple_entity (id) values (1), (2), (3), (4), (5);";
+            setup.ExecuteNonQuery();
+
+            var rows = source.AsQueryable();
+            var outer = rows.Select(row => new { Key = row.Id % 2, Code = row.Id * 10 })
+                .OrderByDescending(row => row.Code).Take(3);
+            var inner = rows.Where(row => row.Id < 4).Select(row => new { Key = row.Id % 2, Value = row.Id });
+            var query = outer.GroupJoin(inner, row => row.Key, row => row.Key, (row, matches) => new { Row = row, Matches = matches });
+
+            var result = query.ToArray();
+            result.Select(row => row.Row.Code).Should().Equal(50, 40, 30);
+            result[0].Matches.Select(row => row.Value).Should().BeEquivalentTo(new[] { 1, 3 });
+            result[1].Matches.Select(row => row.Value).Should().Equal(2);
+            result[2].Matches.Select(row => row.Value).Should().BeEquivalentTo(new[] { 1, 3 });
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("left join");
+
+            var duplicateRows = rows.Where(row => row.Id <= 2).Select(row => new { Key = (int?)null });
+            var groups = duplicateRows.GroupJoin(inner, row => row.Key, row => (int?)row.Key, (_, matches) => matches).ToArray();
+            groups.Should().HaveCount(2).And.OnlyContain(group => !group.Any());
+            groups[0].Should().NotBeSameAs(groups[1]);
+        });
+    }
+
+    [Fact]
     public void JoinTranslatesScalarKeysAndKeepsBothSourcePredicates()
     {
         WithSource((source, observer, setupCommand) =>

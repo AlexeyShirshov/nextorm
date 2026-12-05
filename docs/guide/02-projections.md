@@ -726,10 +726,10 @@ available:
   or `LongCount()` on the group in the result selector. An unmatched outer row
   returns `false` or `0`, respectively.
 - To return the matches of a `GroupJoin`, return the group itself or assign
-  it to a member of the result. Use mapped reference entities for the outer
-  query and either mapped reference entities or a flat named reference-type
-  projection with scalar members for the inner query. Use a dialect with
-  window functions. NextORM reads the matches in one SQL query and buffers
+  it to a member of the result. Either operand can return scalars, mapped
+  reference entities, or flat named reference-type projections with scalar
+  members. Use a dialect with window functions.
+  NextORM reads the matches in one SQL query and buffers
   a separate collection for each outer row. Unmatched rows receive an empty
   collection. To control the order of matches, order the inner query before
   `GroupJoin`. Enumerate the result or call `ToList()` or `ToArray()`.

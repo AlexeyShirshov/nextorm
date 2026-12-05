@@ -4,8 +4,6 @@ namespace NextORM.Core;
 
 internal sealed partial class NextormQueryProvider<TEntity>
 {
-    private const string GroupJoinOrdinalColumn = "__nextorm_group_join_ordinal";
-
     private static bool IsGroupJoinCollectionResult(LambdaExpression selector) =>
         new UsesParameter(selector.Parameters[1]).Check(selector.Body)
         && IsGroupJoinMaterializationShape(selector.Body, selector.Parameters[0], selector.Parameters[1]);
@@ -24,25 +22,40 @@ internal sealed partial class NextormQueryProvider<TEntity>
         };
 
     private static QueryCommand<TResult> TranslateMaterializedGroupJoin<TOuter, TInner, TKey, TResult>(
-        EntityBuilder<TOuter> left, Sorting[]? leftSorting, QueryCommand<TInner> right,
+        EntityBuilder<TOuter> left, Sorting[]? leftSorting, LambdaExpression? leftProjection, QueryCommand<TInner> right,
         Expression<Func<TOuter, TKey>> outerKey, Expression<Func<TInner, TKey>> innerKey,
-        Expression<Func<TOuter, IEnumerable<TInner>, TResult>> result)
+        Func<TOuter, IEnumerable<TInner>, TResult> result)
     {
-        var namedInner = right.ProjectionExpression?.Body is
-            NewExpression { Members.Count: > 0 } or MemberInitExpression { Bindings.Count: > 0 };
-        var mappedInner = DataContextCache.Metadata.TryGetValue(typeof(TInner), out var innerMapping) && innerMapping.Properties.Count > 0
-            && (right.ProjectionExpression?.Body is null or ParameterExpression || IsWholeMappedJoinItem<TInner>(right.ProjectionExpression));
-        if (typeof(TOuter).IsValueType || typeof(TInner).IsValueType
-            || !DataContextCache.Metadata.TryGetValue(typeof(TOuter), out var outerMapping) || outerMapping.Properties.Count == 0
-            || (!namedInner && !mappedInner))
-            throw new NotSupportedException("NextORM LINQ buffered GroupJoin requires a mapped reference-type outer source and a mapped or flat named reference-type inner source.");
+        // Name scalar values before adding a window column. Once a derived source has two
+        // outputs, its bare parameter no longer identifies the original scalar unambiguously.
+        if (RawMapperFactory.IsScalarType(typeof(TOuter)))
+        {
+            var scalar = left.Select(static value => new GroupJoinScalar<TOuter> { Value = value });
+            var key = BindGroupJoinScalarKey(outerKey, out var valueColumn);
+            var sorting = leftSorting?.Select(sort => BindJoinSort(sort, key.Parameters[0], valueColumn)).ToArray();
+            return TranslateMaterializedGroupJoin(left.DataProvider.From(scalar), sorting, scalar.ProjectionExpression,
+                right, key, innerKey, (row, matches) => result(row.Value, matches));
+        }
+
+        if (RawMapperFactory.IsScalarType(typeof(TInner)))
+        {
+            var source = DerivePreservingOrder(right, out var sorting);
+            var scalar = source.Select(static value => new GroupJoinScalar<TInner> { Value = value });
+            scalar.SetSorting(sorting);
+            return TranslateMaterializedGroupJoin(left, leftSorting, leftProjection, scalar, outerKey,
+                BindGroupJoinScalarKey(innerKey, out _),
+                (row, matches) => result(row, matches.Select(static match => match.Value).ToList()));
+        }
+
+        var outerShape = ReadGroupJoinShape<TOuter>(leftProjection);
+        var innerShape = ReadGroupJoinShape<TInner>(right.ProjectionExpression);
 
         var match = Expression.Lambda<Func<TOuter, TInner, bool>>(
             MatchJoinKey(outerKey.Body, innerKey.Body), outerKey.Parameters[0], innerKey.Parameters[0]);
         var context = left.DataProvider;
-        var numberedLeft = left.ToCommand();
-        var leftKeys = leftSorting is { Length: > 0 } ? leftSorting : [GroupJoinDefaultOrder<TOuter>(outerKey.Parameters[0], outerMapping)];
-        numberedLeft.DerivedOutputColumn = (GroupJoinOrdinalColumn, BuildGroupJoinOrdinal(leftKeys, outerKey.Parameters[0]));
+        var numberedLeft = outerShape is null ? left.ToCommand() : left.Select(outerShape);
+        var leftKeys = leftSorting is { Length: > 0 } ? leftSorting : [GroupJoinDefaultOrder(outerKey.Parameters[0], outerShape)];
+        numberedLeft.DerivedOutputColumn = (QueryCommand.NamedRowPresenceColumn, BuildGroupJoinOrdinal(leftKeys, outerKey.Parameters[0]));
 
         var rightSource = DerivePreservingOrder(right, out var rightSorting);
         var markedRight = ReadDerived(rightSource, right);
@@ -54,21 +67,17 @@ internal sealed partial class NextormQueryProvider<TEntity>
         Expression<Func<TOuter, TInner, QueryableGroupRow<TOuter, TInner>>> row = (outer, inner) =>
             new QueryableGroupRow<TOuter, TInner>(outer, inner,
                 SqlFunctions.Column<long?>(inner!, QueryCommand.NamedRowPresenceColumn) == null
-                    ? -SqlFunctions.Column<long>(outer!, GroupJoinOrdinalColumn)
-                    : SqlFunctions.Column<long>(outer!, GroupJoinOrdinalColumn));
-        if (namedInner)
+                    ? -SqlFunctions.Column<long>(outer!, QueryCommand.NamedRowPresenceColumn)
+                    : SqlFunctions.Column<long>(outer!, QueryCommand.NamedRowPresenceColumn));
+        var construction = (NewExpression)row.Body;
+        if (outerShape is not null || innerShape is not null)
         {
-            var shape = Reproject<TInner>(right.ProjectionExpression!.Body);
-            var present = NamedRowIsPresent(ReadNamedRowPresence(shape.Parameters[0]));
-            var value = new BindNamedDefault(shape.Parameters[0], present, fallback: null, useOutputNames: true).Visit(shape.Body);
-            var nullableRow = Expression.Condition(present, value, Expression.Constant(null, typeof(TInner)));
-            var inner = row.Parameters[1];
-            var construction = (NewExpression)row.Body;
-            var item = JoinIntoSpecHelpers.ReplaceParameter(nullableRow, shape.Parameters[0], inner);
-            row = row.Update(construction.Update([construction.Arguments[0], item, construction.Arguments[2]]), row.Parameters);
+            var outerValue = outerShape is null ? construction.Arguments[0] : ReadMarkedGroupJoinRow(outerShape, row.Parameters[0]);
+            var innerValue = innerShape is null ? construction.Arguments[1] : ReadMarkedGroupJoinRow(innerShape, row.Parameters[1]);
+            row = row.Update(construction.Update([outerValue, innerValue, construction.Arguments[2]]), row.Parameters);
         }
 
-        Expression<Func<TOuter, object?>> orderLeft = outer => SqlFunctions.Column<long>(outer!, GroupJoinOrdinalColumn);
+        Expression<Func<TOuter, object?>> orderLeft = outer => SqlFunctions.Column<long>(outer!, QueryCommand.NamedRowPresenceColumn);
         Expression<Func<TInner, object?>> orderRight = inner => SqlFunctions.Column<long?>(inner!, QueryCommand.NamedRowPresenceColumn);
         var rows = ProjectCollectionJoin(context.From(numberedLeft).LeftJoin(markedRight, match), row,
             [new Sorting(orderLeft)], rightSorting is null ? [] : [new Sorting(orderRight)], preserveLeft: true);
@@ -76,18 +85,72 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         return new QueryCommand<TResult>(context, new QueryDefinition())
         {
-            CollectionSlotCarrier = new BufferedGroupJoin<TOuter, TInner, TResult>(rows, result.Compile()),
+            CollectionSlotCarrier = new BufferedGroupJoin<TOuter, TInner, TResult>(rows, result),
         };
     }
 
-    private static Sorting GroupJoinDefaultOrder<TOuter>(ParameterExpression row, IEntityMetadata metadata)
+    private static Expression ReadMarkedGroupJoinRow<T>(Expression<Func<T, T>> shape, ParameterExpression source)
     {
-        var property = metadata.Properties.FirstOrDefault(static column => column.IsKey
-                && RawMapperFactory.IsScalarType(column.PropertyInfo.PropertyType))
-            ?? metadata.Properties.FirstOrDefault(static column => RawMapperFactory.IsScalarType(column.PropertyInfo.PropertyType))
-            ?? throw new NotSupportedException("NextORM LINQ buffered GroupJoin needs a scalar column for numbering.");
-        return new Sorting(Expression.Lambda<Func<TOuter, object?>>(
-            Expression.Convert(Expression.Property(row, property.PropertyInfo), typeof(object)), row));
+        var row = shape.Parameters[0];
+        var present = NamedRowIsPresent(ReadNamedRowPresence(row));
+        var value = new BindNamedDefault(row, present, fallback: null, useOutputNames: true).Visit(shape.Body);
+        var nullableRow = Expression.Condition(present, value, Expression.Constant(null, typeof(T)));
+        return JoinIntoSpecHelpers.ReplaceParameter(nullableRow, row, source);
+    }
+
+    private sealed class GroupJoinScalar<T>
+    {
+        public T Value { get; init; } = default!;
+    }
+
+    private static Expression<Func<GroupJoinScalar<T>, TKey>> BindGroupJoinScalarKey<T, TKey>(
+        Expression<Func<T, TKey>> key, out MemberExpression value)
+    {
+        var row = Expression.Parameter(typeof(GroupJoinScalar<T>), "row");
+        value = Expression.Property(row, nameof(GroupJoinScalar<T>.Value));
+        return Expression.Lambda<Func<GroupJoinScalar<T>, TKey>>(
+            JoinIntoSpecHelpers.ReplaceParameter(key.Body, key.Parameters[0], value), row);
+    }
+
+    private static Expression<Func<T, T>>? ReadGroupJoinShape<T>(LambdaExpression? projection)
+    {
+        if (!typeof(T).IsValueType && projection?.Body is { } shape && (shape switch
+            {
+                NewExpression { Members.Count: > 0 } constructor => constructor.Arguments.All(value => RawMapperFactory.IsScalarType(value.Type)),
+                MemberInitExpression { NewExpression.Arguments.Count: 0, Bindings.Count: > 0 } initializer =>
+                    initializer.Bindings.All(binding => binding is MemberAssignment assignment && RawMapperFactory.IsScalarType(assignment.Expression.Type)),
+                _ => false,
+            }))
+            return Reproject<T>(shape);
+
+        if (!typeof(T).IsValueType && DataContextCache.Metadata.TryGetValue(typeof(T), out var metadata)
+            && metadata.Properties.Count > 0
+            && (projection?.Body is null or ParameterExpression || IsWholeMappedJoinItem<T>(projection)))
+            return null;
+
+        throw new NotSupportedException("NextORM LINQ buffered GroupJoin requires scalar, mapped reference-type, or flat named reference-type operands.");
+    }
+
+    private static Sorting GroupJoinDefaultOrder<T>(ParameterExpression row, Expression<Func<T, T>>? shape)
+    {
+        Expression key;
+        if (shape is not null)
+        {
+            var member = shape.Body is NewExpression constructor ? constructor.Members![0]
+                : ((MemberInitExpression)shape.Body).Bindings[0].Member;
+            key = Expression.MakeMemberAccess(row, member);
+        }
+        else
+        {
+            var properties = DataContextCache.Metadata[typeof(T)].Properties;
+            var property = properties.FirstOrDefault(static column => column.IsKey
+                    && RawMapperFactory.IsScalarType(column.PropertyInfo.PropertyType))
+                ?? properties.FirstOrDefault(static column => RawMapperFactory.IsScalarType(column.PropertyInfo.PropertyType))
+                ?? throw new NotSupportedException("NextORM LINQ buffered GroupJoin needs a scalar column for numbering.");
+            key = Expression.Property(row, property.PropertyInfo);
+        }
+
+        return new Sorting(Expression.Lambda<Func<T, object?>>(Expression.Convert(key, typeof(object)), row));
     }
 
     private static Expression BuildGroupJoinOrdinal(Sorting[] sorting, ParameterExpression row)

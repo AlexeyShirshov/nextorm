@@ -331,6 +331,16 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
             groups[1].Matches.Select(row => row.Id).Should().Equal(5);
             groups[2].Matches.Select(row => row.Id).Should().Equal(6);
 
+            var namedOuter = source.AsQueryable().Select(row => new { row.Id, Key = row.Id % 3 })
+                .OrderByDescending(row => row.Id).Take(3);
+            var scalarInner = inner.Select(row => row.Id).OrderByDescending(value => value).Take(2);
+            var projectedGroups = namedOuter.GroupJoin(scalarInner, row => row.Key, value => value % 3,
+                (row, matches) => new { Row = row, Matches = matches }).ToQueryCommand().ToArray();
+            projectedGroups.Select(row => row.Row.Id).Should().Equal(6, 5, 4);
+            projectedGroups[0].Matches.Should().Equal(6);
+            projectedGroups[1].Matches.Should().Equal(5);
+            projectedGroups[2].Matches.Should().BeEmpty();
+
             var range = 1..;
             source.AsQueryable().OrderBy(row => row.Id).Skip(3)
                 .SelectMany(left => inner.Where(row => row.Id > left.Id).OrderByDescending(row => row.Id).Take(range),
