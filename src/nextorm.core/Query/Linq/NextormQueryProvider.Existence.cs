@@ -41,6 +41,27 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return ExecuteExists(context.From(grouped)) != all;
         }
 
+        if (!contains && input is MethodCallExpression)
+        {
+            Expression selection = input;
+            if (all && call.Arguments[1] is UnaryExpression { Operand: LambdaExpression allPredicate })
+            {
+                // The logical operator binds a standalone EXISTS to the query registry before
+                // CASE checks the condition; SQL UNKNOWN still fails the predicate.
+                var condition = Expression.OrElse(allPredicate.Body, Expression.Constant(false));
+                var fails = Expression.Condition(condition, Expression.Constant(false), Expression.Constant(true));
+                selection = Expression.Call(WhereDefinition.MakeGenericMethod(allPredicate.Parameters[0].Type),
+                    input, Expression.Quote(Expression.Lambda(fails, allPredicate.Parameters)));
+            }
+            else if (call.Arguments.Count == 2)
+            {
+                selection = ApplyTerminalPredicate(call);
+            }
+
+            if (RewriteBufferedGroupJoinTerminal(selection, AnyDefinition) is { } groupedAny)
+                return Execute<bool>(groupedAny) != all;
+        }
+
         if (_rootCommand is null && !contains && call.Arguments.Count == 2 && IsOwnedSource(input)
             && call.Arguments[1] is UnaryExpression
                 { NodeType: ExpressionType.Quote, Operand: Expression<Func<TEntity, bool>> predicate })

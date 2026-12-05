@@ -182,6 +182,10 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         if (call.Arguments.Count == 2)
             input = ApplyTerminalPredicate(call);
 
+        // Each outer occurrence produces exactly one buffered group, even without matches.
+        if (RewriteBufferedGroupJoinTerminal(input, IsLongCount(call) ? LongCountDefinition : CountDefinition) is { } groupedCount)
+            return Execute<TScalar>(groupedCount);
+
         if (_rootCommand is null && IsOwnedSource(input))
             return executeRoot(TranslateSource(input));
 

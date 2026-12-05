@@ -1155,11 +1155,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private QueryCommand<TResult> TranslateGroupJoin<TInput, TInner, TKey, TResult>(MethodCallExpression call)
     {
         var left = TranslateCollectionSource<TInput>(call.Arguments[0], out var sorting, out var projection);
-        var rightProvider = FindOperandProvider(call.Arguments[1])
-            ?? throw new NotSupportedException("NextORM LINQ group joins require two native NextORM queries.");
-        var rightCommand = rightProvider.TranslateOperand<TInner>(call.Arguments[1], out var isEmpty);
-        if (!ReferenceEquals(left.DataProvider, rightCommand.DataContext))
-            throw new NotSupportedException("NextORM LINQ group join operands must use the same data context.");
+        var rightCommand = TranslateGroupJoinInner<TInner>(call.Arguments[1], out var isEmpty);
 
         var outerKey = GetCollectionLambda<Func<TInput, TKey>>(call.Arguments[2]);
         var innerKey = GetCollectionLambda<Func<TInner, TKey>>(call.Arguments[3]);
@@ -1174,6 +1170,17 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return IsGroupJoinCollectionResult(result)
             ? TranslateMaterializedGroupJoin(left, sorting, projection, rightCommand, outerKey, innerKey, result.Compile())
             : TranslateSqlGroupJoinSummary(left, sorting, rightCommand, outerKey, innerKey, result);
+    }
+
+    private QueryCommand<TInner> TranslateGroupJoinInner<TInner>(Expression operand, out bool isEmpty)
+    {
+        var provider = FindOperandProvider(operand)
+            ?? throw new NotSupportedException("NextORM LINQ group joins require two native NextORM queries.");
+        var command = provider.TranslateOperand<TInner>(operand, out isEmpty);
+        if (!ReferenceEquals(_source.DataProvider, command.DataContext))
+            throw new NotSupportedException("NextORM LINQ group join operands must use the same data context.");
+
+        return command;
     }
 
     private static QueryCommand<TResult> TranslateSqlGroupJoinSummary<TInput, TInner, TKey, TResult>(

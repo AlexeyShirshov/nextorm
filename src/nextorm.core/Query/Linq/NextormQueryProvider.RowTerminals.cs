@@ -77,6 +77,9 @@ internal sealed partial class NextormQueryProvider<TEntity>
             input = ApplyTerminalPredicate(call);
 
         var explicitDefault = call.Arguments.Count >= 2 ? call.Arguments[^1] as ConstantExpression : null;
+        if (FindBufferedGroupJoin(input) is { } groupJoin)
+            return ExecuteBufferedGroupJoinRow<TResult>(groupJoin, terminal, explicitDefault);
+
         var command = TranslateCommandSource<TResult>(input, out var isEmpty);
         if (isEmpty)
         {
@@ -128,6 +131,28 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return terminal == RowTerminal.SingleOrDefault ? single.SingleOrDefault() : single.Single();
     }
 
+    private TResult? ExecuteBufferedGroupJoinRow<TResult>(MethodCallExpression groupJoin, RowTerminal terminal,
+        ConstantExpression? explicitDefault)
+    {
+        var outerType = groupJoin.Method.GetGenericArguments()[0];
+        var outer = groupJoin.Arguments[0];
+        if (terminal is RowTerminal.Last or RowTerminal.LastOrDefault)
+            outer = Expression.Call(ReverseDefinition.MakeGenericMethod(outerType), outer);
+
+        var single = terminal is RowTerminal.Single or RowTerminal.SingleOrDefault;
+        var rows = ReadBufferedGroupJoinPage<TResult>(groupJoin, outer, single ? 2 : 1);
+        if (rows.Count > 1)
+            throw new InvalidOperationException("Sequence contains more than one element");
+
+        if (rows.Count == 1)
+            return rows[0];
+
+        if (terminal is RowTerminal.FirstOrDefault or RowTerminal.SingleOrDefault or RowTerminal.LastOrDefault)
+            return explicitDefault is null ? default : (TResult?)explicitDefault.Value;
+
+        throw new InvalidOperationException("Sequence contains no elements");
+    }
+
     private static TResult? ReadRowWithDefault<TResult>(QueryCommand<TResult> command, TResult? defaultValue, bool single)
     {
         using var rows = command.ToEnumerable().GetEnumerator();
@@ -143,9 +168,12 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private TResult? ExecuteElementAt<TResult>(MethodCallExpression call, RowTerminal terminal)
     {
-        var source = TranslateCommandSource<TResult>(call.Arguments[0], out var isEmpty);
         var value = ((ConstantExpression)call.Arguments[1]).Value;
         var offset = value is Index index ? (index.IsFromEnd ? index.Value - 1 : index.Value) : (int)value!;
+        if (FindBufferedGroupJoin(call.Arguments[0]) is { } groupJoin)
+            return ExecuteBufferedGroupJoinElementAt<TResult>(groupJoin, offset, value is Index { IsFromEnd: true }, terminal);
+
+        var source = TranslateCommandSource<TResult>(call.Arguments[0], out var isEmpty);
         var limit = source.Paging.HasWithTies ? 0 : source.Paging.Limit;
         if (!isEmpty && offset >= 0 && (limit == 0 || offset < limit))
         {
@@ -188,6 +216,52 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return default;
 
         throw new ArgumentOutOfRangeException("index");
+    }
+
+    private TResult? ExecuteBufferedGroupJoinElementAt<TResult>(MethodCallExpression groupJoin, int offset, bool fromEnd,
+        RowTerminal terminal)
+    {
+        var outer = groupJoin.Arguments[0];
+        var outerType = groupJoin.Method.GetGenericArguments()[0];
+        Func<Expression, int, bool> canRead = CanReadGroupJoinPosition<TEntity>;
+        if (offset >= 0 && canRead.Method.GetGenericMethodDefinition().MakeGenericMethod(outerType)
+                .CreateDelegate<Func<Expression, int, bool>>(this)(outer, offset))
+        {
+            if (fromEnd)
+                outer = Expression.Call(ReverseDefinition.MakeGenericMethod(outerType), outer);
+
+            if (offset > 0)
+                outer = Expression.Call(SkipDefinition.MakeGenericMethod(outerType), outer, Expression.Constant(offset));
+
+            var rows = ReadBufferedGroupJoinPage<TResult>(groupJoin, outer, count: 1);
+            if (rows.Count != 0)
+                return rows[0];
+        }
+
+        if (terminal == RowTerminal.ElementAtOrDefault)
+            return default;
+
+        throw new ArgumentOutOfRangeException("index");
+    }
+
+    private bool CanReadGroupJoinPosition<TOuter>(Expression outer, int offset)
+    {
+        var source = TranslateCommandSource<TOuter>(outer, out var isEmpty);
+        if (isEmpty || !source.Paging.HasWithTies && source.Paging.Limit > 0 && offset >= source.Paging.Limit)
+            return false;
+
+        if (source.Sorting is not { Length: > 0 })
+            throw new NotSupportedException("NextORM LINQ ElementAt requires explicit ordering.");
+
+        return true;
+    }
+
+    private List<TResult> ReadBufferedGroupJoinPage<TResult>(MethodCallExpression groupJoin, Expression outer, int count)
+    {
+        // Bound the outer rows before joining so each selected group retains all of its matches.
+        var outerType = groupJoin.Method.GetGenericArguments()[0];
+        var page = Expression.Call(TakeDefinition.MakeGenericMethod(outerType), outer, Expression.Constant(count));
+        return TranslateCollection<TResult>(groupJoin.Update(null, [page, .. groupJoin.Arguments.Skip(1)])).ToList();
     }
 
     private QueryCommand<TResult> TranslateTailToHeadRange<TResult>(Expression input, Range range, out bool isEmpty)

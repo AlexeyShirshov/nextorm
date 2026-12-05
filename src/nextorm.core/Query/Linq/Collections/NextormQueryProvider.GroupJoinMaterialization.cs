@@ -9,13 +9,37 @@ internal sealed partial class NextormQueryProvider<TEntity>
         new UsesParameter(selector.Parameters[1]).Check(selector.Body)
         && IsGroupJoinMaterializationShape(selector.Body, selector.Parameters[0], selector.Parameters[1]);
 
+    private MethodCallExpression? RewriteBufferedGroupJoinTerminal(Expression expression, MethodInfo terminal)
+    {
+        if (FindBufferedGroupJoin(expression) is not { } groupJoin)
+            return null;
+
+        var types = groupJoin.Method.GetGenericArguments();
+        Action<Expression> validateInner = ValidateBufferedGroupJoinInner<TEntity>;
+        validateInner.Method.GetGenericMethodDefinition().MakeGenericMethod(types[1])
+            .CreateDelegate<Action<Expression>>(this)(groupJoin.Arguments[1]);
+        return Expression.Call(terminal.MakeGenericMethod(types[0]), groupJoin.Arguments[0]);
+    }
+
+    private MethodCallExpression? FindBufferedGroupJoin(Expression expression) =>
+        _source.DataProvider is not InMemoryDataContext
+        && expression is MethodCallExpression call
+        && MoveBufferedGroupJoinOperators(call) is { } groupJoin
+        && groupJoin.Arguments[4] is UnaryExpression { Operand: LambdaExpression selector }
+        && IsGroupJoinCollectionResult(selector)
+            ? groupJoin : null;
+
+    private void ValidateBufferedGroupJoinInner<TInner>(Expression operand) =>
+        TranslateGroupJoinInner<TInner>(operand, out _);
+
     private MethodCallExpression? MoveBufferedGroupJoinOperators(MethodCallExpression call)
     {
         if (IsOperator(call, GroupJoinDefinition))
             return call.Arguments[4] is UnaryExpression { Operand: LambdaExpression selector }
                 && IsGroupJoinCollectionResult(selector) ? call : null;
 
-        var bindsResult = IsOperator(call, WhereDefinition) || IsOrdering(call);
+        var projects = IsOperator(call, SelectDefinition);
+        var bindsResult = projects || IsOperator(call, WhereDefinition) || IsOrdering(call);
         if ((!bindsResult && !IsOperator(call, SkipDefinition) && !IsOperator(call, TakeDefinition)
                 && !IsOperator(call, TakeRangeDefinition) && !IsOperator(call, ReverseDefinition))
             || call.Arguments[0] is not MethodCallExpression input
@@ -33,15 +57,42 @@ internal sealed partial class NextormQueryProvider<TEntity>
             var result = (LambdaExpression)((UnaryExpression)groupJoin.Arguments[4]).Operand;
             var key = (LambdaExpression)((UnaryExpression)call.Arguments[1]).Operand;
             var group = result.Parameters[1];
-            if (result.Body != group && (result.Body is not NewExpression { Members: not null } shape
+            if (!projects && result.Body != group && (result.Body is not NewExpression { Members: not null } shape
                 || !RelationshipKeySelectorParser.IsAnonymousType(shape.Type)))
                 return null;
 
             var body = new BindBufferedGroupResult(key.Parameters[0], result.Body).Visit(key.Body);
+            if (projects)
+            {
+                if (!IsGroupJoinMaterializationShape(body, result.Parameters[0], group))
+                    return null;
+
+                // Fold structural projections into the join selector. If it no longer uses
+                // the group, the native scalar path can omit the inner query altogether.
+                var resultTypes = groupJoin.Method.GetGenericArguments();
+                resultTypes[3] = key.ReturnType;
+                var selectorType = typeof(Func<,,>).MakeGenericType(outerType, group.Type, key.ReturnType);
+                return Expression.Call(GroupJoinDefinition.MakeGenericMethod(resultTypes),
+                    outer, groupJoin.Arguments[1], groupJoin.Arguments[2], groupJoin.Arguments[3],
+                    Expression.Quote(Expression.Lambda(selectorType, body, result.Parameters)));
+            }
+
             if (new UsesParameter(group).Check(body))
             {
-                if (RawMapperFactory.IsScalarType(result.Parameters[0].Type))
-                    return null;
+                if (RawMapperFactory.IsScalarType(outerType))
+                {
+                    // Correlation needs a named column, not the bare scalar query parameter.
+                    Func<MethodCallExpression, LambdaExpression, MethodCallExpression> nameScalar = NameBufferedGroupJoinScalar<TEntity, int>;
+                    var groupJoinTypes = groupJoin.Method.GetGenericArguments();
+                    groupJoin = nameScalar.Method.GetGenericMethodDefinition().MakeGenericMethod(outerType, groupJoinTypes[2])
+                        .CreateDelegate<Func<MethodCallExpression, LambdaExpression, MethodCallExpression>>()(groupJoin, result);
+                    outer = groupJoin.Arguments[0];
+                    outerType = groupJoin.Method.GetGenericArguments()[0];
+                    var namedResult = (LambdaExpression)((UnaryExpression)groupJoin.Arguments[4]).Operand;
+                    body = JoinIntoSpecHelpers.ReplaceParameter(body, result.Parameters[0],
+                        Expression.Property(namedResult.Parameters[0], nameof(GroupJoinScalar<TEntity>.Value)));
+                    result = namedResult;
+                }
 
                 Func<MethodCallExpression, LambdaExpression, Expression, Expression> bind =
                     BindBufferedGroupPredicate<TEntity, TEntity, int>;
@@ -64,6 +115,23 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return groupJoin.Update(null, [moved, .. groupJoin.Arguments.Skip(1)]);
     }
 
+    private static MethodCallExpression NameBufferedGroupJoinScalar<TOuter, TKey>(MethodCallExpression groupJoin, LambdaExpression result)
+    {
+        Expression<Func<TOuter, GroupJoinScalar<TOuter>>> projection = value => new GroupJoinScalar<TOuter> { Value = value };
+        var arguments = groupJoin.Method.GetGenericArguments();
+        arguments[0] = typeof(GroupJoinScalar<TOuter>);
+        var select = Expression.Call(SelectDefinition.MakeGenericMethod(typeof(TOuter), arguments[0]),
+            groupJoin.Arguments[0], Expression.Quote(projection));
+        var outerKey = GetCollectionLambda<Func<TOuter, TKey>>(groupJoin.Arguments[2]);
+        var key = BindGroupJoinScalarKey(outerKey, out var valueColumn);
+        var group = result.Parameters[1];
+        var selectorType = typeof(Func<,,>).MakeGenericType(arguments[0], group.Type, result.ReturnType);
+        var resultBody = JoinIntoSpecHelpers.ReplaceParameter(result.Body, result.Parameters[0], valueColumn);
+        var selector = Expression.Lambda(selectorType, resultBody, key.Parameters[0], group);
+        return Expression.Call(GroupJoinDefinition.MakeGenericMethod(arguments), select, groupJoin.Arguments[1],
+            Expression.Quote(key), groupJoin.Arguments[3], Expression.Quote(selector));
+    }
+
     private sealed class BindBufferedGroupResult(ParameterExpression parameter, Expression result) : ExpressionVisitor
     {
         protected override Expression VisitParameter(ParameterExpression node) => node == parameter ? result : node;
@@ -83,13 +151,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private Expression BindBufferedGroupPredicate<TOuter, TInner, TKey>(
         MethodCallExpression groupJoin, LambdaExpression result, Expression predicate)
     {
-        var innerOperand = groupJoin.Arguments[1];
-        var provider = FindOperandProvider(innerOperand)
-            ?? throw new NotSupportedException("NextORM LINQ group joins require two native NextORM queries.");
-        var inner = provider.TranslateOperand<TInner>(innerOperand, out var isEmpty);
+        var inner = TranslateGroupJoinInner<TInner>(groupJoin.Arguments[1], out var isEmpty);
         var context = _source.DataProvider;
-        if (!ReferenceEquals(context, inner.DataContext))
-            throw new NotSupportedException("NextORM LINQ group join operands must use the same data context.");
 
         var outerKey = GetCollectionLambda<Func<TOuter, TKey>>(groupJoin.Arguments[2]);
         var innerKey = GetCollectionLambda<Func<TInner, TKey>>(groupJoin.Arguments[3]);
@@ -154,7 +217,9 @@ internal sealed partial class NextormQueryProvider<TEntity>
         expression switch
         {
             ParameterExpression parameter => parameter == outer || parameter == group,
-            MemberExpression { Expression: var owner } => owner == outer,
+            MemberExpression { Expression: var owner } => owner == outer
+                || owner is MemberExpression { Expression: ParameterExpression carrier, Member.DeclaringType: { IsGenericType: true } type }
+                    && carrier == outer && type.GetGenericTypeDefinition() == typeof(GroupJoinScalar<TEntity>).GetGenericTypeDefinition(),
             ConstantExpression => true,
             NewExpression constructor => constructor.Arguments.All(argument =>
                 IsGroupJoinMaterializationShape(argument, outer, group)),
@@ -305,19 +370,31 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
     private sealed class BufferedGroupJoin<TOuter, TInner, TResult>(
         QueryCommand<QueryableGroupRow<TOuter, TInner>> rows,
-        Func<TOuter, IEnumerable<TInner>, TResult> result) : CollectionSlotCarrier<TResult>, IBufferedGroupJoinCarrier
+        Func<TOuter, IEnumerable<TInner>, TResult> result)
+        : CollectionSlotCarrier<TResult>, IBufferedGroupJoinCarrier, IAsyncCollectionSlotCarrier<TResult>
     {
         internal override string UnsupportedTerminal() =>
-            "NextORM LINQ GroupJoin with a collection result supports synchronous enumeration, ToList, and ToArray.";
+            "NextORM LINQ GroupJoin with a collection result supports synchronous enumeration and synchronous or asynchronous list and array materialization.";
 
-        internal override List<TResult> ToList(ReadOnlySpan<object?> @params)
+        internal override List<TResult> ToList(ReadOnlySpan<object?> @params) =>
+            CollectGroups(rows.ToList(@params), CancellationToken.None);
+
+        async Task<List<TResult>> IAsyncCollectionSlotCarrier<TResult>.ToListAsync(CancellationToken cancellationToken, object[] args)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var materialized = await rows.ToListAsync(cancellationToken, args).ConfigureAwait(false);
+            return CollectGroups(materialized, cancellationToken);
+        }
+
+        private List<TResult> CollectGroups(List<QueryableGroupRow<TOuter, TInner>> materialized, CancellationToken cancellationToken)
         {
             var output = new List<TResult>();
             List<TInner>? group = null;
             TOuter outer = default!;
             long ordinal = 0;
-            foreach (var row in rows.ToList(@params))
+            foreach (var row in materialized)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var current = Math.Abs(row.Rank);
                 if (current != ordinal)
                 {

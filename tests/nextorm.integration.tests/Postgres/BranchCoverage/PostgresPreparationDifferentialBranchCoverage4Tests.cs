@@ -235,7 +235,7 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
     }
 
     [Fact]
-    public void NativeQueryableSelectManyAppliesALimitPerOuterRow()
+    public async Task NativeQueryableSelectManyAppliesALimitPerOuterRow()
     {
         CreateMarker();
         try
@@ -392,12 +392,15 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
                 .GroupJoin(mapped.Where(row => row.Id > 1).OrderByDescending(row => row.Id),
                     left => left.Id == 1 ? (int?)null : left.Id % 2, right => (int?)(right.Id % 2),
                     (left, matches) => new { left.Id, Matches = matches });
-            var groups = grouped.ToQueryCommand().ToArray();
+            var groupCommand = grouped.ToQueryCommand();
+            var groups = await groupCommand.ToArrayAsync(TestContext.Current.CancellationToken);
             groups.Select(row => row.Id).Should().Equal(1, 2, 3, 4);
             groups[0].Matches.Should().BeEmpty();
             groups[1].Matches.Select(row => row.Id).Should().Equal(4, 2);
             groups[2].Matches.Select(row => row.Id).Should().Equal(3);
             groups[3].Matches.Select(row => row.Id).Should().Equal(4, 2);
+            await FluentActions.Awaiting(() => groupCommand.ToListAsync(new CancellationToken(canceled: true)))
+                .Should().ThrowAsync<OperationCanceledException>();
 
             var countedGroups = grouped.Where(row => row.Matches.Any(match => match.Id > row.Id)
                 && row.Matches.Count() == 2 && row.Matches.LongCount(match => match.Id >= row.Id) == 2L)
@@ -408,6 +411,14 @@ public sealed class PostgresPreparationDifferentialBranchCoverage4Tests : Provid
                 .ThenByDescending(row => row.Matches.Count()).Take(2).ToQueryCommand().ToArray();
             rankedGroups.Select(row => row.Id).Should().Equal(2, 4);
             rankedGroups.Should().OnlyContain(row => row.Matches.Select(match => match.Id).SequenceEqual(new[] { 4, 2 }));
+
+            var scalarGroups = mapped.Select(row => row.Id).OrderByDescending(id => id)
+                .GroupJoin(mapped.Where(row => row.Id > 1).OrderByDescending(row => row.Id),
+                    id => id % 2, row => row.Id % 2, (id, matches) => new { Id = id, Matches = matches })
+                .Where(row => row.Matches.LongCount(match => match.Id >= row.Id) == 1)
+                .OrderByDescending(row => row.Matches.Count()).Take(2).ToQueryCommand().ToArray();
+            scalarGroups.Select(row => row.Id).Should().Equal(4, 3);
+            scalarGroups[0].Matches.Select(row => row.Id).Should().Equal(4, 2);
         }
         finally
         {

@@ -1019,6 +1019,12 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             exported[0].Nested.Matches.Select(row => row.Id).Should().Equal(4, 3);
             exported[3].Nested.Matches.Should().BeEmpty();
 
+            observer.Commands.Clear();
+            var sequence = query.ToQueryCommand().ToEnumerable();
+            observer.Commands.Should().BeEmpty();
+            sequence.Select(row => row.Id).Should().Equal(3, 2, 2, 1);
+            observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("left join");
+
             var reimported = query.ToQueryCommand().AsQueryable();
             reimported.ToArray().Select(row => row.Id).Should().Equal(3, 2, 2, 1);
             FluentActions.Invoking(() => reimported.Where(row => row.Id > 1))
@@ -1071,6 +1077,41 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
                 && sql.Contains("order by", StringComparison.OrdinalIgnoreCase)
                 && sql.Contains("limit", StringComparison.OrdinalIgnoreCase));
 
+            var projected = query.Select(row => new { RowId = row.Id, Items = row.Nested.Matches })
+                .Where(row => row.Items.Any(match => match.Id > row.RowId))
+                .OrderBy(row => row.RowId).Skip(1).Take(1)
+                .Select(row => row.Items).ToQueryCommand().AsQueryable().ToArray();
+            projected.Should().ContainSingle().Which.Select(match => match.Id).Should().Equal(4, 3);
+
+            observer.Commands.Clear();
+            query.Select(row => row.Id).ToQueryCommand().ToArray().Should().Equal(3, 2, 2, 1);
+            observer.Commands.Should().ContainSingle().Which.ToUpperInvariant().Should().NotContain("LEFT JOIN");
+
+            observer.Commands.Clear();
+            query.Count().Should().Be(4);
+            query.Skip(1).Take(2).LongCount(row => row.Nested.Matches.Any()).Should().Be(2);
+            query.Any(row => row.Nested.Matches.Count() == 0).Should().BeTrue();
+            query.All(row => row.Nested.Matches.Any()).Should().BeFalse();
+            query.Where(row => row.Id != 1).All(row => row.Nested.Matches.Any()).Should().BeTrue();
+            observer.Commands.Should().HaveCount(5).And.OnlyContain(sql =>
+                !sql.Contains("left join", StringComparison.OrdinalIgnoreCase)
+                && !sql.Contains("__nextorm_collection_present", StringComparison.OrdinalIgnoreCase));
+
+            observer.Commands.Clear();
+            query.First(row => row.Nested.Matches.Any()).Nested.Matches.Select(match => match.Id).Should().Equal(4, 3);
+            observer.Commands.Should().ContainSingle(sql =>
+                sql.Contains("left join", StringComparison.OrdinalIgnoreCase)
+                && sql.Contains("limit", StringComparison.OrdinalIgnoreCase));
+            query.Last().Id.Should().Be(1);
+            query.Take(2).Last().Id.Should().Be(2);
+            query.ElementAt(1).Nested.Matches.Select(match => match.Id).Should().Equal(4, 3);
+            query.ElementAt(^1).Id.Should().Be(1);
+            query.ElementAtOrDefault(^0).Should().BeNull();
+            query.Single(row => row.Id == 3).Nested.Matches.Select(match => match.Id).Should().Equal(4, 3);
+            FluentActions.Invoking(() => query.Single(row => row.Id == 2))
+                .Should().Throw<InvalidOperationException>().WithMessage("*more than one element*");
+            query.Where(row => row.Id < 0).FirstOrDefault(result[0]).Should().BeSameAs(result[0]);
+
             var empty = rows.Where(row => row.Id == 1).GroupJoin(rows.Take(0),
                 left => left.Id, right => right.Id, (_, matches) => matches);
             empty.ToArray().Should().ContainSingle().Which.Should().BeEmpty();
@@ -1108,6 +1149,27 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             result[1].Matches.Should().Equal(4, 3, null);
             result[2].Matches.Should().BeEmpty();
             observer.Commands.Should().ContainSingle().Which.Should().ContainEquivalentOf("left join");
+
+            observer.Commands.Clear();
+            var minimum = 3;
+            var filtered = query.Where(row => row.Matches.LongCount(value => value >= row.Value) >= minimum)
+                .OrderBy(row => row.Matches.Count(value => value > row.Value))
+                .ThenBy(row => row.Value).ToQueryCommand();
+            filtered.ToArray().Should().BeEmpty();
+            minimum = 2;
+            var filteredRows = filtered.ToArray();
+            filteredRows.Select(row => row.Value).Should().Equal(3, 2);
+            filteredRows.Should().OnlyContain(row => row.Matches.SequenceEqual(new int?[] { 4, 3, null }));
+            observer.Commands.Should().HaveCount(2).And.OnlyContain(sql =>
+                sql.Contains("count(", StringComparison.OrdinalIgnoreCase)
+                && sql.Contains("order by", StringComparison.OrdinalIgnoreCase));
+
+            var ranked = query.OrderBy(row => row.Matches.Any(value => value >= row.Value))
+                .ThenByDescending(row => row.Matches.Count(value => value > row.Value))
+                .Take(2).ToArray();
+            ranked.Select(row => row.Value).Should().Equal(1, 2);
+            ranked[0].Matches.Should().BeEmpty();
+            ranked[1].Matches.Should().Equal(4, 3, null);
 
             var zero = rows.Where(row => row.Id == 2).Select(row => row.Id - 2);
             var values = outer.GroupJoin(zero, value => value - 2, value => value, (_, matches) => matches).ToArray();

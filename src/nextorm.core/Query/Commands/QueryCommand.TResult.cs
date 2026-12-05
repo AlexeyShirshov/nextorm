@@ -307,7 +307,17 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
     /// <returns>A sequence over the result rows.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<TResult> ToEnumerable(params object[] @params) => _dataContext!.GetEnumerable(_dataContext.GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
+    public IEnumerable<TResult> ToEnumerable(params object[] @params)
+        => CollectionSlotCarrier is CollectionSlotCarrier<TResult> carrier and IBufferedGroupJoinCarrier
+            ? EnumerateBufferedGroups(carrier, @params)
+            : _dataContext!.GetEnumerable(_dataContext.GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
+
+    private static IEnumerable<TResult> EnumerateBufferedGroups(CollectionSlotCarrier<TResult> carrier, object[] args)
+    {
+        foreach (var group in carrier.ToList(args))
+            yield return group;
+    }
+
     /// <summary>Executes the command and materializes every row into a list, binding no parameters.</summary>
     /// <remarks>
     /// The parameterless form is the expression-tree-usable terminal: the <c>params ReadOnlySpan&lt;object?&gt;</c>
@@ -348,6 +358,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
     private Task<List<TResult>> ToListAsyncCore(CancellationToken cancellationToken, object[] @params)
     {
+        if (CollectionSlotCarrier is IAsyncCollectionSlotCarrier<TResult> carrier)
+            return carrier.ToListAsync(cancellationToken, @params);
+
         // I7/M3 native route; see ToList.
         var preparedCommand = PrepareListInvocation(@params, cancellationToken);
         return _dataContext!.ToListAsync(preparedCommand, @params, cancellationToken);

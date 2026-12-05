@@ -359,6 +359,12 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
                     (row, matches) => new { row.Id, Matches = matches })
                 .OrderBy(row => row.Matches.Count()).ToArray()
                 .Select(row => row.Id).Should().Equal(6, 5, 4);
+            var scalarGroups = source.AsQueryable().Select(row => row.Id).OrderByDescending(id => id).Take(3)
+                .GroupJoin(scalarInner, id => id % 3, value => value % 3, (id, matches) => new { Id = id, Matches = matches })
+                .Where(row => row.Matches.Any(value => value == row.Id))
+                .OrderBy(row => row.Matches.LongCount(value => value < 6)).ToQueryCommand().ToArray();
+            scalarGroups.Select(row => row.Id).Should().Equal(6, 5);
+            scalarGroups[0].Matches.Should().Equal(6);
 
             var range = 1..;
             source.AsQueryable().OrderBy(row => row.Id).Skip(3)
