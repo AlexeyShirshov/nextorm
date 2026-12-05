@@ -39,8 +39,9 @@ see the [guide](../engine/index.md) and [API reference](../advanced/api-referenc
   [benchmarks](benchmarks.md) page for methodology and caveats.
 - The tables cover shared and library-specific features. Nextorm supports declared relationships,
   [nested eager loading with `LoadWith`](../relationships/eager-loading.md), and
-  [`JoinInto` with composite relationship keys](../relationships/relationships.md). Writes are explicit
-  and don't use change tracking.
+  [`JoinInto`](../relationships/relationships.md), which joins and groups on every declared key
+  component, including composite foreign, principal and junction keys. Writes are explicit and
+  don't use change tracking.
 
 ## Where Nextorm leads
 
