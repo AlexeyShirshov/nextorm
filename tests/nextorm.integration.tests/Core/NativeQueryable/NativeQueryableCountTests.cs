@@ -1024,6 +1024,20 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             FluentActions.Invoking(() => reimported.Where(row => row.Id > 1))
                 .Should().Throw<NotSupportedException>().WithMessage("*collection result supports*");
 
+            observer.Commands.Clear();
+            var page = query.Where(row => row.Id >= 2).OrderBy(row => row.Id)
+                .Skip(1).Take(2).Reverse().ToQueryCommand().ToArray();
+            page.Select(row => row.Id).Should().Equal(3, 2);
+            page.Should().OnlyContain(row => row.Nested.Matches.Select(match => match.Id).SequenceEqual(new[] { 4, 3 }));
+            observer.Commands.Should().ContainSingle(sql =>
+                sql.Contains("limit", StringComparison.OrdinalIgnoreCase)
+                && sql.Contains("left join", StringComparison.OrdinalIgnoreCase));
+
+            query.Take(1..^1).ToArray().Select(row => row.Id).Should().Equal(2, 2);
+            query.Take(0).ToArray().Should().BeEmpty();
+            FluentActions.Invoking(() => query.Where(row => row.Nested.Matches.Any()))
+                .Should().Throw<NotSupportedException>();
+
             var empty = rows.Where(row => row.Id == 1).GroupJoin(rows.Take(0),
                 left => left.Id, right => right.Id, (_, matches) => matches).ToArray();
             empty.Should().ContainSingle().Which.Should().BeEmpty();

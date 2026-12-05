@@ -334,12 +334,16 @@ public sealed class SqlServerOffsetWithTiesTests : ProviderTestSuite
             var namedOuter = source.AsQueryable().Select(row => new { row.Id, Key = row.Id % 3 })
                 .OrderByDescending(row => row.Id).Take(3);
             var scalarInner = inner.Select(row => row.Id).OrderByDescending(value => value).Take(2);
-            var projectedGroups = namedOuter.GroupJoin(scalarInner, row => row.Key, value => value % 3,
-                (row, matches) => new { Row = row, Matches = matches }).ToQueryCommand().ToArray();
+            var projectedQuery = namedOuter.GroupJoin(scalarInner, row => row.Key, value => value % 3,
+                (row, matches) => new { Row = row, Matches = matches });
+            var projectedGroups = projectedQuery.ToQueryCommand().ToArray();
             projectedGroups.Select(row => row.Row.Id).Should().Equal(6, 5, 4);
             projectedGroups[0].Matches.Should().Equal(6);
             projectedGroups[1].Matches.Should().Equal(5);
             projectedGroups[2].Matches.Should().BeEmpty();
+            var projectedPage = projectedQuery.Where(row => row.Row.Id >= 4).OrderBy(row => row.Row.Id)
+                .ThenByDescending(row => row.Row.Key).Skip(1).Take(1).ToArray();
+            projectedPage.Should().ContainSingle().Which.Matches.Should().Equal(5);
 
             var range = 1..;
             source.AsQueryable().OrderBy(row => row.Id).Skip(3)

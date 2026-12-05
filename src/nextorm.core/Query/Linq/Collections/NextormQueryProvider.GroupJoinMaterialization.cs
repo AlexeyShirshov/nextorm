@@ -8,6 +8,51 @@ internal sealed partial class NextormQueryProvider<TEntity>
         new UsesParameter(selector.Parameters[1]).Check(selector.Body)
         && IsGroupJoinMaterializationShape(selector.Body, selector.Parameters[0], selector.Parameters[1]);
 
+    private static MethodCallExpression? MoveBufferedGroupJoinOperators(MethodCallExpression call)
+    {
+        if (IsOperator(call, GroupJoinDefinition))
+            return call.Arguments[4] is UnaryExpression { Operand: LambdaExpression selector }
+                && IsGroupJoinCollectionResult(selector) ? call : null;
+
+        var bindsResult = IsOperator(call, WhereDefinition) || IsOrdering(call);
+        if ((!bindsResult && !IsOperator(call, SkipDefinition) && !IsOperator(call, TakeDefinition)
+                && !IsOperator(call, TakeRangeDefinition) && !IsOperator(call, ReverseDefinition))
+            || call.Arguments[0] is not MethodCallExpression input
+            || MoveBufferedGroupJoinOperators(input) is not { } groupJoin)
+            return null;
+
+        // GroupJoin emits one result per outer occurrence. Move row operations to the
+        // outer input so paging counts groups and the join still reads every match.
+        var outer = groupJoin.Arguments[0];
+        var outerType = groupJoin.Method.GetGenericArguments()[0];
+        var method = call.Method.GetGenericMethodDefinition();
+        MethodCallExpression moved;
+        if (bindsResult)
+        {
+            var result = (LambdaExpression)((UnaryExpression)groupJoin.Arguments[4]).Operand;
+            var key = (LambdaExpression)((UnaryExpression)call.Arguments[1]).Operand;
+            if (result.Body is not NewExpression { Members: not null } shape
+                || !RelationshipKeySelectorParser.IsAnonymousType(shape.Type))
+                return null;
+
+            var binder = new BindProjectionMembers(key.Parameters[0], shape);
+            var body = binder.Visit(key.Body);
+            if (binder.UsesCarrier || new UsesParameter(result.Parameters[1]).Check(body))
+                return null;
+
+            var bound = Expression.Quote(Expression.Lambda(body, result.Parameters[0]));
+            var types = IsOrdering(call) ? new[] { outerType, key.ReturnType } : [outerType];
+            moved = Expression.Call(method.MakeGenericMethod(types), outer, bound);
+        }
+        else
+        {
+            var arguments = call.Arguments.Count == 1 ? new[] { outer } : [outer, call.Arguments[1]];
+            moved = Expression.Call(method.MakeGenericMethod(outerType), arguments);
+        }
+
+        return groupJoin.Update(null, [moved, .. groupJoin.Arguments.Skip(1)]);
+    }
+
     private static bool IsGroupJoinMaterializationShape(Expression expression, ParameterExpression outer, ParameterExpression group) =>
         expression switch
         {

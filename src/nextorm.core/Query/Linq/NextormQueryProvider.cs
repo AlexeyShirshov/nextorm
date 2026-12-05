@@ -312,6 +312,13 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
 
     private QueryCommand<TResult> TranslateCommand<TResult>(MethodCallExpression call, out bool isEmpty)
     {
+        if (_source.DataProvider is not InMemoryDataContext && !IsOperator(call, GroupJoinDefinition)
+            && MoveBufferedGroupJoinOperators(call) is { } groupJoin)
+        {
+            isEmpty = false;
+            return TranslateCollection<TResult>(groupJoin);
+        }
+
         if (IsOperator(call, WhereDefinition))
             return TranslateProjectedFilter<TResult>(call, out isEmpty);
 
@@ -578,7 +585,8 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         var direction = IsOperator(call, OrderByDescendingDefinition) || IsOperator(call, ThenByDescendingDefinition)
             ? OrderDirection.Desc
             : OrderDirection.Asc;
-        var insertionIndex = IsSecondaryOrdering(call) ? GetPrimaryKeyCount(RequireCommand(input)) : 0;
+        var isSql = _source.DataProvider is not InMemoryDataContext;
+        var insertionIndex = IsSecondaryOrdering(call) ? GetPrimaryKeyCount(RequireCommand(input), isSql) : 0;
         var source = TranslateCommandSource<TResult>(input, out isEmpty);
         if (isEmpty)
             return source;
@@ -612,25 +620,62 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             var reordered = (Sorting[])sorting.Clone();
             Array.Copy(sorting, insertionIndex, reordered, insertionIndex + 1, sorting.Length - insertionIndex - 1);
             reordered[insertionIndex] = sorting[^1];
-            command.SetSorting(reordered);
+            sorting = reordered;
         }
 
+        if (isSql && sorting.Length > 1)
+        {
+            // A repeated column cannot break a tie, and SQL Server rejects the duplicate.
+            var unique = new List<Sorting>(sorting.Length);
+            foreach (var sort in sorting)
+            {
+                if (sort.SortExpression is not LambdaExpression candidate
+                    || !unique.Exists(previous => previous.SortExpression is LambdaExpression previousKey
+                        && IsSameOrderingColumn(previousKey.Body, candidate.Body)))
+                    unique.Add(sort);
+            }
+
+            if (unique.Count != sorting.Length)
+                sorting = unique.ToArray();
+        }
+
+        if (!ReferenceEquals(sorting, command.Sorting))
+            command.SetSorting(sorting);
         return command;
     }
 
-    private static int GetPrimaryKeyCount(MethodCallExpression call)
+    private static int GetPrimaryKeyCount(MethodCallExpression call, bool deduplicateColumns)
     {
-        var count = 1;
-        while (IsSecondaryOrdering(call))
+        var count = 0;
+        List<Expression>? seen = deduplicateColumns ? [] : null;
+        while (IsOrdering(call))
         {
-            count++;
+            var key = ((LambdaExpression)((UnaryExpression)call.Arguments[1]).Operand).Body;
+            if (seen is null || !seen.Exists(previous => IsSameOrderingColumn(previous, key)))
+            {
+                seen?.Add(key);
+                count++;
+            }
+
+            if (IsPrimaryOrdering(call))
+                return count;
+
             call = RequireCommand(call.Arguments[0]);
         }
 
-        if (!IsPrimaryOrdering(call))
-            throw UnsupportedShape();
+        throw UnsupportedShape();
+    }
 
-        return count;
+    private static bool IsSameOrderingColumn(Expression left, Expression right)
+    {
+        while (left is UnaryExpression { NodeType: ExpressionType.Convert, Type: var type } box && type == typeof(object))
+            left = box.Operand;
+        while (right is UnaryExpression { NodeType: ExpressionType.Convert, Type: var type } box && type == typeof(object))
+            right = box.Operand;
+
+        return left is MemberExpression { Expression: ParameterExpression }
+            && right is MemberExpression { Expression: ParameterExpression }
+            && SemanticExpressionEqualityComparer.Instance.Equals(left, right);
     }
 
     private QueryCommand<TResult> TranslateProjection<TResult>(MethodCallExpression call, out bool isEmpty)
@@ -762,8 +807,15 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         public Expression Expression => expression;
         public IQueryProvider Provider => provider;
 
-        public IEnumerator<TResult> GetEnumerator() =>
-            (isEmpty ? Enumerable.Empty<TResult>() : command.ToEnumerable()).GetEnumerator();
+        public IEnumerator<TResult> GetEnumerator()
+        {
+            if (isEmpty)
+                return Enumerable.Empty<TResult>().GetEnumerator();
+
+            return command.CollectionSlotCarrier is IBufferedGroupJoinCarrier
+                ? command.ToList().GetEnumerator()
+                : command.ToEnumerable().GetEnumerator();
+        }
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 

@@ -734,5 +734,8 @@ available:
   collection. To control the order of matches, order the inner query before
   `GroupJoin`. Enumerate the result or call `ToList()` or `ToArray()`.
   You can also use those two methods on the command returned by
-  `ToQueryCommand()`. Apply SQL filters and paging to the operands before the
-  `GroupJoin`.
+  `ToQueryCommand()`. Order the outer query to define the row positions.
+  On the LINQ result, `Skip`, `Take`, and `Reverse` apply to the outer rows
+  and keep each selected row's full collection. If the
+  result selector returns an anonymous object, you can also filter and sort
+  by members that come from the outer row.
