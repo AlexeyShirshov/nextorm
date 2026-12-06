@@ -249,6 +249,7 @@ public class MySqlDataContext : DataContext, IBulkInsertExecutor, IBulkInsertNat
         if (!TryUseNative(command))
             return new PortableBulkInsertExecutor(this).BulkInsert(command);
 
+        DemandBulkInsertAccess(command);
         using var deadline = BulkInsertDeadline.Start(command.Timeout, CancellationToken.None);
         return WriteNativeRows(command, rows, deadline);
     }
@@ -260,6 +261,7 @@ public class MySqlDataContext : DataContext, IBulkInsertExecutor, IBulkInsertNat
         if (!await TryUseNativeAsync(command, cancellationToken).ConfigureAwait(false))
             return await new PortableBulkInsertExecutor(this).BulkInsertAsync(command, cancellationToken).ConfigureAwait(false);
 
+        DemandBulkInsertAccess(command);
         using var deadline = BulkInsertDeadline.Start(command.Timeout, cancellationToken);
         try
         {

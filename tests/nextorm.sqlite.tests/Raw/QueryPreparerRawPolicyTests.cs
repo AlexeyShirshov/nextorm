@@ -9,6 +9,80 @@ namespace NextORM.Sqlite.Tests;
 public sealed class QueryPreparerRawPolicyTests
 {
     [Fact]
+    public Task EntityInterceptor_AndProcessRawPolicy_ApplyIndependently()
+        => RawPolicyProcess.Run<QueryPreparerRawPolicyTests>(
+            nameof(EntityInterceptor_AndProcessRawPolicy_ApplyIndependently), restricted =>
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var seed = connection.CreateCommand();
+        seed.CommandText = "create table qp_rows (id integer); insert into qp_rows values (42);";
+        seed.ExecuteNonQuery();
+        var interceptor = new EntityPolicy();
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+
+        var mapped = context.From<MappedRow>().Select(row => row.Id);
+        mapped.ToList().Should().Equal(42);
+        interceptor.Allowed = false;
+        FluentActions.Invoking(() => mapped.ToList()).Should().Throw<UnauthorizedAccessException>()
+            .WithMessage($"*Entity access denied: Select on '*{nameof(MappedRow)}'*");
+        interceptor.Allowed = true;
+
+        var opaque = context.From(() => SqlFunctions.Sqlite.json_each("[\"opaque\"]")).Select(row => row.Value);
+        if (restricted)
+        {
+            FluentActions.Invoking(() => opaque.ToList()).Should().Throw<InvalidOperationException>()
+                .WithMessage("Raw SQL execution is disabled for this data context.");
+        }
+        else
+        {
+            FluentActions.Invoking(() => opaque.ToList()).Should().Throw<UnauthorizedAccessException>()
+                .WithMessage("Entity access denied: SQL operation provenance cannot be established.");
+        }
+
+        interceptor.Calls.Should().Be(2);
+    }, bothPolicies: true);
+
+    [Fact]
+    public Task BindEntity_EntityInterceptorCannotBypassRawPolicyOrOpaqueProvenance()
+        => RawPolicyProcess.Run<QueryPreparerRawPolicyTests>(
+            nameof(BindEntity_EntityInterceptorCannotBypassRawPolicyOrOpaqueProvenance), restricted =>
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        var interceptor = new EntityPolicy();
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        var bound = context.FromSql("select 42 as id")
+            .BindEntity<MappedRow>(["id"])
+            .Select(row => row.Id);
+
+        if (restricted)
+        {
+            FluentActions.Invoking(() => bound.ToList()).Should().Throw<InvalidOperationException>()
+                .WithMessage("Raw SQL execution is disabled for this data context.");
+        }
+        else
+        {
+            FluentActions.Invoking(() => bound.ToList()).Should().Throw<UnauthorizedAccessException>()
+                .WithMessage("Entity access denied: SQL operation provenance cannot be established.");
+        }
+
+        interceptor.Calls.Should().Be(0);
+    }, bothPolicies: true);
+
+    private sealed class EntityPolicy : IEntityAccessInterceptor
+    {
+        public bool Allowed { get; set; } = true;
+        public int Calls { get; private set; }
+
+        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        {
+            Calls++;
+            return Allowed;
+        }
+    }
+
+    [Fact]
     public void NamedSourceClassification_RequiresMappedTableMetadata()
     {
         var command = new QueryCommand(null, new QueryDefinition { SrcType = typeof(MappedRow) }, typeof(MappedRow));

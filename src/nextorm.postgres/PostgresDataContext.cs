@@ -518,6 +518,8 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
     /// <returns>The number of rows written.</returns>
     int IBulkInsertExecutor.BulkInsert(BulkInsertCommand command)
     {
+        DemandBulkInsertAccess(command);
+
         var rows = command.SyncRows
             ?? throw new InvalidOperationException("BulkInsert is synchronous but the source is async; use BulkInsertAsync instead.");
 
@@ -533,6 +535,8 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
     /// <returns>A task producing the number of rows written.</returns>
     async Task<int> IBulkInsertExecutor.BulkInsertAsync(BulkInsertCommand command, CancellationToken cancellationToken)
     {
+        DemandBulkInsertAccess(command);
+
         var rows = command.AsyncRows ?? new SyncToAsyncEnumerable<object?[]>(command.SyncRows!);
         var copyCommand = PrepareNativeCopy(command, out var chunkSize);
         using var deadline = BulkInsertDeadline.Start(command.Timeout, cancellationToken);

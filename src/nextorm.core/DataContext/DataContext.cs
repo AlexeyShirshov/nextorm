@@ -1919,7 +1919,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             cancellationToken).ConfigureAwait(false);
     }
 
-    private void DemandBulkInsertAccess(BulkInsertCommand command)
+    internal void DemandBulkInsertAccess(BulkInsertCommand command)
     {
         var interceptors = _interceptors.EntityAccessInterceptors;
         if (interceptors.Length != 0)

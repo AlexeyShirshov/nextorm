@@ -134,10 +134,10 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
                 Opaque = true;
 
             if (!suppressRoot || query.From is { SubQuery: not null } or { TemporarySource: not null })
-                Source(query.From, query.RouteEntityType ?? query.EntityType);
+                Source(query.From, RootEntityType(query));
             if (query.Joins is { } joins)
                 foreach (var join in joins)
-                    Source(join.From, join.EntityType);
+                    Source(join.From, JoinEntityType(join));
             if (query.UnionQuery is { } union)
                 Query(union, suppressRoot: false, classifyRaw: false);
             if (query.ReferencedQueries is { } references)
@@ -153,8 +153,25 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
                 }
         }
 
+        private static Type? RootEntityType(QueryCommand query)
+        {
+            var entity = query.RouteEntityType ?? query.EntityType;
+            return entity is not null && typeof(IProjection).IsAssignableFrom(entity)
+                ? entity.GetProperty("Item1")?.PropertyType
+                : entity;
+        }
+
+        private static Type? JoinEntityType(JoinExpression join)
+            => join.EntityType
+                ?? (join.JoinCondition is { Parameters.Count: > 0 } condition
+                    ? condition.Parameters[condition.Parameters.Count - 1].Type
+                    : null);
+
         private void Source(FromExpression? source, Type? fallback)
         {
+            if (source is null)
+                return;
+
             switch (source)
             {
                 case { SubQuery: { } query }:
@@ -171,12 +188,26 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
                     // what the original raw or name-only source actually reads.
                     Opaque = true;
                     break;
+                case { ColumnShape: { } columnShape }:
+                    // A typed CTE/projection source reads the definition's mapped sources; the
+                    // declaration is also walked through Query.Ctes, so this only supplies provenance
+                    // and does not add a pair for the projection itself.
+                    Query(columnShape, suppressRoot: false, classifyRaw: false);
+                    break;
+                case { HasColumnShape: true }:
+                    // A projection-only source with no reachable definition cannot establish provenance.
+                    Opaque = true;
+                    break;
                 case { HasMappedTableProvenance: true } or { SourceType: not null }:
                     var entity = source.SourceType ?? fallback;
                     if (entity is null || typeof(IProjection).IsAssignableFrom(entity))
                         Opaque = true;
                     else
                         Pairs.Add((entity, EntityOperation.Select));
+                    break;
+                default:
+                    // A source kind not classified above is not evidence of a mapped operation.
+                    Opaque = true;
                     break;
             }
         }
