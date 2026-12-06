@@ -56,7 +56,15 @@ internal sealed partial class NextormQueryProvider<TEntity>
     private static LambdaExpression? FindDerivedSortKey<T>(LambdaExpression? projection, Sorting sort)
     {
         var key = sort.SortExpression as LambdaExpression;
-        if (key?.Parameters is [{ Type: var type }] && type == typeof(T))
+        // A same-CLR-type key is already over the exposed result only for identity projections,
+        // direct projected members, or shapes that are not mapped entities. A mapped projection
+        // that rebuilds the same type (x => new Row { Id = -x.Id }) still carries a source key and
+        // must go through the projected-column transport below.
+        if (key?.Parameters is [{ Type: var type }] && type == typeof(T)
+            && (projection is null || projection.Body is ParameterExpression
+                || (RawMapperFactory.IsScalarType(typeof(T)) && TypeFacts.UnwrapConvert(key.Body) is ParameterExpression)
+                || IsKeyOverProjectedIdentity(projection, key)
+                || !IsMappedProjection(projection)))
             return key;
 
         var row = Expression.Parameter(typeof(T), "row");
@@ -134,6 +142,57 @@ internal sealed partial class NextormQueryProvider<TEntity>
             return null;
 
         return Expression.Lambda<Func<T, object?>>(Expression.Convert(output, typeof(object)), row);
+    }
+
+    private static bool IsMappedProjection(LambdaExpression? projection)
+        => projection?.Body is NewExpression or MemberInitExpression
+            && DataContextCache.Metadata.TryGetValue(projection.Body.Type, out _);
+
+    private static bool IsKeyOverProjectedIdentity(LambdaExpression projection, LambdaExpression key)
+    {
+        var shape = TypeFacts.UnwrapConvert(projection.Body);
+        var bindings = new Dictionary<string, Expression>(StringComparer.Ordinal);
+        if (shape is NewExpression { Members: { } members } constructor)
+        {
+            for (var i = 0; i < members.Count && i < constructor.Arguments.Count; i++)
+                bindings[members[i].Name] = constructor.Arguments[i];
+        }
+        else if (shape is MemberInitExpression initializer)
+        {
+            foreach (var binding in initializer.Bindings)
+                if (binding is MemberAssignment assignment)
+                    bindings[assignment.Member.Name] = assignment.Expression;
+        }
+        else
+        {
+            return false;
+        }
+
+        var reader = new ProjectedKeyMemberReader(key.Parameters[0], bindings);
+        reader.Visit(key.Body);
+        return reader.SawMember && reader.AllMembersDirect;
+    }
+
+    private sealed class ProjectedKeyMemberReader(
+        ParameterExpression source, Dictionary<string, Expression> bindings) : ExpressionVisitor
+    {
+        internal bool SawMember;
+        internal bool AllMembersDirect = true;
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            if (ReferenceEquals(node.Expression, source))
+            {
+                SawMember = true;
+                if (!bindings.TryGetValue(node.Member.Name, out var bound)
+                    || TypeFacts.UnwrapConvert(bound) is not ParameterExpression)
+                {
+                    AllMembersDirect = false;
+                }
+            }
+
+            return base.VisitMember(node);
+        }
     }
 
     private sealed class BindProjectedColumns(List<(Expression Input, Expression Output)> columns) : ExpressionVisitor

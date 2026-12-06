@@ -174,6 +174,14 @@ public class ReplaceConstantsExpressionVisitor : ExpressionVisitor
     /// <inheritdoc/>
     protected override Expression VisitParameter(ParameterExpression node)
     {
+        if (_outerParams is not null
+            && _queryProvider is not null
+            && _outerParams.Contains(node)
+            && QueryCommand.QueryPreparer.DetachedScalarLink.TryGet(node, out var detachedOuter))
+        {
+            return OuterReference.Create(_queryProvider, detachedOuter);
+        }
+
         if (_replaceParams is not null)
         {
             for (var (i, cnt) = (0, _replaceParams.Length); i < cnt; i++)

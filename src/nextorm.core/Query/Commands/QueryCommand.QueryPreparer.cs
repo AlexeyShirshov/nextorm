@@ -305,6 +305,7 @@ public partial class QueryCommand
             cmd.HasUnkeyedSqlShape = ScanUnkeyedSqlShape(cmd);
             cmd._isPrepared = true;
             cmd.HasEverPrepared = true;
+            InlineReferencedSelfProjectionOuterReferences(cmd, selectList);
 
             cmd.ColumnsPlanHash = columnsPlanHash == 7 ? 0 : columnsPlanHash;
             cmd.JoinPlanHash = joinPlanHash == 7 ? 0 : joinPlanHash;
@@ -1972,7 +1973,6 @@ public partial class QueryCommand
             // would make the consumer address a column the derived table does not expose.
             var outputName = src.PropertyName is { } propertyName
                 ? TryGetColumnIdentifier(src.Expression, out var columnIdentifier)
-                    && string.Equals(columnIdentifier, propertyName, StringComparison.OrdinalIgnoreCase)
                     ? columnIdentifier
                     : propertyName
                 : src.OutputName;
@@ -2019,6 +2019,26 @@ public partial class QueryCommand
                 && declaringType == typeof(SqlFunctions))
             {
                 columnIdentifier = name;
+                return true;
+            }
+
+            // A raw table column accessor (x["Id"].AsInt or x.GetInt32("Id")) is emitted by
+            // MakeColumn as the underlying column identifier, not as the CLR accessor member name.
+            // The derived-table consumer must reference that emitted identifier.
+            if (expression is { } raw
+                && TypeFacts.UnwrapConvert(raw) is MemberExpression
+                {
+                    Member.DeclaringType: var columnType,
+                    Expression: MethodCallExpression
+                    {
+                        Method.DeclaringType: var aliasType,
+                        Arguments: [ConstantExpression { Value: string rawName }]
+                    }
+                }
+                && columnType == typeof(TableColumn)
+                && aliasType == typeof(TableAlias))
+            {
+                columnIdentifier = rawName;
                 return true;
             }
 
@@ -3413,7 +3433,7 @@ public partial class QueryCommand
             }
             else
             {
-                body = new ProjectionSortRewriter(sortParam, selectList).Visit(lambda.Body);
+                body = new ProjectionSortRewriter(sortParam, selectList, projection.Parameters[0]).Visit(lambda.Body);
             }
 
             return Expression.Lambda(body, projection.Parameters[0]);
@@ -3424,8 +3444,26 @@ public partial class QueryCommand
         /// produces the same column. A member that is not part of the projection is rejected, because it
         /// cannot be rendered against the source.
         /// </summary>
-        private sealed class ProjectionSortRewriter(ParameterExpression sortParameter, SelectExpression[] selectList) : ExpressionVisitor
+        private sealed class ProjectionSortRewriter(
+            ParameterExpression sortParameter,
+            SelectExpression[] selectList,
+            ParameterExpression scalarProjectionParameter) : ExpressionVisitor
         {
+            private int _nestedLambdaDepth;
+
+            protected override Expression VisitLambda<T>(Expression<T> node)
+            {
+                _nestedLambdaDepth++;
+                try
+                {
+                    return base.VisitLambda(node);
+                }
+                finally
+                {
+                    _nestedLambdaDepth--;
+                }
+            }
+
             protected override Expression VisitMember(MemberExpression node)
             {
                 if (ReferenceEquals(node.Expression, sortParameter))
@@ -3434,7 +3472,14 @@ public partial class QueryCommand
                     {
                         var item = selectList[i];
                         if (string.Equals(item.PropertyName, node.Member.Name, StringComparison.Ordinal) && item.Expression is not null)
+                        {
+                            if (_nestedLambdaDepth > 0
+                                && item.Expression is ParameterExpression projectedParameter
+                                && ReferenceEquals(projectedParameter, scalarProjectionParameter))
+                                DetachedScalarLink.Register(scalarProjectionParameter, node);
+
                             return item.Expression is LambdaExpression projection ? projection.Body : item.Expression;
+                        }
                     }
 
                     throw new QueryPreparationException($"The ORDER BY member '{node.Member.Name}' is not part of the projection.");
@@ -3442,6 +3487,94 @@ public partial class QueryCommand
 
                 return base.VisitMember(node);
             }
+        }
+
+        private static void InlineReferencedSelfProjectionOuterReferences(QueryCommand cmd, SelectExpression[]? selectList)
+        {
+            if (cmd.Paging.IsEmpty
+                || selectList is not { Length: > 0 }
+                || cmd.ReferencedQueries is not { Count: > 0 })
+                return;
+
+            var hasDetachedScalar = false;
+            for (var i = 0; i < selectList.Length; i++)
+            {
+                if (selectList[i].Expression is ParameterExpression projected
+                    && DetachedScalarLink.TryGet(projected, out _))
+                {
+                    hasDetachedScalar = true;
+                    break;
+                }
+            }
+
+            if (!hasDetachedScalar)
+                return;
+
+            var outerReferences = cmd.OuterReferences
+                ?? (cmd.OuterRegistry as QueryCommand)?.OuterReferences;
+            if (outerReferences is not { Count: > 0 })
+                return;
+
+            for (var i = 0; i < cmd.ReferencedQueries.Count; i++)
+            {
+                var referenced = cmd.ReferencedQueries[i];
+                if (referenced.PreparedCondition is { } condition)
+                    referenced.PreparedCondition = new ReferencedSelfProjectionOuterReferenceInliner(
+                        cmd, selectList, outerReferences).Visit(condition);
+            }
+        }
+
+        private sealed class ReferencedSelfProjectionOuterReferenceInliner(
+            QueryCommand outer,
+            SelectExpression[] selectList,
+            IReadOnlyList<Expression> outerReferences) : ExpressionVisitor
+        {
+            public override Expression? Visit(Expression? node)
+            {
+                if (node is not null
+                    && OuterReference.TryGetValue(node, out var index, out _)
+                    && (uint)index < (uint)outerReferences.Count
+                    && outerReferences[index] is MemberExpression
+                    {
+                        Expression: ParameterExpression owner,
+                        Member: PropertyInfo member,
+                    }
+                    && owner.Type == outer.ResultType)
+                {
+                    for (var i = 0; i < selectList.Length; i++)
+                    {
+                        var item = selectList[i];
+                        if (!string.Equals(item.PropertyName, member.Name, StringComparison.Ordinal)
+                            || item.Expression is null)
+                            continue;
+
+                        if (item.Expression is not ParameterExpression projected
+                            || !DetachedScalarLink.TryGet(projected, out _))
+                            continue;
+
+                        var replacement = item.Expression is LambdaExpression lambda ? lambda.Body : item.Expression;
+                        if (replacement is ParameterExpression
+                            && outer._from?.SubQuery?.ProjectionExpression is { Body: var sourceBody }
+                            && sourceBody.Type == replacement.Type)
+                            replacement = sourceBody;
+
+                        return replacement.Type == node.Type ? replacement : Expression.Convert(replacement, node.Type);
+                    }
+                }
+
+                return base.Visit(node);
+            }
+        }
+
+        internal static class DetachedScalarLink
+        {
+            private static readonly ConditionalWeakTable<ParameterExpression, Expression> Links = new();
+
+            internal static void Register(ParameterExpression parameter, Expression outerExpression)
+                => Links.AddOrUpdate(parameter, outerExpression);
+
+            internal static bool TryGet(ParameterExpression parameter, [NotNullWhen(true)] out Expression? outerExpression)
+                => Links.TryGetValue(parameter, out outerExpression);
         }
 
         /// <summary>
