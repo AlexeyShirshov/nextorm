@@ -23,7 +23,7 @@ using NextORM.Sqlite;
 using var dataContext = new SqliteDataContext(
     "Data Source=:memory:", new DataContextBuilder());
 
-var customers = new[] { (Id: 1, Name: "Amina"), (Id: 2, Name: "Ravi") };
+var customers = new[] { (Id: 1, Name: "Amina"), (Id: 2, Name: "Malika") };
 var sampleOrders = new[]
 {
     (Id: 1, CustomerId: 1, Status: "Paid", TotalCents: 2550),
