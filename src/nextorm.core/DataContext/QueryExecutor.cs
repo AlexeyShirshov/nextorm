@@ -283,7 +283,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         object?[]? boundValues = null, EntityAccessRequirements.Grant? accessGrant = null)
     {
         CheckPreparedRawSql(compiledQuery);
-        DemandAccess(compiledQuery.AccessRequirements, accessGrant);
+        DemandAccess(compiledQuery.AccessRequirements, accessGrant ?? compiledQuery.InvocationGrant);
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         connectionManager.EnsureConnectionOpen();
         var conn = ExecutionConnection(connectionManager);
@@ -306,7 +306,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         EntityAccessRequirements.Grant? accessGrant = null)
     {
         CheckPreparedRawSql(compiledQuery);
-        DemandAccess(compiledQuery.AccessRequirements, accessGrant);
+        DemandAccess(compiledQuery.AccessRequirements, accessGrant ?? compiledQuery.InvocationGrant);
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         await connectionManager.EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
         var conn = ExecutionConnection(connectionManager);
@@ -732,7 +732,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <returns>The connection manager that executes it, with its transaction.</returns>
     private IConnectionManager BatchManager(BatchPlan plan, EntityAccessRequirements.Grant? accessGrant = null)
     {
-        DemandAccess(plan.AccessRequirements, accessGrant);
+        DemandAccess(plan.AccessRequirements, accessGrant ?? plan.ExecutionGrant);
         return plan.ResolvedManager ?? _managerFor(plan.Route.Scope, plan.Route.Sources, plan.Route.Kind);
     }
 
@@ -795,11 +795,32 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// </summary>
     private DbPreparedQueryCommand<TResult> AsDbCommand<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, out object?[]? boundValues)
     {
-        if (preparedQueryCommand is BoundQueryInvocation<TResult> invocation)
+        // A deferred bulk-insert CTE has no statement yet: its source stays untouched until each
+        // execution prepares an uncached plan on this context. The planner demands the complete access
+        // decision before rendering (and therefore before enumerating the source), and the plan
+        // carries that execution-local grant for the demand checks below.
+        if (preparedQueryCommand is IDeferredBulkCtePreparedQueryCommand<TResult> deferred)
         {
-            boundValues = invocation.Values.Length == 0 ? null : invocation.Values;
-            CheckPreparedRawSql(invocation.Plan);
-            return invocation.Plan;
+            var execution = deferred.PrepareExecution(_context);
+            if (execution is BoundQueryInvocation<TResult> invocation)
+            {
+                boundValues = invocation.Values.Length == 0 ? null : invocation.Values;
+                CheckPreparedRawSql(invocation.Plan);
+                return invocation.Plan;
+            }
+
+            boundValues = null;
+            var deferredPlan = BoundQueryInvocation<TResult>.GetPlan(execution)
+                ?? throw new ArgumentException($"Expected a prepared database plan, got {execution.GetType().Name}", nameof(preparedQueryCommand));
+            CheckPreparedRawSql(deferredPlan);
+            return deferredPlan;
+        }
+
+        if (preparedQueryCommand is BoundQueryInvocation<TResult> invocation2)
+        {
+            boundValues = invocation2.Values.Length == 0 ? null : invocation2.Values;
+            CheckPreparedRawSql(invocation2.Plan);
+            return invocation2.Plan;
         }
 
         boundValues = null;
@@ -860,12 +881,17 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
             return source.ReadAsync(_context, @params is { Length: > 0 }, cancellationToken, stream: true).GetAsyncEnumerator(cancellationToken);
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
+        return CreateAsyncEnumeratorCore(preparedQueryCommand, compiledQuery, boundValues, @params, cancellationToken);
+    }
 
+    private IAsyncEnumerator<TResult> CreateAsyncEnumeratorCore<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand,
+        DbPreparedQueryCommand<TResult> compiledQuery, object?[]? boundValues, object[]? @params, CancellationToken cancellationToken)
+    {
         if (compiledQuery.PendingBatch is { } batch)
             return _batchRunner.RunStream(batch, BeginBatch(compiledQuery, @params), cancellationToken, BatchManager(batch)).GetAsyncEnumerator(cancellationToken);
 
         var sqlEnumerator = RequireEnumerator(compiledQuery, GetInvocationMapper(preparedQueryCommand, compiledQuery));
-        DemandAccess(compiledQuery.AccessRequirements);
+        DemandAccess(compiledQuery.AccessRequirements, compiledQuery.InvocationGrant);
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         sqlEnumerator.InitEnumerator(connectionManager, _createParam, @params, cancellationToken, _currentTransaction, _interceptors, _context, boundValues);
         return sqlEnumerator;
@@ -881,7 +907,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             return _batchRunner.Run(batch, BeginBatch(compiledQuery, @params), BatchManager(batch)).GetEnumerator();
 
         var sqlEnumerator = RequireEnumerator(compiledQuery, GetInvocationMapper(preparedQueryCommand, compiledQuery));
-        DemandAccess(compiledQuery.AccessRequirements);
+        DemandAccess(compiledQuery.AccessRequirements, compiledQuery.InvocationGrant);
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         sqlEnumerator.InitEnumerator(connectionManager, _createParam, @params, CancellationToken.None, _currentTransaction, _interceptors, _context, boundValues);
         sqlEnumerator.InitReader(@params);
@@ -893,7 +919,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     {
         if (preparedQueryCommand is SourcePreparedQueryCommand<TResult> source)
             return source.Read(_context, @params is { Length: > 0 }, stream: true, token: cancellationToken).GetEnumerator();
-        var compiledQuery = AsDbCommand(preparedQueryCommand, out _);
+        var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
 
         if (compiledQuery.PendingBatch is { } batch)
         {
@@ -901,7 +927,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             return rows.GetEnumerator();
         }
 
-        var enumerator = CreateAsyncEnumeratorCore(preparedQueryCommand, @params, cancellationToken);
+        var enumerator = CreateAsyncEnumeratorCore(preparedQueryCommand, compiledQuery, boundValues, @params, cancellationToken);
         await ((IAsyncInit<TResult>)enumerator).InitReaderAsync(@params, cancellationToken).ConfigureAwait(false);
         return (IEnumerator<TResult>)enumerator;
     }
@@ -1143,7 +1169,13 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         ThrowIfTimeOnlyProjectionRefused<TResult>();
 
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
+        return ExecuteScalarCompiled(compiledQuery, @params, boundValues, throwIfNull, allowDatabaseNull, accessGrant);
+    }
 
+    private TResult? ExecuteScalarCompiled<TResult>(DbPreparedQueryCommand<TResult> compiledQuery,
+        ReadOnlySpan<object?> @params, object?[]? boundValues, bool throwIfNull, bool allowDatabaseNull,
+        EntityAccessRequirements.Grant? accessGrant = null)
+    {
         object? r;
         if (compiledQuery.PendingBatch is { } batch)
         {
@@ -1184,7 +1216,13 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         CheckDisposed();
         ThrowIfTimeOnlyProjectionRefused<TResult>();
         var compiledQuery = AsDbCommand(preparedQueryCommand, out var boundValues);
+        return await ExecuteScalarCompiledAsync(compiledQuery, @params, boundValues, throwIfNull, allowDatabaseNull, cancellationToken).ConfigureAwait(false);
+    }
 
+    private async Task<TResult?> ExecuteScalarCompiledAsync<TResult>(DbPreparedQueryCommand<TResult> compiledQuery,
+        object[]? @params, object?[]? boundValues, bool throwIfNull, bool allowDatabaseNull,
+        CancellationToken cancellationToken)
+    {
         object? r;
         if (compiledQuery.PendingBatch is { } batch)
         {
@@ -1385,7 +1423,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         // Scalar mode: no row mapper was compiled, read the value directly.
         var mapper = GetInvocationMapper(preparedQueryCommand, compiledQuery);
         if (mapper is null)
-            return ExecuteScalar<TResult>(preparedQueryCommand, @params, throwIfNull: true, allowDatabaseNull: true, accessGrant)!;
+            return ExecuteScalarCompiled(compiledQuery, @params, boundValues, throwIfNull: true, allowDatabaseNull: true, accessGrant)!;
 
         if (compiledQuery.PendingBatch is { } batch)
         {
@@ -1408,7 +1446,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         // Scalar mode: no row mapper was compiled, read the value directly.
         var mapper = GetInvocationMapper(preparedQueryCommand, compiledQuery);
         if (mapper is null)
-            return (await ExecuteScalar<TResult>(preparedQueryCommand, @params, throwIfNull: true, allowDatabaseNull: true, cancellationToken).ConfigureAwait(false))!;
+            return (await ExecuteScalarCompiledAsync(compiledQuery, @params, boundValues, throwIfNull: true, allowDatabaseNull: true, cancellationToken).ConfigureAwait(false))!;
 
         if (compiledQuery.PendingBatch is { } batch)
         {
@@ -1431,7 +1469,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         // Scalar mode: no row mapper was compiled, read the value directly.
         var mapper = GetInvocationMapper(preparedQueryCommand, compiledQuery);
         if (mapper is null)
-            return ExecuteScalar<TResult>(preparedQueryCommand, @params, false);
+            return ExecuteScalarCompiled(compiledQuery, @params, boundValues, throwIfNull: false, allowDatabaseNull: false);
 
         if (compiledQuery.PendingBatch is { } batch)
         {
@@ -1451,7 +1489,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         // Scalar mode: no row mapper was compiled, read the value directly.
         var mapper = GetInvocationMapper(preparedQueryCommand, compiledQuery);
         if (mapper is null)
-            return await ExecuteScalar<TResult>(preparedQueryCommand, @params, false, cancellationToken);
+            return await ExecuteScalarCompiledAsync(compiledQuery, @params, boundValues, throwIfNull: false, allowDatabaseNull: false, cancellationToken).ConfigureAwait(false);
 
         if (compiledQuery.PendingBatch is { } batch)
         {

@@ -1251,6 +1251,63 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     }
 
     /// <summary>
+    /// True when any common table expression in this command's graph carries a deferred bulk-insert
+    /// body whose application source has not been materialized yet. Such a command must be authorized
+    /// before preparation renders the body, and its statement is never cached (it is data-modifying).
+    /// </summary>
+    internal bool HasDeferredBulkCte
+    {
+        get
+        {
+            if (_ctes is not { Count: > 0 } ctes)
+                return false;
+
+            var visited = new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance) { this };
+            for (var i = 0; i < ctes.Count; i++)
+            {
+                var cte = ctes[i];
+                if (cte.Mutation is { } mutation)
+                {
+                    if (mutation.IsDeferred)
+                        return true;
+                    if (mutation.Source is { } source && HasDeferredBulkCteIn(source, visited))
+                        return true;
+                }
+
+                if (HasDeferredBulkCteIn(cte.Query, visited))
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    private static bool HasDeferredBulkCteIn(QueryCommand command, HashSet<QueryCommand> visited)
+    {
+        if (!visited.Add(command))
+            return false;
+        if (command._ctes is not { Count: > 0 } ctes)
+            return false;
+
+        for (var i = 0; i < ctes.Count; i++)
+        {
+            var cte = ctes[i];
+            if (cte.Mutation is { } mutation)
+            {
+                if (mutation.IsDeferred)
+                    return true;
+                if (mutation.Source is { } source && HasDeferredBulkCteIn(source, visited))
+                    return true;
+            }
+
+            if (HasDeferredBulkCteIn(cte.Query, visited))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Whether this command should emit the <c>JoinInto.MultipleCollections</c> diagnostic on its next
     /// plan preparation — i.e. on the plan-cache miss — because the pair command is built from two or more
     /// collection navigations and no join suppressed it. The diagnostic is best-effort: a plan served from

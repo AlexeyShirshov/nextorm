@@ -13,8 +13,10 @@ namespace NextORM.Core;
 /// measured by rendering the candidate batch; a single row that cannot be expressed within
 /// <see cref="BulkInsertOptions.MaxSqlLength"/> is refused before it is sent.
 /// </remarks>
-internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation) : IBulkInsertExecutor
+internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation, EntityAccessRequirements.Grant? accessGrant = null) : IBulkInsertExecutor
 {
+    private EntityAccessRequirements.Grant? _accessGrant = accessGrant;
+
     /// <inheritdoc/>
     public int BulkInsert(BulkInsertCommand command)
     {
@@ -25,6 +27,9 @@ internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation) : I
 
         var dialect = ResolveDialect(command);
         using var deadline = BulkInsertDeadline.Start(command.Timeout, CancellationToken.None);
+        // The public invocation is authorized once, before provider preparation and before the source is
+        // enumerated: an empty source is still a bulk-insert invocation and must be decided.
+        ResolveAccessGrant(command);
         // The provider-scoped session controls and shape guards run on this path too: Mode.Portable must
         // not bypass the contract the native path would apply.
         using var scope = BeginProviderScope(command);
@@ -56,8 +61,11 @@ internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation) : I
         var rows = command.AsyncRows ?? new SyncToAsyncEnumerable<object?[]>(command.SyncRows!);
         var dialect = ResolveDialect(command);
         using var deadline = BulkInsertDeadline.Start(command.Timeout, cancellationToken);
-        // Mirror of the synchronous entry: the provider-scoped contract is entered before the first row
-        // is pulled and restored on disposal, including the error/cancellation paths.
+        // Mirror of the synchronous entry: the public invocation is authorized once, before provider
+        // preparation and before the source is enumerated.
+        ResolveAccessGrant(command);
+        // The provider-scoped contract is entered before the first row is pulled and restored on disposal,
+        // including the error/cancellation paths.
         using var scope = BeginProviderScope(command);
 
         var rowLimit = RowLimit(command);
@@ -146,6 +154,23 @@ internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation) : I
     private IDisposable? BeginProviderScope(BulkInsertCommand command)
         => (mutation as IBulkInsertPortableScope)?.BeginPortableBulkInsertScope(command);
 
+    /// <summary>
+    /// Resolves the invocation's access decision before provider scope and row enumeration. The statement
+    /// shape is stable across batches; an existing grant is reused only when it covers every required pair.
+    /// </summary>
+    /// <param name="command">The bulk-insert command.</param>
+    private void ResolveAccessGrant(BulkInsertCommand command)
+    {
+        if (mutation is not DataContext context)
+            return;
+
+        var requirements = EntityAccessRequirements.ForMutation(BuildBatch(command, [], returningColumns: null));
+        if (_accessGrant is not null && _accessGrant.Covers(context, requirements))
+            return;
+
+        _accessGrant = context.DemandBulkInsertAccess(requirements);
+    }
+
     // Writes every batch in the buffer, splitting it further when a batch exceeds the rendered-SQL limit.
     // Progress is reported only after a batch has been written; nothing is rolled back on failure.
     private int Drain(BulkInsertCommand command, List<object?[]> batch, int total, BulkInsertDeadline deadline, ISqlDialect? dialect)
@@ -156,7 +181,10 @@ internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation) : I
             var slice = take == batch.Count ? batch : batch.GetRange(0, take);
 
             deadline.ThrowIfCancelled();
-            total += mutation.Execute(BuildBatch(command, slice, dialect: dialect));
+            var statement = BuildBatch(command, slice, dialect: dialect);
+            total += _accessGrant is not null && mutation is IGrantedMutationExecutor granted
+                ? granted.Execute(statement, _accessGrant)
+                : mutation.Execute(statement);
             deadline.ThrowIfCancelled();
 
             command.Progress?.Invoke(total);
@@ -176,10 +204,13 @@ internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation) : I
 
             deadline.ThrowIfCancelled();
 
+            var statement = BuildBatch(command, slice, dialect: dialect);
             int written;
             try
             {
-                written = await mutation.Execute(BuildBatch(command, slice, dialect: dialect), deadline.Token).ConfigureAwait(false);
+                written = _accessGrant is not null && mutation is IGrantedMutationExecutor granted
+                    ? await granted.ExecuteAsync(statement, _accessGrant, deadline.Token).ConfigureAwait(false)
+                    : await mutation.Execute(statement, deadline.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException cancellation)
             {

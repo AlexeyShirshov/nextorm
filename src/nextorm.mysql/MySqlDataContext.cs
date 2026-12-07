@@ -246,10 +246,14 @@ public class MySqlDataContext : DataContext, IBulkInsertExecutor, IBulkInsertNat
         var rows = command.SyncRows
             ?? throw new InvalidOperationException("BulkInsert is synchronous but the source is async; use BulkInsertAsync instead.");
 
-        if (!TryUseNative(command))
-            return new PortableBulkInsertExecutor(this).BulkInsert(command);
+        // The access decision precedes every provider request of the operation, including the native
+        // prerequisite probes (the server @@local_infile read and the catalog read behind KeepNulls=false).
+        // The portable fallback then executes under that decision instead of asking the interceptors again.
+        var accessGrant = DemandBulkInsertAccess(command);
 
-        DemandBulkInsertAccess(command);
+        if (!TryUseNative(command))
+            return new PortableBulkInsertExecutor(this, accessGrant).BulkInsert(command);
+
         using var deadline = BulkInsertDeadline.Start(command.Timeout, CancellationToken.None);
         return WriteNativeRows(command, rows, deadline);
     }
@@ -258,10 +262,14 @@ public class MySqlDataContext : DataContext, IBulkInsertExecutor, IBulkInsertNat
     {
         var rows = command.AsyncRows ?? new SyncToAsyncEnumerable<object?[]>(command.SyncRows!);
 
-        if (!await TryUseNativeAsync(command, cancellationToken).ConfigureAwait(false))
-            return await new PortableBulkInsertExecutor(this).BulkInsertAsync(command, cancellationToken).ConfigureAwait(false);
+        // The access decision precedes every provider request of the operation, including the native
+        // prerequisite probes (the server @@local_infile read and the catalog read behind KeepNulls=false).
+        // The portable fallback then executes under that decision instead of asking the interceptors again.
+        var accessGrant = DemandBulkInsertAccess(command);
 
-        DemandBulkInsertAccess(command);
+        if (!await TryUseNativeAsync(command, cancellationToken).ConfigureAwait(false))
+            return await new PortableBulkInsertExecutor(this, accessGrant).BulkInsertAsync(command, cancellationToken).ConfigureAwait(false);
+
         using var deadline = BulkInsertDeadline.Start(command.Timeout, cancellationToken);
         try
         {

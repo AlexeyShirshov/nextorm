@@ -77,6 +77,24 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
                     throw new UnauthorizedAccessException($"Entity access denied: {operation} on '{entity.FullName}'.");
     }
 
+    /// <summary>
+    /// Demands the decision for one operation and returns it as an execution-local grant, so a later
+    /// statement of the same operation can execute under that decision instead of asking the
+    /// interceptors again. Returns <see langword="null"/> when no interceptor is registered.
+    /// </summary>
+    /// <param name="context">The executing context.</param>
+    /// <param name="interceptors">The registered entity access interceptors.</param>
+    /// <param name="requirements">The operation's requirements.</param>
+    /// <returns>The grant for the operation, or <see langword="null"/> when no decision is required.</returns>
+    internal static Grant? DemandAndGrant(IDataContext context, IEntityAccessInterceptor[] interceptors, EntityAccessRequirements requirements)
+    {
+        if (interceptors.Length == 0)
+            return null;
+
+        Demand(context, interceptors, requirements);
+        return new Grant(context, [.. requirements._pairs]);
+    }
+
     // A composite terminal preflights all of its statements together. Keep the resulting grant
     // explicitly scoped to that invocation; never put it on a reusable command or plan.
     internal static Grant Preflight(IDataContext context, IEntityAccessInterceptor[] interceptors,
@@ -107,10 +125,13 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
             _pairs = pairs;
         }
 
+        internal bool Covers(IDataContext context, EntityAccessRequirements? statement)
+            => ReferenceEquals(context, _context) && statement is not null && !statement._opaque &&
+               _pairs.IsSupersetOf(statement._pairs);
+
         internal void Require(IDataContext context, EntityAccessRequirements? statement)
         {
-            if (!ReferenceEquals(context, _context) || statement is null || statement._opaque ||
-                !_pairs.IsSupersetOf(statement._pairs))
+            if (!Covers(context, statement))
                 throw new UnauthorizedAccessException("Entity access denied: SQL operation differs from its authorization preflight.");
         }
     }
@@ -147,7 +168,7 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
                 foreach (var cte in ctes)
                 {
                     if (cte.Mutation is { } mutation)
-                        Mutation(mutation.Command);
+                        Mutation(mutation.RequirementsCommand);
                     else
                         Query(cte.Query, suppressRoot: false, classifyRaw: false);
                 }

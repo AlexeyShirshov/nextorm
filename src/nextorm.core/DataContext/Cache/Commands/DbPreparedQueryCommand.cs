@@ -93,6 +93,15 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     internal EntityAccessRequirements? AccessRequirements { get; init; }
 
     /// <summary>
+    /// The execution-local authorization grant that already covers <see cref="AccessRequirements"/>,
+    /// when this plan was prepared for one specific invocation of a deferred data-modifying CTE. The
+    /// executor consumes it instead of asking the interceptors a second time in the same execution.
+    /// Never set on a cached/shared plan: data-modifying CTE statements bypass the plan cache, and an
+    /// explicit prepared command leaves it <see langword="null"/> so every execution re-demands.
+    /// </summary>
+    internal EntityAccessRequirements.Grant? InvocationGrant { get; set; }
+
+    /// <summary>
     /// The immutable guarded parameter-refresh recipe for this plan, or <see langword="null"/> when the
     /// plan does not support the scalar subset and the original <c>ExtractParams</c> refresh path must be
     /// used.
