@@ -374,6 +374,71 @@ public sealed class BulkInsertAccessOrderingTests
             .Returning(row => row.Id)
             .ToListAsync(TestContext.Current.CancellationToken);
 
+    [Theory]
+    [InlineData(EntityOperation.Select, "*Entity access denied: Select on '*AccessBulkRow*")]
+    [InlineData(EntityOperation.Insert, "*Entity access denied: Insert on '*AccessBulkRow*")]
+    public void InsertFromQuery_SameEntity_DeniesEitherMissingPairAndRecovers(EntityOperation deniedOperation, string expectedMessage)
+    {
+        using var connection = OpenDatabase();
+        var policy = new RecordingPolicy(allowed: true);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(policy));
+        context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
+            .Values([Row(1)])
+            .BulkInsert().Should().Be(1);
+        policy.DeniedOperation = deniedOperation;
+        policy.Requests.Clear();
+
+        int Copy() => context.CreateInsertBuilder<AccessBulkRow>()
+            .Values(context.From<AccessBulkRow>().Where(x => x.Id == 1),
+                x => new AccessBulkRow { Id = x.Id + 1, Name = x.Name })
+            .Insert();
+
+        FluentActions.Invoking(() => Copy())
+            .Should().Throw<UnauthorizedAccessException>()
+            .WithMessage(expectedMessage);
+        Count(connection).Should().Be(1);
+
+        policy.DeniedOperation = null;
+        policy.Requests.Clear();
+        Copy().Should().Be(1);
+        policy.Requests.Select(x => (x.Entity, x.Operation)).Should().BeEquivalentTo(
+            new[] { (typeof(AccessBulkRow), EntityOperation.Select), (typeof(AccessBulkRow), EntityOperation.Insert) });
+        Count(connection).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(EntityOperation.Select, "*Entity access denied: Select on '*AccessBulkRow*")]
+    [InlineData(EntityOperation.Insert, "*Entity access denied: Insert on '*AccessBulkRow*")]
+    public async Task InsertFromQueryAsync_SameEntity_DeniesEitherMissingPairAndRecovers(EntityOperation deniedOperation, string expectedMessage)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var connection = OpenDatabase();
+        var policy = new RecordingPolicy(allowed: true);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(policy));
+        await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
+            .Values([Row(1)])
+            .BulkInsertAsync(token);
+        policy.DeniedOperation = deniedOperation;
+        policy.Requests.Clear();
+
+        Task<int> CopyAsync() => context.CreateInsertBuilder<AccessBulkRow>()
+            .Values(context.From<AccessBulkRow>().Where(x => x.Id == 1),
+                x => new AccessBulkRow { Id = x.Id + 1, Name = x.Name })
+            .InsertAsync(token);
+
+        await FluentActions.Awaiting(() => CopyAsync())
+            .Should().ThrowAsync<UnauthorizedAccessException>()
+            .WithMessage(expectedMessage);
+        Count(connection).Should().Be(1);
+
+        policy.DeniedOperation = null;
+        policy.Requests.Clear();
+        (await CopyAsync()).Should().Be(1);
+        policy.Requests.Select(x => (x.Entity, x.Operation)).Should().BeEquivalentTo(
+            new[] { (typeof(AccessBulkRow), EntityOperation.Select), (typeof(AccessBulkRow), EntityOperation.Insert) });
+        Count(connection).Should().Be(2);
+    }
+
     private static SqliteConnection OpenDatabase()
     {
         var connection = new SqliteConnection("Data Source=:memory:");

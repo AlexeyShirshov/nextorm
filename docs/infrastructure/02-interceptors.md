@@ -133,6 +133,15 @@ InMemory, File, or Web contexts, cover direct ADO.NET access, or replace
 database row-level security. Without an entity access interceptor, existing
 behavior is unchanged.
 
+If you call `PrepareBuffered()` or `PrepareStreaming()` for a bulk-insert CTE
+on a context without an entity access interceptor, NextORM snapshots the
+synchronous `IEnumerable<T>` source at preparation time to preserve existing
+behavior (so a custom `IEnumerable<T>` with side effects is enumerated during
+preparation). When that prepared command later executes on a context with an
+entity access interceptor, NextORM authorizes all required pairs, binds row
+filters, and renders against the executing context before any database effect,
+without re-enumerating the source.
+
 ## A query interceptor
 
 This example logs the SQL before execution, the elapsed time after success, and the exception type after failure:

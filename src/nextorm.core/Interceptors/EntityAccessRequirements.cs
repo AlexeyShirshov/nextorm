@@ -191,7 +191,13 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
         private void Source(FromExpression? source, Type? fallback)
         {
             if (source is null)
+            {
+                if (fallback is null || fallback == typeof(TableAlias) || typeof(IProjection).IsAssignableFrom(fallback))
+                    Opaque = true;
+                else
+                    Pairs.Add((fallback, EntityOperation.Select));
                 return;
+            }
 
             switch (source)
             {

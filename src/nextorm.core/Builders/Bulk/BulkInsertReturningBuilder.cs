@@ -43,39 +43,52 @@ public sealed class BulkInsertReturningBuilder<TEntity, TResult>
 
     internal IReadOnlyList<IPropertyMetadata> ReturningColumns => _returningColumns;
 
-    internal (InsertCommand Shape, Func<DataContext, InsertCommand> Materialize) BuildCteCommandShape(DataContext context)
+    internal (InsertCommand Shape, Func<DataContext, object?, InsertCommand> Materialize, Func<object> CaptureSnapshot) BuildCteCommandShape(DataContext context)
     {
         var command = ValidateCteCommand(context);
-        RejectOversizedCteSource(command);
+        RejectOversizedCteSource(command, context);
 
         // The source is not enumerated at composition: a data-modifying CTE is only materialized after
-        // the executing context has authorized the operation. A collection's Count is a static bound
-        // only when the caller set MaxBatchSize; the row values and their access decision still wait for
-        // MaterializeCteCommand. Empty and full in-one-statement validation therefore happens there.
+        // the executing context has authorized the operation. Only non-user-getter representations
+        // (array/List, or arbitrary collections when no access interceptor is registered) are checked
+        // here; custom collections on a guarded context wait for MaterializeCteCommand after authorization.
         var shape = PortableBulkInsertExecutor.BuildBatch(command, [], _returningColumns, context.Dialect);
-        return (shape, MaterializeCteCommand);
+        return (shape, MaterializeCteCommand, CaptureCteSourceSnapshot);
     }
 
-    private void RejectOversizedCteSource(BulkInsertCommand command)
+    private object CaptureCteSourceSnapshot() => _bulk.CaptureSyncSnapshot();
+
+    private void RejectOversizedCteSource(BulkInsertCommand command, DataContext context)
     {
         if (command.Batch?.MaxBatchSize is not int maxBatchSize || maxBatchSize <= 0)
             return;
 
         var count = _bulk.SyncSource switch
         {
-            ICollection<TEntity> collection => collection.Count,
-            IReadOnlyCollection<TEntity> readOnly => readOnly.Count,
+            TEntity[] array => array.Length,
+            List<TEntity> list => list.Count,
+            ICollection<TEntity> collection when !context.HasEntityAccessInterceptor => collection.Count,
+            IReadOnlyCollection<TEntity> readOnly when !context.HasEntityAccessInterceptor => readOnly.Count,
             _ => -1,
         };
         if (count > maxBatchSize)
             throw new InvalidOperationException("The bulk insert source does not fit in a single CTE statement.");
     }
 
-    internal InsertCommand MaterializeCteCommand(DataContext context)
+    internal InsertCommand MaterializeCteCommand(DataContext context, object? capturedSnapshot = null)
     {
         var command = ValidateCteCommand(context);
         var maxRows = CteMaxRows(command);
-        var rows = _bulk.ValidateAndMaterializeSync(context);
+        IReadOnlyList<TEntity> rows;
+        if (capturedSnapshot is IReadOnlyList<TEntity> snapshot)
+        {
+            _bulk.ValidateRows(snapshot, context);
+            rows = snapshot;
+        }
+        else
+        {
+            rows = _bulk.ValidateAndMaterializeSync(context);
+        }
         if (rows.Count == 0)
             throw new InvalidOperationException("A bulk insert CTE requires at least one row.");
         if (rows.Count > maxRows)

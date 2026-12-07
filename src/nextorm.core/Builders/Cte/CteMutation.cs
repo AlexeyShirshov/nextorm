@@ -17,7 +17,8 @@ internal sealed class CteMutation
 {
     private readonly MutationCommand? _command;
     private readonly InsertCommand? _shape;
-    private readonly Func<DataContext, InsertCommand>? _materialize;
+    private readonly Func<DataContext, object?, InsertCommand>? _materialize;
+    private readonly Func<object>? _captureSnapshot;
     private readonly DataContext? _context;
 
     /// <summary>Creates a data-modifying CTE body carrier.</summary>
@@ -36,14 +37,17 @@ internal sealed class CteMutation
     /// </summary>
     /// <param name="shape">The value-free insert shape used for metadata and access requirements.</param>
     /// <param name="materialize">Builds the real insert command for the executing context.</param>
+    /// <param name="captureSnapshot">Captures a preparation-time source snapshot when prepared without an access interceptor.</param>
     /// <param name="context">The context that owns the bulk builder and will execute the CTE.</param>
-    internal CteMutation(InsertCommand shape, Func<DataContext, InsertCommand> materialize, DataContext context)
+    internal CteMutation(InsertCommand shape, Func<DataContext, object?, InsertCommand> materialize, Func<object> captureSnapshot, DataContext context)
     {
         ArgumentNullException.ThrowIfNull(shape);
         ArgumentNullException.ThrowIfNull(materialize);
+        ArgumentNullException.ThrowIfNull(captureSnapshot);
         ArgumentNullException.ThrowIfNull(context);
         _shape = shape;
         _materialize = materialize;
+        _captureSnapshot = captureSnapshot;
         _context = context;
         Source = null;
     }
@@ -56,7 +60,12 @@ internal sealed class CteMutation
     /// body ignores the argument. The executing context (not the composition context) owns the
     /// insertion filters and properties for a deferred bulk insert.
     /// </summary>
-    internal MutationCommand Materialize(DataContext? context) => _command ?? _materialize!(context ?? _context!);
+    internal MutationCommand Materialize(DataContext? context, object? snapshot = null) => _command ?? _materialize!(context ?? _context!, snapshot);
+
+    /// <summary>Captures a preparation-time snapshot of the deferred source without binding row filters.</summary>
+    internal object CaptureSnapshot()
+        => _captureSnapshot?.Invoke()
+        ?? throw new InvalidOperationException("Cannot capture a source snapshot for a non-deferred CTE mutation.");
 
     /// <summary>
     /// The value-free command used to collect access requirements and route sources. For a deferred

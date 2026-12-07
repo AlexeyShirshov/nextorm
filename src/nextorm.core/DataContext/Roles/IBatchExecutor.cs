@@ -438,7 +438,7 @@ internal sealed class BatchPlan
     /// for each execution. A static prepared plan carries <see langword="null"/>; a deferred prepared
     /// batch re-renders per execution.
     /// </summary>
-    internal EntityAccessRequirements.Grant? ExecutionGrant { get; init; }
+    internal EntityAccessRequirements.Grant? ExecutionGrant { get; set; }
 
     /// <summary>
     /// True when this is the preparation-shape plan of a prepared batch whose execution re-renders a

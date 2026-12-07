@@ -276,6 +276,12 @@ public sealed class BulkInsertBuilder<TEntity>
         return rows;
     }
 
+    internal IReadOnlyList<TEntity> CaptureSyncSnapshot()
+    {
+        EnsureSyncSource();
+        return _syncSource!.ToArray();
+    }
+
     /// <summary>
     /// Renders the parameterised SQL this builder would execute for the first batch on the portable path,
     /// without executing it. Useful for diagnostics and for verifying SQL generation without a database;

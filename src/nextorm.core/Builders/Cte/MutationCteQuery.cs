@@ -105,14 +105,14 @@ public sealed class MutationCteQuery<TResult>
         var context = EnsureSupported(dataContext);
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(insert);
-        var (command, materialize) = insert.BuildCteCommandShape(context);
+        var (command, materialize, captureSnapshot) = insert.BuildCteCommandShape(context);
         var projection = insert.Projection ?? MutationReadShape.BuildKeyProjection<TEntity>(insert.ReturningColumns);
         var shape = MutationReadShape.BuildShape<TResult>(dataContext, projection, typeof(TEntity));
-        return Wrap(dataContext, name, CreateProjectedInsertCte(name, shape, command, materialize, context), preceding);
+        return Wrap(dataContext, name, CreateProjectedInsertCte(name, shape, command, materialize, captureSnapshot, context), preceding);
     }
 
     private static CteDefinition CreateProjectedInsertCte(string name, QueryCommand shape, InsertCommand command,
-        Func<DataContext, InsertCommand>? materialize = null, DataContext? context = null)
+        Func<DataContext, object?, InsertCommand>? materialize = null, Func<object>? captureSnapshot = null, DataContext? context = null)
     {
         if (shape.SelectList is not { } projection || command.ReturningColumns is not { } columns || projection.Length != columns.Count)
             throw new NotSupportedException("The INSERT CTE projection must match the columns in its RETURNING clause.");
@@ -131,7 +131,7 @@ public sealed class MutationCteQuery<TResult>
 
         var mutation = materialize is null
             ? new CteMutation(command)
-            : new CteMutation(command, materialize, context!);
+            : new CteMutation(command, materialize, captureSnapshot!, context!);
         mutation.InsertReturningAliases = aliases;
         return new CteDefinition(name, shape, mutation);
     }

@@ -1307,6 +1307,45 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         return false;
     }
 
+    internal IReadOnlyDictionary<CteMutation, object>? CaptureDeferredBulkCteSnapshots()
+    {
+        if (_ctes is not { Count: > 0 })
+            return null;
+
+        Dictionary<CteMutation, object>? snapshots = null;
+        var visited = new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance);
+        CollectDeferredBulkCteSnapshots(this, visited, ref snapshots);
+        return snapshots;
+    }
+
+    private static void CollectDeferredBulkCteSnapshots(
+        QueryCommand command,
+        HashSet<QueryCommand> visited,
+        ref Dictionary<CteMutation, object>? snapshots)
+    {
+        if (!visited.Add(command) || command._ctes is not { Count: > 0 } ctes)
+            return;
+
+        for (var i = 0; i < ctes.Count; i++)
+        {
+            var cte = ctes[i];
+            if (cte.Mutation is { } mutation)
+            {
+                if (mutation.IsDeferred)
+                {
+                    snapshots ??= new Dictionary<CteMutation, object>(ReferenceEqualityComparer.Instance);
+                    if (!snapshots.ContainsKey(mutation))
+                        snapshots.Add(mutation, mutation.CaptureSnapshot());
+                }
+
+                if (mutation.Source is { } source)
+                    CollectDeferredBulkCteSnapshots(source, visited, ref snapshots);
+            }
+
+            CollectDeferredBulkCteSnapshots(cte.Query, visited, ref snapshots);
+        }
+    }
+
     /// <summary>
     /// Whether this command should emit the <c>JoinInto.MultipleCollections</c> diagnostic on its next
     /// plan preparation — i.e. on the plan-cache miss — because the pair command is built from two or more

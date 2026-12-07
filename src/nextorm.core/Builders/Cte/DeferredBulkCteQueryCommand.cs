@@ -31,12 +31,18 @@ internal sealed class DeferredBulkCteQueryCommand<TResult> : IDeferredBulkCtePre
     private readonly QueryCommand<TResult> _command;
     private readonly bool _createEnumerator;
     private readonly bool _streamingRows;
+    private readonly IReadOnlyDictionary<CteMutation, object>? _snapshots;
 
-    internal DeferredBulkCteQueryCommand(QueryCommand<TResult> command, bool createEnumerator, bool streamingRows)
+    internal DeferredBulkCteQueryCommand(
+        QueryCommand<TResult> command,
+        bool createEnumerator,
+        bool streamingRows,
+        IReadOnlyDictionary<CteMutation, object>? snapshots = null)
     {
         _command = command;
         _createEnumerator = createEnumerator;
         _streamingRows = streamingRows;
+        _snapshots = snapshots;
     }
 
     public IPreparedQueryCommand<TResult> PrepareExecution(IDataContext context)
@@ -45,7 +51,7 @@ internal sealed class DeferredBulkCteQueryCommand<TResult> : IDeferredBulkCtePre
             throw new NotSupportedException(
                 "A data-modifying CTE is only supported by a database-backed context.");
 
-        return db.PrepareDeferredBulkCteExecution(_command, _createEnumerator, _streamingRows);
+        return db.PrepareDeferredBulkCteExecution(_command, _createEnumerator, _streamingRows, _snapshots);
     }
 
     public EntityAccessRequirements DescribeAccess() => EntityAccessRequirements.ForQuery(_command);
@@ -56,11 +62,16 @@ internal sealed class DeferredBulkCteObjectQueryCommand : IDeferredBulkCtePrepar
 {
     private readonly QueryCommand _command;
     private readonly bool _createEnumerator;
+    private readonly IReadOnlyDictionary<CteMutation, object>? _snapshots;
 
-    internal DeferredBulkCteObjectQueryCommand(QueryCommand command, bool createEnumerator)
+    internal DeferredBulkCteObjectQueryCommand(
+        QueryCommand command,
+        bool createEnumerator,
+        IReadOnlyDictionary<CteMutation, object>? snapshots = null)
     {
         _command = command;
         _createEnumerator = createEnumerator;
+        _snapshots = snapshots;
     }
 
     public IPreparedQueryCommand<object?> PrepareExecution(IDataContext context)
@@ -69,7 +80,7 @@ internal sealed class DeferredBulkCteObjectQueryCommand : IDeferredBulkCtePrepar
             throw new NotSupportedException(
                 "A data-modifying CTE is only supported by a database-backed context.");
 
-        return db.PrepareDeferredBulkCteExecution(_command, _createEnumerator);
+        return db.PrepareDeferredBulkCteExecution(_command, _createEnumerator, _snapshots);
     }
 
     public EntityAccessRequirements DescribeAccess() => EntityAccessRequirements.ForQuery(_command);

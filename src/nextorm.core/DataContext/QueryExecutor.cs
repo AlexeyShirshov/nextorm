@@ -732,7 +732,10 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <returns>The connection manager that executes it, with its transaction.</returns>
     private IConnectionManager BatchManager(BatchPlan plan, EntityAccessRequirements.Grant? accessGrant = null)
     {
-        DemandAccess(plan.AccessRequirements, accessGrant ?? plan.ExecutionGrant);
+        var grant = accessGrant ?? plan.ExecutionGrant;
+        if (accessGrant is null && plan.ExecutionGrant is not null)
+            plan.ExecutionGrant = null;
+        DemandAccess(plan.AccessRequirements, grant);
         return plan.ResolvedManager ?? _managerFor(plan.Route.Scope, plan.Route.Sources, plan.Route.Kind);
     }
 

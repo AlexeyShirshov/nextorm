@@ -1200,8 +1200,19 @@ public sealed class BatchQuery<TResult>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public IAsyncEnumerable<TResult> ToAsyncEnumerable(CancellationToken cancellationToken = default)
     {
+        if (Executor is DataContext db && db.HasEntityAccessInterceptor)
+            return StreamEachEnumeration(cancellationToken);
+
         var (plan, mapper) = PrepareExecution();
         return Executor.StreamBatch(plan, mapper, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<TResult> StreamEachEnumeration(
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var (plan, mapper) = PrepareExecution();
+        await foreach (var row in Executor.StreamBatch(plan, mapper, cancellationToken).ConfigureAwait(false))
+            yield return row;
     }
 
     private (BatchPlan Plan, Func<System.Data.IDataRecord, TResult> Mapper) PrepareExecution()

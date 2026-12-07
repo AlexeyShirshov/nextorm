@@ -138,7 +138,9 @@ internal static class SqlSourceRenderer
         // An INSERT body is rendered here. The UPDATE/DELETE bodies are rendered by the planner hook,
         // which owns the assignment/predicate helpers; a provider that wires none rejects the body (for
         // example an UPDATE/DELETE body that carries no RETURNING projection, or a multi-table mutation).
-        return RenderMutationCommand(mutation.Materialize(ctx.ExecutionContext), mutation, ctx);
+        object? snapshot = null;
+        ctx.BulkCteSnapshots?.TryGetValue(mutation, out snapshot);
+        return RenderMutationCommand(mutation.Materialize(ctx.ExecutionContext, snapshot), mutation, ctx);
     }
 
     private static string RenderMutationCommand(MutationCommand command, CteMutation mutation, in SqlBuildContext ctx)

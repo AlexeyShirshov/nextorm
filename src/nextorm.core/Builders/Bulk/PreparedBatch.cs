@@ -1,5 +1,6 @@
 using System.Data;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
 
@@ -26,8 +27,7 @@ public sealed class PreparedBatch
         _materializers = materializers;
     }
 
-    /// <summary>Returns the SQL captured during preparation.</summary>
-    /// <exception cref="NotSupportedException">The batch contains a deferred bulk-insert CTE and is re-rendered per execution; there is no single prepared SQL text.</exception>
+    /// <summary>Returns the SQL captured during preparation, or renders the SQL for a deferred bulk-insert CTE batch after authorization without executing it.</summary>
     public string ToSql() => _plan.ToSql();
 
     /// <summary>Executes the batch and buffers every result set.</summary>
@@ -78,8 +78,7 @@ public sealed class PreparedBatchQuery<TResult>
         _mapper = mapper;
     }
 
-    /// <summary>Returns the SQL captured during preparation.</summary>
-    /// <exception cref="NotSupportedException">The batch contains a deferred bulk-insert CTE and is re-rendered per execution; there is no single prepared SQL text.</exception>
+    /// <summary>Returns the SQL captured during preparation, or renders the SQL for a deferred bulk-insert CTE batch after authorization without executing it.</summary>
     public string ToSql() => _plan.ToSql();
 
     /// <summary>Executes the batch and buffers the result rows.</summary>
@@ -120,7 +119,21 @@ public sealed class PreparedBatchQuery<TResult>
     /// <param name="cancellationToken">Cancels enumeration.</param>
     /// <returns>An asynchronous sequence that executes the batch when enumeration starts.</returns>
     public IAsyncEnumerable<TResult> ToAsyncEnumerable(object?[] parameters, CancellationToken cancellationToken = default)
-        => _executor.StreamBatch(_plan.Bind(parameters), _mapper, cancellationToken);
+    {
+        _plan.ValidateParameters(parameters);
+        if (_plan.IsDeferred || (_executor is DataContext db && db.HasEntityAccessInterceptor))
+            return StreamEachEnumeration(parameters, cancellationToken);
+
+        return _executor.StreamBatch(_plan.Bind(parameters), _mapper, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<TResult> StreamEachEnumeration(object?[] parameters,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var bound = _plan.Bind(parameters);
+        await foreach (var row in _executor.StreamBatch(bound, _mapper, cancellationToken).ConfigureAwait(false))
+            yield return row;
+    }
 }
 
 internal sealed class PreparedBatchPlan
@@ -179,16 +192,28 @@ internal sealed class PreparedBatchPlan
         }
     }
 
-    internal string ToSql() => _deferredExecutor is null
-        ? _plan.ToSql()
-        : throw new NotSupportedException(
-            "A prepared batch containing a deferred bulk-insert CTE has no single prepared SQL text: the source is materialized per execution. Execute the batch instead.");
+    internal bool IsDeferred => _deferredExecutor is not null;
 
-    internal BatchPlan Bind(object?[] parameters)
+    internal string ToSql()
+    {
+        if (_deferredExecutor is null)
+            return _plan.ToSql();
+
+        var plan = _deferredExecutor.RenderPreparedBatchExecution(_deferredSteps!);
+        ApplyCapturedValues(plan);
+        return plan.ToSql();
+    }
+
+    internal void ValidateParameters(object?[] parameters)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         if (parameters.Length != _parameterCount)
             throw new ArgumentException($"The prepared batch requires {_parameterCount} runtime values, but received {parameters.Length}.", nameof(parameters));
+    }
+
+    internal BatchPlan Bind(object?[] parameters)
+    {
+        ValidateParameters(parameters);
 
         if (_deferredExecutor is not null)
             return BindDeferred(parameters);
@@ -223,18 +248,7 @@ internal sealed class PreparedBatchPlan
     private BatchPlan BindDeferred(object?[] parameters)
     {
         var plan = _deferredExecutor!.RenderPreparedBatchExecution(_deferredSteps!);
-
-        if (_capturedValues is { Count: > 0 })
-        {
-            foreach (var statement in plan.Statements)
-            {
-                foreach (var parameter in statement.Parameters)
-                {
-                    if (parameter.CapturedKey is { } key && _capturedValues.TryGetValue(key, out var value))
-                        parameter.Value = value;
-                }
-            }
-        }
+        ApplyCapturedValues(plan);
 
         var joinedParameterCount = 0;
         HashSet<int>? runtimeIndexes = null;
@@ -260,6 +274,21 @@ internal sealed class PreparedBatchPlan
             AccessRequirements = plan.AccessRequirements,
             ExecutionGrant = plan.ExecutionGrant,
         };
+    }
+
+    private void ApplyCapturedValues(BatchPlan plan)
+    {
+        if (_capturedValues is not { Count: > 0 })
+            return;
+
+        foreach (var statement in plan.Statements)
+        {
+            foreach (var parameter in statement.Parameters)
+            {
+                if (parameter.CapturedKey is { } key && _capturedValues.TryGetValue(key, out var value))
+                    parameter.Value = value;
+            }
+        }
     }
 
     private readonly record struct RuntimeBinding(int StatementIndex, int ParameterIndex, int RuntimeIndex);

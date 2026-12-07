@@ -115,6 +115,13 @@ internal readonly record struct SqlBuildContext
     internal DataContext? ExecutionContext { get; init; }
 
     /// <summary>
+    /// Preparation-time source snapshots captured when a deferred bulk-insert CTE was prepared on a
+    /// context without an entity access interceptor. Execution on any context validates row filters
+    /// against the executing context using these snapshots instead of re-enumerating the source.
+    /// </summary>
+    internal IReadOnlyDictionary<CteMutation, object>? BulkCteSnapshots { get; init; }
+
+    /// <summary>
     /// Renders a deferred bulk-insert CTE body from its value-free shape instead of materializing the
     /// application's source. Set only for the throwaway standalone read plan of a lazy temporary-source
     /// batch: that plan contributes its result mapper, while the batch render owns the real body and
