@@ -2,9 +2,39 @@
 
 ## 1.1.4
 
-- Configure CSV/XLSX with `UseCsv` or `UseXlsx` ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50))
-  and OData v4 with `UseOData` ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
-  Both providers use the standard `DataContext`, `From<T>()`, and `QueryCommand<T>` APIs.
+Nextorm 1.1.4 adds the Valkey provider, packages the File and Web providers,
+adds SQL Server spatial support, and introduces process-wide raw SQL
+restrictions and entity access authorization. Packages target .NET 10 and .NET 11.
+
+### Added
+
+- **Valkey provider.** Use `nextorm.valkey` to query indexed documents,
+  run full-text predicates, and perform vector search
+  ([#310](https://github.com/AlexeyShirshov/nextorm/issues/310)).
+- **File and OData provider packages.** Configure CSV/XLSX with `UseCsv` or
+  `UseXlsx` via `nextorm.file` ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50))
+  and OData v4 with `UseOData` via `nextorm.web`
+  ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)), including
+  OData read batches and per-query POST requests. Both providers use the
+  standard `DataContext`, `From<T>()`, and `QueryCommand<T>` APIs.
+- **Entity access authorization and raw SQL prohibition.** Call
+  `DataContext.ConfigureRawSqlPolicy(disallowRawSql: true)` at startup to
+  prohibit raw SQL process-wide, and implement `IEntityAccessInterceptor` to
+  authorize `(entityType, operation)` pairs before SQL execution. See
+  [Entity access authorization](docs/advanced/entity-access.md) and
+  [Disable raw SQL execution](docs/guide/14-raw-sql.md#disable-raw-sql-execution)
+  ([#451](https://github.com/AlexeyShirshov/nextorm/issues/451)).
+- **SQL Server spatial support.** Added SQL Server spatial type support and
+  preserved scalar `NULL` semantics
+  ([#446](https://github.com/AlexeyShirshov/nextorm/issues/446)).
+- **Global query filter values on insert.** Insert operations can now populate
+  entity values from global query filters.
+
+### Fixed
+
+- Preserved the fast raw-shape preparation cache path for named sources and
+  enforced `TimeOnly` projection refusals on compiled scalar `First`/`Single`
+  paths.
 
 ## 1.1.3
 

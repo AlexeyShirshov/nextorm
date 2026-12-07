@@ -208,6 +208,8 @@
   items:
     - name: Глобальные фильтры запросов
       href: advanced/query-filters.md
+    - name: Авторизация доступа к сущностям
+      href: advanced/entity-access.md
     - name: Интеграция с Entity Framework Core
       href: advanced/integration-efcore.md
     - name: Ограничения и что вне области

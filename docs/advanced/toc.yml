@@ -1,5 +1,7 @@
 - name: Global query filters
   href: query-filters.md
+- name: Entity access authorization
+  href: entity-access.md
 - name: Entity Framework Core integration
   href: integration-efcore.md
 - name: Limitations and out-of-scope features
