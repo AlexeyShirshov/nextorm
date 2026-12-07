@@ -169,7 +169,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!source.IsPrepared)
             source.PrepareCommand(false, CancellationToken.None);
 
-        if (_context is DataContext { DisallowRawSql: true } context && source.ContainsRawSql(includeUnmappedSqlSources: true))
+        if (DataContext.DisallowRawSql && _context is DataContext context && source.ContainsRawSql(includeUnmappedSqlSources: true))
             context.CheckRawSqlAllowed();
 
         using var activity = paramMode ? null : QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
@@ -376,7 +376,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (command.PreparedCondition is null)
             return (string.Empty, @params);
 
-        if (_context is DataContext { DisallowRawSql: true } context && command.ContainsRawSql())
+        if (DataContext.DisallowRawSql && _context is DataContext context && command.ContainsRawSql())
             context.CheckRawSqlAllowed();
 
         var ctx = new SqlBuildContext
@@ -1029,7 +1029,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         IDbCommandHolder? planCache = null;
 
         var ext = queryCommand.CustomData as RawSqlOverride;
-        var rawBeforePreparation = queryCommand.ContainsRawSql();
 
         // D201-3 pre-preparation reuse. Verify the fresh descriptor before applying any stored state:
         // a normalized key built after applying the owner's fields cannot prove they belonged to the caller.
@@ -1042,7 +1041,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             && queryCommand.Cache
             && storeInCache
             && ext is null
-            && !rawBeforePreparation
             && !streamingRowsRequested
             && !queryCommand.HasDataModifyingCte
             && !queryCommand.HasTemporarySource()

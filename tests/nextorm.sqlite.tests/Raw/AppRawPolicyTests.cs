@@ -13,7 +13,7 @@ public sealed class AppRawPolicyTests
         {
             const string connectionString = "Data Source=:memory:";
             using var direct = new SqliteDataContext(connectionString, new DataContextBuilder());
-            direct.DisallowRawSql.Should().Be(restricted);
+            DataContext.DisallowRawSql.Should().Be(restricted);
 
             FluentActions.Invoking(() => DataContext.ConfigureRawSqlPolicy(!restricted))
                 .Should().Throw<InvalidOperationException>().WithMessage("The process-wide raw SQL policy is already set.");
@@ -35,7 +35,7 @@ public sealed class AppRawPolicyTests
             var scoped = (DataContext)firstScope.ServiceProvider.GetRequiredService<IDataContext>();
             var keyed = (DataContext)secondScope.ServiceProvider.GetRequiredKeyedService<IDataContext>("other");
             foreach (var context in new[] { direct, standalone, scoped, keyed })
-                context.DisallowRawSql.Should().Be(restricted);
+                DataContext.DisallowRawSql.Should().Be(restricted);
         }, bothPolicies: true);
 
     [Fact]
@@ -52,8 +52,8 @@ public sealed class AppRawPolicyTests
             allowedWon.Should().NotBe(restrictedWon);
             using var first = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
             using var second = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
-            first.DisallowRawSql.Should().Be(restrictedWon);
-            second.DisallowRawSql.Should().Be(restrictedWon);
+            DataContext.DisallowRawSql.Should().Be(restrictedWon);
+            DataContext.DisallowRawSql.Should().Be(restrictedWon);
 
             async Task<bool> Configure(bool disallowRawSql)
             {

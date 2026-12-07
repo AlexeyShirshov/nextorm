@@ -1179,6 +1179,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         ReadOnlySpan<object?> @params, object?[]? boundValues, bool throwIfNull, bool allowDatabaseNull,
         EntityAccessRequirements.Grant? accessGrant = null)
     {
+        ThrowIfTimeOnlyProjectionRefused<TResult>();
         object? r;
         if (compiledQuery.PendingBatch is { } batch)
         {
@@ -1226,6 +1227,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         object[]? @params, object?[]? boundValues, bool throwIfNull, bool allowDatabaseNull,
         CancellationToken cancellationToken)
     {
+        ThrowIfTimeOnlyProjectionRefused<TResult>();
         object? r;
         if (compiledQuery.PendingBatch is { } batch)
         {

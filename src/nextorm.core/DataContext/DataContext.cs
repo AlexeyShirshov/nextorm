@@ -102,7 +102,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         QueryCacheEnabled = optionsBuilder.QueryCacheEnabled;
         if (this is not SourceDataContext)
-            DisallowRawSql = Interlocked.CompareExchange(ref _rawSqlPolicy, RawSqlAllowed, RawSqlUnconfigured) == RawSqlDisallowed;
+            Interlocked.CompareExchange(ref _rawSqlPolicy, RawSqlAllowed, RawSqlUnconfigured);
 
         // The context-wide default eager-load strategy is snapshotted here; it never mutates a
         // static/global value, so two contexts can carry different defaults concurrently.
@@ -1884,7 +1884,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         return new ProcedureResult(this, owner);
     }
 
-    internal bool DisallowRawSql { get; }
+    /// <summary>
+    /// The process-wide raw SQL policy: set once by <see cref="ConfigureRawSqlPolicy"/> at startup or locked in
+    /// as allowed by the first SQL context. Read-only afterwards.
+    /// </summary>
+    internal static bool DisallowRawSql => Volatile.Read(ref _rawSqlPolicy) == RawSqlDisallowed;
 
     private const int RawSqlUnconfigured = 0;
     private const int RawSqlAllowed = 1;
