@@ -20,6 +20,13 @@ The package pulls in `nextorm.core`. Add the provider package for your database 
 
 ## Extreme-row selection (`SelectWhereMin` / `SelectWhereMax`)
 
+### Migrate from the built-in operators
+
+If your SQL queries use the removed `SelectWhereMinOld` or `SelectWhereMaxOld` methods,
+install `nextorm.extensions`, add `using NextORM.Extensions;`, and switch to `SelectWhereMin`
+or `SelectWhereMax`. These methods don't support the in-memory provider. The built-in
+operators' `IExtremeRowRenderer` hook and the corresponding dialect capability were also removed.
+
 ### API
 
 All four overloads live in `NextORM.Extensions.ExtremeRowExtensions`:

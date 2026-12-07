@@ -1,0 +1,99 @@
+# Entity access authorization
+
+Use [`IEntityAccessInterceptor`](xref:NextORM.Core.IEntityAccessInterceptor) together with [`DataContext.ConfigureRawSqlPolicy`](xref:NextORM.Core.DataContext.ConfigureRawSqlPolicy(System.Boolean)) to enforce entity-level access rules across SQL operations before NextORM executes any command or returns any rows.
+
+## Disable raw SQL at startup
+
+Entity-level authorization is only complete when raw SQL is prohibited process-wide. Call `ConfigureRawSqlPolicy` once at application startup, before creating any NextORM SQL context:
+
+```csharp
+NextORM.Core.DataContext.ConfigureRawSqlPolicy(disallowRawSql: true);
+```
+
+This setting applies to every NextORM SQL context in the process (direct or DI-resolved) and rejects user-supplied SQL, unmapped SQL sources, and raw SQL inside prepared queries or batches. If you omit this call, the first SQL context fixes the policy at `false`, and any later call throws `InvalidOperationException`. See [Disable raw SQL execution](../guide/14-raw-sql.md#disable-raw-sql-execution) for details.
+
+## Implement an access policy
+
+Implement `IEntityAccessInterceptor`, which extends [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor), and define its single authorization method:
+
+```csharp
+bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext);
+```
+
+* `entityType` is the mapped CLR entity type, not the table name or result projection type.
+* `operation` is an [`EntityOperation`](xref:NextORM.Core.EntityOperation) value: `Select`, `Insert`, `Update`, or `Delete`.
+* `dataContext` is the context executing the operation. Use it to read the current caller's permissions; NextORM doesn't provide a built-in access-control list.
+
+Return `true` to allow the operation or `false` to deny it. Because NextORM doesn't cache authorization decisions and a single policy instance may be shared across contexts, make your implementation thread-safe and rely on permissions already available to the application.
+
+This example denies all operations except `Select` on `Order` for non-admin contexts:
+
+```csharp
+using System;
+using NextORM.Core;
+
+public sealed class ReadOnlyOrderPolicy(Func<IDataContext, bool> isAdmin) : IEntityAccessInterceptor
+{
+    public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        => isAdmin(dataContext) || (entityType == typeof(Order) && operation == EntityOperation.Select);
+}
+```
+
+## Register the policy
+
+Register the policy through the standard interceptor registration methods on `DataContextBuilder` — no separate flag or policy registration API is required.
+
+To apply an instance to every context the builder creates, call `AddInterceptor`:
+
+```csharp
+var builder = new DataContextBuilder()
+    .UseSqlite("app.db")
+    .AddInterceptor(new ReadOnlyOrderPolicy(ctx => /* check caller */ false));
+
+using var ctx = builder.CreateDataContext();
+```
+
+To resolve the policy from dependency injection (DI), register your implementation as a service and call `AddInterceptor<T>()` or `AddInterceptor(Type)`:
+
+```csharp
+services.AddScoped<ReadOnlyOrderPolicy>();
+
+services.AddNextOrmContext(builder => builder
+    .UseSqlite(connectionString)
+    .AddInterceptor<ReadOnlyOrderPolicy>());
+```
+
+For ordering, deduplication, and DI error rules, see [Registration rules](../infrastructure/02-interceptors.md#registration-rules).
+
+## How NextORM checks access
+
+At execution time, NextORM collects every distinct `(entityType, operation)` pair required by the command and calls `IsAllowed` for each pair:
+
+* A query that joins two mapped entities requires `Select` on both.
+* An insert from a query requires `Insert` on the target entity and `Select` on its mapped sources.
+
+If `IsAllowed` returns `false` for any pair, NextORM throws `UnauthorizedAccessException` before opening a connection, executing any part of the statement, or yielding any results (including streamed results). NextORM re-runs the check on every execution, even when reusing a prepared or cached query plan.
+
+### Prepared bulk-insert CTEs
+
+If you call `PrepareBuffered()` or `PrepareStreaming()` for a bulk-insert CTE on a context without an entity access interceptor, NextORM snapshots the synchronous `IEnumerable<T>` source at preparation time to preserve side-effect semantics. When that prepared command later executes on a context with an entity access interceptor, NextORM authorizes all required pairs, binds row filters, and renders against the executing context before any database effect, without re-enumerating the source.
+
+## Opaque SQL and raw SQL policy
+
+Even if `ConfigureRawSqlPolicy(disallowRawSql: true)` isn't set, registering an `IEntityAccessInterceptor` causes NextORM to reject opaque SQL commands whose required `(entityType, operation)` pairs it can't determine, such as user-supplied SQL or stored procedure calls. Calling `BindEntity` doesn't exempt raw SQL from this restriction.
+
+Both layers remain independent: disabling the raw SQL prohibition doesn't turn off entity access checks, and an interceptor returning `true` doesn't override `ConfigureRawSqlPolicy(disallowRawSql: true)`.
+
+## Scope and limitations
+
+* Entity access authorization applies only to SQL execution through NextORM.
+* It doesn't affect `InMemoryDataContext`, `FileContext`, or `WebContext`.
+* It doesn't govern direct ADO.NET access and doesn't replace database row-level security.
+* Without a registered `IEntityAccessInterceptor`, existing behavior is unchanged.
+
+## See also
+
+* [Global query filters](query-filters.md)
+* [Raw SQL](../guide/14-raw-sql.md)
+* [Interceptors](../infrastructure/02-interceptors.md)
+* [Dependency injection](../getting-started/04-dependency-injection.md)

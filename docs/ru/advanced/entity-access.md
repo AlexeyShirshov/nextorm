@@ -1,0 +1,99 @@
+# Авторизация доступа к сущностям
+
+Используйте [`IEntityAccessInterceptor`](xref:NextORM.Core.IEntityAccessInterceptor) вместе с [`DataContext.ConfigureRawSqlPolicy`](xref:NextORM.Core.DataContext.ConfigureRawSqlPolicy(System.Boolean)), чтобы применять правила доступа на уровне сущностей ко всем SQL-операциям до выполнения команды и выдачи результатов.
+
+## Запретите raw SQL при запуске приложения
+
+Авторизация на уровне сущностей имеет смысл только при глобальном запрете прямого SQL. Вызовите `ConfigureRawSqlPolicy` один раз при старте приложения, до создания любого SQL-контекста NextORM:
+
+```csharp
+NextORM.Core.DataContext.ConfigureRawSqlPolicy(disallowRawSql: true);
+```
+
+Настройка действует на все SQL-контексты NextORM в процессе (созданные напрямую и через DI) и отклоняет пользовательский SQL, несопоставленные SQL-источники, а также raw SQL в подготовленных запросах и пакетах. Если не вызвать этот метод, первый SQL-контекст фиксирует значение `false`, а любой последующий вызов настройки выбросит `InvalidOperationException`. Подробнее см. в разделе [Запрет выполнения raw SQL](../guide/14-raw-sql.md#запрет-выполнения-raw-sql).
+
+## Реализация политики доступа
+
+Реализуйте интерфейс `IEntityAccessInterceptor`, который расширяет [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor), и его единственный метод проверки:
+
+```csharp
+bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext);
+```
+
+* `entityType` — сопоставленный CLR-тип сущности, а не имя таблицы или тип проекции.
+* `operation` — значение [`EntityOperation`](xref:NextORM.Core.EntityOperation): `Select`, `Insert`, `Update` или `Delete`.
+* `dataContext` — контекст, выполняющий операцию. Используйте его, чтобы определить права текущего вызывающего; NextORM не предоставляет встроенный список контроля доступа.
+
+Верните `true`, чтобы разрешить операцию, или `false`, чтобы запретить её. NextORM не кэширует решения о доступе, а один экземпляр политики может использоваться в нескольких контекстах одновременно, поэтому реализация должна быть потокобезопасной и опираться на права, уже доступные приложению.
+
+В этом примере всем контекстам, кроме административных, разрешён только `Select` для `Order`:
+
+```csharp
+using System;
+using NextORM.Core;
+
+public sealed class ReadOnlyOrderPolicy(Func<IDataContext, bool> isAdmin) : IEntityAccessInterceptor
+{
+    public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        => isAdmin(dataContext) || (entityType == typeof(Order) && operation == EntityOperation.Select);
+}
+```
+
+## Регистрация политики
+
+Регистрируйте политику через стандартные методы регистрации интерцепторов на `DataContextBuilder` — отдельный флаг или метод настройки политики не нужен.
+
+Чтобы применить экземпляр ко всем контекстам, которые создаёт builder, вызовите `AddInterceptor`:
+
+```csharp
+var builder = new DataContextBuilder()
+    .UseSqlite("app.db")
+    .AddInterceptor(new ReadOnlyOrderPolicy(ctx => /* проверка прав */ false));
+
+using var ctx = builder.CreateDataContext();
+```
+
+Чтобы получать политику из контейнера внедрения зависимостей (DI), зарегистрируйте реализацию как сервис и вызовите `AddInterceptor<T>()` или `AddInterceptor(Type)`:
+
+```csharp
+services.AddScoped<ReadOnlyOrderPolicy>();
+
+services.AddNextOrmContext(builder => builder
+    .UseSqlite(connectionString)
+    .AddInterceptor<ReadOnlyOrderPolicy>());
+```
+
+Порядок вызова, дедупликацию и правила ошибок DI см. в разделе [Правила регистрации](../infrastructure/02-interceptors.md#правила-регистрации).
+
+## Как NextORM проверяет доступ
+
+Во время выполнения NextORM собирает каждую уникальную пару `(entityType, operation)`, необходимую команде, и вызывает `IsAllowed` для каждой из них:
+
+* Для запроса с соединением двух сопоставленных сущностей требуется `Select` на обе сущности.
+* Для вставки из запроса требуется `Insert` на целевую сущность и `Select` на сопоставленные источники.
+
+Если `IsAllowed` возвращает `false` хотя бы для одной пары, NextORM выбрасывает `UnauthorizedAccessException` до открытия соединения, выполнения любой части команды или выдачи результатов (включая потоковое чтение). NextORM повторяет проверку при каждом выполнении, даже если переиспользует подготовленный или кэшированный план запроса.
+
+### Подготовленные bulk-insert CTE
+
+Если вызвать `PrepareBuffered()` или `PrepareStreaming()` для bulk-insert CTE на контексте без `IEntityAccessInterceptor`, NextORM сохраняет снимок синхронного источника `IEnumerable<T>` на этапе подготовки, чтобы сохранить семантику побочных эффектов. При последующем выполнении такого подготовленного запроса на контексте с интерцептором доступа NextORM проверяет все обязательные пары, привязывает фильтры строк и формирует операцию на исполняющем контексте до любого эффекта в БД и без повторного перечисления источника.
+
+## Непрозрачный SQL и политика raw SQL
+
+Даже если `ConfigureRawSqlPolicy(disallowRawSql: true)` не задан, при наличии `IEntityAccessInterceptor` NextORM отклоняет непрозрачный SQL — команды, для которых нельзя определить требуемые пары `(entityType, operation)`, например пользовательский SQL или вызов хранимой процедуры. Вызов `BindEntity` не снимает это ограничение для raw SQL.
+
+Оба механизма действуют независимо: отключение запрета raw SQL не отменяет проверку доступа к сущностям, а разрешение интерцептора (`true`) не отменяет действие `ConfigureRawSqlPolicy(disallowRawSql: true)`.
+
+## Область действия и ограничения
+
+* Авторизация доступа к сущностям распространяется только на выполнение SQL через NextORM.
+* Она не влияет на контексты `InMemoryDataContext`, `FileContext` и `WebContext`.
+* Она не охватывает прямой доступ через ADO.NET и не заменяет защиту на уровне строк (RLS) в СУБД.
+* Без зарегистрированного `IEntityAccessInterceptor` поведение не меняется.
+
+## См. также
+
+* [Глобальные фильтры запросов](query-filters.md)
+* [Сырой SQL](../guide/14-raw-sql.md)
+* [Интерцепторы](../infrastructure/02-interceptors.md)
+* [Внедрение зависимостей](../getting-started/04-dependency-injection.md)

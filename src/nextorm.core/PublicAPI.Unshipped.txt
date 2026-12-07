@@ -1,6 +1,17 @@
 #nullable enable
+NextORM.Core.EntityOperation
+NextORM.Core.EntityOperation.Delete = 3 -> NextORM.Core.EntityOperation
+NextORM.Core.EntityOperation.Insert = 1 -> NextORM.Core.EntityOperation
+NextORM.Core.EntityOperation.Select = 0 -> NextORM.Core.EntityOperation
+NextORM.Core.EntityOperation.Update = 2 -> NextORM.Core.EntityOperation
+NextORM.Core.IEntityAccessInterceptor
+NextORM.Core.IEntityAccessInterceptor.IsAllowed(System.Type! entityType, NextORM.Core.EntityOperation operation, NextORM.Core.IDataContext! dataContext) -> bool
+static NextORM.Core.DataContext.ConfigureRawSqlPolicy(bool disallowRawSql) -> void
 NextORM.Core.CteQuery.With<TEntity, TResult>(string! name, NextORM.Core.BulkInsertReturningBuilder<TEntity, TResult>! insert) -> NextORM.Core.MutationCteQuery<TResult>!
+NextORM.Core.DataContext.FillInsertValuesFromQueryFilters.get -> bool
+NextORM.Core.DataContext.FillInsertValuesFromQueryFilters.set -> void
 NextORM.Core.InsertBuilder<TEntity>.OnConflictDoNothing() -> NextORM.Core.InsertBuilder<TEntity>!
+NextORM.Core.InsertBuilder<TEntity>.FillFromQueryFilters() -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.MutationCteQuery<TResult>.With<TEntity, TInserted>(string! name, NextORM.Core.InsertReturningBuilder<TEntity, TInserted>! insert) -> NextORM.Core.MutationCteQuery<TResult>!
 static NextORM.Core.DataContextExtensions.With<TEntity, TResult>(this NextORM.Core.IDataContext! dataContext, string! name, NextORM.Core.BulkInsertReturningBuilder<TEntity, TResult>! insert) -> NextORM.Core.MutationCteQuery<TResult>!
 static NextORM.Core.RepositoryExtensions.JoinAlias<TEntity, TNext, TNextEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Func<NextORM.Core.IDataContext!, TNext!>! create, NextORM.Core.IRepository<TJoinEntity>! source, NextORM.Core.JoinType joinType) -> TNext!
@@ -348,7 +359,9 @@ NextORM.Core.ISqlDialect.ApproximateVectorSearchTopNArgumentName.get -> string?
 virtual NextORM.Core.SqlDialectBase.SupportsVectorSearch.get -> bool
 virtual NextORM.Core.SqlDialectBase.MakeApproximateTop(string! limitSql, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
 virtual NextORM.Core.SqlDialectBase.ApproximateVectorSearchTopNArgumentName.get -> string?
-NextORM.Core.EntityBuilder<TEntity>.VectorSearch<TVector>(System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK, NextORM.Core.VectorSearchMode mode = NextORM.Core.VectorSearchMode.Exact) -> NextORM.Core.QueryCommand<NextORM.Core.VectorSearchResult<TEntity>!>!
+NextORM.Core.EntityBuilder<TEntity>.VectorSearch<TVector>(System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK) -> NextORM.Core.QueryCommand<NextORM.Core.VectorSearchResult<TEntity>!>!
+NextORM.Core.EntityBuilder<TEntity>.VectorSearch<TVector>(System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK, NextORM.Core.VectorSearchMode mode) -> NextORM.Core.QueryCommand<NextORM.Core.VectorSearchResult<TEntity>!>!
+NextORM.Core.EntityBuilder<TEntity>.VectorSearch<TVector, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK, System.Linq.Expressions.Expression<System.Func<TEntity, double?, TResult>!>! resultSelector, NextORM.Core.VectorSearchMode mode) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.IRowMaterializerProvider
 NextORM.Core.IRowMaterializerProvider.TryCreate(System.Type! resultType, System.ReadOnlySpan<NextORM.Core.RowMaterializerColumn> columns) -> System.Delegate?
 NextORM.Core.RowMaterializerColumn
@@ -696,7 +709,9 @@ NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TE
 NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).ToHashSetAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<TEntity>!>!
 NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).ToHashSetAsync(System.Collections.Generic.IEqualityComparer<TEntity>? comparer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<TEntity>!>!
 NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).ToHashSetAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<TEntity>!>!
-NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).VectorSearch<TVector>(System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK, NextORM.Core.VectorSearchMode mode = NextORM.Core.VectorSearchMode.Exact) -> NextORM.Core.QueryCommand<NextORM.Core.VectorSearchResult<TEntity>!>!
+NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).VectorSearch<TVector>(System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK) -> NextORM.Core.QueryCommand<NextORM.Core.VectorSearchResult<TEntity>!>!
+NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).VectorSearch<TVector>(System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK, NextORM.Core.VectorSearchMode mode) -> NextORM.Core.QueryCommand<NextORM.Core.VectorSearchResult<TEntity>!>!
+NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).VectorSearch<TVector, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK, System.Linq.Expressions.Expression<System.Func<TEntity, double?, TResult>!>! resultSelector, NextORM.Core.VectorSearchMode mode) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).Window(string! name, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>![]? partitionBy = null, NextORM.Core.NamedWindowOrderKey![]? orderBy = null, NextORM.Core.WindowFrame? frame = null) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).WithCommandTimeout(int seconds) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).WithComponent(NextORM.Core.IQueryComponent! component) -> NextORM.Core.EntityBuilder<TEntity>!
@@ -853,7 +868,9 @@ static NextORM.Core.RepositoryExtensions.ToHashSet<TEntity>(this NextORM.Core.IR
 static NextORM.Core.RepositoryExtensions.ToHashSetAsync<TEntity>(this NextORM.Core.IRepository<TEntity>! repository) -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<TEntity>!>!
 static NextORM.Core.RepositoryExtensions.ToHashSetAsync<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Collections.Generic.IEqualityComparer<TEntity>? comparer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<TEntity>!>!
 static NextORM.Core.RepositoryExtensions.ToHashSetAsync<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.HashSet<TEntity>!>!
-static NextORM.Core.RepositoryExtensions.VectorSearch<TEntity, TVector>(this NextORM.Core.IRepository<TEntity>! repository, System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK, NextORM.Core.VectorSearchMode mode = NextORM.Core.VectorSearchMode.Exact) -> NextORM.Core.QueryCommand<NextORM.Core.VectorSearchResult<TEntity>!>!
+static NextORM.Core.RepositoryExtensions.VectorSearch<TEntity, TVector>(this NextORM.Core.IRepository<TEntity>! repository, System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK) -> NextORM.Core.QueryCommand<NextORM.Core.VectorSearchResult<TEntity>!>!
+static NextORM.Core.RepositoryExtensions.VectorSearch<TEntity, TVector>(this NextORM.Core.IRepository<TEntity>! repository, System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK, NextORM.Core.VectorSearchMode mode) -> NextORM.Core.QueryCommand<NextORM.Core.VectorSearchResult<TEntity>!>!
+static NextORM.Core.RepositoryExtensions.VectorSearch<TEntity, TVector, TResult>(this NextORM.Core.IRepository<TEntity>! repository, System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK, System.Linq.Expressions.Expression<System.Func<TEntity, double?, TResult>!>! resultSelector, NextORM.Core.VectorSearchMode mode) -> NextORM.Core.QueryCommand<TResult>!
 static NextORM.Core.RepositoryExtensions.Window<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, string! name, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>![]? partitionBy = null, NextORM.Core.NamedWindowOrderKey![]? orderBy = null, NextORM.Core.WindowFrame? frame = null) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.Core.RepositoryExtensions.WithCommandTimeout<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, int seconds) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.Core.RepositoryExtensions.WithComponent<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, NextORM.Core.IQueryComponent! component) -> NextORM.Core.EntityBuilder<TEntity>!
@@ -1292,40 +1309,3 @@ static NextORM.Core.QueryPreparationObservation.operator !=(NextORM.Core.QueryPr
 static NextORM.Core.QueryPreparationObservation.operator ==(NextORM.Core.QueryPreparationObservation left, NextORM.Core.QueryPreparationObservation right) -> bool
 ~override NextORM.Core.QueryPreparationObservation.Equals(object obj) -> bool
 ~override NextORM.Core.QueryPreparationObservation.ToString() -> string
-NextORM.Core.FileContext
-static NextORM.Core.FileContext.Csv(string! path) -> NextORM.Core.FileContext!
-static NextORM.Core.FileContext.Xlsx(string! path, string! worksheet) -> NextORM.Core.FileContext!
-NextORM.Core.FileContext.From<T>() -> NextORM.Core.FileQuery<T!>!
-NextORM.Core.FileQuery<T>
-NextORM.Core.FileQuery<T>.Where(System.Linq.Expressions.Expression<System.Func<T!, bool>!>! predicate) -> NextORM.Core.FileQuery<T!>!
-NextORM.Core.FileQuery<T>.OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<T!, TKey>!>! keySelector) -> NextORM.Core.FileQuery<T!>!
-NextORM.Core.FileQuery<T>.Take(int count) -> NextORM.Core.FileQuery<T!>!
-NextORM.Core.FileQuery<T>.Stream(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IEnumerable<T!>!
-NextORM.Core.FileQuery<T>.ToList(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.List<T!>!
-NextORM.Core.FileQuery<T>.Average(System.Linq.Expressions.Expression<System.Func<T!, decimal>!>! selector) -> decimal
-NextORM.Core.FileQuery<T>.Average(System.Linq.Expressions.Expression<System.Func<T!, decimal>!>! selector, System.Threading.CancellationToken cancellationToken) -> decimal
-NextORM.Core.FileQuery<T>.Join<TOther>(NextORM.Core.FileQuery<TOther!>! other, System.Linq.Expressions.Expression<System.Func<T!, TOther!, bool>!>! condition) -> NextORM.Core.FileQuery<T!>!
-NextORM.Core.FileQuery<T>.Insert(T! row) -> void
-NextORM.Core.FileQuery<T>.Update(T! row) -> void
-NextORM.Core.FileQuery<T>.Delete() -> void
-NextORM.Core.WebContext
-NextORM.Core.WebContext.Dispose() -> void
-NextORM.Core.WebContext.From<TEntity>() -> NextORM.Core.WebQuery<TEntity!>!
-NextORM.Core.WebContext.Map<TEntity>(string! entitySet) -> void
-NextORM.Core.WebContext.WebContext(System.Uri! serviceRoot) -> void
-NextORM.Core.WebProjection<TResult>
-NextORM.Core.WebProjection<TResult>.ToList(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
-NextORM.Core.WebQuery<TEntity>
-NextORM.Core.WebQuery<TEntity>.Any(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-NextORM.Core.WebQuery<TEntity>.Count(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
-NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, System.Collections.Generic.ICollection<TChild!>!>!>! navigation) -> NextORM.Core.WebQuery<TEntity!>!
-NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, System.Collections.Generic.ICollection<TChild!>!>!>! navigation, System.Func<NextORM.Core.WebQuery<TChild!>!, NextORM.Core.WebQuery<TChild!>!>! children) -> NextORM.Core.WebQuery<TEntity!>!
-NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, TChild?>!>! navigation) -> NextORM.Core.WebQuery<TEntity!>!
-NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, TChild?>!>! navigation, System.Func<NextORM.Core.WebQuery<TChild!>!, NextORM.Core.WebQuery<TChild!>!>! children) -> NextORM.Core.WebQuery<TEntity!>!
-NextORM.Core.WebQuery<TEntity>.OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<TEntity!, TKey>!>! keySelector) -> NextORM.Core.WebQuery<TEntity!>!
-NextORM.Core.WebQuery<TEntity>.Search(string! expression) -> NextORM.Core.WebQuery<TEntity!>!
-NextORM.Core.WebQuery<TEntity>.Select<TResult>(System.Linq.Expressions.Expression<System.Func<TEntity!, TResult>!>! selector) -> NextORM.Core.WebProjection<TResult>!
-NextORM.Core.WebQuery<TEntity>.Skip(int count) -> NextORM.Core.WebQuery<TEntity!>!
-NextORM.Core.WebQuery<TEntity>.Take(int count) -> NextORM.Core.WebQuery<TEntity!>!
-NextORM.Core.WebQuery<TEntity>.ToList(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TEntity!>!>!
-NextORM.Core.WebQuery<TEntity>.Where(System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>! predicate) -> NextORM.Core.WebQuery<TEntity!>!

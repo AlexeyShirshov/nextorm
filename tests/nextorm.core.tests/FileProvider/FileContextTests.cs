@@ -5,10 +5,70 @@ namespace NextORM.Core.Tests;
 
 public sealed class FileContextTests(ITestOutputHelper output)
 {
+    [SqlTable("Data")]
     private sealed class Entry
     {
         public int Amount { get; set; }
         public string Label { get; set; } = "";
+    }
+
+    private sealed class SummaryEntry
+    {
+        public int Amount { get; set; }
+    }
+
+    [SqlTable("Data!A1:B8")]
+    private sealed class RangeEntry { }
+
+    private sealed class NamedRange { }
+    private sealed class ExcelTable { }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DataContextExecutesFileQueriesThroughQueryCommand(bool xlsx)
+    {
+        using var root = Directory.CreateTempSubdirectory("nextorm-file-tests-").AsCleanup();
+        var path = Path.Combine(root.Path, xlsx ? "fixture.xlsx" : "fixture.csv");
+        if (xlsx)
+            FileWorkbookFixture.Write(path, true, false, missingCache: false);
+        else
+            File.WriteAllText(path, "Label,Amount\nitem0,10\nitem1,2\nitem2,30\n");
+
+        var builder = new DataContextBuilder();
+        using var context = (DataContext)(xlsx ? builder.UseXlsx(path) : builder.UseCsv(path)).CreateDataContext();
+        var token = TestContext.Current.CancellationToken;
+        var source = context.From<Entry>();
+        QueryCommand<int> command = source.Where(row => row.Amount > 0).OrderBy(row => row.Amount)
+            .Limit(2).Select(row => row.Amount);
+        (await command.FirstAsync(token)).Should().Be(2);
+        (await command.PrepareBuffered(cancellationToken: token).ToListAsync(context, token)).Should().Equal(2, 10);
+        FluentActions.Invoking(() => command.Single()).Should().Throw<InvalidOperationException>();
+        command.ToEnumerable().Should().Equal(2, 10);
+        using var reader = await command.CreateEnumeratorAsync(token);
+        reader.MoveNext().Should().BeTrue();
+        reader.Current.Should().Be(2);
+        (await source.CountAsync(token)).Should().Be(3);
+        var largerThanAverage = source.Where(row => row.Amount > source.Avg(inner => (decimal)inner.Amount))
+            .Select(row => row.Amount);
+        largerThanAverage.ToList().Should().Equal(30);
+    }
+
+    [Fact]
+    public void XlsxReadsDifferentWorksheetsFromTheSameContext()
+    {
+        using var root = Directory.CreateTempSubdirectory("nextorm-file-tests-").AsCleanup();
+        var path = Path.Combine(root.Path, "fixture.xlsx");
+        FileWorkbookFixture.Write(path, xlsx: true, reorder: false);
+        using var context = new DataContextBuilder().UseXlsx(path).CreateDataContext();
+
+        var entries = context.From<Entry>().Select(row => row.Amount);
+        var summary = context.From<SummaryEntry>(configEntity: mapping => mapping.Table("Summary"))
+            .Select(row => row.Amount);
+
+        summary.ToList().Should().Equal(42);
+        entries.ToList().Should().Equal(10, 2, 30);
+        summary.ToList().Should().Equal(42);
     }
 
     [Theory]
@@ -88,12 +148,12 @@ public sealed class FileContextTests(ITestOutputHelper output)
         update.Should().Throw<NotSupportedException>();
         delete.Should().Throw<NotSupportedException>();
         opens.Should().Be(0);
-        var xls = () => FileContext.Xlsx("old.xls", "Data");
-        var range = () => FileContext.Xlsx("source.xlsx", "Data!A1:B8");
+        var xls = () => FileContext.Xlsx("old.xls");
+        var range = () => FileContext.Xlsx("source.xlsx").From<RangeEntry>();
         var remote = () => FileContext.Csv("https://example.invalid/data.csv");
         remote.Should().Throw<NotSupportedException>();
         xls.Should().Throw<NotSupportedException>();
-        range.Should().Throw<ArgumentException>();
+        range.Should().Throw<InvalidOperationException>().WithMessage("*Data!A1:B8*worksheet name*");
     }
 
     [Fact]
@@ -102,14 +162,14 @@ public sealed class FileContextTests(ITestOutputHelper output)
         using var root = Directory.CreateTempSubdirectory("nextorm-file-tests-").AsCleanup();
         var path = Path.Combine(root.Path, "fixture.xlsx");
         FileWorkbookFixture.Write(path, true, false, missingCache: true);
-        var query = FileContext.Xlsx(path, "Data").From<Entry>();
+        var workbook = FileContext.Xlsx(path);
+        var query = workbook.From<Entry>();
         var consume = () => query.ToList();
         consume.Should().Throw<InvalidDataException>().WithMessage("*Data*A2*cached*");
-        foreach (var name in new[] { "NamedRange", "ExcelTable" })
-        {
-            var unsupportedSource = () => FileContext.Xlsx(path, name).From<Entry>().ToList();
-            unsupportedSource.Should().Throw<InvalidDataException>().WithMessage($"*{name}*not found*");
-        }
+        FluentActions.Invoking(() => workbook.From<NamedRange>().ToList())
+            .Should().Throw<InvalidDataException>().WithMessage("*NamedRange*not found*");
+        FluentActions.Invoking(() => workbook.From<ExcelTable>().ToList())
+            .Should().Throw<InvalidDataException>().WithMessage("*ExcelTable*not found*");
     }
 
     [Theory]
@@ -159,7 +219,7 @@ public sealed class FileContextTests(ITestOutputHelper output)
         var path = Path.Combine(root.Path, xlsx ? "fixture.xlsx" : "fixture.csv");
         var scratch = Directory.CreateDirectory(Path.Combine(root.Path, "scratch")).FullName;
         FileWorkbookFixture.Write(path, xlsx, reorder, count, wide);
-        var context = xlsx ? FileContext.Xlsx(path, "Data") : FileContext.Csv(path);
+        var context = xlsx ? FileContext.Xlsx(path) : FileContext.Csv(path);
         context.ScratchRoot = scratch;
         action(context, scratch);
     }

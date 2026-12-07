@@ -1102,8 +1102,9 @@ public static partial class SqlFunctions
 
         /// <summary>
         /// <c>contains(column, search)</c>: true when the full-text-indexed <paramref name="column"/>
-        /// contains <paramref name="search"/>. Requires a provider that supports it (see
-        /// <see cref="ISqlDialect.SupportsFullText"/>).
+        /// contains <paramref name="search"/>. SQL providers must support
+        /// <see cref="ISqlDialect.SupportsFullText"/>. Valkey accepts one literal token in a mapped
+        /// <c>TEXT</c> field.
         /// </summary>
         public bool contains<T>(T? column, string? search) => default!;
 

@@ -58,7 +58,7 @@
 
 Вторая диаграмма показывает явное переиспользование: запрос один раз компилируется в [`IPreparedBufferedQueryCommand<TResult>`](xref:NextORM.Core.IPreparedBufferedQueryCommand`1), который можно выполнять повторно без обращения к неявному кэшу планов:
 
-![Явный Prepare: EntityBuilder → QueryCommand.PrepareBuffered() → GetPreparedQueryCommand → QueryPreparer → SqlBuilder, от которого идут две ветви — RowMapperFactory и CreateCommand, обе сливаются в IPreparedBufferedQueryCommand<TResult>; затем скомпилированная команда исполняется N раз через prepared.ToList(db)/First(db) → QueryExecutor → DbDataReader → строки результата, а QueryPlanStore обходится.](../assets/diagrams/nextorm-command-execution-prepared.svg)
+![Явная подготовка: EntityBuilder → QueryCommand.PrepareBuffered() → GetPreparedQueryCommand → QueryPreparer → SqlBuilder, от которого идут две ветви — RowMapperFactory и CreateCommand, обе сливаются в IPreparedBufferedQueryCommand<TResult>; затем скомпилированная команда исполняется N раз через prepared.ToList(db)/First(db) → QueryExecutor → DbDataReader → строки результата, а QueryPlanStore обходится.](../assets/diagrams/nextorm-command-execution-prepared.svg)
 
 ## В этом разделе
 

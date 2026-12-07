@@ -170,23 +170,24 @@ jobs:
           if-no-files-found: ignore
 
   aot:
-    # NativeAOT gate. Ordinary builds never produce the native binary and the harness skips itself
-    # in that case, so this job publishes the runner and runs the harness with
-    # NEXTORM_AOT_EVIDENCE=1, which turns the skip into a hard failure.
-    # Coverage is deliberately partial and documented in docs/infrastructure/05-nativeaot.md:
-    # .NET 10 / linux-x64 / SQLite scenarios plus extension component slices. The remaining
-    # providers, the compile-time query pipeline and the residual IL2xxx/IL3xxx diagnostics are
-    # tracked in #370; this job fails if the published binary stops starting or stops matching
-    # the JIT oracle.
+    name: Native AOT packages (${{ matrix.framework }})
+    # Exercise the shipped generators and runtime libraries through PackageReference.
+    # The representative SQL probes must match JIT. Warning cleanup is tracked in #454.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [net10.0, net11.0]
 
     steps:
       - uses: actions/checkout@v7
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 11.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
       # clang and the zlib headers ship with the GitHub-hosted Ubuntu image; apt-get is only a
       # fallback for image drift. When it is needed it has to retry: the runner's DNS lookup of
       # security.ubuntu.com fails intermittently ("Temporary failure resolving ...", exit 100),
@@ -208,24 +209,40 @@ jobs:
           done
           echo "::error::clang/zlib1g-dev could not be installed after 3 attempts"
           exit 1
-      - name: Restore dependencies
-        run: dotnet restore
-      - name: Publish the NativeAOT runner
+      - name: Pack and publish isolated consumers
+        env:
+          CONSUMER_FRAMEWORK: ${{ matrix.framework }}
         shell: bash
         run: |
-          set -o pipefail
-          dotnet publish tests/nextorm.aot.runner -c Release -r linux-x64 2>&1 \
-            | tee "$RUNNER_TEMP/aot-publish.log"
-      - name: Run the published native binary
+          python3 tools/integration/publish-aot-package-probes.py "$RUNNER_TEMP" \
+            "$CONSUMER_FRAMEWORK" "999.0.0-ci.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+      - name: Build the JIT comparison harness
+        run: dotnet build tests/nextorm.integration.tests -c Debug
+      - name: Compare native package consumers with JIT
         env:
           NEXTORM_AOT_EVIDENCE: "1"
-        run: dotnet test tests/nextorm.integration.tests --filter "FullyQualifiedName~AotNativeRunTests" --verbosity normal
-      - name: Upload the NativeAOT diagnostics
+        shell: bash
+        run: |
+          work_root=$(cat "$RUNNER_TEMP/nextorm-aot-root")
+          export NEXTORM_AOT_SQLITE_NATIVE="$work_root/native-sqlite/nextorm.aot.runner"
+          export NEXTORM_AOT_SQLPROBE_NATIVE="$work_root/native-server/nextorm.aot.sqlprobe"
+          export NEXTORM_AOT_SQLPROBE_JIT="$work_root/jit-server/nextorm.aot.sqlprobe.dll"
+          export NEXTORM_AOT_EVIDENCE_DIR="$work_root/evidence/sqlite"
+          export NEXTORM_AOT_SQLPROBE_EVIDENCE_DIR="$work_root/evidence/server"
+          mkdir -p "$work_root/evidence"
+          dotnet run --project tests/nextorm.integration.tests -c Debug --no-build -- \
+            -class NextORM.Integration.Tests.AotNativeRunTests \
+            -class NextORM.Integration.Tests.AotSqlProbeNativeServerTests \
+            -parallelMode none -culture invariant -failSkips -noColor \
+            -result-xml "$work_root/evidence/xunit.xml"
+      - name: Upload Native AOT diagnostics and results
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: aot-publish-log
-          path: ${{ runner.temp }}/aot-publish.log
+          name: aot-${{ matrix.framework }}
+          path: |
+            ${{ runner.temp }}/nextorm-aot.*/*.log
+            ${{ runner.temp }}/nextorm-aot.*/evidence/
           if-no-files-found: ignore
 
   publish:
@@ -265,6 +282,9 @@ jobs:
             src/nextorm.sqlite/nextorm.sqlite.csproj \
             src/nextorm.libsql/nextorm.libsql.csproj \
             src/nextorm.mongodb/nextorm.mongodb.csproj \
+            src/nextorm.file/nextorm.file.csproj \
+            src/nextorm.web/nextorm.web.csproj \
+            src/nextorm.valkey/nextorm.valkey.csproj \
             src/nextorm.sqlserver/nextorm.sqlserver.csproj \
             src/nextorm.postgres/nextorm.postgres.csproj \
             src/nextorm.mysql/nextorm.mysql.csproj \

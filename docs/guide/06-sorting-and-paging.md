@@ -482,7 +482,7 @@ as [`ToListAsync`](xref:NextORM.Core.EntityBuilderExtensions.ToListAsync``1(Next
 
 * [Querying and projections](../engine/index.md)
 * [Filtering (WHERE)](03-filtering-where.md)
-* [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md)
+* [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md)
 * [Provider overview](../connecting-providers/overview.md)
 
 ---

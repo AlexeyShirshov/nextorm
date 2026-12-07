@@ -19,8 +19,9 @@ Nextorm не создаёт объект результата для каждо�
 Если вы распределяете данные по нескольким серверам, в руководстве [«Шардирование и горизонтальное партиционирование»](guide/35-sharding-and-horizontal-partitioning.md)
 показано, как направлять операции чтения и записи по ключу шардирования.
 
-Если вы разрабатываете семантический поиск, в руководстве [«ИИ и векторный поиск»](guide/36-ai-and-vector-search.md)
-показано, как хранить эмбеддинги и находить ближайших соседей в PostgreSQL с pgvector или SQL Server 2025+.
+Для семантического поиска используйте `VectorSearch`: он находит ближайших соседей в PostgreSQL
+с pgvector, SQL Server 2025+ или в [существующем векторном индексе Valkey Search](guide/38-valkey-reader.md#найдите-ближайшие-векторы).
+Подробнее — в руководстве [«ИИ и векторный поиск»](guide/36-ai-and-vector-search.md).
 
 В PostgreSQL 19 можно [вставить строку или вернуть существующую](guide/17-insert-statement.md#postgresql-19-вставка-или-возврат-существующей-строки),
 [управлять обработкой NULL в оконных функциях](guide/11-window-functions.md#обработка-null-в-оконных-функциях-postgresql-19)
@@ -110,8 +111,16 @@ Nextorm не создаёт объект результата для каждо�
 
 - [Обзор провайдеров](connecting-providers/overview.md)
 - [SQLite](connecting-providers/sqlite.md)
+- [libSQL](connecting-providers/libsql.md) — выполнение SQL на удалённом сервере или работа с локальной репликой через совместимый сервер синхронизации.
 - [SQL Server](connecting-providers/sqlserver.md)
 - [PostgreSQL](connecting-providers/postgres.md)
+- [MySQL](connecting-providers/mysql.md)
+- [MariaDB](connecting-providers/mariadb.md)
+- [ClickHouse](connecting-providers/clickhouse.md)
+- [MongoDB](connecting-providers/mongodb.md) — чтение, вставка, обновление и удаление документов в коллекции, сопоставленной с типом C#.
+- [Valkey](connecting-providers/valkey.md) — чтение через существующий индекс Valkey Search.
+- [Файлы](connecting-providers/file.md) — запросы на чтение к локальным CSV-файлам и листам Excel (`.xlsx`).
+- [OData](connecting-providers/web.md) — запросы на чтение к сервисам OData v4.
 - [In-memory](connecting-providers/in-memory.md)
 
 ### Сравнения
@@ -123,7 +132,6 @@ Nextorm не создаёт объект результата для каждо�
 - [Глобальные фильтры запросов](advanced/query-filters.md)
 - [Интеграция с Entity Framework Core](advanced/integration-efcore.md)
 - [Ограничения и что вне области](advanced/limitations.md)
-- [Переход со встроенных операторов выбора экстремальной строки](advanced/select-where-extrema-native.md)
 - [Расширяемость: пользовательские SQL-диалекты и рендереры](advanced/extensibility.md)
 - [Краткий справочник API](advanced/api-reference.md)
 

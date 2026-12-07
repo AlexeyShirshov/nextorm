@@ -111,11 +111,25 @@ public static partial class RepositoryExtensions
         public EntityBuilder<TEntity> IgnoreFilters(IEnumerable<string> filterKeys, params Type[] entityTypes) =>
             repository.Query().IgnoreFilters(filterKeys, entityTypes);
 
+        /// <summary>Starts an exact nearest-neighbor query for the given vector.</summary>
+        public QueryCommand<VectorSearchResult<TEntity>> VectorSearch<TVector>(
+            Expression<Func<TEntity, TVector>> vectorSelector, TVector queryVector, VectorDistanceMetric metric, int topK)
+            where TVector : IVectorValue =>
+            repository.Query().VectorSearch(vectorSelector, queryVector, metric, topK);
+
         /// <summary>Starts a nearest-neighbor query for the given vector.</summary>
         public QueryCommand<VectorSearchResult<TEntity>> VectorSearch<TVector>(
             Expression<Func<TEntity, TVector>> vectorSelector, TVector queryVector, VectorDistanceMetric metric,
-            int topK, VectorSearchMode mode = VectorSearchMode.Exact)
+            int topK, VectorSearchMode mode)
             where TVector : IVectorValue =>
             repository.Query().VectorSearch(vectorSelector, queryVector, metric, topK, mode);
+
+        /// <summary>Projects the nearest rows and their distances without loading the entire entity.</summary>
+        public QueryCommand<TResult> VectorSearch<TVector, TResult>(
+            Expression<Func<TEntity, TVector>> vectorSelector, TVector queryVector, VectorDistanceMetric metric,
+            int topK, Expression<Func<TEntity, double?, TResult>> resultSelector,
+            VectorSearchMode mode)
+            where TVector : IVectorValue =>
+            repository.Query().VectorSearch(vectorSelector, queryVector, metric, topK, resultSelector, mode);
     }
 }

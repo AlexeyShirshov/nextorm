@@ -400,7 +400,7 @@ select id
 ```
 
 Runtime parameters are named `norm_p{index}`; the value `42` is bound to `norm_p0` by the terminal.
-See [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md) for the lifetime rules.
+See [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md) for the lifetime rules.
 
 A captured local is registered **once per statement**, no matter how many times it appears or which
 source it lives in. A local referenced twice in a `WHERE` over a join projection shares a single

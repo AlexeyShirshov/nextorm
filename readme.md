@@ -24,21 +24,26 @@ without requiring an entity class.
 * **Zero materialization** — read directly from a `DbDataReader` or
   [stream JSON or CSV](https://alexeyshirshov.github.io/nextorm/guide/30-streaming-data.html)
   without creating a result object for each row.
-* **Six database engines** — SQLite, SQL Server, PostgreSQL, MySQL, MariaDB, ClickHouse, plus a built-in in-memory provider.
+* **Data source providers** — SQL providers for SQLite, libSQL, SQL Server, PostgreSQL, MySQL,
+  MariaDB, and ClickHouse; document operations for MongoDB; read-only queries for Valkey Search,
+  local CSV and Excel files, and OData v4 services; and a built-in in-memory provider.
 * **PostgreSQL 19** — use [`INSERT … ON CONFLICT DO SELECT`](https://alexeyshirshov.github.io/nextorm/guide/17-insert-statement.html#postgresql-19-insert-or-return-an-existing-row)
   to insert or return an existing row, set `IGNORE NULLS` or `RESPECT NULLS` on supported
   window functions, and export JSON with native `COPY`.
 * **Sharding** — [route reads and writes by shard key](https://alexeyshirshov.github.io/nextorm/guide/35-sharding-and-horizontal-partitioning.html)
   to tables or schemas across database servers.
 * **Vector search** — use the same [`VectorSearch` API](https://alexeyshirshov.github.io/nextorm/guide/36-ai-and-vector-search.html)
-  for nearest-neighbor queries on PostgreSQL with pgvector and SQL Server 2025+, with exact
-  and approximate modes depending on your database setup.
+  for nearest-neighbor queries on PostgreSQL with pgvector, SQL Server 2025+, and
+  [Valkey Search](https://alexeyshirshov.github.io/nextorm/guide/38-valkey-reader.html#find-the-nearest-vectors).
+  Valkey reads from an existing vector index. Exact and approximate search depend on the provider
+  and index setup.
 * **Extensible without forking** — public query components (`IQueryComponent` + `WithComponent`),
   global query filters, value converters, SQL functions, interceptors, custom dialects and renderers.
   No `InternalsVisibleTo`, no translator registry and no global mutable state.
 * **NativeAOT** — enable `PublishAot=true` without a separate compiled model or manual query
-  registration. Representative scenarios are verified for all six database providers on
-  .NET 11 `linux-x64`, and 40 SQLite scenarios also pass on Windows `win-x64`; see the
+  registration. Representative scenarios are verified for SQLite, PostgreSQL, SQL Server, MySQL,
+  MariaDB, and ClickHouse on .NET 11 `linux-x64`. On Windows `win-x64`, 40 SQLite scenarios
+  also pass. See the
   [NativeAOT guide](https://alexeyshirshov.github.io/nextorm/infrastructure/05-nativeaot.html).
 
 ## Installation
@@ -50,15 +55,22 @@ dotnet add package nextorm.sqlite   # pick one provider
 
 Package Manager Console equivalent: `Install-Package nextorm`.
 
+Choose a provider package for your data source:
+
 | Package | Provider | Driver |
 |---|---|---|
 | `nextorm` | Core engine + in-memory provider | — |
 | `nextorm.sqlite` | SQLite | `Microsoft.Data.Sqlite` |
+| `nextorm.libsql` | [libSQL: remote SQL or a local replica](docs/connecting-providers/libsql.md) | `Turso.Data.Sqlite.Provider` |
 | `nextorm.sqlserver` | SQL Server | `Microsoft.Data.SqlClient` |
 | `nextorm.postgres` | PostgreSQL | `Npgsql` |
 | `nextorm.mysql` | MySQL | `MySqlConnector` |
 | `nextorm.mariadb` | MariaDB | `MySqlConnector` |
 | `nextorm.clickhouse` | ClickHouse | `ClickHouse.Driver` |
+| `nextorm.mongodb` | [MongoDB: basic document operations](docs/connecting-providers/mongodb.md) | `MongoDB.Driver` |
+| `nextorm.valkey` | [Valkey: read through an existing Search index](docs/connecting-providers/valkey.md) | `Valkey.Glide` |
+| `nextorm.file` | [Files: read local CSV and Excel worksheets](docs/connecting-providers/file.md) | No external driver |
+| `nextorm.web` | [OData v4: read from a web service](docs/connecting-providers/web.md) | `Microsoft.OData.Core` |
 | `nextorm.extensions` | Query components: `SelectWhereMin`/`SelectWhereMax`, `SelectGroup`/`SelectGroupHaving` | — |
 | `nextorm.entityframeworkcore` | EF Core integration: `db.CreateNextOrmContext()` over an existing `DbContext` | `Microsoft.EntityFrameworkCore.Relational` |
 
@@ -106,7 +118,7 @@ Avoid rebuilding a query plan on every execution in two independent ways: the **
 (used automatically by the terminal methods) and the explicit
 preparation methods `PrepareBuffered()` and `PrepareStreaming()`, which return separate interfaces.
 They differ in cost, lifetime and thread-safety rules — see
-[Query reuse: cache vs Prepare](https://alexeyshirshov.github.io/nextorm/engine/03-plan-cache-and-reuse.html).
+[Plan cache and reuse](https://alexeyshirshov.github.io/nextorm/engine/03-plan-cache-and-reuse.html).
 
 ## Extensibility
 
@@ -173,7 +185,7 @@ BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`). End-to-end suite
 **1.1.2-14-g33b0c4cca4d0**. Each method name links to its BenchmarkDotNet report, and the **Code** column
 links to the benchmark source in this repository — the exact code behind the row. The twelve feature rows are
 the basic-feature scenarios (Category A in the [comparison
-article](https://alexeyshirshov.github.io/nextorm/comparisons/benchmarks.html)): Nextorm through `Prepare()`
+article](https://alexeyshirshov.github.io/nextorm/comparisons/benchmarks.html)): explicitly prepared Nextorm queries
 against the compiled form of EF Core and linq2db and raw Dapper, ten queries per iteration, so each cell there
 is the per-query mean. Those rows come from the Category A suite run on **1.1.2-14-g33b0c4cca4d0**. Batch
 execution (network) shows the total mean time for two primary-key reads over PostgreSQL TCP. Nextorm uses a
@@ -213,6 +225,9 @@ The full comparison — capabilities and benchmarks, with methodology — is in 
 
 Stable. The packages target .NET 10 and .NET 11. Package validation checks public API compatibility
 against a published baseline.
+
+<!-- test-summary:start -->
+<!-- test-summary:end -->
 
 ## Contributing
 

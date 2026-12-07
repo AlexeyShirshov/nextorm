@@ -15,7 +15,8 @@ Rows are ordered by area — querying, types and mapping, provider functions, wr
 tooling. The **Total** row counts yes / partial / no entries in each column (`n/a` is excluded, and
 the provider list is not scored). This is an unweighted inventory, not a suitability score: choose
 by the features your application requires and the limits of its target provider. For per-engine API
-breadth, see [Provider features](provider-features.md).
+breadth, see [Provider features](provider-features.md). The EF Core provider list includes examples
+from Microsoft and other maintainers; check the linked catalog for major-version compatibility.
 
 | Area | Nextorm | linq2db | EF Core |
 |---|---|---|---|
@@ -100,7 +101,7 @@ breadth, see [Provider features](provider-features.md).
 | Migrations | no | partial (schema API; migrations via third-party) | yes |
 | Database-first scaffolding | partial ([separate tool](../advanced/schema-scaffolding.md): CLI for SQLite, PostgreSQL, MySQL, MariaDB, and SQL Server; generator from supplied metadata for ClickHouse) | yes ([CLI and T4](https://github.com/linq2db/docs/blob/master/source/articles/CLI.md)) | yes ([CLI and Visual Studio Package Manager Console](https://learn.microsoft.com/en-us/ef/core/managing-schemas/scaffolding/)) |
 | EF Core integration | yes (read-only MVP, `nextorm.entityframeworkcore`) | yes (`linq2db.EntityFrameworkCore`) | n/a |
-| Providers | SQL Server, PostgreSQL, MySQL, MariaDB, SQLite, ClickHouse, in-memory | SQL Server, PostgreSQL, MySQL/MariaDB, SQLite, Oracle, Firebird, DB2, SAP HANA, Informix, Sybase, Access, SQL CE, ClickHouse, DuckDB, Ydb | SQL Server, PostgreSQL, MySQL, SQLite, Oracle, and more |
+| Providers | SQL Server, PostgreSQL, MySQL, MariaDB, SQLite, ClickHouse, [libSQL (remote SQL and local replicas)](../connecting-providers/libsql.md), [MongoDB (basic document operations)](../connecting-providers/mongodb.md), read-only [Valkey Search](../connecting-providers/valkey.md), [CSV/XLSX](../connecting-providers/file.md), and [OData v4](../connecting-providers/web.md), plus built-in in-memory queries | SQL Server, PostgreSQL, MySQL/MariaDB, SQLite, Oracle, Firebird, DB2, SAP HANA, Informix, Sybase, Access, SQL CE, ClickHouse, DuckDB, YDB; see [linq2db 6.5.1 provider families](https://github.com/linq2db/linq2db/blob/v6.5.1/Source/LinqToDB.CLI/SKILL.md#supported-provider-families) | SQL Server/Azure SQL, SQLite, Azure Cosmos DB for NoSQL, and in-memory from Microsoft; PostgreSQL, MySQL/MariaDB, Oracle, and [MongoDB](https://www.mongodb.com/docs/entity-framework/current/) from other maintainers; see the [EF Core provider catalog](https://learn.microsoft.com/en-us/ef/core/providers/) |
 | `SelectMany` / `GroupJoin` | partial (in-memory only; SQL providers reject) | yes (SQL translation) | yes |
 | In-memory provider (query-only, registered CLR datasets) | yes | no | partial |
 | Connection lifecycle (`IConnectionManager`: supplied vs owned, reuse, disposal) | yes | yes | yes |
@@ -138,8 +139,9 @@ The matrix shows which APIs differ and which constructs both libraries cover:
   navigation, with global query filters applied to children at every level.
 - An EF Core integration package (`nextorm.entityframeworkcore`) sharing the EF connection, model mapping and
   transaction.
-- **Zero-config NativeAOT migration.** In the verified surface—all six providers on .NET 11 /
-  `linux-x64`—the only consumer change is `PublishAot=true`. No compiled model, precompilation step,
+- **Zero-config NativeAOT migration.** For the tested providers (SQLite, PostgreSQL, SQL Server,
+  MySQL, MariaDB, and ClickHouse) on .NET 11 `linux-x64`, the only consumer change is
+  `PublishAot=true`. No compiled model, precompilation step,
   analyzer/interceptor opt-in, entity or query registration, linker descriptor, or root is needed.
   EF Core requires a compiled model and interceptor-based query precompilation, and rejects
   dynamically
@@ -209,9 +211,6 @@ These scope differences affect how you write and deploy an application:
 - **Change tracking and identity map**: every write stays an explicit command; there is no `SaveChanges` and
   no automatic change tracking. linq2db also uses explicit writes; optimistic locking doesn't imply
   change tracking or an identity map.
-- **Provider breadth**: beyond the providers both ship, linq2db additionally covers Oracle, Firebird, DB2,
-  SAP HANA, Informix, Sybase, Access, SQL CE, DuckDB and Ydb, while Nextorm adds an in-memory object context
-  and separate MySQL/MariaDB providers.
 - **DDL / schema management**: linq2db ships `CreateTable`/`DropTable` and a schema API; Nextorm mutates the
   schema only through `CREATE TABLE AS SELECT` — ad-hoc DDL goes through `ExecuteRaw` (out of scope).
 

@@ -104,6 +104,7 @@ public class DataContextBuilder
     /// per-command <c>QueryCommand.Cache</c> flag is never mutated.
     /// </summary>
     public bool QueryCacheEnabled { get; private set; } = true;
+
     // public bool CacheQueryCommand { get; set; } = true;
     // public bool CacheExpressions { get; set; } = true;
 

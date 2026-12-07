@@ -124,8 +124,29 @@ public sealed class BulkInsertBuilder<TEntity>
     /// </summary>
     /// <param name="rows">The rows about to be written.</param>
     /// <exception cref="QueryFilterException">A written row violates an active filter.</exception>
-    internal void ValidateRows(IReadOnlyList<TEntity> rows)
-        => QueryFilterValidator.ValidateEntities(rows, _filterScope, _dataContext, "BULK INSERT");
+    internal void ValidateRows(IReadOnlyList<TEntity> rows) => ValidateRows(rows, null);
+
+    internal void ValidateRows(IReadOnlyList<TEntity> rows, IDataContext? validationContext)
+    {
+        if (rows.Count == 0)
+            return;
+
+        var dataContext = validationContext ?? _dataContext;
+        var fill = QueryFilterValidator.CreateEntityFiller<TEntity>(_metadata.Properties, _filterScope, dataContext, _keepIdentity);
+        if (fill is null)
+        {
+            QueryFilterValidator.ValidateEntities(rows, _filterScope, dataContext, "BULK INSERT");
+            return;
+        }
+
+        var check = QueryFilterValidator.CreateEntityCheck<TEntity>(_filterScope, dataContext, "BULK INSERT");
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            fill(row);
+            check?.Invoke(row);
+        }
+    }
 
     /// <summary>The mapped entity metadata; used by the returning builder.</summary>
     internal IEntityMetadata Metadata => _metadata;
@@ -245,12 +266,20 @@ public sealed class BulkInsertBuilder<TEntity>
     /// <returns>The validated rows.</returns>
     /// <exception cref="InvalidOperationException">No synchronous source was supplied.</exception>
     /// <exception cref="QueryFilterException">A row violates an active filter.</exception>
-    internal IReadOnlyList<TEntity> ValidateAndMaterializeSync()
+    internal IReadOnlyList<TEntity> ValidateAndMaterializeSync() => ValidateAndMaterializeSync(null);
+
+    internal IReadOnlyList<TEntity> ValidateAndMaterializeSync(IDataContext? validationContext)
     {
         EnsureSyncSource();
         var rows = MaterializeSync();
-        ValidateRows(rows);
+        ValidateRows(rows, validationContext);
         return rows;
+    }
+
+    internal IReadOnlyList<TEntity> CaptureSyncSnapshot()
+    {
+        EnsureSyncSource();
+        return _syncSource!.ToArray();
     }
 
     /// <summary>
@@ -598,6 +627,9 @@ public sealed class BulkInsertBuilder<TEntity>
         var columns = WritableColumns();
         var dialect = ((DataContext)_dataContext).Dialect;
         var check = QueryFilterValidator.CreateEntityCheck<TEntity>(_filterScope, _dataContext, "BULK INSERT");
+        var fill = QueryFilterValidator.CreateEntityFiller<TEntity>(_metadata.Properties, _filterScope, _dataContext, _keepIdentity);
+        if (fill is not null)
+            check = fill + check;
         await foreach (var entity in source.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             check?.Invoke(entity);

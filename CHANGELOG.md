@@ -1,5 +1,41 @@
 # Release notes
 
+## 1.1.4
+
+Nextorm 1.1.4 adds the Valkey provider, packages the File and Web providers,
+adds SQL Server spatial support, and introduces process-wide raw SQL
+restrictions and entity access authorization. Packages target .NET 10 and .NET 11.
+
+### Added
+
+- **Valkey provider.** Use `nextorm.valkey` to query indexed documents,
+  run full-text predicates, and perform vector search
+  ([#310](https://github.com/AlexeyShirshov/nextorm/issues/310)).
+- **File and OData provider packages.** Configure CSV/XLSX with `UseCsv` or
+  `UseXlsx` via `nextorm.file` ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50))
+  and OData v4 with `UseOData` via `nextorm.web`
+  ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)), including
+  OData read batches and per-query POST requests. Both providers use the
+  standard `DataContext`, `From<T>()`, and `QueryCommand<T>` APIs.
+- **Entity access authorization and raw SQL prohibition.** Call
+  `DataContext.ConfigureRawSqlPolicy(disallowRawSql: true)` at startup to
+  prohibit raw SQL process-wide, and implement `IEntityAccessInterceptor` to
+  authorize `(entityType, operation)` pairs before SQL execution. See
+  [Entity access authorization](docs/advanced/entity-access.md) and
+  [Disable raw SQL execution](docs/guide/14-raw-sql.md#disable-raw-sql-execution)
+  ([#451](https://github.com/AlexeyShirshov/nextorm/issues/451)).
+- **SQL Server spatial support.** Added SQL Server spatial type support and
+  preserved scalar `NULL` semantics
+  ([#446](https://github.com/AlexeyShirshov/nextorm/issues/446)).
+- **Global query filter values on insert.** Insert operations can now populate
+  entity values from global query filters.
+
+### Fixed
+
+- Preserved the fast raw-shape preparation cache path for named sources and
+  enforced `TimeOnly` projection refusals on compiled scalar `First`/`Single`
+  paths.
+
 ## 1.1.3
 
 Nextorm 1.1.3 adds libSQL and MongoDB providers, read-only queries over local
@@ -18,11 +54,11 @@ Packages target .NET 10 and .NET 11.
   ([#411](https://github.com/AlexeyShirshov/nextorm/issues/411)).
 - **Local CSV and Excel queries.** Use `FileContext` to filter, sort, and stream
   typed rows from a UTF-8 CSV file or a named `.xlsx` worksheet. See
-  [Query a local CSV or Excel file](docs/guide/30-streaming-data.md#query-a-local-csv-or-excel-file)
+  [Query a local CSV or Excel file](docs/guide/39-file-queries.md)
   ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)).
 - **OData v4 queries.** Use `WebContext` to read mapped entity sets and send
   filters, projections, paging, navigation expansions, and search to the
-  service. See [Query an OData service with WebContext](docs/guide/30-streaming-data.md#query-an-odata-service-with-webcontext)
+  service. See [Query an OData service](docs/guide/40-odata-queries.md)
   ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
 - **PostgreSQL insert conflict handling.** Call `OnConflictDoNothing()` on
   `InsertBuilder` with a `VALUES` or `SELECT` source. `Returning()` yields
@@ -99,7 +135,7 @@ and adds SQL Server change capture. Packages target .NET 10 and .NET 11.
 - For SQL queries that use `SelectWhereMinOld` or `SelectWhereMaxOld`, install `nextorm.extensions`
   and switch to `SelectWhereMin` or `SelectWhereMax`. The replacements don't support the
   in-memory provider. The old dialect hooks are also removed. See the
-  [extreme-row migration guide](docs/advanced/select-where-extrema-native.md).
+  [migration notes in Extensions package](docs/advanced/extensions-package.md#migrate-from-the-built-in-operators).
 - PostgreSQL `crc32` and `crc32c` return `long?` instead of `int?` to preserve the full checksum
   range. Recompile callers and update typed projections. These functions require an explicitly
   configured PostgreSQL 18 or later. See [PostgreSQL checksums](docs/scalar-functions/01-string-functions.md#postgresql-checksums).

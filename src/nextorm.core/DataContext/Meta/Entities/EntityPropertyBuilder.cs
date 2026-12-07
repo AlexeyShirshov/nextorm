@@ -249,6 +249,8 @@ public class EntityPropertyBuilder<T>
         return this;
     }
 
+    internal Func<PropertyInfo, object>? BuildProviderMetadata { get; set; }
+
     /// <summary>
     /// Resolves the selected property's <see cref="PropertyInfo"/> and produces its mapping metadata.
     /// </summary>
@@ -263,7 +265,8 @@ public class EntityPropertyBuilder<T>
         if (_isDynamicColumnsStore)
         {
             if (_columnName is not null || _converter is not null || _jsonOptions is not null || _rangeColumns is not null
-                || _isKey || _isIdentity || _isComputed || _collation is not null || _decimalPrecision is not null)
+                || _isKey || _isIdentity || _isComputed || _collation is not null || _decimalPrecision is not null
+                || BuildProviderMetadata is not null)
                 throw new InvalidOperationException($"The dynamic-columns store property '{pi.Name}' cannot also declare a column mapping.");
             if (pi.GetSetMethod() is null)
                 throw new InvalidOperationException($"The dynamic-columns store property '{pi.Name}' must have a public setter.");
@@ -282,7 +285,7 @@ public class EntityPropertyBuilder<T>
         if (_rangeColumns is not null && !RangeTypeFacts.IsRange(pi.PropertyType))
             throw new InvalidOperationException($"Property '{pi.Name}' is mapped with RangeColumns but its type {pi.PropertyType} is not Range<T>.");
         DecimalPrecisionRules.Validate(converter?.ProviderType ?? pi.PropertyType, pi.Name, _decimalPrecision, _decimalScale);
-        var r = new PropertyMetadata() { ColumnName = _rangeColumns?.LowerColumn ?? _columnName ?? pi.Name, PropertyInfo = pi, IsColumnNameAuto = _rangeColumns is null && _columnName is null, IsKey = _isKey, IsIdentity = _isIdentity, IsComputed = _isComputed, DurationUnit = _durationUnit, DurationPrecision = _durationPrecision, DecimalPrecision = _decimalPrecision, DecimalScale = _decimalScale, Collation = _collation, Converter = converter, RangeColumns = _rangeColumns };
+        var r = new PropertyMetadata() { ColumnName = _rangeColumns?.LowerColumn ?? _columnName ?? pi.Name, PropertyInfo = pi, IsColumnNameAuto = _rangeColumns is null && _columnName is null, IsKey = _isKey, IsIdentity = _isIdentity, IsComputed = _isComputed, DurationUnit = _durationUnit, DurationPrecision = _durationPrecision, DecimalPrecision = _decimalPrecision, DecimalScale = _decimalScale, Collation = _collation, Converter = converter, RangeColumns = _rangeColumns, ProviderMetadata = BuildProviderMetadata?.Invoke(pi) };
         return r;
     }
 

@@ -701,7 +701,7 @@ with recent as (select id
 * эквивалентный рекурсивный CTE, построенный снова, переиспользует кэшированный план
   (`PlanCacheTests.RecursiveCte_FreshCommand_ShouldReuseCachedPlan`).
 
-См. [Переиспользование запросов: кэш против Prepare](../engine/03-plan-cache-and-reuse.md) о времени жизни и правилах
+См. [Кэш планов и переиспользование](../engine/03-plan-cache-and-reuse.md) о времени жизни и правилах
 инвалидации кэша планов.
 
 ## Модифицирующий CTE (PostgreSQL)
@@ -821,7 +821,7 @@ Write-CTE документируется вместе с поверхность�
 * [Операции над множествами](08-set-operations.md) — [`UnionAll`](xref:NextORM.Core.QueryCommand`1.UnionAll``1(NextORM.Core.QueryCommand{``0})) и другие, используются для построения рекурсивного тела.
 * [Соединения](04-joins.md) — соединение CTE с таблицей, как в `CommonTestSuite.Cte.cs`.
 * [Необработанный SQL](14-raw-sql.md) — когда вся инструкция написана вручную.
-* [Переиспользование запросов: кэш против Prepare](../engine/03-plan-cache-and-reuse.md) — как кэшируются планы CTE.
+* [Кэш планов и переиспользование](../engine/03-plan-cache-and-reuse.md) — как кэшируются планы CTE.
 
 ---
 

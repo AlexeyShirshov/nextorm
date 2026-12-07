@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>nextorm.valkey</PackageId>
+    <Title>Nextorm Valkey provider</Title>
+    <Description>Read-only Nextorm queries over existing Valkey Search indexes.</Description>
+    <PackageTags>$(PackageTags);valkey;search</PackageTags>
+    <!-- New package: retain cross-target validation, but there is no published baseline yet. -->
+    <PackageValidationBaselineVersion />
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
+    <PackageReference Include="Valkey.Glide" />
+    <InternalsVisibleTo Include="nextorm.valkey.tests" />
+    <None Include="readme.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

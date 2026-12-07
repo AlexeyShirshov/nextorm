@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>nextorm.file</PackageId>
+    <Title>Nextorm file provider</Title>
+    <Description>Read-only Nextorm queries over local CSV files and XLSX worksheets.</Description>
+    <PackageTags>$(PackageTags);csv;xlsx;excel</PackageTags>
+    <PackageValidationBaselineVersion />
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../nextorm.core/nextorm.core.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" Condition="'$(DocFxMetadata)' != 'true'" />
+    <InternalsVisibleTo Include="nextorm.core.tests" />
+    <None Include="readme.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

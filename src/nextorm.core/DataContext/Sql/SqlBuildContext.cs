@@ -108,6 +108,29 @@ internal readonly record struct SqlBuildContext
     internal IEntityMetadataProvider? MetadataProvider { get; init; }
 
     /// <summary>
+    /// The database context that is preparing or rendering this statement, when available. A deferred
+    /// bulk-insert CTE materializes its source against this context so the executing context's
+    /// properties and row filters (not the composition context's) govern the values.
+    /// </summary>
+    internal DataContext? ExecutionContext { get; init; }
+
+    /// <summary>
+    /// Preparation-time source snapshots captured when a deferred bulk-insert CTE was prepared on a
+    /// context without an entity access interceptor. Execution on any context validates row filters
+    /// against the executing context using these snapshots instead of re-enumerating the source.
+    /// </summary>
+    internal IReadOnlyDictionary<CteMutation, object>? BulkCteSnapshots { get; init; }
+
+    /// <summary>
+    /// Renders a deferred bulk-insert CTE body from its value-free shape instead of materializing the
+    /// application's source. Set only for the throwaway standalone read plan of a lazy temporary-source
+    /// batch: that plan contributes its result mapper, while the batch render owns the real body and
+    /// the one authorized source read. Keeping the shape render free of source enumeration prevents a
+    /// second read and a second decision demand for the same execution.
+    /// </summary>
+    internal bool DeferBulkBodyMaterialization { get; init; }
+
+    /// <summary>
     /// The render-local capture of planner-owned parameter occurrences, or <see langword="null"/> when
     /// the render is not producing a template (parameter extraction, caller-owned text). Carried through
     /// every derived context and visitor so an emission anywhere in the render records into the same

@@ -39,13 +39,16 @@ namespace NextORM.Core;
 /// </example>
 public static class BatchExtensions
 {
-    /// <summary>Starts a batch on a database-backed context.</summary>
+    /// <summary>Starts a batch on a context that supports batching.</summary>
     /// <param name="context">The context that executes the batch.</param>
     /// <returns>A builder for the batch's statements.</returns>
-    /// <exception cref="NotSupportedException">The context cannot execute batches (the in-memory context).</exception>
+    /// <exception cref="NotSupportedException">The context cannot execute batches.</exception>
     public static BatchBuilder CreateBatchBuilder(this IDataContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+
+        if (context is ISourceReadBatch source)
+            return new BatchBuilder(context, source);
 
         if (context is not IBatchExecutor executor)
             throw new NotSupportedException(
@@ -55,18 +58,25 @@ public static class BatchExtensions
     }
 }
 
+internal interface ISourceReadBatch
+{
+    Task<BatchResult> ExecuteReadBatch(IReadOnlyList<BatchStepSpec> steps, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// Collects the statements of a batch: side-effecting statements (materialisations and DML) followed by
 /// one or more result-bearing queries. A single result can be added with the terminal
 /// <see cref="Query{TResult}(QueryCommand{TResult})"/>; several results can be added with <see cref="AddQuery{TResult}"/> and
 /// then materialised together with <see cref="Execute"/> (one network round trip, every result set
 /// read eagerly). Every statement is rendered with one shared parameter sequence (captured variables are
-/// prefixed per statement), so placeholder names never collide.
-/// </summary>
+    /// prefixed per statement), so placeholder names never collide.
+    /// </summary>
+    /// <remarks>Read-only providers can support asynchronous buffered query batches without SQL or side effects.</remarks>
 public sealed partial class BatchBuilder
 {
     private readonly IDataContext _context;
-    private readonly IBatchExecutor _executor;
+    private readonly IBatchExecutor? _executor;
+    private readonly ISourceReadBatch? _source;
     private readonly List<BatchStepSpec> _steps = new();
     private readonly List<Func<BatchPlan, IBatchResultMaterializer>> _resultFactories = new();
     private readonly Dictionary<string, CaptureRegistration> _captures = new(StringComparer.Ordinal);
@@ -78,6 +88,15 @@ public sealed partial class BatchBuilder
         _context = context;
         _executor = executor;
     }
+
+    internal BatchBuilder(IDataContext context, ISourceReadBatch source)
+    {
+        _context = context;
+        _source = source;
+    }
+
+    private IBatchExecutor Executor => _executor ?? throw new NotSupportedException(
+        "This provider supports read-only batches through asynchronous execution.");
 
     /// <summary>
     /// Adds a persistent <c>CREATE TABLE ... AS SELECT</c> materialisation to the batch.
@@ -451,7 +470,8 @@ public sealed partial class BatchBuilder
         _steps.Add(BatchStepSpec.ForResult(query));
         _hasResult = true;
         _terminalQueryUsed = true;
-        return new BatchQuery<TResult>(_executor, _steps.ToArray());
+        return _source is { } source ? new BatchQuery<TResult>(source, _steps.ToArray()) :
+            new BatchQuery<TResult>(Executor, _steps.ToArray());
     }
 
     /// <summary>
@@ -494,9 +514,12 @@ public sealed partial class BatchBuilder
         _steps.Add(BatchStepSpec.ForResult(query));
         _hasResult = true;
 
-        var index = _resultFactories.Count;
-        _resultFactories.Add(plan =>
-            new BatchResultMaterializer<TResult>(_executor.BuildBatchMapper<TResult>(plan, index)));
+        if (_source is null)
+        {
+            var index = _resultFactories.Count;
+            _resultFactories.Add(plan =>
+                new BatchResultMaterializer<TResult>(Executor.BuildBatchMapper<TResult>(plan, index)));
+        }
 
         return this;
     }
@@ -513,13 +536,15 @@ public sealed partial class BatchBuilder
     public string ToSql()
     {
         RequireExecutable();
-        return _executor.RenderBatch(_steps).ToSql();
+        return Executor.RenderBatch(_steps).ToSql();
     }
 
     /// <summary>
     /// Prepares the batch and its result mappers for repeated, buffered execution.
     /// Captured values are evaluated during preparation; use indexed <see cref="SqlFunctions"/>
     /// parameters in result queries for values that change between executions.
+    /// A result query carrying a deferred bulk-insert CTE is rendered per execution with a fresh
+    /// decision; captured values outside that source remain those evaluated during preparation.
     /// </summary>
     /// <returns>A prepared batch bound to this data context.</returns>
     /// <exception cref="InvalidOperationException">No result-bearing query was added, or the batch was ended with <see cref="Query{TResult}(QueryCommand{TResult})"/>.</exception>
@@ -528,8 +553,9 @@ public sealed partial class BatchBuilder
     {
         RequireExecutable();
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
-        var plan = _executor.RenderPreparedBatch(_steps);
-        return new PreparedBatch(_executor, plan, BuildMaterializers(plan));
+        var steps = _steps.ToArray();
+        var plan = Executor.RenderPreparedBatch(steps);
+        return new PreparedBatch(Executor, steps, plan, BuildMaterializers(plan));
     }
 
     /// <summary>
@@ -544,7 +570,7 @@ public sealed partial class BatchBuilder
     {
         RequireExecutable();
         var (plan, materializers) = PrepareExecution();
-        return _executor.ExecuteBatchResults(plan, materializers);
+        return Executor.ExecuteBatchResults(plan, materializers);
     }
 
     /// <summary>
@@ -559,14 +585,16 @@ public sealed partial class BatchBuilder
     public async Task<BatchResult> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         RequireExecutable();
+        if (_source is { } source)
+            return await source.ExecuteReadBatch(_steps.ToArray(), cancellationToken).ConfigureAwait(false);
         var (plan, materializers) = PrepareExecution();
-        return await _executor.ExecuteBatchResultsAsync(plan, materializers, cancellationToken).ConfigureAwait(false);
+        return await Executor.ExecuteBatchResultsAsync(plan, materializers, cancellationToken).ConfigureAwait(false);
     }
 
     private (BatchPlan Plan, IBatchResultMaterializer[] Materializers) PrepareExecution()
     {
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
-        var plan = _executor.RenderBatch(_steps);
+        var plan = Executor.RenderBatch(_steps);
         return (plan, BuildMaterializers(plan));
     }
 
@@ -596,6 +624,7 @@ public sealed partial class BatchBuilder
 
     private BatchBuilder AddCreateTable(string name, QueryCommand source, bool temporary, CreateTableOptions? options)
     {
+        _ = Executor;
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(source);
         if (_hasResult)
@@ -616,6 +645,7 @@ public sealed partial class BatchBuilder
 
     private void RequireMutationSlot(IDataContext context, string parameterName)
     {
+        _ = Executor;
         if (_hasResult)
             throw new InvalidOperationException("A result-bearing query has already been added; add mutations before Query()/AddQuery().");
 
@@ -1097,7 +1127,8 @@ internal sealed class BatchResultMaterializer<TResult> : IBatchResultMaterialize
 /// <typeparam name="TResult">The projected row type.</typeparam>
 public sealed class BatchQuery<TResult>
 {
-    private readonly IBatchExecutor _executor;
+    private readonly IBatchExecutor? _executor;
+    private readonly ISourceReadBatch? _source;
     private readonly IReadOnlyList<BatchStepSpec> _steps;
 
     internal BatchQuery(IBatchExecutor executor, IReadOnlyList<BatchStepSpec> steps)
@@ -1105,6 +1136,15 @@ public sealed class BatchQuery<TResult>
         _executor = executor;
         _steps = steps;
     }
+
+    internal BatchQuery(ISourceReadBatch source, IReadOnlyList<BatchStepSpec> steps)
+    {
+        _source = source;
+        _steps = steps;
+    }
+
+    private IBatchExecutor Executor => _executor ?? throw new NotSupportedException(
+        "This provider supports read-only batches through asynchronous execution.");
 
     /// <summary>Renders the whole batch (statements joined with <c>;</c>) without executing it.</summary>
     /// <returns>The rendered SQL text.</returns>
@@ -1115,14 +1155,16 @@ public sealed class BatchQuery<TResult>
     /// Prepares the batch and its result mapper for repeated execution.
     /// Captured values are evaluated during preparation; use indexed <see cref="SqlFunctions"/>
     /// parameters in the result query for values that change between executions.
+    /// A result query carrying a deferred bulk-insert CTE is rendered per execution with a fresh
+    /// decision; captured values outside that source remain those evaluated during preparation.
     /// </summary>
     /// <returns>A prepared batch query bound to this data context.</returns>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public PreparedBatchQuery<TResult> Prepare()
     {
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
-        var plan = _executor.RenderPreparedBatch(_steps);
-        return new PreparedBatchQuery<TResult>(_executor, plan, _executor.BuildBatchMapper<TResult>(plan));
+        var plan = Executor.RenderPreparedBatch(_steps);
+        return new PreparedBatchQuery<TResult>(Executor, _steps, plan, Executor.BuildBatchMapper<TResult>(plan));
     }
 
     /// <summary>Executes the batch and materialises the result rows.</summary>
@@ -1131,7 +1173,7 @@ public sealed class BatchQuery<TResult>
     public List<TResult> ToList()
     {
         var (plan, mapper) = PrepareExecution();
-        return _executor.ExecuteBatch(plan, mapper);
+        return Executor.ExecuteBatch(plan, mapper);
     }
 
     /// <summary>Asynchronously executes the batch and materialises the result rows.</summary>
@@ -1140,9 +1182,14 @@ public sealed class BatchQuery<TResult>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public Task<List<TResult>> ToListAsync(CancellationToken cancellationToken = default)
     {
+        if (_source is { } source)
+            return ReadSource(source, cancellationToken);
         var (plan, mapper) = PrepareExecution();
-        return _executor.ExecuteBatchAsync(plan, mapper, cancellationToken);
+        return Executor.ExecuteBatchAsync(plan, mapper, cancellationToken);
     }
+
+    private async Task<List<TResult>> ReadSource(ISourceReadBatch source, CancellationToken token) =>
+        (await source.ExecuteReadBatch(_steps, token).ConfigureAwait(false)).Read<TResult>().ToList();
 
     /// <summary>
     /// Streams the batch's result rows. The underlying reader stays open for the whole batch, so the
@@ -1153,18 +1200,29 @@ public sealed class BatchQuery<TResult>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public IAsyncEnumerable<TResult> ToAsyncEnumerable(CancellationToken cancellationToken = default)
     {
+        if (Executor is DataContext db && db.HasEntityAccessInterceptor)
+            return StreamEachEnumeration(cancellationToken);
+
         var (plan, mapper) = PrepareExecution();
-        return _executor.StreamBatch(plan, mapper, cancellationToken);
+        return Executor.StreamBatch(plan, mapper, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<TResult> StreamEachEnumeration(
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var (plan, mapper) = PrepareExecution();
+        await foreach (var row in Executor.StreamBatch(plan, mapper, cancellationToken).ConfigureAwait(false))
+            yield return row;
     }
 
     private (BatchPlan Plan, Func<System.Data.IDataRecord, TResult> Mapper) PrepareExecution()
     {
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
         var plan = Render();
-        return (plan, _executor.BuildBatchMapper<TResult>(plan));
+        return (plan, Executor.BuildBatchMapper<TResult>(plan));
     }
 
-    private BatchPlan Render() => _executor.RenderBatch(_steps);
+    private BatchPlan Render() => Executor.RenderBatch(_steps);
 }
 
 /// <summary>

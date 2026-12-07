@@ -20,6 +20,12 @@
       items:
         - name: Источники запроса
           href: guide/01-query-sources.md
+        - name: Запросы к индексу Valkey
+          href: guide/38-valkey-reader.md
+        - name: Запросы к локальным файлам CSV и Excel
+          href: guide/39-file-queries.md
+        - name: Запросы к сервису OData
+          href: guide/40-odata-queries.md
         - name: Репозитории и контекст приложения
           href: guide/37-repositories.md
         - name: Проекции
@@ -138,6 +144,12 @@
       href: connecting-providers/mongodb.md
     - name: In-memory
       href: connecting-providers/in-memory.md
+    - name: Valkey
+      href: connecting-providers/valkey.md
+    - name: Файлы CSV и XLSX
+      href: connecting-providers/file.md
+    - name: Веб-провайдер (OData)
+      href: connecting-providers/web.md
 - name: Связи
   items:
     - name: Связи и однозапросная загрузка
@@ -196,14 +208,14 @@
   items:
     - name: Глобальные фильтры запросов
       href: advanced/query-filters.md
+    - name: Авторизация доступа к сущностям
+      href: advanced/entity-access.md
     - name: Интеграция с Entity Framework Core
       href: advanced/integration-efcore.md
     - name: Ограничения и что вне области
       href: advanced/limitations.md
     - name: Провайдеры и параметры генерации
       href: advanced/schema-scaffolding.md
-    - name: Переход со встроенных операторов выбора экстремальной строки
-      href: advanced/select-where-extrema-native.md
     - name: "Расширяемость"
       href: advanced/extensibility.md
     - name: Пакет расширений (`nextorm.extensions`)

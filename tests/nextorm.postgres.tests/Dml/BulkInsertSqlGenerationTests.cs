@@ -1,3 +1,4 @@
+using System.Collections;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using FluentAssertions;
@@ -483,6 +484,318 @@ public class BulkInsertSqlGenerationTests
         var sql = ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.KeepNulls(true)).Values([Row("a", 1)]).ToSql();
 
         sql.Should().Be("insert into insert_entity (name, age) values (@p0, @p1)");
+    }
+
+    [Fact]
+    public void BulkInsertCte_ShouldNotEnumerateTheApplicationSourceAtComposition()
+    {
+        var policy = new CteAccessPolicy(denySelect: true);
+        using var ctx = PostgresTestContext.CreateWithInterceptor(policy);
+        var source = new CountingBulkSource(Row("a", 1), Row("b", 2));
+        var bulk = ctx.CreateBulkInsertBuilder<IInsertEntity>()
+            .Values(source)
+            .Returning(x => x.Name);
+
+        _ = ctx.With("operations", bulk);
+
+        source.GetEnumeratorCalls.Should().Be(0, "composition must not read the application source");
+        source.MoveNextCalls.Should().Be(0, "composition must not advance the application source");
+        policy.Requests.Should().BeEmpty("composition must not decide or cache an access grant");
+    }
+
+    [Fact]
+    public void BulkInsertCte_DeniedExecution_ShouldNotEnumerateTheApplicationSource()
+    {
+        var policy = new CteAccessPolicy(denySelect: true);
+        using var ctx = PostgresTestContext.CreateWithInterceptor(policy);
+        var source = new CountingBulkSource(Row("a", 1), Row("b", 2));
+        var scope = ctx.With("operations", ctx.CreateBulkInsertBuilder<IInsertEntity>()
+            .Values(source)
+            .Returning(x => x.Name));
+        var query = scope.From("operations").Select(row => row);
+
+        var act = () => query.ToList();
+
+        act.Should().Throw<UnauthorizedAccessException>().WithMessage("*Select*");
+        source.GetEnumeratorCalls.Should().Be(0, "a denied execution must fail before reading the application source");
+        source.MoveNextCalls.Should().Be(0);
+        policy.Requests.Should().OnlyContain(request => ReferenceEquals(request.Context, ctx),
+            "the decision must be made on the executing context");
+        policy.Requests.Should().Contain(request => request.Operation == EntityOperation.Select);
+    }
+
+    [Fact]
+    public void BulkInsertCte_PreparedHandle_ShouldNotPrepareOrDecideUntilEachExecution()
+    {
+        var policy = new CteAccessPolicy(denySelect: true);
+        using var ctx = PostgresTestContext.CreateWithInterceptor(policy);
+        var source = new CountingBulkSource(Row("a", 1), Row("b", 2));
+        var scope = ctx.With("operations", ctx.CreateBulkInsertBuilder<IInsertEntity>()
+            .Values(source)
+            .Returning(x => x.Name));
+        var query = scope.From("operations").Select(row => row);
+
+        var prepared = query.PrepareBuffered(cancellationToken: TestContext.Current.CancellationToken);
+
+        source.GetEnumeratorCalls.Should().Be(0, "preparation must not read the application source");
+        policy.Requests.Should().BeEmpty("preparation must not decide or cache an access grant");
+
+        var first = () => prepared.ToList(ctx);
+        var second = () => prepared.ToList(ctx);
+
+        first.Should().Throw<UnauthorizedAccessException>().WithMessage("*Select*");
+        var afterFirst = policy.Requests.Count;
+        afterFirst.Should().BeGreaterThan(0, "the first execution must ask for a decision");
+        second.Should().Throw<UnauthorizedAccessException>().WithMessage("*Select*");
+        source.GetEnumeratorCalls.Should().Be(0, "a denied execution must fail before reading the application source");
+        policy.Requests.Count.Should().BeGreaterThan(afterFirst, "each execution of the prepared handle asks again");
+        policy.Requests.Should().OnlyContain(request => ReferenceEquals(request.Context, ctx));
+    }
+
+    [Fact]
+    public async Task BulkInsertCte_DeniedAsyncExecution_ShouldNotEnumerateTheApplicationSource()
+    {
+        var policy = new CteAccessPolicy(denySelect: true);
+        using var ctx = PostgresTestContext.CreateWithInterceptor(policy);
+        var source = new CountingBulkSource(Row("a", 1), Row("b", 2));
+        var scope = ctx.With("operations", ctx.CreateBulkInsertBuilder<IInsertEntity>()
+            .Values(source)
+            .Returning(x => x.Name));
+        var query = scope.From("operations").Select(row => row);
+
+        Func<Task> act = async () => await query.ToListAsync(TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*Select*");
+        source.GetEnumeratorCalls.Should().Be(0, "a denied async execution must fail before reading the application source");
+        source.MoveNextCalls.Should().Be(0);
+        policy.Requests.Should().OnlyContain(request => ReferenceEquals(request.Context, ctx),
+            "the decision must be made on the executing context");
+        policy.Requests.Should().Contain(request => request.Operation == EntityOperation.Select);
+    }
+
+    [Fact]
+    public void BulkInsertCte_PreparedHandle_ExecutedOnAnotherContext_ShouldDecideOnThatContextBeforeTheSource()
+    {
+        var composingPolicy = new CteAccessPolicy(denySelect: false);
+        var executingPolicy = new CteAccessPolicy(denySelect: true);
+        using var composingContext = PostgresTestContext.CreateWithInterceptor(composingPolicy);
+        using var executingContext = PostgresTestContext.CreateWithInterceptor(executingPolicy);
+        var source = new CountingBulkSource(Row("a", 1), Row("b", 2));
+        var scope = composingContext.With("operations", composingContext.CreateBulkInsertBuilder<IInsertEntity>()
+            .Values(source)
+            .Returning(x => x.Name));
+        var query = scope.From("operations").Select(row => row);
+
+        var prepared = query.PrepareBuffered(cancellationToken: TestContext.Current.CancellationToken);
+        var act = () => prepared.ToList(executingContext);
+
+        act.Should().Throw<UnauthorizedAccessException>().WithMessage("*Select*");
+        source.GetEnumeratorCalls.Should().Be(0, "the executing context's denial must precede the source read");
+        composingPolicy.Requests.Should().BeEmpty("the composing context must not decide or cache a grant");
+        executingPolicy.Requests.Should().OnlyContain(request => ReferenceEquals(request.Context, executingContext),
+            "every execution demands the decision on the context that actually executes it");
+        executingPolicy.Requests.Should().Contain(request => request.Operation == EntityOperation.Select);
+    }
+
+    [Fact]
+    public void BulkInsertCte_ExplicitMaxBatchSize_ShouldNotCallUserCountGetterBeforeAuthorization()
+    {
+        var policy = new ToggleAccessPolicy { DeniedOperation = EntityOperation.Insert };
+        using var ctx = PostgresTestContext.CreateWithInterceptor(policy);
+        var source = new CountingCollection(Row("a", 1), Row("b", 2));
+        var insert = ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.MaxBatchSize(2))
+            .Values(source)
+            .Returning(x => x.Name);
+        var scope = ctx.With("operations", insert);
+        var query = scope.From("operations").Select(row => row);
+
+        source.CountCalls.Should().Be(0);
+        source.GetEnumeratorCalls.Should().Be(0);
+        policy.Requests.Should().BeEmpty();
+
+        FluentActions.Invoking(() => query.ToList())
+            .Should().Throw<UnauthorizedAccessException>()
+            .WithMessage("*Insert*");
+
+        source.CountCalls.Should().Be(0);
+        source.GetEnumeratorCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public void BulkInsertCte_NoHandler_PrepareStreaming_ShouldCaptureSourceAtPreparationTime()
+    {
+        using var ctx = PostgresTestContext.Create();
+        var source = new CountingBulkSource(Row("a", 1), Row("b", 2));
+        var scope = ctx.With("operations", ctx.CreateBulkInsertBuilder<IInsertEntity>()
+            .Values(source)
+            .Returning(x => x.Name));
+        var query = scope.From("operations").Select(row => row);
+
+        _ = query.PrepareStreaming(cancellationToken: TestContext.Current.CancellationToken);
+
+        source.GetEnumeratorCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task BulkInsertCte_UnguardedPrepareStreaming_ThenGuardedExecute_ShouldAuthorizeOnExecutingContextWithoutReEnumeration()
+    {
+        using var unguarded = PostgresTestContext.Create();
+        var policy = new ToggleAccessPolicy { DeniedOperation = EntityOperation.Select };
+        using var guarded = PostgresTestContext.CreateWithInterceptor(policy);
+        var source = new CountingBulkSource(Row("a", 1), Row("b", 2));
+        var scope = unguarded.With("operations", unguarded.CreateBulkInsertBuilder<IInsertEntity>()
+            .Values(source)
+            .Returning(x => x.Name));
+        var prepared = scope.From("operations").Select(row => row)
+            .PrepareStreaming(cancellationToken: TestContext.Current.CancellationToken);
+
+        source.GetEnumeratorCalls.Should().Be(1);
+
+        var act = async () =>
+        {
+            await foreach (var _ in prepared.ToAsyncEnumerable(guarded, TestContext.Current.CancellationToken))
+            {
+            }
+        };
+
+        await act.Should().ThrowAsync<UnauthorizedAccessException>()
+            .WithMessage("*Select*");
+        source.GetEnumeratorCalls.Should().Be(1);
+        policy.Requests.Should().ContainSingle(r => r.Operation == EntityOperation.Select && ReferenceEquals(r.Context, guarded));
+    }
+
+    [Fact]
+    public async Task BulkInsertCte_ExternalInsertSelect_DeniedExecution_ShouldNotEnumerateSource()
+    {
+        var policy = new ToggleAccessPolicy { DeniedOperation = EntityOperation.Insert };
+        using var ctx = PostgresTestContext.CreateWithInterceptor(policy);
+        var source = new CountingBulkSource(Row("a", 1), Row("b", 2));
+        var scope = ctx.With("operations", ctx.CreateBulkInsertBuilder<IInsertEntity>()
+            .Values(source)
+            .Returning(x => new { x.Name, x.Age }));
+        var cteSource = scope.From("operations");
+        var externalInsert = ctx.CreateInsertBuilder<IInsertEntity>()
+            .Values(cteSource, row => new { Name = row.Name, Age = row.Age });
+
+        FluentActions.Invoking(() => externalInsert.Insert())
+            .Should().Throw<UnauthorizedAccessException>()
+            .WithMessage("*Insert*");
+        source.GetEnumeratorCalls.Should().Be(0);
+
+        await FluentActions.Awaiting(() => externalInsert.InsertAsync(TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<UnauthorizedAccessException>()
+            .WithMessage("*Insert*");
+        source.GetEnumeratorCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public void BulkInsertCte_ExplicitBatchCreateTableAs_DeniedExecution_ShouldNotEnumerateSource()
+    {
+        var policy = new ToggleAccessPolicy { DeniedOperation = EntityOperation.Insert };
+        using var ctx = PostgresTestContext.CreateWithInterceptor(policy);
+        var source = new CountingBulkSource(Row("a", 1), Row("b", 2));
+        var scope = ctx.With("operations", ctx.CreateBulkInsertBuilder<IInsertEntity>()
+            .Values(source)
+            .Returning(x => x.Name));
+        var cteQuery = scope.From("operations").Select(row => new { Name = row });
+        var batch = ctx.CreateBatchBuilder()
+            .CreateTempTable("temp_bulk_ctas", cteQuery)
+            .AddQuery(ctx.From<IInsertEntity>().Select(x => x.Name));
+
+        FluentActions.Invoking(() => batch.Execute())
+            .Should().Throw<UnauthorizedAccessException>()
+            .WithMessage("*Insert*");
+
+        source.GetEnumeratorCalls.Should().Be(0);
+    }
+
+    private sealed class ToggleAccessPolicy : IEntityAccessInterceptor
+    {
+        public EntityOperation? DeniedOperation { get; set; }
+        public List<(Type Entity, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
+
+        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        {
+            Requests.Add((entityType, operation, dataContext));
+            return DeniedOperation != operation;
+        }
+    }
+
+    private sealed class CountingCollection(params IInsertEntity[] rows) : IReadOnlyCollection<IInsertEntity>
+    {
+        private readonly IInsertEntity[] _rows = rows;
+
+        public int CountCalls { get; private set; }
+        public int GetEnumeratorCalls { get; private set; }
+
+        public int Count
+        {
+            get
+            {
+                CountCalls++;
+                return _rows.Length;
+            }
+        }
+
+        public IEnumerator<IInsertEntity> GetEnumerator()
+        {
+            GetEnumeratorCalls++;
+            return ((IEnumerable<IInsertEntity>)_rows).GetEnumerator();
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class CteAccessPolicy(bool denySelect) : IEntityAccessInterceptor
+    {
+        public List<(Type Entity, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
+
+        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        {
+            Requests.Add((entityType, operation, dataContext));
+            return operation != EntityOperation.Select || !denySelect;
+        }
+    }
+
+    private sealed class CountingBulkSource : IEnumerable<IInsertEntity>
+    {
+        private readonly IInsertEntity[] _rows;
+
+        public CountingBulkSource(params IInsertEntity[] rows) => _rows = rows;
+
+        public int GetEnumeratorCalls { get; private set; }
+
+        public int MoveNextCalls { get; private set; }
+
+        public IEnumerator<IInsertEntity> GetEnumerator()
+        {
+            GetEnumeratorCalls++;
+            return new Enumerator(this);
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        private sealed class Enumerator(CountingBulkSource owner) : IEnumerator<IInsertEntity>
+        {
+            private int _index = -1;
+
+            public IInsertEntity Current => owner._rows[_index];
+
+            object IEnumerator.Current => Current;
+
+            public bool MoveNext()
+            {
+                owner.MoveNextCalls++;
+                _index++;
+                return _index < owner._rows.Length;
+            }
+
+            public void Reset() => throw new NotSupportedException();
+
+            public void Dispose()
+            {
+            }
+        }
     }
 }
 
