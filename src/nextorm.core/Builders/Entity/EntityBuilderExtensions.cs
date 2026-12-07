@@ -340,7 +340,7 @@ public static class EntityBuilderExtensions
         return await builder.DataProvider.ExecuteScalar<bool>(preparedCommand, @params, true, cancellationToken).ConfigureAwait(false);
     }
 
-    private static IPreparedQueryCommand<bool> PrepareAnyInvocation<TEntity>(
+    internal static IPreparedQueryCommand<bool> PrepareAnyInvocation<TEntity>(
         EntityBuilder<TEntity> builder, ReadOnlySpan<object?> args, CancellationToken token)
     {
         var provider = builder.DataProvider;
@@ -667,6 +667,14 @@ public static class EntityBuilderExtensions
     /// </summary>
     private static List<TEntity> MaterializeList<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params)
     {
+        if (builder.DataProvider is DataContext { HasEntityAccessInterceptor: true } context &&
+            builder.LoadSpecs is { Count: > 0 } && !UsesSingleQueryLoading(builder))
+        {
+            var requirements = new List<EntityAccessRequirements?>();
+            var execution = PrepareEntityList(builder, context, requirements, CancellationToken.None);
+            return execution.Read(context, context.PreflightAccess(requirements), @params);
+        }
+
         if (UsesSingleQueryLoading(builder))
         {
             // Validate the whole declared graph once (deterministic cycle guard, one graph-wide mode, no
@@ -695,6 +703,14 @@ public static class EntityBuilderExtensions
     /// <summary>Asynchronous counterpart of <see cref="MaterializeList{TEntity}"/>.</summary>
     private static async Task<List<TEntity>> MaterializeListAsync<TEntity>(EntityBuilder<TEntity> builder, CancellationToken cancellationToken, object[] @params)
     {
+        if (builder.DataProvider is DataContext { HasEntityAccessInterceptor: true } context &&
+            builder.LoadSpecs is { Count: > 0 } && !UsesSingleQueryLoading(builder))
+        {
+            var requirements = new List<EntityAccessRequirements?>();
+            var execution = PrepareEntityList(builder, context, requirements, cancellationToken);
+            return await execution.ReadAsync(context, context.PreflightAccess(requirements), @params, cancellationToken).ConfigureAwait(false);
+        }
+
         if (UsesSingleQueryLoading(builder))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -718,6 +734,70 @@ public static class EntityBuilderExtensions
         var list = await command.ToListAsync(cancellationToken, @params).ConfigureAwait(false);
         await EntityBuilderEagerLoading.ExecuteAsync(builder, list, cancellationToken).ConfigureAwait(false);
         return list;
+    }
+
+    internal static PreparedEntityList<TEntity> PrepareEntityList<TEntity>(EntityBuilder<TEntity> builder,
+        DataContext context, List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var singleQuery = UsesSingleQueryLoading(builder);
+        if (singleQuery || builder.JoinIntos is { Count: > 0 })
+        {
+            QueryCommand command;
+            IReadOnlyList<IJoinIntoSpec<TEntity>> specs;
+            if (singleQuery)
+            {
+                _ = builder.NormalizeEagerLoadGraph(context);
+                var (singleSpecs, joins) = builder.BuildSingleQueryJoins();
+                specs = singleSpecs;
+                command = builder.CreatePairCommand(specs, joins);
+            }
+            else
+            {
+                EntityBuilderEagerLoading.ValidateLoadWithForJoinInto(builder);
+                specs = builder.JoinIntos!;
+                command = builder.CreateJoinIntoPairCommand();
+            }
+            var plan = context.GetObjectPreparedQueryCommand(command, false, true, PreparedCommandCache.Connection, cancellationToken);
+            requirements.Add(DataContext.DescribePreparedAccess(plan));
+            if (!singleQuery)
+                EntityBuilderEagerLoading.DescribeSplitChildren(context, builder, requirements, cancellationToken);
+            return new(builder, null, plan, specs, singleQuery);
+        }
+
+        var parent = builder.ToParentCommand(allowPerParentTopN: true);
+        MarkPerParentTopN(builder, parent);
+        var parentPlan = context.PrepareTerminal(parent, cancellationToken, null);
+        requirements.Add(DataContext.DescribePreparedAccess(parentPlan));
+        EntityBuilderEagerLoading.DescribeSplitChildren(context, builder, requirements, cancellationToken);
+        return new(builder, parentPlan, null, null, false);
+    }
+
+    internal readonly record struct PreparedEntityList<TEntity>(
+        EntityBuilder<TEntity> Builder, IPreparedQueryCommand<TEntity>? Parent, IPreparedQueryCommand<object?>? Pairs,
+        IReadOnlyList<IJoinIntoSpec<TEntity>>? Specs, bool SingleQuery)
+    {
+        internal List<TEntity> Read(DataContext context, EntityAccessRequirements.Grant grant, ReadOnlySpan<object?> args)
+        {
+            var rows = Pairs is { } pairs
+                ? JoinIntoStitcher.Stitch(Builder, Specs!, context.ReadAuthorizedList(pairs, args, grant), SingleQuery)
+                : context.ReadAuthorizedList(Parent!, args, grant);
+            if (!SingleQuery)
+                EntityBuilderEagerLoading.ExecuteLoadedChildren(Builder, rows, grant);
+            return rows;
+        }
+
+        internal async Task<List<TEntity>> ReadAsync(DataContext context, EntityAccessRequirements.Grant grant, object[] args,
+            CancellationToken cancellationToken)
+        {
+            var rows = Pairs is { } pairs
+                ? JoinIntoStitcher.Stitch(Builder, Specs!,
+                    await context.ReadAuthorizedListAsync(pairs, args, grant, cancellationToken).ConfigureAwait(false), SingleQuery)
+                : await context.ReadAuthorizedListAsync(Parent!, args, grant, cancellationToken).ConfigureAwait(false);
+            if (!SingleQuery)
+                await EntityBuilderEagerLoading.ExecuteLoadedChildrenAsync(Builder, rows, cancellationToken, grant).ConfigureAwait(false);
+            return rows;
+        }
     }
     /// <summary>
     /// Executes the query and materializes the distinct matching entities into a hash set.

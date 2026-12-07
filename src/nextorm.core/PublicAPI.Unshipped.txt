@@ -1,4 +1,12 @@
 #nullable enable
+NextORM.Core.EntityOperation
+NextORM.Core.EntityOperation.Delete = 3 -> NextORM.Core.EntityOperation
+NextORM.Core.EntityOperation.Insert = 1 -> NextORM.Core.EntityOperation
+NextORM.Core.EntityOperation.Select = 0 -> NextORM.Core.EntityOperation
+NextORM.Core.EntityOperation.Update = 2 -> NextORM.Core.EntityOperation
+NextORM.Core.IEntityAccessInterceptor
+NextORM.Core.IEntityAccessInterceptor.IsAllowed(System.Type! entityType, NextORM.Core.EntityOperation operation, NextORM.Core.IDataContext! dataContext) -> bool
+static NextORM.Core.DataContext.ConfigureRawSqlPolicy(bool disallowRawSql) -> void
 NextORM.Core.CteQuery.With<TEntity, TResult>(string! name, NextORM.Core.BulkInsertReturningBuilder<TEntity, TResult>! insert) -> NextORM.Core.MutationCteQuery<TResult>!
 NextORM.Core.DataContext.FillInsertValuesFromQueryFilters.get -> bool
 NextORM.Core.DataContext.FillInsertValuesFromQueryFilters.set -> void

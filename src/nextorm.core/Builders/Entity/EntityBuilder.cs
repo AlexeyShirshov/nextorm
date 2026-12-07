@@ -5629,7 +5629,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
                 return _subQueryHint is null || _from.SubQuery is null
                     ? _from
                     : new FromExpression(_from.SubQuery) { SubQueryHint = _subQueryHint };
-            return !string.IsNullOrEmpty(_table) ? new FromExpression(_table) : null;
+            return !string.IsNullOrEmpty(_table) ? new FromExpression(_table) { IsExplicitTableSource = true } : null;
         }
 
         if (_tableExpression is not null)
@@ -5657,11 +5657,11 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             return _from;
 
         if (!string.IsNullOrEmpty(_table))
-            return new FromExpression(_table);
+            return new FromExpression(_table) { IsExplicitTableSource = true };
 
         var t = _sourceEntityType ?? typeof(TEntity);
         if (DataContextCache.Metadata.TryGetValue(t, out var entity) && !string.IsNullOrEmpty(entity.TableName))
-            return new FromExpression(entity.TableName, entity.IsTableNameAuto, t.IsInterface);
+            return new FromExpression(entity.TableName, schema: null, entity.IsTableNameAuto, t.IsInterface);
 
         throw new BuildSqlCommandException(
             $"Table name is not registered for type {t}. Materialize the entity first (for example with {nameof(DataContextExtensions.From)}<{t.Name}>()) so its metadata is registered.");
@@ -6237,7 +6237,7 @@ public class EntityBuilder : ICloneable
         }, ownJoins: true);
 
         if (!string.IsNullOrEmpty(_table))
-            cmd.From = new FromExpression(_table);
+            cmd.From = new FromExpression(_table) { IsExplicitTableSource = true };
 
         if (Ctes is not null)
             cmd.Ctes = Ctes;
@@ -6504,7 +6504,7 @@ public class EntityBuilder : ICloneable
         options?.Invoke(opts);
         var cb = new JoinedEntityBuilder<TableAlias, TableAlias>(_dataProvider, new JoinExpression(joinCondition, joinType)
         {
-            From = JoinSourceLock.Apply(new FromExpression(from._table!), opts),
+            From = JoinSourceLock.Apply(new FromExpression(from._table!) { IsExplicitTableSource = true }, opts),
             EntityType = joinCondition is null ? typeof(TableAlias) : null,
             Strictness = opts.Strictness ?? JoinStrictness.Default,
             IsGlobal = opts.IsGlobal,

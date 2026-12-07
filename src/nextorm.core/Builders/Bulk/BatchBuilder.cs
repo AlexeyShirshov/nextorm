@@ -543,6 +543,8 @@ public sealed partial class BatchBuilder
     /// Prepares the batch and its result mappers for repeated, buffered execution.
     /// Captured values are evaluated during preparation; use indexed <see cref="SqlFunctions"/>
     /// parameters in result queries for values that change between executions.
+    /// A result query carrying a deferred bulk-insert CTE is rendered per execution with a fresh
+    /// decision; captured values outside that source remain those evaluated during preparation.
     /// </summary>
     /// <returns>A prepared batch bound to this data context.</returns>
     /// <exception cref="InvalidOperationException">No result-bearing query was added, or the batch was ended with <see cref="Query{TResult}(QueryCommand{TResult})"/>.</exception>
@@ -551,8 +553,9 @@ public sealed partial class BatchBuilder
     {
         RequireExecutable();
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
-        var plan = Executor.RenderPreparedBatch(_steps);
-        return new PreparedBatch(Executor, plan, BuildMaterializers(plan));
+        var steps = _steps.ToArray();
+        var plan = Executor.RenderPreparedBatch(steps);
+        return new PreparedBatch(Executor, steps, plan, BuildMaterializers(plan));
     }
 
     /// <summary>
@@ -1152,6 +1155,8 @@ public sealed class BatchQuery<TResult>
     /// Prepares the batch and its result mapper for repeated execution.
     /// Captured values are evaluated during preparation; use indexed <see cref="SqlFunctions"/>
     /// parameters in the result query for values that change between executions.
+    /// A result query carrying a deferred bulk-insert CTE is rendered per execution with a fresh
+    /// decision; captured values outside that source remain those evaluated during preparation.
     /// </summary>
     /// <returns>A prepared batch query bound to this data context.</returns>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
@@ -1159,7 +1164,7 @@ public sealed class BatchQuery<TResult>
     {
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.BatchPrepare);
         var plan = Executor.RenderPreparedBatch(_steps);
-        return new PreparedBatchQuery<TResult>(Executor, plan, Executor.BuildBatchMapper<TResult>(plan));
+        return new PreparedBatchQuery<TResult>(Executor, _steps, plan, Executor.BuildBatchMapper<TResult>(plan));
     }
 
     /// <summary>Executes the batch and materialises the result rows.</summary>
@@ -1195,8 +1200,19 @@ public sealed class BatchQuery<TResult>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public IAsyncEnumerable<TResult> ToAsyncEnumerable(CancellationToken cancellationToken = default)
     {
+        if (Executor is DataContext db && db.HasEntityAccessInterceptor)
+            return StreamEachEnumeration(cancellationToken);
+
         var (plan, mapper) = PrepareExecution();
         return Executor.StreamBatch(plan, mapper, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<TResult> StreamEachEnumeration(
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var (plan, mapper) = PrepareExecution();
+        await foreach (var row in Executor.StreamBatch(plan, mapper, cancellationToken).ConfigureAwait(false))
+            yield return row;
     }
 
     private (BatchPlan Plan, Func<System.Data.IDataRecord, TResult> Mapper) PrepareExecution()

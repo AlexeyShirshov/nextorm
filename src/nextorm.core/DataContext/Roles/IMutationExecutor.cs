@@ -94,3 +94,43 @@ internal interface IMutationExecutor
     /// <exception cref="NotSupportedException">The provider cannot express <c>RETURNING</c>/<c>OUTPUT</c>.</exception>
     Task<IReadOnlyList<TResult>> ExecuteReturning<TResult>(MutationCommand command, SelectExpression[] selectList, bool oneColumn, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// A mutation executor that can execute a statement under a decision already taken for the same
+/// operation, without invoking the entity access interceptors a second time. The grant is
+/// execution-local and verifies that the statement's requirements are covered by that decision.
+/// </summary>
+internal interface IGrantedMutationExecutor
+{
+    /// <summary>Executes <paramref name="command"/> under <paramref name="grant"/>.</summary>
+    /// <param name="command">The mutation command to execute.</param>
+    /// <param name="grant">The operation's authorization, already evaluated.</param>
+    /// <returns>The number of affected rows, as reported by the provider.</returns>
+    int Execute(MutationCommand command, EntityAccessRequirements.Grant grant);
+
+    /// <summary>Asynchronously executes <paramref name="command"/> under <paramref name="grant"/>.</summary>
+    /// <param name="command">The mutation command to execute.</param>
+    /// <param name="grant">The operation's authorization, already evaluated.</param>
+    /// <param name="cancellationToken">Cancels execution.</param>
+    /// <returns>A task producing the number of affected rows.</returns>
+    Task<int> ExecuteAsync(MutationCommand command, EntityAccessRequirements.Grant grant, CancellationToken cancellationToken);
+
+    /// <summary>Executes <paramref name="command"/> and materialises returned rows under <paramref name="grant"/>.</summary>
+    /// <typeparam name="TResult">The materialized row type.</typeparam>
+    /// <param name="command">The mutation command to execute; it must carry returned columns.</param>
+    /// <param name="selectList">The returned columns, in result-set order.</param>
+    /// <param name="oneColumn">Whether the projection is a single scalar column.</param>
+    /// <param name="grant">The operation's authorization, already evaluated.</param>
+    /// <returns>The returned rows, materialized in result-set order.</returns>
+    IReadOnlyList<TResult> ExecuteReturning<TResult>(MutationCommand command, SelectExpression[] selectList, bool oneColumn, EntityAccessRequirements.Grant grant);
+
+    /// <summary>Asynchronously executes <paramref name="command"/> and materialises returned rows under <paramref name="grant"/>.</summary>
+    /// <typeparam name="TResult">The materialized row type.</typeparam>
+    /// <param name="command">The mutation command to execute; it must carry returned columns.</param>
+    /// <param name="selectList">The returned columns, in result-set order.</param>
+    /// <param name="oneColumn">Whether the projection is a single scalar column.</param>
+    /// <param name="grant">The operation's authorization, already evaluated.</param>
+    /// <param name="cancellationToken">Cancels execution.</param>
+    /// <returns>A task producing the returned rows, materialized in result-set order.</returns>
+    Task<IReadOnlyList<TResult>> ExecuteReturningAsync<TResult>(MutationCommand command, SelectExpression[] selectList, bool oneColumn, EntityAccessRequirements.Grant grant, CancellationToken cancellationToken);
+}

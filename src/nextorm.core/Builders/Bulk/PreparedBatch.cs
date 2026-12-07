@@ -1,5 +1,6 @@
 using System.Data;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
 
@@ -14,13 +15,19 @@ public sealed class PreparedBatch
     private readonly IBatchResultMaterializer[] _materializers;
 
     internal PreparedBatch(IBatchExecutor executor, BatchPlan plan, IBatchResultMaterializer[] materializers)
+        : this(executor, [], plan, materializers)
+    {
+    }
+
+    internal PreparedBatch(IBatchExecutor executor, IReadOnlyList<BatchStepSpec> steps, BatchPlan plan,
+        IBatchResultMaterializer[] materializers)
     {
         _executor = executor;
-        _plan = new PreparedBatchPlan(plan);
+        _plan = plan.PreparedDeferred ? new PreparedBatchPlan(executor, steps, plan) : new PreparedBatchPlan(plan);
         _materializers = materializers;
     }
 
-    /// <summary>Returns the SQL captured during preparation.</summary>
+    /// <summary>Returns the SQL captured during preparation, or renders the SQL for a deferred bulk-insert CTE batch after authorization without executing it.</summary>
     public string ToSql() => _plan.ToSql();
 
     /// <summary>Executes the batch and buffers every result set.</summary>
@@ -59,13 +66,19 @@ public sealed class PreparedBatchQuery<TResult>
     private readonly Func<IDataRecord, TResult> _mapper;
 
     internal PreparedBatchQuery(IBatchExecutor executor, BatchPlan plan, Func<IDataRecord, TResult> mapper)
+        : this(executor, [], plan, mapper)
+    {
+    }
+
+    internal PreparedBatchQuery(IBatchExecutor executor, IReadOnlyList<BatchStepSpec> steps, BatchPlan plan,
+        Func<IDataRecord, TResult> mapper)
     {
         _executor = executor;
-        _plan = new PreparedBatchPlan(plan);
+        _plan = plan.PreparedDeferred ? new PreparedBatchPlan(executor, steps, plan) : new PreparedBatchPlan(plan);
         _mapper = mapper;
     }
 
-    /// <summary>Returns the SQL captured during preparation.</summary>
+    /// <summary>Returns the SQL captured during preparation, or renders the SQL for a deferred bulk-insert CTE batch after authorization without executing it.</summary>
     public string ToSql() => _plan.ToSql();
 
     /// <summary>Executes the batch and buffers the result rows.</summary>
@@ -106,7 +119,21 @@ public sealed class PreparedBatchQuery<TResult>
     /// <param name="cancellationToken">Cancels enumeration.</param>
     /// <returns>An asynchronous sequence that executes the batch when enumeration starts.</returns>
     public IAsyncEnumerable<TResult> ToAsyncEnumerable(object?[] parameters, CancellationToken cancellationToken = default)
-        => _executor.StreamBatch(_plan.Bind(parameters), _mapper, cancellationToken);
+    {
+        _plan.ValidateParameters(parameters);
+        if (_plan.IsDeferred || (_executor is DataContext db && db.HasEntityAccessInterceptor))
+            return StreamEachEnumeration(parameters, cancellationToken);
+
+        return _executor.StreamBatch(_plan.Bind(parameters), _mapper, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<TResult> StreamEachEnumeration(object?[] parameters,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var bound = _plan.Bind(parameters);
+        await foreach (var row in _executor.StreamBatch(bound, _mapper, cancellationToken).ConfigureAwait(false))
+            yield return row;
+    }
 }
 
 internal sealed class PreparedBatchPlan
@@ -115,6 +142,9 @@ internal sealed class PreparedBatchPlan
     private readonly RuntimeBinding[] _bindings;
     private readonly long _parameterCount;
     private readonly int _joinedParameterCount;
+    private readonly IBatchExecutor? _deferredExecutor;
+    private readonly IReadOnlyList<BatchStepSpec>? _deferredSteps;
+    private readonly Dictionary<ExpressionKey, object?>? _capturedValues;
 
     internal PreparedBatchPlan(BatchPlan plan)
     {
@@ -146,13 +176,47 @@ internal sealed class PreparedBatchPlan
         _joinedParameterCount = joinedParameterCount;
     }
 
-    internal string ToSql() => _plan.ToSql();
+    internal PreparedBatchPlan(IBatchExecutor executor, IReadOnlyList<BatchStepSpec> steps, BatchPlan shapePlan)
+        : this(shapePlan)
+    {
+        _deferredExecutor = executor;
+        _deferredSteps = steps;
+        _capturedValues = new Dictionary<ExpressionKey, object?>();
+        foreach (var statement in shapePlan.Statements)
+        {
+            foreach (var parameter in statement.Parameters)
+            {
+                if (parameter.CapturedKey is { } key)
+                    _capturedValues[key] = parameter.Value;
+            }
+        }
+    }
 
-    internal BatchPlan Bind(object?[] parameters)
+    internal bool IsDeferred => _deferredExecutor is not null;
+
+    internal string ToSql()
+    {
+        if (_deferredExecutor is null)
+            return _plan.ToSql();
+
+        var plan = _deferredExecutor.RenderPreparedBatchExecution(_deferredSteps!);
+        ApplyCapturedValues(plan);
+        return plan.ToSql();
+    }
+
+    internal void ValidateParameters(object?[] parameters)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         if (parameters.Length != _parameterCount)
             throw new ArgumentException($"The prepared batch requires {_parameterCount} runtime values, but received {parameters.Length}.", nameof(parameters));
+    }
+
+    internal BatchPlan Bind(object?[] parameters)
+    {
+        ValidateParameters(parameters);
+
+        if (_deferredExecutor is not null)
+            return BindDeferred(parameters);
 
         if (_bindings.Length == 0)
             return _plan;
@@ -175,7 +239,56 @@ internal sealed class PreparedBatchPlan
         }
 
         return new BatchPlan(statements, _plan.Results, _plan.Route, _plan.UseJoinedCommand, _plan.Multiline,
-            _plan.CacheExecutable, _plan.ResolvedManager, joinedParameterCount: _joinedParameterCount);
+            _plan.CacheExecutable, _plan.ResolvedManager, joinedParameterCount: _joinedParameterCount)
+        {
+            AccessRequirements = _plan.AccessRequirements,
+        };
+    }
+
+    private BatchPlan BindDeferred(object?[] parameters)
+    {
+        var plan = _deferredExecutor!.RenderPreparedBatchExecution(_deferredSteps!);
+        ApplyCapturedValues(plan);
+
+        var joinedParameterCount = 0;
+        HashSet<int>? runtimeIndexes = null;
+        foreach (var statement in plan.Statements)
+        {
+            foreach (var parameter in statement.Parameters)
+            {
+                if (!NormParam.IsName(parameter.Name))
+                    continue;
+                var index = int.Parse(parameter.Name.AsSpan(NormParam.Prefix.Length), CultureInfo.InvariantCulture);
+                if ((uint)index >= (uint)parameters.Length)
+                    throw new ArgumentException($"The prepared batch parameter index {index} has no runtime value.", nameof(parameters));
+                parameter.Value = parameters[index];
+                if ((runtimeIndexes ??= new HashSet<int>()).Add(index))
+                    joinedParameterCount++;
+            }
+        }
+
+        return new BatchPlan(plan.Statements, plan.Results, plan.Route, plan.UseJoinedCommand, plan.Multiline,
+            plan.CacheExecutable, plan.ResolvedManager, joinedParameterCount: joinedParameterCount,
+            drainTrailingEffects: plan.DrainTrailingEffects)
+        {
+            AccessRequirements = plan.AccessRequirements,
+            ExecutionGrant = plan.ExecutionGrant,
+        };
+    }
+
+    private void ApplyCapturedValues(BatchPlan plan)
+    {
+        if (_capturedValues is not { Count: > 0 })
+            return;
+
+        foreach (var statement in plan.Statements)
+        {
+            foreach (var parameter in statement.Parameters)
+            {
+                if (parameter.CapturedKey is { } key && _capturedValues.TryGetValue(key, out var value))
+                    parameter.Value = value;
+            }
+        }
     }
 
     private readonly record struct RuntimeBinding(int StatementIndex, int ParameterIndex, int RuntimeIndex);

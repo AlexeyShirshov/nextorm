@@ -1120,6 +1120,7 @@ public class SqlServerDataContext : DataContext, IBulkInsertExecutor, IBulkInser
     /// <returns>The number of rows written.</returns>
     int IBulkInsertExecutor.BulkInsert(BulkInsertCommand command)
     {
+        DemandBulkInsertAccess(command);
         var rows = command.SyncRows
             ?? throw new InvalidOperationException("BulkInsert is synchronous but the source is async; use BulkInsertAsync instead.");
 
@@ -1149,6 +1150,7 @@ public class SqlServerDataContext : DataContext, IBulkInsertExecutor, IBulkInser
     /// <returns>A task producing the number of rows written.</returns>
     async Task<int> IBulkInsertExecutor.BulkInsertAsync(BulkInsertCommand command, CancellationToken cancellationToken)
     {
+        DemandBulkInsertAccess(command);
         var rows = command.AsyncRows ?? new SyncToAsyncEnumerable<object?[]>(command.SyncRows!);
         var useInternalTransaction = ValidateAndResolveInternalTransaction(command);
 

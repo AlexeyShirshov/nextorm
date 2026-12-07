@@ -65,8 +65,7 @@ public sealed class ShardQuery<TEntity>
     /// One element per bucket, in <see cref="Buckets"/> order; each element holds that bucket's rows.
     /// </returns>
     public List<TEntity>[] ToList()
-        => ShardQueryExecution.Materialize(_source, _buckets, _bucketOwners, _parallelism,
-            static query => query.ToParentCommand(), static query => query.ToList());
+        => ShardQueryExecution.MaterializeEntities(_source, _buckets, _bucketOwners, _parallelism);
 
     /// <summary>Runs the query once per bucket and returns one vector per bucket.</summary>
     /// <param name="cancellationToken">Cancels the fan-out.</param>
@@ -74,8 +73,7 @@ public sealed class ShardQuery<TEntity>
     /// One element per bucket, in <see cref="Buckets"/> order; each element holds that bucket's rows.
     /// </returns>
     public Task<List<TEntity>[]> ToListAsync(CancellationToken cancellationToken = default)
-        => ShardQueryExecution.MaterializeAsync(_source, _buckets, _bucketOwners, _parallelism,
-            static query => query.ToParentCommand(), static (query, token) => query.ToListAsync(token), cancellationToken);
+        => ShardQueryExecution.MaterializeEntitiesAsync(_source, _buckets, _bucketOwners, _parallelism, cancellationToken);
 
     /// <summary>Runs the query once per bucket and returns one vector per bucket.</summary>
     /// <returns>
@@ -96,6 +94,16 @@ public sealed class ShardQuery<TEntity>
     /// <returns>One asynchronous sequence of per-bucket vectors, in bucket order.</returns>
     public async IAsyncEnumerable<TEntity[]> AsAsyncEnumerable([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        if (ShardQueryExecution.PrepareAuthorizedEntityLists(_source, _buckets, cancellationToken) is { } authorized)
+        {
+            foreach (var plan in authorized.Lists)
+            {
+                var rows = await plan.ReadAsync(authorized.Context, authorized.Grant, [], cancellationToken).ConfigureAwait(false);
+                yield return [.. rows];
+            }
+            yield break;
+        }
+
         for (var position = 0; position < _buckets.Count; position++)
         {
             var rows = await ShardQueryExecution.Scoped(_source, _buckets[position])
@@ -108,24 +116,33 @@ public sealed class ShardQuery<TEntity>
     /// <returns>
     /// One value per bucket, in <see cref="Buckets"/> order. The caller decides how to combine them.
     /// </returns>
-    public int[] Count() => RunEach(static query => query.Count());
+    public int[] Count() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
+        static query => query.Count(), ShardQueryExecution.PrepareCount,
+        static (context, plan, grant) => context.ReadAuthorizedScalar(plan, grant));
 
     /// <summary>Returns one boolean per bucket: whether that bucket has any matching row.</summary>
     /// <returns>
     /// One value per bucket, in <see cref="Buckets"/> order. The caller decides how to combine them.
     /// </returns>
-    public bool[] Any() => RunEach(static query => query.Any());
+    public bool[] Any() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
+        static query => query.Any(), static (_, query) => EntityBuilderExtensions.PrepareAnyInvocation(query, [], CancellationToken.None),
+        static (context, plan, grant) => context.ReadAuthorizedScalar(plan, grant));
 
     /// <summary>Returns the first row of every bucket.</summary>
     /// <returns>One row per bucket, in <see cref="Buckets"/> order.</returns>
-    public TEntity[] First() => RunEach(static query => query.First());
+    public TEntity[] First() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
+        static query => query.First(), static (context, query) =>
+        {
+            var command = query.ToParentCommand();
+            command.SingleRow = true;
+            return context.PrepareTerminal(command, CancellationToken.None, null);
+        }, static (context, plan, grant) => context.ReadAuthorizedFirst(plan, grant));
 
     /// <summary>Returns the single row of every bucket, if the bucket has exactly one.</summary>
     /// <returns>One row per bucket, in <see cref="Buckets"/> order.</returns>
-    public TEntity[] Single() => RunEach(static query => query.Single());
-
-    private TResult[] RunEach<TResult>(Func<EntityBuilder<TEntity>, TResult> run)
-        => ShardQueryExecution.RunEach(_source, _buckets, _bucketOwners, _parallelism, run);
+    public TEntity[] Single() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
+        static query => query.Single(), static (context, query) => context.PrepareTerminal(query.ToParentCommand(), CancellationToken.None, null),
+        static (context, plan, grant) => context.ReadAuthorizedSingle(plan, grant));
 }
 
 /// <summary>
@@ -201,6 +218,16 @@ public sealed class ShardQuery<TEntity, TResult>
     /// <returns>One asynchronous sequence of per-bucket vectors, in bucket order.</returns>
     public async IAsyncEnumerable<TResult[]> AsAsyncEnumerable([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        if (ShardQueryExecution.PrepareAuthorized(_source, _buckets, query => query.Select(_selector), cancellationToken) is { } authorized)
+        {
+            foreach (var plan in authorized.Plans)
+            {
+                var rows = await authorized.Context.ReadAuthorizedListAsync(plan, authorized.Grant, cancellationToken).ConfigureAwait(false);
+                yield return [.. rows];
+            }
+            yield break;
+        }
+
         for (var position = 0; position < _buckets.Count; position++)
         {
             var rows = await ShardQueryExecution.Scoped(_source, _buckets[position])
@@ -214,15 +241,16 @@ public sealed class ShardQuery<TEntity, TResult>
     /// One value per bucket, in <see cref="ShardQuery{TEntity}.Buckets"/> order. The caller decides
     /// how to combine them.
     /// </returns>
-    public int[] Count() => RunEach(static query => query.Count());
+    public int[] Count() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
+        static query => query.Count(), ShardQueryExecution.PrepareCount,
+        static (context, plan, grant) => context.ReadAuthorizedScalar(plan, grant));
 
     /// <summary>Returns one boolean per bucket: whether that bucket has any matching row.</summary>
     /// <returns>
     /// One value per bucket, in <see cref="ShardQuery{TEntity}.Buckets"/> order. The caller decides
     /// how to combine them.
     /// </returns>
-    public bool[] Any() => RunEach(static query => query.Any());
-
-    private TValue[] RunEach<TValue>(Func<EntityBuilder<TEntity>, TValue> run)
-        => ShardQueryExecution.RunEach(_source, _buckets, _bucketOwners, _parallelism, run);
+    public bool[] Any() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
+        static query => query.Any(), static (_, query) => EntityBuilderExtensions.PrepareAnyInvocation(query, [], CancellationToken.None),
+        static (context, plan, grant) => context.ReadAuthorizedScalar(plan, grant));
 }

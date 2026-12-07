@@ -1251,6 +1251,102 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     }
 
     /// <summary>
+    /// True when any common table expression in this command's graph carries a deferred bulk-insert
+    /// body whose application source has not been materialized yet. Such a command must be authorized
+    /// before preparation renders the body, and its statement is never cached (it is data-modifying).
+    /// </summary>
+    internal bool HasDeferredBulkCte
+    {
+        get
+        {
+            if (_ctes is not { Count: > 0 } ctes)
+                return false;
+
+            var visited = new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance) { this };
+            for (var i = 0; i < ctes.Count; i++)
+            {
+                var cte = ctes[i];
+                if (cte.Mutation is { } mutation)
+                {
+                    if (mutation.IsDeferred)
+                        return true;
+                    if (mutation.Source is { } source && HasDeferredBulkCteIn(source, visited))
+                        return true;
+                }
+
+                if (HasDeferredBulkCteIn(cte.Query, visited))
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    private static bool HasDeferredBulkCteIn(QueryCommand command, HashSet<QueryCommand> visited)
+    {
+        if (!visited.Add(command))
+            return false;
+        if (command._ctes is not { Count: > 0 } ctes)
+            return false;
+
+        for (var i = 0; i < ctes.Count; i++)
+        {
+            var cte = ctes[i];
+            if (cte.Mutation is { } mutation)
+            {
+                if (mutation.IsDeferred)
+                    return true;
+                if (mutation.Source is { } source && HasDeferredBulkCteIn(source, visited))
+                    return true;
+            }
+
+            if (HasDeferredBulkCteIn(cte.Query, visited))
+                return true;
+        }
+
+        return false;
+    }
+
+    internal IReadOnlyDictionary<CteMutation, object>? CaptureDeferredBulkCteSnapshots()
+    {
+        if (_ctes is not { Count: > 0 })
+            return null;
+
+        Dictionary<CteMutation, object>? snapshots = null;
+        var visited = new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance);
+        CollectDeferredBulkCteSnapshots(this, visited, ref snapshots);
+        return snapshots;
+    }
+
+    private static void CollectDeferredBulkCteSnapshots(
+        QueryCommand command,
+        HashSet<QueryCommand> visited,
+        ref Dictionary<CteMutation, object>? snapshots)
+    {
+        if (!visited.Add(command) || command._ctes is not { Count: > 0 } ctes)
+            return;
+
+        for (var i = 0; i < ctes.Count; i++)
+        {
+            var cte = ctes[i];
+            if (cte.Mutation is { } mutation)
+            {
+                if (mutation.IsDeferred)
+                {
+                    snapshots ??= new Dictionary<CteMutation, object>(ReferenceEqualityComparer.Instance);
+                    if (!snapshots.ContainsKey(mutation))
+                        snapshots.Add(mutation, mutation.CaptureSnapshot());
+                }
+
+                if (mutation.Source is { } source)
+                    CollectDeferredBulkCteSnapshots(source, visited, ref snapshots);
+            }
+
+            CollectDeferredBulkCteSnapshots(cte.Query, visited, ref snapshots);
+        }
+    }
+
+    /// <summary>
     /// Whether this command should emit the <c>JoinInto.MultipleCollections</c> diagnostic on its next
     /// plan preparation — i.e. on the plan-cache miss — because the pair command is built from two or more
     /// collection navigations and no join suppressed it. The diagnostic is best-effort: a plan served from
@@ -1331,6 +1427,88 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         }
 
         return false;
+    }
+
+    internal bool ContainsRawSql(bool includeUnmappedSqlSources = false)
+    {
+        if (CustomData is RawSqlOverride ||
+            (Ctes is not { Count: > 0 } && IsDirectRawSource(From, null, includeUnmappedSqlSources)))
+            return true;
+        if (From is not ({ SubQuery: not null } or { TemporarySource: not null } or { Pivot: not null }) &&
+            Joins is not { Length: > 0 } && UnionQuery is null &&
+            Ctes is not { Count: > 0 } && ReferencedQueries is not { Count: > 0 })
+            return false;
+        return ContainsRawSql(this, new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance), null, includeUnmappedSqlSources);
+    }
+
+    private static bool IsDirectRawSource(FromExpression? source, RawSqlCteScope? scope, bool includeUnmappedSqlSources) =>
+        source is { RawSqlSource: not null } or { TableExpressionOverride: not null } ||
+        (includeUnmappedSqlSources &&
+         (QueryPreparer.IsUnmappedSqlSource(source) || IsUnmappedNamedSource(source, scope))) ||
+        (source is { IsExplicitTableSource: true, SourceBinding: null } &&
+         (source.HasQualificationOverride ||
+           !(scope?.Contains(source.Table) ?? false)));
+
+    private static bool IsUnmappedNamedSource(FromExpression? source, RawSqlCteScope? scope) =>
+        source is
+        {
+            Table.Length: > 0, HasMappedTableProvenance: false, SourceBinding: null,
+            HasColumnShape: false, TemporarySource: null, IsTableVariableSource: false, BatchTableVariableOwner: null
+        } && (source.HasQualificationOverride || !(scope?.Contains(source.Table) ?? false));
+
+    private sealed record RawSqlCteScope(string Name, RawSqlCteScope? Parent)
+    {
+        internal bool Contains(string? name)
+        {
+            for (RawSqlCteScope? scope = this; scope is not null; scope = scope.Parent)
+                if (string.Equals(scope.Name, name, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+    }
+
+    private static bool ContainsRawSql(QueryCommand command, HashSet<QueryCommand> active, RawSqlCteScope? scope, bool includeUnmappedSqlSources)
+    {
+        if (!active.Add(command))
+            return false;
+        try
+        {
+            if (command.CustomData is RawSqlOverride)
+                return true;
+            if (command.Ctes is { } ctes)
+            {
+                foreach (var cte in ctes)
+                {
+                    if (ContainsRawSql(cte.Mutation?.Source ?? cte.Query, active, scope, includeUnmappedSqlSources))
+                        return true;
+                    scope = new RawSqlCteScope(cte.Name, scope);
+                }
+            }
+            if (IsRawSource(command.From))
+                return true;
+            if (command.Joins is { } joins)
+                foreach (var join in joins)
+                    if (IsRawSource(join.From))
+                        return true;
+            if (command.UnionQuery is { } union && ContainsRawSql(union, active, scope, includeUnmappedSqlSources))
+                return true;
+            if (command.ReferencedQueries is { } references)
+                foreach (var reference in references)
+                    if (ContainsRawSql(reference, active, scope, includeUnmappedSqlSources))
+                        return true;
+            return false;
+        }
+        finally
+        {
+            // A shared node may be reached from another scope; only break cycles on this path.
+            active.Remove(command);
+        }
+
+        bool IsRawSource(FromExpression? source) =>
+            IsDirectRawSource(source, scope, includeUnmappedSqlSources) ||
+            (source?.SubQuery is { } subquery && ContainsRawSql(subquery, active, scope, includeUnmappedSqlSources)) ||
+            (source?.TemporarySource is { } temporary && ContainsRawSql(temporary.Source, active, null, includeUnmappedSqlSources)) ||
+            (source?.Pivot is { } pivot && IsRawSource(pivot.Inner));
     }
     /// <summary>
     /// Statement-level query hints attached to this command (for example SQL Server <c>RECOMPILE</c>),
