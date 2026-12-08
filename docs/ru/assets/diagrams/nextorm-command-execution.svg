@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1880 620" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1880 840" role="img" aria-labelledby="t d">
 <title id="t">Путь выполнения команды в NextORM</title>
 <desc id="d">От fluent-билдера до строк результата</desc>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker><marker id="arrowv" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c084fc"/></marker></defs>
-<rect x="0" y="0" width="1880" height="620" rx="16" fill="#0b1220" stroke="#1e293b"/>
+<rect x="0" y="0" width="1880" height="840" rx="16" fill="#0b1220" stroke="#1e293b"/>
 <text x="44" y="48" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#f1f5f9">Путь выполнения команды в NextORM</text>
 <text x="44" y="72" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94a3b8">От fluent-билдера до строк результата</text>
 <rect x="30" y="78" width="386" height="482" rx="16" fill="#0e1729" stroke="#2b3a55" stroke-width="1.4"/>
@@ -60,4 +60,42 @@
 <text x="1501" y="368" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">без материализации</text>
 <text x="1644" y="428" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">сырой reader</text>
 <text x="44" y="582" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#94a3b8">QueryExecutor выполняет SQL против БД (ADO.NET); InMemoryDataContext — тот же план без SQL.</text>
+<rect x="30" y="600" width="1820" height="226" rx="16" fill="#0e1729" stroke="#2b3a55" stroke-width="1.4"/>
+<text x="48" y="632" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#e2e8f0">Профиль подготовки: доли времени одного вызова</text>
+<text x="48" y="662" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#8b9bb4">Блок</text>
+<text x="700" y="662" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#8b9bb4">Промах плана</text>
+<text x="860" y="662" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#8b9bb4">Тёплое попадание</text>
+<text x="48" y="686" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">Построение запроса</text>
+<text x="700" y="686" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#fbbf24">25 %</text>
+<text x="860" y="686" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#38bdf8">29 %</text>
+<text x="48" y="708" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">QueryPreparer</text>
+<text x="700" y="708" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#fbbf24">25 %</text>
+<text x="860" y="708" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#38bdf8">48 %</text>
+<text x="48" y="730" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">Ключ плана + поиск в кэше</text>
+<text x="700" y="730" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#fbbf24">2 %</text>
+<text x="860" y="730" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#38bdf8">17 %</text>
+<text x="48" y="752" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">Генерация SQL</text>
+<text x="700" y="752" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#fbbf24">20 %</text>
+<text x="860" y="752" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#38bdf8">–</text>
+<text x="48" y="774" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">Сохранение плана</text>
+<text x="700" y="774" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#fbbf24">7 %</text>
+<text x="860" y="774" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#38bdf8">–</text>
+<text x="48" y="796" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">Остальное (параметры, команда, маппер)</text>
+<text x="700" y="796" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#fbbf24">19 %</text>
+<text x="860" y="796" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#38bdf8">5 %</text>
+<text x="980" y="662" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#8b9bb4">Часть вызова</text>
+<text x="1500" y="662" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#8b9bb4">Промах</text>
+<text x="1660" y="662" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#8b9bb4">Попадание</text>
+<text x="980" y="686" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">Построение запроса</text>
+<text x="1500" y="686" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#fbbf24">19 %</text>
+<text x="1660" y="686" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#38bdf8">40 %</text>
+<text x="980" y="708" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">QueryPreparer</text>
+<text x="1500" y="708" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#fbbf24">13 %</text>
+<text x="1660" y="708" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#38bdf8">37 %</text>
+<text x="980" y="730" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#cbd5e1">Остальная подготовка</text>
+<text x="1500" y="730" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#fbbf24">70 %</text>
+<text x="1660" y="730" text-anchor="end" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#38bdf8">23 %</text>
+<text x="980" y="768" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#94a3b8">Постадийное деление аллокаций внутри подготовки не публикуется:</text>
+<text x="980" y="784" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#94a3b8">наблюдения стадий доставляются в конце вызова.</text>
+<text x="980" y="808" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#94a3b8">Длинный запрос: генерация SQL 42 % времени, построение 33 %.</text>
 </svg>

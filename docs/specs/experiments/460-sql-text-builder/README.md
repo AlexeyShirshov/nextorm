@@ -37,7 +37,8 @@
 | `benchmarks/nextorm.benchmark/T460/T460ColdPathBenchmark.cs` | полный cold path подготовки (short/complex/long) + контроль cache hit |
 | `benchmarks/nextorm.benchmark/T460/T460Queries.cs` | общие формы запросов для cold path и share probe |
 | `benchmarks/nextorm.benchmark/T460/T460SqlRenderShareProbe.cs` | доля `nextorm.sql.render` в подготовке через публичный `IQueryPreparationInterceptor` |
-| `benchmarks/nextorm.benchmark/Program.cs` | entry point `--t460-share` |
+| `benchmarks/nextorm.benchmark/T460/T460PreparationStageProbe.cs` | по-блочный профиль (время и аллокации) построения запроса и стадий подготовки |
+| `benchmarks/nextorm.benchmark/Program.cs` | entry points `--t460-share`, `--t460-stages` |
 
 Продуктовый код (`src/**`) не менялся.
 
@@ -126,6 +127,48 @@
 - доля аллокаций строителя: 51 KB из 673 KB (~7.6 %); span-вариант сокращает её до 18.5 KB, экономя ~4.8 % суммарных аллокаций.
 
 Именно поэтому даже уверенный изолированный выигрыш не оправдывает замену.
+
+### 5. Профиль стадий подготовки (`--t460-stages`)
+
+Две серии прогонов, `DOTNET_TieredCompilation=0`; доли времени - медианы по сэмплам, между сериями
+расходятся не более чем на ~0.5 п.п.; доли аллокаций детерминированы. `QueryPreparer` измеряется
+явным публичным `PrepareCommand` (точные время и аллокации), `Construct` - внешним stopwatch,
+стадии `PlanKey`/`CacheProbe`/`SqlRender`/`Publication` - через `IQueryPreparationInterceptor`.
+Формы: `short`/`complex`/`long` - без кэша (`storeInCache: false`), `cold-miss`/`cold-miss-long` -
+настоящий промах (кэш очищается перед сэмплом), `cache-hit` - тёплое попадание.
+
+| Arm | Construct | QueryPreparer | PlanKey | CacheProbe | SqlRender | Publication | Remainder |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| short (45 chars) | 25.8 | 19.4 | - | - | 20.5 | - | 20.4 |
+| complex (254 chars) | 33.6 | 26.7 | - | - | 27.2 | - | 11.6 |
+| long (7 761 chars) | 36.9 | 10.4 | - | - | 46.7 | - | 5.3 |
+| cold-miss (45 chars) | 25.0 | 24.5 | 2.4 | 0.5 | 20.2 | 7.1 | 18.7 |
+| cold-miss-long (7 761) | 33.2 | 12.9 | 0.1 | 0.0 | 41.9 | 7.4 | 3.9 |
+| cache-hit (43 chars) | 28.7 | 48.0 | 3.8 | 13.1 | - | - | 5.4 |
+
+**Оговорка по аллокациям.** Точные границы есть только вокруг целого вызова и вокруг
+`PrepareCommand`: `PreparationMetrics` доставляет наблюдения стадий в конце вызова, поэтому
+`GC.GetAllocatedBytesForCurrentThread` внутри колбэка читает один и тот же итоговый счётчик для всех
+стадий пакета и по-стадийное деление аллокаций было бы фиктивным. Точные бакеты:
+
+| Arm | Construct | QueryPreparer | Остальная часть подготовки |
+|---|---:|---:|---:|
+| short | 23.6 % | 12.6 % | 63.8 % |
+| complex | 29.8 % | 17.1 % | 53.1 % |
+| long | 46.1 % | 4.2 % | 49.7 % |
+| cold-miss | 19.0 % | 12.6 % | 69.8 % |
+| cold-miss-long | 43.3 % | 4.3 % | 52.4 % |
+| cache-hit | 39.6 % | 37.2 % | 23.2 % |
+
+В публичной документации (`docs/engine/01-query-pipeline.md`) опубликованы доли времени по блокам
+и эти три точных бакета аллокаций; те же числа нанесены на диаграмму
+`docs/{,ru/}assets/diagrams/nextorm-command-execution.svg`. Для решения #460 это ничего не меняет.
+
+Полный вывод с абсолютными медианами воспроизводится командой:
+
+```bash
+DOTNET_TieredCompilation=0 dotnet run --project benchmarks/nextorm.benchmark -c Release -- --t460-stages t460-preparation-stages.md
+```
 
 ## Решение и обоснование
 
