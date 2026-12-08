@@ -40,11 +40,7 @@ without requiring an entity class.
 * **Extensible without forking** — public query components (`IQueryComponent` + `WithComponent`),
   global query filters, value converters, SQL functions, interceptors, custom dialects and renderers.
   No `InternalsVisibleTo`, no translator registry and no global mutable state.
-* **NativeAOT** — enable `PublishAot=true` without a separate compiled model or manual query
-  registration. Representative scenarios are verified for SQLite, PostgreSQL, SQL Server, MySQL,
-  MariaDB, and ClickHouse on .NET 11 `linux-x64`. On Windows `win-x64`, 40 SQLite scenarios
-  also pass. See the
-  [NativeAOT guide](https://alexeyshirshov.github.io/nextorm/infrastructure/05-nativeaot.html).
+* **NativeAOT** — [publish native binaries](https://alexeyshirshov.github.io/nextorm/infrastructure/05-nativeaot.html) with build-time row materializers.
 
 ## Installation
 
@@ -59,20 +55,20 @@ Choose a provider package for your data source:
 
 | Package | Provider | Driver |
 |---|---|---|
-| `nextorm` | Core engine + in-memory provider | — |
-| `nextorm.sqlite` | SQLite | `Microsoft.Data.Sqlite` |
-| `nextorm.libsql` | [libSQL: remote SQL or a local replica](docs/connecting-providers/libsql.md) | `Turso.Data.Sqlite.Provider` |
-| `nextorm.sqlserver` | SQL Server | `Microsoft.Data.SqlClient` |
-| `nextorm.postgres` | PostgreSQL | `Npgsql` |
-| `nextorm.mysql` | MySQL | `MySqlConnector` |
-| `nextorm.mariadb` | MariaDB | `MySqlConnector` |
-| `nextorm.clickhouse` | ClickHouse | `ClickHouse.Driver` |
-| `nextorm.mongodb` | [MongoDB: basic document operations](docs/connecting-providers/mongodb.md) | `MongoDB.Driver` |
-| `nextorm.valkey` | [Valkey: read through an existing Search index](docs/connecting-providers/valkey.md) | `Valkey.Glide` |
-| `nextorm.file` | [Files: read local CSV and Excel worksheets](docs/connecting-providers/file.md) | No external driver |
-| `nextorm.web` | [OData v4: read from a web service](docs/connecting-providers/web.md) | `Microsoft.OData.Core` |
-| `nextorm.extensions` | Query components: `SelectWhereMin`/`SelectWhereMax`, `SelectGroup`/`SelectGroupHaving` | — |
-| `nextorm.entityframeworkcore` | EF Core integration: `db.CreateNextOrmContext()` over an existing `DbContext` | `Microsoft.EntityFrameworkCore.Relational` |
+| [`nextorm`](https://www.nuget.org/packages/nextorm) | Core engine + [in-memory provider](https://alexeyshirshov.github.io/nextorm/connecting-providers/in-memory.html) | — |
+| [`nextorm.sqlite`](https://www.nuget.org/packages/nextorm.sqlite) | [SQLite](https://alexeyshirshov.github.io/nextorm/connecting-providers/sqlite.html) | [`Microsoft.Data.Sqlite`](https://www.nuget.org/packages/Microsoft.Data.Sqlite) |
+| [`nextorm.libsql`](https://www.nuget.org/packages/nextorm.libsql) | [libSQL](https://alexeyshirshov.github.io/nextorm/connecting-providers/libsql.html): remote SQL or a local replica | [`Turso.Data.Sqlite.Provider`](https://www.nuget.org/packages/Turso.Data.Sqlite.Provider) |
+| [`nextorm.sqlserver`](https://www.nuget.org/packages/nextorm.sqlserver) | [SQL Server](https://alexeyshirshov.github.io/nextorm/connecting-providers/sqlserver.html) | [`Microsoft.Data.SqlClient`](https://www.nuget.org/packages/Microsoft.Data.SqlClient) |
+| [`nextorm.postgres`](https://www.nuget.org/packages/nextorm.postgres) | [PostgreSQL](https://alexeyshirshov.github.io/nextorm/connecting-providers/postgres.html) | [`Npgsql`](https://www.nuget.org/packages/Npgsql) |
+| [`nextorm.mysql`](https://www.nuget.org/packages/nextorm.mysql) | [MySQL](https://alexeyshirshov.github.io/nextorm/connecting-providers/mysql.html) | [`MySqlConnector`](https://www.nuget.org/packages/MySqlConnector) |
+| [`nextorm.mariadb`](https://www.nuget.org/packages/nextorm.mariadb) | [MariaDB](https://alexeyshirshov.github.io/nextorm/connecting-providers/mariadb.html) | [`MySqlConnector`](https://www.nuget.org/packages/MySqlConnector) |
+| [`nextorm.clickhouse`](https://www.nuget.org/packages/nextorm.clickhouse) | [ClickHouse](https://alexeyshirshov.github.io/nextorm/connecting-providers/clickhouse.html) | [`ClickHouse.Driver`](https://www.nuget.org/packages/ClickHouse.Driver) |
+| [`nextorm.mongodb`](https://www.nuget.org/packages/nextorm.mongodb) | [MongoDB](https://alexeyshirshov.github.io/nextorm/connecting-providers/mongodb.html): basic document operations | [`MongoDB.Driver`](https://www.nuget.org/packages/MongoDB.Driver) |
+| [`nextorm.valkey`](https://www.nuget.org/packages/nextorm.valkey) | [Valkey](https://alexeyshirshov.github.io/nextorm/connecting-providers/valkey.html): read through an existing Search index | [`Valkey.Glide`](https://www.nuget.org/packages/Valkey.Glide) |
+| [`nextorm.file`](https://www.nuget.org/packages/nextorm.file) | [Files](https://alexeyshirshov.github.io/nextorm/connecting-providers/file.html): read local CSV and Excel worksheets | No external driver |
+| [`nextorm.web`](https://www.nuget.org/packages/nextorm.web) | [OData v4](https://alexeyshirshov.github.io/nextorm/connecting-providers/web.html): read from a web service | [`Microsoft.OData.Core`](https://www.nuget.org/packages/Microsoft.OData.Core) |
+| [`nextorm.extensions`](https://www.nuget.org/packages/nextorm.extensions) | [Query components](https://alexeyshirshov.github.io/nextorm/advanced/extensions-package.html): `SelectWhereMin`/`SelectWhereMax`, `SelectGroup`/`SelectGroupHaving` | — |
+| [`nextorm.entityframeworkcore`](https://www.nuget.org/packages/nextorm.entityframeworkcore) | [EF Core integration](https://alexeyshirshov.github.io/nextorm/advanced/integration-efcore.html): `db.CreateNextOrmContext()` over an existing `DbContext` | [`Microsoft.EntityFrameworkCore.Relational`](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore.Relational) |
 
 ## Quick start
 
@@ -112,85 +108,20 @@ Already have a database? [Generate models and a repository context from its
 schema](https://alexeyshirshov.github.io/nextorm/getting-started/05-existing-database.html)
 with the separate Nextorm scaffolding tool.
 
-## Query reuse
-
-Avoid rebuilding a query plan on every execution in two independent ways: the **implicit plan cache**
-(used automatically by the terminal methods) and the explicit
-preparation methods `PrepareBuffered()` and `PrepareStreaming()`, which return separate interfaces.
-They differ in cost, lifetime and thread-safety rules — see
-[Plan cache and reuse](https://alexeyshirshov.github.io/nextorm/engine/03-plan-cache-and-reuse.html).
-
-## Extensibility
-
-Extensibility is a first-class part of the design, not a set of internal escape hatches. Every hook
-is public and usable from a separate assembly — there is no `InternalsVisibleTo`, no translator
-registry and no global mutable state.
-
-- **Query components (structural operators).** Implement
-  [`IQueryComponent`](https://alexeyshirshov.github.io/nextorm/advanced/extensibility.html#extending-query-construction-with-query-components)
-  and attach it with `WithComponent`. A component validates itself in `Prepare`, contributes SQL
-  structure in `BuildQuery` and carries a descriptor that participates in the plan key, so a warm
-  plan-cache hit does not rebuild it. The
-  [`nextorm.extensions`](https://alexeyshirshov.github.io/nextorm/advanced/extensions-package.html)
-  package is built entirely on this surface:
-
-  ```csharp
-  using NextORM.Extensions;
-
-  var leaders = dataContext.From<Player>()
-                           .SelectWhereMax(p => p.Score, groupBy: p => p.TeamId)
-                           .Select(p => new { p.Id, p.TeamId, p.Score });
-  ```
-
-  `SelectWhereMax`/`SelectWhereMin` and `SelectGroup`/`SelectGroupHaving` are ordinary components —
-  your own package can add operators the same way, with the same plan cache and parameter binding.
-
-- **Configuration hooks** — global query filters (tenant isolation, soft delete), value converters,
-  naming conventions, `[SqlFunction]` declarations and query/connection interceptors.
-- **Custom dialects and renderers** — subclass a provider context and its dialect
-  when the emitted SQL itself must change.
-
-The complete guide — which hook to choose, who calls it and when, and a working example for each —
-is [Extensibility](https://alexeyshirshov.github.io/nextorm/advanced/extensibility.html).
-
 ## NativeAOT
 
-Native binaries run against SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, and ClickHouse on
-`net11.0` (`linux-x64`); Windows x64 (`win-x64`) is also verified with 40 SQLite scenarios.
-Server providers have not been verified on Windows in that run.
-Native-versus-JIT checks cover representative scenarios, including
-writes, bulk insert, raw SQL row mapping, streaming, and eager loading. The EF Core bridge
-requires JIT. See the [NativeAOT guide](https://alexeyshirshov.github.io/nextorm/infrastructure/05-nativeaot.html)
-for the tested scope, JSON serialization requirements, and limitations.
-
-Row materializers are generated at build time for every projection type in the assembly — named
-types, record DTOs and anonymous types alike — so a prepared query keeps compiled-class
-materialization under AOT instead of falling back to the expression interpreter.
-
-That is the lightest AOT migration contract among the compared libraries. EF Core needs a compiled model
-plus interceptor-based query precompilation and rejects dynamically composed queries; Dapper needs
-`Dapper.AOT` with `[module: DapperAot]`, an `InterceptorsNamespaces` opt-in and statically known SQL;
-linq2db does not officially support NativeAOT. On a 13 GB SQLite reporting app nextorm published natively
-with no source changes — 8.2 MB binary, 0.12 s, 30 MB RSS — against EF Core's 17.3 MB, 0.23 s and 42 MB
-after two code-generation workarounds (Dapper.AOT reaches 3.5 MB and 0.12 s only with hand-written SQL).
-The reference app ships in the repository:
-[`examples/nextorm.examples.oc-report`](https://github.com/AlexeyShirshov/nextorm/tree/main/examples/nextorm.examples.oc-report).
+Publish with `PublishAot=true` without a separate compiled model or manual query registration.
+See the [NativeAOT guide](https://alexeyshirshov.github.io/nextorm/infrastructure/05-nativeaot.html) for verified providers,
+platforms, and limitations (EF Core integration requires JIT).
 
 ## Benchmarks
 
 <!-- benchmarks:conditions:start -->
-SQLite benchmark conditions: provider `Microsoft.Data.Sqlite`; async queries; each cell is the fastest method
-for that ORM in the linked report. Machine: AMD EPYC 9V74 (4 logical / 2 physical cores), .NET 11.0.0,
-BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`). End-to-end suites run on
-**1.1.3-58-g561b900a3177**. Each method name links to its BenchmarkDotNet report, and the **Code** column
-links to the benchmark source in this repository — the exact code behind the row. The twelve feature rows are
-the basic-feature scenarios (Category A in the [comparison
-article](https://alexeyshirshov.github.io/nextorm/comparisons/benchmarks.html)): explicitly prepared Nextorm
-queries against the compiled form of EF Core and linq2db and raw Dapper, ten queries per iteration, so each
-cell there is the per-query mean. Those rows come from the Category A suite run on **1.1.3-58-g561b900a3177**.
-Batch execution (network) shows the total mean time for two primary-key reads over PostgreSQL TCP. Nextorm
-uses a prepared batch (setup excluded), Dapper sends one SQL batch, and linq2db and EF Core each send two
-separate queries with warm caches.
+SQLite async queries (`Microsoft.Data.Sqlite`), fastest method per ORM. AMD EPYC 9V74 (4 logical / 2 physical
+cores), .NET 11.0.0, BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`). End-to-end suites run on
+**1.1.3-58-g561b900a3177**. Category A suite run on **1.1.3-58-g561b900a3177** (prepared Nextorm, compiled EF
+Core/linq2db, raw Dapper; mean per query). Network batch: two PostgreSQL TCP reads, total mean (Nextorm/Dapper
+batched, linq2db/EF Core separate).
 <!-- benchmarks:conditions:end -->
 
 <!-- benchmarks:e2e:start -->
