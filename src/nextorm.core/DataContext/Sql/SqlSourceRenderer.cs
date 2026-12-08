@@ -863,7 +863,15 @@ internal static class SqlSourceRenderer
                 if (from.HasQualificationOverride || from.Schema is not null)
                     tableName = ctx.Dialect.MakeQualifiedTableName(from.ServerOverride, from.DatabaseOverride, from.SchemaOverride ?? from.Schema, tableName);
 
-                sqlBuilder.Append(from.IsTableVariableSource || !ctx.QuoteIdentifiers ? tableName : QuoteQualifiedIdentifier(ctx.Dialect, tableName));
+                // A raw physical name is emitted verbatim only while it is a plain dotted identifier
+                // and quoting is off; any other runtime name is quoted part by part so it can never
+                // become SQL text. Table variables are server-generated tokens and stay raw.
+                sqlBuilder.Append(
+                    from.IsTableVariableSource
+                        ? tableName
+                        : ctx.QuoteIdentifiers || !SqlDialectBase.IsSimpleQualifiedName(tableName)
+                            ? QuoteQualifiedIdentifier(ctx.Dialect, tableName)
+                            : tableName);
 
                 // SQL Server's grammar requires the table-hint WITH (...) clause AFTER the table alias
                 // (FROM t AS a WITH (hint)); it is emitted below, once the alias is known. MySQL/SQLite,

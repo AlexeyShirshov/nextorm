@@ -277,6 +277,41 @@ public class ParamRefreshRecipeTests
     }
 
     [Fact]
+    public void MismatchedRecipe_NullChildInFreshShape_ShouldFallBackWithoutThrowing()
+    {
+        using var ctx = new RecipeTestContext();
+        ctx.PurgeQueryCache();
+        var e = ctx.From<RecipeEntity>();
+        var holder = new NestedProbeHolder { Probe = new CountingProbe { Value = 1 } };
+
+        // The recipe path for this shape is Lambda.Body -> Binary.Right -> Member.Expression ->
+        // Member.Expression.
+        var target = Prepare(ctx, WhereNestedProbe(e, holder));
+        var recipe = target.ParamRecipe;
+        recipe.Should().NotBeNull();
+
+        // A fresh command whose node kinds match up to a member with a NULL child (a static member):
+        // the next path step dereferences null. The recipe must reject, not throw.
+        var fresh = WhereNestedProbe(e, new NestedProbeHolder { Probe = new CountingProbe { Value = 2 } });
+        fresh.PrepareCommand(false, CancellationToken.None);
+        var entity = Expression.Parameter(typeof(RecipeEntity), "x");
+        var staticMember = Expression.Property(null, typeof(Environment), nameof(Environment.ProcessorCount));
+        fresh.PreparedCondition = Expression.Lambda(
+            Expression.GreaterThan(Expression.Property(entity, nameof(RecipeEntity.Id)), staticMember),
+            entity);
+
+        ExpressionPlanEqualityComparer.ResetCounters();
+        var values = new object?[1];
+        Func<bool> act = () => recipe!.TryReadValues(fresh, target.DbCommandParams, values);
+        var bound = act.Should().NotThrow().Subject;
+
+        bound.Should().BeFalse("a fresh shape with a null child must be rejected instead of crashing the cache hit");
+        ParamRefreshRecipe.BindRejected.Should().Be(1);
+        ParamRefreshRecipe.FastBindHits.Should().Be(0);
+        QueryPlanner.FallbackRefreshes.Should().Be(0, "the direct bind call does not run the planner fallback");
+    }
+
+    [Fact]
     public void NullRecipe_ShouldFallBackOnEveryHit()
     {
         using var ctx = new RecipeTestContext();

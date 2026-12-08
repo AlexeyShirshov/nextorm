@@ -304,7 +304,16 @@ internal sealed class ParamRefreshRecipe
         {
             Expression? node = root;
             for (var s = 0; s < path.Length; s++)
-                node = path[s](node);
+            {
+                node = path[s](node!);
+                if (node is null)
+                {
+                    // A matching node kind with an elided child (e.g. no Convert node where the
+                    // miss-time shape had one) cannot be walked any further.
+                    closure = null;
+                    return false;
+                }
+            }
 
             if (node is ConstantExpression constant && constant.Value is not null && constant.Type == closureType)
             {
@@ -312,10 +321,11 @@ internal sealed class ParamRefreshRecipe
                 return true;
             }
         }
-        catch (InvalidCastException)
+        catch (Exception ex) when (ex is InvalidCastException or ArgumentOutOfRangeException)
         {
-            // A fresh root whose node kinds differ from the miss-time shape cannot be walked by this
-            // path; reject the recipe and fall back instead of crashing the cache hit.
+            // A fresh root whose node kinds (or argument counts) differ from the miss-time shape
+            // cannot be walked by this path; reject the recipe and fall back instead of crashing
+            // the cache hit.
         }
 
         closure = null;
