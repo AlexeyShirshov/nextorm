@@ -6,7 +6,7 @@
 
   <ItemGroup>
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
-    <PackageVersion Include="ClickHouse.Driver" Version="1.5.0" />
+    <PackageVersion Include="ClickHouse.Driver" Version="1.7.0" />
     <PackageVersion Include="coverlet.collector" Version="10.0.1" />
     <PackageVersion Include="Dapper" Version="2.1.89" />
     <PackageVersion Include="FluentAssertions" Version="[7.2.2]" />
