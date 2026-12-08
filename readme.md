@@ -37,8 +37,8 @@ without requiring an entity class.
   [Valkey Search](https://alexeyshirshov.github.io/nextorm/guide/38-valkey-reader.html#find-the-nearest-vectors).
   Valkey reads from an existing vector index. Exact and approximate search depend on the provider
   and index setup.
-* **Security audit and access control** — [authorize entity-level SQL operations](https://alexeyshirshov.github.io/nextorm/advanced/entity-access.html)
-  on every execution, including cached and prepared queries; optionally prohibit raw SQL process-wide.
+* **Security audit and access control** — [entity-level CRUD authorization](https://alexeyshirshov.github.io/nextorm/advanced/entity-access.html)
+  and optional process-wide prohibition of raw SQL.
 * **Extensible without forking** — public query components (`IQueryComponent` + `WithComponent`),
   global query filters, value converters, SQL functions, interceptors, custom dialects and renderers.
   No `InternalsVisibleTo`, no translator registry and no global mutable state.

@@ -59,8 +59,8 @@ features and provider limits:
 - **Configurable SQL output**: opt-in identifier quoting, naming conventions and keyword casing,
   overridable per command. linq2db also supports per-query table, schema, database, and server name
   overrides, where the provider permits them.
-- **Security and entity access control.** Nextorm checks every required mapped entity and CRUD operation
-  before SQL execution, including cached and prepared queries and batches, with an independent process-wide
+- **Security and entity access control.** Nextorm supports application-defined authorization for all
+  mapped entity types and CRUD operations required by a SQL command, with an independent process-wide
   raw SQL prohibition. linq2db and EF Core provide interceptors and query filters but require custom
   authorization logic; [Dapper](https://github.com/DapperLib/Dapper/blob/main/Readme.md) executes caller-supplied SQL and has no built-in equivalent.
   This is application-level enforcement for Nextorm SQL contexts, not database row-level security or a
