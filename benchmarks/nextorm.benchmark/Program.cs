@@ -112,6 +112,11 @@ if (args.Length > 0 && args[0] == "--t333-r2-probe")
 if (args.Length > 0 && args[0] == "--t333-r3-alloc")
     return T333R3AllocProbe.Run(args.Length > 1 ? args[1] : throw new ArgumentException("--t333-r3-alloc needs an output path"));
 
+// Issue #460: SQL render share of one preparation call, measured through the product's own
+// NextORM ActivitySource. Benchmark-project-only; with the flag absent this file behaves as before.
+if (args.Length > 0 && args[0] == "--t460-share")
+    return T460SqlRenderShareProbe.Run(args.Length > 1 ? args[1] : "t460-sql-render-share.md");
+
 BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
 return 0;
 
