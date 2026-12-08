@@ -1,7 +1,7 @@
 ```
 
 BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-AMD EPYC 9V74 3.69GHz, 1 CPU, 4 logical and 2 physical cores
+Intel Xeon 6975P-C 3.75GHz, 1 CPU, 4 logical and 2 physical cores
 .NET SDK 11.0.100
   [Host] : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
 
@@ -9,12 +9,12 @@ Job=ShortRun  Toolchain=InProcessEmitToolchain  IterationCount=3
 LaunchCount=1  WarmupCount=3  
 
 ```
-| Method           | Categories | Mean       | Error     | StdDev   | Gen0    | Gen1    | Allocated  |
-|----------------- |----------- |-----------:|----------:|---------:|--------:|--------:|-----------:|
-| Nextorm_Prepared |            |   903.7 μs | 119.86 μs |  6.57 μs |  4.8828 |       - |   84.38 KB |
-| Nextorm_Cached   | acceptance | 1,089.8 μs | 299.55 μs | 16.42 μs |  9.7656 |       - |  175.81 KB |
-| Dapper           |            | 1,145.8 μs | 630.81 μs | 34.58 μs |  7.8125 |       - |  138.29 KB |
-| Linq2Db_Compiled |            | 1,248.8 μs |  25.97 μs |  1.42 μs | 13.6719 |       - |  232.82 KB |
-| Linq2Db          |            | 1,598.7 μs | 149.73 μs |  8.21 μs | 23.4375 |       - |  400.01 KB |
-| EFCore_Compiled  |            | 2,498.3 μs | 460.96 μs | 25.27 μs | 42.9688 | 19.5313 |   763.3 KB |
-| EFCore           |            | 3,490.5 μs | 969.32 μs | 53.13 μs | 62.5000 | 31.2500 | 1163.37 KB |
+| Method           | Categories | Mean       | Error     | StdDev   | Gen0   | Gen1   | Allocated  |
+|----------------- |----------- |-----------:|----------:|---------:|-------:|-------:|-----------:|
+| Nextorm_Prepared |            |   339.6 μs |  86.53 μs |  4.74 μs | 0.9766 |      - |   84.38 KB |
+| Nextorm_Cached   | acceptance |   478.5 μs |  11.29 μs |  0.62 μs | 1.9531 |      - |  175.81 KB |
+| Dapper           |            |   582.8 μs |  40.27 μs |  2.21 μs | 0.9766 |      - |  138.29 KB |
+| Linq2Db_Compiled |            |   649.6 μs |  75.33 μs |  4.13 μs | 1.9531 |      - |  232.82 KB |
+| Linq2Db          |            |   918.1 μs |  31.54 μs |  1.73 μs | 4.8828 |      - |     400 KB |
+| EFCore_Compiled  |            | 2,047.4 μs | 474.86 μs | 26.03 μs | 7.8125 | 3.9063 |   763.3 KB |
+| EFCore           |            | 2,560.1 μs | 422.95 μs | 23.18 μs | 7.8125 |      - | 1163.34 KB |

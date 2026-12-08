@@ -5,9 +5,9 @@
 
 <!-- benchmarks:conditions:start -->
 Условия для SQLite: провайдер `Microsoft.Data.Sqlite` у всех участников; асинхронные запросы; в ячейке —
-**самый быстрый метод** этой библиотеки в связанном отчёте BenchmarkDotNet. Машина: AMD EPYC 9V74 (4
+**самый быстрый метод** этой библиотеки в связанном отчёте BenchmarkDotNet. Машина: Intel Xeon 6975P-C (4
 логических / 2 физических ядер), .NET 11.0.0, BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`).
-На **2026-12-07** для таблиц сквозных сценариев и аллокаций; категория B на SQLite запущена **2026-12-07**.
+На **2026-12-08** для таблиц сквозных сценариев и аллокаций; категория B на SQLite запущена **2026-12-08**.
 Категория A и раздел tier-1 сохраняют даты своих прогонов. В каждой строке лидирующая ячейка выделена
 **полужирным** — быстрейшая в таблицах времени и с наименьшей аллокацией в таблице аллокаций.
 <!-- benchmarks:conditions:end -->
@@ -20,13 +20,13 @@
 <!-- benchmarks:e2e:start -->
 | Метод | Nextorm | Dapper | linq2db | EF Core |
 |---|:---:|:---:|:---:|:---:|
-| [Выборка данных](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkIteration-report-github.md) | **10.06 μs** | 13.18 μs | 13.55 μs | 26.08 μs |
-| [Широкая выборка данных](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkLargeIteration-report-github.md) | **7.527 ms** | 8.235 ms | 8.316 ms | 8.654 ms |
-| [Where](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkWhere-report-github.md) | **889.5 μs** | 1,153.4 μs | 1,185.1 μs | 2,335.0 μs |
-| [Simulate work](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSimulateWork-report-github.md) | **7.751 ms** | 19.993 ms | 207.413 ms | 75.220 ms |
-| [Any](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkAny-report-github.md) | **903.7 μs** | 1,145.8 μs | 1,248.8 μs | 2,498.3 μs |
-| [FirstOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFirst-report-github.md) | **89.73 μs** | 118.99 μs | 212.28 μs | 242.58 μs |
-| [SingleOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSingle-report-github.md) | **91.21 μs** | 117.49 μs | 215.20 μs | 246.91 μs |
+| [Выборка данных](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkIteration-report-github.md) | **4.652 μs** | 7.277 μs | 7.626 μs | 22.856 μs |
+| [Широкая выборка данных](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkLargeIteration-report-github.md) | **7.384 ms** | 8.081 ms | 8.308 ms | 8.836 ms |
+| [Where](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkWhere-report-github.md) | **332.2 μs** | 554.1 μs | 591.5 μs | 1,967.9 μs |
+| [Simulate work](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSimulateWork-report-github.md) | **6.422 ms** | 16.419 ms | 120.296 ms | 45.760 ms |
+| [Any](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkAny-report-github.md) | **339.6 μs** | 582.8 μs | 649.6 μs | 2,047.4 μs |
+| [FirstOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFirst-report-github.md) | **33.97 μs** | 57.37 μs | 133.24 μs | 197.07 μs |
+| [SingleOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSingle-report-github.md) | **33.75 μs** | 56.23 μs | 131.36 μs | 200.13 μs |
 <!-- benchmarks:e2e:end -->
 
 ### Аллокации
@@ -37,12 +37,12 @@
 | Метод | Nextorm | Dapper | linq2db | EF Core |
 |---|:---:|:---:|:---:|:---:|
 | Выборка данных | **968 B** | 1,896 B | 2,080 B | 9,776 B |
-| Широкая выборка данных | **2.14 MB** | 2.59 MB | **2.14 MB** | 4.28 MB |
-| Where | **102.58 KB** | 179.23 KB | 252.74 KB | 745.41 KB |
-| Simulate work | **6.21 MB** | 8.86 MB | 107.44 MB | 13.57 MB |
+| Широкая выборка данных | 2.21 MB | 2.59 MB | **2.14 MB** | 4.28 MB |
+| Where | **102.58 KB** | 179.22 KB | 252.74 KB | 745.40 KB |
+| Simulate work | **6.21 MB** | 8.86 MB | 107.44 MB | 13.56 MB |
 | Any | **84.38 KB** | 138.29 KB | 232.82 KB | 763.30 KB |
 | FirstOrDefault | **8.55 KB** | 16.12 KB | 159.77 KB | 76.02 KB |
-| SingleOrDefault | **8.28 KB** | 16.04 KB | 159.77 KB | 76.03 KB |
+| SingleOrDefault | **8.28 KB** | 16.04 KB | 159.77 KB | 76.02 KB |
 <!-- benchmarks:allocations:end -->
 
 ## Сравнение по фичам (честное)
@@ -70,22 +70,22 @@
 ### Категория A — prepared против compiled и raw
 
 <!-- benchmarks:category-a:start -->
-На **2026-12-07**.
+На **2026-12-08**.
 
 | Фича | Nextorm (prepared) | Dapper | linq2db (compiled) | EF Core (compiled) |
 |---|---|---|---|---|
-| CASE WHEN | **9.01 μs / 664 B** | 12.18 μs / 1.34 KB | 12.43 μs / 1.59 KB | 24.22 μs / 7.46 KB |
-| CTE | **9.56 μs / 752 B** | 16.69 μs / 1.56 KB | 16.96 μs / 1.77 KB | — |
-| SELECT DISTINCT | **9.46 μs / 665 B** | 13.50 μs / 1.44 KB | 13.42 μs / 1.59 KB | 26.41 μs / 7.23 KB |
-| EXCEPT | **10.56 μs / 680 B** | 14.40 μs / 1.43 KB | 16.13 μs / 1.67 KB | 28.53 μs / 8.38 KB |
-| IN-list | **11.34 μs / 1.49 KB** | 13.89 μs / 1.26 KB | 24.41 μs / 13.63 KB | 37.09 μs / 14.34 KB |
-| INTERSECT | **9.69 μs / 665 B** | 13.60 μs / 1.28 KB | 15.18 μs / 1.62 KB | 27.25 μs / 7.50 KB |
-| Join по 4 таблицам | **12.38 μs / 1.03 KB** | 20.90 μs / 2.02 KB | 18.80 μs / 2.06 KB | 33.14 μs / 8.05 KB |
-| LEFT JOIN | **11.91 μs / 1.16 KB** | 16.70 μs / 2.21 KB | 16.96 μs / 2.31 KB | 29.24 μs / 9.48 KB |
-| Рекурсивный CTE | **11.30 μs / 672 B** | 17.97 μs / 1.52 KB | 18.80 μs / 1.77 KB | — |
-| Строковые функции | **8.87 μs / 656 B** | 12.03 μs / 1.27 KB | 12.36 μs / 1.63 KB | 24.19 μs / 7.05 KB |
-| UDF | **8.96 μs / 688 B** | 11.79 μs / 1.27 KB | 12.36 μs / 1.63 KB | 24.15 μs / 7.05 KB |
-| Оконные функции | **12.83 μs / 793 B** | 20.46 μs / 1.54 KB | 20.70 μs / 1.73 KB | — |
+| CASE WHEN | **3.54 μs / 664 B** | 6.19 μs / 1.34 KB | 6.38 μs / 1.59 KB | 20.17 μs / 7.46 KB |
+| CTE | **4.08 μs / 752 B** | 9.99 μs / 1.56 KB | 9.98 μs / 1.77 KB | — |
+| SELECT DISTINCT | **4.67 μs / 664 B** | 7.21 μs / 1.44 KB | 7.29 μs / 1.59 KB | 21.14 μs / 7.23 KB |
+| EXCEPT | **4.96 μs / 680 B** | 8.68 μs / 1.43 KB | 9.80 μs / 1.67 KB | 25.25 μs / 8.38 KB |
+| IN-list | **5.72 μs / 1.49 KB** | 7.85 μs / 1.26 KB | 15.09 μs / 13.63 KB | 28.03 μs / 14.34 KB |
+| INTERSECT | **4.26 μs / 664 B** | 7.55 μs / 1.28 KB | 8.71 μs / 1.62 KB | 22.99 μs / 7.50 KB |
+| Join по 4 таблицам | **6.84 μs / 1.03 KB** | 14.87 μs / 2.02 KB | 12.54 μs / 2.06 KB | 29.04 μs / 8.05 KB |
+| LEFT JOIN | **6.63 μs / 1.16 KB** | 10.67 μs / 2.21 KB | 11.05 μs / 2.31 KB | 25.60 μs / 9.48 KB |
+| Рекурсивный CTE | **5.72 μs / 672 B** | 11.39 μs / 1.52 KB | 11.91 μs / 1.77 KB | — |
+| Строковые функции | **3.30 μs / 656 B** | 5.68 μs / 1.27 KB | 6.18 μs / 1.63 KB | 20.25 μs / 7.05 KB |
+| UDF | **3.37 μs / 688 B** | 5.71 μs / 1.27 KB | 6.18 μs / 1.63 KB | 19.18 μs / 7.05 KB |
+| Оконные функции | **7.16 μs / 793 B** | 12.93 μs / 1.54 KB | 13.45 μs / 1.73 KB | — |
 <!-- benchmarks:category-a:end -->
 
 В подготовленном варианте Nextorm быстрее **на каждой** проверенной возможности и создаёт меньше
@@ -98,18 +98,18 @@
 <!-- benchmarks:category-b:start -->
 | Фича | Nextorm (cached) | Dapper | linq2db | EF Core |
 |---|---|---|---|---|
-| CASE WHEN | **10.71 μs / 2.06 KB** | 12.28 μs / 1.34 KB | 15.42 μs / 3.77 KB | 32.54 μs / 11.46 KB |
-| CTE | 27.00 μs / 13.98 KB | **16.64 μs / 1.56 KB** | 31.90 μs / 9.13 KB | — |
-| SELECT DISTINCT | 13.93 μs / 4.38 KB | **13.36 μs / 1.44 KB** | 17.37 μs / 3.88 KB | 36.23 μs / 11.70 KB |
-| EXCEPT | 16.23 μs / 7.70 KB | **14.41 μs / 1.43 KB** | 22.36 μs / 5.12 KB | 44.43 μs / 14.73 KB |
-| IN-list | 21.95 μs / 10.14 KB | **13.93 μs / 1.26 KB** | 39.30 μs / 17.28 KB | 75.45 μs / 22.05 KB |
-| INTERSECT | 15.94 μs / 7.69 KB | **13.51 μs / 1.28 KB** | 21.38 μs / 4.96 KB | 42.99 μs / 13.81 KB |
-| Join по 4 таблицам | 27.57 μs / 12.54 KB | **21.10 μs / 2.02 KB** | 38.49 μs / 13.82 KB | 79.51 μs / 24.42 KB |
-| LEFT JOIN | 20.15 μs / 7.59 KB | **16.71 μs / 2.21 KB** | 37.53 μs / 8.94 KB | 61.44 μs / 19.66 KB |
-| Рекурсивный CTE | 30.89 μs / 16.05 KB | **18.00 μs / 1.52 KB** | 34.21 μs / 8.31 KB | — |
-| Строковые функции | **11.33 μs / 2.82 KB** | 11.78 μs / 1.27 KB | 17.89 μs / 4.85 KB | 37.75 μs / 12.74 KB |
-| UDF | **11.56 μs / 2.91 KB** | 11.88 μs / 1.27 KB | 25.12 μs / 6.63 KB | 37.60 μs / 12.74 KB |
-| Оконные функции | **18.59 μs / 4.12 KB** | 20.93 μs / 1.54 KB | 36.24 μs / 5.79 KB | — |
+| CASE WHEN | **5.00 μs / 2.06 KB** | 6.13 μs / 1.34 KB | 8.74 μs / 3.77 KB | 24.57 μs / 11.46 KB |
+| CTE | 16.66 μs / 13.86 KB | **10.01 μs / 1.56 KB** | 19.76 μs / 9.02 KB | — |
+| SELECT DISTINCT | 7.46 μs / 4.38 KB | **7.27 μs / 1.44 KB** | 10.12 μs / 3.88 KB | 27.24 μs / 11.70 KB |
+| EXCEPT | 10.04 μs / 7.70 KB | **8.53 μs / 1.43 KB** | 14.49 μs / 5.01 KB | 34.00 μs / 14.73 KB |
+| IN-list | 13.55 μs / 10.14 KB | **7.76 μs / 1.26 KB** | 20.37 μs / 17.28 KB | 44.05 μs / 22.05 KB |
+| INTERSECT | 9.27 μs / 7.69 KB | **7.60 μs / 1.28 KB** | 13.25 μs / 4.96 KB | 32.97 μs / 13.81 KB |
+| Join по 4 таблицам | 19.22 μs / 12.66 KB | **14.98 μs / 2.02 KB** | 27.13 μs / 14.00 KB | 58.71 μs / 23.96 KB |
+| LEFT JOIN | 13.04 μs / 7.59 KB | **10.68 μs / 2.21 KB** | 23.70 μs / 9.02 KB | 43.58 μs / 19.80 KB |
+| Рекурсивный CTE | 20.25 μs / 15.94 KB | **11.31 μs / 1.52 KB** | 21.42 μs / 8.54 KB | — |
+| Строковые функции | **5.51 μs / 2.82 KB** | 5.67 μs / 1.27 KB | 10.60 μs / 4.74 KB | 29.28 μs / 12.74 KB |
+| UDF | 5.68 μs / 2.91 KB | **5.66 μs / 1.27 KB** | 14.31 μs / 6.63 KB | 29.11 μs / 12.74 KB |
+| Оконные функции | **11.87 μs / 4.23 KB** | 12.93 μs / 1.54 KB | 19.85 μs / 5.79 KB | — |
 <!-- benchmarks:category-b:end -->
 
 При повторных запросах с кэшем Nextorm быстрее Dapper на `CASE WHEN` и `SELECT DISTINCT` и идёт
@@ -146,17 +146,17 @@ Nextorm, linq2db и EF Core также выполняют два отдельн�
 батчинг `SaveChanges` относится к записи. Оба варианта в этом бенчмарке не измерялись.
 
 <!-- benchmarks:postgres-batch:start -->
-Замер от **2026-12-07**. [Отчёт бенчмарка](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) · [Код бенчмарка](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Batch/BatchExecutionBenchmark.cs#L23).
+Замер от **2026-12-08**. [Отчёт бенчмарка](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) · [Код бенчмарка](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Batch/BatchExecutionBenchmark.cs#L23).
 
 | Библиотека | Сценарий | Среднее время на операцию | Аллокации на операцию |
 |---|---|---:|---:|
-| Nextorm | Подготовленный типизированный батч | 177.9 μs | 3.09 KB |
-| Dapper | Батч с готовым SQL | 180.0 μs | 2.07 KB |
-| Nextorm | Типизированный батч, кэш отключён | 249.0 μs | 21.22 KB |
-| Nextorm | Два отдельных LINQ-запроса | 323.3 μs | 5.96 KB |
-| linq2db | Два отдельных LINQ-запроса | 357.8 μs | 9.36 KB |
-| EF Core | Два отдельных LINQ-запроса | 389.1 μs | 16.11 KB |
-| Nextorm | Типизированный батч, прогретый кэш | 461.7 μs | 22.23 KB |
+| Nextorm | Подготовленный типизированный батч | 118.3 μs | 3.09 KB |
+| Dapper | Батч с готовым SQL | 118.7 μs | 2.07 KB |
+| Nextorm | Типизированный батч, кэш отключён | 172.1 μs | 21.12 KB |
+| Nextorm | Два отдельных LINQ-запроса | 214.9 μs | 5.96 KB |
+| linq2db | Два отдельных LINQ-запроса | 217.8 μs | 9.36 KB |
+| EF Core | Два отдельных LINQ-запроса | 239.4 μs | 16.11 KB |
+| Nextorm | Типизированный батч, прогретый кэш | 420.3 μs | 22.13 KB |
 <!-- benchmarks:postgres-batch:end -->
 
 ## Сценарии tier 1 по форме запроса
