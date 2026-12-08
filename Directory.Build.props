@@ -53,6 +53,9 @@
   -->
   <PropertyGroup>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Audit transitive packages too, not only direct references: a vulnerable transitive
+         dependency then surfaces as NU1901-NU1904 and fails the build via TreatWarningsAsErrors. -->
+    <NuGetAuditMode>all</NuGetAuditMode>
   </PropertyGroup>
 
   <!--

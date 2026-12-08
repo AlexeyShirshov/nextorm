@@ -1,0 +1,18 @@
+version: 2
+
+updates:
+  # NuGet versions are managed centrally in Directory.Packages.props.
+  # Security updates are additionally enabled in the repository settings (Dependabot alerts +
+  # Dependabot security updates); this file adds scheduled version updates on top.
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+
+  # Workflow actions are pinned by commit SHA; Dependabot updates the SHA and its version comment.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
