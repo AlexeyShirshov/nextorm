@@ -19,6 +19,25 @@
 - Plain text is searched with ignore-aware tools only: the built-in `grep` (ripgrep), `rg`, or — cheapest — `git grep` (tracked files only), scoped to sources: `rg -n --glob '*.cs' '<literal>' src tests` or `git grep -n '<literal>' -- 'src/**' 'tests/**'`.
 - Shell `grep -r` / `grep -rn` / `grep -R` / `find` over the tree is the one thing to avoid: they ignore `.gitignore` and walk `bin/`, `obj/` and `TestResults/` — ~1 GB of artifacts under `src`/`tests` on a built worktree — so one call reads ~1 GB to find a few MB. Search hygiene, not style.
 
+## .NET skills routing
+
+The host ships a large on-demand .NET skills pack. Never load the whole pack: match the task signal below and load only the named skills for the step. A registered skill loads with the `skill` tool; otherwise read it directly from the pack: `~/.config/opencode/skills-deepseek/<name>/SKILL.md`. When the signal is unclear, load `dotnet-advisor` (the pack's router) and let it route. The PDCA overlay `nextorm-pdca` carries the same table for cycles.
+
+| Task signal | Skills |
+|---|---|
+| C# correctness and style: nullability, modern patterns, code smells, formatting | `modern-csharp-coding-standards`, `dotnet-csharp-modern-patterns`, `dotnet-csharp-code-smells`, `dotnet-editorconfig`, `dotnet-csharp-nullable-reference-types` |
+| async/await, streaming, channels, pipes | `dotnet-csharp-async-patterns`, `dotnet-channels`, `dotnet-io-pipelines` |
+| SQL translation, LINQ → SQL, joins/CTE/projections/DML, provider dialects, JSON | `dotnet-linq-optimization`, `database-performance`, `dotnet-data-access-strategy`, `serialization` |
+| EF Core bridge only | `efcore-patterns`, `dotnet-efcore-architecture`, `optimizing-ef-core-queries` |
+| Perf, allocations, benchmarks, GC, profiling | `analyzing-dotnet-performance`, `microbenchmarking`, `dotnet-benchmarkdotnet`, `dotnet-gc-memory`, `dotnet-performance-patterns`, `dotnet-profiling` |
+| Native AOT, `PublishAot`, IL2xxx/IL3xxx, trimming, dynamic code/reflection | `dotnet-trimming`, `dotnet-aot-compat`, `dotnet-native-aot`, `dotnet-aot-architecture`, `dotnet-add-analyzers` |
+| Source generators, Roslyn analyzers | `dotnet-csharp-source-generators`, `dotnet-roslyn-analyzers` |
+| Public API surface, compatibility, versioning | `dotnet-api-surface-validation`, `dotnet-library-api-compat`, `dotnet-api-versioning` |
+| Tests: unit, integration, coverage | `dotnet-xunit`, `dotnet-testing-strategy`, `dotnet-test-quality`, `dotnet-integration-testing`, `testcontainers`, `snapshot-testing` |
+| CI/CD, releases | `dotnet-gha-patterns`, `dotnet-add-ci`, `dotnet-release-management` |
+| Docs, diagrams | `dotnet-xml-docs`, `dotnet-mermaid-diagrams`, `dotnet-documentation-strategy` |
+| Security, crypto, secrets | `dotnet-security-owasp`, `dotnet-cryptography`, `dotnet-secrets-management` |
+
 ## Layout
 - `src/nextorm.core` is the engine: query builder/plan cache, expression visitors (`Visitors/`), dialects, in-memory context. Providers reference it: `nextorm.sqlite`, `nextorm.sqlserver`, `nextorm.postgres`, `nextorm.mysql`, `nextorm.clickhouse`; `nextorm.mariadb` builds on `nextorm.mysql`.
 - Core file map (common mis-guesses, `file:line` for a start): SQL/AST expressions are in `Expressions/` (`Expressions/SelectExpression.cs`), not `Query/`; the SQL builder, planner and row mapping live under `DataContext/` (`DataContext/Sql/SqlBuilder.cs`, `DataContext/QueryPlanner.cs`, `DataContext/Mapping/RowMapperFactory.cs`, `DataContext/Mapping/RowMaterializerBuilder.cs`; note `DataContext/DataContext.cs` is a folder member, not a root `DataContext.cs`); CTE hoisting is `Builders/Cte/CteHoister.cs`; JSON shape/streaming is `Query/Json/` (`Query/Json/JsonShapePlan.cs`); CSV options are `Query/CsvStreamOptions.cs`; fluent builders are `Builders/`.
