@@ -22,8 +22,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy(allowed: true);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         var written = context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable).MaxBatchSize(1))
             .Values([Row(1), Row(2), Row(3)])
@@ -40,8 +39,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy(allowed: true);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         var written = await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable).MaxBatchSize(1))
             .Values([Row(1), Row(2), Row(3)])
@@ -58,8 +56,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy(allowed: true);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         BulkInsert(context, Row(1)).Should().Be(1);
 
@@ -80,8 +77,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy(allowed: false);
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
             .Values(Array.Empty<AccessBulkRow>())
@@ -111,8 +107,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => Returning(context, Row(1));
 
@@ -128,8 +123,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ReturningAsync(context, Row(1));
 
@@ -148,8 +142,7 @@ public sealed class BulkInsertAccessOrderingTests
         {
             SeedFileDatabase(path);
             var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-            using var context = new SqliteDataContext($"Data Source='{path}'", new DataContextBuilder());
-            context.AddInterceptor(policy);
+            using var context = new SqliteDataContext($"Data Source='{path}'", new DataContextBuilder().AddEntityAccessPolicy(policy));
 
             Action act = () => Returning(context, Row(1));
 
@@ -173,8 +166,7 @@ public sealed class BulkInsertAccessOrderingTests
         {
             SeedFileDatabase(path);
             var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-            using var context = new SqliteDataContext($"Data Source='{path}'", new DataContextBuilder());
-            context.AddInterceptor(policy);
+            using var context = new SqliteDataContext($"Data Source='{path}'", new DataContextBuilder().AddEntityAccessPolicy(policy));
 
             Func<Task> act = async () => await ReturningAsync(context, Row(1));
 
@@ -195,8 +187,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         var result = Returning(context, Row(1));
 
@@ -211,8 +202,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         var result = await ReturningAsync(context, Row(1));
 
@@ -227,8 +217,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingEnumerable(Row(1));
 
         Action act = () => context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
@@ -250,8 +239,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingEnumerable(Row(1));
 
         Func<Task> act = async () => await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
@@ -273,8 +261,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy { Allowed = true, DeniedOperation = EntityOperation.Select };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingAsyncEnumerable(Row(1));
 
         Func<Task> act = async () => await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
@@ -296,8 +283,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingEnumerable(Row(1));
 
         var result = context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
@@ -318,8 +304,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingEnumerable(Row(1));
 
         var result = await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
@@ -340,8 +325,7 @@ public sealed class BulkInsertAccessOrderingTests
     {
         using var connection = OpenDatabase();
         var policy = new RecordingPolicy();
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(policy);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
         var source = new CountingAsyncEnumerable(Row(1));
 
         var result = await context.CreateBulkInsertBuilder<AccessBulkRow>(o => o.Mode(BulkInsertMode.Portable))
