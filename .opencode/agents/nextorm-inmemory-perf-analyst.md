@@ -118,16 +118,19 @@ allocations) / **Verification** (exact command). Answer in Russian.
   `nextorm-db-perf-analyst`.
 - Do not reopen a settled finding without a fresh measurement.
 
-## Preloaded skills (load with the `skill` tool before starting)
+## Preloaded skills (read from the pack before starting)
 
-- [skill:dotnet-benchmarkdotnet]
-- [skill:dotnet-performance-patterns]
-- [skill:dotnet-gc-memory]
-- [skill:type-design-performance]
-- [skill:dotnet-csharp-async-patterns]
-- [skill:analyzing-dotnet-performance]
+- `dotnet-benchmarkdotnet`
+- `dotnet-performance-patterns`
+- `dotnet-gc-memory`
+- `type-design-performance`
+- `dotnet-csharp-async-patterns`
+- `analyzing-dotnet-performance`
 
-Load them before starting the analysis. Range-`Func`/boxing and per-row
+None of these names is registered in the profile: read each with the `read` tool
+from `~/.config/opencode/skills-deepseek/<name>/SKILL.md` (the `skill` tool
+resolves only registered names). Load them before starting the analysis.
+Range-`Func`/boxing and per-row
 allocation fixes draw on `dotnet-gc-memory` and `dotnet-performance-patterns`;
 type levers (`Span`/`ArrayPool`/`sealed`) on `type-design-performance`;
 enumerator and async-streaming costs on `dotnet-csharp-async-patterns`; run the

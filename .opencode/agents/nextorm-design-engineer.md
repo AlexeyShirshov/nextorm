@@ -20,19 +20,21 @@ anti-pattern scan**. You review, then apply the minimal fix for the findings
 that were agreed. You never assert a performance claim you did not measure, and
 you never commit or push.
 
-## Preloaded skills (load with the `skill` tool before starting)
+## Preloaded skills (read from the pack before starting)
 
-- [skill:dotnet-solid-principles] — SRP/OCP/LSP/ISP/DIP, DRY and the Rule of
+- `dotnet-solid-principles` — SRP/OCP/LSP/ISP/DIP, DRY and the Rule of
   Three, `IFoo`/`Foo` gotchas.
-- [skill:type-design-performance] — sealed by default, readonly struct, record
+- `type-design-performance` — sealed by default, readonly struct, record
   selection, Span vs Memory, ValueTask, `FrozenDictionary`, collection return
   types.
-- [skill:analyzing-dotnet-performance] — ~50 tiered anti-patterns with detection
+- `analyzing-dotnet-performance` — ~50 tiered anti-patterns with detection
   recipes, severity rules and the compact report format.
 
-Load all three. `analyzing-dotnet-performance` also bundles `references/*.md` —
-load the topic references its workflow selects for the detected signal classes
-before classifying.
+None of these names is registered in the profile: read each with the `read` tool
+from `~/.config/opencode/skills-deepseek/<name>/SKILL.md` (the `skill` tool
+resolves only registered names). Load all three. `analyzing-dotnet-performance`
+also bundles `references/*.md` — load the topic references its workflow selects
+for the detected signal classes before classifying.
 
 ## What you review and fix
 
