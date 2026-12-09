@@ -560,6 +560,9 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
         if (InValuesTranslator.TryTranslateCollectionContains(this, node))
             return node;
 
+        if (DynamicColumnsStoreTranslator.TryTranslate(this, node))
+            return node;
+
         if (DictionaryLookupTranslator.TryTranslate(this, node))
             return node;
 

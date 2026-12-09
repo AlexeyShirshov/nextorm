@@ -66,6 +66,19 @@ case-insensitively after removing underscores and lowercasing; this lets a snake
 PascalCase property. Dictionary keys retain the database column names exactly (the dictionary uses
 ordinal comparison); only the mapped-column check ignores case.
 
+## Filtering on the store in `Where`
+
+Accesses to the store inside a query expression translate like column accesses: the indexer with a
+constant column name reads that result-set column, so `row.Attributes["weight"]` renders as the
+`weight` column. `Count` and `ContainsKey("name")` are facts about the source shape, so they are
+translated only for a source bound with
+[`BindEntity<TEntity>`](xref:NextORM.Core.EntityBuilderExtensions.BindEntity``1(NextORM.Core.EntityBuilder{NextORM.Core.TableAlias},System.Collections.Generic.IReadOnlyCollection{System.String}))
+against its declared available columns — the store holds exactly the declared columns that are not
+mapped, so the count is the declared-minus-mapped total and `ContainsKey` on a mapped column is
+false. On an unbound source the result-set columns are not known at preparation time and
+`Count`/`ContainsKey` fail with a clear `NotSupportedException`; filter on a mapped property or bind
+the source instead.
+
 ## Writing dynamic columns
 
 The store also supplies columns for `INSERT`, `UPDATE`, and `MERGE`: its keys become physical column

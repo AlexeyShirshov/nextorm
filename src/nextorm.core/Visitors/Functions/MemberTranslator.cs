@@ -419,6 +419,9 @@ internal static class MemberTranslator
         if (TryTranslate(visitor, node))
             return node;
 
+        if (DynamicColumnsStoreTranslator.TryTranslateMember(visitor, node))
+            return node;
+
         // The element of a bound ARRAY JOIN (ArrayJoinProjection<TEntity, TElement>.Element) is the
         // value expanded by the clause; it is exposed under a generated alias, not as a physical
         // column of the source entity.
