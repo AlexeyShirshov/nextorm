@@ -102,7 +102,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         QueryCacheEnabled = optionsBuilder.QueryCacheEnabled;
         if (this is not SourceDataContext)
+        {
             Interlocked.CompareExchange(ref _rawSqlPolicy, RawSqlAllowed, RawSqlUnconfigured);
+            Interlocked.CompareExchange(ref _entityAccessPolicyState, EntityAccessNone, EntityAccessUnconfigured);
+        }
 
         // The context-wide default eager-load strategy is snapshotted here; it never mutates a
         // static/global value, so two contexts can carry different defaults concurrently.
@@ -1894,6 +1897,38 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private const int RawSqlAllowed = 1;
     private const int RawSqlDisallowed = 2;
     private static int _rawSqlPolicy;
+
+    private const int EntityAccessUnconfigured = 0;
+    private const int EntityAccessNone = 1;
+    private const int EntityAccessConfigured = 2;
+    private static int _entityAccessPolicyState;
+    private static IEntityAccessPolicy? _entityAccessPolicy;
+
+    /// <summary>
+    /// The process-wide static entity access policy, or <see langword="null"/> when none is
+    /// configured. Read by every context; it never changes after startup.
+    /// </summary>
+    internal static IEntityAccessPolicy? StaticEntityAccessPolicy => Volatile.Read(ref _entityAccessPolicy);
+
+    /// <summary>
+    /// Sets the process-wide static entity access policy once at startup, before creating any SQL
+    /// context. Without an explicit setting, the first SQL context locks in "none".
+    /// </summary>
+    /// <param name="policy">The policy, or <see langword="null"/> to declare that none is used.</param>
+    /// <exception cref="InvalidOperationException">The process-wide policy has already been set.</exception>
+    public static void ConfigureEntityAccessPolicy(IEntityAccessPolicy? policy)
+    {
+        if (Interlocked.CompareExchange(ref _entityAccessPolicyState, EntityAccessConfigured, EntityAccessUnconfigured) != EntityAccessUnconfigured)
+            throw new InvalidOperationException("The process-wide entity access policy is already set.");
+        Volatile.Write(ref _entityAccessPolicy, policy);
+    }
+
+    /// <summary>Restores the unconfigured state so a test can exercise the one-shot configuration.</summary>
+    internal static void ResetEntityAccessPolicyForTests()
+    {
+        Volatile.Write(ref _entityAccessPolicy, null);
+        Volatile.Write(ref _entityAccessPolicyState, EntityAccessUnconfigured);
+    }
 
     /// <summary>
     /// Sets the process-wide raw SQL policy once at startup, before creating any SQL context.

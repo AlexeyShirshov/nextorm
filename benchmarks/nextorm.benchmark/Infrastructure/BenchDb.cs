@@ -16,6 +16,6 @@ internal static class BenchDb
         if (File.Exists(wslPath))
             return wslPath;
 
-        return System.IO.Path.Combine(Directory.GetCurrentDirectory(), "data", "test.db");
+        return System.IO.Path.Combine(AppContext.BaseDirectory, "data", "test.db");
     }
 }

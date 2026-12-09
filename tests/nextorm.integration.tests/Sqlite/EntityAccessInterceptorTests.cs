@@ -199,7 +199,9 @@ public sealed class EntityAccessInterceptorTests
     public void PreparedProjection_RechecksPolicyOnTheExecutingContext()
     {
         using var connection = OpenDatabase();
-        using var preparationContext = new SqliteDataContext(connection, new DataContextBuilder());
+        // The preparing context carries an interceptor so the plan stores its access requirements;
+        // a plan prepared with audit off has none and cannot execute under an interceptor (below).
+        using var preparationContext = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(new AccessInterceptor()));
         var interceptor = new AccessInterceptor();
         using var executionContext = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
         var query = preparationContext.From<AccessRow>().Select(x => x.Value);
@@ -221,6 +223,24 @@ public sealed class EntityAccessInterceptorTests
         }
 
         interceptor.CommandsExecuted.Should().Be(2);
+    }
+
+    [Fact]
+    public void PreparedWithoutAudit_CannotExecuteUnderAnInterceptor()
+    {
+        using var connection = OpenDatabase();
+        using var preparationContext = new SqliteDataContext(connection, new DataContextBuilder());
+        var interceptor = new AccessInterceptor();
+        using var executionContext = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        var query = preparationContext.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value + 1);
+        var plan = preparationContext.GetPreparedQueryCommand(query, false, true, TestContext.Current.CancellationToken);
+
+        ((DbPreparedQueryCommand<int>)plan).AccessRequirements.Should().BeNull();
+        FluentActions.Invoking(() => plan.ToList(executionContext)).Should()
+            .Throw<UnauthorizedAccessException>()
+            .WithMessage("*provenance cannot be established*");
+        interceptor.Requests.Should().BeEmpty();
+        interceptor.CommandsExecuted.Should().Be(0);
     }
 
     [Theory]

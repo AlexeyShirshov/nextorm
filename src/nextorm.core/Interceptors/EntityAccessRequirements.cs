@@ -77,6 +77,20 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
                     throw new UnauthorizedAccessException($"Entity access denied: {operation} on '{entity.FullName}'.");
     }
 
+    /// <summary>Demands the process-wide static policy once for a plan's requirements.</summary>
+    internal static void DemandStatic(IDataContext context, EntityAccessRequirements? requirements)
+    {
+        var policy = DataContext.StaticEntityAccessPolicy;
+        if (policy is null)
+            return;
+        if (requirements is null || requirements._opaque)
+            throw new UnauthorizedAccessException("Entity access denied: SQL operation provenance cannot be established.");
+
+        foreach (var (entity, operation) in requirements._pairs)
+            if (!policy.IsAllowed(entity, operation, context))
+                throw new UnauthorizedAccessException($"Entity access denied: {operation} on '{entity.FullName}'.");
+    }
+
     /// <summary>
     /// Demands the decision for one operation and returns it as an execution-local grant, so a later
     /// statement of the same operation can execute under that decision instead of asking the

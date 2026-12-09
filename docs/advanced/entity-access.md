@@ -91,6 +91,20 @@ Both layers remain independent: disabling the raw SQL prohibition doesn't turn o
 * It doesn't govern direct ADO.NET access and doesn't replace database row-level security.
 * Without a registered `IEntityAccessInterceptor`, existing behavior is unchanged.
 
+## Process-wide static policy
+
+`IEntityAccessInterceptor` is the per-context, per-request policy: it runs on every execution, including a cache hit, and receives the executing context.
+
+A policy that never depends on request state can instead be configured once at startup and shared by every context:
+
+```csharp
+DataContext.ConfigureEntityAccessPolicy(new ApplicationAccessPolicy());
+```
+
+The static policy is checked once per prepared plan (the decision is memoized on the plan), so reusing a cached plan does not call it again. Uncached queries are checked on every execution. Configure it before creating any SQL context: like the raw SQL policy, it can be set only once per process; without an explicit setting the first SQL context locks in "none".
+
+The static policy implements `IEntityAccessPolicy` and does not replace entity access interceptors: dynamic, context-dependent decisions stay with them.
+
 ## See also
 
 * [Global query filters](query-filters.md)

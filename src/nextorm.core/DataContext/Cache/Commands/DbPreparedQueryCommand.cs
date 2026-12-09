@@ -92,6 +92,9 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     internal bool UsesRawSql { get; init; }
     internal EntityAccessRequirements? AccessRequirements { get; init; }
 
+    /// <summary>The memoized process-wide static access decision for this plan.</summary>
+    internal StaticAccessGate StaticAccess { get; } = new();
+
     /// <summary>
     /// The execution-local authorization grant that already covers <see cref="AccessRequirements"/>,
     /// when this plan was prepared for one specific invocation of a deferred data-modifying CTE. The
