@@ -58,6 +58,32 @@ public class SourceOverrideSqlGenerationTests
             .Should().Be("select id\n from linked.simple_entity");
     }
 
+    /// <summary>
+    /// A dot is the local-server qualifier: <c>..table</c> is a meaningful T-SQL multi-part name with
+    /// empty server and database parts. The empty parts stay empty instead of becoming the invalid
+    /// <c>[]</c> identifiers ("An object or column name is missing or empty").
+    /// </summary>
+    [Fact]
+    public void WithServerDot_ShouldKeepEmptyQualifierParts()
+    {
+        using var ctx = SqlServerTestContext.Create();
+        var e = ctx.From<ISimpleEntity>();
+
+        SqlOf(ctx, e.WithServer(".").Select(x => new { x.Id }))
+            .Should().Be("select id\n from ..[simple_entity]");
+    }
+
+    /// <summary>The empty qualifier parts stay empty with identifier quoting on as well.</summary>
+    [Fact]
+    public void WithServerDot_QuotedIdentifiers_ShouldKeepEmptyQualifierParts()
+    {
+        using var ctx = SqlServerTestContext.CreateQuoted();
+        var e = ctx.From<ISimpleEntity>();
+
+        SqlOf(ctx, e.WithServer(".").Select(x => new { x.Id }))
+            .Should().Be("select [id]\n from ..[simple_entity]");
+    }
+
     [Fact]
     public void AllParts_ShouldRenderFourPartName()
     {
