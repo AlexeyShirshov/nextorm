@@ -240,7 +240,7 @@ public class BulkInsertEntityAccessOrderingTests
             .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
     }
 
-    private sealed class RecordingPolicy(bool allowed) : IEntityAccessInterceptor
+    private sealed class RecordingPolicy(bool allowed) : IEntityAccessPolicy, IQueryInterceptor
     {
         public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
 

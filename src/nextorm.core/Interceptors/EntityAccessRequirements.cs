@@ -64,12 +64,17 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
         return new(collector);
     }
 
-    internal static void Demand(IDataContext context, IEntityAccessInterceptor[] interceptors, EntityAccessRequirements? requirements)
+    internal static void Demand(IDataContext context, IEntityAccessPolicy[] interceptors, EntityAccessRequirements? requirements)
     {
         if (interceptors.Length == 0)
             return;
-        if (requirements is null || requirements._opaque)
+        if (requirements is null)
             throw new UnauthorizedAccessException("Entity access denied: SQL operation provenance cannot be established.");
+
+        // An opaque result means part of the statement's provenance could not be established as
+        // mapped entity operations (raw SQL, unmapped or name-only sources). Its execution is
+        // governed by the process-wide raw SQL policy, not by entity access: only the established
+        // pairs are demanded here.
 
         foreach (var (entity, operation) in requirements._pairs)
             foreach (var interceptor in interceptors)
@@ -83,7 +88,7 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
         var policy = DataContext.StaticEntityAccessPolicy;
         if (policy is null)
             return;
-        if (requirements is null || requirements._opaque)
+        if (requirements is null)
             throw new UnauthorizedAccessException("Entity access denied: SQL operation provenance cannot be established.");
 
         foreach (var (entity, operation) in requirements._pairs)
@@ -100,7 +105,7 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
     /// <param name="interceptors">The registered entity access interceptors.</param>
     /// <param name="requirements">The operation's requirements.</param>
     /// <returns>The grant for the operation, or <see langword="null"/> when no decision is required.</returns>
-    internal static Grant? DemandAndGrant(IDataContext context, IEntityAccessInterceptor[] interceptors, EntityAccessRequirements requirements)
+    internal static Grant? DemandAndGrant(IDataContext context, IEntityAccessPolicy[] interceptors, EntityAccessRequirements requirements)
     {
         if (interceptors.Length == 0)
             return null;
@@ -111,16 +116,18 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
 
     // A composite terminal preflights all of its statements together. Keep the resulting grant
     // explicitly scoped to that invocation; never put it on a reusable command or plan.
-    internal static Grant Preflight(IDataContext context, IEntityAccessInterceptor[] interceptors,
+    internal static Grant Preflight(IDataContext context, IEntityAccessPolicy[] interceptors,
         IEnumerable<EntityAccessRequirements?> statements)
     {
         var collector = new Collector();
         foreach (var statement in statements)
         {
-            if (statement is null || statement._opaque)
+            if (statement is null)
+                throw new UnauthorizedAccessException("Entity access denied: SQL operation provenance cannot be established.");
+
+            if (statement._opaque)
                 collector.Opaque = true;
-            else
-                collector.Pairs.UnionWith(statement._pairs);
+            collector.Pairs.UnionWith(statement._pairs);
         }
 
         var combined = new EntityAccessRequirements(collector);
@@ -140,7 +147,7 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
         }
 
         internal bool Covers(IDataContext context, EntityAccessRequirements? statement)
-            => ReferenceEquals(context, _context) && statement is not null && !statement._opaque &&
+            => ReferenceEquals(context, _context) && statement is not null &&
                _pairs.IsSupersetOf(statement._pairs);
 
         internal void Require(IDataContext context, EntityAccessRequirements? statement)

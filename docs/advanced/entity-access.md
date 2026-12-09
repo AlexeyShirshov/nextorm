@@ -1,6 +1,6 @@
 # Entity access authorization
 
-Use [`IEntityAccessInterceptor`](xref:NextORM.Core.IEntityAccessInterceptor) together with [`DataContext.ConfigureRawSqlPolicy`](xref:NextORM.Core.DataContext.ConfigureRawSqlPolicy(System.Boolean)) to enforce entity-level access rules across SQL operations before NextORM executes any command or returns any rows.
+Use [`IEntityAccessPolicy`](xref:NextORM.Core.IEntityAccessPolicy) together with [`DataContext.ConfigureRawSqlPolicy`](xref:NextORM.Core.DataContext.ConfigureRawSqlPolicy(System.Boolean)) to enforce entity-level access rules across SQL operations before NextORM executes any command or returns any rows.
 
 ## Disable raw SQL at startup
 
@@ -14,7 +14,7 @@ This setting applies to every NextORM SQL context in the process (direct or DI-r
 
 ## Implement an access policy
 
-Implement `IEntityAccessInterceptor`, which extends [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor), and define its single authorization method:
+Implement `IEntityAccessPolicy` and define its single authorization method:
 
 ```csharp
 bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext);
@@ -32,7 +32,7 @@ This example denies all operations except `Select` on `Order` for non-admin cont
 using System;
 using NextORM.Core;
 
-public sealed class ReadOnlyOrderPolicy(Func<IDataContext, bool> isAdmin) : IEntityAccessInterceptor
+public sealed class ReadOnlyOrderPolicy(Func<IDataContext, bool> isAdmin) : IEntityAccessPolicy
 {
     public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
         => isAdmin(dataContext) || (entityType == typeof(Order) && operation == EntityOperation.Select);
@@ -80,20 +80,20 @@ If you call `PrepareBuffered()` or `PrepareStreaming()` for a bulk-insert CTE on
 
 ## Opaque SQL and raw SQL policy
 
-Even if `ConfigureRawSqlPolicy(disallowRawSql: true)` isn't set, registering an `IEntityAccessInterceptor` causes NextORM to reject opaque SQL commands whose required `(entityType, operation)` pairs it can't determine, such as user-supplied SQL or stored procedure calls. Calling `BindEntity` doesn't exempt raw SQL from this restriction.
+Entity access only demands the pairs it can establish from mapped provenance. Where a command's provenance can't be established as entity operations (user-supplied raw SQL, stored procedure calls, name-only sources), entity access doesn't claim it: execution is governed solely by the process-wide raw SQL policy. Prohibit raw SQL with `ConfigureRawSqlPolicy(disallowRawSql: true)` if opaque commands must not run at all. Calling `BindEntity` doesn't create entity-access provenance for a raw source.
 
-Both layers remain independent: disabling the raw SQL prohibition doesn't turn off entity access checks, and an interceptor returning `true` doesn't override `ConfigureRawSqlPolicy(disallowRawSql: true)`.
+Both layers remain independent for mapped operations: disabling the raw SQL prohibition doesn't turn off entity access checks, and a policy returning `true` doesn't override `ConfigureRawSqlPolicy(disallowRawSql: true)`.
 
 ## Scope and limitations
 
 * Entity access authorization applies only to SQL execution through NextORM.
 * It doesn't affect `InMemoryDataContext`, `FileContext`, or `WebContext`.
 * It doesn't govern direct ADO.NET access and doesn't replace database row-level security.
-* Without a registered `IEntityAccessInterceptor`, existing behavior is unchanged.
+* Without a registered `IEntityAccessPolicy`, existing behavior is unchanged.
 
 ## Process-wide static policy
 
-`IEntityAccessInterceptor` is the per-context, per-request policy: it runs on every execution, including a cache hit, and receives the executing context.
+`IEntityAccessPolicy` is the per-context, per-request policy: it runs on every execution, including a cache hit, and receives the executing context.
 
 A policy that never depends on request state can instead be configured once at startup and shared by every context:
 
@@ -103,7 +103,7 @@ DataContext.ConfigureEntityAccessPolicy(new ApplicationAccessPolicy());
 
 The static policy is checked once per prepared plan (the decision is memoized on the plan), so reusing a cached plan does not call it again. Uncached queries are checked on every execution. Configure it before creating any SQL context: like the raw SQL policy, it can be set only once per process; without an explicit setting the first SQL context locks in "none".
 
-The static policy implements `IEntityAccessPolicy` and does not replace entity access interceptors: dynamic, context-dependent decisions stay with them.
+The static policy implements `IEntityAccessPolicy` and does not replace dynamic policies: a context-dependent decision is registered on the builder with `AddEntityAccessPolicy(...)`, is read-only for the context's lifetime and runs on every execution, including a cache hit. When the builder is backed by a service provider, `AddEntityAccessPolicy<T>()` or `AddEntityAccessPolicy(Type)` resolves the policy from DI once per context creation.
 
 ## See also
 

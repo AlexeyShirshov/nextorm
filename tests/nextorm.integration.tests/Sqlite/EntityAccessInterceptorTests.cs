@@ -243,6 +243,32 @@ public sealed class EntityAccessInterceptorTests
         interceptor.CommandsExecuted.Should().Be(0);
     }
 
+    [Fact]
+    public void AddEntityAccessPolicy_RegistersAPolicyWithoutAnInterceptor()
+    {
+        using var connection = OpenDatabase();
+        var policy = new PlainPolicy();
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+
+        context.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value).ToList().Should().Equal(10);
+        context.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value).ToList().Should().Equal(10);
+
+        policy.Requests.Should().Equal(
+            (typeof(AccessRow), EntityOperation.Select),
+            (typeof(AccessRow), EntityOperation.Select));
+    }
+
+    private sealed class PlainPolicy : IEntityAccessPolicy
+    {
+        public List<(Type, EntityOperation)> Requests { get; } = [];
+
+        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        {
+            Requests.Add((entityType, operation));
+            return true;
+        }
+    }
+
     [Theory]
     [InlineData(EntityOperation.Insert)]
     [InlineData(EntityOperation.Update)]
@@ -251,8 +277,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor { DeniedOperation = operation };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(interceptor);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
         int Mutate() => operation switch
         {
             EntityOperation.Insert => context.CreateInsertBuilder<AccessRow>()
@@ -424,7 +449,7 @@ public sealed class EntityAccessInterceptorTests
         public int ChildId { get; set; }
     }
 
-    private sealed class AccessInterceptor : IEntityAccessInterceptor
+    private sealed class AccessInterceptor : IEntityAccessPolicy, IQueryInterceptor
     {
         public EntityOperation? DeniedOperation { get; set; }
         public Type? DeniedEntity { get; set; }

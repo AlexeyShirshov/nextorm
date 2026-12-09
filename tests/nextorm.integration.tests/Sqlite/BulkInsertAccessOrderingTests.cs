@@ -565,7 +565,7 @@ public sealed class BulkInsertAccessOrderingTests
         }
     }
 
-    private sealed class RecordingPolicy(bool allowed = true) : IEntityAccessInterceptor
+    private sealed class RecordingPolicy(bool allowed = true) : IEntityAccessPolicy, IQueryInterceptor
     {
         public bool Allowed { get; set; } = allowed;
 

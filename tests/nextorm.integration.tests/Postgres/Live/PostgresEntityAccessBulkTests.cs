@@ -439,7 +439,7 @@ public sealed class PostgresEntityAccessBulkTests
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    private sealed class OrderedPolicy : IEntityAccessInterceptor
+    private sealed class OrderedPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public EntityOperation? DeniedOperation { get; set; }
         public List<(Type Entity, EntityOperation Operation, IDataContext Context, bool Allowed)> Requests { get; } = [];
@@ -475,7 +475,7 @@ public sealed class PostgresEntityAccessBulkTests
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    private sealed class InsertPolicy : IEntityAccessInterceptor
+    private sealed class InsertPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public bool Allowed { get; set; }
         public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];

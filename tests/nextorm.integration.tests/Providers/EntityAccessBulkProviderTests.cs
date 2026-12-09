@@ -127,7 +127,7 @@ internal static class EntityAccessBulkScenario
         public int Id { get; set; }
     }
 
-    private sealed class InsertPolicy : IEntityAccessInterceptor
+    private sealed class InsertPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public bool Allowed { get; set; }
         public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];

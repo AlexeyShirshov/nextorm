@@ -4,10 +4,11 @@ NextORM.Core.EntityOperation.Delete = 3 -> NextORM.Core.EntityOperation
 NextORM.Core.EntityOperation.Insert = 1 -> NextORM.Core.EntityOperation
 NextORM.Core.EntityOperation.Select = 0 -> NextORM.Core.EntityOperation
 NextORM.Core.EntityOperation.Update = 2 -> NextORM.Core.EntityOperation
-NextORM.Core.IEntityAccessInterceptor
-NextORM.Core.IEntityAccessInterceptor.IsAllowed(System.Type! entityType, NextORM.Core.EntityOperation operation, NextORM.Core.IDataContext! dataContext) -> bool
 static NextORM.Core.DataContext.ConfigureRawSqlPolicy(bool disallowRawSql) -> void
 static NextORM.Core.DataContext.ConfigureEntityAccessPolicy(NextORM.Core.IEntityAccessPolicy? policy) -> void
+NextORM.Core.DataContextBuilder.AddEntityAccessPolicy(NextORM.Core.IEntityAccessPolicy! policy) -> NextORM.Core.DataContextBuilder!
+NextORM.Core.DataContextBuilder.AddEntityAccessPolicy(System.Type! policyType) -> NextORM.Core.DataContextBuilder!
+NextORM.Core.DataContextBuilder.AddEntityAccessPolicy<T>() -> NextORM.Core.DataContextBuilder!
 NextORM.Core.IEntityAccessPolicy
 NextORM.Core.IEntityAccessPolicy.IsAllowed(System.Type! entityType, NextORM.Core.EntityOperation operation, NextORM.Core.IDataContext! dataContext) -> bool
 NextORM.Core.CteQuery.With<TEntity, TResult>(string! name, NextORM.Core.BulkInsertReturningBuilder<TEntity, TResult>! insert) -> NextORM.Core.MutationCteQuery<TResult>!

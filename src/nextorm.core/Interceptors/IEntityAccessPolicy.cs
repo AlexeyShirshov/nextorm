@@ -1,10 +1,23 @@
 namespace NextORM.Core;
 
+/// <summary>The operation for which a mapped entity requires access.</summary>
+public enum EntityOperation
+{
+    /// <summary>Read rows or test for their existence.</summary>
+    Select,
+    /// <summary>Insert rows.</summary>
+    Insert,
+    /// <summary>Update rows.</summary>
+    Update,
+    /// <summary>Delete rows.</summary>
+    Delete,
+}
+
 /// <summary>
 /// A process-wide authorization policy for SQL operations on mapped entities. Configure it once at
 /// startup with <see cref="DataContext.ConfigureEntityAccessPolicy"/>: it must not depend on mutable
 /// request state and must be thread-safe. Per-request authorization stays with the entity access
-/// interceptors registered on a context.
+/// policies registered on a context.
 /// </summary>
 public interface IEntityAccessPolicy
 {

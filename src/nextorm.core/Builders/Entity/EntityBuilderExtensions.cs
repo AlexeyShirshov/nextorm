@@ -667,7 +667,7 @@ public static class EntityBuilderExtensions
     /// </summary>
     private static List<TEntity> MaterializeList<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params)
     {
-        if (builder.DataProvider is DataContext { HasEntityAccessInterceptor: true } context &&
+        if (builder.DataProvider is DataContext { HasEntityAccessPolicy: true } context &&
             builder.LoadSpecs is { Count: > 0 } && !UsesSingleQueryLoading(builder))
         {
             var requirements = new List<EntityAccessRequirements?>();
@@ -703,7 +703,7 @@ public static class EntityBuilderExtensions
     /// <summary>Asynchronous counterpart of <see cref="MaterializeList{TEntity}"/>.</summary>
     private static async Task<List<TEntity>> MaterializeListAsync<TEntity>(EntityBuilder<TEntity> builder, CancellationToken cancellationToken, object[] @params)
     {
-        if (builder.DataProvider is DataContext { HasEntityAccessInterceptor: true } context &&
+        if (builder.DataProvider is DataContext { HasEntityAccessPolicy: true } context &&
             builder.LoadSpecs is { Count: > 0 } && !UsesSingleQueryLoading(builder))
         {
             var requirements = new List<EntityAccessRequirements?>();

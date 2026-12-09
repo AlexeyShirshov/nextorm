@@ -1,6 +1,6 @@
 # Авторизация доступа к сущностям
 
-Используйте [`IEntityAccessInterceptor`](xref:NextORM.Core.IEntityAccessInterceptor) вместе с [`DataContext.ConfigureRawSqlPolicy`](xref:NextORM.Core.DataContext.ConfigureRawSqlPolicy(System.Boolean)), чтобы применять правила доступа на уровне сущностей ко всем SQL-операциям до выполнения команды и выдачи результатов.
+Используйте [`IEntityAccessPolicy`](xref:NextORM.Core.IEntityAccessPolicy) вместе с [`DataContext.ConfigureRawSqlPolicy`](xref:NextORM.Core.DataContext.ConfigureRawSqlPolicy(System.Boolean)), чтобы применять правила доступа на уровне сущностей ко всем SQL-операциям до выполнения команды и выдачи результатов.
 
 ## Запретите raw SQL при запуске приложения
 
@@ -14,7 +14,7 @@ NextORM.Core.DataContext.ConfigureRawSqlPolicy(disallowRawSql: true);
 
 ## Реализация политики доступа
 
-Реализуйте интерфейс `IEntityAccessInterceptor`, который расширяет [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor), и его единственный метод проверки:
+Реализуйте интерфейс `IEntityAccessPolicy` и его единственный метод проверки:
 
 ```csharp
 bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext);
@@ -32,7 +32,7 @@ bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataCont
 using System;
 using NextORM.Core;
 
-public sealed class ReadOnlyOrderPolicy(Func<IDataContext, bool> isAdmin) : IEntityAccessInterceptor
+public sealed class ReadOnlyOrderPolicy(Func<IDataContext, bool> isAdmin) : IEntityAccessPolicy
 {
     public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
         => isAdmin(dataContext) || (entityType == typeof(Order) && operation == EntityOperation.Select);
@@ -76,24 +76,24 @@ services.AddNextOrmContext(builder => builder
 
 ### Подготовленные bulk-insert CTE
 
-Если вызвать `PrepareBuffered()` или `PrepareStreaming()` для bulk-insert CTE на контексте без `IEntityAccessInterceptor`, NextORM сохраняет снимок синхронного источника `IEnumerable<T>` на этапе подготовки, чтобы сохранить семантику побочных эффектов. При последующем выполнении такого подготовленного запроса на контексте с интерцептором доступа NextORM проверяет все обязательные пары, привязывает фильтры строк и формирует операцию на исполняющем контексте до любого эффекта в БД и без повторного перечисления источника.
+Если вызвать `PrepareBuffered()` или `PrepareStreaming()` для bulk-insert CTE на контексте без `IEntityAccessPolicy`, NextORM сохраняет снимок синхронного источника `IEnumerable<T>` на этапе подготовки, чтобы сохранить семантику побочных эффектов. При последующем выполнении такого подготовленного запроса на контексте с интерцептором доступа NextORM проверяет все обязательные пары, привязывает фильтры строк и формирует операцию на исполняющем контексте до любого эффекта в БД и без повторного перечисления источника.
 
 ## Непрозрачный SQL и политика raw SQL
 
-Даже если `ConfigureRawSqlPolicy(disallowRawSql: true)` не задан, при наличии `IEntityAccessInterceptor` NextORM отклоняет непрозрачный SQL — команды, для которых нельзя определить требуемые пары `(entityType, operation)`, например пользовательский SQL или вызов хранимой процедуры. Вызов `BindEntity` не снимает это ограничение для raw SQL.
+Доступ к сущностям требует только пары, которые можно установить по сопоставленной provenance. Если provenance команды нельзя свести к операциям над сущностями (пользовательский raw SQL, вызов хранимой процедуры, источники только по имени), доступ к сущностям её не заявляет: исполнение регулируется исключительно процессной политикой raw SQL. Запрещайте raw SQL через `ConfigureRawSqlPolicy(disallowRawSql: true)`, если непрозрачные команды не должны выполняться вообще. Вызов `BindEntity` не создаёт provenance для raw-источника.
 
-Оба механизма действуют независимо: отключение запрета raw SQL не отменяет проверку доступа к сущностям, а разрешение интерцептора (`true`) не отменяет действие `ConfigureRawSqlPolicy(disallowRawSql: true)`.
+Для сопоставленных операций оба механизма действуют независимо: отключение запрета raw SQL не отменяет проверку доступа к сущностям, а разрешение политики (`true`) не отменяет действие `ConfigureRawSqlPolicy(disallowRawSql: true)`.
 
 ## Область действия и ограничения
 
 * Авторизация доступа к сущностям распространяется только на выполнение SQL через NextORM.
 * Она не влияет на контексты `InMemoryDataContext`, `FileContext` и `WebContext`.
 * Она не охватывает прямой доступ через ADO.NET и не заменяет защиту на уровне строк (RLS) в СУБД.
-* Без зарегистрированного `IEntityAccessInterceptor` поведение не меняется.
+* Без зарегистрированного `IEntityAccessPolicy` поведение не меняется.
 
 ## Статическая политика уровня процесса
 
-`IEntityAccessInterceptor` — это политика конкретного контекста и запроса: она вызывается на каждом исполнении, включая cache hit, и получает исполняющий контекст.
+`IEntityAccessPolicy` — это политика конкретного контекста и запроса: она вызывается на каждом исполнении, включая cache hit, и получает исполняющий контекст.
 
 Политика, которая не зависит от состояния запроса, может быть настроена один раз при старте и использоваться всеми контекстами:
 
@@ -103,7 +103,7 @@ DataContext.ConfigureEntityAccessPolicy(new ApplicationAccessPolicy());
 
 Статическая политика проверяется один раз на подготовленный план (решение мемоизируется на плане), поэтому при повторном использовании закешированного плана она больше не вызывается. Запросы без кеша проверяются на каждом исполнении. Настраивайте её до создания любого SQL-контекста: как и политика raw SQL, она задаётся один раз на процесс; без явной настройки первый SQL-контекст фиксирует значение «нет политики».
 
-Статическая политика реализует `IEntityAccessPolicy` и не заменяет интерцепторы доступа: динамические решения, зависящие от контекста, остаются за ними.
+Статическая политика реализует `IEntityAccessPolicy` и не заменяет динамические политики: решение, зависящее от контекста, регистрируется на билдере через `AddEntityAccessPolicy(...)`, является read-only на время жизни контекста и вызывается на каждом исполнении, включая cache hit. Если билдер создан с провайдером сервисов, `AddEntityAccessPolicy<T>()` или `AddEntityAccessPolicy(Type)` разрешает политику из DI один раз на создание контекста.
 
 ## См. также
 

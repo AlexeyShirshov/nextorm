@@ -67,8 +67,8 @@ public sealed class BulkInsertReturningBuilder<TEntity, TResult>
         {
             TEntity[] array => array.Length,
             List<TEntity> list => list.Count,
-            ICollection<TEntity> collection when !context.HasEntityAccessInterceptor => collection.Count,
-            IReadOnlyCollection<TEntity> readOnly when !context.HasEntityAccessInterceptor => readOnly.Count,
+            ICollection<TEntity> collection when !context.HasEntityAccessPolicy => collection.Count,
+            IReadOnlyCollection<TEntity> readOnly when !context.HasEntityAccessPolicy => readOnly.Count,
             _ => -1,
         };
         if (count > maxBatchSize)

@@ -93,7 +93,7 @@ internal static class PreparedCommandHarness
             new LoggingOptions(null),
             static () => false,
             currentTransaction is null ? static _ => null : _ => currentTransaction(),
-            new InterceptorHooks([], []),
+            new InterceptorHooks([], [], []),
             // The executor takes the dialect as a lazy delegate; these probes execute only
             // parameterised commands, so the SQLite dialect never renders anything here.
             static () => NextORM.Sqlite.SqliteDialect.Instance);
@@ -112,7 +112,7 @@ internal static class PreparedCommandHarness
             @params,
             cancellationToken,
             static _ => null,
-            new InterceptorHooks([], []),
+            new InterceptorHooks([], [], []),
             new ProbeHarnessContext());
         return enumerator;
     }

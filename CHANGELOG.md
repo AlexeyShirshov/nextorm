@@ -19,7 +19,7 @@ restrictions and entity access authorization. Packages target .NET 10 and .NET 1
   standard `DataContext`, `From<T>()`, and `QueryCommand<T>` APIs.
 - **Entity access authorization and raw SQL prohibition.** Call
   `DataContext.ConfigureRawSqlPolicy(disallowRawSql: true)` at startup to
-  prohibit raw SQL process-wide, and implement `IEntityAccessInterceptor` to
+  prohibit raw SQL process-wide, and implement `IEntityAccessPolicy` to
   authorize `(entityType, operation)` pairs before SQL execution. See
   [Entity access authorization](docs/advanced/entity-access.md) and
   [Disable raw SQL execution](docs/guide/14-raw-sql.md#disable-raw-sql-execution)

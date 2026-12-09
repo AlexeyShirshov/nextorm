@@ -9,7 +9,7 @@ internal static class ShardQueryExecution
         PrepareAuthorizedEntityLists<TEntity>(EntityBuilder<TEntity> source, IReadOnlyList<int> buckets,
             CancellationToken cancellationToken)
     {
-        if (source.DataProvider is not DataContext { HasEntityAccessInterceptor: true } context)
+        if (source.DataProvider is not DataContext { HasEntityAccessPolicy: true } context)
             return null;
         var requirements = new List<EntityAccessRequirements?>();
         var lists = new EntityBuilderExtensions.PreparedEntityList<TEntity>[buckets.Count];
@@ -61,7 +61,7 @@ internal static class ShardQueryExecution
         Func<DataContext, EntityBuilder<TEntity>, IPreparedQueryCommand<TResult>> prepare,
         Func<DataContext, IPreparedQueryCommand<TResult>, EntityAccessRequirements.Grant, TResult> execute)
     {
-        if (source.DataProvider is not DataContext { HasEntityAccessInterceptor: true } context)
+        if (source.DataProvider is not DataContext { HasEntityAccessPolicy: true } context)
             return RunEach(source, buckets, bucketOwners, parallelism, run);
 
         var plans = new IPreparedQueryCommand<TResult>[buckets.Count];
@@ -224,7 +224,7 @@ internal static class ShardQueryExecution
         PrepareAuthorized<TEntity, TResult>(EntityBuilder<TEntity> source, IReadOnlyList<int> buckets,
             Func<EntityBuilder<TEntity>, QueryCommand<TResult>> build, CancellationToken cancellationToken)
     {
-        if (source.DataProvider is not DataContext { HasEntityAccessInterceptor: true } context)
+        if (source.DataProvider is not DataContext { HasEntityAccessPolicy: true } context)
             return null;
 
         var commands = new QueryCommand<TResult>[buckets.Count];

@@ -118,7 +118,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         // Interceptors are created once and shared with every axis, so a per-instance
         // AddInterceptor is visible to the connection, planning and execution paths alike.
-        _interceptors = new InterceptorHooks(optionsBuilder.QueryInterceptors, optionsBuilder.ConnectionInterceptors);
+        _interceptors = new InterceptorHooks(optionsBuilder.QueryInterceptors, optionsBuilder.ConnectionInterceptors, optionsBuilder.EntityAccessPolicies);
         PreparationInterceptors = optionsBuilder.PreparationInterceptors;
 
         // The connection axis owns the connection state machine; the provider keeps its two hooks on
@@ -909,7 +909,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // a preparation-time source snapshot to preserve INT-C6 without re-enumerating at execution.
         if (queryCommand.HasDeferredBulkCte)
         {
-            var snapshots = HasEntityAccessInterceptor ? null : queryCommand.CaptureDeferredBulkCteSnapshots();
+            var snapshots = HasEntityAccessPolicy ? null : queryCommand.CaptureDeferredBulkCteSnapshots();
             return new DeferredBulkCteQueryCommand<TResult>(queryCommand, createEnumerator, streamingRows, snapshots);
         }
 
@@ -1767,23 +1767,23 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private void DemandMutationAccess(MutationCommand command)
     {
-        var interceptors = _interceptors.EntityAccessInterceptors;
+        var interceptors = _interceptors.EntityAccessPolicies;
         if (interceptors.Length != 0)
             EntityAccessRequirements.Demand(this, interceptors, EntityAccessRequirements.ForMutation(command));
     }
 
     internal EntityAccessRequirements.Grant? DemandMutationAccessGrant(MutationCommand command)
     {
-        var interceptors = _interceptors.EntityAccessInterceptors;
+        var interceptors = _interceptors.EntityAccessPolicies;
         if (interceptors.Length == 0)
             return null;
         return EntityAccessRequirements.DemandAndGrant(this, interceptors, EntityAccessRequirements.ForMutation(command));
     }
 
     internal void DemandOpaqueEntityAccess()
-        => EntityAccessRequirements.Demand(this, _interceptors.EntityAccessInterceptors, null);
+        => EntityAccessRequirements.Demand(this, _interceptors.EntityAccessPolicies, null);
 
-    internal bool HasEntityAccessInterceptor => _interceptors.EntityAccessInterceptors.Length != 0;
+    internal bool HasEntityAccessPolicy => _interceptors.EntityAccessPolicies.Length != 0;
 
     internal (IPreparedQueryCommand<TResult>[] Plans, EntityAccessRequirements.Grant Grant)
         PrepareAuthorizedLists<TResult>(IReadOnlyList<QueryCommand<TResult>> commands, CancellationToken cancellationToken)
@@ -1801,7 +1801,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         => PreflightAccess(plans.Select(DescribePreparedAccess));
 
     internal EntityAccessRequirements.Grant PreflightAccess(IEnumerable<EntityAccessRequirements?> requirements)
-        => EntityAccessRequirements.Preflight(this, _interceptors.EntityAccessInterceptors, requirements);
+        => EntityAccessRequirements.Preflight(this, _interceptors.EntityAccessPolicies, requirements);
 
     internal static EntityAccessRequirements? DescribePreparedAccess<TResult>(IPreparedQueryCommand<TResult> plan)
     {
@@ -2113,7 +2113,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     internal EntityAccessRequirements.Grant? DemandBulkInsertAccess(EntityAccessRequirements requirements)
     {
-        var interceptors = _interceptors.EntityAccessInterceptors;
+        var interceptors = _interceptors.EntityAccessPolicies;
         if (interceptors.Length == 0)
             return null;
         return EntityAccessRequirements.DemandAndGrant(this, interceptors, requirements);
@@ -2531,7 +2531,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // execution. Build a value-free shape now (no source read, no decision) and re-render on each
         // execution; the shape supplies validation, mappers and the captured values frozen at Prepare().
         // Without a handler the baseline prepared-batch behavior is preserved unchanged.
-        if (_interceptors.EntityAccessInterceptors.Length != 0
+        if (_interceptors.EntityAccessPolicies.Length != 0
             && steps.Any(static step => StepHasDeferredBulkCte(step)))
         {
             var shape = RenderBatch(steps, null, explicitBatch: true, prepare: true,
@@ -2547,7 +2547,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // Demand the complete batch decision once, on the executing context, before RenderBatch
         // materializes the deferred source. Passing the grant through means the execution primitive
         // does not ask a second time; the plan is fresh, so no prior decision or source row is reused.
-        var accessGrant = EntityAccessRequirements.DemandAndGrant(this, _interceptors.EntityAccessInterceptors,
+        var accessGrant = EntityAccessRequirements.DemandAndGrant(this, _interceptors.EntityAccessPolicies,
             EntityAccessRequirements.ForBatch(steps));
         return RenderBatch(steps, null, explicitBatch: true, prepare: true,
             accessGrant: accessGrant, keepExecutionGrant: true);
@@ -2596,7 +2596,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             throw new ArgumentException("Specify one or more distinct variants.", nameof(variants));
 
         var groups = new Dictionary<DbConnection, VariantBatchGroup>(ReferenceEqualityComparer.Instance);
-        var interceptors = _interceptors.EntityAccessInterceptors;
+        var interceptors = _interceptors.EntityAccessPolicies;
         var declarations = interceptors.Length == 0
             ? null
             : new List<(VariantTemporaryBatch Fragment, IConnectionManager Owner)>(variants.Count);
@@ -2849,7 +2849,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         var deferredBulkGrant = accessGrant;
         if (!skipDeferredAccess && deferredBulkGrant is null
             && steps.Any(static step => StepHasDeferredBulkCte(step)))
-            deferredBulkGrant = EntityAccessRequirements.DemandAndGrant(this, _interceptors.EntityAccessInterceptors,
+            deferredBulkGrant = EntityAccessRequirements.DemandAndGrant(this, _interceptors.EntityAccessPolicies,
                 EntityAccessRequirements.ForBatch(steps));
 
         var firstResult = -1;
@@ -3815,7 +3815,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // with or without a registered handler.
         if (queryCommand.HasDeferredBulkCte)
         {
-            var snapshots = HasEntityAccessInterceptor ? null : queryCommand.CaptureDeferredBulkCteSnapshots();
+            var snapshots = HasEntityAccessPolicy ? null : queryCommand.CaptureDeferredBulkCteSnapshots();
             return new DeferredBulkCteObjectQueryCommand(queryCommand, createEnumerator, snapshots);
         }
 

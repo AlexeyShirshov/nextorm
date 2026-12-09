@@ -64,7 +64,7 @@ public sealed class SqliteShardingLiveTests : IDisposable
             (typeof(ShardedRow), EntityOperation.Select, context));
     }
 
-    private sealed class ShardAccessPolicy : IEntityAccessInterceptor
+    private sealed class ShardAccessPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public bool Allowed { get; set; }
         public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
