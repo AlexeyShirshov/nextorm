@@ -88,6 +88,7 @@ public sealed class JsonStreamingFixture : IDisposable
     }
 }
 
+[Collection("Query plan cache")]
 public class JsonStreamingTests : IClassFixture<JsonStreamingFixture>
 {
     [SqlTable("json_entity")]

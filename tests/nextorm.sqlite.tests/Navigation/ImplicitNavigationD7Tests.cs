@@ -14,6 +14,7 @@ namespace NextORM.Sqlite.Tests;
 /// or correlated subqueries); and the shared <c>.Any()/.Count()</c> command must stay free of sticky
 /// per-call state.
 /// </summary>
+[Collection("Query plan cache")]
 public class ImplicitNavigationD7Tests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");

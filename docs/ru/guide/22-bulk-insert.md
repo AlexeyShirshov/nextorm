@@ -376,6 +376,33 @@ var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity().IgnoreDu
 > сущности-донора, а не по фактической целевой таблице: при перенацеливании через `Table(...)`
 > ответственность за identity-форму целевой таблицы лежит на вызывающем.
 
+## Использование возвращённых строк в зависимых вставках PostgreSQL
+
+Передайте возвращающий bulk-билдер в `ctx.With`. С опцией `IgnoreDuplicates` метод `From` читает
+только строки, которые PostgreSQL действительно вставил. Чтобы записать данные в две зависимые
+таблицы, добавьте одну вставку как ещё один CTE, а исходный CTE передайте во внешнюю вставку:
+
+```csharp
+var inserted = ctx.With("inserted", ctx.CreateBulkInsertBuilder<IOperation>(
+        o => o.IgnoreDuplicates())
+    .Values(operations)
+    .Returning(x => new { x.Id }));
+
+var queue = ctx.CreateInsertBuilder<IQueueEntry>()
+    .Values(inserted.From("inserted"), x => new { OperationId = x.Id })
+    .Returning(x => x.OperationId);
+
+await ctx.CreateInsertBuilder<IOutboxEntry>()
+    .Values(inserted.With("enqueue", queue).From("inserted"),
+        x => new { OperationId = x.Id })
+    .InsertAsync(cancellationToken);
+```
+
+PostgreSQL выполняет все три записи одним SQL-оператором. Передайте непустую синхронную коллекцию,
+которая помещается в одну портируемую вставку. CTE не разбивает входные данные на пакеты
+и не поддерживает bulk-колбэки прогресса и bulk-опцию `Timeout`. Зависимые вставки
+не могут предварительно проверять активные фильтры целевой таблицы по источнику, который пишет данные.
+
 ## Опции bulk copy в SQL Server
 
 Нативный путь `SqlBulkCopy` даёт четыре флага, которые не выразимы ни в `COPY` PostgreSQL, ни в

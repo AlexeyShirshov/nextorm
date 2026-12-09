@@ -9,6 +9,7 @@ namespace NextORM.Sqlite.Tests;
 /// <c>CASE WHEN</c> over the evaluated entries, a parameter fold for a constant key, and an explicit
 /// rejection outside the prepared condition. These tests only build SQL; they never open a connection.
 /// </summary>
+[Collection("Query plan cache")]
 public class DictionaryLookupSqlGenerationTests
 {
     private static Dictionary<int, DateTime> CapturedLookup = new()

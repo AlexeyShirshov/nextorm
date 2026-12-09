@@ -33,6 +33,13 @@ internal interface IBatchExecutor
     BatchPlan RenderPreparedBatch(IReadOnlyList<BatchStepSpec> steps);
 
     /// <summary>
+    /// Renders one execution of a prepared batch whose plan depends on a deferred bulk-insert source.
+    /// The decision for the complete batch is demanded on this context before the source is materialized,
+    /// and the returned plan carries that execution-local grant.
+    /// </summary>
+    BatchPlan RenderPreparedBatchExecution(IReadOnlyList<BatchStepSpec> steps);
+
+    /// <summary>
     /// Renders the batch that creates the deferred temporary tables and views read by
     /// <paramref name="command"/>, executes the read, and drops the generated views.
     /// </summary>
@@ -422,6 +429,23 @@ internal sealed class BatchPlan
     internal bool CacheExecutable { get; }
 
     internal bool DrainTrailingEffects { get; }
+
+    internal EntityAccessRequirements? AccessRequirements { get; init; }
+
+    /// <summary>
+    /// The authorization already taken before rendering a batch that contains a deferred bulk-insert
+    /// CTE. It is execution-local and never reused: the batch plan that carries it is rendered fresh
+    /// for each execution. A static prepared plan carries <see langword="null"/>; a deferred prepared
+    /// batch re-renders per execution.
+    /// </summary>
+    internal EntityAccessRequirements.Grant? ExecutionGrant { get; set; }
+
+    /// <summary>
+    /// True when this is the preparation-shape plan of a prepared batch whose execution re-renders a
+    /// deferred bulk-insert CTE. The shape plan validates the batch and supplies the result mappers and
+    /// captured values; it is not executed itself.
+    /// </summary>
+    internal bool PreparedDeferred { get; set; }
 
     // A bound prepared batch can share an indexed placeholder across several statements.
     internal int? JoinedParameterCount { get; }

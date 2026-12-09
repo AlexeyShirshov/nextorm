@@ -691,7 +691,7 @@ whose body is a `union all` of two fresh commands:
 * an equivalent recursive CTE built again reuses the cached plan
   (`PlanCacheTests.RecursiveCte_FreshCommand_ShouldReuseCachedPlan`).
 
-See [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md) for the lifetime and invalidation rules of the
+See [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md) for the lifetime and invalidation rules of the
 plan cache.
 
 ## Data-modifying CTE (PostgreSQL)
@@ -808,7 +808,7 @@ For the general `UPDATE` surface see [Data modification (UPDATE)](19-update-stat
 * [Set operations](08-set-operations.md) - [`UnionAll`](xref:NextORM.Core.QueryCommand`1.UnionAll``1(NextORM.Core.QueryCommand{``0})) and friends, used to build a recursive body.
 * [Joins](04-joins.md) - joining a CTE to a table, as in `CommonTestSuite.Cte.cs`.
 * [Raw SQL](14-raw-sql.md) - when the whole statement is hand-written.
-* [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md) - how CTE plans are cached.
+* [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md) - how CTE plans are cached.
 
 ---
 

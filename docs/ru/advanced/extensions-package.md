@@ -20,6 +20,13 @@ dotnet add package nextorm.extensions
 
 ## Выбор экстремальной строки (`SelectWhereMin` / `SelectWhereMax`)
 
+### Переход со встроенных операторов
+
+Если в SQL-запросах вы использовали удалённые методы `SelectWhereMinOld` или `SelectWhereMaxOld`,
+установите `nextorm.extensions`, добавьте `using NextORM.Extensions;` и перейдите на `SelectWhereMin`
+или `SelectWhereMax`. Эти методы не поддерживают провайдер in-memory. Вместе со встроенными
+операторами удалены точка расширения `IExtremeRowRenderer` и соответствующая возможность диалекта.
+
 ### API
 
 Все четыре перегрузки живут в `NextORM.Extensions.ExtremeRowExtensions`:

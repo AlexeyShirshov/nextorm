@@ -844,6 +844,8 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         cmd.CollectionSlotShape = _collectionSlotShape;
         cmd.MappingVariant = ResolveCommandScope();
         cmd.RouteEntityType = _sourceEntityType ?? typeof(TEntity);
+        if (SourceQueryOptions is not null)
+            cmd.CustomData = SourceQueryOptions;
 
         // Eager-load strategy and graph identity: only commands that actually carry eager loads record
         // them, so a command with no eager loads is never touched. The requested override (or null to
@@ -1108,6 +1110,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         ArgumentNullException.ThrowIfNull(childKey);
 
         EnsureValidEagerLoadMode(mode);
+        EnsureSupportsEagerLoading();
         var resolvedMode = ResolveEagerLoadMode(mode);
 
         // Plan-identity normalization: when these explicit keys select exactly a declared 1:N
@@ -1184,6 +1187,10 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     {
         ArgumentNullException.ThrowIfNull(collection);
         EnsureValidEagerLoadMode(mode);
+        EnsureSupportsEagerLoading();
+
+        if (RequireContext is SourceDataContext source)
+            return AddSourceExpansion<TChild>(source, collection, collection: true, mode, null);
 
         const string form = "LoadWith(collection)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
@@ -1238,6 +1245,10 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(childQuery);
         EnsureValidEagerLoadMode(mode);
+        EnsureSupportsEagerLoading();
+
+        if (RequireContext is SourceDataContext source)
+            return AddSourceExpansion(source, collection, collection: true, mode, childQuery);
 
         const string form = "LoadWith(collection, childQuery)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
@@ -1299,6 +1310,10 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     {
         ArgumentNullException.ThrowIfNull(reference);
         EnsureValidEagerLoadMode(mode);
+        EnsureSupportsEagerLoading();
+
+        if (RequireContext is SourceDataContext source)
+            return AddSourceExpansion<TChild>(source, reference, collection: false, mode, null);
 
         const string form = "LoadWith(reference)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
@@ -1361,6 +1376,10 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(childQuery);
         EnsureValidEagerLoadMode(mode);
+        EnsureSupportsEagerLoading();
+
+        if (RequireContext is SourceDataContext source)
+            return AddSourceExpansion(source, reference, collection: false, mode, childQuery);
 
         const string form = "LoadWith(reference, childQuery)";
         var binding = MetadataEagerLoadResolver.Resolve<TEntity, TChild>(
@@ -1397,6 +1416,14 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         b._loadSpecs = _loadSpecs is null ? [spec] : [.. _loadSpecs, spec];
 
         return b;
+    }
+    private void EnsureSupportsEagerLoading()
+    {
+        if (_dataProvider is IEagerLoadingCapability { SupportsEagerLoading: false })
+        {
+            throw new NotSupportedException(
+                "This provider does not support LoadWith eager loading (split-query, single-query or correlated).");
+        }
     }
     /// <summary>
     /// Validates that <paramref name="mode"/> is a defined <see cref="EagerLoadMode"/> value.
@@ -3532,6 +3559,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         dst._joinIntos = _joinIntos;
         dst._joins = _joins is null ? null : [.. _joins];
         dst._eagerLoadMode = _eagerLoadMode;
+        dst.SourceQueryOptions = SourceQueryOptions;
     }
     /// <summary>
     /// Copies every piece of query state whose type does not depend on the projection parameter, so it
@@ -5601,7 +5629,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
                 return _subQueryHint is null || _from.SubQuery is null
                     ? _from
                     : new FromExpression(_from.SubQuery) { SubQueryHint = _subQueryHint };
-            return !string.IsNullOrEmpty(_table) ? new FromExpression(_table) : null;
+            return !string.IsNullOrEmpty(_table) ? new FromExpression(_table) { IsExplicitTableSource = true } : null;
         }
 
         if (_tableExpression is not null)
@@ -5629,11 +5657,11 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             return _from;
 
         if (!string.IsNullOrEmpty(_table))
-            return new FromExpression(_table);
+            return new FromExpression(_table) { IsExplicitTableSource = true };
 
         var t = _sourceEntityType ?? typeof(TEntity);
         if (DataContextCache.Metadata.TryGetValue(t, out var entity) && !string.IsNullOrEmpty(entity.TableName))
-            return new FromExpression(entity.TableName, entity.IsTableNameAuto, t.IsInterface);
+            return new FromExpression(entity.TableName, schema: null, entity.IsTableNameAuto, t.IsInterface);
 
         throw new BuildSqlCommandException(
             $"Table name is not registered for type {t}. Materialize the entity first (for example with {nameof(DataContextExtensions.From)}<{t.Name}>()) so its metadata is registered.");
@@ -6209,7 +6237,7 @@ public class EntityBuilder : ICloneable
         }, ownJoins: true);
 
         if (!string.IsNullOrEmpty(_table))
-            cmd.From = new FromExpression(_table);
+            cmd.From = new FromExpression(_table) { IsExplicitTableSource = true };
 
         if (Ctes is not null)
             cmd.Ctes = Ctes;
@@ -6476,7 +6504,7 @@ public class EntityBuilder : ICloneable
         options?.Invoke(opts);
         var cb = new JoinedEntityBuilder<TableAlias, TableAlias>(_dataProvider, new JoinExpression(joinCondition, joinType)
         {
-            From = JoinSourceLock.Apply(new FromExpression(from._table!), opts),
+            From = JoinSourceLock.Apply(new FromExpression(from._table!) { IsExplicitTableSource = true }, opts),
             EntityType = joinCondition is null ? typeof(TableAlias) : null,
             Strictness = opts.Strictness ?? JoinStrictness.Default,
             IsGlobal = opts.IsGlobal,

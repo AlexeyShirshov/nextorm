@@ -27,6 +27,40 @@ public sealed partial class InsertBuilder<TEntity>
     }
 
     /// <summary>
+    /// Fills omitted columns from active query filters of the form <c>row.Column == value</c>.
+    /// Call after specifying column values or mapping materialized rows. The value must be
+    /// independent of the row and is evaluated against the current context at this call.
+    /// Explicit values are preserved, and execution still validates every active filter.
+    /// </summary>
+    /// <returns>This builder, for chaining.</returns>
+    /// <exception cref="InvalidOperationException">The insert does not use column values or mapped materialized rows.</exception>
+    public InsertBuilder<TEntity> FillFromQueryFilters()
+    {
+        if (_mode is not (ValueMode.Single or ValueMode.Mapped or ValueMode.ColumnSequence))
+            throw new InvalidOperationException("FillFromQueryFilters requires column values or mapped materialized rows.");
+
+        var written = new HashSet<PropertyInfo>(_columns.Select(column => column.Property.PropertyInfo));
+        var additions = new List<ColumnAccumulator>();
+        foreach (var (member, expression) in QueryFilterValidator.GetInsertAssignments(typeof(TEntity), _filterScope, _dataContext))
+        {
+            var property = FindProperty(member);
+            if (property is null || property.IsComputed || property.IsIdentity || property.RangeColumns is not null
+                || !written.Add(property.PropertyInfo))
+                continue;
+
+            var value = Expression.Lambda<Func<object?>>(Expression.Convert(expression, typeof(object))).Compile()();
+            var accumulator = new ColumnAccumulator { Property = property };
+            for (var i = 0; i < _rowCount; i++)
+                accumulator.Values.Add(InsertValue.FromConstant(value));
+            additions.Add(accumulator);
+        }
+
+        _columns.AddRange(additions);
+        UseColumnValidation();
+        return this;
+    }
+
+    /// <summary>
     /// Adds a column and writes its database <c>DEFAULT</c> instead of a value, for a single-row insert.
     /// A provider whose dialect cannot render the <c>DEFAULT</c> keyword rejects it with
     /// <see cref="NotSupportedException"/>; omit the column then to obtain the same default.
@@ -124,6 +158,19 @@ public sealed partial class InsertBuilder<TEntity>
         if (list.Count == 0)
             throw new ArgumentException("At least one entity is required.", nameof(entities));
 
+        if (_dataContext is DataContext { FillInsertValuesFromQueryFilters: true })
+        {
+            _pendingEntities = list;
+            _rowCount = list.Count;
+        }
+        else
+            ReadEntityValues(list);
+
+        return this;
+    }
+
+    private void ReadEntityValues(IReadOnlyList<TEntity> list)
+    {
         ResolveShardScope(list);
 
         foreach (var property in _metadata.Properties)
@@ -162,7 +209,6 @@ public sealed partial class InsertBuilder<TEntity>
         _dynamicColumns = dynamicColumns;
         _rowCount = list.Count;
         UseEntityValidation(list);
-        return this;
     }
 
     /// <summary>

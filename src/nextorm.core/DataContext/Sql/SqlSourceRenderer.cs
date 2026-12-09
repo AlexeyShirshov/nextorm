@@ -129,10 +129,23 @@ internal static class SqlSourceRenderer
 
         var mutation = cte.Mutation!;
 
+        // A lazy temporary-source batch prepares a throwaway standalone read plan only for its result
+        // mapper; the batch render materializes the real body. Render the value-free shape here so the
+        // application's source is enumerated (and authorized) exactly once, by the batch render.
+        if (ctx.DeferBulkBodyMaterialization)
+            return RenderMutationCommand(mutation.RequirementsCommand, mutation, ctx);
+
         // An INSERT body is rendered here. The UPDATE/DELETE bodies are rendered by the planner hook,
         // which owns the assignment/predicate helpers; a provider that wires none rejects the body (for
         // example an UPDATE/DELETE body that carries no RETURNING projection, or a multi-table mutation).
-        if (mutation.Command is not InsertCommand insert)
+        object? snapshot = null;
+        ctx.BulkCteSnapshots?.TryGetValue(mutation, out snapshot);
+        return RenderMutationCommand(mutation.Materialize(ctx.ExecutionContext, snapshot), mutation, ctx);
+    }
+
+    private static string RenderMutationCommand(MutationCommand command, CteMutation mutation, in SqlBuildContext ctx)
+    {
+        if (command is not InsertCommand insert)
         {
             if (ctx.RenderMutationBody is not { } renderMutationBody)
                 throw new NotSupportedException("Only an INSERT data-modifying common table expression can be rendered; UPDATE/DELETE CTE bodies are not supported by this provider.");
@@ -179,7 +192,8 @@ internal static class SqlSourceRenderer
             sourceSql,
             sourceSql is null ? null : [],
             parameterProvider: ctx.ParameterProvider,
-            metadataProvider: ctx.MetadataProvider);
+            metadataProvider: ctx.MetadataProvider,
+            returningAliases: mutation.InsertReturningAliases);
 
         ctx.Params.AddRange(parameters);
         return sql;
@@ -849,7 +863,15 @@ internal static class SqlSourceRenderer
                 if (from.HasQualificationOverride || from.Schema is not null)
                     tableName = ctx.Dialect.MakeQualifiedTableName(from.ServerOverride, from.DatabaseOverride, from.SchemaOverride ?? from.Schema, tableName);
 
-                sqlBuilder.Append(from.IsTableVariableSource || !ctx.QuoteIdentifiers ? tableName : QuoteQualifiedIdentifier(ctx.Dialect, tableName));
+                // A raw physical name is emitted verbatim only while it is a plain dotted identifier
+                // and quoting is off; any other runtime name is quoted part by part so it can never
+                // become SQL text. Table variables are server-generated tokens and stay raw.
+                sqlBuilder.Append(
+                    from.IsTableVariableSource
+                        ? tableName
+                        : ctx.QuoteIdentifiers || !SqlDialectBase.IsSimpleQualifiedName(tableName)
+                            ? QuoteQualifiedIdentifier(ctx.Dialect, tableName)
+                            : tableName);
 
                 // SQL Server's grammar requires the table-hint WITH (...) clause AFTER the table alias
                 // (FROM t AS a WITH (hint)); it is emitted below, once the alias is known. MySQL/SQLite,

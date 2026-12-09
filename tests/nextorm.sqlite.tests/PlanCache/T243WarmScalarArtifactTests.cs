@@ -19,6 +19,7 @@ namespace NextORM.Sqlite.Tests;
 /// always asserted, so a test that proves the fast path is used also proves the value is right.
 /// </para>
 /// </summary>
+[Collection("Query plan cache")]
 public sealed class T243WarmScalarArtifactTests
 {
     private const string Schema = """

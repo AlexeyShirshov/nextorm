@@ -14,6 +14,12 @@ public abstract class SqlDialectBase : ISqlDialect
 {
     internal virtual bool SupportsWindowNullTreatment => false;
 
+    internal virtual bool SupportsSqlServerSpatial => false;
+
+    internal virtual object NormalizeSpatialParameterValue(object value) => value;
+
+    internal virtual string FormatValueParameter(string placeholder, object? value) => placeholder;
+
     internal virtual bool SupportsMembershipArray(Type elementType) => false;
 
     internal virtual int GetParameterLimit(DbConnection connection) => int.MaxValue;
@@ -21,6 +27,8 @@ public abstract class SqlDialectBase : ISqlDialect
     internal virtual bool HasPerStatementParameterLimit => false;
 
     internal virtual bool RecreateParameterizedBatchCommandsOnReuse => false;
+
+    internal virtual bool ReadAffectedRowsAfterReaderRelease => true;
 
     /// <inheritdoc/>
     public virtual string ConcatStringOperator => "+";
@@ -504,6 +512,41 @@ public abstract class SqlDialectBase : ISqlDialect
     /// form is not a valid identifier.
     /// </summary>
     public virtual string QuoteIdentifier(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
+
+    /// <summary>
+    /// Whether every dot-separated part of <paramref name="name"/> is a plain ASCII identifier
+    /// (<c>[A-Za-z_][A-Za-z0-9_]*</c>), so emitting it unquoted cannot change the SQL token structure.
+    /// </summary>
+    internal static bool IsSimpleQualifiedName(string name)
+    {
+        var start = 0;
+        for (var i = 0; i <= name.Length; i++)
+        {
+            if (i < name.Length && name[i] != '.')
+                continue;
+
+            if (i == start || !IsSimpleIdentifierPart(name.AsSpan(start, i - start)))
+                return false;
+
+            start = i + 1;
+        }
+
+        return true;
+    }
+
+    private static bool IsSimpleIdentifierPart(ReadOnlySpan<char> part)
+    {
+        if (part[0] != '_' && !char.IsAsciiLetter(part[0]))
+            return false;
+
+        foreach (var c in part[1..])
+        {
+            if (c != '_' && !char.IsAsciiLetterOrDigit(c))
+                return false;
+        }
+
+        return true;
+    }
     /// <inheritdoc/>
     public virtual bool SupportsCrossDatabase => false;
     /// <inheritdoc/>

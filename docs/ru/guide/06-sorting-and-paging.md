@@ -487,7 +487,7 @@ select exists(select *
 
 * [Запросы и проекции](../engine/index.md)
 * [Фильтрация (WHERE)](03-filtering-where.md)
-* [Повторное использование запросов: cache и Prepare](../engine/03-plan-cache-and-reuse.md)
+* [Кэш планов и переиспользование](../engine/03-plan-cache-and-reuse.md)
 * [Обзор провайдеров](../connecting-providers/overview.md)
 
 ---

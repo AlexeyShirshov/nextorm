@@ -147,6 +147,10 @@ establishes its own distance-ascending order and `topK` limit, replacing an earl
 limit, or offset. SQL Server approximate search has stricter validation: it rejects a caller-supplied
 ordering or paging rather than replacing it.
 
+Pass a `resultSelector` such as `(document, distance) => new { document.Id, Distance = distance }`
+to select only the fields you need. For indexed document queries, see
+[Valkey vector search](38-valkey-reader.md).
+
 For a scalar distance in an ordinary projection, use the SQL marker
 `SqlFunctions.VectorDistance(left, right, metric)`. It returns a nullable distance and is translated by
 supported database providers; it does not itself add nearest-neighbor ordering or a `topK` limit:

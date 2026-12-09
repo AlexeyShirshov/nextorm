@@ -73,6 +73,9 @@ Version `1.0.9` is the first stable release, so the stable package commands don'
 
 ## Package reference
 
+See [Provider overview](../connecting-providers/overview.md#choosing-a-provider)
+for the full list of data sources, including libSQL, MongoDB, Valkey, CSV, XLSX, and OData.
+
 | Package | Package ID | Adds | Driver |
 |---|---|---|---|
 | Core | `nextorm` | Query engine, metadata, DI, in-memory provider | — |

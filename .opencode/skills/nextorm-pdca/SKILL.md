@@ -24,6 +24,31 @@ description: "nextorm overlay for the global `pdca-dotnet` cycle: project implem
 - Записи в регистры (`docs/specs/design/*`) и правки кода/конфигов делает `pdca-executor`
   в фазе Do, не оркестратор.
 
+## Хостовые dotnet-скиллы
+
+Общий контракт `pdca`/`pdca-dotnet` не называет хостовых скиллов и специалистов: для nextorm их объявляет
+этот оверлей. Канонический источник таблицы — `nextorm/AGENTS.md §.NET skills routing`; здесь её копия.
+Подключай скилл по сигналу задачи (до PLAN), а не все сразу:
+
+| Task signal | Skills |
+|---|---|
+| C# correctness and style: nullability, modern patterns, code smells, formatting | `modern-csharp-coding-standards`, `dotnet-csharp-modern-patterns`, `dotnet-csharp-code-smells`, `dotnet-editorconfig`, `dotnet-csharp-nullable-reference-types` |
+| async/await, streaming, channels, pipes | `dotnet-csharp-async-patterns`, `dotnet-channels`, `dotnet-io-pipelines` |
+| SQL translation, LINQ → SQL, joins/CTE/projections/DML, provider dialects, JSON | `dotnet-linq-optimization`, `database-performance`, `dotnet-data-access-strategy`, `serialization` |
+| EF Core bridge only | `efcore-patterns`, `dotnet-efcore-architecture`, `optimizing-ef-core-queries` |
+| Perf, allocations, benchmarks, GC, profiling | `analyzing-dotnet-performance`, `microbenchmarking`, `dotnet-benchmarkdotnet`, `dotnet-gc-memory`, `dotnet-performance-patterns`, `dotnet-profiling` |
+| Native AOT, `PublishAot`, IL2xxx/IL3xxx, trimming, dynamic code/reflection | `dotnet-trimming`, `dotnet-aot-compat`, `dotnet-native-aot`, `dotnet-aot-architecture`, `dotnet-add-analyzers` |
+| Source generators, Roslyn analyzers | `dotnet-csharp-source-generators`, `dotnet-roslyn-analyzers` |
+| Public API surface, compatibility, versioning | `dotnet-api-surface-validation`, `dotnet-library-api-compat`, `dotnet-api-versioning` |
+| Tests: unit, integration, coverage | `dotnet-xunit`, `dotnet-testing-strategy`, `dotnet-test-quality`, `dotnet-integration-testing`, `testcontainers`, `snapshot-testing` |
+| CI/CD, releases | `dotnet-gha-patterns`, `dotnet-add-ci`, `dotnet-release-management` |
+| Docs, diagrams | `dotnet-xml-docs`, `dotnet-mermaid-diagrams`, `dotnet-documentation-strategy` |
+| Security, crypto, secrets | `dotnet-security-owasp`, `dotnet-cryptography`, `dotnet-secrets-management` |
+
+Если скилл не зарегистрирован в профиле, прочитай его из пака:
+`~/.config/opencode/skills-deepseek/<name>/SKILL.md`. Если сигнал неясен — загрузи
+`dotnet-advisor` (роутер пака) и пусть он маршрутизирует.
+
 ## Владение фазами и проектные ограничения
 
 ### Граница PLAN / DO / CHECK

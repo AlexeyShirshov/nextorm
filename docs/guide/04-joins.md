@@ -30,7 +30,7 @@ The query returns:
 ```text
 OrderId | CustomerName
 1 | Amina
-2 | Ravi
+2 | Malika
 3 | Amina
 ```
 

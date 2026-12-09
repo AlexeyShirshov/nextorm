@@ -1,5 +1,79 @@
 # Журнал релизов
 
+## 1.1.4
+
+В Nextorm 1.1.4 добавлен провайдер Valkey, отдельные пакеты для провайдеров
+File и Web, поддержка пространственных типов SQL Server, а также глобальный
+запрет raw SQL и авторизация доступа к сущностям. Пакеты предназначены для
+.NET 10 и .NET 11.
+
+### Добавлено
+
+- **Провайдер Valkey.** Используйте `nextorm.valkey` для запросов по
+  индексированным документам, полнотекстовых предикатов и векторного поиска
+  ([#310](https://github.com/AlexeyShirshov/nextorm/issues/310)).
+- **Пакеты провайдеров File и OData.** Подключайте CSV/XLSX через `UseCsv` или
+  `UseXlsx` в `nextorm.file` ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)),
+  а OData v4 — через `UseOData` в `nextorm.web`
+  ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)), включая пакеты
+  чтения OData и POST-запросы для отдельных запросов. Оба провайдера используют
+  стандартные `DataContext`, `From<T>()` и `QueryCommand<T>`.
+- **Авторизация доступа к сущностям и запрет raw SQL.** Вызовите
+  `DataContext.ConfigureRawSqlPolicy(disallowRawSql: true)` при старте
+  приложения для запрета raw SQL на весь процесс и реализуйте
+  `IEntityAccessInterceptor` для проверки пар `(entityType, operation)` перед
+  выполнением SQL. См. [Авторизация доступа к сущностям](docs/ru/advanced/entity-access.md)
+  и [Запрет выполнения raw SQL](docs/ru/guide/14-raw-sql.md#запрет-выполнения-raw-sql)
+  ([#451](https://github.com/AlexeyShirshov/nextorm/issues/451)).
+- **Пространственные типы SQL Server.** Добавлена поддержка пространственных
+  типов SQL Server и сохранена семантика скалярного `NULL`
+  ([#446](https://github.com/AlexeyShirshov/nextorm/issues/446)).
+- **Заполнение значений при вставке из глобальных фильтров.** Операции вставки
+  теперь заполняют значения сущности из глобальных фильтров запросов.
+
+### Исправлено
+
+- Восстановлен быстрый путь кэша подготовки по сырой форме запроса для
+  именованных источников и проверка запрета проекции `TimeOnly` в скалярных
+  путях `First`/`Single`.
+
+## 1.1.3
+
+В Nextorm 1.1.3 появились провайдеры libSQL и MongoDB, запросы на чтение
+локальных файлов и сервисов OData, а также новые способы использовать строки,
+вставленные в PostgreSQL. Пакеты предназначены для .NET 10 и .NET 11.
+
+### Добавлено
+
+- **libSQL.** Используйте `nextorm.libsql` и `UseLibSql` для выполнения SQL
+  на удалённом сервере или работы с локальной репликой. `Sync` загружает
+  изменения с сервера, а `Push` отправляет зафиксированные изменения.
+  См. [подключение к libSQL](docs/ru/connecting-providers/libsql.md)
+  ([#429](https://github.com/AlexeyShirshov/nextorm/issues/429)).
+- **MongoDB.** Используйте `nextorm.mongodb` и `UseMongoDB` с `IMongoDatabase`,
+  чтобы читать, добавлять, обновлять и удалять документы в сопоставленной
+  коллекции. См. [операции и ограничения MongoDB](docs/ru/connecting-providers/mongodb.md)
+  ([#411](https://github.com/AlexeyShirshov/nextorm/issues/411)).
+- **Запросы к локальным CSV и Excel.** `FileContext` фильтрует, сортирует
+  и читает потоком типизированные строки из CSV в UTF-8 или именованного
+  листа `.xlsx`. См. [руководство по работе с файлами](docs/ru/guide/39-file-queries.md)
+  ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)).
+- **Запросы к OData v4.** С помощью `WebContext` читайте сопоставленные
+  наборы сущностей, передавая сервису фильтры, проекции, параметры постраничного
+  чтения, раскрытие навигаций и поисковое выражение.
+  См. [руководство по OData](docs/ru/guide/40-odata-queries.md)
+  ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
+- **Пропуск конфликтов при вставке в PostgreSQL.** Вызовите `OnConflictDoNothing()`
+  в `InsertBuilder` с источником `VALUES` или `SELECT`. `Returning()` возвращает
+  только вставленные строки: их можно передать зависимым операциям через
+  модифицирующий CTE. См. [пропуск конфликтующих строк](docs/ru/guide/17-insert-statement.md#пропуск-конфликтующих-строк-в-postgresql)
+  ([#445](https://github.com/AlexeyShirshov/nextorm/issues/445)).
+- **Результат массовой вставки в PostgreSQL.** Используйте массовую вставку с
+  `Returning()` в модифицирующем CTE как источник зависимой вставки в том же
+  SQL-операторе. См. [массовую вставку](docs/ru/guide/22-bulk-insert.md).
+
+[Изменения с версии 1.1.2](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.2...v1.1.3)
+
 ## 1.1.2
 
 В Nextorm 1.1.2 появились SQL-батчи для нескольких вариантов маппинга,
@@ -68,7 +142,7 @@
 - Для SQL-запросов с `SelectWhereMinOld` или `SelectWhereMaxOld` установите `nextorm.extensions`
   и перейдите на `SelectWhereMin` или `SelectWhereMax`. Эти методы не поддерживают провайдер
   в памяти. Прежние точки расширения диалекта также удалены. См.
-  [переход со встроенных операторов выбора экстремальной строки](docs/ru/advanced/select-where-extrema-native.md).
+  [переход со встроенных операторов](docs/ru/advanced/extensions-package.md#переход-со-встроенных-операторов).
 - PostgreSQL-функции `crc32` и `crc32c` возвращают `long?` вместо `int?`, чтобы сохранить
   полный диапазон контрольной суммы. Пересоберите вызывающий код и обновите типы проекций.
   Для этих функций явно укажите PostgreSQL 18 или выше. См.

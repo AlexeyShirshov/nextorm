@@ -18,6 +18,7 @@ internal static class ScalarFunctionTranslator
     // folded value, a captured helper), so its reflection result is cached per method: the attribute
     // set is fixed for the lifetime of the MethodInfo.
     private static readonly ConcurrentDictionary<MethodInfo, SqlFunctionAttribute?> _sqlFunctionAttributes = new();
+    private static readonly ConcurrentDictionary<MethodInfo, SqlServerSpatialMethodAttribute?> _spatialMethods = new();
 
     /// <summary>Resolves the effective <see cref="SqlFunctionAttribute"/> for <paramref name="method"/>.</summary>
     internal static SqlFunctionAttribute? ResolveSqlFunctionAttribute(MethodInfo method)
@@ -66,7 +67,29 @@ internal static class ScalarFunctionTranslator
         if (declaringType == typeof(CommonFunctions) && node.Method.Name == nameof(CommonFunctions.collate))
             return TryTranslateCollateFunction(visitor, node);
 
-        return false;
+        if (!node.Method.IsStatic || node.Arguments.Count != 2)
+            return false;
+
+        var spatial = _spatialMethods.GetOrAdd(node.Method,
+            static method => method.GetCustomAttribute<SqlServerSpatialMethodAttribute>());
+        if (spatial is null)
+            return false;
+
+        if (visitor.Dialect is not SqlDialectBase { SupportsSqlServerSpatial: true })
+            throw new NotSupportedException("SQL Server spatial methods require the SQL Server provider.");
+
+        if (visitor.IsParamMode)
+        {
+            visitor.Visit(node.Arguments[0]);
+            visitor.Visit(node.Arguments[1]);
+            return true;
+        }
+
+        visitor.NeedAliasForColumn = true;
+        var receiver = visitor.VisitToString(node.Arguments[0]);
+        var operand = visitor.VisitToString(node.Arguments[1]);
+        visitor.Builder!.Append(receiver).Append('.').Append(spatial.Name).Append('(').Append(operand).Append(')');
+        return true;
     }
 
     /// <summary>
@@ -201,4 +224,10 @@ internal static class ScalarFunctionTranslator
 
         visitor.Builder!.Append('(').Append(visitor.Dialect.MakeConcat(parts)).Append(')');
     }
+}
+
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class SqlServerSpatialMethodAttribute(string name) : Attribute
+{
+    internal string Name { get; } = name;
 }

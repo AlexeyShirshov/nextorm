@@ -26,6 +26,11 @@ public class SqlServerDataContext : DataContext, IBulkInsertExecutor, IBulkInser
 
     private readonly ISqlDialect _dialect;
 
+    private static readonly MethodInfo ReadSpatialGeometryMethod =
+        ((Func<SqlDataReader, int, SqlServerGeometry?>)SqlServerSpatialCodec.ReadGeometry).Method;
+    private static readonly MethodInfo ReadSpatialGeographyMethod =
+        ((Func<SqlDataReader, int, SqlServerGeography?>)SqlServerSpatialCodec.ReadGeography).Method;
+
     private static readonly MethodInfo GetValueMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetValue))!;
     private static readonly MethodInfo IsDBNullMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
     private static readonly MethodInfo GetFieldTypeMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetFieldType))!;
@@ -352,6 +357,11 @@ public class SqlServerDataContext : DataContext, IBulkInsertExecutor, IBulkInser
     {
         // A null value would leave SqlParameter unset, and SqlClient then sends no value at all
         // ("expects the parameter ... which was not supplied"), so nulls must be passed as DBNull.
+        if (value is SqlServerGeometry geometry)
+            return new SqlParameter(name, SqlDbType.Udt) { UdtTypeName = "geometry", Value = SqlServerDialect.Instance.NormalizeSpatialParameterValue(geometry) };
+        if (value is SqlServerGeography geography)
+            return new SqlParameter(name, SqlDbType.VarBinary, -1) { Value = SqlServerDialect.Instance.NormalizeSpatialParameterValue(geography) };
+
         if (value is IVectorValue vector)
         {
             var text = vector.ToString()
@@ -677,6 +687,12 @@ public class SqlServerDataContext : DataContext, IBulkInsertExecutor, IBulkInser
             return base.MapColumnExpression(column, param);
 
         var type = Nullable.GetUnderlyingType(column.PropertyType) ?? column.PropertyType;
+
+        if (type == typeof(SqlServerGeometry) || type == typeof(SqlServerGeography))
+        {
+            var method = type == typeof(SqlServerGeometry) ? ReadSpatialGeometryMethod : ReadSpatialGeographyMethod;
+            return Expression.Call(method, Expression.Convert(param, typeof(SqlDataReader)), Expression.Constant(column.Index));
+        }
 
         if (type == typeof(Vector))
             return MapVectorColumn(column, param);
@@ -1104,6 +1120,7 @@ public class SqlServerDataContext : DataContext, IBulkInsertExecutor, IBulkInser
     /// <returns>The number of rows written.</returns>
     int IBulkInsertExecutor.BulkInsert(BulkInsertCommand command)
     {
+        DemandBulkInsertAccess(command);
         var rows = command.SyncRows
             ?? throw new InvalidOperationException("BulkInsert is synchronous but the source is async; use BulkInsertAsync instead.");
 
@@ -1133,6 +1150,7 @@ public class SqlServerDataContext : DataContext, IBulkInsertExecutor, IBulkInser
     /// <returns>A task producing the number of rows written.</returns>
     async Task<int> IBulkInsertExecutor.BulkInsertAsync(BulkInsertCommand command, CancellationToken cancellationToken)
     {
+        DemandBulkInsertAccess(command);
         var rows = command.AsyncRows ?? new SyncToAsyncEnumerable<object?[]>(command.SyncRows!);
         var useInternalTransaction = ValidateAndResolveInternalTransaction(command);
 

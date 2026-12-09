@@ -1018,20 +1018,12 @@ def build_conditions(target: Target, results_dir: Path, date: str) -> str:
         e2e_labels = ", ".join(f"**{version}**" for version in e2e_versions)
         category_a_version = suites[CATEGORY_A_CLASS]["sourceVersion"]
         text = (
-            "SQLite benchmark conditions: provider `Microsoft.Data.Sqlite`; async queries; each cell is "
-            "the fastest method for that ORM in the linked report. Machine: "
+            "SQLite async queries (`Microsoft.Data.Sqlite`), fastest method per ORM. "
             f"{machine}, .NET {conditions['runtime']}, BenchmarkDotNet {conditions['bdn']} "
             f"(`{conditions['job']}` + `{conditions['toolchain']}`). End-to-end suites run on {e2e_labels}. "
-            "Each method name "
-            "links to its BenchmarkDotNet report, and the **Code** column links to the benchmark source in "
-            "this repository — the exact code behind the row. The twelve feature rows "
-            "are the basic-feature scenarios (Category A in the [comparison article]"
-            "(https://alexeyshirshov.github.io/nextorm/comparisons/benchmarks.html)): Nextorm through "
-            "`Prepare()` against the compiled form of EF Core and linq2db and raw Dapper, ten queries per "
-            "iteration, so each cell there is the per-query mean. Those rows come from the Category A suite "
-            f"run on **{category_a_version}**. Batch execution (network) shows the total mean time for two "
-            "primary-key reads over PostgreSQL TCP. Nextorm uses a prepared batch (setup excluded), Dapper "
-            "sends one SQL batch, and linq2db and EF Core each send two separate queries with warm caches."
+            f"Category A suite run on **{category_a_version}** (prepared Nextorm, compiled EF Core/linq2db, "
+            "raw Dapper; mean per query). Network batch: two PostgreSQL TCP reads, total mean "
+            "(Nextorm/Dapper batched, linq2db/EF Core separate)."
         )
     elif target.lang == "en":
         text = (

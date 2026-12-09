@@ -362,6 +362,39 @@ public abstract partial class CommonTestSuite
     }
 
     [Fact]
+    public void QueryFilter_Insert_MappedRows_ReadTenantFromContext()
+    {
+        var ctx = QueryFilterContext(7);
+        var first = "qf-ins-context-" + Guid.NewGuid().ToString("N");
+        var second = first + "-second";
+        var rows = new[] { new { Name = first }, new { Name = second } };
+
+        ctx.CreateInsertBuilder<QueryFilterTargetEntity>()
+            .Values(rows, row => new { row.Name, IsDeleted = false })
+            .FillFromQueryFilters()
+            .Insert();
+
+        ctx.From<QueryFilterTargetEntity>()
+            .Where(x => x.Name == first || x.Name == second)
+            .Select(x => x.TenantId)
+            .ToList().Should().Equal(7, 7);
+    }
+
+    [Fact]
+    public void QueryFilter_Insert_FillFromQueryFilters_PreservesExplicitValueAndValidates()
+    {
+        var ctx = QueryFilterContext(1);
+        var act = () => ctx.CreateInsertBuilder<QueryFilterTargetEntity>()
+            .Value(x => x.TenantId, 2)
+            .Value(x => x.IsDeleted, false)
+            .Value(x => x.Name, "qf-ins-wrong-context-tenant")
+            .FillFromQueryFilters()
+            .Insert();
+
+        act.Should().Throw<QueryFilterException>();
+    }
+
+    [Fact]
     public void QueryFilter_BatchInsert_ViolatingRow_Throws()
     {
         Assert.SkipUnless(Provider.SupportsBatch, "This provider cannot run batches.");
@@ -373,6 +406,80 @@ public abstract partial class CommonTestSuite
             .Execute();
 
         act.Should().Throw<QueryFilterException>("adding the insert to the batch validates its row before execution");
+    }
+
+    [Fact]
+    public void QueryFilter_Insert_ContextOption_FillsEntityAndRespectsIgnoreScope()
+    {
+        var ctx = (DataContext)QueryFilterContext(7);
+        var original = ctx.FillInsertValuesFromQueryFilters;
+        ctx.FillInsertValuesFromQueryFilters = true;
+        try
+        {
+            var marker = "qf-context-" + Guid.NewGuid().ToString("N");
+            var entity = new QueryFilterTargetEntity { Name = marker };
+            ctx.CreateInsertBuilder<QueryFilterTargetEntity>().Values(entity).Insert().Should().Be(1);
+            entity.TenantId.Should().Be(7);
+            ctx.From<QueryFilterTargetEntity>().Where(x => x.Name == marker)
+                .Select(x => x.TenantId).Single().Should().Be(7);
+
+            var foreign = new QueryFilterTargetEntity { TenantId = 8, Name = entity.Name + "-foreign" };
+            var insertForeign = () => ctx.CreateInsertBuilder<QueryFilterTargetEntity>().Values(foreign).Insert();
+            insertForeign.Should().Throw<QueryFilterException>();
+            foreign.TenantId.Should().Be(8);
+
+            var ignored = new QueryFilterTargetEntity { Name = entity.Name + "-ignored" };
+            ctx.CreateInsertBuilder<QueryFilterTargetEntity>().Values(ignored).IgnoreFilters(["tenant"])
+                .Insert().Should().Be(1);
+            ignored.TenantId.Should().Be(0);
+
+            ctx.Properties[QueryFilterFixtures.TenantKey] = 9;
+            var nextTenant = new QueryFilterTargetEntity { Name = marker + "-next-tenant" };
+            ctx.CreateInsertBuilder<QueryFilterTargetEntity>().Values(nextTenant).Insert().Should().Be(1);
+            nextTenant.TenantId.Should().Be(9);
+        }
+        finally
+        {
+            ctx.FillInsertValuesFromQueryFilters = original;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueryFilter_BulkInsert_ContextOption_FillsEntities(bool asyncSource)
+    {
+        var ctx = (DataContext)QueryFilterContext(7);
+        var original = ctx.FillInsertValuesFromQueryFilters;
+        ctx.FillInsertValuesFromQueryFilters = true;
+        try
+        {
+            var marker = "qf-bulk-context-" + Guid.NewGuid().ToString("N");
+            var secondMarker = marker + "-second";
+            var first = new QueryFilterTargetEntity { Name = marker };
+            var second = new QueryFilterTargetEntity { Name = secondMarker };
+            var builder = ctx.CreateBulkInsertBuilder<QueryFilterTargetEntity>();
+
+            var affected = asyncSource ? await builder.Values(Stream()).BulkInsertAsync(TestContext.Current.CancellationToken)
+                : builder.Values([first, second]).BulkInsert();
+
+            affected.Should().Be(2);
+            first.TenantId.Should().Be(7);
+            second.TenantId.Should().Be(7);
+            ctx.From<QueryFilterTargetEntity>().Where(x => x.Name == marker || x.Name == secondMarker)
+                .Select(x => x.TenantId).ToList().Should().Equal(7, 7);
+
+            async IAsyncEnumerable<QueryFilterTargetEntity> Stream()
+            {
+                yield return first;
+                await Task.Yield();
+                yield return second;
+            }
+        }
+        finally
+        {
+            ctx.FillInsertValuesFromQueryFilters = original;
+        }
     }
 
     [Fact]

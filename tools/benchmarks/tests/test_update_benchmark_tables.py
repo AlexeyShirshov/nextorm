@@ -283,6 +283,9 @@ class E2ETableTests(unittest.TestCase):
 
         self.assertIn("End-to-end suites run on **1.0.10.1**, **1.0.10.1-2-g0123456789ab**", text)
         self.assertIn("Category A suite run on **1.0.10.2**", text)
+        self.assertIn("Network batch: two PostgreSQL TCP reads, total mean", text)
+        self.assertIn("prepared Nextorm, compiled EF Core/linq2db, raw Dapper; mean per query", text)
+        self.assertLess(len(text), 600)
         self.assertNotIn("2026-10-", text)
 
     def test_date_override_remains_effective_in_conditions(self):

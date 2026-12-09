@@ -1,0 +1,50 @@
+#nullable enable
+NextORM.Core.ODataFunctions
+NextORM.Core.ODataQueryExtensions
+NextORM.Core.ODataTypeNameAttribute
+NextORM.Core.ODataTypeNameAttribute.Name.get -> string!
+NextORM.Core.ODataTypeNameAttribute.ODataTypeNameAttribute(string! name) -> void
+NextORM.Core.WebContext
+NextORM.Core.WebContext.Dispose() -> void
+NextORM.Core.WebContext.UseQueryBody.get -> bool
+NextORM.Core.WebContext.UseQueryBody.init -> void
+NextORM.Core.WebContext.From<TEntity>() -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebContext.ReadCollection<TResult>(string! path, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<TResult>!
+NextORM.Core.WebContext.ReadResource(string! path, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]!>!
+NextORM.Core.WebContext.WebContext(System.Uri! serviceRoot) -> void
+NextORM.Core.WebContext.WebContext(System.Uri! serviceRoot, System.Version! protocolVersion) -> void
+NextORM.Core.WebDataContextBuilderExtensions
+NextORM.Core.WebProjection<TResult>
+NextORM.Core.WebProjection<TResult>.ToList(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Core.WebQuery<TEntity>
+NextORM.Core.WebQuery<TEntity>.Any(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+NextORM.Core.WebQuery<TEntity>.Apply<TResult>(string! transformation) -> NextORM.Core.WebProjection<TResult>!
+NextORM.Core.WebQuery<TEntity>.Count(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, System.Collections.Generic.ICollection<TChild!>!>!>! navigation) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, System.Collections.Generic.ICollection<TChild!>!>!>! navigation, System.Func<NextORM.Core.WebQuery<TChild!>!, NextORM.Core.WebQuery<TChild!>!>! children) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, TChild?>!>! navigation) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity!, TChild?>!>! navigation, System.Func<NextORM.Core.WebQuery<TChild!>!, NextORM.Core.WebQuery<TChild!>!>! children) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<TEntity!, TKey>!>! keySelector) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.Search(string! expression) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.Select<TResult>(System.Linq.Expressions.Expression<System.Func<TEntity!, TResult>!>! selector) -> NextORM.Core.WebProjection<TResult>!
+NextORM.Core.WebQuery<TEntity>.SelectFields(params System.Linq.Expressions.Expression<System.Func<TEntity!, object?>!>![]! selectors) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.Skip(int count) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.Take(int count) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.ToList(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TEntity!>!>!
+NextORM.Core.WebQuery<TEntity>.ToListWithCount(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(System.Collections.Generic.IReadOnlyList<TEntity!>! Rows, long TotalCount)>!
+NextORM.Core.WebQuery<TEntity>.Where(System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>! predicate) -> NextORM.Core.WebQuery<TEntity!>!
+NextORM.Core.WebQuery<TEntity>.WithQueryBody(bool enabled = true) -> NextORM.Core.WebQuery<TEntity!>!
+static NextORM.Core.ODataFunctions.Expression<TResult>(string! expression) -> TResult
+static NextORM.Core.ODataFunctions.Call<TResult>(string! name, params object?[]! arguments) -> TResult
+static NextORM.Core.ODataFunctions.CallBound<TResult>(object! receiver, string! name, params object?[]! arguments) -> TResult
+static NextORM.Core.ODataFunctions.Parameter<T>(string! name, T value) -> object!
+static NextORM.Core.ODataQueryExtensions.Search<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, string! expression) -> NextORM.Core.EntityBuilder<TEntity>!
+static NextORM.Core.ODataQueryExtensions.SelectFields<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, params System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>![]! selectors) -> NextORM.Core.EntityBuilder<TEntity>!
+static NextORM.Core.ODataQueryExtensions.ToListWithCount<TEntity>(this NextORM.Core.EntityBuilder<TEntity!>! builder, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(System.Collections.Generic.IReadOnlyList<TEntity!>! Rows, long TotalCount)>!
+static NextORM.Core.ODataQueryExtensions.WithQueryBody<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder) -> NextORM.Core.EntityBuilder<TEntity>!
+static NextORM.Core.ODataQueryExtensions.WithQueryBody<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, bool enabled) -> NextORM.Core.EntityBuilder<TEntity>!
+static NextORM.Core.ODataQueryExtensions.WithQueryBody<TResult>(this NextORM.Core.QueryCommand<TResult>! command) -> NextORM.Core.QueryCommand<TResult>!
+static NextORM.Core.ODataQueryExtensions.WithQueryBody<TResult>(this NextORM.Core.QueryCommand<TResult>! command, bool enabled) -> NextORM.Core.QueryCommand<TResult>!
+static NextORM.Core.WebDataContextBuilderExtensions.UseOData(this NextORM.Core.DataContextBuilder! builder, System.Uri! serviceRoot) -> NextORM.Core.DataContextBuilder!
+static NextORM.Core.WebDataContextBuilderExtensions.UseOData(this NextORM.Core.DataContextBuilder! builder, System.Uri! serviceRoot, System.Version! protocolVersion) -> NextORM.Core.DataContextBuilder!
+static NextORM.Core.WebDataContextBuilderExtensions.UseOData(this NextORM.Core.DataContextBuilder! builder, System.Uri! serviceRoot, System.Version! protocolVersion, bool useQueryBody) -> NextORM.Core.DataContextBuilder!

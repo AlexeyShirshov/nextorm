@@ -76,8 +76,9 @@ internal static class CommandRouteSources
                     if (declaration.Mutation is { } mutation)
                     {
                         // A data-modifying CTE writes one entity type and may read another; both are part
-                        // of the statement, so both must agree on the topology.
-                        Add(mutation.Command.EntityType);
+                        // of the statement, so both must agree on the topology. A deferred bulk insert
+                        // exposes its entity type without enumerating the application's source.
+                        Add(mutation.EntityType);
                     }
 
                     Walk(declaration.Mutation?.Source ?? declaration.Query);

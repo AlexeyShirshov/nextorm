@@ -395,7 +395,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
     private IPreparedQueryCommand<TResult> PrepareListInvocation(ReadOnlySpan<object?> args, CancellationToken token)
     {
-        if (_dataContext is not DataContext context)
+        if (_dataContext is not DataContext context || context is SourceDataContext)
             return _dataContext!.GetPreparedQueryCommand(this, false, true, token);
 
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
@@ -550,6 +550,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns><c>true</c> if at least one row exists; otherwise <c>false</c>.</returns>
     public bool Any(params ReadOnlySpan<object?> @params)
     {
+        if (_dataContext is SourceDataContext source)
+            return source.ExecuteScalar(source.PrepareSource<bool>(this, false, CancellationToken.None, exists: true), @params, true);
+
         if (this is not QueryCommand<bool> queryCommand || !queryCommand.SingleRow)
         {
             // Keep IgnoreColumns set: restoring it would change ColumnsPlanHash and force a full
@@ -577,6 +580,10 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing <c>true</c> if at least one row exists; otherwise <c>false</c>.</returns>
     public async Task<bool> AnyAsync(CancellationToken cancellationToken, params object[] @params)
     {
+        if (_dataContext is SourceDataContext source)
+            return await source.ExecuteScalar(source.PrepareSource<bool>(this, false, cancellationToken, exists: true),
+                @params, true, cancellationToken).ConfigureAwait(false);
+
         if (this is not QueryCommand<bool> queryCommand || !queryCommand.SingleRow)
         {
             if (!_isPrepared || !IgnoreColumns)
@@ -617,17 +624,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>The first result row.</returns>
     public TResult First(params ReadOnlySpan<object?> @params)
     {
-        // Keep the single-row shape on the command. Restoring Paging.Limit would change the cached
-        // plan key (QueryPlanEqualityComparer includes Limit/SingleRow) and force a full re-prepare
-        // (SQL + hashes) on every call.
-        if (Paging.Limit != 1 || !_isPrepared)
-        {
-            SingleRow = true;
-            Paging.Limit = 1;
-            PrepareCommand(false, CancellationToken.None);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
-        return _dataContext.First<TResult>(preparedCommand, @params);
+        var preparedCommand = PrepareCardinalityCommand(1, CancellationToken.None);
+        return _dataContext!.First(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the first row of the query, using the default cancellation token, and throws when it produces none.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -640,14 +638,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing the first result row.</returns>
     public Task<TResult> FirstAsync(CancellationToken cancellationToken, params object[] @params)
     {
-        if (Paging.Limit != 1 || !_isPrepared)
-        {
-            SingleRow = true;
-            Paging.Limit = 1;
-            PrepareCommand(false, cancellationToken);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
-        return _dataContext.FirstAsync<TResult>(preparedCommand, @params, cancellationToken);
+        var preparedCommand = PrepareCardinalityCommand(1, cancellationToken);
+        return _dataContext!.FirstAsync(preparedCommand, @params, cancellationToken);
     }
     /// <summary>Returns the first row of the query, or the default value when it produces none.</summary>
     /// <returns>The first result row, or the default value for the element type.</returns>
@@ -657,14 +649,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>The first result row, or the default value for the element type.</returns>
     public TResult? FirstOrDefault(params ReadOnlySpan<object?> @params)
     {
-        if (Paging.Limit != 1 || !_isPrepared)
-        {
-            SingleRow = true;
-            Paging.Limit = 1;
-            PrepareCommand(false, CancellationToken.None);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
-        return _dataContext.FirstOrDefault<TResult>(preparedCommand, @params);
+        var preparedCommand = PrepareCardinalityCommand(1, CancellationToken.None);
+        return _dataContext!.FirstOrDefault(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the first row of the query using the default cancellation token, or the default value when it produces none.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -677,14 +663,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing the first result row, or the default value for the element type.</returns>
     public Task<TResult?> FirstOrDefaultAsync(CancellationToken cancellationToken, params object[] @params)
     {
-        if (Paging.Limit != 1 || !_isPrepared)
-        {
-            SingleRow = true;
-            Paging.Limit = 1;
-            PrepareCommand(false, cancellationToken);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
-        return _dataContext.FirstOrDefaultAsync<TResult>(preparedCommand, @params, cancellationToken);
+        var preparedCommand = PrepareCardinalityCommand(1, cancellationToken);
+        return _dataContext!.FirstOrDefaultAsync(preparedCommand, @params, cancellationToken);
     }
     /// <summary>Returns the only row of the query and throws when it produces zero or more than one row.</summary>
     /// <returns>The single result row.</returns>
@@ -694,13 +674,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>The single result row.</returns>
     public TResult Single(params ReadOnlySpan<object?> @params)
     {
-        if (Paging.Limit != 2 || !_isPrepared)
-        {
-            Paging.Limit = 2;
-            PrepareCommand(false, CancellationToken.None);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
-        return _dataContext.Single<TResult>(preparedCommand, @params);
+        var preparedCommand = PrepareCardinalityCommand(2, CancellationToken.None);
+        return _dataContext!.Single(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the only row of the query using the default cancellation token, and throws when it produces zero or more than one row.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -713,13 +688,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing the single result row.</returns>
     public Task<TResult> SingleAsync(CancellationToken cancellationToken, params object[] @params)
     {
-        if (Paging.Limit != 2 || !_isPrepared)
-        {
-            Paging.Limit = 2;
-            PrepareCommand(false, cancellationToken);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
-        return _dataContext.SingleAsync<TResult>(preparedCommand, @params, cancellationToken);
+        var preparedCommand = PrepareCardinalityCommand(2, cancellationToken);
+        return _dataContext!.SingleAsync(preparedCommand, @params, cancellationToken);
     }
     /// <summary>Returns the only row of the query, or the default value when it produces no rows; throws when it produces more than one.</summary>
     /// <returns>The single result row, or the default value for the element type when there is none.</returns>
@@ -729,13 +699,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>The single result row, or the default value for the element type when there is none.</returns>
     public TResult? SingleOrDefault(params ReadOnlySpan<object?> @params)
     {
-        if (Paging.Limit != 2 || !_isPrepared)
-        {
-            Paging.Limit = 2;
-            PrepareCommand(false, CancellationToken.None);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
-        return _dataContext.SingleOrDefault<TResult>(preparedCommand, @params);
+        var preparedCommand = PrepareCardinalityCommand(2, CancellationToken.None);
+        return _dataContext!.SingleOrDefault(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the only row of the query using the default cancellation token, or the default value when it produces no rows; throws when it produces more than one.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -748,13 +713,28 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing the single result row, or the default value for the element type when there is none.</returns>
     public Task<TResult?> SingleOrDefaultAsync(CancellationToken cancellationToken, params object[] @params)
     {
-        if (Paging.Limit != 2 || !_isPrepared)
+        var preparedCommand = PrepareCardinalityCommand(2, cancellationToken);
+        return _dataContext!.SingleOrDefaultAsync(preparedCommand, @params, cancellationToken);
+    }
+
+    private IPreparedQueryCommand<TResult> PrepareCardinalityCommand(int limit, CancellationToken token)
+    {
+        if (_dataContext is SourceDataContext source)
         {
-            Paging.Limit = 2;
-            PrepareCommand(false, cancellationToken);
+            var command = Clone();
+            command.Paging.Limit = Paging.Limit > 0 ? Math.Min(Paging.Limit, limit) : limit;
+            return source.PrepareSource<TResult>(command, streaming: false, token);
         }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
-        return _dataContext.SingleOrDefaultAsync<TResult>(preparedCommand, @params, cancellationToken);
+
+        // SQL terminals keep the bounded shape on the command so it can reuse its cached plan.
+        if (Paging.Limit != limit || !_isPrepared)
+        {
+            if (limit == 1)
+                SingleRow = true;
+            Paging.Limit = limit;
+            PrepareCommand(false, token);
+        }
+        return _dataContext!.GetPreparedQueryCommand(this, false, true, token);
     }
     /// <summary>Creates an empty command of the same concrete type, bound to this command's context.</summary>
     /// <returns>A new command used as the clone destination.</returns>

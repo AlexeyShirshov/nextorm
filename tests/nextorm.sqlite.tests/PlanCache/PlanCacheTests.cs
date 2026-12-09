@@ -10,6 +10,7 @@ namespace NextORM.Sqlite.Tests;
 /// real database. A temp file db is used because ':memory:' is per-connection, so the setup connection
 /// and the context would not see the same database.
 /// </summary>
+[Collection("Query plan cache")]
 public class PlanCacheTests
 {
     private static (IDataContext Ctx, string Path) CreateDb()

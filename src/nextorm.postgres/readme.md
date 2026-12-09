@@ -66,7 +66,7 @@ Values are bound as `@name` parameters, which Npgsql rewrites to native position
 
 - [Connecting a provider: PostgreSQL](https://alexeyshirshov.github.io/nextorm/connecting-providers/postgres.html)
 - [Quickstart](https://alexeyshirshov.github.io/nextorm/getting-started/02-quickstart.html)
-- [Query reuse: plan cache vs `Prepare()`](https://alexeyshirshov.github.io/nextorm/engine/03-plan-cache-and-reuse.html)
+- [Plan cache and reuse](https://alexeyshirshov.github.io/nextorm/engine/03-plan-cache-and-reuse.html)
 - [Comparisons and benchmarks](https://alexeyshirshov.github.io/nextorm/comparisons/index.html)
 
 ## Status

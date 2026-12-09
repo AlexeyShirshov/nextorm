@@ -1,5 +1,76 @@
 # Release notes
 
+## 1.1.4
+
+Nextorm 1.1.4 adds the Valkey provider, packages the File and Web providers,
+adds SQL Server spatial support, and introduces process-wide raw SQL
+restrictions and entity access authorization. Packages target .NET 10 and .NET 11.
+
+### Added
+
+- **Valkey provider.** Use `nextorm.valkey` to query indexed documents,
+  run full-text predicates, and perform vector search
+  ([#310](https://github.com/AlexeyShirshov/nextorm/issues/310)).
+- **File and OData provider packages.** Configure CSV/XLSX with `UseCsv` or
+  `UseXlsx` via `nextorm.file` ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50))
+  and OData v4 with `UseOData` via `nextorm.web`
+  ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)), including
+  OData read batches and per-query POST requests. Both providers use the
+  standard `DataContext`, `From<T>()`, and `QueryCommand<T>` APIs.
+- **Entity access authorization and raw SQL prohibition.** Call
+  `DataContext.ConfigureRawSqlPolicy(disallowRawSql: true)` at startup to
+  prohibit raw SQL process-wide, and implement `IEntityAccessInterceptor` to
+  authorize `(entityType, operation)` pairs before SQL execution. See
+  [Entity access authorization](docs/advanced/entity-access.md) and
+  [Disable raw SQL execution](docs/guide/14-raw-sql.md#disable-raw-sql-execution)
+  ([#451](https://github.com/AlexeyShirshov/nextorm/issues/451)).
+- **SQL Server spatial support.** Added SQL Server spatial type support and
+  preserved scalar `NULL` semantics
+  ([#446](https://github.com/AlexeyShirshov/nextorm/issues/446)).
+- **Global query filter values on insert.** Insert operations can now populate
+  entity values from global query filters.
+
+### Fixed
+
+- Preserved the fast raw-shape preparation cache path for named sources and
+  enforced `TimeOnly` projection refusals on compiled scalar `First`/`Single`
+  paths.
+
+## 1.1.3
+
+Nextorm 1.1.3 adds libSQL and MongoDB providers, read-only queries over local
+files and OData services, and more ways to reuse rows inserted into PostgreSQL.
+Packages target .NET 10 and .NET 11.
+
+### Added
+
+- **libSQL.** Use `nextorm.libsql` and `UseLibSql` to run SQL against a remote
+  libSQL server or work with a local replica. Call `Sync` to download changes
+  and `Push` to upload committed changes. See [Connect to libSQL](docs/connecting-providers/libsql.md)
+  ([#429](https://github.com/AlexeyShirshov/nextorm/issues/429)).
+- **MongoDB.** Use `nextorm.mongodb` and `UseMongoDB` with an `IMongoDatabase`
+  to query, insert, update, and delete documents in a mapped collection.
+  See [MongoDB operations and limits](docs/connecting-providers/mongodb.md)
+  ([#411](https://github.com/AlexeyShirshov/nextorm/issues/411)).
+- **Local CSV and Excel queries.** Use `FileContext` to filter, sort, and stream
+  typed rows from a UTF-8 CSV file or a named `.xlsx` worksheet. See
+  [Query a local CSV or Excel file](docs/guide/39-file-queries.md)
+  ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)).
+- **OData v4 queries.** Use `WebContext` to read mapped entity sets and send
+  filters, projections, paging, navigation expansions, and search to the
+  service. See [Query an OData service](docs/guide/40-odata-queries.md)
+  ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
+- **PostgreSQL insert conflict handling.** Call `OnConflictDoNothing()` on
+  `InsertBuilder` with a `VALUES` or `SELECT` source. `Returning()` yields
+  only inserted rows, which you can pass to dependent operations through a
+  data-modifying CTE. See [Skip conflicting rows on PostgreSQL](docs/guide/17-insert-statement.md#skip-conflicting-rows-on-postgresql)
+  ([#445](https://github.com/AlexeyShirshov/nextorm/issues/445)).
+- **PostgreSQL bulk insert composition.** Use a bulk insert with `Returning()`
+  in a data-modifying CTE to feed a dependent insert in the same statement.
+  See [Use returned rows in dependent PostgreSQL inserts](docs/guide/22-bulk-insert.md#use-returned-rows-in-dependent-postgresql-inserts).
+
+[Changes since 1.1.2](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.2...v1.1.3)
+
 ## 1.1.2
 
 Nextorm 1.1.2 adds SQL batches across mapping variants, typed SQL Server
@@ -64,7 +135,7 @@ and adds SQL Server change capture. Packages target .NET 10 and .NET 11.
 - For SQL queries that use `SelectWhereMinOld` or `SelectWhereMaxOld`, install `nextorm.extensions`
   and switch to `SelectWhereMin` or `SelectWhereMax`. The replacements don't support the
   in-memory provider. The old dialect hooks are also removed. See the
-  [extreme-row migration guide](docs/advanced/select-where-extrema-native.md).
+  [migration notes in Extensions package](docs/advanced/extensions-package.md#migrate-from-the-built-in-operators).
 - PostgreSQL `crc32` and `crc32c` return `long?` instead of `int?` to preserve the full checksum
   range. Recompile callers and update typed projections. These functions require an explicitly
   configured PostgreSQL 18 or later. See [PostgreSQL checksums](docs/scalar-functions/01-string-functions.md#postgresql-checksums).

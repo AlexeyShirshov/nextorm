@@ -741,6 +741,7 @@ public class ClickHouseDataContext : DataContext, IBulkInsertExecutor, IBulkInse
             return new PortableBulkInsertExecutor(this).BulkInsert(command);
         }
 
+        DemandBulkInsertAccess(command);
         // The shape guard runs before the first row is pulled, so a refused shape never writes a batch.
         EnsureKeepNullsIsDefaultEquivalent(command);
 
@@ -758,6 +759,7 @@ public class ClickHouseDataContext : DataContext, IBulkInsertExecutor, IBulkInse
             return await new PortableBulkInsertExecutor(this).BulkInsertAsync(command, cancellationToken).ConfigureAwait(false);
         }
 
+        DemandBulkInsertAccess(command);
         EnsureKeepNullsIsDefaultEquivalent(command);
 
         using var deadline = BulkInsertDeadline.Start(command.Timeout, cancellationToken);

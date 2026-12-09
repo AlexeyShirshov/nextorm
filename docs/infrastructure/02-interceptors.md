@@ -1,101 +1,89 @@
 # Interceptors
 
-> Observe the command execution and connection lifecycle of a context without deriving from `DataContext`, and without a logger.
-
-**Prerequisites:** [Connections](01-connections.md) · [Query reuse](../engine/03-plan-cache-and-reuse.md) · [Dependency injection](../getting-started/04-dependency-injection.md).
+Use interceptors to observe SQL query preparation, command execution, or connection opening without deriving from `DataContext`.
 
 ## Overview
 
-An interceptor is a small object registered on a context that receives callbacks around the work the context performs. These two interfaces observe ADO.NET operations:
+Choose an interceptor based on what you want to observe:
 
-The following table shows what each interface observes and which callbacks it receives:
-
- | Interface | Observes | Callbacks |
+| Interface | Observes | Callbacks |
 |---|---|---|
-| [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor) | command execution | `CommandInitialized`, `CommandExecuting`, `CommandExecuted`, `CommandFailed` |
-| [`IConnectionInterceptor`](xref:NextORM.Core.IConnectionInterceptor) | connection open | `ConnectionOpening`, `ConnectionOpened` |
+| [`IQueryPreparationInterceptor`](xref:NextORM.Core.IQueryPreparationInterceptor) | [Query preparation](#query-preparation-diagnostics) | `OnPreparation` |
+| [`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor) | [Command execution](#a-query-interceptor) | `CommandInitialized`, `CommandExecuting`, `CommandExecuted`, `CommandFailed` |
+| [`IConnectionInterceptor`](xref:NextORM.Core.IConnectionInterceptor) | [Connection opening](#a-connection-interceptor) | `ConnectionOpening`, `ConnectionOpened` |
 
-Each callback receives an event payload ([`CommandEventData`](xref:NextORM.Core.CommandEventData) or
-[`ConnectionEventData`](xref:NextORM.Core.ConnectionEventData)) and the ADO.NET object involved
-(`DbCommand` or `DbConnection`). The context raises events while it executes commands or opens
-connections; the command itself does not raise them. A `DbCommand` is a data structure and cannot log
-or profile itself.
+## Query preparation diagnostics
 
-Typical uses are timing and metrics, structured logging of the executed SQL, and provider-specific command options (a command timeout, for example).
+Use `IQueryPreparationInterceptor` to count plan cache hits, misses, and bypasses or to measure stages of query preparation, such as cache key construction and SQL generation. Your application aggregates and exports these observations independently of trace sampling.
 
-## Registering an interceptor
+### Implement the preparation callback
 
-Register on the builder to apply an interceptor to every context the builder creates:
+NextORM calls `OnPreparation(in QueryPreparationObservation observation)` at the end of preparation for each recorded event selected by `Events`. Set `TimedEvents` to request durations for selected events. By default, `Events` includes all event kinds and `TimedEvents` includes none.
+
+Read `observation.Event` to identify the event. `observation.Elapsed` is `null` unless you request timing for that event. The `Outcome` property is set for events that report a cache or preparation outcome.
+
+A successful preparation produces one logical result: `Hit`, `Miss`, or `Bypass`. Cache probes and successful cache insertions are separate events; their counts can differ from the number of logical results. A failed preparation doesn't produce a successful result, and an exception thrown by the interceptor doesn't change the query outcome.
+
+This example subscribes to `Result` events and prints the outcome:
 
 ```csharp
+using System;
 using NextORM.Core;
 
+public sealed class PreparationLogger : IQueryPreparationInterceptor
+{
+    public QueryPreparationEvents Events => QueryPreparationEvents.Result;
+
+    public void OnPreparation(in QueryPreparationObservation observation)
+        => Console.WriteLine($"Query preparation: {observation.Outcome}");
+}
+```
+
+### Register a query preparation interceptor
+
+To register an instance, call `AddPreparationInterceptor` on the builder before creating the context:
+
+```csharp
 var builder = new DataContextBuilder()
     .UseSqlite("app.db")
-    .AddInterceptor(new TimingInterceptor());
+    .AddPreparationInterceptor(new PreparationLogger());
 
 using var ctx = builder.CreateDataContext();
 ```
 
-Interceptors run in registration order. Because the interfaces use **default interface methods**, an implementation only overrides the callbacks it cares about - the rest stay no-ops. The same registrations work through dependency injection:
+To resolve the interceptor from dependency injection (DI), register the implementation as a service and call `AddInterceptor<T>()` in the context configuration:
 
 ```csharp
-services.AddNextOrmContext(o => o
-    .UseSqlite(connectionString)
-    .AddInterceptor(new TimingInterceptor()));
-```
-
-### Registering an interceptor from dependency injection
-
-When the container builds the [`DataContextBuilder`](xref:NextORM.Core.DataContextBuilder) (the options path), a **type** or **generic** registration makes the builder resolve the interceptor from its own scope:
-
-```csharp
-services.AddScoped<TimingInterceptor>();
+services.AddScoped<PreparationLogger>();
 
 services.AddNextOrmContext(builder => builder
     .UseSqlite(connectionString)
-    .AddInterceptor<TimingInterceptor>()); // or .AddInterceptor(typeof(TimingInterceptor))
+    .AddInterceptor<PreparationLogger>());
 ```
 
-`AddInterceptor<T>()` and `AddInterceptor(Type)` resolve the service with `GetRequiredService` once
-per context creation, from the scope that created the builder. Container lifetimes apply unchanged:
-a scoped interceptor is reused within its scope but differs across scopes; a singleton is shared; and
-a transient is resolved for each context. The container owns and disposes the interceptor. The builder
-never disposes an instance resolved from the container.
-
-The type must be a closed reference type that implements at least one of
-[`IQueryInterceptor`](xref:NextORM.Core.IQueryInterceptor),
-[`IConnectionInterceptor`](xref:NextORM.Core.IConnectionInterceptor), or
-[`IQueryPreparationInterceptor`](xref:NextORM.Core.IQueryPreparationInterceptor).
-The resolved object joins each pipeline for which it implements the interface. An open
-generic type or a value-type `Type` is rejected immediately with `ArgumentException`; a `null`
-argument is rejected with `ArgumentNullException`.
-
-Registration is deduplicated by an exact key: `instance.GetType()` for an instance and the supplied
-`Type` for a type entry. The first registration wins, even when instance and type entries are mixed.
-Registering the same type twice therefore resolves and invokes it only once.
-
-A type registration requires a builder created through dependency injection. With a standalone
-`new DataContextBuilder()`, `CreateDataContext()` throws `InvalidOperationException`. If the service
-isn't registered, the container throws its own `GetRequiredService` error. Both failures happen
-**before** the context factory runs, so no context is partially constructed.
-
-The EF Core bridge (`CreateNextOrmContext`) builds its context from a standalone builder, so it has no captured provider: registering an interceptor by type there fails at context creation with the same `InvalidOperationException`. Register an instance instead (`configure: builder => builder.AddInterceptor(new TimingInterceptor())`).
-
-A context created from the builder can add more interceptors for its own lifetime:
-
-```csharp
-using var ctx = builder.CreateDataContext();
-ctx.AddInterceptor(new AuditInterceptor());
-```
-
-`AddInterceptor` is available on [`DataContext`](xref:NextORM.Core.DataContext), not on the [`IDataContext`](xref:NextORM.Core.IDataContext) facade, so cast the context when you hold the interface.
+Both registrations apply to the contexts the builder creates. An existing `DataContext` has no method for adding a preparation interceptor.
 
 ## A query interceptor
 
-This example logs the SQL before execution, the elapsed time after success, and the exception type after failure:
+Use `IQueryInterceptor` to log executed SQL, measure command duration, record provider errors, or set provider-specific command options such as a timeout. Its callbacks cover ordinary SQL commands, including mutations, and don't observe SQL batch execution. For batches, see [Trace SQL batches](06-telemetry.md#trace-sql-batches).
+
+### Implement the command callbacks
+
+Each command callback receives [`CommandEventData`](xref:NextORM.Core.CommandEventData) and the `DbCommand`. The interface provides default no-op implementations, so you only need to implement the callbacks you use:
+
+| Callback | When NextORM calls it |
+|---|---|
+| `CommandInitialized` | After creating a command and binding its parameters. This includes the first use on a connection of a plan cached on another connection. Reusing a command on the same connection doesn't trigger it; an uncached mutation command triggers it on each execution. |
+| `CommandExecuting` | Immediately before each execution, with the parameter values bound for that invocation. |
+| `CommandExecuted` | After the provider executes the command successfully. The callback receives the elapsed `TimeSpan`. For reader commands, this ends when the provider returns the reader, before rows are consumed. |
+| `CommandFailed` | When execution throws. The callback receives the provider exception, which NextORM then rethrows unchanged. |
+
+Use `CommandInitialized` for settings such as a timeout. Don't change `CommandText`: NextORM can reuse the command on the same connection.
+
+This example prints the SQL before execution, the elapsed time on success, and the exception type on failure:
 
 ```csharp
+using System;
 using System.Data.Common;
 using NextORM.Core;
 
@@ -104,30 +92,56 @@ public sealed class TimingInterceptor : IQueryInterceptor
     public void CommandExecuting(CommandEventData eventData, DbCommand command)
         => Console.WriteLine($"executing: {eventData.Sql}");
 
-    public void CommandExecuted(CommandEventData eventData, DbCommand command, TimeSpan elapsed)
+    public void CommandExecuted(
+        CommandEventData eventData, DbCommand command, TimeSpan elapsed)
         => Console.WriteLine($"executed in {elapsed.TotalMilliseconds:F1} ms");
 
-    public void CommandFailed(CommandEventData eventData, DbCommand command, Exception exception)
+    public void CommandFailed(
+        CommandEventData eventData, DbCommand command, Exception exception)
         => Console.WriteLine($"failed: {exception.GetType().Name}");
 }
 ```
 
-The lifecycle of a buffered terminal (`ToList`, `First`, `ExecuteScalar`, ...), a streaming terminal (`ToAsyncEnumerable`) and a DML statement (`Insert`, `Update`, `Delete`, `Merge`, `Truncate`) is:
+### Register a query interceptor
 
-```text
-CommandInitialized -> CommandExecuting -> CommandExecuted
-                                      \-> CommandFailed   (on a provider error)
+To apply an instance to every context the builder creates, call `AddInterceptor` on the builder:
+
+```csharp
+var builder = new DataContextBuilder()
+    .UseSqlite("app.db")
+    .AddInterceptor(new TimingInterceptor());
+
+using var ctx = builder.CreateDataContext();
 ```
 
-* `CommandInitialized` fires when a command has been created and its parameters are bound. For a query this happens **once, when the plan is built** (a plan-cache hit does not fire it again); for a DML statement it fires on **every execution**, because mutation commands are not cached.
-* `CommandExecuting` fires immediately before execution, with the fully bound command - an interceptor can read `command.Parameters` there.
-* `CommandExecuted` carries the elapsed `TimeSpan`; `CommandFailed` carries the provider exception, which is then rethrown unchanged.
+To resolve the interceptor from DI, register its type and use `AddInterceptor<T>()`:
+
+```csharp
+services.AddScoped<TimingInterceptor>();
+
+services.AddNextOrmContext(builder => builder
+    .UseSqlite(connectionString)
+    .AddInterceptor<TimingInterceptor>());
+```
+
+To register an instance for one existing context, call `ctx.AddInterceptor(new TimingInterceptor())` on a `DataContext`. This method isn't part of `IDataContext`.
 
 ## A connection interceptor
 
-This example logs the connection type and data source as the connection opens:
+Use `IConnectionInterceptor` to observe when the context opens its connection, for example to log the data source or count connection opens.
+
+### Implement the connection callbacks
+
+NextORM calls `ConnectionOpening` immediately before opening the connection and `ConnectionOpened` after a successful open. Both receive [`ConnectionEventData`](xref:NextORM.Core.ConnectionEventData), whose `Connection` property is the `DbConnection`. Both have default no-op implementations.
+
+The callbacks apply to synchronous and asynchronous opens. They don't fire for queries that reuse an already open connection.
+
+This example prints the connection type before opening and the data source after opening:
 
 ```csharp
+using System;
+using NextORM.Core;
+
 public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 {
     public void ConnectionOpening(ConnectionEventData eventData)
@@ -138,58 +152,53 @@ public sealed class AuditConnectionInterceptor : IConnectionInterceptor
 }
 ```
 
-The connection is opened lazily and reused, so `ConnectionOpening`/`ConnectionOpened` fire only for the transition from closed to open - not on every query. Both the synchronous [`EnsureConnectionOpen`](xref:NextORM.Core.DataContext.EnsureConnectionOpen) and the asynchronous [`EnsureConnectionOpenAsync`](xref:NextORM.Core.DataContext.EnsureConnectionOpenAsync(System.Threading.CancellationToken)) paths raise them.
+### Register a connection interceptor
 
-## Guarantees
+To apply an instance to every context the builder creates, call `AddInterceptor` on the builder:
 
-* **Registration order** is preserved; every interceptor of a type receives every event, in the order it was added, after the builder-configured ones.
-* **Thread safety**: if you register the same interceptor instance on independent contexts, its callbacks can run concurrently. Keep only one active operation per context and per connection. Interceptor registration uses a snapshot so it doesn't change the callbacks already selected for an event.
-* **Zero cost when unused**: with no interceptor registered, the execution path takes a branch and calls the provider directly - no event objects, timestamps, delegates or async state machines are allocated.
+```csharp
+var builder = new DataContextBuilder()
+    .UseSqlite("app.db")
+    .AddInterceptor(new AuditConnectionInterceptor());
+
+using var ctx = builder.CreateDataContext();
+```
+
+To resolve the interceptor from DI, register its type and use `AddInterceptor<T>()`:
+
+```csharp
+services.AddScoped<AuditConnectionInterceptor>();
+
+services.AddNextOrmContext(builder => builder
+    .UseSqlite(connectionString)
+    .AddInterceptor<AuditConnectionInterceptor>());
+```
+
+To register an instance for one existing context, call `ctx.AddInterceptor(new AuditConnectionInterceptor())` on a `DataContext`. This method isn't part of `IDataContext`.
+
+## Registration rules
+
+`AddInterceptor<T>()` and `AddInterceptor(Type)` require a DI-backed builder. The builder resolves the supplied service type once per context creation from its own scope. The container controls the interceptor's lifetime and disposes it.
+
+The supplied type must be a closed reference type implementing at least one interceptor interface. An open generic or value type throws `ArgumentException`; a `null` type throws `ArgumentNullException`. A resolved instance joins every pipeline for which it implements the interface.
+
+The builder deduplicates instances by their runtime type and type registrations by the supplied service type. The first registration for a given key wins, even when you mix instance and type registrations. Within each pipeline, NextORM calls the interceptors in registration order. Interceptors added directly to a context run after the builder-configured interceptors.
+
+With a standalone builder, a type registration causes `CreateDataContext()` to throw `InvalidOperationException` before it invokes the context factory. This also applies to the EF Core bridge (`CreateNextOrmContext`): pass an instance to the builder in `configure`. With a DI-backed builder, an unregistered service type fails during service resolution, also before the factory runs.
+
+If you share one interceptor instance across contexts, its callbacks can run concurrently. Keep only one active operation per context and per connection. Adding a command or connection interceptor to a context doesn't change the callbacks already selected for an event.
 
 ## Limitations
 
-* **Do not change `CommandText`.** NextORM can reuse the `DbCommand` on that connection. Rewriting its text can break later executions. Use `CommandInitialized` for options that don't alter the SQL, such as a command timeout.
-* **Exception translation is out of scope.** There is no exception interceptor: wrap the explicit terminal call (or the repository method) in a `try`/`catch` to map a provider exception to a domain type. The one gap is deferred/streaming execution, where the failure surfaces during enumeration of an `IAsyncEnumerable` rather than at the call site.
-* **No interceptors for the in-memory provider.** [`InMemoryDataContext`](xref:NextORM.Core.InMemoryDataContext) has no command or connection, so `AddInterceptor` only affects database-backed contexts.
-* **`CommandInitialized` and the shared plan cache.** The executing context raises this event when NextORM creates a `DbCommand`, including on a connection's first use of a plan warmed on another connection. Reusing an existing command on the same connection doesn't raise it again. `CommandExecuting` runs for each execution and receives the command with that invocation's bound values.
+* These interceptors apply to SQL contexts. `InMemoryDataContext` doesn't invoke them.
+* Command callbacks don't observe SQL batch execution. See [Trace SQL batches](06-telemetry.md#trace-sql-batches).
+* There is no exception translation interceptor. To map a provider exception to an application exception, handle it around the terminal operation. For a streaming query, handle it during enumeration.
 
 ## See also
 
-* [Telemetry](06-telemetry.md)
+* [Entity access authorization](../advanced/entity-access.md)
+* [Telemetry and tracing](06-telemetry.md)
 * [Connections](01-connections.md)
-* [Query reuse: cache vs `PrepareBuffered`](../engine/03-plan-cache-and-reuse.md)
+* [Plan cache and query reuse](../engine/03-plan-cache-and-reuse.md)
 * [Dependency injection](../getting-started/04-dependency-injection.md)
 * [API reference](../advanced/api-reference.md)
-
----
-
-Source: `src/nextorm.core/Interceptors/IQueryInterceptor.cs`,
-`src/nextorm.core/Interceptors/IConnectionInterceptor.cs`,
-`src/nextorm.core/DataContext/QueryExecutor.cs`,
-`src/nextorm.core/DataContext/Infrastructure/DbConnectionManager.cs`,
-`tests/nextorm.sqlite.tests/Interceptors/InterceptorTests.cs`.
-## Query preparation diagnostics
-
-Register an `IQueryPreparationInterceptor` on a `DataContextBuilder` with
-`AddPreparationInterceptor(instance)`. With a DI-backed builder, register the
-implementation in the service collection and call `AddInterceptor<T>()` in
-the context configuration. The application aggregates and exports the events.
-
-Select events with `Events` and request elapsed time separately with `TimedEvents`.
-A successful preparation reports one logical result (`Hit`, `Miss`, or `Bypass`).
-Physical probes and successful cache insertions have separate events, so they
-need not have the same counts as logical results. A failed preparation does not
-report a successful logical result. Subscriber failures do not replace query
-results. Durations do not depend on tracing or trace sampling.
-
-For tracing, subscribe to the `NextORM` activity source with `ActivityListener`
-or OpenTelemetry `AddSource("NextORM")`. Tracing requires no interceptor or
-context configuration. `IQueryInterceptor` still observes ordinary SQL
-commands, not batch execution.
-
-For supported native `DbBatch` and joined `DbCommand` transports,
-`nextorm.batch.prepare` ends before sending the batch, and
-`nextorm.batch.execute` spans one driver reader call, not row reads, result-set
-navigation, or mapping. `Prepare` and `ToSql` do not send the batch. Repeated
-execution of a prepared batch does not repeat preparation. There is no
-per-command span or separate batch metrics registration.

@@ -18,4 +18,5 @@ internal class PropertyMetadata : IPropertyMetadata
     public IPropertyValueConverter? Converter { get; init; }
     public RangeColumnsMetadata? RangeColumns { get; init; }
     public bool IsDynamicColumnsStore { get; init; }
+    internal object? ProviderMetadata { get; init; }
 }

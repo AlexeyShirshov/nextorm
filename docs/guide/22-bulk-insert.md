@@ -369,6 +369,33 @@ var written = ctx.CreateBulkInsertBuilder<IOrder>(o => o.KeepIdentity().IgnoreDu
 > not the actual target table — when `Table(...)` retargets a write, the caller owns the target's identity
 > shape.
 
+## Use returned rows in dependent PostgreSQL inserts
+
+Pass the returning bulk insert to `ctx.With`. With `IgnoreDuplicates`, `From` exposes only the rows
+that PostgreSQL actually inserted. To feed two dependent writes, add one as another CTE and use the
+original CTE as the source of the outer insert:
+
+```csharp
+var inserted = ctx.With("inserted", ctx.CreateBulkInsertBuilder<IOperation>(
+        o => o.IgnoreDuplicates())
+    .Values(operations)
+    .Returning(x => new { x.Id }));
+
+var queue = ctx.CreateInsertBuilder<IQueueEntry>()
+    .Values(inserted.From("inserted"), x => new { OperationId = x.Id })
+    .Returning(x => x.OperationId);
+
+await ctx.CreateInsertBuilder<IOutboxEntry>()
+    .Values(inserted.With("enqueue", queue).From("inserted"),
+        x => new { OperationId = x.Id })
+    .InsertAsync(cancellationToken);
+```
+
+PostgreSQL executes all three writes in a single statement. Supply a non-empty synchronous
+collection that fits in one portable insert. The CTE doesn't split the input into batches or accept
+bulk progress callbacks or a bulk `Timeout`. Dependent inserts can't pre-check active target query
+filters against a source that writes rows.
+
 ## SQL Server bulk-copy options
 
 The native `SqlBulkCopy` path exposes four flags that the PostgreSQL `COPY` path and the portable

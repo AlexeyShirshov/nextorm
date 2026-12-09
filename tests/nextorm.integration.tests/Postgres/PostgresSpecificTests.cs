@@ -874,6 +874,40 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
             .Should().HaveCount(2);
     }
 
+    [Fact]
+    public async Task BulkInsertCte_ShouldWriteBothDependentRowsOnlyForNewOperations()
+    {
+        var ctx = _sut.DataProvider;
+        var marker = "dmcte_bulk_" + Guid.NewGuid().ToString("N");
+        var duplicateId = Random.Shared.NextInt64(9_000_000_000L, 9_500_000_000L);
+        var newId = duplicateId + 500_000_000L;
+        ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.KeepIdentity())
+            .Values([new InsertEntity { Id = duplicateId, Name = marker, Age = 10 }])
+            .BulkInsert();
+
+        var operations = ctx.With("operations",
+            ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.KeepIdentity().IgnoreDuplicates())
+                .Values([
+                    new InsertEntity { Id = duplicateId, Name = marker, Age = 11 },
+                    new InsertEntity { Id = newId, Name = marker, Age = 20 },
+                ])
+                .Returning(x => new { OperationName = x.Name, x.Age }));
+
+        // The different ages identify the operation, queue and outbox rows in the shared test table.
+        var queue = ctx.CreateInsertBuilder<IInsertEntity>()
+            .Values(operations.From("operations"), x => new { Name = x.OperationName, Age = x.Age + 100 })
+            .Returning(x => x.Id);
+        var outbox = ctx.CreateInsertBuilder<IInsertEntity>()
+            .Values(operations.With("queue", queue).From("operations"), x => new { Name = x.OperationName, Age = x.Age + 200 });
+
+        var cancellationToken = TestContext.Current.CancellationToken;
+        (await outbox.InsertAsync(cancellationToken)).Should().Be(1);
+        (await outbox.InsertAsync(cancellationToken)).Should().Be(0);
+
+        ctx.From<IInsertEntity>().Where(x => x.Name == marker).Select(x => x.Age).ToList()
+            .Should().BeEquivalentTo([10, 20, 120, 220]);
+    }
+
     [SqlTable("dmcte_entity")]
     internal interface IDmCteEntity
     {

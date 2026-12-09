@@ -1,0 +1,310 @@
+# Query an OData service
+
+Use the web provider to query data exposed by an OData v4 service. You write
+typed Nextorm queries, and the service filters, sorts, and pages the data
+before returning it. The provider is a read-only client for OData v4.
+
+## Service roots, entity sets, and models
+
+Before running the examples, [install and configure the web provider](../connecting-providers/web.md).
+
+Use a class with a public parameterless constructor and public writable
+properties. The web provider uses the standard Nextorm entity metadata for
+names. Use `[Table]` to specify the *entity set*, a named collection such as
+`Orders`, and `[Column]` for mapped properties whose service names differ
+from their CLR names. You can also configure these names using fluent mapping.
+
+## Query an entity set
+
+The following example requests the two smallest orders with an amount
+greater than 10 and returns only their IDs and amounts:
+
+```csharp
+using System;
+using System.ComponentModel.DataAnnotations.Schema;
+using NextORM.Core;
+
+using var context = new DataContextBuilder()
+    .UseOData(new Uri("https://example.com/odata/"))
+    .CreateDataContext();
+
+var orders = context.From<Order>();
+var rows = await orders
+    .Where(order => order.Total > 10m)
+    .OrderBy(order => order.Total)
+    .Limit(2)
+    .Select(order => new { order.Id, order.Total })
+    .ToListAsync();
+
+[Table("Orders")]
+public sealed class Order
+{
+    [Column("OrderID")]
+    public int Id { get; set; }
+
+    [Column("Amount")]
+    public decimal Total { get; set; }
+}
+```
+
+Replace the example URL, set name, and field names with those of your service.
+The result contains at most two rows and uses the CLR names `Id` and `Total`;
+the HTTP request uses the service names `OrderID` and `Amount`.
+
+When you execute the query, the provider translates its `QueryCommand` into
+this OData request. The GET examples show query option values before URL
+encoding:
+
+```text
+GET /odata/Orders?$filter=(Amount gt 10)&$orderby=Amount&$top=2&$select=OrderID,Amount
+```
+
+## Search, page, and count
+
+If the `Orders` entity set supports `$search`, use `Search` to pass an OData
+search expression to the service. The service decides which fields to search
+and applies both `$search` and the `Where` filter. This example searches for
+the phrase `express delivery` or the term `pickup` in orders over 10, counts
+the matches, and retrieves the second page of up to 10 orders, sorted by ID:
+
+```csharp
+var matches = orders
+    .Search("\"express delivery\" OR pickup")
+    .Where(order => order.Total > 10m);
+
+var count = await matches.CountAsync();
+var page = await matches
+    .OrderBy(order => order.Id)
+    .Offset(10)
+    .Limit(10)
+    .ToListAsync();
+```
+
+The two calls send separate requests. The count uses the same filter and search
+as the page, without the sort or paging options:
+
+```text
+GET /odata/Orders/$count?$filter=(Amount gt 10)&$search="express delivery" OR pickup
+GET /odata/Orders?$filter=(Amount gt 10)&$search="express delivery" OR pickup&$orderby=OrderID&$skip=10&$top=10
+```
+
+`CountAsync()` requests a scalar from `/$count` without materializing
+entities. It doesn't accept paging or eager loading. `AnyAsync()` checks for
+existence by requesting at most one matching item and doesn't accept eager
+loading.
+
+To request the rows and the total in the same collection response, use
+`ToListWithCount()`:
+
+```csharp
+var (rows, totalCount) = await matches
+    .OrderBy(order => order.Id)
+    .Offset(10)
+    .Limit(10)
+    .ToListWithCount();
+```
+
+The provider sends `$count=true`. The total reflects the filter and search
+before pagination. The rows can still span multiple response pages.
+The initial request is:
+
+```text
+GET /odata/Orders?$filter=(Amount gt 10)&$search="express delivery" OR pickup&$orderby=OrderID&$skip=10&$top=10&$count=true
+```
+
+## Query related data
+
+Use the same metadata mapping for properties of related types. The names in
+`$expand` come from the navigation properties on the parent model. Use `Any()`
+or `Any(predicate)` inside `Where` to filter by a mapped collection. For example,
+`Where(order => order.Lines.Any(line => line.Quantity > 10))` filters the
+orders without loading their lines. With the mapped names `Lines` and
+`Quantity`, the request is:
+
+```text
+GET /odata/Orders?$filter=Lines/any(n0:(n0/Quantity gt 10))
+```
+
+Use `LoadWith` to load a mapped reference or collection with each result.
+If the model has an `Order.Lines` collection and each `Line` has a `Product`
+reference, request both levels:
+
+```csharp
+var withLines = await orders
+    .LoadWith(order => order.Lines,
+        ctx => ctx.From<Line>().LoadWith(line => line.Product))
+    .ToCommand()
+    .ToListAsync();
+```
+
+With the mapped names `Lines` and `Product`, the request is:
+
+```text
+GET /odata/Orders?$expand=Lines($expand=Product)
+```
+
+For a collection navigation, you can also use `Where`, `OrderBy`, `Search`,
+and paging in the child query if the service supports those options. Use
+`SelectFields` inside `LoadWith` to choose the child's scalar properties.
+Properties you omit keep their CLR defaults. You can also use `SelectFields`
+on the root query; `Select` creates a separate result shape and can't be
+combined with `LoadWith`.
+
+## Compute and aggregate on the service
+
+Use `Select` to return mapped fields and scalar computations in one result:
+
+```csharp
+var adjusted = await orders
+    .Select(order => new { order.Id, Adjusted = order.Total * 1.05m })
+    .ToListAsync();
+```
+
+The provider defines the calculation with `$compute` and includes its
+generated alias in `$select`. The result exposes that value as `Adjusted`:
+
+```text
+GET /odata/Orders?$select=OrderID,NextormComputed0&$compute=(Amount mul 1.05) as NextormComputed0
+```
+
+To group by mapped scalar fields, use `GroupBy` and common aggregates such as
+`SqlFunctions.Sql.sum`, `avg`, `min`, or `max` in the projection. The provider
+translates the grouping and aggregates to `$apply`. For example, grouping by
+a mapped `CustomerId` property and summing `Total` produces this request:
+
+```text
+GET /odata/Orders?$apply=groupby((CustomerId),aggregate(Amount with sum as NextormAggregate0))
+```
+
+For an explicit OData transformation pipeline, use
+`web.From<Order>().Apply<TResult>(pipeline)`
+with a `WebContext`. Map the result type's JSON names to the aliases returned
+by the service.
+
+## Use service-specific OData features
+
+The context targets OData 4.0 by default. Pass `new Version(4, 1)` to
+`UseOData` or the `WebContext` constructor to send OData `4.01` headers and
+use 4.01 expression syntax, such as `in` for collection membership. Query
+options and functions still depend on the service's capabilities.
+
+To call a function with mapped fields and captured values, use
+`ODataFunctions.Call<TResult>` in a scalar expression. Pass arguments with
+`ODataFunctions.Parameter` when a service-defined function expects names.
+Use `ODataFunctions.CallBound<TResult>` for a function bound to a mapped
+resource, or use a canonical function name such as `geo.distance` with `Call`.
+Use `ODataFunctions.Expression<TResult>` for trusted OData syntax that has
+no direct C# translation.
+
+For enum comparisons and `HasFlag`, annotate the CLR enum with
+`[ODataTypeName("ServiceNamespace.TypeName")]` using its qualified EDM name.
+
+For resource paths such as a key lookup, a function import, or `/$ref`, use
+`WebContext.ReadResource` to read the response body or `ReadCollection<TResult>`
+to stream the items of a JSON collection. Pass a service-relative path and a
+dictionary of unescaped option values. For example, if the service exposes
+`Orders`, you can read a nested count annotation:
+
+```csharp
+using var web = new WebContext(new Uri("https://example.com/odata/"));
+var options = new Dictionary<string, string> { ["$expand"] = "Lines($count=true)" };
+await foreach (var item in web.ReadCollection<System.Text.Json.JsonElement>(
+    "Orders", options))
+{
+    Console.WriteLine(item);
+}
+```
+
+Use trusted OData syntax for the path and option expressions. For typed
+collection items, use the service's JSON property names.
+
+## How the provider works
+
+The provider translates supported query expressions into OData options:
+`Where` becomes `$filter`, sorting becomes `$orderby`, and `Offset` and
+`Limit` become `$skip` and `$top`. Scalar projections, `Search`, and
+`LoadWith` use `$select`, `$search`, and `$expand`. Use standard C# expressions for supported
+functions. For example, if `Order` has a mapped `Description` field, use
+`order.Description.Contains("pickup")` for a substring filter or
+`order.Description.Length` as a sort key. Use `Any` or `All` to
+filter by a mapped collection. The provider rejects unsupported expressions
+instead of evaluating them locally. When you reuse a prepared command, filters
+and computed projections use the current values of captured variables.
+
+The context owns an HTTP client. It reads JSON pages
+and maps the selected fields or entities to CLR results. It follows required
+`@odata.nextLink` values for the root result and expanded collections, but
+only on the same origin under the configured service root and on supported
+paths. It doesn't send application credentials or cookies or follow
+redirects. Dispose the context after using it.
+
+## Send query options in the request body
+
+If your OData 4.01 service supports `/$query`, opt in to send the initial
+query options in a `text/plain` POST body. Use this when a filter or other
+option is too long for a URL:
+
+```csharp
+using var context = new DataContextBuilder()
+    .UseOData(serviceRoot, new Version(4, 1), useQueryBody: true)
+    .CreateDataContext();
+
+var rows = await context.From<Order>()
+    .Where(order => order.Total > 10m)
+    .ToListAsync();
+```
+
+The initial request puts the encoded `$filter` option in the body:
+
+```http
+POST /odata/Orders/$query
+Content-Type: text/plain; charset=utf-8
+
+$filter=%28Amount%20gt%2010%29
+```
+
+For a standalone `WebContext`, set `UseQueryBody = true` when you create it.
+Continuation requests still use GET with the link supplied by the service.
+
+Use `WithQueryBody()` to send only a specific query as POST. You can call it
+on an entity query, a command returned by `Select`, or a `WebQuery` before
+projection. Use `WithQueryBody(false)` to send a specific query as GET even
+when the context defaults to POST.
+
+## Batch multiple reads
+
+Use `CreateBatchBuilder` with `AddQuery` and `ExecuteAsync` to send multiple
+reads in a single `POST /$batch`:
+
+```csharp
+var orders = context.From<Order>();
+var result = await context.CreateBatchBuilder()
+    .AddQuery(orders.Where(order => order.Total > 10m).Select(order => order.Id))
+    .AddQuery(orders.Where(order => order.Total <= 10m).Select(order => order.Id))
+    .ExecuteAsync();
+
+var largerOrders = result.Read<int>();
+var smallerOrders = result.Read<int>();
+```
+
+Matching result sets are returned in query order. OData 4.0 uses multipart
+batches; 4.01 uses JSON batches. Batch operations use GET by default. On
+OData 4.01, add `WithQueryBody()` to a command before `AddQuery` to send
+that operation as `POST /$query` inside the batch. The service must support
+`/$query` within JSON batches.
+If an operation fails, the batch throws with the operation's HTTP status.
+The provider follows continuation links separately when a result set spans
+multiple pages. OData batches support asynchronous buffered reads, including
+the single-result terminal `Query(...).ToListAsync()`.
+
+## Read limits and failures
+
+A page is limited to 16 MiB. One collection read has a 60-second deadline for
+requests and materialization. Across the root result and expanded
+collections, it can read up to 10,000 pages and 128 MiB of data and
+materialize up to 10,000 items, including expanded entities.
+
+If the service returns an HTTP error, a limit is exceeded, or a required
+continuation fails, a buffered query fails rather than returning a partial
+list. When enumerating with `ToAsyncEnumerable`, results already yielded
+remain available and the enumeration throws when it reaches the failure.

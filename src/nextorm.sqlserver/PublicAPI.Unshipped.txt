@@ -25,3 +25,20 @@ NextORM.SqlServer.SqlServerDataContext.SqlServerDataContext(NextORM.Core.DataCon
 static NextORM.SqlServer.SqlServerDataContextOptionsBuilderExtensions.UseSqlServer(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 
 *REMOVED*override NextORM.SqlServer.SqlServerDialect.SupportsSelectWhereMinMax.get -> bool
+NextORM.SqlServer.SqlServerGeometry
+NextORM.SqlServer.SqlServerGeometry.SqlServerGeometry(NetTopologySuite.Geometries.Geometry! value) -> void
+NextORM.SqlServer.SqlServerGeometry.ToGeometry() -> NetTopologySuite.Geometries.Geometry!
+NextORM.SqlServer.SqlServerGeometry.Srid.get -> int
+NextORM.SqlServer.SqlServerGeography
+NextORM.SqlServer.SqlServerGeography.SqlServerGeography(NetTopologySuite.Geometries.Geometry! value) -> void
+NextORM.SqlServer.SqlServerGeography.ToGeometry() -> NetTopologySuite.Geometries.Geometry!
+NextORM.SqlServer.SqlServerGeography.Srid.get -> int
+NextORM.SqlServer.SqlServerSpatialFunctions
+static NextORM.SqlServer.SqlServerSpatialFunctions.Distance(this NextORM.SqlServer.SqlServerGeometry? left, NextORM.SqlServer.SqlServerGeometry? right) -> double?
+static NextORM.SqlServer.SqlServerSpatialFunctions.Intersects(this NextORM.SqlServer.SqlServerGeometry? left, NextORM.SqlServer.SqlServerGeometry? right) -> bool?
+static NextORM.SqlServer.SqlServerSpatialFunctions.Contains(this NextORM.SqlServer.SqlServerGeometry? left, NextORM.SqlServer.SqlServerGeometry? right) -> bool?
+static NextORM.SqlServer.SqlServerSpatialFunctions.Within(this NextORM.SqlServer.SqlServerGeometry? left, NextORM.SqlServer.SqlServerGeometry? right) -> bool?
+static NextORM.SqlServer.SqlServerSpatialFunctions.Distance(this NextORM.SqlServer.SqlServerGeography? left, NextORM.SqlServer.SqlServerGeography? right) -> double?
+static NextORM.SqlServer.SqlServerSpatialFunctions.Intersects(this NextORM.SqlServer.SqlServerGeography? left, NextORM.SqlServer.SqlServerGeography? right) -> bool?
+static NextORM.SqlServer.SqlServerSpatialFunctions.Contains(this NextORM.SqlServer.SqlServerGeography? left, NextORM.SqlServer.SqlServerGeography? right) -> bool?
+static NextORM.SqlServer.SqlServerSpatialFunctions.Within(this NextORM.SqlServer.SqlServerGeography? left, NextORM.SqlServer.SqlServerGeography? right) -> bool?

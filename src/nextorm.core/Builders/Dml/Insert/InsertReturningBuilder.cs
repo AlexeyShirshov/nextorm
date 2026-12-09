@@ -89,6 +89,19 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     /// <summary>Builds the <c>INSERT</c> command that becomes the body of a data-modifying CTE.</summary>
     internal InsertCommand BuildMutationCommand() => BuildCommand();
 
+    internal InsertCommand BuildAdditionalCteCommand(IDataContext dataContext)
+    {
+        if (!ReferenceEquals(_insert.DataContext, dataContext))
+            throw new ArgumentException("The insert and its CTE must use the same data context.");
+
+        _insert.EnsureNoCteWriteFilters();
+        var command = BuildMutationCommand();
+        if (command.ConflictSelect is not null)
+            throw new NotSupportedException("An additional INSERT CTE does not support ON CONFLICT DO SELECT.");
+
+        return command;
+    }
+
     /// <summary>
     /// Executes the insert and returns the single returned row (or generated key).
     /// </summary>
