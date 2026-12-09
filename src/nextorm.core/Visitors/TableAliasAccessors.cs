@@ -8,8 +8,8 @@ namespace NextORM.Core;
 /// Describes the column accessors of <see cref="TableAlias"/> (all its public instance methods,
 /// including the indexer's <c>get_Item</c>). Used by the expression visitor to recognise a table
 /// alias accessor and to know whether its column-name argument may be a computed expression
-/// (<see cref="TableAlias.GetColumn"/>) instead of a compile-time constant. Keeping the set here
-/// removes the method-name <c>switch</c> from the visitor hot path.
+/// (<see cref="TableAlias.GetColumn"/>), a captured parameter-free value, or must be a compile-time
+/// constant. Keeping the set here removes the method-name <c>switch</c> from the visitor hot path.
 /// </summary>
 internal static class TableAliasAccessors
 {
@@ -54,7 +54,9 @@ internal static class TableAliasAccessors
 
     /// <summary>
     /// True when the accessor accepts a computed (non-constant) column expression — only
-    /// <see cref="TableAlias.GetColumn"/>. Every other accessor requires a constant column name.
+    /// <see cref="TableAlias.GetColumn"/>. Every other accessor requires a constant or captured
+    /// (parameter-free) column name; a captured name is evaluated at render time and marks the
+    /// shape unkeyed (see <see cref="HasComputedColumnName"/>), while a row-dependent name is rejected.
     /// </summary>
     internal static bool AllowsExpression(string methodName) => methodName == s_getColumn;
 
