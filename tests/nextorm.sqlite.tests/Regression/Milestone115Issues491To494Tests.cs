@@ -27,7 +27,9 @@ public class Milestone115Issues491To494Tests
                 "create table issue491_keys (id integer primary key);" +
                 "insert into issue491_keys (id) values (10);" +
                 "insert into issue491_message (id, session_id) values (100, 10), (101, 99);" +
-                "insert into issue491_part (id, message_id) values (1, 100), (2, 101);";
+                "insert into issue491_part (id, message_id) values (1, 100), (2, 101);" +
+                "create table issue492_t (id text primary key, value text);" +
+                "insert into issue492_t (id, value) values ('a', 'x1'), ('b', 'x2');";
             cmd.ExecuteNonQuery();
         }
 
@@ -54,6 +56,55 @@ public class Milestone115Issues491To494Tests
                 .ToList();
 
             ids.Should().Equal(new[] { 1 }, "only part 1 points at a message whose session is in the keys table");
+        }
+        finally
+        {
+            ctx.Dispose();
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void BindEntity_AfterWhereAndOrderBy_ShouldFilterThenBindAndExecute()
+    {
+        var (ctx, path) = CreateDb();
+        try
+        {
+            IDataContext db = ctx;
+            var column = "id";
+
+            var rows = db.From("issue492_t")
+                .Where(t => t[column].AsString == "a")
+                .OrderBy(t => t["value"].AsString)
+                .BindEntity<Issue492DynamicRow>(["id", "value"])
+                .ToList();
+
+            rows.Should().HaveCount(1);
+            rows[0].Id.Should().Be("a");
+            rows[0].Columns.Should().ContainKey("value").WhoseValue.Should().Be("x1");
+        }
+        finally
+        {
+            ctx.Dispose();
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void PlainUntyped_CapturedColumnName_ShouldExecute()
+    {
+        var (ctx, path) = CreateDb();
+        try
+        {
+            IDataContext db = ctx;
+            var column = "id";
+
+            var values = db.From("issue492_t")
+                .Where(t => t[column].AsString == "a")
+                .Select(t => t["id"].AsString)
+                .ToList();
+
+            values.Should().Equal(new[] { "a" });
         }
         finally
         {
@@ -91,4 +142,14 @@ public sealed class Issue491Key
     [Key]
     [Column("id")]
     public int Id { get; set; }
+}
+
+public sealed class Issue492DynamicRow
+{
+    [Key]
+    [Column("id")]
+    public string Id { get; set; } = null!;
+
+    [DynamicColumns]
+    public Dictionary<string, object?> Columns { get; set; } = new();
 }

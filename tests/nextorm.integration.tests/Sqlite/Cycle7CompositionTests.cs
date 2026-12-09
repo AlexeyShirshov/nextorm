@@ -182,6 +182,13 @@ public sealed class Cycle7CompositionTests : ProviderTestSuite
             .WithMessage($"*cannot fold the child query's {shapes}*");
     }
 
+    /// <summary>Asserts that a carried raw source binds the entity successfully (#492).</summary>
+    private void AssertBindingAccepted(Func<EntityBuilder<TableAlias>, EntityBuilder<TableAlias>> compose)
+    {
+        compose(Context.From("cp7_parent")).BindEntity<C7Flat>(new[] { "id", "name", "score" })
+            .Should().BeOfType<EntityBuilder<C7Flat>>();
+    }
+
     /// <summary>Asserts that a composed raw source rejects the entity binding immediately.</summary>
     private void AssertBindingRejected(Func<EntityBuilder<TableAlias>, EntityBuilder<TableAlias>> compose)
     {
@@ -412,18 +419,17 @@ public sealed class Cycle7CompositionTests : ProviderTestSuite
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 10. HasCompositionState: the provider-specific modifier states
+    // 10. HasUnbindableCompositionState: the provider-specific modifier states
     // ---------------------------------------------------------------------------------------------
     /// <summary>
-    /// Distinguishing arms: after a single provider-specific modifier the bound raw source is composed,
-    /// so <c>HasCompositionState</c> (:2433) rejects the binding through each still-uncovered operand -
-    /// <c>LimitBy</c> (:2441), <c>DistinctOn</c> (:2443), <c>PreWhere</c> (:2449), <c>ArrayJoin</c>
-    /// (:2453), <c>SettingsList</c> (:2463), <c>GroupingType</c> (:2464), <c>GroupingSets</c> (:2465),
-    /// <c>GroupByWithTotals</c> (:2466) and <c>IsFinal</c> (:2468). The plain binding is executed as the
-    /// live control.
+    /// Distinguishing arms: after a single provider-specific modifier the bound raw source carries the
+    /// modifier onto the bound builder (#492) — <c>LimitBy</c>, <c>DistinctOn</c>, <c>PreWhere</c>,
+    /// <c>SettingsList</c>, <c>GroupingType</c>, <c>GroupingSets</c>, <c>GroupByWithTotals</c> and
+    /// <c>IsFinal</c> state — while <c>ArrayJoin</c> still rejects the binding. The plain binding is
+    /// executed as the live control.
     /// </summary>
     [Fact]
-    public void BindEntity_AfterProviderSpecificModifier_ShouldRejectEachWithLiveControl()
+    public void BindEntity_AfterProviderSpecificModifier_ShouldAcceptCarriedWithLiveControl()
     {
         var ids = Context.From("cp7_parent")
             .BindEntity<C7Flat>(new[] { "id", "name", "score" })
@@ -433,15 +439,15 @@ public sealed class Cycle7CompositionTests : ProviderTestSuite
 
         ids.Should().Equal(new[] { 7001, 7002, 7003 }, "the plain named source binds and executes as the live control");
 
-        AssertBindingRejected(b => b.LimitBy(1, t => t["id"].AsInt));
-        AssertBindingRejected(b => b.DistinctOn(t => t["id"].AsInt));
-        AssertBindingRejected(b => b.PreWhere(t => t["id"].AsInt > 0));
+        AssertBindingAccepted(b => b.LimitBy(1, t => t["id"].AsInt));
+        AssertBindingAccepted(b => b.DistinctOn(t => t["id"].AsInt));
+        AssertBindingAccepted(b => b.PreWhere(t => t["id"].AsInt > 0));
         AssertBindingRejected(b => b.ArrayJoin(t => new[] { t["id"].AsInt }));
-        AssertBindingRejected(b => b.Settings(("max_threads", "1")));
-        AssertBindingRejected(b => b.GroupByRollup(t => t["bucket"].AsInt));
-        AssertBindingRejected(b => b.GroupByGroupingSets(t => t["bucket"].AsInt, new[] { new[] { 0 } }));
-        AssertBindingRejected(b => b.GroupBy(t => t["bucket"].AsInt).WithTotals());
-        AssertBindingRejected(b => b.Final());
+        AssertBindingAccepted(b => b.Settings(("max_threads", "1")));
+        AssertBindingAccepted(b => b.GroupByRollup(t => t["bucket"].AsInt));
+        AssertBindingAccepted(b => b.GroupByGroupingSets(t => t["bucket"].AsInt, new[] { new[] { 0 } }));
+        AssertBindingAccepted(b => b.GroupBy(t => t["bucket"].AsInt).WithTotals());
+        AssertBindingAccepted(b => b.Final());
     }
 
     // ---------------------------------------------------------------------------------------------

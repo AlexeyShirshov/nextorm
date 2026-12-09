@@ -611,7 +611,26 @@ internal static class MemberTranslator
         }
         else if (node.Expression.Type == typeof(TableColumn))
         {
-            if (!visitor.IsParamMode && node.Expression is MethodCallExpression mce && mce.Arguments is [ConstantExpression arg] && arg.Value is string column)
+            // The column name is a constant or a captured (parameter-free) string evaluated at
+            // render time; the plan-key scan marks the captured form unkeyed
+            // (SqlShapeDependency), so an evaluated name never enters a cached plan. A
+            // row-dependent name has no SQL form and fails closed instead of emitting nothing.
+            string? column = null;
+            MethodCallExpression? mce = null;
+            if (node.Expression is MethodCallExpression call && call.Arguments is [Expression argExp])
+            {
+                mce = call;
+                if (argExp is ConstantExpression { Value: string constant })
+                    column = constant;
+                else if (!argExp.Has<ParameterExpression>()
+                    && ValueExpressionAccessor.Evaluate(argExp, visitor.QueryProvider, visitor.Logger) is string captured)
+                    column = captured;
+                else if (argExp.Has<ParameterExpression>())
+                    throw new NotSupportedException(
+                        "A TableAlias column name in a query expression must be a constant or captured string, not a row-dependent value.");
+            }
+
+            if (!visitor.IsParamMode && mce is not null && column is not null)
             {
                 string? tableAliasForColumn = null;
                 var v = new TypeExpressionVisitor<ParameterExpression>();

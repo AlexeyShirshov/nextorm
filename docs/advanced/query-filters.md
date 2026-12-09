@@ -489,7 +489,7 @@ The in-memory provider applies the same predicate to the registered sequence bef
 
 ## Filters on bound raw sources
 
-A [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object))/`From(string)` source has no mapped entity type, so nextorm cannot know which columns a filter reads. Call [`BindEntity<TEntity>`](xref:NextORM.Core.EntityBuilderExtensions.BindEntity``1(NextORM.Core.EntityBuilder{NextORM.Core.TableAlias},System.Collections.Generic.IReadOnlyCollection{System.String})) as the first operation on the source to attach entity metadata and declare the columns the raw SQL exposes; nextorm then applies each active global filter to that source best-effort:
+A [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object))/`From(string)` source has no mapped entity type, so nextorm cannot know which columns a filter reads. Call [`BindEntity<TEntity>`](xref:NextORM.Core.EntityBuilderExtensions.BindEntity``1(NextORM.Core.EntityBuilder{NextORM.Core.TableAlias},System.Collections.Generic.IReadOnlyCollection{System.String})) on the source to attach entity metadata and declare the columns the raw SQL exposes (predicates and other carried composition may precede it); nextorm then applies each active global filter to that source best-effort:
 
 ```csharp
 var rows = dataContext
@@ -542,7 +542,7 @@ using var loggerFactory = LoggerFactory.Create(builder => builder
 var ctx = new SqliteDataContext(builder => builder.UseLoggerFactory(loggerFactory));
 ```
 
-`BindEntity` must be the first operation after the source is created; a later call (after `Where`/`Select`/`Join`/projection) throws `InvalidOperationException`. Another source shape, or binding to `TableAlias`, throws `NotSupportedException`; a `null` source or column collection throws `ArgumentNullException`, and a `null`/blank entry throws `ArgumentException` (an empty collection is allowed, and the receiver is not mutated — a new typed builder is returned). `WithSql`, `PrepareFromSql` and `ExecuteRaw` are unchanged and do not take part, and the in-memory provider still rejects a raw source.
+Composition over the untyped source may precede `BindEntity`: predicates, sorting, grouping, paging, filter scope and source modifiers are carried onto the bound builder; a join, projection, eager load, query component, array join or named window still throws `InvalidOperationException`. Another source shape, or binding to `TableAlias`, throws `NotSupportedException`; a `null` source or column collection throws `ArgumentNullException`, and a `null`/blank entry throws `ArgumentException` (an empty collection is allowed, and the receiver is not mutated — a new typed builder is returned). `WithSql`, `PrepareFromSql` and `ExecuteRaw` are unchanged and do not take part, and the in-memory provider still rejects a raw source.
 
 > **Not a security guarantee.** nextorm trusts the column list you supply: a filter whose columns you forget to declare is silently skipped, and the raw source then returns rows the filter would have excluded. Treat `BindEntity` as a convenience for composing filters over a trusted raw source, not as an enforcement or isolation boundary; keep row-level authorization in the SQL itself when it must be enforced.
 

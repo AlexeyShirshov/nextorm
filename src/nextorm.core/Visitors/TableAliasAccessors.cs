@@ -60,8 +60,12 @@ internal static class TableAliasAccessors
 
     internal static bool HasComputedColumnName(MethodCallExpression call)
         => call.Method.DeclaringType == typeof(TableAlias)
-            && AllowsExpression(call.Method.Name)
-            && call.Arguments[0] is not ConstantExpression;
+            && call.Arguments.Count > 0
+            && call.Arguments[0] is not ConstantExpression
+            // A captured (parameter-free) column name is evaluated at render time, so its value is
+            // absent from the expression plan key: the shape must stay unkeyed like the computed
+            // GetColumn form, or a cached plan built for one column name would be reused for another.
+            && (AllowsExpression(call.Method.Name) || !call.Arguments[0].Has<ParameterExpression>());
 
     private static FrozenSet<string> BuildAccessors()
     {

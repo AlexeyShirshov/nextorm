@@ -180,7 +180,7 @@ public class RawSourceBindingMetadataTests
             "the configured metadata cache starts cold");
 
         var composed = ctx.From("rsb_meta_throwing_receiver")
-            .Where(t => t["id"].AsInt > 0);
+            .Window("w", partitionBy: [t => t["id"].AsInt]);
 
         var act = () => composed.BindEntity<ThrowingReceiverEntity>(["id"]);
 

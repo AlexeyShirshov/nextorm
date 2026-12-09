@@ -489,7 +489,7 @@ ctx.From<Document>(m => m.HasQueryFilter((b, c) =>
 
 ## Фильтры на привязанных сырых источниках
 
-У источника [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object))/`From(string)` нет отображаемого типа сущности, поэтому nextorm не знает, какие столбцы читает фильтр. Вызовите [`BindEntity<TEntity>`](xref:NextORM.Core.EntityBuilderExtensions.BindEntity``1(NextORM.Core.EntityBuilder{NextORM.Core.TableAlias},System.Collections.Generic.IReadOnlyCollection{System.String})) первой операцией над источником, чтобы привязать метаданные сущности и объявить столбцы, которые раскрывает сырой SQL; после этого nextorm применяет каждый активный глобальный фильтр к этому источнику по мере возможности:
+У источника [`FromSql`](xref:NextORM.Core.DataContextExtensions.FromSql(NextORM.Core.IDataContext,System.String,System.Object))/`From(string)` нет отображаемого типа сущности, поэтому nextorm не знает, какие столбцы читает фильтр. Вызовите [`BindEntity<TEntity>`](xref:NextORM.Core.EntityBuilderExtensions.BindEntity``1(NextORM.Core.EntityBuilder{NextORM.Core.TableAlias},System.Collections.Generic.IReadOnlyCollection{System.String})) над источником, чтобы привязать метаданные сущности и объявить столбцы, которые раскрывает сырой SQL (предикаты и другая переносимая композиция могут предшествовать вызову); после этого nextorm применяет каждый активный глобальный фильтр к этому источнику по мере возможности:
 
 ```csharp
 var rows = dataContext
@@ -542,7 +542,7 @@ using var loggerFactory = LoggerFactory.Create(builder => builder
 var ctx = new SqliteDataContext(builder => builder.UseLoggerFactory(loggerFactory));
 ```
 
-`BindEntity` должен быть первой операцией после создания источника; более поздний вызов (после `Where`/`Select`/`Join`/проекции) бросает `InvalidOperationException`. Другая форма источника или привязка к `TableAlias` бросает `NotSupportedException`; `null`-источник или `null`-коллекция столбцов бросает `ArgumentNullException`, а `null`/пустая строка в элементе — `ArgumentException` (пустая коллекция допустима, получатель не мутируется — возвращается новый типизированный билдер). `WithSql`, `PrepareFromSql` и `ExecuteRaw` не меняются и не участвуют, а провайдер in-memory по-прежнему отклоняет сырой источник.
+Композиция поверх нетипизированного источника может предшествовать `BindEntity`: предикаты, сортировка, группировка, постраничный вывод, область фильтров и модификаторы источника переносятся на привязанный билдер; соединение, проекция, eager load, компонент запроса, array join или именованное окно по-прежнему бросают `InvalidOperationException`. Другая форма источника или привязка к `TableAlias` бросает `NotSupportedException`; `null`-источник или `null`-коллекция столбцов бросает `ArgumentNullException`, а `null`/пустая строка в элементе — `ArgumentException` (пустая коллекция допустима, получатель не мутируется — возвращается новый типизированный билдер). `WithSql`, `PrepareFromSql` и `ExecuteRaw` не меняются и не участвуют, а провайдер in-memory по-прежнему отклоняет сырой источник.
 
 > **Не гарантия безопасности.** nextorm доверяет вашему списку столбцов: фильтр, для которого вы забыли объявить столбцы, молча пропускается, и сырой источник возвращает строки, которые фильтр исключил бы. Воспринимайте `BindEntity` как удобство для композиции фильтров поверх доверенного сырого источника, а не как границу принуждения или изоляции; если авторизация на уровне строк обязана применяться, держите её в самом SQL.
 
