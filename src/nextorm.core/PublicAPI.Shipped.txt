@@ -6465,6 +6465,10 @@ static NextORM.Core.EntityBuilderExtensions.Count<TEntity>(this NextORM.Core.Ent
 static NextORM.Core.EntityBuilderExtensions.Count<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, params System.ReadOnlySpan<object?> params) -> int
 static NextORM.Core.EntityBuilderExtensions.CountAsync<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Threading.CancellationToken cancellationToken, params object![]! params) -> System.Threading.Tasks.Task<int>!
 static NextORM.Core.EntityBuilderExtensions.CountAsync<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, params object![]! params) -> System.Threading.Tasks.Task<int>!
+static NextORM.Core.EntityBuilderExtensions.Except<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.Except<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.ExceptAll<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.ExceptAll<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.First<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder) -> TEntity
 static NextORM.Core.EntityBuilderExtensions.First<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, params System.ReadOnlySpan<object?> params) -> TEntity
 static NextORM.Core.EntityBuilderExtensions.FirstAsync<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Threading.CancellationToken cancellationToken, params object![]! params) -> System.Threading.Tasks.Task<TEntity>!
@@ -6475,6 +6479,10 @@ static NextORM.Core.EntityBuilderExtensions.FirstOrDefaultAsync<TEntity>(this Ne
 static NextORM.Core.EntityBuilderExtensions.FirstOrDefaultAsync<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, params object![]! params) -> System.Threading.Tasks.Task<TEntity?>!
 static NextORM.Core.EntityBuilderExtensions.FirstOrFirstOrDefaultCommand<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! exp) -> NextORM.Core.QueryCommand<TResult?>!
 static NextORM.Core.EntityBuilderExtensions.FirstOrFirstOrDefaultCommand<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder) -> NextORM.Core.QueryCommand<TEntity?>!
+static NextORM.Core.EntityBuilderExtensions.Intersect<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.Intersect<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.IntersectAll<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.IntersectAll<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.Last<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder) -> TEntity
 static NextORM.Core.EntityBuilderExtensions.Last<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, params System.ReadOnlySpan<object?> params) -> TEntity
 static NextORM.Core.EntityBuilderExtensions.LastAsync<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Threading.CancellationToken cancellationToken, params object![]! params) -> System.Threading.Tasks.Task<TEntity>!
@@ -6549,6 +6557,10 @@ static NextORM.Core.EntityBuilderExtensions.ToList<TEntity>(this NextORM.Core.En
 static NextORM.Core.EntityBuilderExtensions.ToList<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, params System.ReadOnlySpan<object?> params) -> System.Collections.Generic.List<TEntity>!
 static NextORM.Core.EntityBuilderExtensions.ToListAsync<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Threading.CancellationToken cancellationToken, params object![]! params) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TEntity>!>!
 static NextORM.Core.EntityBuilderExtensions.ToListAsync<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, params object![]! params) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TEntity>!>!
+static NextORM.Core.EntityBuilderExtensions.Union<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.Union<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.UnionAll<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.UnionAll<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.Var<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! exp) -> TResult?
 static NextORM.Core.EntityBuilderExtensions.Var<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! exp, params System.ReadOnlySpan<object?> params) -> TResult?
 static NextORM.Core.EntityBuilderExtensions.Var<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, TResult?>!>! exp) -> TResult?
