@@ -1,0 +1,109 @@
+#nullable enable
+NextORM.Valkey.ValkeyDataContext
+NextORM.Valkey.ValkeyDataContext.CommandLogger.get -> Microsoft.Extensions.Logging.ILogger?
+NextORM.Valkey.ValkeyDataContext.CommandLogger.init -> void
+NextORM.Valkey.ValkeyDataContext.Dispose() -> void
+NextORM.Valkey.ValkeyDataContext.DisposeAsync() -> System.Threading.Tasks.ValueTask
+NextORM.Valkey.ValkeyDataContext.LogSensitiveData.get -> bool
+NextORM.Valkey.ValkeyDataContext.LogSensitiveData.set -> void
+NextORM.Valkey.ValkeyDataContext.Logger.get -> Microsoft.Extensions.Logging.ILogger?
+NextORM.Valkey.ValkeyDataContext.Logger.init -> void
+NextORM.Valkey.ValkeyDataContext.Properties.get -> System.Collections.Generic.Dictionary<string!, object!>!
+NextORM.Valkey.ValkeyDataContext.PurgeQueryCache() -> void
+NextORM.Valkey.ValkeyDataContext.QueryCacheEnabled.get -> bool
+NextORM.Valkey.ValkeyDataContext.QueryCacheEnabled.set -> void
+NextORM.Valkey.ValkeyDataContext.ValkeyDataContext(Valkey.Glide.GlideClient! client, bool ownsClient) -> void
+NextORM.Valkey.ValkeyFieldKind
+NextORM.Valkey.ValkeyFieldKind.Numeric = 0 -> NextORM.Valkey.ValkeyFieldKind
+NextORM.Valkey.ValkeyFieldKind.Tag = 1 -> NextORM.Valkey.ValkeyFieldKind
+NextORM.Valkey.ValkeyFieldKind.Text = 2 -> NextORM.Valkey.ValkeyFieldKind
+NextORM.Valkey.ValkeyFieldKind.Vector = 3 -> NextORM.Valkey.ValkeyFieldKind
+NextORM.Valkey.ValkeyFieldMapping
+NextORM.Valkey.ValkeyFieldMapping.<Clone>$() -> NextORM.Valkey.ValkeyFieldMapping!
+NextORM.Valkey.ValkeyFieldMapping.Alias.get -> string!
+NextORM.Valkey.ValkeyFieldMapping.Alias.init -> void
+NextORM.Valkey.ValkeyFieldMapping.Converter.get -> NextORM.Core.IPropertyValueConverter?
+NextORM.Valkey.ValkeyFieldMapping.Converter.init -> void
+NextORM.Valkey.ValkeyFieldMapping.Deconstruct(out string! PropertyName, out string! Alias, out string! StoragePath, out NextORM.Valkey.ValkeyFieldKind Kind, out bool Loadable, out bool Sortable, out NextORM.Valkey.ValkeyNullSemantics NullSemantics, out NextORM.Core.IPropertyValueConverter? Converter, out NextORM.Valkey.ValkeyTagOptions? TagOptions, out NextORM.Valkey.ValkeyVectorOptions? Vector) -> void
+NextORM.Valkey.ValkeyFieldMapping.Equals(NextORM.Valkey.ValkeyFieldMapping? other) -> bool
+NextORM.Valkey.ValkeyFieldMapping.Kind.get -> NextORM.Valkey.ValkeyFieldKind
+NextORM.Valkey.ValkeyFieldMapping.Kind.init -> void
+NextORM.Valkey.ValkeyFieldMapping.Loadable.get -> bool
+NextORM.Valkey.ValkeyFieldMapping.Loadable.init -> void
+NextORM.Valkey.ValkeyFieldMapping.NullSemantics.get -> NextORM.Valkey.ValkeyNullSemantics
+NextORM.Valkey.ValkeyFieldMapping.NullSemantics.init -> void
+NextORM.Valkey.ValkeyFieldMapping.PropertyName.get -> string!
+NextORM.Valkey.ValkeyFieldMapping.PropertyName.init -> void
+NextORM.Valkey.ValkeyFieldMapping.Sortable.get -> bool
+NextORM.Valkey.ValkeyFieldMapping.Sortable.init -> void
+NextORM.Valkey.ValkeyFieldMapping.StoragePath.get -> string!
+NextORM.Valkey.ValkeyFieldMapping.StoragePath.init -> void
+NextORM.Valkey.ValkeyFieldMapping.TagOptions.get -> NextORM.Valkey.ValkeyTagOptions?
+NextORM.Valkey.ValkeyFieldMapping.TagOptions.init -> void
+NextORM.Valkey.ValkeyFieldMapping.ValkeyFieldMapping(string! PropertyName, string! Alias, string! StoragePath, NextORM.Valkey.ValkeyFieldKind Kind, bool Loadable = true, bool Sortable = false, NextORM.Valkey.ValkeyNullSemantics NullSemantics = NextORM.Valkey.ValkeyNullSemantics.Required, NextORM.Core.IPropertyValueConverter? Converter = null, NextORM.Valkey.ValkeyTagOptions? TagOptions = null, NextORM.Valkey.ValkeyVectorOptions? Vector = null) -> void
+NextORM.Valkey.ValkeyFieldMapping.Vector.get -> NextORM.Valkey.ValkeyVectorOptions?
+NextORM.Valkey.ValkeyFieldMapping.Vector.init -> void
+NextORM.Valkey.ValkeyKeyMode
+NextORM.Valkey.ValkeyKeyMode.None = 0 -> NextORM.Valkey.ValkeyKeyMode
+NextORM.Valkey.ValkeyKeyMode.ReturnedKey = 1 -> NextORM.Valkey.ValkeyKeyMode
+NextORM.Valkey.ValkeyKeyMode.StoredField = 2 -> NextORM.Valkey.ValkeyKeyMode
+NextORM.Valkey.ValkeyMetadataExtensions
+NextORM.Valkey.ValkeyNullSemantics
+NextORM.Valkey.ValkeyNullSemantics.HashAbsent = 1 -> NextORM.Valkey.ValkeyNullSemantics
+NextORM.Valkey.ValkeyNullSemantics.JsonMissing = 2 -> NextORM.Valkey.ValkeyNullSemantics
+NextORM.Valkey.ValkeyNullSemantics.JsonNull = 3 -> NextORM.Valkey.ValkeyNullSemantics
+NextORM.Valkey.ValkeyNullSemantics.Required = 0 -> NextORM.Valkey.ValkeyNullSemantics
+NextORM.Valkey.ValkeySearch
+NextORM.Valkey.ValkeyStorageKind
+NextORM.Valkey.ValkeyStorageKind.Hash = 0 -> NextORM.Valkey.ValkeyStorageKind
+NextORM.Valkey.ValkeyStorageKind.Json = 1 -> NextORM.Valkey.ValkeyStorageKind
+NextORM.Valkey.ValkeyTagOptions
+NextORM.Valkey.ValkeyTagOptions.<Clone>$() -> NextORM.Valkey.ValkeyTagOptions!
+NextORM.Valkey.ValkeyTagOptions.CaseSensitive.get -> bool
+NextORM.Valkey.ValkeyTagOptions.CaseSensitive.init -> void
+NextORM.Valkey.ValkeyTagOptions.Deconstruct(out char? Separator, out bool CaseSensitive, out bool MultiValue) -> void
+NextORM.Valkey.ValkeyTagOptions.Equals(NextORM.Valkey.ValkeyTagOptions? other) -> bool
+NextORM.Valkey.ValkeyTagOptions.MultiValue.get -> bool
+NextORM.Valkey.ValkeyTagOptions.MultiValue.init -> void
+NextORM.Valkey.ValkeyTagOptions.Separator.get -> char?
+NextORM.Valkey.ValkeyTagOptions.Separator.init -> void
+NextORM.Valkey.ValkeyTagOptions.ValkeyTagOptions(char? Separator, bool CaseSensitive, bool MultiValue) -> void
+NextORM.Valkey.ValkeyVectorOptions
+NextORM.Valkey.ValkeyVectorOptions.<Clone>$() -> NextORM.Valkey.ValkeyVectorOptions!
+NextORM.Valkey.ValkeyVectorOptions.Algorithm.get -> string!
+NextORM.Valkey.ValkeyVectorOptions.Algorithm.init -> void
+NextORM.Valkey.ValkeyVectorOptions.Deconstruct(out int Dimension, out string! Metric, out string! Algorithm, out string! ElementType, out bool StoredPayload) -> void
+NextORM.Valkey.ValkeyVectorOptions.Dimension.get -> int
+NextORM.Valkey.ValkeyVectorOptions.Dimension.init -> void
+NextORM.Valkey.ValkeyVectorOptions.ElementType.get -> string!
+NextORM.Valkey.ValkeyVectorOptions.ElementType.init -> void
+NextORM.Valkey.ValkeyVectorOptions.Equals(NextORM.Valkey.ValkeyVectorOptions? other) -> bool
+NextORM.Valkey.ValkeyVectorOptions.Metric.get -> string!
+NextORM.Valkey.ValkeyVectorOptions.Metric.init -> void
+NextORM.Valkey.ValkeyVectorOptions.StoredPayload.get -> bool
+NextORM.Valkey.ValkeyVectorOptions.StoredPayload.init -> void
+NextORM.Valkey.ValkeyVectorOptions.ValkeyVectorOptions(int Dimension, string! Metric, string! Algorithm, string! ElementType, bool StoredPayload = false) -> void
+override NextORM.Valkey.ValkeyFieldMapping.Equals(object? obj) -> bool
+override NextORM.Valkey.ValkeyFieldMapping.GetHashCode() -> int
+override NextORM.Valkey.ValkeyFieldMapping.ToString() -> string!
+override NextORM.Valkey.ValkeyTagOptions.Equals(object? obj) -> bool
+override NextORM.Valkey.ValkeyTagOptions.GetHashCode() -> int
+override NextORM.Valkey.ValkeyTagOptions.ToString() -> string!
+override NextORM.Valkey.ValkeyVectorOptions.Equals(object? obj) -> bool
+override NextORM.Valkey.ValkeyVectorOptions.GetHashCode() -> int
+override NextORM.Valkey.ValkeyVectorOptions.ToString() -> string!
+static NextORM.Valkey.ValkeyFieldMapping.operator !=(NextORM.Valkey.ValkeyFieldMapping? left, NextORM.Valkey.ValkeyFieldMapping? right) -> bool
+static NextORM.Valkey.ValkeyFieldMapping.operator ==(NextORM.Valkey.ValkeyFieldMapping? left, NextORM.Valkey.ValkeyFieldMapping? right) -> bool
+static NextORM.Valkey.ValkeyMetadataExtensions.HasValkeyField<TEntity>(this NextORM.Core.EntityPropertyBuilder<TEntity>! builder, string! alias, string! storagePath, NextORM.Valkey.ValkeyFieldKind kind, bool loadable = true, bool sortable = false, NextORM.Valkey.ValkeyNullSemantics nullSemantics = NextORM.Valkey.ValkeyNullSemantics.Required, NextORM.Valkey.ValkeyTagOptions? tagOptions = null, NextORM.Valkey.ValkeyVectorOptions? vector = null) -> NextORM.Core.EntityPropertyBuilder<TEntity>!
+static NextORM.Valkey.ValkeyMetadataExtensions.HasValkeyIndex<TEntity>(this NextORM.Core.EntityMetadataBuilder<TEntity>! builder, string! indexName, NextORM.Valkey.ValkeyStorageKind storageKind, NextORM.Valkey.ValkeyKeyMode keyMode = NextORM.Valkey.ValkeyKeyMode.None) -> NextORM.Core.EntityMetadataBuilder<TEntity>!
+static NextORM.Valkey.ValkeySearch.Distance() -> double
+static NextORM.Valkey.ValkeySearch.Nearest(float[]! field, System.ReadOnlyMemory<float> vector, int k) -> bool
+static NextORM.Valkey.ValkeySearch.Phrase(string! field, string! phrase) -> bool
+static NextORM.Valkey.ValkeySearch.Prefix(string! field, string! prefix) -> bool
+static NextORM.Valkey.ValkeySearch.Score() -> double
+static NextORM.Valkey.ValkeySearch.Tag(string! field, string! tag) -> bool
+static NextORM.Valkey.ValkeySearch.Term(string! field, string! term) -> bool
+static NextORM.Valkey.ValkeyTagOptions.operator !=(NextORM.Valkey.ValkeyTagOptions? left, NextORM.Valkey.ValkeyTagOptions? right) -> bool
+static NextORM.Valkey.ValkeyTagOptions.operator ==(NextORM.Valkey.ValkeyTagOptions? left, NextORM.Valkey.ValkeyTagOptions? right) -> bool
+static NextORM.Valkey.ValkeyVectorOptions.operator !=(NextORM.Valkey.ValkeyVectorOptions? left, NextORM.Valkey.ValkeyVectorOptions? right) -> bool
+static NextORM.Valkey.ValkeyVectorOptions.operator ==(NextORM.Valkey.ValkeyVectorOptions? left, NextORM.Valkey.ValkeyVectorOptions? right) -> bool

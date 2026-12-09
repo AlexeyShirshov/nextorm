@@ -1,14 +1,15 @@
 #nullable enable
 NextORM.MySql.MySqlDataContext
+NextORM.MySql.MySqlDataContext.MySqlDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.MySql.MySqlDataContext.MySqlDataContext(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.MySql.MySqlDataContext.MySqlDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.MySql.MySqlDataContext.MySqlDataContext(string? connectionString, System.Data.Common.DbConnection? providedConnection, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
-NextORM.MySql.MySqlDataContext.MySqlDataContext(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.MySql.MySqlDataContextOptionsBuilderExtensions
 NextORM.MySql.MySqlDialect
 NextORM.MySql.MySqlDialect.MySqlDialect() -> void
 override NextORM.MySql.MySqlDataContext.CreateDbConnection(string? connectionString) -> System.Data.Common.DbConnection!
-override NextORM.MySql.MySqlDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
 override NextORM.MySql.MySqlDataContext.CreateParam(System.Data.Common.DbCommand! command, string! name, object? value) -> System.Data.Common.DbParameter!
+override NextORM.MySql.MySqlDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
 override NextORM.MySql.MySqlDataContext.CreateProcedureParameter(NextORM.Core.ProcedureParameter parameter) -> System.Data.Common.DbParameter!
 override NextORM.MySql.MySqlDataContext.CreateProcedureParameter(System.Data.Common.DbCommand! command, NextORM.Core.ProcedureParameter parameter) -> System.Data.Common.DbParameter!
 override NextORM.MySql.MySqlDataContext.Dialect.get -> NextORM.Core.ISqlDialect!
@@ -62,8 +63,8 @@ override NextORM.MySql.MySqlDialect.MySqlFunctions.get -> NextORM.Core.IMySqlFun
 override NextORM.MySql.MySqlDialect.NullSafeComparison.get -> NextORM.Core.INullSafeComparisonRenderer?
 override NextORM.MySql.MySqlDialect.QuoteIdentifier(string! name) -> string!
 override NextORM.MySql.MySqlDialect.RenderQueryHints(string! sql, System.Collections.Generic.IReadOnlyList<string!>! hints, string? maxRecursionOption, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
-override NextORM.MySql.MySqlDialect.RequiresQualifiedSelectStar.get -> bool
 override NextORM.MySql.MySqlDialect.RequireSubqueryAlias.get -> bool
+override NextORM.MySql.MySqlDialect.RequiresQualifiedSelectStar.get -> bool
 override NextORM.MySql.MySqlDialect.ScalarFunctions.get -> NextORM.Core.IScalarFunctions!
 override NextORM.MySql.MySqlDialect.SessionInfoFunctions.get -> NextORM.Core.ISessionInfoFunctions!
 override NextORM.MySql.MySqlDialect.StringFormats.get -> NextORM.Core.IStringFormatFunctions?
@@ -113,6 +114,7 @@ override NextORM.MySql.MySqlDialect.SupportsTextJson.get -> bool
 override NextORM.MySql.MySqlDialect.SupportsTruncate.get -> bool
 override NextORM.MySql.MySqlDialect.SupportsUpdateJoin.get -> bool
 override NextORM.MySql.MySqlDialect.Tuple.get -> NextORM.Core.ITupleRenderer?
-static NextORM.MySql.MySqlDataContextOptionsBuilderExtensions.UseMySql(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
+static NextORM.MySql.MySqlDataContextOptionsBuilderExtensions.UseMySql(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 static NextORM.MySql.MySqlDataContextOptionsBuilderExtensions.UseMySql(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.MySql.MySqlDataContextOptionsBuilderExtensions.UseMySql(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
 static readonly NextORM.MySql.MySqlDialect.Instance -> NextORM.MySql.MySqlDialect!

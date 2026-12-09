@@ -1,7 +1,8 @@
 #nullable enable
 NextORM.Sqlite.SqliteDataContext
-NextORM.Sqlite.SqliteDataContext.SqliteDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Sqlite.SqliteDataContext.SqliteDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.Sqlite.SqliteDataContext.SqliteDataContext(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Sqlite.SqliteDataContext.SqliteDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions
 NextORM.Sqlite.SqliteDialect
 NextORM.Sqlite.SqliteDialect.SqliteDialect() -> void
@@ -84,6 +85,7 @@ override NextORM.Sqlite.SqliteDialect.SupportsWindowFrameGroups.get -> bool
 override NextORM.Sqlite.SqliteDialect.Tuple.get -> NextORM.Core.ITupleRenderer?
 override NextORM.Sqlite.SqliteDialect.UpdateJoinRequiresFrom.get -> bool
 override NextORM.Sqlite.SqliteDialect.WrapTableFunction(string! name, string! call, System.Collections.Generic.IReadOnlyList<string!>! arguments) -> string!
-static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(this NextORM.Core.DataContextBuilder! builder, string! filepath) -> NextORM.Core.DataContextBuilder!
+static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(this NextORM.Core.DataContextBuilder! builder, string! filepath) -> NextORM.Core.DataContextBuilder!
 static readonly NextORM.Sqlite.SqliteDialect.Instance -> NextORM.Sqlite.SqliteDialect!

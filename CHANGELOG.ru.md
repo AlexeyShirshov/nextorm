@@ -21,7 +21,7 @@ File и Web, поддержка пространственных типов SQL 
 - **Авторизация доступа к сущностям и запрет raw SQL.** Вызовите
   `DataContext.ConfigureRawSqlPolicy(disallowRawSql: true)` при старте
   приложения для запрета raw SQL на весь процесс и реализуйте
-  `IEntityAccessPolicy` для проверки пар `(entityType, operation)` перед
+  `IEntityAccessInterceptor` для проверки пар `(entityType, operation)` перед
   выполнением SQL. См. [Авторизация доступа к сущностям](docs/ru/advanced/entity-access.md)
   и [Запрет выполнения raw SQL](docs/ru/guide/14-raw-sql.md#запрет-выполнения-raw-sql)
   ([#451](https://github.com/AlexeyShirshov/nextorm/issues/451)).
