@@ -201,10 +201,15 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                     if (node.Method.Name == nameof(CommonFunctions.exists))
                         cmd.IgnoreColumns = true;
 
+                    // Share the root registry before preparing (as PrepareAndRegister does): a nested
+                    // subquery inside this command registers its referenced commands there, and the
+                    // renderer resolves every ReferencedQueries index against the root. Without the
+                    // link the nested index is relative to this command while the root resolves it to
+                    // this command itself (#491: a nested @in/exists recursed until the stack overflowed).
+                    cmd.OuterRegistry ??= _queryProvider;
+
                     if (!cmd.IsPrepared)
                     {
-                        // var shouldAliasFrom = (_queryProvider.OuterReferences?.Count ?? 0) > oldRefCnt;
-
                         cmd.PrepareCommand(false, _cancellationToken);
                     }
 
@@ -244,6 +249,13 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                 }
                 else
                 {
+                    // Share the root registry before preparing (as PrepareAndRegister does): an @in
+                    // nested in this subquery's WHERE registers its operand there, and the renderer
+                    // resolves every ReferencedQueries index against the root. Without the link the
+                    // nested index is relative to this command while the root resolves it to this
+                    // command itself (#491: nested @in recursed until the stack overflowed).
+                    cmd.OuterRegistry ??= _queryProvider;
+
                     if (!cmd.IsPrepared)
                         cmd.PrepareCommand(false, _cancellationToken);
 
@@ -1449,8 +1461,13 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
+            // An @in/exists-style call carries its subquery as an argument (Sql.@in(col, cmd) is an
+            // instance call on the Sql singleton, so neither the receiver nor the first-argument
+            // checks see the QueryCommand). Flagging it keeps such a command out of the shared
+            // accessor cache: its nested reference indices are registry-relative (#491).
             if (node.Object?.Type.IsAssignableTo(typeof(QueryCommand)) == true
-                || (node.Object is null && node.Arguments.Count > 0 && node.Arguments[0].Type.IsAssignableTo(typeof(QueryCommand))))
+                || (node.Object is null && node.Arguments.Count > 0 && node.Arguments[0].Type.IsAssignableTo(typeof(QueryCommand)))
+                || node.Arguments.Any(static arg => arg.Type.IsAssignableTo(typeof(QueryCommand))))
                 Found = true;
 
             return Found ? node : base.VisitMethodCall(node);

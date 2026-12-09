@@ -1,9 +1,10 @@
 #nullable enable
 NextORM.MariaDb.MariaDbDataContext
-NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
+NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
+NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.MariaDb.MariaDbDataContext.MariaDbDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
 NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions
 NextORM.MariaDb.MariaDbDialect
 NextORM.MariaDb.MariaDbDialect.MariaDbDialect() -> void
@@ -26,6 +27,7 @@ override NextORM.MariaDb.MariaDbDialect.SupportsTemporalKind(NextORM.Core.Tempor
 override NextORM.MariaDb.MariaDbDialect.SupportsTemporalTable.get -> bool
 override NextORM.MariaDb.MariaDbDialect.SupportsUpdateReturning.get -> bool
 override NextORM.MariaDb.MariaDbDialect.UuidGenerators.get -> NextORM.Core.IUuidGenerators!
-static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDb(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
+static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDb(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDb(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.MariaDb.MariaDbDataContextOptionsBuilderExtensions.UseMariaDb(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
 static readonly NextORM.MariaDb.MariaDbDialect.Instance -> NextORM.MariaDb.MariaDbDialect!

@@ -37,6 +37,13 @@
 действует стандартный приоритет операторов (`(A except B) intersect C`, а не
 `A except (B intersect C)`).
 
+Те же шесть операций доступны также напрямую на
+[`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1): `builder.Union(otherBuilder)` (или правая
+сторона `QueryCommand`) возвращает билдер поверх объединённой команды, поэтому терминалы, такие как
+`Count()`/`ToList()`, работают без явной обёртки `From(result)`. Это относится и к нетипизированным
+источникам — `ctx.From("t").Union(ctx.From("t"))` компонует два источника по имени таблицы с рендером
+`select * union select *`.
+
 Самое серьёзное ограничение переносимости — `*ALL`. PostgreSQL реализует `intersect all` и
 `except all`; SQLite и SQL Server — нет, и nextorm выбрасывает `NotSupportedException`, когда такой
 запрос подготавливается. `union`, `union all`, `intersect` и `except` поддерживаются везде.

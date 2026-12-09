@@ -709,15 +709,15 @@ public class BulkInsertSqlGenerationTests
         source.GetEnumeratorCalls.Should().Be(0);
     }
 
-    private sealed class ToggleAccessPolicy : IEntityAccessInterceptor
+    private sealed class ToggleAccessPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public EntityOperation? DeniedOperation { get; set; }
         public List<(Type Entity, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Requests.Add((entityType, operation, dataContext));
-            return DeniedOperation != operation;
+            return DeniedOperation == operation;
         }
     }
 
@@ -746,14 +746,14 @@ public class BulkInsertSqlGenerationTests
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    private sealed class CteAccessPolicy(bool denySelect) : IEntityAccessInterceptor
+    private sealed class CteAccessPolicy(bool denySelect) : IEntityAccessPolicy, IQueryInterceptor
     {
         public List<(Type Entity, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Requests.Add((entityType, operation, dataContext));
-            return operation != EntityOperation.Select || !denySelect;
+            return operation == EntityOperation.Select && denySelect;
         }
     }
 

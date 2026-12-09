@@ -1755,6 +1755,11 @@ internal static class SqlSourceRenderer
     /// quoting each dot-separated part separately, so a quoted qualified name stays a qualified name
     /// instead of becoming one identifier that contains dots.
     /// </summary>
+    /// <remarks>
+    /// An empty part is a meaningful multi-part name on SQL Server (<c>..table</c> means the current
+    /// server, database and schema), so it is kept empty: quoting it would produce <c>[]</c>, which
+    /// the server rejects with "An object or column name is missing or empty".
+    /// </remarks>
     private static string QuoteQualifiedIdentifier(ISqlDialect dialect, string name)
     {
         if (name.IndexOf('.') < 0)
@@ -1762,7 +1767,10 @@ internal static class SqlSourceRenderer
 
         var parts = name.Split('.');
         for (var i = 0; i < parts.Length; i++)
-            parts[i] = dialect.QuoteIdentifier(parts[i]);
+        {
+            if (parts[i].Length != 0)
+                parts[i] = dialect.QuoteIdentifier(parts[i]);
+        }
 
         return string.Join('.', parts);
     }

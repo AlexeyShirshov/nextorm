@@ -36,10 +36,10 @@ internal static class PostgresTestContext
     /// must observe the authorization ordering without opening a connection (a denial is decided before
     /// any provider preparation or source enumeration).
     /// </summary>
-    /// <param name="interceptor">The interceptor to register.</param>
+    /// <param name="policy">The policy to register.</param>
     /// <returns>A context using the placeholder connection string.</returns>
-    public static PostgresDataContext CreateWithInterceptor(IEntityAccessInterceptor interceptor) =>
-        new(PlaceholderConnectionString, new DataContextBuilder().AddInterceptor(interceptor));
+    public static PostgresDataContext CreateWithInterceptor(IEntityAccessPolicy policy) =>
+        new(PlaceholderConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
     /// <summary>
     /// Creates a version-aware PostgreSQL context. <typeparamref name="TMarker"/> selects the concrete

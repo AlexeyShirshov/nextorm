@@ -143,15 +143,16 @@ public class RawSourceBindingTests
     }
 
     [Fact]
-    public void BindEntity_CteWithComposedPredicate_ShouldStillReject()
+    public void BindEntity_CteWithComposedPredicate_ShouldSucceedAndCarryPredicate()
     {
         using var ctx = new InMemoryDataContext();
         var body = ctx.From<BoundEntity>().Where(x => x.Id > 0).Select(x => new { x.Id });
         var source = ctx.With("recent", body).From("recent").Where(_ => true);
 
-        var act = () => source.BindEntity<BoundEntity>(["Id"]);
+        var bound = source.BindEntity<BoundEntity>(["Id"]);
 
-        act.Should().Throw<InvalidOperationException>();
+        bound.Should().BeOfType<EntityBuilder<BoundEntity>>();
+        bound.SourceFrom!.SourceBinding!.EntityType.Should().Be<BoundEntity>();
     }
 
     [Fact]
@@ -166,25 +167,42 @@ public class RawSourceBindingTests
     }
 
     [Fact]
-    public void BindEntity_AfterWhere_ShouldThrowInvalidOperation()
+    public void BindEntity_AfterWhere_ShouldBindAndCarryCondition()
     {
         using var ctx = new InMemoryDataContext();
         var source = ctx.FromSql("select 1 as Id").Where(_ => true);
 
-        var act = () => source.BindEntity<BoundEntity>(["Id"]);
+        var bound = source.BindEntity<BoundEntity>(["Id"]);
 
-        act.Should().Throw<InvalidOperationException>();
+        bound.Should().BeOfType<EntityBuilder<BoundEntity>>(
+            "a predicate written over the untyped source is carried onto the bound builder (#492)");
+        bound.SourceFrom!.SourceBinding!.EntityType.Should().Be<BoundEntity>();
+        source.SourceFrom!.SourceBinding.Should().BeNull("the receiver is not mutated");
     }
 
     [Fact]
-    public void BindEntity_AfterOrderBy_ShouldThrowInvalidOperation()
+    public void BindEntity_AfterOrderBy_ShouldBindAndCarrySorting()
     {
         using var ctx = new InMemoryDataContext();
         var source = ctx.FromSql("select 1 as Id").OrderBy(t => t["Id"].AsInt);
 
+        var bound = source.BindEntity<BoundEntity>(["Id"]);
+
+        bound.Should().BeOfType<EntityBuilder<BoundEntity>>(
+            "sorting written over the untyped source is carried onto the bound builder (#492)");
+        bound.SourceFrom!.SourceBinding!.EntityType.Should().Be<BoundEntity>();
+    }
+
+    [Fact]
+    public void BindEntity_AfterWindow_ShouldThrowInvalidOperation()
+    {
+        using var ctx = new InMemoryDataContext();
+        var source = ctx.From("t").Window("w", partitionBy: [t => t["Id"].AsInt]);
+
         var act = () => source.BindEntity<BoundEntity>(["Id"]);
 
-        act.Should().Throw<InvalidOperationException>();
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*BindEntity must be called immediately after FromSql/From(string)*");
     }
 
     [Fact]

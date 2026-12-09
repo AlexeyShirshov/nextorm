@@ -36,8 +36,9 @@ public sealed class QueryPreparerRawPolicyTests
         }
         else
         {
-            FluentActions.Invoking(() => opaque.ToList()).Should().Throw<UnauthorizedAccessException>()
-                .WithMessage("Entity access denied: SQL operation provenance cannot be established.");
+            // Raw SQL is allowed in this process: entity access does not claim its provenance and
+            // the query executes; established pairs were already demanded above.
+            opaque.ToList().Should().Equal("opaque");
         }
 
         interceptor.Calls.Should().Be(2);
@@ -63,22 +64,23 @@ public sealed class QueryPreparerRawPolicyTests
         }
         else
         {
-            FluentActions.Invoking(() => bound.ToList()).Should().Throw<UnauthorizedAccessException>()
-                .WithMessage("Entity access denied: SQL operation provenance cannot be established.");
+            // BindEntity does not create entity-access provenance for the raw source, and entity
+            // access does not deny it: the raw SQL policy alone governs this execution.
+            bound.ToList().Should().Equal(42);
         }
 
         interceptor.Calls.Should().Be(0);
     }, bothPolicies: true);
 
-    private sealed class EntityPolicy : IEntityAccessInterceptor
+    private sealed class EntityPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public bool Allowed { get; set; } = true;
         public int Calls { get; private set; }
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Calls++;
-            return Allowed;
+            return !Allowed;
         }
     }
 

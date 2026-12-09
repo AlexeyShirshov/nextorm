@@ -1030,6 +1030,11 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         var ext = queryCommand.CustomData as RawSqlOverride;
 
+        // Entity access is entirely off when no interceptor is registered: no requirements are
+        // collected, compared or demanded, so the disabled state costs nothing on the hot path.
+        var dynamicAccessEnabled = _context is DataContext { HasEntityAccessPolicy: true };
+        var entityAccessEnabled = DataContext.StaticEntityAccessPolicies is { Length: > 0 } || dynamicAccessEnabled;
+
         // D201-3 pre-preparation reuse. Verify the fresh descriptor before applying any stored state:
         // a normalized key built after applying the owner's fields cannot prove they belonged to the caller.
         // Anything whose raw graph cannot be proved keeps its ordinary route, and the shared terminal command is excluded
@@ -1081,7 +1086,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                         rawCandidate.ApplyTo(staged);
                         if (MatchesRawPlan(staged, rawCandidate.Plan)
                             && opaquePlan.UsesRawSql == staged.ContainsRawSql(includeUnmappedSqlSources: true)
-                            && Equals(opaquePlan.AccessRequirements, EntityAccessRequirements.ForQuery(staged)))
+                            && (!dynamicAccessEnabled || Equals(opaquePlan.AccessRequirements, EntityAccessRequirements.ForQuery(staged))))
                         {
                             if (createEnumerator)
                                 opaquePlan.EnableStreaming();
@@ -1104,7 +1109,13 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         else queryCommand.RefreshInValuesShape();
         // CTE preparation establishes the declaration order that is actually rendered.
         var usesRawSql = queryCommand.ContainsRawSql(includeUnmappedSqlSources: true);
-        var accessRequirements = EntityAccessRequirements.ForQuery(queryCommand);
+
+        // Access requirements are collected only when a plan is actually built (or for a deferred
+        // bulk CTE, which must be authorized before its source is enumerated). A cache hit reuses
+        // the stored plan's requirements: the executor demands the dynamic policies against them
+        // and the static policy is memoized on the plan, so the hit path does not walk the command
+        // graph for a security audit.
+        EntityAccessRequirements? accessRequirements = null;
 
         // A deferred bulk-insert CTE has not enumerated the application's source yet. Demand the
         // complete entity/operation set here, before the render below materializes the source, and
@@ -1112,8 +1123,11 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // execution does not ask twice. A composition-time grant is never carried: every preparation
         // of a deferred CTE runs this demand on the context that is about to execute it.
         EntityAccessRequirements.Grant? deferredBulkGrant = null;
-        if (queryCommand.HasDeferredBulkCte && _context is DataContext accessGate)
+        if (entityAccessEnabled && queryCommand.HasDeferredBulkCte && _context is DataContext accessGate)
+        {
+            accessRequirements = EntityAccessRequirements.ForQuery(queryCommand);
             deferredBulkGrant = accessGate.DemandBulkInsertAccess(accessRequirements);
+        }
 
         if (queryCommand.HasUnkeyedTupleInValues)
             storeInCache = false;
@@ -1162,7 +1176,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             var probeStarted = metrics?.Start(QueryPreparationEvents.CacheProbe);
             var cacheHit = QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out var storedPlan);
             if (planCache is DbPreparedQueryCommand<TRow> existing
-                && (existing.UsesRawSql != usesRawSql || !Equals(existing.AccessRequirements, accessRequirements)))
+                && existing.UsesRawSql != usesRawSql)
             {
                 cacheHit = false;
                 planCache = null;
@@ -1299,6 +1313,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             // there to avoid a duplicated clause.
             var singleRow = queryCommand.SingleRow && _dialect().SupportsCommandBehaviorSingleRow;
 
+            if (entityAccessEnabled)
+                accessRequirements ??= EntityAccessRequirements.ForQuery(queryCommand);
+
             var compiledQuery = new DbPreparedQueryCommand<TRow>(factory, planParameters, planMapper, new PreparedCommandOptions(singleRow, ext is null ? sql! : null, noParams, needsParamRefresh)
             {
                 SequentialAccess = sequentialAccess,
@@ -1314,6 +1331,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 AccessRequirements = accessRequirements,
                 InvocationGrant = deferredBulkGrant,
             };
+
+            if (DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+                compiledQuery.StaticAccess.Demand(_context, accessRequirements);
 
             // Attach the policy the planning dialect resolved and, when the statement is planner-rendered,
             // the immutable occurrence template. The policy is attached even without a template because it

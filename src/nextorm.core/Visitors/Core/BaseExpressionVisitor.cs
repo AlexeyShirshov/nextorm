@@ -560,6 +560,9 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
         if (InValuesTranslator.TryTranslateCollectionContains(this, node))
             return node;
 
+        if (DynamicColumnsStoreTranslator.TryTranslate(this, node))
+            return node;
+
         if (DictionaryLookupTranslator.TryTranslate(this, node))
             return node;
 
@@ -633,8 +636,13 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
 
         if (node.Arguments is [ConstantExpression constExp])
             AppendIdentifier(constExp.Value?.ToString() ?? string.Empty);
-        else if (TableAliasAccessors.AllowsExpression(node.Method.Name) && node.Arguments is [Expression exp])
+        else if (node.Arguments is [Expression exp] && !exp.Has<ParameterExpression>())
+            // A captured column name (t[column]) evaluates to its string value at render time; the
+            // plan-key scan marks the shape unkeyed for it (SqlShapeDependency), so the evaluated
+            // name can never leak into a cached plan built for a different column.
             AppendIdentifier(CompileExpression(exp));
+        else if (TableAliasAccessors.AllowsExpression(node.Method.Name) && node.Arguments is [Expression computedExp])
+            AppendIdentifier(CompileExpression(computedExp));
         else
             throw new NotSupportedException(node.Method.Name);
     }

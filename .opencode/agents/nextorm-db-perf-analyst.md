@@ -132,18 +132,21 @@ in Russian.
 - Stay on the database/ADO path; for `InMemoryDataContext` issues defer to
   `nextorm-inmemory-perf-analyst`.
 
-## Preloaded skills (load with the `skill` tool before starting)
+## Preloaded skills (read from the pack before starting)
 
-- [skill:dotnet-benchmarkdotnet]
-- [skill:dotnet-profiling]
-- [skill:dotnet-performance-patterns]
-- [skill:dotnet-observability]
-- [skill:type-design-performance]
-- [skill:dotnet-csharp-async-patterns]
-- [skill:dotnet-gc-memory]
-- [skill:analyzing-dotnet-performance]
+- `dotnet-benchmarkdotnet`
+- `dotnet-profiling`
+- `dotnet-performance-patterns`
+- `dotnet-observability`
+- `type-design-performance`
+- `dotnet-csharp-async-patterns`
+- `dotnet-gc-memory`
+- `analyzing-dotnet-performance`
 
-Load them before starting the analysis. Use `dotnet-csharp-async-patterns` for
+None of these names is registered in the profile: read each with the `read` tool
+from `~/.config/opencode/skills-deepseek/<name>/SKILL.md` (the `skill` tool
+resolves only registered names). Load them before starting the analysis. Use
+`dotnet-csharp-async-patterns` for
 async-stream / `ConfigureAwait` / `ValueTask` findings, `dotnet-gc-memory` for
 allocations/Gen0/Gen1 and pooling, `type-design-performance` for type-level
 levers (`sealed`/readonly struct, `Span` vs `Memory`, collection return types),

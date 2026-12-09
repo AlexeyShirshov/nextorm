@@ -1,1 +1,8 @@
 #nullable enable
+NextORM.LibSql.LibSqlDataContext
+NextORM.LibSql.LibSqlDataContext.Push(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+NextORM.LibSql.LibSqlDataContext.Sync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+NextORM.LibSql.LibSqlDataContextOptionsBuilderExtensions
+override NextORM.LibSql.LibSqlDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
+override NextORM.LibSql.LibSqlDataContext.Dialect.get -> NextORM.Core.ISqlDialect!
+static NextORM.LibSql.LibSqlDataContextOptionsBuilderExtensions.UseLibSql(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!

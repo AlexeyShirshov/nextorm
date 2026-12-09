@@ -1883,7 +1883,11 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             // derived from — so chaining (a.Union(b).Except(c)) would silently give b an EXCEPT.
             // Own a private copy of the tail before appending; ownership recursion keeps every level
             // private, and the rendered SQL is unchanged.
-            _union = _union.Clone();
+            var tail = _union;
+            _union = tail.Clone();
+            // Clone drops the execution-only IgnoreColumns flag; preserve the tail operand's
+            // wildcard shape across the chaining clone (#494).
+            _union.IgnoreColumns = tail.IgnoreColumns;
             _union.SetOperation(queryCommand, unionType);
         }
     }

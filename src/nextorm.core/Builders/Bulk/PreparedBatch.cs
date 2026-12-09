@@ -121,7 +121,7 @@ public sealed class PreparedBatchQuery<TResult>
     public IAsyncEnumerable<TResult> ToAsyncEnumerable(object?[] parameters, CancellationToken cancellationToken = default)
     {
         _plan.ValidateParameters(parameters);
-        if (_plan.IsDeferred || (_executor is DataContext db && db.HasEntityAccessInterceptor))
+        if (_plan.IsDeferred || (_executor is DataContext db && db.HasEntityAccessPolicy))
             return StreamEachEnumeration(parameters, cancellationToken);
 
         return _executor.StreamBatch(_plan.Bind(parameters), _mapper, cancellationToken);

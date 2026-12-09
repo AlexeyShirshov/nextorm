@@ -306,9 +306,11 @@ select id, tenant_id as 'TenantId'
 
 - Column names are the **output/SQL names** of the raw select list (a configured column mapping wins over
   the auto name), compared case-insensitively.
-- `BindEntity` must be the first call after `FromSql`/`From(string)`: a later call (after
-  `Where`/`Select`/`Join`/projection) throws `InvalidOperationException`, and another source shape, or
-  binding to `TableAlias`, throws `NotSupportedException`.
+- Composition written over the untyped source before `BindEntity` carries onto the bound builder:
+  `Where`/`PreWhere`, `OrderBy`, grouping/`Having`, `LimitBy`/`DistinctOn`, paging, filter scope and
+  source modifiers are re-rooted onto the bound type. A join, projection, eager load, query component,
+  array join or named window still throws `InvalidOperationException`, another source shape, or binding
+  to `TableAlias`, throws `NotSupportedException`.
 - The list is a caller declaration, not a schema probe: nextorm does not parse the SQL, does not add or
   rename columns and does not verify that the columns actually exist.
 - Binding applies best-effort filters only and is **not** a security guarantee: a filter whose columns you

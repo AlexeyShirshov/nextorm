@@ -649,12 +649,13 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
     }
 
     /// <summary>
-    /// The untyped table accessors: a method call on a <see cref="TableColumn"/> value, a call to a
-    /// non-accessor on a <see cref="TableAlias"/>, and an accessor whose column name is not a constant
-    /// all have no SQL shape and are rejected.
+    /// The untyped table accessors: a method call on a <see cref="TableColumn"/> value and a call to a
+    /// non-accessor on a <see cref="TableAlias"/> have no SQL shape and are rejected; an accessor whose
+    /// column name is captured (not a compile-time constant) evaluates the name and executes (#492),
+    /// while a row-dependent name is rejected.
     /// </summary>
     [Fact]
-    public void RawTableAccessorGuards_ShouldRejectCallsAndNonConstantAccessors()
+    public void RawTableAccessorGuards_ShouldRejectCallsAndEvaluateCapturedColumnNames()
     {
         FluentActions.Invoking(() => _sut.From("simple_entity")
                 .Select(t => t["id"].ToString())
@@ -670,9 +671,15 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
 
         var column = "id";
 
+        _sut.From("simple_entity")
+            .Where(t => t.GetInt32(column) > 8)
+            .Select(t => t.GetInt32(column))
+            .ToList()
+            .Should().Equal(9, 10);
+
         FluentActions.Invoking(() => _sut.From("simple_entity")
-                .Where(t => t.GetInt32(column) > 0)
-                .Select(t => t.GetInt32(column))
+                .Where(t => t.GetInt32(t["id"].AsString) > 0)
+                .Select(t => t["id"].AsInt)
                 .ToList())
             .Should().Throw<NotSupportedException>()
             .WithMessage("GetInt32");

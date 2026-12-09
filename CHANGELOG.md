@@ -1,5 +1,48 @@
 # Release notes
 
+## 1.1.5
+
+Nextorm 1.1.5 replaces interceptor-based entity access authorization with
+builder-registered access policies, adds set operations on query builders
+(including untyped sources), and fixes nested `@in` translation, `BindEntity`
+composition, and dynamic-columns predicates. Packages target .NET 10 and .NET 11.
+
+### Changed
+
+- **Entity access policies replace interceptors (breaking).** `IEntityAccessInterceptor`
+  is removed. Implement `IEntityAccessPolicy` and register it with
+  `DataContextBuilder.AddEntityAccessPolicy(...)` (including DI-keyed policies);
+  policies are read-only for the context's lifetime. Opaque/raw SQL provenance is
+  governed by the process-wide raw SQL policy. See
+  [Entity access authorization](docs/advanced/entity-access.md)
+  ([#469](https://github.com/AlexeyShirshov/nextorm/issues/469)).
+
+### Added
+
+- **Set operations on builders.** `Union`, `UnionAll`, `Intersect`,
+  `IntersectAll`, `Except`, and `ExceptAll` are available directly on
+  `EntityBuilder<T>` with a builder or command right operand, including untyped
+  `From("t")` sources. See [Set operations](docs/guide/08-set-operations.md)
+  ([#494](https://github.com/AlexeyShirshov/nextorm/issues/494)).
+
+### Fixed
+
+- **Nested `@in` subqueries no longer overflow the stack.** An `@in` inside another
+  `@in` subquery's `WHERE` now registers against the root query registry and
+  renders as nested `IN (SELECT ... WHERE x IN (SELECT ...))`
+  ([#491](https://github.com/AlexeyShirshov/nextorm/issues/491)).
+- **`BindEntity` after composition.** Predicates, sorting, grouping, paging,
+  filter scope, and source modifiers written over an untyped source are carried
+  onto the bound builder instead of being rejected; captured `TableAlias` column
+  names are evaluated. See [Raw SQL](docs/guide/14-raw-sql.md)
+  ([#492](https://github.com/AlexeyShirshov/nextorm/issues/492)).
+- **Dynamic-columns store in `Where`.** The store indexer renders as the named
+  column; `Count` and `ContainsKey` translate for bound sources from the declared
+  available columns. See [Dynamic columns](docs/guide/29-dynamic-columns.md)
+  ([#493](https://github.com/AlexeyShirshov/nextorm/issues/493)).
+- Hardened the parameter-refresh fallback and raw table-name handling, and
+  preserved empty qualifier parts when quoting multi-part table names.
+
 ## 1.1.4
 
 Nextorm 1.1.4 adds the Valkey provider, packages the File and Web providers,

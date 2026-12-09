@@ -439,16 +439,16 @@ public sealed class PostgresEntityAccessBulkTests
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    private sealed class OrderedPolicy : IEntityAccessInterceptor
+    private sealed class OrderedPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public EntityOperation? DeniedOperation { get; set; }
         public List<(Type Entity, EntityOperation Operation, IDataContext Context, bool Allowed)> Requests { get; } = [];
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             var allowed = DeniedOperation != operation;
             Requests.Add((entityType, operation, dataContext, allowed));
-            return allowed;
+            return !allowed;
         }
     }
 
@@ -475,15 +475,15 @@ public sealed class PostgresEntityAccessBulkTests
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    private sealed class InsertPolicy : IEntityAccessInterceptor
+    private sealed class InsertPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public bool Allowed { get; set; }
         public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Requests.Add((entityType, operation, dataContext));
-            return Allowed;
+            return !Allowed;
         }
     }
 }

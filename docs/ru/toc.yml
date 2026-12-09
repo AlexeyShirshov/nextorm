@@ -220,6 +220,8 @@
       href: advanced/extensibility.md
     - name: Пакет расширений (`nextorm.extensions`)
       href: advanced/extensions-package.md
+    - name: Сгенерированный код и навигация в IDE
+      href: advanced/generated-code.md
     - name: Краткий справочник API
       href: advanced/api-reference.md
 - name: Внутреннее устройство движка

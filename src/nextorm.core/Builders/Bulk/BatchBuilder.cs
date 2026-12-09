@@ -1200,7 +1200,7 @@ public sealed class BatchQuery<TResult>
     /// <exception cref="NotSupportedException">The dialect cannot express the batch or one of its statements.</exception>
     public IAsyncEnumerable<TResult> ToAsyncEnumerable(CancellationToken cancellationToken = default)
     {
-        if (Executor is DataContext db && db.HasEntityAccessInterceptor)
+        if (Executor is DataContext db && db.HasEntityAccessPolicy)
             return StreamEachEnumeration(cancellationToken);
 
         var (plan, mapper) = PrepareExecution();

@@ -283,6 +283,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         object?[]? boundValues = null, EntityAccessRequirements.Grant? accessGrant = null)
     {
         CheckPreparedRawSql(compiledQuery);
+        compiledQuery.StaticAccess.Demand(_context, compiledQuery.AccessRequirements);
         DemandAccess(compiledQuery.AccessRequirements, accessGrant ?? compiledQuery.InvocationGrant);
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         connectionManager.EnsureConnectionOpen();
@@ -306,6 +307,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         EntityAccessRequirements.Grant? accessGrant = null)
     {
         CheckPreparedRawSql(compiledQuery);
+        compiledQuery.StaticAccess.Demand(_context, compiledQuery.AccessRequirements);
         DemandAccess(compiledQuery.AccessRequirements, accessGrant ?? compiledQuery.InvocationGrant);
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         await connectionManager.EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
@@ -735,6 +737,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         var grant = accessGrant ?? plan.ExecutionGrant;
         if (accessGrant is null && plan.ExecutionGrant is not null)
             plan.ExecutionGrant = null;
+        plan.StaticAccess.Demand(_context, plan.AccessRequirements);
         DemandAccess(plan.AccessRequirements, grant);
         return plan.ResolvedManager ?? _managerFor(plan.Route.Scope, plan.Route.Sources, plan.Route.Kind);
     }
@@ -742,7 +745,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     private void DemandAccess(EntityAccessRequirements? requirements, EntityAccessRequirements.Grant? accessGrant = null)
     {
         if (accessGrant is null)
-            EntityAccessRequirements.Demand(_context, _interceptors.EntityAccessInterceptors, requirements);
+            EntityAccessRequirements.Demand(_context, _interceptors.EntityAccessPolicies, requirements);
         else
             accessGrant.Require(_context, requirements);
     }
@@ -757,7 +760,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     /// <summary>Streams a rendered batch's result rows; the reader stays open for the whole batch.</summary>
     public IAsyncEnumerable<TResult> RunBatchStream<TResult>(BatchPlan plan, Func<IDataRecord, TResult> mapper, CancellationToken cancellationToken)
-        => _interceptors.EntityAccessInterceptors.Length == 0
+        => _interceptors.EntityAccessPolicies.Length == 0
             ? _batchRunner.RunStream(plan, mapper, cancellationToken, BatchManager(plan))
             : RunAuthorizedBatchStream(plan, mapper, cancellationToken);
 
@@ -864,7 +867,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     }
 
     public IAsyncEnumerator<TResult> CreateAsyncEnumerator<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, CancellationToken cancellationToken)
-        => _interceptors.EntityAccessInterceptors.Length == 0 || preparedQueryCommand is SourcePreparedQueryCommand<TResult>
+        => _interceptors.EntityAccessPolicies.Length == 0 || preparedQueryCommand is SourcePreparedQueryCommand<TResult>
             ? CreateAsyncEnumeratorCore(preparedQueryCommand, @params, cancellationToken)
             : ReadAuthorizedStream(preparedQueryCommand, @params, cancellationToken).GetAsyncEnumerator(cancellationToken);
 
@@ -894,6 +897,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             return _batchRunner.RunStream(batch, BeginBatch(compiledQuery, @params), cancellationToken, BatchManager(batch)).GetAsyncEnumerator(cancellationToken);
 
         var sqlEnumerator = RequireEnumerator(compiledQuery, GetInvocationMapper(preparedQueryCommand, compiledQuery));
+        compiledQuery.StaticAccess.Demand(_context, compiledQuery.AccessRequirements);
         DemandAccess(compiledQuery.AccessRequirements, compiledQuery.InvocationGrant);
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         sqlEnumerator.InitEnumerator(connectionManager, _createParam, @params, cancellationToken, _currentTransaction, _interceptors, _context, boundValues);
@@ -910,6 +914,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
             return _batchRunner.Run(batch, BeginBatch(compiledQuery, @params), BatchManager(batch)).GetEnumerator();
 
         var sqlEnumerator = RequireEnumerator(compiledQuery, GetInvocationMapper(preparedQueryCommand, compiledQuery));
+        compiledQuery.StaticAccess.Demand(_context, compiledQuery.AccessRequirements);
         DemandAccess(compiledQuery.AccessRequirements, compiledQuery.InvocationGrant);
         var connectionManager = _managerFor(compiledQuery.MappingVariant, compiledQuery.RouteSources, CommandKind.Read);
         sqlEnumerator.InitEnumerator(connectionManager, _createParam, @params, CancellationToken.None, _currentTransaction, _interceptors, _context, boundValues);

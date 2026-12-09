@@ -3626,7 +3626,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <param name="binding">The binding to attach.</param>
     /// <returns>A new typed builder; the original is not mutated.</returns>
     /// <exception cref="NotSupportedException">The receiver is not a direct <c>FromSql</c>/<c>From(string)</c> source, or <typeparamref name="TResult"/> is exactly <see cref="TableAlias"/> (a mapped subclass is accepted).</exception>
-    /// <exception cref="InvalidOperationException">The source has already been composed (predicate, projection, join or another query operator); a CTE declaration or a sub-query hint is not composition and does not reject the call.</exception>
+    /// <exception cref="InvalidOperationException">The source has been composed with a source-changing operator (join, projection, eager load or query component) that cannot be carried onto the bound builder; predicates, sorting, grouping and source modifiers may precede the call and are carried over.</exception>
     internal EntityBuilder<TResult> BindEntitySource<TResult>(FromExpression.EntityBinding binding)
     {
         ArgumentNullException.ThrowIfNull(binding);
@@ -3640,8 +3640,8 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (!isRawSql && !isNamedTable)
             throw new NotSupportedException("BindEntity can only be applied to a direct FromSql or From(string) source.");
 
-        if (HasCompositionState)
-            throw new InvalidOperationException("BindEntity must be called immediately after FromSql/From(string), before any predicate, projection, join or other query operator.");
+        if (HasUnbindableCompositionState)
+            throw new InvalidOperationException("BindEntity must be called immediately after FromSql/From(string), before joins, projections or other source-changing operators; Where, OrderBy, GroupBy, Having, paging and source modifiers may precede it and are carried onto the bound builder.");
 
         var bound = isRawSql
             ? raw!.WithEntityBinding(binding)
@@ -3651,52 +3651,87 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         CopyProjectionIndependentStateTo(dst);
         dst._from = bound;
         dst._table = null;
+
+        // #492: state written over the untyped source before binding is carried onto the typed
+        // builder. Projection-independent state rides CopyProjectionIndependentStateTo above; the
+        // entity-typed lambdas (Where/PreWhere/Having/GroupBy/OrderBy/LimitBy/DistinctOn) are
+        // re-rooted onto the bound type by replacing their TableAlias parameter with a TResult
+        // parameter of the same name. The body nodes (TableAlias accessors, SqlFunctions.Column)
+        // are type-agnostic markers the translators recognise by shape, so they translate unchanged.
+        dst._filterScope = _filterScope;
+
+        Expression RebindBody(LambdaExpression source, out ParameterExpression param)
+        {
+            param = Expression.Parameter(typeof(TResult), source.Parameters[0].Name);
+            // The body was written over TEntity (TableAlias accessors such as the indexer): routing
+            // the rebound parameter back through object keeps every rebuilt call/member node valid
+            // (its receiver type stays the source type, which the visitor's Expression.Call
+            // validation requires), while the translators unwrap the conversions when they resolve
+            // the source parameter for aliasing.
+            var replacement = Expression.Convert(
+                Expression.Convert(param, typeof(object)), source.Parameters[0].Type);
+            return new ReplaceTargetParameterVisitor(source.Parameters[0], replacement).Visit(source.Body);
+        }
+
+        LambdaExpression Rebind(LambdaExpression source)
+            => Expression.Lambda(RebindBody(source, out var param), param);
+
+        Expression<Func<TResult, bool>> RebindPredicate(Expression<Func<TEntity, bool>> source)
+            => Expression.Lambda<Func<TResult, bool>>(RebindBody(source, out var param), param);
+
+        if (_condition is not null)
+            dst._condition = RebindPredicate(_condition);
+
+        if (_having is not null)
+            dst._having = RebindPredicate(_having);
+
+        if (_preWhere is not null)
+            dst._preWhere = Rebind(_preWhere);
+
+        if (_group is not null)
+            dst._group = Rebind(_group);
+
+        if (_sorting is { Count: > 0 })
+        {
+            var sorting = new List<Sorting>(_sorting.Count);
+            foreach (var key in _sorting)
+            {
+                sorting.Add(key.SortExpression is LambdaExpression sort
+                    ? new Sorting(key, Rebind(sort), null)
+                    : key);
+            }
+
+            dst._sorting = sorting;
+        }
+
+        if (LimitByClause is not null)
+            dst.LimitByClause = LimitByClause with { Expression = Rebind(LimitByClause.Expression) };
+
+        if (DistinctOnClause is not null)
+            dst.DistinctOnClause = DistinctOnClause with { Expression = Rebind(DistinctOnClause.Expression) };
+
         return dst;
     }
     /// <summary>
-    /// Whether the builder has been composed past its source (filter, projection, join, grouping,
-    /// paging or another query operator), which makes a later <c>BindEntity</c> invalid.
+    /// Whether the builder carries state a later <c>BindEntity</c> cannot carry onto the typed
+    /// builder (#492): a join/projection-shaped source, eager-load or component state, array joins,
+    /// named windows, a table-expression override or an array element binding. Everything else —
+    /// predicates, sorting, grouping, paging, filter scope and source modifiers — is carried over
+    /// by <see cref="BindEntitySource{TResult}"/>.
     /// </summary>
-    private bool HasCompositionState =>
-        _condition is not null
-        || _query is not null
+    private bool HasUnbindableCompositionState =>
+        _query is not null
         || _joins is { Count: > 0 }
-        || _group is not null
-        || _having is not null
-        || _sorting is { Count: > 0 }
         || _joinIntos is { Count: > 0 }
         || _loadSpecs is { Count: > 0 }
-        || _limitBy is not null
-        || _distinctOn is not null
         || _componentState is not null
-        || _preWhere is not null
         || _arrayJoins is { Count: > 0 }
         || _windows is { Count: > 0 }
-        || _tableNameOverride is not null
-        || _schemaOverride is not null
-        || _databaseOverride is not null
-        || _serverOverride is not null
         || _tableExpression is not null
-        || IsDistinct
         || _eagerLoadMode != EagerLoadMode.Default
-        || !_filterScope.IsEmpty
-        || _tablesample is not null
-        || _temporal is not null
-        || _rowLock is not null
-        || _sourceLock is not null
-        || TableHints is { Count: > 0 }
-        || IndexHints is { Count: > 0 }
-        || SettingsList is { Count: > 0 }
-        || GroupingType != NextORM.Core.GroupingType.None
-        || GroupingSets is { Count: > 0 }
-        || GroupByWithTotals
-        || IsFinal
-        || SampleRatio is not null
-        || SampleOffset != 0
-        || TablesInScopeHints is { Count: > 0 }
+        || !_collectionSlotShape.IsEmpty
         || _sourceEntityType is not null
-        || _bindArrayJoinElement
-        || !Paging.IsEmpty;
+        || _bindArrayJoinElement;
     /// <summary>
     /// Creates the copy returned by <see cref="Clone"/> and the explicit <c>ICloneable.Clone</c> call.
     /// Overridden by derived builders to clone their extra state.

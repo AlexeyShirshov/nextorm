@@ -20,12 +20,13 @@ public sealed class SqlServerEntityAccessBulkTests
     public async Task NativeBulkInsert_DenialLeavesTheTargetEmpty(bool asynchronous)
     {
         Assert.SkipUnless(SqlServerContainer.IsExternallyConfigured, "Requires an external SQL Server endpoint.");
-        using var context = SqlServerTestProvider.Instance.CreateContext();
+        var policy = new EntityAccessBulkScenario.InsertPolicy();
+        using var context = SqlServerTestProvider.Instance.CreateContext(new DataContextBuilder().AddEntityAccessPolicy(policy));
         var table = "#access_bulk_" + Guid.NewGuid().ToString("N");
         T305Sql.Execute(context, $"create table {table} (id int not null)");
         try
         {
-            await EntityAccessBulkScenario.Run(context, table, asynchronous);
+            await EntityAccessBulkScenario.Run(context, policy, table, asynchronous);
         }
         finally
         {
@@ -43,12 +44,13 @@ public sealed class MySqlEntityAccessBulkTests
     public async Task NativeBulkInsert_DenialLeavesTheTargetEmpty(bool asynchronous)
     {
         Assert.SkipUnless(MySqlContainer.IsExternallyConfigured, "Requires an external MySQL endpoint.");
-        using var context = MySqlTestProvider.Instance.CreateContext();
+        var policy = new EntityAccessBulkScenario.InsertPolicy();
+        using var context = MySqlTestProvider.Instance.CreateContext(new DataContextBuilder().AddEntityAccessPolicy(policy));
         var table = "access_bulk_" + Guid.NewGuid().ToString("N");
         T305Sql.Execute(context, $"create temporary table {table} (id int not null)");
         try
         {
-            await EntityAccessBulkScenario.Run(context, table, asynchronous);
+            await EntityAccessBulkScenario.Run(context, policy, table, asynchronous);
         }
         finally
         {
@@ -66,12 +68,13 @@ public sealed class ClickHouseEntityAccessBulkTests
     public async Task NativeBulkInsert_DenialLeavesTheTargetEmpty(bool asynchronous)
     {
         Assert.SkipUnless(ClickHouseContainer.IsExternallyConfigured, "Requires an external ClickHouse endpoint.");
-        using var context = ClickHouseTestProvider.Instance.CreateContext();
+        var policy = new EntityAccessBulkScenario.InsertPolicy();
+        using var context = ClickHouseTestProvider.Instance.CreateContext(new DataContextBuilder().AddEntityAccessPolicy(policy));
         var table = "access_bulk_" + Guid.NewGuid().ToString("N");
         T305Sql.Execute(context, $"create table {table} (id Int32) engine = MergeTree order by id");
         try
         {
-            await EntityAccessBulkScenario.Run(context, table, asynchronous, BulkInsertTargetKind.Regular);
+            await EntityAccessBulkScenario.Run(context, policy, table, asynchronous, BulkInsertTargetKind.Regular);
         }
         finally
         {
@@ -82,11 +85,9 @@ public sealed class ClickHouseEntityAccessBulkTests
 
 internal static class EntityAccessBulkScenario
 {
-    public static async Task Run(IDataContext context, string table, bool asynchronous,
+    public static async Task Run(IDataContext context, InsertPolicy policy, string table, bool asynchronous,
         BulkInsertTargetKind targetKind = BulkInsertTargetKind.LocalTemporary)
     {
-        var interceptor = new InsertPolicy();
-        ((DataContext)context).AddInterceptor(interceptor);
         var bulk = context.CreateBulkInsertBuilder<AccessBulkRow>(o => o
                 .Mode(BulkInsertMode.Native)
                 .TargetKind(targetKind)
@@ -100,13 +101,13 @@ internal static class EntityAccessBulkScenario
         await FluentActions.Awaiting(() => Write()).Should().ThrowAsync<UnauthorizedAccessException>()
             .WithMessage($"*Entity access denied: Insert on '*{nameof(AccessBulkRow)}'*");
         Count(context, table).Should().Be(0);
-        interceptor.Requests.Should().ContainSingle()
+        policy.Requests.Should().ContainSingle()
             .Which.Should().Be((typeof(AccessBulkRow), EntityOperation.Insert, context));
 
-        interceptor.Allowed = true;
+        policy.Allowed = true;
         (await Write()).Should().Be(2);
         Count(context, table).Should().Be(2);
-        interceptor.Requests.Should().Equal(
+        policy.Requests.Should().Equal(
             (typeof(AccessBulkRow), EntityOperation.Insert, context),
             (typeof(AccessBulkRow), EntityOperation.Insert, context));
     }
@@ -127,15 +128,15 @@ internal static class EntityAccessBulkScenario
         public int Id { get; set; }
     }
 
-    private sealed class InsertPolicy : IEntityAccessInterceptor
+    internal sealed class InsertPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public bool Allowed { get; set; }
         public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Requests.Add((entityType, operation, dataContext));
-            return Allowed;
+            return !Allowed;
         }
     }
 }

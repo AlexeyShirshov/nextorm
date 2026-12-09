@@ -272,6 +272,30 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
       - name: Restore dependencies
         run: dotnet restore
+      - name: Verify public API tracking is release-ready
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail=0
+          for project in $(find src -name '*.csproj' | sort); do
+            dir=$(dirname "$project")
+            if ! grep -q 'Microsoft.CodeAnalysis.PublicApiAnalyzers' "$project"; then
+              echo "::error::$project does not reference Microsoft.CodeAnalysis.PublicApiAnalyzers; its public surface is untracked."
+              fail=1
+            fi
+            if [ ! -f "$dir/PublicAPI.Shipped.txt" ]; then
+              echo "::error::$dir/PublicAPI.Shipped.txt is missing; every published project must track its public API."
+              fail=1
+            fi
+          done
+          for file in $(find src -name 'PublicAPI.Unshipped.txt' | sort); do
+            if tr -d '\r' < "$file" | grep -qvE '^(#|$|\*REMOVED\*)'; then
+              echo "::error::$file still lists unshipped API at release time. Move its entries to the paired PublicAPI.Shipped.txt (python3 tools/api/promote_unshipped.py) and commit before tagging."
+              tr -d '\r' < "$file" | grep -vE '^(#|$|\*REMOVED\*)' | head -20
+              fail=1
+            fi
+          done
+          exit "$fail"
       - name: Pack
         shell: bash
         run: |

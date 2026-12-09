@@ -102,7 +102,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         QueryCacheEnabled = optionsBuilder.QueryCacheEnabled;
         if (this is not SourceDataContext)
+        {
             Interlocked.CompareExchange(ref _rawSqlPolicy, RawSqlAllowed, RawSqlUnconfigured);
+            FreezeEntityAccessPolicies();
+        }
 
         // The context-wide default eager-load strategy is snapshotted here; it never mutates a
         // static/global value, so two contexts can carry different defaults concurrently.
@@ -115,7 +118,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         // Interceptors are created once and shared with every axis, so a per-instance
         // AddInterceptor is visible to the connection, planning and execution paths alike.
-        _interceptors = new InterceptorHooks(optionsBuilder.QueryInterceptors, optionsBuilder.ConnectionInterceptors);
+        _interceptors = new InterceptorHooks(optionsBuilder.QueryInterceptors, optionsBuilder.ConnectionInterceptors, optionsBuilder.EntityAccessPolicies);
         PreparationInterceptors = optionsBuilder.PreparationInterceptors;
 
         // The connection axis owns the connection state machine; the provider keeps its two hooks on
@@ -906,7 +909,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // a preparation-time source snapshot to preserve INT-C6 without re-enumerating at execution.
         if (queryCommand.HasDeferredBulkCte)
         {
-            var snapshots = HasEntityAccessInterceptor ? null : queryCommand.CaptureDeferredBulkCteSnapshots();
+            var snapshots = HasEntityAccessPolicy ? null : queryCommand.CaptureDeferredBulkCteSnapshots();
             return new DeferredBulkCteQueryCommand<TResult>(queryCommand, createEnumerator, streamingRows, snapshots);
         }
 
@@ -1764,23 +1767,96 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private void DemandMutationAccess(MutationCommand command)
     {
-        var interceptors = _interceptors.EntityAccessInterceptors;
+        var interceptors = _interceptors.EntityAccessPolicies;
         if (interceptors.Length != 0)
             EntityAccessRequirements.Demand(this, interceptors, EntityAccessRequirements.ForMutation(command));
     }
 
     internal EntityAccessRequirements.Grant? DemandMutationAccessGrant(MutationCommand command)
     {
-        var interceptors = _interceptors.EntityAccessInterceptors;
+        var interceptors = _interceptors.EntityAccessPolicies;
         if (interceptors.Length == 0)
             return null;
         return EntityAccessRequirements.DemandAndGrant(this, interceptors, EntityAccessRequirements.ForMutation(command));
     }
 
     internal void DemandOpaqueEntityAccess()
-        => EntityAccessRequirements.Demand(this, _interceptors.EntityAccessInterceptors, null);
+        => EntityAccessRequirements.Demand(this, _interceptors.EntityAccessPolicies, null);
 
-    internal bool HasEntityAccessInterceptor => _interceptors.EntityAccessInterceptors.Length != 0;
+    internal bool HasEntityAccessPolicy => _interceptors.EntityAccessPolicies.Length != 0;
+
+    internal IEntityAccessPolicy[] EntityAccessPolicies => _interceptors.EntityAccessPolicies;
+
+    /// <summary>
+    /// Determines whether an operation on an entity is allowed here: no static policy and no
+    /// dynamic policy of this context denies the `(entityType, operation)` pair. This is the
+    /// per-pair decision the query-level <see cref="IsAllowed{TResult}(QueryCommand{TResult})"/>
+    /// composes.
+    /// </summary>
+    /// <param name="entityType">The mapped CLR entity type.</param>
+    /// <param name="operation">The operation requiring access.</param>
+    /// <returns><see langword="true"/> when every policy allows the pair; otherwise <see langword="false"/>.</returns>
+    public bool IsAllowed(Type entityType, EntityOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        if (StaticEntityAccessPolicies is { Length: > 0 } staticPolicies)
+        {
+            foreach (var policy in staticPolicies)
+                if (policy.IsDenied(entityType, operation, this))
+                    return false;
+        }
+
+        foreach (var policy in EntityAccessPolicies)
+            if (policy.IsDenied(entityType, operation, this))
+                return false;
+
+        return true;
+    }
+
+    /// <summary>
+    /// Evaluates the static and dynamic access policies for a query through the standard preparation
+    /// flow: a cache hit reuses the stored plan's requirements, a miss builds and publishes the plan
+    /// exactly like an execution would. The command only contributes its required
+    /// `(entityType, operation)` pairs; each pair is decided by
+    /// <see cref="IsAllowed(Type, EntityOperation)"/>. No SQL is executed.
+    /// </summary>
+    /// <param name="query">The query to evaluate.</param>
+    /// <returns><see langword="true"/> when every policy allows every required pair; otherwise <see langword="false"/>.</returns>
+    public bool IsAllowed<TResult>(QueryCommand<TResult> query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (!HasEntityAccessPolicy && StaticEntityAccessPolicies is not { Length: > 0 })
+            return true;
+
+        try
+        {
+            var prepared = GetPreparedQueryCommand(query, createEnumerator: false, storeInCache: true, CancellationToken.None);
+            var plan = UnwrapPlan(prepared);
+            if (plan is null)
+                return true;
+
+            plan.StaticAccess.Demand(this, plan.AccessRequirements);
+            if (plan.AccessRequirements is null)
+                return false;
+
+            foreach (var (entity, operation) in plan.AccessRequirements.Pairs)
+                if (!IsAllowed(entity, operation))
+                    return false;
+
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private DbPreparedQueryCommand<TResult>? UnwrapPlan<TResult>(IPreparedQueryCommand<TResult> prepared)
+    {
+        if (prepared is IDeferredBulkCtePreparedQueryCommand<TResult> deferred)
+            return BoundQueryInvocation<TResult>.GetPlan(deferred.PrepareExecution(this));
+        return BoundQueryInvocation<TResult>.GetPlan(prepared);
+    }
 
     internal (IPreparedQueryCommand<TResult>[] Plans, EntityAccessRequirements.Grant Grant)
         PrepareAuthorizedLists<TResult>(IReadOnlyList<QueryCommand<TResult>> commands, CancellationToken cancellationToken)
@@ -1798,7 +1874,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         => PreflightAccess(plans.Select(DescribePreparedAccess));
 
     internal EntityAccessRequirements.Grant PreflightAccess(IEnumerable<EntityAccessRequirements?> requirements)
-        => EntityAccessRequirements.Preflight(this, _interceptors.EntityAccessInterceptors, requirements);
+        => EntityAccessRequirements.Preflight(this, _interceptors.EntityAccessPolicies, requirements);
 
     internal static EntityAccessRequirements? DescribePreparedAccess<TResult>(IPreparedQueryCommand<TResult> plan)
     {
@@ -1894,6 +1970,100 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private const int RawSqlAllowed = 1;
     private const int RawSqlDisallowed = 2;
     private static int _rawSqlPolicy;
+
+    private const int EntityAccessEditable = 0;
+    private const int EntityAccessFrozen = 1;
+    private static readonly object _entityAccessPolicyGate = new();
+    private static readonly List<IEntityAccessPolicy> _entityAccessPolicies = [];
+    private static IEntityAccessPolicy[]? _entityAccessPoliciesSnapshot;
+    private static int _entityAccessPolicyState;
+
+    /// <summary>
+    /// The process-wide static entity access policies frozen by the first SQL context, or
+    /// <see langword="null"/> before that. Every policy must allow; the set never changes afterwards.
+    /// </summary>
+    internal static IEntityAccessPolicy[]? StaticEntityAccessPolicies => Volatile.Read(ref _entityAccessPoliciesSnapshot);
+
+    /// <summary>
+    /// Adds a process-wide static entity access policy. Call it during startup, before creating any
+    /// SQL context; modules may register from static constructors. Several policies compose — every
+    /// one must allow. The registration set is editable until the first SQL context freezes it.
+    /// </summary>
+    /// <param name="policy">The policy to add; must not be <see langword="null"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="policy"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The policies are already locked in by the first SQL context.</exception>
+    public static void ConfigureEntityAccessPolicy(IEntityAccessPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        lock (_entityAccessPolicyGate)
+        {
+            ThrowIfEntityAccessFrozen();
+            foreach (var existing in _entityAccessPolicies)
+            {
+                if (existing.GetType() == policy.GetType())
+                    return;
+            }
+
+            _entityAccessPolicies.Add(policy);
+        }
+    }
+
+    /// <summary>
+    /// Removes every static registration of <typeparamref name="T"/>, like `RemoveAll` on a DI service
+    /// collection. Call it during startup, before the first SQL context freezes the set.
+    /// </summary>
+    /// <typeparam name="T">The policy implementation type to remove.</typeparam>
+    /// <exception cref="InvalidOperationException">The policies are already locked in by the first SQL context.</exception>
+    public static void RemoveEntityAccessPolicies<T>() where T : class, IEntityAccessPolicy
+    {
+        lock (_entityAccessPolicyGate)
+        {
+            ThrowIfEntityAccessFrozen();
+            _entityAccessPolicies.RemoveAll(policy => policy.GetType() == typeof(T));
+        }
+    }
+
+    /// <summary>
+    /// Removes every static entity access policy registration. Call it during startup, before the
+    /// first SQL context freezes the set.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The policies are already locked in by the first SQL context.</exception>
+    public static void ClearEntityAccessPolicies()
+    {
+        lock (_entityAccessPolicyGate)
+        {
+            ThrowIfEntityAccessFrozen();
+            _entityAccessPolicies.Clear();
+        }
+    }
+
+    private static void ThrowIfEntityAccessFrozen()
+    {
+        if (Volatile.Read(ref _entityAccessPolicyState) == EntityAccessFrozen)
+            throw new InvalidOperationException("The process-wide entity access policies are already locked in by the first SQL context; configure them before creating any SQL context.");
+    }
+
+    private static void FreezeEntityAccessPolicies()
+    {
+        lock (_entityAccessPolicyGate)
+        {
+            if (_entityAccessPolicyState == EntityAccessFrozen)
+                return;
+            Volatile.Write(ref _entityAccessPoliciesSnapshot, [.. _entityAccessPolicies]);
+            Volatile.Write(ref _entityAccessPolicyState, EntityAccessFrozen);
+        }
+    }
+
+    /// <summary>Restores the editable state so a test can exercise the startup registration.</summary>
+    internal static void ResetEntityAccessPolicyForTests()
+    {
+        lock (_entityAccessPolicyGate)
+        {
+            _entityAccessPolicies.Clear();
+            Volatile.Write(ref _entityAccessPoliciesSnapshot, null);
+            Volatile.Write(ref _entityAccessPolicyState, EntityAccessEditable);
+        }
+    }
 
     /// <summary>
     /// Sets the process-wide raw SQL policy once at startup, before creating any SQL context.
@@ -2078,7 +2248,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     internal EntityAccessRequirements.Grant? DemandBulkInsertAccess(EntityAccessRequirements requirements)
     {
-        var interceptors = _interceptors.EntityAccessInterceptors;
+        var interceptors = _interceptors.EntityAccessPolicies;
         if (interceptors.Length == 0)
             return null;
         return EntityAccessRequirements.DemandAndGrant(this, interceptors, requirements);
@@ -2496,7 +2666,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // execution. Build a value-free shape now (no source read, no decision) and re-render on each
         // execution; the shape supplies validation, mappers and the captured values frozen at Prepare().
         // Without a handler the baseline prepared-batch behavior is preserved unchanged.
-        if (_interceptors.EntityAccessInterceptors.Length != 0
+        if (_interceptors.EntityAccessPolicies.Length != 0
             && steps.Any(static step => StepHasDeferredBulkCte(step)))
         {
             var shape = RenderBatch(steps, null, explicitBatch: true, prepare: true,
@@ -2512,7 +2682,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // Demand the complete batch decision once, on the executing context, before RenderBatch
         // materializes the deferred source. Passing the grant through means the execution primitive
         // does not ask a second time; the plan is fresh, so no prior decision or source row is reused.
-        var accessGrant = EntityAccessRequirements.DemandAndGrant(this, _interceptors.EntityAccessInterceptors,
+        var accessGrant = EntityAccessRequirements.DemandAndGrant(this, _interceptors.EntityAccessPolicies,
             EntityAccessRequirements.ForBatch(steps));
         return RenderBatch(steps, null, explicitBatch: true, prepare: true,
             accessGrant: accessGrant, keepExecutionGrant: true);
@@ -2561,7 +2731,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             throw new ArgumentException("Specify one or more distinct variants.", nameof(variants));
 
         var groups = new Dictionary<DbConnection, VariantBatchGroup>(ReferenceEqualityComparer.Instance);
-        var interceptors = _interceptors.EntityAccessInterceptors;
+        var interceptors = _interceptors.EntityAccessPolicies;
         var declarations = interceptors.Length == 0
             ? null
             : new List<(VariantTemporaryBatch Fragment, IConnectionManager Owner)>(variants.Count);
@@ -2814,7 +2984,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         var deferredBulkGrant = accessGrant;
         if (!skipDeferredAccess && deferredBulkGrant is null
             && steps.Any(static step => StepHasDeferredBulkCte(step)))
-            deferredBulkGrant = EntityAccessRequirements.DemandAndGrant(this, _interceptors.EntityAccessInterceptors,
+            deferredBulkGrant = EntityAccessRequirements.DemandAndGrant(this, _interceptors.EntityAccessPolicies,
                 EntityAccessRequirements.ForBatch(steps));
 
         var firstResult = -1;
@@ -3780,7 +3950,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // with or without a registered handler.
         if (queryCommand.HasDeferredBulkCte)
         {
-            var snapshots = HasEntityAccessInterceptor ? null : queryCommand.CaptureDeferredBulkCteSnapshots();
+            var snapshots = HasEntityAccessPolicy ? null : queryCommand.CaptureDeferredBulkCteSnapshots();
             return new DeferredBulkCteObjectQueryCommand(queryCommand, createEnumerator, snapshots);
         }
 

@@ -175,6 +175,8 @@ Reference the concrete interface type as a generic argument in code the generato
 `From<ISimpleRow>()`. The generator can't discover a type supplied only at runtime.
 To read just one column, use a projection such as `Select(row => row.Id)`. To read back an
 inserted interface entity, see [Return the inserted rows](../guide/17-insert-statement.md#returning-the-inserted-rows).
+The generated implementation is marked as generated code; see
+[Generated code and IDE navigation](../advanced/generated-code.md) to view, filter or debug it.
 
 ## Naming conventions
 

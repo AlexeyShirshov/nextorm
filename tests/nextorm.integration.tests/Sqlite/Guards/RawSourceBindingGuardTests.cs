@@ -6,9 +6,9 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Raw-source binding (<c>From(string)</c>/<c>FromSql</c> + <c>BindEntity</c>) executed against a real
-/// SQLite database, plus the composition guard: a source that already carries a predicate, projection,
-/// join or any other SQL-affecting modifier must be rejected instead of silently dropping the binding.
-/// One case per modifier state keeps the short-circuit chain of the guard fully walked.
+/// SQLite database, plus the composition guard (#492): predicates, sorting, grouping, paging and
+/// source modifiers written over the untyped source are carried onto the bound builder, while a named
+/// window still rejects the binding instead of silently dropping it.
 /// </summary>
 [Collection("Sqlite")]
 public sealed class RawSourceBindingGuardTests : ProviderTestSuite
@@ -60,7 +60,7 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
     }
 
     [Fact]
-    public void ComposedSource_ShouldRejectTheBinding()
+    public void ComposedSource_ShouldCarryCompositionAndRejectWindow()
     {
         var ctx = _sut.DataProvider;
 
@@ -73,9 +73,6 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
             ("order by", () => ctx.From("simple_entity").OrderBy(t => t["id"].AsInt)),
             ("group by", () => ctx.From("simple_entity").GroupBy(t => t["id"].AsInt)),
             ("having", () => ctx.From("simple_entity").Having(t => t["id"].AsInt > 0)),
-            ("window", () => ctx.From("simple_entity").Window(
-                "w",
-                new Expression<Func<TableAlias, object?>>[] { t => t["id"].AsInt })),
             ("row lock", () => ctx.From("simple_entity").ForUpdate()),
             ("table override", () => ctx.From("simple_entity").WithTableName("simple_entity")),
             ("schema override", () => ctx.From("simple_entity").WithSchema("main")),
@@ -86,12 +83,27 @@ public sealed class RawSourceBindingGuardTests : ProviderTestSuite
 
         foreach (var (name, compose) in cases)
         {
-            var composed = compose();
-            FluentActions
-                .Invoking(() => composed.BindEntity<SimpleEntity>(new[] { "id" }))
-                .Should().Throw<InvalidOperationException>(name)
-                .WithMessage("*must be called immediately after FromSql/From(string)*");
+            compose().BindEntity<SimpleEntity>(new[] { "id" })
+                .Should().BeOfType<EntityBuilder<SimpleEntity>>(
+                    $"the {name} written over the untyped source is carried onto the bound builder (#492)");
         }
+
+        FluentActions
+            .Invoking(() => ctx.From("simple_entity").Window(
+                    "w",
+                    new Expression<Func<TableAlias, object?>>[] { t => t["id"].AsInt })
+                .BindEntity<SimpleEntity>(new[] { "id" }))
+            .Should().Throw<InvalidOperationException>("a named window changes the source shape")
+            .WithMessage("*must be called immediately after FromSql/From(string)*");
+
+        // The carried predicate actually filters the bound source.
+        var ids = ctx.From("simple_entity")
+            .Where(t => t["id"].AsInt > 8)
+            .BindEntity<SimpleEntity>(new[] { "id" })
+            .Select(x => x.Id)
+            .ToList();
+
+        ids.Should().Equal(new[] { 9, 10 }, "the predicate written before BindEntity filters the bound source (#492)");
     }
 
     [Fact]

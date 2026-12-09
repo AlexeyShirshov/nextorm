@@ -25,12 +25,11 @@ public sealed class SqliteShardingLiveTests : IDisposable
     public void FanOut_DeduplicatesAuthorizationAndDenialPreventsBucketExecution()
     {
         var topology = CreateTopology();
-        using var context = CreateContext(topology);
+        var interceptor = new ShardAccessPolicy { Allowed = false };
+        using var context = CreateContext(topology, policy: interceptor);
         Seed(topology);
         var (firstTenant, firstBucket) = FindTenant(topology, "shard-1");
         var (secondTenant, secondBucket) = FindTenant(topology, "shard-2");
-        var interceptor = new ShardAccessPolicy { Allowed = false };
-        context.AddInterceptor(interceptor);
 
         int Insert(int id, string tenant) => context.CreateInsertBuilder<ShardedRow>()
             .Values(new ShardedRow { Id = id, Tenant = tenant, Name = tenant }).Insert();
@@ -64,16 +63,16 @@ public sealed class SqliteShardingLiveTests : IDisposable
             (typeof(ShardedRow), EntityOperation.Select, context));
     }
 
-    private sealed class ShardAccessPolicy : IEntityAccessInterceptor
+    private sealed class ShardAccessPolicy : IEntityAccessPolicy, IQueryInterceptor
     {
         public bool Allowed { get; set; }
         public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
         public int CommandsExecuted { get; private set; }
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Requests.Add((entityType, operation, dataContext));
-            return Allowed;
+            return !Allowed;
         }
 
         public void CommandExecuted(CommandEventData eventData, DbCommand command, TimeSpan elapsed)
@@ -306,13 +305,15 @@ public sealed class SqliteShardingLiveTests : IDisposable
         }
     }
 
-    private static SqliteDataContext CreateContext(ShardTopology topology, ILoggerFactory? loggerFactory = null)
+    private static SqliteDataContext CreateContext(ShardTopology topology, ILoggerFactory? loggerFactory = null, IEntityAccessPolicy? policy = null)
     {
         var builder = new DataContextBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
         if (loggerFactory is not null)
             builder.UseLoggerFactory(loggerFactory);
+        if (policy is not null)
+            builder.AddEntityAccessPolicy(policy);
 
         var context = new SqliteDataContext(builder);
         context.EnsureConnectionOpen();

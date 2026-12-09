@@ -1,14 +1,65 @@
 #nullable enable
+NextORM.Postgres.PgBit
+NextORM.Postgres.PgBit.Equals(NextORM.Postgres.PgBit other) -> bool
+NextORM.Postgres.PgBit.Length.get -> int
+NextORM.Postgres.PgBit.PgBit() -> void
+NextORM.Postgres.PgBit.PgBit(System.Collections.Generic.IEnumerable<bool>! bits) -> void
+NextORM.Postgres.PgBit.PgBit(string! bits) -> void
+NextORM.Postgres.PgBit.ToArray() -> bool[]!
+NextORM.Postgres.PgBit.this[int index].get -> bool
+NextORM.Postgres.PgHalfVector
+NextORM.Postgres.PgHalfVector.Dimensions.get -> int
+NextORM.Postgres.PgHalfVector.Equals(NextORM.Postgres.PgHalfVector other) -> bool
+NextORM.Postgres.PgHalfVector.PgHalfVector() -> void
+NextORM.Postgres.PgHalfVector.PgHalfVector(System.Collections.Generic.IEnumerable<System.Half>! values) -> void
+NextORM.Postgres.PgHalfVector.PgHalfVector(System.Collections.Generic.IEnumerable<float>! values) -> void
+NextORM.Postgres.PgHalfVector.ToArray() -> System.Half[]!
+NextORM.Postgres.PgHalfVector.this[int index].get -> System.Half
+NextORM.Postgres.PgSparseVector
+NextORM.Postgres.PgSparseVector.Count.get -> int
+NextORM.Postgres.PgSparseVector.Dimensions.get -> int
+NextORM.Postgres.PgSparseVector.Equals(NextORM.Postgres.PgSparseVector other) -> bool
+NextORM.Postgres.PgSparseVector.Indices.get -> System.ReadOnlyMemory<int>
+NextORM.Postgres.PgSparseVector.PgSparseVector() -> void
+NextORM.Postgres.PgSparseVector.PgSparseVector(System.Collections.Generic.IEnumerable<float>! dense) -> void
+NextORM.Postgres.PgSparseVector.PgSparseVector(int dimensions, System.Collections.Generic.IEnumerable<int>! indices, System.Collections.Generic.IEnumerable<float>! values) -> void
+NextORM.Postgres.PgSparseVector.ToArray() -> float[]!
+NextORM.Postgres.PgSparseVector.Values.get -> System.ReadOnlyMemory<float>
+NextORM.Postgres.PgVector
+NextORM.Postgres.PgVector.Dimensions.get -> int
+NextORM.Postgres.PgVector.Equals(NextORM.Postgres.PgVector other) -> bool
+NextORM.Postgres.PgVector.Normalize() -> NextORM.Postgres.PgVector
+NextORM.Postgres.PgVector.PgVector() -> void
+NextORM.Postgres.PgVector.PgVector(System.Collections.Generic.IEnumerable<float>! values) -> void
+NextORM.Postgres.PgVector.ToArray() -> float[]!
+NextORM.Postgres.PgVector.this[int index].get -> float
+NextORM.Postgres.PostgresCopyExtensions
 NextORM.Postgres.PostgresDataContext
-NextORM.Postgres.PostgresDataContext.PostgresDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.Postgres.PostgresDataContext.PostgresDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
+NextORM.Postgres.PostgresDataContext.CopyJson(string! schema, string! table, System.IO.TextWriter! destination, bool forceArray, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+NextORM.Postgres.PostgresDataContext.CopyText(string! schema, string! table, System.IO.TextReader! source, bool csv, int headerLines, bool setNullOnConversionError, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+NextORM.Postgres.PostgresDataContext.CopyTextWithRejectLimit(string! schema, string! table, System.IO.TextReader! source, bool csv, long rejectLimit, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+NextORM.Postgres.PostgresDataContext.PostgresDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.Postgres.PostgresDataContext.PostgresDataContext(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.Postgres.PostgresDataContext.PostgresDataContext(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
+NextORM.Postgres.PostgresDataContext.PostgresDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Postgres.PostgresDataContext.PostgresDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
 NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions
 NextORM.Postgres.PostgresDialect
 NextORM.Postgres.PostgresDialect.PostgresDialect() -> void
 NextORM.Postgres.PostgresDialect.PostgresDialect(System.Version? serverVersion) -> void
 NextORM.Postgres.PostgresEntityBuilderExtensions
+override NextORM.Postgres.PgBit.Equals(object? obj) -> bool
+override NextORM.Postgres.PgBit.GetHashCode() -> int
+override NextORM.Postgres.PgBit.ToString() -> string!
+override NextORM.Postgres.PgHalfVector.Equals(object? obj) -> bool
+override NextORM.Postgres.PgHalfVector.GetHashCode() -> int
+override NextORM.Postgres.PgHalfVector.ToString() -> string!
+override NextORM.Postgres.PgSparseVector.Equals(object? obj) -> bool
+override NextORM.Postgres.PgSparseVector.GetHashCode() -> int
+override NextORM.Postgres.PgSparseVector.ToString() -> string!
+override NextORM.Postgres.PgVector.Equals(object? obj) -> bool
+override NextORM.Postgres.PgVector.GetHashCode() -> int
+override NextORM.Postgres.PgVector.ToString() -> string!
 override NextORM.Postgres.PostgresDataContext.BulkInsertRows(string! tableName, System.Collections.Generic.IReadOnlyList<string!>! columnNames, System.Collections.Generic.IReadOnlyList<NextORM.Core.IPropertyMetadata!>! columns, System.Collections.Generic.IEnumerable<object?[]!>! rows, int? commandTimeoutSeconds, int? maxBatchSize, System.Action<int>? progress, int notifyEvery, NextORM.Core.BulkCopyFlags bulkCopy) -> int
 override NextORM.Postgres.PostgresDataContext.BulkInsertRowsAsync(string! tableName, System.Collections.Generic.IReadOnlyList<string!>! columnNames, System.Collections.Generic.IReadOnlyList<NextORM.Core.IPropertyMetadata!>! columns, System.Collections.Generic.IAsyncEnumerable<object?[]!>! rows, int? commandTimeoutSeconds, int? maxBatchSize, System.Action<int>? progress, int notifyEvery, NextORM.Core.BulkCopyFlags bulkCopy, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
 override NextORM.Postgres.PostgresDataContext.CreateDbConnection(string? connectionString) -> System.Data.Common.DbConnection!
@@ -142,6 +193,7 @@ override NextORM.Postgres.PostgresDialect.SupportsTextSearchFunctions.get -> boo
 override NextORM.Postgres.PostgresDialect.SupportsTruncate.get -> bool
 override NextORM.Postgres.PostgresDialect.SupportsUpdateJoin.get -> bool
 override NextORM.Postgres.PostgresDialect.SupportsUpdateJoinReturning.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsVectorSearch.get -> bool
 override NextORM.Postgres.PostgresDialect.SupportsWindowFrameExclusion.get -> bool
 override NextORM.Postgres.PostgresDialect.SupportsWindowFrameGroups.get -> bool
 override NextORM.Postgres.PostgresDialect.SupportsWithTies.get -> bool
@@ -151,7 +203,23 @@ override NextORM.Postgres.PostgresDialect.UpdateJoinRequiresFrom.get -> bool
 override NextORM.Postgres.PostgresDialect.UuidGenerators.get -> NextORM.Core.IUuidGenerators!
 override NextORM.Postgres.PostgresDialect.WrapTableFunction(string! name, string! call) -> string!
 override NextORM.Postgres.PostgresDialect.WrapTableFunction(string! name, string! call, System.Collections.Generic.IReadOnlyList<string!>! arguments) -> string!
-static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
+static NextORM.Postgres.PgBit.Parse(string! text) -> NextORM.Postgres.PgBit
+static NextORM.Postgres.PgHalfVector.Parse(string! text) -> NextORM.Postgres.PgHalfVector
+static NextORM.Postgres.PgSparseVector.Parse(string! text) -> NextORM.Postgres.PgSparseVector
+static NextORM.Postgres.PgVector.Parse(string! text) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.implicit operator NextORM.Core.Vector!(NextORM.Postgres.PgVector value) -> NextORM.Core.Vector!
+static NextORM.Postgres.PgVector.implicit operator NextORM.Postgres.PgVector(NextORM.Core.Vector! value) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.operator *(NextORM.Postgres.PgVector left, NextORM.Postgres.PgVector right) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.operator *(NextORM.Postgres.PgVector value, float scalar) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.operator *(float scalar, NextORM.Postgres.PgVector value) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.operator +(NextORM.Postgres.PgVector left, NextORM.Postgres.PgVector right) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.operator -(NextORM.Postgres.PgVector left, NextORM.Postgres.PgVector right) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PostgresCopyExtensions.CopyJson<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.IO.Stream! destination) -> System.Threading.Tasks.Task!
+static NextORM.Postgres.PostgresCopyExtensions.CopyJson<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.IO.Stream! destination, bool forceArray, System.Threading.CancellationToken cancellationToken, params object?[]! parameters) -> System.Threading.Tasks.Task!
+static NextORM.Postgres.PostgresCopyExtensions.CopyJson<TResult>(this NextORM.Core.QueryCommand<TResult>! query, System.IO.Stream! destination) -> System.Threading.Tasks.Task!
+static NextORM.Postgres.PostgresCopyExtensions.CopyJson<TResult>(this NextORM.Core.QueryCommand<TResult>! query, System.IO.Stream! destination, bool forceArray, System.Threading.CancellationToken cancellationToken, params object?[]! parameters) -> System.Threading.Tasks.Task!
+static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.Postgres.PostgresDataContextOptionsBuilderExtensions.UsePostgres(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
 static NextORM.Postgres.PostgresEntityBuilderExtensions.DistinctOn<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! exp) -> NextORM.Core.EntityBuilder<TEntity>!
 static readonly NextORM.Postgres.PostgresDialect.Instance -> NextORM.Postgres.PostgresDialect!

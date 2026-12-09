@@ -375,6 +375,9 @@ internal readonly struct BatchRoute
 /// </summary>
 internal sealed class BatchPlan
 {
+    /// <summary>The memoized process-wide static access decision for this batch.</summary>
+    internal StaticAccessGate StaticAccess { get; } = new();
+
     /// <summary>Creates a rendered plan.</summary>
     /// <param name="statements">The rendered statements, in execution order.</param>
     /// <param name="results">The result specs, in result-set order; at least one.</param>

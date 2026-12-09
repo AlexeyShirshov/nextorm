@@ -199,7 +199,9 @@ public sealed class EntityAccessInterceptorTests
     public void PreparedProjection_RechecksPolicyOnTheExecutingContext()
     {
         using var connection = OpenDatabase();
-        using var preparationContext = new SqliteDataContext(connection, new DataContextBuilder());
+        // The preparing context carries an interceptor so the plan stores its access requirements;
+        // a plan prepared with audit off has none and cannot execute under an interceptor (below).
+        using var preparationContext = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(new AccessInterceptor()));
         var interceptor = new AccessInterceptor();
         using var executionContext = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
         var query = preparationContext.From<AccessRow>().Select(x => x.Value);
@@ -223,6 +225,103 @@ public sealed class EntityAccessInterceptorTests
         interceptor.CommandsExecuted.Should().Be(2);
     }
 
+    [Fact]
+    public void PreparedWithoutAudit_CannotExecuteUnderAnInterceptor()
+    {
+        using var connection = OpenDatabase();
+        using var preparationContext = new SqliteDataContext(connection, new DataContextBuilder());
+        var interceptor = new AccessInterceptor();
+        using var executionContext = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        var query = preparationContext.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value + 1);
+        var plan = preparationContext.GetPreparedQueryCommand(query, false, true, TestContext.Current.CancellationToken);
+
+        ((DbPreparedQueryCommand<int>)plan).AccessRequirements.Should().BeNull();
+        FluentActions.Invoking(() => plan.ToList(executionContext)).Should()
+            .Throw<UnauthorizedAccessException>()
+            .WithMessage("*provenance cannot be established*");
+        interceptor.Requests.Should().BeEmpty();
+        interceptor.CommandsExecuted.Should().Be(0);
+    }
+
+    [Fact]
+    public void AddEntityAccessPolicy_RegistersAPolicyWithoutAnInterceptor()
+    {
+        using var connection = OpenDatabase();
+        var policy = new PlainPolicy();
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddEntityAccessPolicy(policy));
+
+        context.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value).ToList().Should().Equal(10);
+        context.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value).ToList().Should().Equal(10);
+
+        policy.Requests.Should().Equal(
+            (typeof(AccessRow), EntityOperation.Select),
+            (typeof(AccessRow), EntityOperation.Select));
+    }
+
+    [Fact]
+    public void QueryCommandIsAllowed_EvaluatesPoliciesWithoutExecuting()
+    {
+        using var connection = OpenDatabase();
+        var interceptor = new AccessInterceptor();
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+        var query = context.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value);
+
+        query.IsAllowed().Should().BeTrue();
+        interceptor.CommandsExecuted.Should().Be(0);
+        QueryPlanStore.TryGet(typeof(SqliteDataContext), query.GetOrCreatePlanKey(null), out _, out _)
+            .Should().BeTrue("the miss path of IsAllowed publishes the plan like an execution");
+
+        interceptor.DeniedOperation = EntityOperation.Select;
+        query.IsAllowed().Should().BeFalse();
+        interceptor.CommandsExecuted.Should().Be(0);
+        FluentActions.Invoking(() => query.ToList()).Should().Throw<UnauthorizedAccessException>();
+
+        interceptor.DeniedOperation = null;
+        query.IsAllowed().Should().BeTrue();
+        query.ToList().Should().Equal(10);
+
+        using var unguarded = new SqliteDataContext(connection, new DataContextBuilder());
+        unguarded.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value).IsAllowed().Should().BeTrue();
+    }
+
+    [Fact]
+    public void DataContextIsAllowed_AnswersPerPairAndForQuery()
+    {
+        using var connection = OpenDatabase();
+        var interceptor = new AccessInterceptor();
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
+
+        context.IsAllowed(typeof(AccessRow), EntityOperation.Select).Should().BeTrue();
+        context.IsAllowed(typeof(AccessRow), EntityOperation.Delete).Should().BeTrue();
+
+        interceptor.DeniedOperation = EntityOperation.Delete;
+        context.IsAllowed(typeof(AccessRow), EntityOperation.Delete).Should().BeFalse();
+        context.IsAllowed(typeof(AccessRow), EntityOperation.Select).Should().BeTrue();
+
+        var query = context.From<AccessRow>().Where(x => x.Id == 1).Select(x => x.Value);
+        context.IsAllowed(query).Should().BeTrue();
+
+        interceptor.DeniedOperation = EntityOperation.Select;
+        context.IsAllowed(query).Should().BeFalse();
+        interceptor.CommandsExecuted.Should().Be(0);
+
+        FluentActions.Invoking(() => context.IsAllowed(null!, EntityOperation.Select))
+            .Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => context.IsAllowed<object>(null!))
+            .Should().Throw<ArgumentNullException>();
+    }
+
+    private sealed class PlainPolicy : IEntityAccessPolicy
+    {
+        public List<(Type, EntityOperation)> Requests { get; } = [];
+
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        {
+            Requests.Add((entityType, operation));
+            return false;
+        }
+    }
+
     [Theory]
     [InlineData(EntityOperation.Insert)]
     [InlineData(EntityOperation.Update)]
@@ -231,8 +330,7 @@ public sealed class EntityAccessInterceptorTests
     {
         using var connection = OpenDatabase();
         var interceptor = new AccessInterceptor { DeniedOperation = operation };
-        using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        context.AddInterceptor(interceptor);
+        using var context = new SqliteDataContext(connection, new DataContextBuilder().AddInterceptor(interceptor));
         int Mutate() => operation switch
         {
             EntityOperation.Insert => context.CreateInsertBuilder<AccessRow>()
@@ -404,17 +502,17 @@ public sealed class EntityAccessInterceptorTests
         public int ChildId { get; set; }
     }
 
-    private sealed class AccessInterceptor : IEntityAccessInterceptor
+    private sealed class AccessInterceptor : IEntityAccessPolicy, IQueryInterceptor
     {
         public EntityOperation? DeniedOperation { get; set; }
         public Type? DeniedEntity { get; set; }
         public List<(Type EntityType, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
         public int CommandsExecuted { get; private set; }
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Requests.Add((entityType, operation, dataContext));
-            return operation != DeniedOperation && entityType != DeniedEntity;
+            return operation == DeniedOperation || entityType == DeniedEntity;
         }
 
         public void CommandExecuted(CommandEventData eventData, DbCommand command, TimeSpan elapsed)

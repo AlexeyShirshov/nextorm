@@ -24,9 +24,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public void BulkInsert_Denied_ShouldDecideBeforeTheNativePrerequisiteProbes()
     {
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: false);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Native))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -41,9 +40,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public async Task BulkInsertAsync_Denied_ShouldDecideBeforeTheNativePrerequisiteProbes()
     {
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: false);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Native))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -58,9 +56,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public void BulkInsert_Denied_WithKeepNullsFalse_ShouldDecideBeforeTheCatalogProbe()
     {
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: false);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<INullableEntity>(o => o.Mode(BulkInsertMode.Native).KeepNulls(false))
             .Values([new NullableEntity { Name = "a" }])
@@ -74,9 +71,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public void BulkInsert_Allowed_ShouldDecideOnceAndThenReachTheProvider()
     {
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: true);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Native))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -91,9 +87,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public async Task BulkInsertAsync_Allowed_ShouldDecideOnceAndThenReachTheProvider()
     {
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: true);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Native))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -107,9 +102,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public void BulkInsert_AutoFallback_ShouldDecideOnce()
     {
-        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: true);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Auto))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -125,9 +119,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public async Task BulkInsertAsync_AutoFallback_ShouldDecideOnce()
     {
-        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: true);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Auto))
             .Values([new InsertEntity { Name = "a", Age = 1 }])
@@ -141,9 +134,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public void BulkInsert_PortableEmpty_Denied_ShouldDecideAtEntry()
     {
-        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: false);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Portable))
             .Values(Array.Empty<InsertEntity>())
@@ -158,9 +150,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public async Task BulkInsertAsync_PortableEmpty_Denied_ShouldDecideAtEntry()
     {
-        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: false);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileDisabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Portable))
             .Values(Array.Empty<InsertEntity>())
@@ -175,9 +166,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public void BulkInsert_PortableKeepNulls_Denied_ShouldDecideBeforeCatalogProbe()
     {
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: false);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<INullableEntity>(o => o.Mode(BulkInsertMode.Portable).KeepNulls(false))
             .Values([new NullableEntity { Name = "a" }])
@@ -192,9 +182,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public async Task BulkInsertAsync_PortableKeepNulls_Denied_ShouldDecideBeforeCatalogProbe()
     {
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: false);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<INullableEntity>(o => o.Mode(BulkInsertMode.Portable).KeepNulls(false))
             .Values([new NullableEntity { Name = "a" }])
@@ -209,9 +198,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public void BulkInsert_PortableKeepIdentity_Denied_ShouldDecideBeforeSessionScope()
     {
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: false);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Action act = () => ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Portable).KeepIdentity())
             .Values([new InsertEntity { Id = 7, Name = "a", Age = 1 }])
@@ -226,9 +214,8 @@ public class BulkInsertEntityAccessOrderingTests
     [Fact]
     public async Task BulkInsertAsync_PortableKeepIdentity_Denied_ShouldDecideBeforeSessionScope()
     {
-        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder());
         var policy = new RecordingPolicy(allowed: false);
-        ctx.AddInterceptor(policy);
+        using var ctx = new MySqlDataContext(LocalInfileEnabledConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
 
         Func<Task> act = async () => await ctx.CreateBulkInsertBuilder<IInsertEntity>(o => o.Mode(BulkInsertMode.Portable).KeepIdentity())
             .Values([new InsertEntity { Id = 7, Name = "a", Age = 1 }])
@@ -240,14 +227,14 @@ public class BulkInsertEntityAccessOrderingTests
             .Which.Should().Be((typeof(IInsertEntity), EntityOperation.Insert, (IDataContext)ctx));
     }
 
-    private sealed class RecordingPolicy(bool allowed) : IEntityAccessInterceptor
+    private sealed class RecordingPolicy(bool allowed) : IEntityAccessPolicy, IQueryInterceptor
     {
         public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Requests.Add((entityType, operation, dataContext));
-            return allowed;
+            return !allowed;
         }
     }
 }
