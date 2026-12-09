@@ -58,6 +58,18 @@
 *REMOVED*static NextORM.Core.DataContextExtensions.CreateMergeBuilder<TEntity>(this NextORM.Core.IDataContext! dataContext, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.MergeBuilder<TEntity>!
 *REMOVED*static NextORM.Core.DataContextExtensions.CreateTruncateBuilder<TEntity>(this NextORM.Core.IDataContext! dataContext, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.TruncateBuilder<TEntity>!
 *REMOVED*static NextORM.Core.DataContextExtensions.CreateUpdateBuilder<TEntity>(this NextORM.Core.IDataContext! dataContext, System.Action<NextORM.Core.EntityMetadataBuilder<TEntity>!>? configEntity = null) -> NextORM.Core.UpdateBuilder<TEntity>!
+static NextORM.Core.EntityBuilderExtensions.Except<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.Except<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.ExceptAll<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.ExceptAll<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.Intersect<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.Intersect<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.IntersectAll<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.IntersectAll<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.Union<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.Union<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.UnionAll<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.UnionAll<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
 *REMOVED*static NextORM.Core.EntityBuilderExtensions.Prepare<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.PrepareOptions options = default(NextORM.Core.PrepareOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> NextORM.Core.IPreparedQueryCommand<TEntity>!
 *REMOVED*static NextORM.Core.ExtremeRowDescription.operator !=(NextORM.Core.ExtremeRowDescription? left, NextORM.Core.ExtremeRowDescription? right) -> bool
 *REMOVED*static NextORM.Core.ExtremeRowDescription.operator ==(NextORM.Core.ExtremeRowDescription? left, NextORM.Core.ExtremeRowDescription? right) -> bool

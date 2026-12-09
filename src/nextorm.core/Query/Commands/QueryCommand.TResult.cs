@@ -1307,6 +1307,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> Union<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.
@@ -1323,6 +1326,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> UnionAll<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.
@@ -1339,6 +1345,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> Intersect<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.
@@ -1355,6 +1364,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> IntersectAll<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.
@@ -1371,6 +1383,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> Except<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.
@@ -1387,6 +1402,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> ExceptAll<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.

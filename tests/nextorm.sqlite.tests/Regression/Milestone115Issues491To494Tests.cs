@@ -29,7 +29,9 @@ public class Milestone115Issues491To494Tests
                 "insert into issue491_message (id, session_id) values (100, 10), (101, 99);" +
                 "insert into issue491_part (id, message_id) values (1, 100), (2, 101);" +
                 "create table issue492_t (id text primary key, value text);" +
-                "insert into issue492_t (id, value) values ('a', 'x1'), ('b', 'x2');";
+                "insert into issue492_t (id, value) values ('a', 'x1'), ('b', 'x2');" +
+                "create table issue494_t (id integer primary key, v text);" +
+                "insert into issue494_t (id, v) values (1, 'a'), (2, 'b');";
             cmd.ExecuteNonQuery();
         }
 
@@ -224,6 +226,29 @@ public class Milestone115Issues491To494Tests
             .DbCommand.CommandText;
 
         sql.Should().Contain("\"age\"");
+    }
+
+    [Fact]
+    public void SetOperations_OnUntypedFromString_ShouldComposeAndCount()
+    {
+        var (ctx, path) = CreateDb();
+        try
+        {
+            IDataContext db = ctx;
+
+            db.From("issue494_t").Union(db.From("issue494_t")).Count().Should().Be(2);
+            db.From("issue494_t").Union(db.From("issue494_t")).Count().Should().Be(2,
+                "a repeated identical set operation reuses the cached plan without losing the wildcard operand shape");
+            db.From("issue494_t").UnionAll(db.From("issue494_t")).Count().Should().Be(4);
+            db.From("issue494_t").Intersect(db.From("issue494_t")).Count().Should().Be(2);
+            db.From("issue494_t").Except(db.From("issue494_t")).Count().Should().Be(0);
+            db.From("issue494_t").UnionAll(db.From("issue494_t").ToCommand()).Count().Should().Be(4);
+        }
+        finally
+        {
+            ctx.Dispose();
+            File.Delete(path);
+        }
     }
 }
 

@@ -110,6 +110,194 @@ public static class EntityBuilderExtensions
         return result;
     }
 
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>UNION</c> (duplicates removed).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Union<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Union(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>UNION ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> UnionAll<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).UnionAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>INTERSECT</c> (distinct rows present in both operands).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Intersect<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Intersect(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>INTERSECT ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> IntersectAll<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).IntersectAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>EXCEPT</c> (distinct rows of this builder not present in the other).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Except<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Except(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>EXCEPT ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> ExceptAll<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).ExceptAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>UNION</c> (duplicates removed).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Union<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Union(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>UNION ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> UnionAll<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).UnionAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>INTERSECT</c> (distinct rows present in both operands).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Intersect<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Intersect(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>INTERSECT ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> IntersectAll<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).IntersectAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>EXCEPT</c> (distinct rows of this builder not present in the other).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Except<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Except(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>EXCEPT ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> ExceptAll<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).ExceptAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>
+    /// The operand command for the builder set operations above. A whole-row untyped
+    /// (<see cref="TableAlias"/>) builder has no mapped columns or projection to prepare, so its
+    /// command is marked <c>IgnoreColumns</c>: preparation then accepts it and the branch renders
+    /// the wildcard (<c>select *</c>), which is the only shape an untyped whole-row source has (#494).
+    /// </summary>
+    private static QueryCommand<T> ToOperandCommand<T>(EntityBuilder<T> builder)
+    {
+        var command = builder.ToParentCommand();
+        if (typeof(T) == typeof(TableAlias))
+            command.IgnoreColumns = true;
+
+        return command;
+    }
+
+    /// <summary>The operand command for the builder set operations above; see the builder overload.</summary>
+    private static QueryCommand<TResult> ToOperandCommand<TResult>(QueryCommand<TResult> command)
+    {
+        if (typeof(TResult) != typeof(TableAlias))
+            return command;
+
+        var clone = (QueryCommand<TResult>)command.Clone();
+        clone.IgnoreColumns = true;
+        return clone;
+    }
+
     /// <summary>Writes the builder's <c>Select</c> result as CSV to <paramref name="destination"/>.</summary>
     /// <typeparam name="TEntity">The entity type being queried.</typeparam>
     /// <param name="builder">The query builder being extended.</param>

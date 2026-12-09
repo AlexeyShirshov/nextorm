@@ -35,6 +35,13 @@ set operation chained onto it. **Chaining applies left to right**: each new oper
 accumulated left side with the next command, and standard operator precedence applies within the
 chain (`(A except B) intersect C`, not `A except (B intersect C)`).
 
+The same six operations are also available directly on an
+[`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1): `builder.Union(otherBuilder)` (or a
+`QueryCommand` right side) returns a builder over the combined command, so terminals such as
+`Count()`/`ToList()` work without an explicit `From(result)` wrap. This includes untyped sources —
+`ctx.From("t").Union(ctx.From("t"))` composes two named-table sources, rendered as
+`select * union select *`.
+
 The biggest portability caveat is `*ALL`. PostgreSQL implements `intersect all` and `except all`;
 SQLite and SQL Server do not, and nextorm throws `NotSupportedException` when such a query is
 prepared. `union`, `union all`, `intersect` and `except` are supported everywhere.
