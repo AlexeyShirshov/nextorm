@@ -308,6 +308,21 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A sequence over the result rows.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<TResult> ToEnumerable(params object[] @params) => _dataContext!.GetEnumerable(_dataContext.GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
+    /// <summary>
+    /// Evaluates the entity access policies for this query without executing it, through the standard
+    /// preparation flow: a cache hit reuses the stored plan's requirements, a cache miss builds and
+    /// publishes the plan exactly like an execution would. This is the same decision execution makes,
+    /// as a value instead of an exception — execution still re-checks on every run.
+    /// </summary>
+    /// <returns><see langword="true"/> when every policy allows the query; otherwise <see langword="false"/>. Queries without an SQL context or without any registered policy always return <see langword="true"/>.</returns>
+    public bool IsAllowed()
+    {
+        if (DataContext is not DataContext context)
+            return true;
+
+        return context.IsAllowed(this);
+    }
+
     /// <summary>Executes the command and materializes every row into a list, binding no parameters.</summary>
     /// <remarks>
     /// The parameterless form is the expression-tree-usable terminal: the <c>params ReadOnlySpan&lt;object?&gt;</c>

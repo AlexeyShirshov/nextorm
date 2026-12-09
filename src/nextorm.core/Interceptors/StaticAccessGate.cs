@@ -17,7 +17,7 @@ internal sealed class StaticAccessGate
     /// <param name="requirements">The plan's immutable access requirements.</param>
     internal void Demand(IDataContext context, EntityAccessRequirements? requirements)
     {
-        if (DataContext.StaticEntityAccessPolicy is null)
+        if (DataContext.StaticEntityAccessPolicies is not { Length: > 0 })
             return;
         if (Volatile.Read(ref _granted) == 1)
             return;

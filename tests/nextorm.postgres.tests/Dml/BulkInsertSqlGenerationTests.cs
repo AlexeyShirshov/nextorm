@@ -714,10 +714,10 @@ public class BulkInsertSqlGenerationTests
         public EntityOperation? DeniedOperation { get; set; }
         public List<(Type Entity, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Requests.Add((entityType, operation, dataContext));
-            return DeniedOperation != operation;
+            return DeniedOperation == operation;
         }
     }
 
@@ -750,10 +750,10 @@ public class BulkInsertSqlGenerationTests
     {
         public List<(Type Entity, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Requests.Add((entityType, operation, dataContext));
-            return operation != EntityOperation.Select || !denySelect;
+            return operation == EntityOperation.Select && denySelect;
         }
     }
 

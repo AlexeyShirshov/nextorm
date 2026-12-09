@@ -69,10 +69,10 @@ public sealed class SqliteShardingLiveTests : IDisposable
         public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
         public int CommandsExecuted { get; private set; }
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Requests.Add((entityType, operation, dataContext));
-            return Allowed;
+            return !Allowed;
         }
 
         public void CommandExecuted(CommandEventData eventData, DbCommand command, TimeSpan elapsed)

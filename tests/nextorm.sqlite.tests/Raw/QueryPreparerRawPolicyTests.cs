@@ -77,10 +77,10 @@ public sealed class QueryPreparerRawPolicyTests
         public bool Allowed { get; set; } = true;
         public int Calls { get; private set; }
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Calls++;
-            return Allowed;
+            return !Allowed;
         }
     }
 

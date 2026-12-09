@@ -557,10 +557,10 @@ public sealed class BulkInsertAccessOrderingTests
 
         public List<(Type Entity, EntityOperation Operation, IDataContext Context)> Requests { get; } = [];
 
-        public bool IsAllowed(Type entityType, EntityOperation operation, IDataContext dataContext)
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
         {
             Requests.Add((entityType, operation, dataContext));
-            return Allowed && operation != DeniedOperation;
+            return !Allowed || operation == DeniedOperation;
         }
     }
 }

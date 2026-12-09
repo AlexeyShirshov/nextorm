@@ -1033,7 +1033,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // Entity access is entirely off when no interceptor is registered: no requirements are
         // collected, compared or demanded, so the disabled state costs nothing on the hot path.
         var dynamicAccessEnabled = _context is DataContext { HasEntityAccessPolicy: true };
-        var entityAccessEnabled = DataContext.StaticEntityAccessPolicy is not null || dynamicAccessEnabled;
+        var entityAccessEnabled = DataContext.StaticEntityAccessPolicies is { Length: > 0 } || dynamicAccessEnabled;
 
         // D201-3 pre-preparation reuse. Verify the fresh descriptor before applying any stored state:
         // a normalized key built after applying the owner's fields cannot prove they belonged to the caller.
@@ -1332,7 +1332,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 InvocationGrant = deferredBulkGrant,
             };
 
-            if (DataContext.StaticEntityAccessPolicy is not null)
+            if (DataContext.StaticEntityAccessPolicies is { Length: > 0 })
                 compiledQuery.StaticAccess.Demand(_context, accessRequirements);
 
             // Attach the policy the planning dialect resolved and, when the statement is planner-rendered,

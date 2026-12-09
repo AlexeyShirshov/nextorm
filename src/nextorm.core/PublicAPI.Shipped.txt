@@ -1402,6 +1402,8 @@ NextORM.Core.DataContext.GetFrom(System.Type! srcType, NextORM.Core.QueryCommand
 NextORM.Core.DataContext.GetPhysicalTableName<TEntity>(NextORM.Core.MappingVariant variant = default(NextORM.Core.MappingVariant)) -> NextORM.Core.PhysicalTableName
 NextORM.Core.DataContext.GetPreparedQueryCommand<TResult>(NextORM.Core.QueryCommand<TResult>! queryCommand, bool createEnumerator, bool storeInCache, NextORM.Core.PreparedCommandCache cache, System.Threading.CancellationToken cancellationToken) -> NextORM.Core.IPreparedQueryCommand<TResult>!
 NextORM.Core.DataContext.GetPreparedQueryCommand<TResult>(NextORM.Core.QueryCommand<TResult>! queryCommand, bool createEnumerator, bool storeInCache, System.Threading.CancellationToken cancellationToken) -> NextORM.Core.IPreparedQueryCommand<TResult>!
+NextORM.Core.DataContext.IsAllowed(System.Type! entityType, NextORM.Core.EntityOperation operation) -> bool
+NextORM.Core.DataContext.IsAllowed<TResult>(NextORM.Core.QueryCommand<TResult>! query) -> bool
 NextORM.Core.DataContext.KeywordCase.get -> NextORM.Core.KeywordCase
 NextORM.Core.DataContext.LogSensitiveData.get -> bool
 NextORM.Core.DataContext.Logger.get -> Microsoft.Extensions.Logging.ILogger?
@@ -2087,7 +2089,7 @@ NextORM.Core.IDateConversionRenderer.Render(string! name, System.Collections.Gen
 NextORM.Core.IDistinctOnRenderer
 NextORM.Core.IDistinctOnRenderer.Render(System.Collections.Generic.IReadOnlyList<string!>! columns, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
 NextORM.Core.IEntityAccessPolicy
-NextORM.Core.IEntityAccessPolicy.IsAllowed(System.Type! entityType, NextORM.Core.EntityOperation operation, NextORM.Core.IDataContext! dataContext) -> bool
+NextORM.Core.IEntityAccessPolicy.IsDenied(System.Type! entityType, NextORM.Core.EntityOperation operation, NextORM.Core.IDataContext! dataContext) -> bool
 NextORM.Core.IEntityMetadata
 NextORM.Core.IEntityMetadata.DynamicColumnsStore.get -> NextORM.Core.IPropertyMetadata?
 NextORM.Core.IEntityMetadata.Filters.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IQueryFilterMetadata!>!
@@ -4417,6 +4419,7 @@ NextORM.Core.QueryCommand<TResult>.Intersect<T>(NextORM.Core.QueryCommand<T>! qu
 NextORM.Core.QueryCommand<TResult>.Intersect<TEntity>(System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! selector) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.IntersectAll<T>(NextORM.Core.QueryCommand<T>! queryCommand) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.IntersectAll<TEntity>(System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! selector) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.IsAllowed() -> bool
 NextORM.Core.QueryCommand<TResult>.Last() -> TResult
 NextORM.Core.QueryCommand<TResult>.Last(params System.ReadOnlySpan<object?> params) -> TResult
 NextORM.Core.QueryCommand<TResult>.LastAsync(System.Threading.CancellationToken cancellationToken, params object![]! params) -> System.Threading.Tasks.Task<TResult>!
@@ -6244,8 +6247,10 @@ static NextORM.Core.CreateTableAsClause.operator ==(NextORM.Core.CreateTableAsCl
 static NextORM.Core.CreateTableOptions.operator !=(NextORM.Core.CreateTableOptions? left, NextORM.Core.CreateTableOptions? right) -> bool
 static NextORM.Core.CreateTableOptions.operator ==(NextORM.Core.CreateTableOptions? left, NextORM.Core.CreateTableOptions? right) -> bool
 static NextORM.Core.DataContext.ApplyProcedureParameterMetadata(System.Data.Common.DbParameter! dbParameter, NextORM.Core.ProcedureParameter parameter) -> System.Data.Common.DbParameter!
-static NextORM.Core.DataContext.ConfigureEntityAccessPolicy(NextORM.Core.IEntityAccessPolicy? policy) -> void
+static NextORM.Core.DataContext.ClearEntityAccessPolicies() -> void
+static NextORM.Core.DataContext.ConfigureEntityAccessPolicy(NextORM.Core.IEntityAccessPolicy! policy) -> void
 static NextORM.Core.DataContext.ConfigureRawSqlPolicy(bool disallowRawSql) -> void
+static NextORM.Core.DataContext.RemoveEntityAccessPolicies<T>() -> void
 static NextORM.Core.DataContextCache.CacheSlidingExpiration.get -> System.TimeSpan
 static NextORM.Core.DataContextCache.CacheSlidingExpiration.set -> void
 static NextORM.Core.DataContextCache.Clear() -> void

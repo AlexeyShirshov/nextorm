@@ -134,6 +134,9 @@ internal static class ShardQueryExecution
                 await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
+                    // WaitAsync can still grant the slot when Release races the cancellation, so a
+                    // queued group must re-check the token before any work starts.
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (tryRunGroup is not null && await tryRunGroup(group, cancellationToken).ConfigureAwait(false))
                         return;
 

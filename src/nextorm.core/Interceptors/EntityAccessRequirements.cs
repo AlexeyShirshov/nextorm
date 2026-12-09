@@ -12,6 +12,9 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
         _opaque = collector.Opaque;
     }
 
+    /// <summary>The required `(entityType, operation)` pairs, in collection order.</summary>
+    internal (Type Entity, EntityOperation Operation)[] Pairs => _pairs;
+
     public bool Equals(EntityAccessRequirements? other)
         => other is not null && _opaque == other._opaque && _pairs.AsSpan().SequenceEqual(other._pairs);
 
@@ -76,24 +79,33 @@ internal sealed class EntityAccessRequirements : IEquatable<EntityAccessRequirem
         // governed by the process-wide raw SQL policy, not by entity access: only the established
         // pairs are demanded here.
 
-        foreach (var (entity, operation) in requirements._pairs)
-            foreach (var interceptor in interceptors)
-                if (!interceptor.IsAllowed(entity, operation, context))
-                    throw new UnauthorizedAccessException($"Entity access denied: {operation} on '{entity.FullName}'.");
+        if (FirstDenied(context, interceptors, requirements) is { } denied)
+            throw new UnauthorizedAccessException($"Entity access denied: {denied.Operation} on '{denied.Entity.FullName}'.");
     }
 
-    /// <summary>Demands the process-wide static policy once for a plan's requirements.</summary>
+    private static (Type Entity, EntityOperation Operation)? FirstDenied(
+        IDataContext context, IEntityAccessPolicy[] interceptors, EntityAccessRequirements requirements)
+    {
+        foreach (var (entity, operation) in requirements._pairs)
+            foreach (var interceptor in interceptors)
+                if (interceptor.IsDenied(entity, operation, context))
+                    return (entity, operation);
+        return null;
+    }
+
+    /// <summary>Demands every process-wide static policy once for a plan's requirements.</summary>
     internal static void DemandStatic(IDataContext context, EntityAccessRequirements? requirements)
     {
-        var policy = DataContext.StaticEntityAccessPolicy;
-        if (policy is null)
+        var policies = DataContext.StaticEntityAccessPolicies;
+        if (policies is null or { Length: 0 })
             return;
         if (requirements is null)
             throw new UnauthorizedAccessException("Entity access denied: SQL operation provenance cannot be established.");
 
         foreach (var (entity, operation) in requirements._pairs)
-            if (!policy.IsAllowed(entity, operation, context))
-                throw new UnauthorizedAccessException($"Entity access denied: {operation} on '{entity.FullName}'.");
+            foreach (var policy in policies)
+                if (policy.IsDenied(entity, operation, context))
+                    throw new UnauthorizedAccessException($"Entity access denied: {operation} on '{entity.FullName}'.");
     }
 
     /// <summary>
