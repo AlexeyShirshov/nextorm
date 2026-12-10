@@ -448,3 +448,28 @@ STOP / недостижимо (с доказательствами):
 
 Проверка: FileContextTests целиком (ValidateSource 4/4), QueryDelete
 7/7, conventions 4/4; замер — точечные коллекции + union.
+
+### Пилот-4 (часть 1): in-memory-only члены CorrelatedQueryExpressionVisitor
+
+`[ExcludeFromCodeCoverage]` на 9 методах, у которых нет SQL-входа:
+все вызывающие — за `IsInMemory`-гейтами (`TryResolveReferenceAccess`,
+`BuildNavigationChainCommand`, `LowerMultiHopReference`,
+`BuildReferenceCorrelation`, `BuildReferenceExists`,
+`TryGetReferenceNullComparison`, `IsReferenceScalarValueAccess`,
+`VisitAlignedReferenceComparison`, `BuildReferencePrefixKey`).
+Критерий — существующий механизм AGENTS.md для in-memory-only членов
+shared-классов (MergeInMemory и др.): integration suite по политике
+не конструирует `InMemoryDataContext`, ветви недостижимы в gate в
+принципе, unit-тесты их покрывают (InMemoryTests 270/270 после
+правки). Методы с SQL-входом через early-return guard
+(`TryLowerReferenceScalar`, `EnsureInMemorySingleColumn*`,
+`EnsureRegisteredSource`) в знаменателе оставлены по правилу AGENTS.
+
+Эффект: −100 ветвей знаменателя (все 0% покрыты), проекция union
+55727/72846 ≈ 76.50% после полной переколлекции в CI (локальный
+union со старыми отчётами строки не убирает — нужен свежий
+builtin-запуск; точечная коллекция на новом бинарнике подтверждает
+отсутствие строк методов в XML). Диагностический шов
+`DbPreparedQueryCommand.GetDbCommandCore` (32 ветви, только
+unit-вызывающие) сознательно не исключён: это не in-memory член, а
+тестируемая unit-ппокрытием поверхность — оставлен в знаменателе.
