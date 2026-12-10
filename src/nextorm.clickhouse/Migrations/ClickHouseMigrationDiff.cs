@@ -15,13 +15,15 @@ internal static class ClickHouseMigrationDiff
     /// The limit is 1,048,576 UTF-16 code units.</param>
     /// <param name="models">The full target set of ordinary, non-sharded model types.</param>
     /// <param name="requireEmptyTables">The caller ensures affected tables remain empty through application.</param>
+    /// <param name="mappingVariant">An explicit variant, or null to resolve each model as before.</param>
     /// <returns>Up SQL and the complete target snapshot, or no value when the schema is unchanged.</returns>
     /// <exception cref="NotSupportedException">The transition is outside the supported additive scope.</exception>
     /// <exception cref="JsonException">The previous snapshot is not valid JSON for this schema.</exception>
     /// <exception cref="ArgumentException">The previous snapshot exceeds the size limit.</exception>
     internal static (string Sql, string Snapshot)? Generate(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool requireEmptyTables = false)
-        => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables);
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool requireEmptyTables = false,
+        MappingVariant? mappingVariant = null)
+        => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables, mappingVariant);
 
     /// <summary>Generates only table and ordinary column removals for a managed ClickHouse schema.</summary>
     /// <param name="options">The application's mapping options.</param>
@@ -32,12 +34,46 @@ internal static class ClickHouseMigrationDiff
         DataContextBuilder options, string previousSnapshot, params Type[] models)
         => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
 
+    internal static (string Sql, string Snapshot)? GenerateRemovalsCore(
+        DataContextBuilder options, string previousSnapshot, Type[] models, MappingVariant? mappingVariant)
+        => GenerateCore(options, previousSnapshot, models, removalsOnly: true, requireEmptyTables: false, mappingVariant);
+
+    internal const string BucketTemplate = "bucket_${BUCKET}";
+
+    internal static (string GlobalSql, string BucketSql, string Snapshot) GenerateMixed(
+        DataContextBuilder options, string previousSnapshot, Type globalModel, Type bucketModel,
+        MappingVariant bucketVariant, string bucketSchema)
+    {
+        var global = ClickHouseMigrationSchema.Project(globalModel, options);
+        var bucket = ClickHouseMigrationSchema.Project(bucketModel, options, bucketVariant);
+        if (global.Schema.Length != 0 || bucket.Schema != bucketSchema)
+            throw new NotSupportedException("Mixed ClickHouse history requires a model in the connection database and a matching bucket-local model.");
+        if (ClickHouseMigrationSchema.CreateTable(bucket).Contains('$'))
+            throw new NotSupportedException("Mixed ClickHouse history does not support dollar signs in bucket identifiers.");
+        var bucketStatements = new List<string>();
+        var result = GenerateProjected(previousSnapshot, [bucket with { Schema = BucketTemplate }, global],
+            removalsOnly: false, requireEmptyTables: false, bucketStatements)!.Value;
+        return (result.Sql, "-- +goose NO TRANSACTION\n-- +goose Up\n-- +goose envsub on\n" + string.Join("\n", bucketStatements)
+            + "\n-- +goose envsub off\n", result.Snapshot);
+    }
+
     private static (string Sql, string Snapshot)? GenerateCore(
-        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false)
+        DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
+        MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
         ArgumentNullException.ThrowIfNull(models);
+        var desired = models.Select(model => ClickHouseMigrationSchema.Project(model, options, mappingVariant))
+            .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
+        return GenerateProjected(previousSnapshot, desired, removalsOnly, requireEmptyTables);
+    }
+
+    private static (string Sql, string Snapshot)? GenerateProjected(
+        string previousSnapshot, MigrationTable[] desired, bool removalsOnly, bool requireEmptyTables,
+        List<string>? bucketStatements = null)
+    {
+        ArgumentNullException.ThrowIfNull(previousSnapshot);
         if (previousSnapshot.Length > MaxSnapshotLength)
             throw new ArgumentException("ClickHouse snapshot exceeds 1,048,576 UTF-16 code units.", nameof(previousSnapshot));
 
@@ -49,10 +85,10 @@ internal static class ClickHouseMigrationDiff
             || provider.GetString() != "clickhouse" || !root.TryGetProperty("Tables", out var tables))
             throw new JsonException("Expected a ClickHouse migration snapshot.");
         var previous = tables.Deserialize<MigrationTable[]>();
-        var desired = models.Select(model => ClickHouseMigrationSchema.Project(model, options))
-            .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
         var oldByName = Index(previous, allowEmpty: removalsOnly);
         var newByName = Index(desired, allowEmpty: removalsOnly);
+        if (bucketStatements is not null && !oldByName.ContainsKey((BucketTemplate, desired[0].Table)))
+            throw new NotSupportedException("Mixed ClickHouse history requires an existing bucket template in the previous snapshot.");
         var statements = new List<string>();
 
         var hasReplacement = false;
@@ -125,9 +161,9 @@ internal static class ClickHouseMigrationDiff
                 {
                     if (!requireEmptyTables)
                         throw new NotSupportedException($"ClickHouse cannot add required column {tableName}.{ClickHouseMigrationSchema.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type.");
-                    statements.Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
+                    StatementsFor(old).Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
                 }
-                statements.Add($"ALTER TABLE {tableName} ADD COLUMN {ClickHouseMigrationSchema.Define(added)};");
+                StatementsFor(old).Add($"ALTER TABLE {tableName} ADD COLUMN {ClickHouseMigrationSchema.Define(added)};");
             }
         }
 
@@ -135,15 +171,20 @@ internal static class ClickHouseMigrationDiff
         {
             if (removalsOnly)
                 throw new NotSupportedException($"ClickHouse removal migration cannot add table '{table.Table}'.");
-            statements.Add(ClickHouseMigrationSchema.CreateTable(table));
+            StatementsFor(table).Add(ClickHouseMigrationSchema.CreateTable(table));
         }
 
         if (hasReplacement && statements.Count != 2)
             throw new NotSupportedException("ClickHouse reviewable column replacement must be the only transition in the migration.");
 
+        if (bucketStatements is not null && (statements.Count == 0 || bucketStatements.Count == 0))
+            throw new NotSupportedException("Mixed ClickHouse history requires changes in both connection-database and bucket scope.");
         return statements.Count == 0 ? null
             : ("-- +goose NO TRANSACTION\n-- +goose Up\n" + string.Join("\n", statements) + "\n",
                 JsonSerializer.Serialize(new { Provider = "clickhouse", Tables = desired }) + "\n");
+
+        List<string> StatementsFor(MigrationTable table)
+            => bucketStatements is not null && table.Schema == BucketTemplate ? bucketStatements : statements;
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

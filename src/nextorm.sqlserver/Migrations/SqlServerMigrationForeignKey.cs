@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Data.SqlClient;
+using NextORM.Core;
 
 namespace NextORM.SqlServer;
 
@@ -15,6 +17,41 @@ public sealed record SqlServerMigrationForeignKey(string Name, string DependentS
 
 internal static class SqlServerMigrationForeignKeys
 {
+    internal static void RejectCrossDatabase(DataContextBuilder options, Type[] models, SqlServerMigrationForeignKey key)
+    {
+        if (options.ShardTopology is not { PlacementMode: BucketPlacementMode.SchemaPerBucket } topology)
+            return;
+
+        string? dependentDatabase = null;
+        string? principalDatabase = null;
+        foreach (var model in models)
+        {
+            var variant = options.EntityVariantResolver.Resolve(model);
+            if (variant == MappingVariant.Default)
+                continue;
+
+            var table = SqlServerMigrationSchema.Project(model, options, variant);
+            var isDependent = table.Schema == key.DependentSchema && table.Table == key.DependentTable;
+            var isPrincipal = table.Schema == key.PrincipalSchema && table.Table == key.PrincipalTable;
+            if ((!isDependent && !isPrincipal) || !topology.TryGetHost(new TopologyContext(variant, CommandKind.Write), out var host))
+                continue;
+
+            // Different database names prove separation even when the shard host is shared.
+            var connection = new SqlConnectionStringBuilder(host.ConnectionString);
+            var database = connection.InitialCatalog;
+            if (isDependent)
+                dependentDatabase = database;
+            if (isPrincipal)
+                principalDatabase = database;
+        }
+
+        if (!string.IsNullOrEmpty(dependentDatabase) && !string.IsNullOrEmpty(principalDatabase)
+            && !string.Equals(dependentDatabase, principalDatabase, StringComparison.Ordinal))
+            throw new NotSupportedException($"SQL Server cross-database foreign key '{key.Name}' from "
+                + $"'{key.DependentSchema}.{key.DependentTable}.{key.DependentColumn}' to "
+                + $"'{key.PrincipalSchema}.{key.PrincipalTable}.{key.PrincipalColumn}' is not supported.");
+    }
+
     internal static SqlServerMigrationForeignKey[] Add(MigrationTable[] tables, SqlServerMigrationForeignKey[] previous,
         SqlServerMigrationForeignKey? requested, List<string> statements)
     {

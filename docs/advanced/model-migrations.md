@@ -431,3 +431,79 @@ Keep the shared Initial SQL in the bucket directory and save the target snapshot
 outside both SQL directories. Apply the public script once with a dedicated public journal.
 Then apply the bucket script to each provisioned bucket with the validated `BUCKET` value
 and its own journal, as shown above. Do not point one Goose journal at both directories.
+
+## Share one MySQL or MariaDB Initial across bucket databases
+
+For one schema-per-bucket model, call `MySqlMigrationHistory.GenerateBucketInitial` (or
+`MariaDbMigrationHistory.GenerateBucketInitial` for MariaDB) with a representative bucket ID.
+Save the returned SQL and snapshot as `1_initial.sql` and `1_initial.snapshot.json` in the
+respective shared directories. The bucket ID selects mapping metadata; neither that ID nor the
+owner is stored in the artifacts. Projecting the same unchanged model for another bucket against
+the shared snapshot returns `null`. This mode supports only Initial, not Down or removals.
+
+Provision each bucket database (for example `bucket_52`) beforehand; the generator does not
+create databases or connect to a server. The shared SQL templates the database name as
+`bucket_${BUCKET}` and enables goose `envsub` only around the templated statement. Validate
+`BUCKET` as a canonical nonnegative 32-bit integer immediately before invoking goose, exactly as
+in the PostgreSQL snippet above, and use a separate goose journal per bucket database with the
+same migration directory. Use the goose `mysql` driver for both MySQL and MariaDB, and keep
+MySQL and MariaDB snapshots separate: they carry different provider tags.
+
+For separate per-bucket histories, call `GenerateForVariant` with an explicit `MappingVariant`
+for the bucket. Ordinary `Generate` refuses a sharded model instead of emitting an unbucketed
+table: select the variant, bucket or mixed entry point explicitly.
+
+### Generate a mixed connection-database and bucket upgrade
+
+Call `GenerateMixedBucketUpgrade` with the previous version, its shared snapshot path, a
+representative bucket ID, and the connection-database and bucket model types. The global model
+must map to the connection database (no schema); the bucket model must map to its bucket
+database. Both scopes must have additive changes. The method returns the next version, two Up
+scripts and one target snapshot; it does not write files or connect to a database. Save both
+scripts in separate goose directories, apply the connection-database script once with its own
+journal, then apply the templated bucket script to each provisioned bucket database with the
+validated `BUCKET` value and its own journal.
+
+A foreign key whose dependent and principal tables land in different bucket databases is
+refused before any artifact is produced: MySQL and MariaDB foreign keys cannot cross databases.
+
+## Share one SQL Server Initial across bucket schemas
+
+For one schema-per-bucket model, call `SqlServerMigrationHistory.GenerateBucketInitial` with a
+representative bucket ID and save the artifacts as above. The template schema is
+`[bucket_${BUCKET}]`; provision each bucket schema beforehand. The `GenerateForVariant`,
+ordinary-generation guard and mixed-upgrade rules are the same as for MySQL, except that the
+global model maps to `dbo`.
+
+A foreign key between tables whose bucket shards resolve to different databases is refused
+before generation; verify the shard connection strings name the intended databases, because two
+schemas on one shard database remain a valid single-database foreign key.
+
+## Share one ClickHouse Initial across bucket databases
+
+For one schema-per-bucket model, call `ClickHouseMigrationHistory.GenerateBucketInitial` with a
+representative bucket ID and save the artifacts as above. The template database is
+``bucket_${BUCKET}``; provision each bucket database beforehand. The generated scripts carry
+`-- +goose NO TRANSACTION`, as ordinary ClickHouse migrations do. The `GenerateForVariant`,
+ordinary-generation guard and mixed-upgrade rules are the same as for MySQL, except that the
+global model maps to the connection database (no schema).
+
+ClickHouse has no physical foreign keys in any mode: ordinary generation never emits one, and
+`GenerateWithForeignKey` always refuses with a concrete diagnostic, without touching history.
+
+## Share one SQLite Initial across bucket tables
+
+SQLite has no per-bucket schemas inside one database file. The supported bucket placement is
+`BucketPlacementMode.TableSuffix`: each bucket's tables live in `main` with a numeric suffix,
+for example `ledger_entries_52`. For one table-suffix model, call
+`SqliteMigrationHistory.GenerateBucketInitial` with a representative bucket ID. The shared SQL
+templates the table name as `ledger_entries_${BUCKET}` and enables goose `envsub` only around
+that statement. Apply it once per bucket into the same database file, validating `BUCKET` as a
+canonical nonnegative 32-bit integer immediately before invoking goose and using a separate
+goose journal (`-table`) per bucket, so a repeat run for the same bucket is a no-op.
+
+Configuring `BucketPlacementMode.SchemaPerBucket` for SQLite bucket generation is refused with
+an explicit diagnostic naming the table-suffix placement; it is never silently mapped to a
+non-bucket table. `GenerateForVariant` with a bucket variant and
+`GenerateMixedBucketUpgrade` (a `main` model plus a suffixed bucket model) follow the same
+rules as the other providers.

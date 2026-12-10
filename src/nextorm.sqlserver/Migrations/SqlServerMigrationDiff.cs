@@ -31,13 +31,42 @@ internal static class SqlServerMigrationDiff
         DataContextBuilder options, string previousSnapshot, params Type[] models)
         => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
 
+    internal const string BucketTemplate = "bucket_${BUCKET}";
+
+    internal static (string GlobalSql, string BucketSql, string Snapshot) GenerateMixed(
+        DataContextBuilder options, string previousSnapshot, Type globalModel, Type bucketModel,
+        MappingVariant bucketVariant, string bucketSchema)
+    {
+        var global = SqlServerMigrationSchema.Project(globalModel, options);
+        var bucket = SqlServerMigrationSchema.Project(bucketModel, options, bucketVariant);
+        if (global.Schema != "dbo" || bucket.Schema != bucketSchema)
+            throw new NotSupportedException("Mixed SQL Server history requires a dbo model and a matching bucket-local model.");
+        if (SqlServerMigrationSchema.CreateTable(bucket).Contains('$'))
+            throw new NotSupportedException("Mixed SQL Server history does not support dollar signs in bucket identifiers.");
+        var bucketStatements = new List<string>();
+        var result = GenerateProjected(previousSnapshot, [bucket with { Schema = BucketTemplate }, global],
+            removalsOnly: false, requireEmptyTables: false, foreignKey: null, bucketStatements)!.Value;
+        return (result.Sql, "-- +goose Up\n-- +goose envsub on\n" + string.Join("\n", bucketStatements)
+            + "\n-- +goose envsub off\n", result.Snapshot);
+    }
+
     internal static (string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
-        SqlServerMigrationForeignKey? foreignKey = null)
+        SqlServerMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
         ArgumentNullException.ThrowIfNull(models);
+        var desired = models.Select(model => SqlServerMigrationSchema.Project(model, options, mappingVariant))
+            .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
+        return GenerateProjected(previousSnapshot, desired, removalsOnly, requireEmptyTables, foreignKey);
+    }
+
+    private static (string Sql, string Snapshot)? GenerateProjected(
+        string previousSnapshot, MigrationTable[] desired, bool removalsOnly, bool requireEmptyTables,
+        SqlServerMigrationForeignKey? foreignKey, List<string>? bucketStatements = null)
+    {
+        ArgumentNullException.ThrowIfNull(previousSnapshot);
         if (previousSnapshot.Length > MaxSnapshotLength)
             throw new ArgumentException("SQL Server snapshot exceeds 1,048,576 UTF-16 code units.", nameof(previousSnapshot));
 
@@ -49,10 +78,10 @@ internal static class SqlServerMigrationDiff
             || provider.GetString() != "sqlserver" || !root.TryGetProperty("Tables", out var tables))
             throw new JsonException("Expected a SQL Server migration snapshot.");
         var previous = tables.Deserialize<MigrationTable[]>();
-        var desired = models.Select(model => SqlServerMigrationSchema.Project(model, options))
-            .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
         var oldByName = Index(previous, allowEmpty: removalsOnly);
         var newByName = Index(desired, allowEmpty: removalsOnly);
+        if (bucketStatements is not null && !oldByName.ContainsKey((BucketTemplate, desired[0].Table)))
+            throw new NotSupportedException("Mixed SQL Server history requires an existing bucket template in the previous snapshot.");
         var statements = new List<string>();
 
         var hasReplacement = false;
@@ -127,9 +156,9 @@ internal static class SqlServerMigrationDiff
                 {
                     if (!requireEmptyTables)
                         throw new NotSupportedException($"Cannot add required column {tableName}.{SqlServerMigrationSchema.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type.");
-                    statements.Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
+                    StatementsFor(old).Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
                 }
-                statements.Add($"ALTER TABLE {tableName} ADD {SqlServerMigrationSchema.Define(added)};");
+                StatementsFor(old).Add($"ALTER TABLE {tableName} ADD {SqlServerMigrationSchema.Define(added)};");
             }
         }
 
@@ -137,7 +166,7 @@ internal static class SqlServerMigrationDiff
         {
             if (removalsOnly)
                 throw new NotSupportedException($"SQL Server removal migration cannot add table '{table.Table}'.");
-            statements.Add(SqlServerMigrationSchema.CreateTable(table));
+            StatementsFor(table).Add(SqlServerMigrationSchema.CreateTable(table));
         }
 
         if (hasReplacement && statements.Count != 2)
@@ -147,9 +176,14 @@ internal static class SqlServerMigrationDiff
             ? keys.Deserialize<SqlServerMigrationForeignKey[]>() ?? throw new JsonException("Expected SQL Server foreign keys.")
             : [];
         var targetKeys = SqlServerMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements);
+        if (bucketStatements is not null && (statements.Count == 0 || bucketStatements.Count == 0))
+            throw new NotSupportedException("Mixed SQL Server history requires changes in both dbo and bucket scope.");
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
                 SqlServerMigrationForeignKeys.Snapshot(desired, targetKeys));
+
+        List<string> StatementsFor(MigrationTable table)
+            => bucketStatements is not null && table.Schema == BucketTemplate ? bucketStatements : statements;
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

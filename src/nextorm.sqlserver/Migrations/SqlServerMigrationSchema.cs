@@ -6,10 +6,12 @@ namespace NextORM.SqlServer;
 
 internal static class SqlServerMigrationSchema
 {
-    internal static MigrationTable Project(Type type, DataContextBuilder options)
+    internal static MigrationTable Project(Type type, DataContextBuilder options, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var variant = options.EntityVariantResolver.Resolve(type);
+        if (mappingVariant is null && options.EntityVariantResolver is IShardRouter router && router.IsSharded(type))
+            throw new NotSupportedException($"SQL Server generation for sharded model '{type.Name}' requires an explicit bucket variant: use GenerateForVariant, GenerateBucketInitial, or GenerateMixedBucketUpgrade instead of ordinary Generate.");
+        var variant = mappingVariant ?? options.EntityVariantResolver.Resolve(type);
         var metadata = options.EntityMetadataProvider.GetMetadata(type, in variant);
         if (metadata.TableName is not { Length: > 0 } table
             || metadata.DynamicColumnsStore is not null)

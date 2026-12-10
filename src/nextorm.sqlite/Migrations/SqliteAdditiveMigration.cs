@@ -31,13 +31,42 @@ public static class SqliteAdditiveMigration
         DataContextBuilder options, string previousSnapshot, params Type[] models)
         => GenerateCore(options, previousSnapshot, models, removalsOnly: true);
 
+    internal static (string GlobalSql, string BucketSql, string Snapshot) GenerateMixed(
+        DataContextBuilder options, string previousSnapshot, Type globalModel, Type bucketModel,
+        MappingVariant bucketVariant)
+    {
+        var global = SqliteInitialMigration.Project(globalModel, options);
+        var bucketBase = SqliteInitialMigration.Project(bucketModel, options, MappingVariant.Default);
+        var bucketConcrete = SqliteInitialMigration.Project(bucketModel, options, bucketVariant);
+        if (global.Schema != "main" || !string.Equals(bucketConcrete.Table, bucketBase.Table + "_" + bucketVariant.Key, StringComparison.Ordinal))
+            throw new NotSupportedException("Mixed SQLite history requires a main-schema model and a matching table-suffix bucket-local model.");
+        if (SqliteInitialMigration.CreateTable(bucketConcrete).Contains('$'))
+            throw new NotSupportedException("Mixed SQLite history does not support dollar signs in bucket identifiers.");
+        var templateTable = bucketBase.Table + "_${BUCKET}";
+        var bucketStatements = new List<string>();
+        var result = GenerateProjected(previousSnapshot, [bucketConcrete with { Table = templateTable }, global],
+            removalsOnly: false, requireEmptyTables: false, requestedKey: null, bucketStatements, templateTable)!.Value;
+        return (result.Sql, "-- +goose Up\n-- +goose envsub on\n" + string.Join("\n", bucketStatements)
+            + "\n-- +goose envsub off\n", result.Snapshot);
+    }
+
     internal static (string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
-        SqliteMigrationForeignKey? requestedKey = null)
+        SqliteMigrationForeignKey? requestedKey = null, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(previousSnapshot);
         ArgumentNullException.ThrowIfNull(models);
+        var desired = models.Select(model => SqliteInitialMigration.Project(model, options, mappingVariant))
+            .OrderBy(table => table.Table, StringComparer.Ordinal).ToArray();
+        return GenerateProjected(previousSnapshot, desired, removalsOnly, requireEmptyTables, requestedKey);
+    }
+
+    private static (string Sql, string Snapshot)? GenerateProjected(
+        string previousSnapshot, MigrationTable[] desired, bool removalsOnly, bool requireEmptyTables,
+        SqliteMigrationForeignKey? requestedKey, List<string>? bucketStatements = null, string? bucketTemplateTable = null)
+    {
+        ArgumentNullException.ThrowIfNull(previousSnapshot);
         if (previousSnapshot.Length > MaxSnapshotLength)
             throw new ArgumentException("SQLite snapshot exceeds 1,048,576 UTF-16 code units.", nameof(previousSnapshot));
 
@@ -48,10 +77,10 @@ public static class SqliteAdditiveMigration
         var previous = root.TryGetProperty("Tables", out var tables)
             ? tables.Deserialize<MigrationTable[]>()
             : [root.Deserialize<MigrationTable>()!];
-        var desired = models.Select(model => SqliteInitialMigration.Project(model, options))
-            .OrderBy(table => table.Table, StringComparer.Ordinal).ToArray();
         var oldByName = Index(previous, allowEmpty: removalsOnly);
         var newByName = Index(desired, allowEmpty: removalsOnly);
+        if (bucketStatements is not null && !oldByName.ContainsKey(bucketTemplateTable!))
+            throw new NotSupportedException("Mixed SQLite history requires an existing bucket template in the previous snapshot.");
         var existingKey = root.TryGetProperty("ForeignKey", out var keyElement)
             ? keyElement.Deserialize<SqliteMigrationForeignKey>() ?? throw new JsonException("Expected a SQLite foreign key object.")
             : null;
@@ -131,9 +160,9 @@ public static class SqliteAdditiveMigration
                 {
                     if (!requireEmptyTables)
                         throw new NotSupportedException($"SQLite additive migration requires a nullable non-key column when existing rows are possible: '{old.Table}.{added.Name}'. Cannot add required column {tableName}.{SqliteInitialMigration.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type; rebuild the table when required by SQLite.");
-                    statements.Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
+                    StatementsFor(old).Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
                 }
-                statements.Add($"ALTER TABLE {tableName} ADD COLUMN {SqliteInitialMigration.Define(added)};");
+                StatementsFor(old).Add($"ALTER TABLE {tableName} ADD COLUMN {SqliteInitialMigration.Define(added)};");
             }
         }
 
@@ -141,15 +170,20 @@ public static class SqliteAdditiveMigration
         {
             if (removalsOnly)
                 throw new NotSupportedException($"SQLite removal migration cannot add table '{table.Table}'.");
-            statements.Add(SqliteInitialMigration.CreateTable(table));
+            StatementsFor(table).Add(SqliteInitialMigration.CreateTable(table));
         }
 
         if (hasReplacement && statements.Count != 2)
             throw new NotSupportedException("Sqlite reviewable column replacement must be the only transition in the migration.");
 
+        if (bucketStatements is not null && (statements.Count == 0 || bucketStatements.Count == 0))
+            throw new NotSupportedException("Mixed SQLite history requires changes in both main and bucket scope.");
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
                 SqliteMigrationForeignKey.Snapshot(desired, existingKey));
+
+        List<string> StatementsFor(MigrationTable table)
+            => bucketStatements is not null && table.Table == bucketTemplateTable ? bucketStatements : statements;
     }
 
     internal static Dictionary<string, MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

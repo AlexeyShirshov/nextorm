@@ -9,13 +9,42 @@ internal static class MySqlMigrationDiff
     // Bound parser work for local migration artifacts without allocating a UTF-8 copy to check size.
     internal const int MaxSnapshotLength = 1024 * 1024;
 
+    internal const string BucketTemplate = "bucket_${BUCKET}";
+
+    internal static (string GlobalSql, string BucketSql, string Snapshot) GenerateMixed(
+        DataContextBuilder options, string previousSnapshot, Type globalModel, Type bucketModel,
+        MappingVariant bucketVariant, string bucketSchema, bool mariaDb)
+    {
+        var dialect = mariaDb ? "MariaDB" : "MySQL";
+        var global = MySqlMigrationSchema.Project(globalModel, options);
+        var bucket = MySqlMigrationSchema.Project(bucketModel, options, bucketVariant);
+        if (global.Schema.Length != 0 || bucket.Schema != bucketSchema)
+            throw new NotSupportedException($"Mixed {dialect} history requires a model in the connection database and a matching bucket-local model.");
+        if (MySqlMigrationSchema.CreateTable(bucket).Contains('$'))
+            throw new NotSupportedException($"Mixed {dialect} history does not support dollar signs in bucket identifiers.");
+        var bucketStatements = new List<string>();
+        var result = GenerateProjected(previousSnapshot, [bucket with { Schema = BucketTemplate }, global],
+            removalsOnly: false, mariaDb, requireEmptyTables: false, foreignKey: null, bucketStatements)!.Value;
+        return (result.Sql, "-- +goose Up\n-- +goose envsub on\n" + string.Join("\n", bucketStatements)
+            + "\n-- +goose envsub off\n", result.Snapshot);
+    }
+
     internal static (string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool mariaDb, bool requireEmptyTables = false,
-        MySqlMigrationForeignKey? foreignKey = null)
+        MySqlMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(previousSnapshot);
         ArgumentNullException.ThrowIfNull(models);
+        var desired = models.Select(model => MySqlMigrationSchema.Project(model, options, mappingVariant))
+            .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
+        return GenerateProjected(previousSnapshot, desired, removalsOnly, mariaDb, requireEmptyTables, foreignKey);
+    }
+
+    private static (string Sql, string Snapshot)? GenerateProjected(
+        string previousSnapshot, MigrationTable[] desired, bool removalsOnly, bool mariaDb, bool requireEmptyTables,
+        MySqlMigrationForeignKey? foreignKey, List<string>? bucketStatements = null)
+    {
+        ArgumentNullException.ThrowIfNull(previousSnapshot);
         if (previousSnapshot.Length > MaxSnapshotLength)
             throw new ArgumentException("MySQL snapshot exceeds 1,048,576 UTF-16 code units.", nameof(previousSnapshot));
 
@@ -27,10 +56,10 @@ internal static class MySqlMigrationDiff
             || provider.GetString() != (mariaDb ? "mariadb" : "mysql") || !root.TryGetProperty("Tables", out var tables))
             throw new JsonException(mariaDb ? "Expected a MariaDB migration snapshot." : "Expected a MySQL migration snapshot.");
         var previous = tables.Deserialize<MigrationTable[]>();
-        var desired = models.Select(model => MySqlMigrationSchema.Project(model, options))
-            .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
         var oldByName = Index(previous, allowEmpty: removalsOnly);
         var newByName = Index(desired, allowEmpty: removalsOnly);
+        if (bucketStatements is not null && !oldByName.ContainsKey((BucketTemplate, desired[0].Table)))
+            throw new NotSupportedException($"Mixed {(mariaDb ? "MariaDB" : "MySQL")} history requires an existing bucket template in the previous snapshot.");
         var statements = new List<string>();
 
         var hasReplacement = false;
@@ -108,9 +137,9 @@ internal static class MySqlMigrationDiff
                 {
                     if (!requireEmptyTables)
                         throw new NotSupportedException($"Cannot add required column {tableName}.{MySqlMigrationSchema.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type.");
-                    statements.Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
+                    StatementsFor(old).Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
                 }
-                statements.Add($"ALTER TABLE {tableName} ADD COLUMN {MySqlMigrationSchema.Define(added)};");
+                StatementsFor(old).Add($"ALTER TABLE {tableName} ADD COLUMN {MySqlMigrationSchema.Define(added)};");
             }
         }
 
@@ -118,7 +147,7 @@ internal static class MySqlMigrationDiff
         {
             if (removalsOnly)
                 throw new NotSupportedException($"MySQL removal migration cannot add table '{table.Table}'.");
-            statements.Add(MySqlMigrationSchema.CreateTable(table, foreignKey is not null));
+            StatementsFor(table).Add(MySqlMigrationSchema.CreateTable(table, foreignKey is not null));
         }
 
         if (hasReplacement && statements.Count != 2)
@@ -128,9 +157,14 @@ internal static class MySqlMigrationDiff
             ? keys.Deserialize<MySqlMigrationForeignKey[]>() ?? throw new JsonException(mariaDb ? "Expected MariaDB foreign keys." : "Expected MySQL foreign keys.")
             : [];
         var targetKeys = MySqlMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements, mariaDb);
+        if (bucketStatements is not null && (statements.Count == 0 || bucketStatements.Count == 0))
+            throw new NotSupportedException($"Mixed {(mariaDb ? "MariaDB" : "MySQL")} history requires changes in both connection-database and bucket scope.");
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
                 MySqlMigrationForeignKeys.Snapshot(desired, targetKeys, mariaDb));
+
+        List<string> StatementsFor(MigrationTable table)
+            => bucketStatements is not null && table.Schema == BucketTemplate ? bucketStatements : statements;
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

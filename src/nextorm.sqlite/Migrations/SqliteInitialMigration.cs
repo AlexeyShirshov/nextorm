@@ -19,10 +19,12 @@ public static class SqliteInitialMigration
         return (sql, JsonSerializer.Serialize(table) + "\n");
     }
 
-    internal static MigrationTable Project(Type type, DataContextBuilder options)
+    internal static MigrationTable Project(Type type, DataContextBuilder options, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var variant = options.EntityVariantResolver.Resolve(type);
+        if (mappingVariant is null && options.EntityVariantResolver is IShardRouter router && router.IsSharded(type))
+            throw new NotSupportedException($"SQLite generation for sharded model '{type.Name}' requires an explicit bucket variant: use GenerateForVariant, GenerateBucketInitial, or GenerateMixedBucketUpgrade instead of ordinary Generate.");
+        var variant = mappingVariant ?? options.EntityVariantResolver.Resolve(type);
         var metadata = options.EntityMetadataProvider.GetMetadata(type, in variant);
         if (metadata.TableName is not { Length: > 0 } table
             || (metadata.Schema is { Length: > 0 } schema && !schema.Equals("main", StringComparison.OrdinalIgnoreCase))
