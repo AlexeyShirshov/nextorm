@@ -107,7 +107,7 @@ linq2db опирается на [публичный API версии 6.5.1](http
 | In-memory-провайдер (только чтение, зарегистрированные CLR-наборы) | yes | no | partial |
 | Жизненный цикл соединения (`IConnectionManager`: переданное vs собственное, переиспользование, dispose) | yes | yes | yes |
 | Расширяемость (диалект, `[SqlFunction]`/фабрики `TvfEntityBuilder<T>`, интерцепторы, глобальные фильтры, сырой SQL; плюс **компоненты запроса** — повторно используемые структурные операторы, добавляемые третьими сторонами без friend-доступа, с сохранением кэша планов и привязки параметров) | yes (компоненты запроса) | partial (`Sql.Ext`/`Sql.Function`/интерцепторы; нет структурного контракта компонентов) | partial (интерцепторы, глобальные фильтры; нет структурного контракта компонентов) |
-| Авторизация операций над сущностями (сопоставленные типы сущностей и CRUD-операции, необходимые для SQL-команды) | yes ([`IEntityAccessPolicy`](../advanced/entity-access.md); непрозрачный SQL регулируется политикой raw SQL) | partial ([интерцепторы](https://linq2db.github.io/articles/general/interceptors.html) и [фильтры запросов](https://github.com/linq2db/linq2db/wiki/releases-and-roadmap); нужна собственная авторизация) | partial ([интерцепторы](https://learn.microsoft.com/en-us/ef/core/logging-events-diagnostics/interceptors) и [фильтры запросов](https://learn.microsoft.com/en-us/ef/core/querying/filters); нужна собственная авторизация) |
+| Политика доступа к сущностям (entity access policy) — авторизация операций над сущностями (сопоставленные типы сущностей и CRUD-операции, необходимые для SQL-команды) | yes ([`IEntityAccessPolicy`](../advanced/entity-access.md); непрозрачный SQL регулируется политикой raw SQL) | partial ([интерцепторы](https://linq2db.github.io/articles/general/interceptors.html) и [фильтры запросов](https://github.com/linq2db/linq2db/wiki/releases-and-roadmap); нужна собственная авторизация) | partial ([интерцепторы](https://learn.microsoft.com/en-us/ef/core/logging-events-diagnostics/interceptors) и [фильтры запросов](https://learn.microsoft.com/en-us/ef/core/querying/filters); нужна собственная авторизация) |
 | Запрет сырого SQL на уровне процесса | yes ([`ConfigureRawSqlPolicy`](../advanced/entity-access.md); только SQL-контексты) | partial (собственная реализация через интерцепторы; нет отдельного переключателя политики) | partial (собственная реализация через интерцепторы; нет отдельного переключателя политики) |
 | **Итого** | 80 / 5 / 2 | 40 / 32 / 15 | 27 / 33 / 26 |
 
@@ -144,6 +144,11 @@ linq2db опирается на [публичный API версии 6.5.1](http
   объявленным связям, с глобальными фильтрами на дочерних уровнях.
 - Пакет интеграции с EF Core (`nextorm.entityframeworkcore`), использующий соединение, маппинг модели и
   транзакцию EF.
+- **Политики доступа к сущностям.** `IEntityAccessPolicy` разрешает или запрещает операцию по паре
+  `(entityType, operation)` ещё до выполнения SQL и выдачи результатов — статически, на уровне процесса,
+  либо динамически на контексте (`AddEntityAccessPolicy(...)`, в том числе через DI), рядом с процессным
+  запретом сырого SQL (`ConfigureRawSqlPolicy`). В linq2db и EF Core такой точки решения нет: авторизация
+  там — собственный код в интерцепторах / фильтрах запросов. См. [«Авторизацию доступа к сущностям»](../advanced/entity-access.md).
 - **Zero-config миграция на NativeAOT.** Для проверенных провайдеров (SQLite, PostgreSQL, SQL Server,
   MySQL, MariaDB и ClickHouse) на .NET 11 `linux-x64` достаточно задать `PublishAot=true`.
   Не нужны compiled model,

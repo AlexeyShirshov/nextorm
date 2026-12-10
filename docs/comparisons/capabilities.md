@@ -106,7 +106,7 @@ from Microsoft and other maintainers; check the linked catalog for major-version
 | In-memory provider (query-only, registered CLR datasets) | yes | no | partial |
 | Connection lifecycle (`IConnectionManager`: supplied vs owned, reuse, disposal) | yes | yes | yes |
 | Extensibility (dialect, `[SqlFunction]`/`TvfEntityBuilder<T>` factories, interceptors, global query filters, raw SQL; plus **query components** — reusable structural operators added by third parties without friend access, keeping the plan cache and parameter binding) | yes (query components) | partial (`Sql.Ext`/`Sql.Function`/interceptors; no structural component contract) | partial (interceptors, global filters; no structural component contract) |
-| Entity-level operation authorization (mapped entity types and CRUD operations required by a SQL command) | yes ([`IEntityAccessPolicy`](../advanced/entity-access.md); opaque SQL governed by the raw SQL policy) | partial ([interceptors](https://linq2db.github.io/articles/general/interceptors.html) and [query filters](https://github.com/linq2db/linq2db/wiki/releases-and-roadmap); custom authorization required) | partial ([interceptors](https://learn.microsoft.com/en-us/ef/core/logging-events-diagnostics/interceptors) and [query filters](https://learn.microsoft.com/en-us/ef/core/querying/filters); custom authorization required) |
+| Entity access policy (entity-level operation authorization for mapped entity types and CRUD operations required by a SQL command) | yes ([`IEntityAccessPolicy`](../advanced/entity-access.md); opaque SQL governed by the raw SQL policy) | partial ([interceptors](https://linq2db.github.io/articles/general/interceptors.html) and [query filters](https://github.com/linq2db/linq2db/wiki/releases-and-roadmap); custom authorization required) | partial ([interceptors](https://learn.microsoft.com/en-us/ef/core/logging-events-diagnostics/interceptors) and [query filters](https://learn.microsoft.com/en-us/ef/core/querying/filters); custom authorization required) |
 | Process-wide raw SQL prohibition | yes ([`ConfigureRawSqlPolicy`](../guide/14-raw-sql.md#disable-raw-sql-execution); SQL contexts only) | partial (custom enforcement via interceptors; no dedicated policy switch) | partial (custom enforcement via interceptors; no dedicated policy switch) |
 | **Total** | 80 / 5 / 2 | 40 / 32 / 15 | 27 / 33 / 26 |
 
@@ -141,6 +141,11 @@ The matrix shows which APIs differ and which constructs both libraries cover:
   navigation, with global query filters applied to children at every level.
 - An EF Core integration package (`nextorm.entityframeworkcore`) sharing the EF connection, model mapping and
   transaction.
+- **Entity access policies.** `IEntityAccessPolicy` allows or denies each operation by `(entityType, operation)`
+  before any SQL executes or results are returned — statically, process-wide, or dynamically per context
+  (`AddEntityAccessPolicy(...)`, including via DI), alongside the process-wide raw SQL prohibition
+  (`ConfigureRawSqlPolicy`). linq2db and EF Core offer no such decision point: authorization there is custom
+  code in interceptors / query filters. See [Entity access authorization](../advanced/entity-access.md).
 - **Zero-config NativeAOT migration.** For the tested providers (SQLite, PostgreSQL, SQL Server,
   MySQL, MariaDB, and ClickHouse) on .NET 11 `linux-x64`, the only consumer change is
   `PublishAot=true`. No compiled model, precompilation step,
