@@ -391,6 +391,72 @@ public sealed class MariaDbFunctionsIntegrationTests : IDisposable
         v1.Version.Should().Be(1, "UUID() is the v1 generator and must not stand in for UUID_V4()");
     }
 
+    [Fact]
+    public void GatedFunctions_OnMariaDb122_ShouldExecute()
+    {
+        var versionText = Convert.ToString(Scalar("select version()"))!;
+        var core = versionText.Split('-')[0];
+        Assert.SkipUnless(
+            Version.TryParse(core, out var serverVersion) && serverVersion >= new Version(12, 2, 1),
+            "Requires MariaDB 12.2.1+.");
+
+        using var ctx = new MariaDbDataContext(
+            MariaDbContainer.ConnectionString, new DataContextBuilder(), new Version(12, 2, 1));
+        var e = ctx.From<IFnProbe>();
+
+        var r = e.Where(x => x.Id == 1)
+            .Select(x => new
+            {
+                Months = SqlFunctions.MySql.months_between(new DateTime(2024, 3, 15), new DateTime(2024, 1, 15)),
+                Number = SqlFunctions.MySql.to_number("100.00", "999.99")
+            })
+            .First();
+
+        r.Months.Should().BeApproximately(2.0, 0.0001);
+        r.Number.Should().BeApproximately(100.0, 0.0001);
+    }
+
+    [Fact]
+    public void ToDate_OnMariaDb122_ShouldRefuseBeforeSendingSql()
+    {
+        var versionText = Convert.ToString(Scalar("select version()"))!;
+        var core = versionText.Split('-')[0];
+        Assert.SkipUnless(
+            Version.TryParse(core, out var serverVersion) && serverVersion >= new Version(12, 2, 1),
+            "Requires MariaDB 12.2.1+.");
+
+        // to_date's floor is 12.3 (ToDateMinVersion): a 12.2-declared dialect refuses it.
+        using var ctx = new MariaDbDataContext(
+            MariaDbContainer.ConnectionString, new DataContextBuilder(), new Version(12, 2, 1));
+        var e = ctx.From<IFnProbe>();
+
+        var act = () => ctx.GetPreparedQueryCommand(
+            e.Select(_ => SqlFunctions.MySql.to_date("2023-01-02", "YYYY-MM-DD")), false, false, CancellationToken.None);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*to_date*not supported*");
+    }
+
+    [Fact]
+    public void Xxh3_OnMariaDb122_ShouldRefuseBeforeSendingSql()
+    {
+        var versionText = Convert.ToString(Scalar("select version()"))!;
+        var core = versionText.Split('-')[0];
+        Assert.SkipUnless(
+            Version.TryParse(core, out var serverVersion) && serverVersion >= new Version(12, 2, 1),
+            "Requires MariaDB 12.2.1+.");
+
+        using var ctx = new MariaDbDataContext(
+            MariaDbContainer.ConnectionString, new DataContextBuilder(), new Version(12, 2, 1));
+        var e = ctx.From<IFnProbe>();
+
+        var act = () => ctx.GetPreparedQueryCommand(
+            e.Select(_ => SqlFunctions.MySql.xxh3("abc")), false, false, CancellationToken.None);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*xxh3*not supported*");
+    }
+
     private static void AssertGatedFunctionsRefused(IDataContext ctx)
     {
         var e = ctx.From<IFnProbe>();

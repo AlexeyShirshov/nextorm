@@ -48,6 +48,22 @@ jobs:
       MIN_INTEGRATION_LINE_COVERAGE: 65
       MIN_INTEGRATION_BRANCH_COVERAGE: 75
 
+    services:
+      # PostgreSQL 19 endpoint for the version-gated supplemental collection in the integration
+      # gate below: the PG18 arms execute there through declared-version contexts, and the
+      # PG19-only COPY/JSONPath surfaces exist only on this major.
+      postgres19:
+        image: postgres:19.0
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Setup .NET
@@ -76,16 +92,22 @@ jobs:
           # The two database suites share reused Testcontainers instances and seed the same tables,
           # so they run sequentially. FileContext and WebContext are exercised separately by
           # their file and HTTP integration tests in the core test project.
-          # ReportGenerator unions the three Cobertura reports:
+          # ReportGenerator unions the four Cobertura reports:
           # dotnet-coverage merge cannot be used here — its cobertura output drops branch data
           # (covered/total branches come out as 0/0), which understates the branch gate.
           dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura -o tests/coverage/integration-builtin.cobertura.xml "dotnet test tests/nextorm.integration.tests --no-build --verbosity normal --filter-not-trait Category=Diagnostic"
           dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura -o tests/coverage/integration-extensions.cobertura.xml "dotnet test tests/nextorm.extensions.integration.tests --no-build --verbosity normal --filter-not-trait Category=Diagnostic"
           dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura -o tests/coverage/integration-file-web.cobertura.xml "dotnet test --project tests/nextorm.core.tests --no-build -- --filter-class NextORM.Core.Tests.FileContextTests --filter-class NextORM.Core.Tests.WebProvider.WebContextTests --filter-not-trait Category=Diagnostic"
+          # PG19 supplemental: the version-gated classes (PG18 arms execute here through
+          # declared-version contexts; COPY/JSONPath are PG19-only) against the postgres19
+          # service above. A single --filter carries the class ORs; --filter-not-trait cannot
+          # be combined with --filter (VSTest filter conflict), and none of these classes
+          # carry Diagnostic tests.
+          NEXTORM_POSTGRES_CONNECTION="Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=postgres" dotnet tool run dotnet-coverage collect -s coverage.integration.settings.xml -f cobertura -o tests/coverage/integration-pg19.cobertura.xml "dotnet test tests/nextorm.integration.tests --no-build --verbosity normal --filter \"FullyQualifiedName~PostgresNamedCrcLiveTests|FullyQualifiedName~PostgresCasefoldLiveTests|FullyQualifiedName~PostgresArraySortLiveTests|FullyQualifiedName~PostgresUuidV7LiveTests|FullyQualifiedName~PostgresCrcBigintLiveTests|FullyQualifiedName~PostgresInsertRowImagesLiveTests|FullyQualifiedName~PostgresDeleteRowImagesLiveTests|FullyQualifiedName~PostgresUpdateRowImagesLiveTests|FullyQualifiedName~PostgresMergeRowImagesLiveTests|FullyQualifiedName~PostgresCopyRejectLimitLiveTests|FullyQualifiedName~PostgresCopyJsonLiveTests|FullyQualifiedName~PostgresJsonPathParameterLiveTests\""
           # The in-memory provider is unit-only by policy (AGENTS.md "Tests"), so its paths are outside
           # what the live suites can or should cover; excluded from this gate's denominator only.
           dotnet tool run reportgenerator \
-            -reports:"tests/coverage/integration-builtin.cobertura.xml;tests/coverage/integration-extensions.cobertura.xml;tests/coverage/integration-file-web.cobertura.xml" \
+            -reports:"tests/coverage/integration-builtin.cobertura.xml;tests/coverage/integration-extensions.cobertura.xml;tests/coverage/integration-file-web.cobertura.xml;tests/coverage/integration-pg19.cobertura.xml" \
             -targetdir:tests/coverage/integration-report \
             -reporttypes:"Html;TextSummary" \
             -classfilters:"-NextORM.Core.InMemory*" \
