@@ -5056,24 +5056,29 @@ public partial class QueryCommand
         // changed value into the same recipe while a different instance must build its own shape. A
         // captured QueryCommand can change the rendered statement without changing this shape, so it
         // stays ineligible exactly as before.
-        if (!TryScanClosureKey(cmd, capture: true, out _, out var closures)) return null;
-        shape.Closures = closures;
+        //
+        // The capture walk performs this scan together with the token stream: one traversal collects
+        // the closure identities/handles and evaluates every publishability gate. The separate
+        // closure scan remains only in the diagnostic fingerprint walk.
         shape.HasContext = cmd._dataContext is not null;
 
         // One canonical stream is the structural identity; its hash only indexes the raw buckets. The
-        // probe keeps only the hash; publication materialises the stream once on the miss path.
+        // probe keeps only the hash and the invocation handles; publication materialises the stream
+        // and the capture slots once on the miss path.
         if (materializeTokens)
         {
-            if (!shape.TryBuildTokens()) return null;
+            if (!shape.TryBuildTokens(captureClosures: true)) return null;
         }
         else
         {
-            var fingerprint = shape.ComputeFingerprint();
+            var fingerprint = shape.ComputeFingerprint(captureClosures: true);
             if (fingerprint is null) return null;
             shape.Fingerprint = fingerprint.Value;
         }
 
-        return shape;
+        // A captured command, an unsupported constant or an unkeyed/value-list shape has no publishable
+        // recipe (the dense stream itself is a fine bucket key, but the apply/bind contract is not).
+        return shape.ScanFlags == RawScanFlags.None ? shape : null;
     }
 
     /// <summary>

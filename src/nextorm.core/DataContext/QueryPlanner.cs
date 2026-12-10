@@ -1041,6 +1041,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // by ACTUAL INSTANCE identity of the context's QueryCache.AnyCommand — never by IsPrepared,
         // TResult or command shape.
         QueryCommand.RawShape? recipeShape = null;
+        // The verified raw candidate whose prepared state this invocation adopted. Its invocation
+        // binder can fill the values from the probe's closure handles instead of re-walking the staged
+        // prepared expressions, but only while the normalized lookup selects the same holder.
+        QueryPlanStore.RawCandidate? rawHit = null;
         if (!queryCommand.IsPrepared
             && !queryCommand.HasEverPrepared
             && queryCommand.Cache
@@ -1099,7 +1103,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                     // Discard the adoption if the resulting key does not describe the published owner.
                     var rawGraph = queryCommand.CaptureRawGraph();
                     rawCandidate.ApplyTo(queryCommand);
-                    if (!MatchesRawPlan(queryCommand, rawCandidate.Plan))
+                    if (MatchesRawPlan(queryCommand, rawCandidate.Plan))
+                        rawHit = rawCandidate;
+                    else
                         queryCommand.DiscardStagedPreparation(rawGraph);
                 }
             }
@@ -1202,7 +1208,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             }
             else
             {
-                boundValues = ReadInvocationValues(queryCommand, hit);
+                boundValues = ReadInvocationValues(queryCommand, hit, rawHit, recipeShape);
             }
 
             if (boundValues is null)
@@ -1399,7 +1405,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                     && !queryCommand.HasUnkeyedSqlShape)
                 {
                     publishStarted = metrics?.Start(QueryPreparationEvents.Publication);
-                    if (QueryPlanStore.SetRaw(_contextType, storedKey, compiledQuery, recipeShape, queryCommand))
+                    if (QueryPlanStore.SetRaw(
+                            _contextType, storedKey, compiledQuery, recipeShape, queryCommand,
+                            @params, compiledQuery.DbCommandParams))
                     {
                         Interlocked.Increment(ref _recipePublishes);
                         metrics?.Record(QueryPreparationEvents.Publication, null, publishStarted);
@@ -1486,10 +1494,25 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
     // The statement's placeholder order is authoritative. As before, a same-count fallback is positional.
     // A count mismatch rejects this candidate for the current invocation without changing the plan.
-    private object?[]? ReadInvocationValues<TResult>(QueryCommand queryCommand, DbPreparedQueryCommand<TResult> compiledQuery)
+    private object?[]? ReadInvocationValues<TResult>(
+        QueryCommand queryCommand,
+        DbPreparedQueryCommand<TResult> compiledQuery,
+        QueryPlanStore.RawCandidate? rawHit,
+        QueryCommand.RawShape? probeShape)
     {
         var dbCommandParams = compiledQuery.DbCommandParams;
         var values = new object?[dbCommandParams.Count];
+
+        // A verified raw hit binds from the analysis handles directly: the probe carries the live
+        // closures in capture-slot order, so the values are read exactly once without walking the
+        // staged prepared expressions. Any mismatch keeps the established guarded recipe.
+        if (rawHit is { Binder: { } binder }
+            && ReferenceEquals(rawHit.Holder, compiledQuery)
+            && probeShape?.Handles is { } handles
+            && binder.TryBind(handles, values))
+        {
+            return values;
+        }
 
         if (compiledQuery.ParamRecipe is { } recipe && recipe.TryReadValues(queryCommand, dbCommandParams, values))
             return values;

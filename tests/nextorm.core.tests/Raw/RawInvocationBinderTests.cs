@@ -1,0 +1,153 @@
+using System.Data.Common;
+using System.Linq.Expressions;
+using FluentAssertions;
+using NextORM.Core;
+
+namespace NextORM.Core.Tests;
+
+/// <summary>
+/// Phase-2c coverage: the raw capture walk records the publication capture slots and the live
+/// invocation handles, and a verified raw hit binds the values from those slots instead of walking the
+/// staged prepared expressions.
+/// </summary>
+[Collection("Query cache controls")]
+public class RawInvocationBinderTests
+{
+    private sealed class BinderEntity
+    {
+        public int Id { get; set; }
+    }
+
+    private sealed class NestedHolder
+    {
+        public ValueHolder Probe { get; } = new();
+    }
+
+    private sealed class ValueHolder
+    {
+        public int Value;
+    }
+
+    private sealed class CountingHolder
+    {
+        public int Reads;
+        private int _value;
+
+        public int Value
+        {
+            get
+            {
+                Reads++;
+                return _value;
+            }
+            set => _value = value;
+        }
+    }
+
+    private static QueryCommand<int> CapturedCommand(IDataContext ctx, Expression<Func<BinderEntity, bool>> condition)
+        => ctx.CreateCommand<int>(new QueryDefinition
+        {
+            SrcType = typeof(BinderEntity),
+            Exp = (Expression<Func<BinderEntity, int>>)(x => x.Id),
+            Condition = condition,
+        });
+
+    [Fact]
+    public void CaptureSlots_ShouldRecordTheFullClosurePathAndParameterName()
+    {
+        using var ctx = new NextORM.Core.Tests.ParamRefreshRecipeTests.RecipeTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        var holder = new NestedHolder();
+        Expression<Func<BinderEntity, bool>> condition = x => x.Id > holder.Probe.Value;
+        var shape = QueryCommand.CaptureRawShape(CapturedCommand(ctx, condition));
+
+        shape.Should().NotBeNull("a plain captured predicate has a publishable raw shape");
+        shape!.Captures.Should().ContainSingle();
+        var capture = shape.Captures![0];
+        capture.Name.Should().Be(nameof(ValueHolder.Value),
+            "the compiled parameter is named after the outermost captured member");
+        capture.Path.Should().HaveCount(3);
+        capture.Path[0].DeclaringType.Should().Be(capture.ClosureType,
+            "the path starts at the display-class field that holds the captured object");
+        capture.Path[^2].Name.Should().Be(nameof(NestedHolder.Probe));
+        capture.Path[^1].Name.Should().Be(nameof(ValueHolder.Value),
+            "the reader must walk the captured object chain from the closure to the value");
+        capture.ValueType.Should().Be(typeof(int));
+        capture.ClosureType.Should().Be(shape.Handles![0]!.GetType(),
+            "the slot records the display-class type of the live handle");
+    }
+
+    [Fact]
+    public void Probe_ShouldCarryLiveHandlesWithoutMaterializingCaptures()
+    {
+        using var ctx = new NextORM.Core.Tests.ParamRefreshRecipeTests.RecipeTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        var holder = new ValueHolder { Value = 3 };
+        Expression<Func<BinderEntity, bool>> condition = x => x.Id > holder.Value;
+        var shape = QueryCommand.CaptureRawShapeForProbe(CapturedCommand(ctx, condition));
+
+        shape.Should().NotBeNull();
+        shape!.Tokens.Should().BeNull("the warm probe must not allocate a token array");
+        shape.Handles.Should().ContainSingle("the probe captures the live closure handle");
+        shape.Closures.Should().ContainSingle("the probe still carries the identity partition");
+        shape.Captures.Should().BeNull("capture slots are a publication artefact");
+        ReferenceEquals(shape.Handles![0], shape.Closures![0]).Should().BeFalse(
+            "the identity token is never the caller closure");
+    }
+
+    [Fact]
+    public void LegacyFingerprint_ShouldAgreeForACapturedMember()
+    {
+        using var ctx = new NextORM.Core.Tests.ParamRefreshRecipeTests.RecipeTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        var holder = new NestedHolder();
+        Expression<Func<BinderEntity, bool>> condition = x => x.Id > holder.Probe.Value;
+        var command = CapturedCommand(ctx, condition);
+        var shape = QueryCommand.CaptureRawShape(command);
+
+        shape.Should().NotBeNull();
+        shape!.ComputeLegacyFingerprint(command).Should().Be(
+            QueryCommand.ComputeRawFingerprint(command),
+            "the merged capture walk must collect the same closure sequence as the descriptor scan");
+    }
+
+    [Fact]
+    public void RawHit_ShouldBindTheCurrentValueFromTheAnalysisHandle()
+    {
+        using var ctx = new NextORM.Core.Tests.ParamRefreshRecipeTests.RecipeTestContext();
+        var entity = ctx.From<BinderEntity>();
+        _ = entity;
+        ctx.PurgeQueryCache();
+
+        // One condition instance (one display class) reused by both commands: the raw shape matches,
+        // while the captured value changes between the invocations.
+        var holder = new CountingHolder { Value = 1 };
+        Expression<Func<BinderEntity, bool>> condition = x => x.Id > holder.Value;
+
+        var binderHits = RawInvocationBinder.BindHits;
+        var recipeHits = ParamRefreshRecipe.FastBindHits;
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, condition), false, true, CancellationToken.None);
+        first.Values.Should().Equal([1]);
+
+        holder.Value = 2;
+        holder.Reads = 0;
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, condition), false, true, CancellationToken.None);
+
+        ReferenceEquals(BoundQueryInvocation<int>.GetPlan(first), BoundQueryInvocation<int>.GetPlan(second))
+            .Should().BeTrue("the captured value is not part of the plan key");
+        second.Values.Should().Equal([2], "the hit binds the current value from the captured closure");
+        holder.Reads.Should().Be(1, "the captured member is evaluated exactly once");
+        RawInvocationBinder.BindHits.Should().Be(binderHits + 1,
+            "the verified raw hit binds from the analysis handles");
+        ParamRefreshRecipe.FastBindHits.Should().Be(recipeHits + 1,
+            "the raw binder counts as the fast compiled-reader path, not a full refresh");
+    }
+}

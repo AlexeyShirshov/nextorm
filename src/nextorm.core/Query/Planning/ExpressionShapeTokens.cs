@@ -121,6 +121,38 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
     }
 }
 
+/// <summary>The clause a scanned expression belongs to. The value-list eligibility rules depend on it.</summary>
+internal enum RawExpressionField
+{
+    /// <summary>Any clause other than the filter, the projection or the grouping key.</summary>
+    Other,
+    /// <summary>The filter (the WHERE body).</summary>
+    Condition,
+    /// <summary>The projection.</summary>
+    Projection,
+    /// <summary>The grouping key.</summary>
+    Group,
+}
+
+/// <summary>
+/// Why a raw graph cannot be published as a reusable recipe. The merged scan reports the same gates as
+/// the former standalone closure scan.
+/// </summary>
+[Flags]
+internal enum RawScanFlags
+{
+    /// <summary>The graph is publishable.</summary>
+    None = 0,
+    /// <summary>A captured <see cref="QueryCommand"/> can change the rendered statement by itself.</summary>
+    CapturedCommand = 1,
+    /// <summary>A constant payload is not an immutable SQL value and would make the recipe own it.</summary>
+    UnsupportedConstant = 2,
+    /// <summary>A value list needs the fresh preparation (the raw key cannot describe its layout).</summary>
+    UnpublishableValueList = 4,
+    /// <summary>A node whose SQL meaning is not keyed by the comparator (an unkeyed function/shape).</summary>
+    UnkeyedSqlShape = 8,
+}
+
 /// <summary>
 /// Emits the canonical token stream of a raw expression graph with the equality semantics of
 /// <see cref="ExpressionPlanEqualityComparer"/>: node kind and CLR type, symbols, literal values,
@@ -128,6 +160,11 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
 /// The stream is materialised once on publication. A warm probe emits the same tokens from the fresh
 /// graph in one walk, either hashing them or comparing them with the stored array; it never allocates a
 /// second token array, and no comparer re-walks the stored expression tree.
+/// <para>
+/// The same walk also collects the captured receiver identities (the raw bucket partition) and the
+/// invocation capture slots, and evaluates the publishability gates, so a warm probe performs exactly
+/// one expression traversal instead of a token walk plus a standalone closure scan.
+/// </para>
 /// </summary>
 internal sealed class ShapeTokenWriter
 {
@@ -139,9 +176,22 @@ internal sealed class ShapeTokenWriter
     // Bound lambda parameters, in lexical order. The comparer's ParameterScope rejects a nested lambda
     // that reuses an outer ParameterExpression instance; such a graph has no reusable raw identity.
     private readonly List<ParameterExpression> _parameters = new(4);
+    // Captured receiver identities (the bucket partition), the live invocation handles and the
+    // publication capture slots, in occurrence order. Only a capture walk fills them.
+    private readonly List<object?> _closures = new(4);
+    private readonly List<object?> _handles = new(4);
+    private readonly List<ShapeCapture> _captures = new(4);
+    // The member chain from the current expression root to the innermost member whose receiver is a
+    // captured constant, so a capture slot records the full read path.
+    private readonly List<MemberExpression> _chain = new(4);
     private XxHash32 _hash;
     private int _cursor;
     private bool _mismatch;
+    private bool _collect;
+    private bool _recordCaptures;
+    private bool _scanOnly;
+    private RawExpressionField _field;
+    private RawScanFlags _scanFlags;
 
     private ShapeTokenWriter(bool materialize)
     {
@@ -151,13 +201,22 @@ internal sealed class ShapeTokenWriter
     }
 
     /// <summary>Creates a writer that materialises the stream (the miss/publish path).</summary>
-    public static ShapeTokenWriter CreateBuild() => new(materialize: true);
+    /// <param name="captureClosures">
+    /// Whether the walk records the closure identities, handles and capture slots. A replay rewrite
+    /// keeps the identities its source shape already verified.
+    /// </param>
+    public static ShapeTokenWriter CreateBuild(bool captureClosures = true)
+    {
+        var writer = new ShapeTokenWriter(materialize: true);
+        writer.Begin(expected: null, collect: captureClosures, recordCaptures: captureClosures);
+        return writer;
+    }
 
     /// <summary>Rents the thread-static allocation-free hash writer for one probe walk.</summary>
     public static ShapeTokenWriter RentHash()
     {
         var writer = _hashWriter ??= new ShapeTokenWriter(materialize: false);
-        writer.Begin(expected: null);
+        writer.Begin(expected: null, collect: true, recordCaptures: false);
         return writer;
     }
 
@@ -165,18 +224,41 @@ internal sealed class ShapeTokenWriter
     public static ShapeTokenWriter RentCompare(RawShapeToken[] expected)
     {
         var writer = _compareWriter ??= new ShapeTokenWriter(materialize: false);
-        writer.Begin(expected);
+        writer.Begin(expected, collect: false, recordCaptures: false);
         return writer;
     }
 
-    private void Begin(RawShapeToken[]? expected)
+    /// <summary>
+    /// Creates a capture-slot scan: it walks the graph exactly like the token writer but emits no
+    /// tokens and collects no closure identities, only the publication capture slots. Used once on a
+    /// miss to build the invocation binder for the replay shape.
+    /// </summary>
+    public static ShapeTokenWriter CreateCaptureScan()
+    {
+        var writer = new ShapeTokenWriter(materialize: false);
+        writer.Begin(expected: null, collect: false, recordCaptures: true);
+        writer._scanOnly = true;
+        return writer;
+    }
+
+    private void Begin(RawShapeToken[]? expected, bool collect, bool recordCaptures)
     {
         _expected = expected;
+        _tokens?.Clear();
         _parameters.Clear();
+        _closures.Clear();
+        _handles.Clear();
+        _captures.Clear();
+        _chain.Clear();
         _hash = new XxHash32();
         _hash.Add(0x459);
         _cursor = 0;
         _mismatch = false;
+        _collect = collect;
+        _recordCaptures = recordCaptures;
+        _scanOnly = false;
+        _field = RawExpressionField.Other;
+        _scanFlags = RawScanFlags.None;
     }
 
     /// <summary>Releases the stored stream and parameter references held by a rented writer.</summary>
@@ -184,6 +266,109 @@ internal sealed class ShapeTokenWriter
     {
         _expected = null;
         _parameters.Clear();
+        _closures.Clear();
+        _handles.Clear();
+        _captures.Clear();
+        _chain.Clear();
+        _collect = false;
+        _recordCaptures = false;
+        _scanOnly = false;
+    }
+
+    /// <summary>The publishability gates observed by this walk.</summary>
+    public RawScanFlags ScanFlags => _scanFlags;
+
+    /// <summary>The number of captured receiver identities collected so far.</summary>
+    public int ClosureCount => _closures.Count;
+
+    /// <summary>The number of capture slots collected so far.</summary>
+    public int CaptureCount => _captures.Count;
+
+    /// <summary>Sets the clause context of the expressions written next.</summary>
+    public void SetField(RawExpressionField field) => _field = field;
+
+    /// <summary>
+    /// Runs a traversal that only collects captures and gates, without emitting tokens. Used for the
+    /// LimitBy/DistinctOn expressions, which the canonical stream compares as whole clauses.
+    /// </summary>
+    public bool ScanOnly(Expression? node)
+    {
+        var previous = _scanOnly;
+        _scanOnly = true;
+        try
+        {
+            return WriteExpression(node);
+        }
+        finally
+        {
+            _scanOnly = previous;
+        }
+    }
+
+    /// <summary>Takes the capture slots collected since <paramref name="start"/>.</summary>
+    public ShapeCapture[]? TakeCaptures(int start)
+    {
+        var count = _captures.Count - start;
+        if (count <= 0)
+            return null;
+
+        var captures = new ShapeCapture[count];
+        _captures.CopyTo(start, captures, 0, count);
+        return captures;
+    }
+
+    /// <summary>
+    /// Disables capture collection while a nested stream (whose own shape owns its captures) is
+    /// written. The returned state restores the outer walk; the pair is allocation-free on purpose,
+    /// because it runs for every nested body on the probe path.
+    /// </summary>
+    public (bool Collect, bool Record) SuppressCaptures()
+    {
+        var state = (_collect, _recordCaptures);
+        _collect = false;
+        _recordCaptures = false;
+        return state;
+    }
+
+    /// <summary>Restores the capture mode saved by <see cref="SuppressCaptures"/>.</summary>
+    public void RestoreCaptures((bool Collect, bool Record) state)
+    {
+        _collect = state.Collect;
+        _recordCaptures = state.Record;
+    }
+
+    /// <summary>
+    /// Takes the captures collected since <paramref name="start"/> for one published shape. The arrays
+    /// are owned by that shape; nested shapes take their own slices.
+    /// </summary>
+    public void TakeClosures(int start, out object?[]? closures, out object?[]? handles, out ShapeCapture[]? captures)
+    {
+        var count = _closures.Count - start;
+        if (count <= 0)
+        {
+            closures = null;
+            handles = null;
+            captures = null;
+            return;
+        }
+
+        closures = new object?[count];
+        handles = new object?[count];
+        for (var i = 0; i < count; i++)
+        {
+            closures[i] = _closures[start + i];
+            handles[i] = _handles[start + i];
+        }
+
+        if (_recordCaptures && _captures.Count >= _closures.Count)
+        {
+            captures = new ShapeCapture[count];
+            _captures.CopyTo(start, captures, 0, count);
+        }
+        else
+        {
+            captures = null;
+        }
     }
 
     /// <summary>The structural hash accumulated over the emitted stream.</summary>
@@ -199,6 +384,9 @@ internal sealed class ShapeTokenWriter
 
     public void Add(RawShapeToken token)
     {
+        if (_scanOnly)
+            return;
+
         if (_expected is not null)
         {
             if (_cursor >= _expected.Length || !_expected[_cursor].Equals(token))
@@ -323,6 +511,8 @@ internal sealed class ShapeTokenWriter
         switch (node)
         {
             case BinaryExpression binary:
+                if (binary.NodeType == ExpressionType.ArrayIndex)
+                    CheckRowDependentLookup(binary);
                 AddSymbolOrNull(binary.Method);
                 AddBool(binary.IsLifted);
                 AddBool(binary.IsLiftedToNull);
@@ -340,6 +530,8 @@ internal sealed class ShapeTokenWriter
                     && WriteExpression(conditional.IfFalse);
 
             case ConstantExpression constant:
+                if (_collect && !QueryCommand.IsImmutableSqlConstant(constant.Value))
+                    _scanFlags |= RawScanFlags.UnsupportedConstant;
                 Add(RawShapeTokenKind.Constant, constant.Value);
                 return true;
 
@@ -353,6 +545,7 @@ internal sealed class ShapeTokenWriter
                 return WriteExpression(@goto.Value);
 
             case IndexExpression index:
+                CheckRowDependentLookup(index);
                 AddSymbolOrNull(index.Indexer);
                 return WriteExpression(index.Object)
                     && WriteExpressionList(index.Arguments);
@@ -378,6 +571,11 @@ internal sealed class ShapeTokenWriter
                 return WriteExpression(loop.Body);
 
             case MemberExpression member:
+                // A captured command is a nested plan of its own: its graph can change while this shape
+                // stays identical, so the capture gates the whole graph out.
+                if (_collect && typeof(QueryCommand).IsAssignableFrom(member.Type))
+                    _scanFlags |= RawScanFlags.CapturedCommand;
+
                 AddSymbolOrNull(member.Member);
                 // ExpressionPlanEqualityComparer.CompareMember: when the receiver is a constant (a
                 // compiler closure), only its declared type is compared. The closure instance itself is
@@ -385,7 +583,23 @@ internal sealed class ShapeTokenWriter
                 if (member.Expression is ConstantExpression receiver)
                 {
                     AddOwnerType(receiver.Type);
+                    if (_collect || _recordCaptures)
+                        RecordCapture(receiver, member);
                     return true;
+                }
+
+                // The capture path is the chain of member reads that ends at the constant receiver.
+                if ((_collect || _recordCaptures) && member.Expression is MemberExpression)
+                {
+                    _chain.Add(member);
+                    try
+                    {
+                        return WriteExpression(member.Expression);
+                    }
+                    finally
+                    {
+                        _chain.RemoveAt(_chain.Count - 1);
+                    }
                 }
 
                 return WriteExpression(member.Expression);
@@ -395,6 +609,7 @@ internal sealed class ShapeTokenWriter
                     && WriteBindings(memberInit.Bindings);
 
             case MethodCallExpression call:
+                CheckCallGates(call);
                 AddSymbolOrNull(call.Method);
                 return WriteExpression(call.Object)
                     && WriteExpressionList(call.Arguments);
@@ -439,12 +654,79 @@ internal sealed class ShapeTokenWriter
             default:
                 if (node.NodeType == ExpressionType.Extension)
                 {
-                    // The comparer falls back to the extension's own Equals.
+                    // The comparer falls back to the extension's own Equals; a published recipe must
+                    // not own an arbitrary extension payload.
+                    if (_collect)
+                        _scanFlags |= RawScanFlags.UnsupportedConstant;
                     AddObject(node);
                     return true;
                 }
 
                 return false;
+        }
+    }
+
+    /// <summary>
+    /// Records one captured receiver: its identity token (the bucket partition), the live handle
+    /// (invocation binding), and — on publication — the member path from the closure to the value.
+    /// </summary>
+    private void RecordCapture(ConstantExpression receiver, MemberExpression innermost)
+    {
+        if (_collect)
+        {
+            _closures.Add(PlanObjectIdentity.For(receiver.Value));
+            _handles.Add(receiver.Value);
+        }
+
+        if (!_recordCaptures)
+            return;
+
+        // The outermost member is the parameter source; the path is applied from the closure down.
+        var path = new MemberInfo[_chain.Count + 1];
+        path[0] = innermost.Member;
+        for (var i = 0; i < _chain.Count; i++)
+            path[i + 1] = _chain[_chain.Count - 1 - i].Member;
+
+        var name = _chain.Count > 0 ? _chain[0].Member.Name : innermost.Member.Name;
+        var valueType = _chain.Count > 0 ? _chain[0].Type : innermost.Type;
+        _captures.Add(new ShapeCapture(receiver.Type, valueType, path, name));
+    }
+
+    /// <summary>
+    /// The raw-recipe gates of a method call: unkeyed SQL shapes, IN/value-list forms and a
+    /// row-dependent dictionary/index lookup.
+    /// </summary>
+    private void CheckCallGates(MethodCallExpression call)
+    {
+        if (!_collect)
+            return;
+
+        if (SqlShapeDependency.IsUnkeyed(call))
+        {
+            _scanFlags |= RawScanFlags.UnkeyedSqlShape;
+            return;
+        }
+
+        if ((_scanFlags & RawScanFlags.UnpublishableValueList) != 0)
+            return;
+
+        if (_field == RawExpressionField.Condition && InValues.IsAnyValueListSource(call))
+            _scanFlags |= RawScanFlags.UnpublishableValueList;
+        else if ((_field == RawExpressionField.Projection || _field == RawExpressionField.Group)
+            && InValues.IsUnkeyedValueListSource(call))
+            _scanFlags |= RawScanFlags.UnpublishableValueList;
+        else if (call.Method.Name == "get_Item")
+            CheckRowDependentLookup(call);
+    }
+
+    private void CheckRowDependentLookup(Expression node)
+    {
+        if (_collect
+            && (_scanFlags & RawScanFlags.UnpublishableValueList) == 0
+            && DictionaryLookup.TryGetLookup(node, out _, out var key)
+            && key.Has<ParameterExpression>())
+        {
+            _scanFlags |= RawScanFlags.UnpublishableValueList;
         }
     }
 

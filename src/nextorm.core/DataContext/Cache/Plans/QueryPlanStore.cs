@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 
@@ -68,13 +69,20 @@ internal static class QueryPlanStore
     /// preparation, the normalized plan key, the holder, and the prepared graph to stage. The graph
     /// must be separate when the normalized key uses comparison-only expressions.
     /// </summary>
-    internal sealed class RawCandidate(Type contextType, QueryPlan plan, IDbCommandHolder holder, QueryCommand.RawShape shape, QueryCommand recipe)
+    internal sealed class RawCandidate(Type contextType, QueryPlan plan, IDbCommandHolder holder, QueryCommand.RawShape shape, QueryCommand recipe, RawInvocationBinder? binder)
     {
         internal Type ContextType { get; } = contextType;
         internal QueryPlan Plan { get; } = plan;
         internal IDbCommandHolder Holder { get; } = holder;
         internal QueryCommand.RawShape Shape { get; } = shape;
         internal QueryCommand Recipe { get; } = recipe;
+
+        /// <summary>
+        /// The invocation-slot binder of this candidate, or <see langword="null"/> when the parameter
+        /// set is not the provable captured-scalar subset (the hit keeps the guarded refresh recipe).
+        /// </summary>
+        internal RawInvocationBinder? Binder { get; } = binder;
+
         internal void ApplyTo(QueryCommand command) =>
             command.ApplyPreparationFrom(Recipe, Shape);
     }
@@ -399,18 +407,34 @@ internal static class QueryPlanStore
     }
 
     /// <summary>
-    /// Publishes a raw alias for the canonical normalized holder.
+    /// Publishes a raw alias for the canonical normalized holder. The invocation binder is built from
+    /// the published capture slots; its absence only keeps the hit on the guarded refresh recipe.
     /// </summary>
-    internal static bool SetRaw(Type contextType, QueryPlan plan, IDbCommandHolder holder, QueryCommand.RawShape shape, QueryCommand comparerSource)
+    internal static bool SetRaw(
+        Type contextType,
+        QueryPlan plan,
+        IDbCommandHolder holder,
+        QueryCommand.RawShape shape,
+        QueryCommand comparerSource,
+        IReadOnlyList<Parameter>? parameters,
+        DbParameterCollection? dbCommandParams)
     {
         var store = Volatile.Read(ref _store);
         if (GetOwner(store, contextType, plan) is not { } owner || !ReferenceEquals(owner.Holder, holder)
             || shape.SnapshotForReplay(comparerSource) is not { } snapshot)
             return false;
 
+        // The probe walk does not materialise the capture slots (they are a publication artefact).
+        // Record them now, from the same canonical occurrence order the live handles used.
+        if (snapshot.Captures is null)
+            _ = snapshot.TryBuildCaptures();
+        var binder = RawInvocationBinder.TryCreate(snapshot, parameters, dbCommandParams);
+        // The store must never root a caller closure; the binder holds only types, members and names.
+        snapshot.ReleaseHandles();
+
         var recipe = plan.NeedsSeparateRawRecipe || !ReferenceEquals(snapshot, shape)
             ? comparerSource.CloneForRawRecipe(snapshot) : plan.QueryCommand;
-        var candidate = new RawCandidate(contextType, plan, holder, snapshot, recipe);
+        var candidate = new RawCandidate(contextType, plan, holder, snapshot, recipe, binder);
         var indexed = new CandidateReference<RawCandidate>(candidate, plan.RequiresWeakOwner);
         var bucket = store.Raw.GetOrAdd(shape.Fingerprint, static _ => new Bucket<CandidateReference<RawCandidate>>());
 
@@ -436,6 +460,18 @@ internal static class QueryPlanStore
             }
         }
     }
+
+    /// <summary>
+    /// Publishes a raw alias without an invocation binder. Test/diagnostic entry point; the production
+    /// call passes the miss-time parameter set so the binder can be built.
+    /// </summary>
+    internal static bool SetRaw(
+        Type contextType,
+        QueryPlan plan,
+        IDbCommandHolder holder,
+        QueryCommand.RawShape shape,
+        QueryCommand comparerSource)
+        => SetRaw(contextType, plan, holder, shape, comparerSource, parameters: null, dbCommandParams: null);
 
     private static bool Owns(Store store, Type contextType, QueryPlan plan, IDbCommandHolder holder)
         => ReferenceEquals(GetOwner(store, contextType, plan)?.Holder, holder);

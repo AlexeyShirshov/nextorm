@@ -571,7 +571,7 @@ public partial class QueryCommand
         return result;
     }
 
-    private static bool IsImmutableSqlConstant(object? value)
+    internal static bool IsImmutableSqlConstant(object? value)
         => value is Type || PreparedCommandFactory.IsShareableSeedValue(value);
 
     private sealed class SqlKeyExpressionRewriter : ExpressionVisitor

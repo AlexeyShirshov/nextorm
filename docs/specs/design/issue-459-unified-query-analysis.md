@@ -1,10 +1,10 @@
 # Единый анализ запроса: канонический IR, структурный ключ и значения исполнения
 
 **Статус:** утверждено пользователем 2026-12-10. Phase 1 (native route) и phase 2a (raw fingerprint
-из дескриптора) зафиксированы коммитом `3deb5a89`; phase 2b (канонический raw-IR для равенства)
-реализован в ветке `issue-459-query-ir` без коммита. Phase 2 продолжается срезами 2c–2d (§5).
-Числовые пороги phase 3–4 фиксируются перед началом соответствующей фазы по утверждённой методике
-(§7). Evidence — в §10.
+из дескриптора) зафиксированы коммитом `3deb5a89`; phase 2b (канонический raw-IR для равенства) —
+коммитом `6841baeb`; phase 2c (значения и invocation-слоты raw-маршрута) реализован в ветке
+`issue-459-query-ir`. Phase 2 продолжается срезом 2d (§5). Числовые пороги phase 3–4 фиксируются
+перед началом соответствующей фазы по утверждённой методике (§7). Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -191,9 +191,24 @@ recursive CTE/settings/literals/sorting/closures/joins), `RawShapeTokenTests` (�
 выражений против `ExpressionPlanEqualityComparer`) и
 `ProbeShape_ShouldStreamAgainstTheStoredStreamWithoutMaterializingTokens`.
 
-**2c. Значения и слоты raw-маршрута.** Replay-состояние связывается с invocation-слотами; чтение
-capture-значений отделяется от кешируемой структуры. `ApplyPreparationFrom` получает значения из
-слотов, не evaluates их повторно.
+**2c. Значения и слоты raw-маршрута — реализован.** Захват выполняет closure-scan и проверку
+publishability-гейтов в том же обходе, что и токен-поток (отдельный проход `TryScanClosureKey` из
+production-пути удалён; он остался только в диагностическом `ComputeRawFingerprint`). В одном
+проходе собираются три разделённых результата: `Closures` — identity-токены bucket-раздела,
+`Handles` — live-экземпляры closure для текущего исполнения (только probe), `Captures` — пути
+публикации (тип closure, цепочка членов, имя параметра), материализуемые один раз на miss вторым,
+дешёвым capture-scan уже опубликованного descriptor-а. Кешируемая структура не удерживает closure:
+`SetRaw` строит `RawInvocationBinder` из `Captures` и параметров компилируемого statement, после
+чего `ReleaseHandles` рекурсивно (root + union + CTE bodies) очищает live-массивы. Warm raw hit
+после подтверждения кандидата читает каждое захваченное значение ровно один раз из `Handles` и
+пишет его в invocation-owned массив по позициям `DbCommandParams`; `ParamRefreshRecipe`/`ExtractParams`
+остаются fallback для непроверяемого подмножества (converter/stable/runtime-параметры, составные
+или вложенные captures, несовпадение имён/слотов). Fast-bind диагностика (`ParamRefreshRecipe
+.FastBindHits`) учитывает и raw-binder (счётчик означает «hit связан скомпилированными reader-ами,
+без повторного извлечения»). `ApplyPreparationFrom` значения не вычисляет: он только применяет
+структуру, а binding идёт из слотов после проверки IR. Тесты:
+`RawInvocationBinderTests` (путь capture-слота, probe-хэндлы без токенов, hit с изменённым
+значением читает closure один раз, согласованность legacy-fingerprint при captured member).
 
 **2d. Удаление.** После доказанного отсутствия потребителей удаляются старый fingerprint-обход,
 `RawShape.Matches` и его компараторы, а также отдельная предварительная форма, если 2b/2c её
@@ -291,21 +306,22 @@ Phase 1 закрывает только native-часть AC; тикет ост�
 ## 10. Evidence phase 1–2b
 
 Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
-Phase 1 + 2a зафиксированы коммитом `3deb5a89`; phase 2b пока без коммита. Тикет #459 остаётся
-открытым.
+Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — в рабочем дереве без коммита.
+Тикет #459 остаётся открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
-- **Полные unit-прогоны (финальный кандидат phase 1 + 2a + 2b):** `nextorm.core.tests` — 4472
+- **Полные unit-прогоны (кандидат phase 1 + 2a + 2b + 2c):** `nextorm.core.tests` — 4476
   passed / 0 failed / 0 skipped; `nextorm.sqlite.tests` — 2409 total / 0 failed / 1 skipped
   (существующий env-probe `NEXTORM_LOB_SQLITE_PROBE`).
 - **Targeted:** `ShapeIdentityTests` 20/20; native `Any` + projection + InValues — 23/23;
   `RawShapeTokenTests` 17/17; `CachedPreparationRecipeTests` 30/30 (включая corpus-differential и
-  probe/stream-тест).
-- **Live SQLite raw-ветки:** 7 классов `RawShapeBranchCoverage2Tests`, `FilterTupleBranchCoverage5Tests`,
+  probe/stream-тест); `RawInvocationBinderTests` 4/4.
+- **Live SQLite raw-ветки:** 8 классов `RawShapeBranchCoverage2Tests`, `FilterTupleBranchCoverage5Tests`,
   `PreparerBranchCoverage6Tests`, `PreparationBranchCoverage3Tests`,
   `PreparationDifferentialBranchCoverage4Tests`, `PreparerBatteryBranchCoverage4Tests`,
-  `SourceRenderingBranchCoverage2Tests` — 121/121 passed против in-process SQLite, без skip.
+  `SourceRenderingBranchCoverage2Tests` и `SqliteSharedPlanBindingTests` — 187/187 passed против
+  in-process SQLite, без skip (включая GC-тесты освобождения capture после публикации).
 - **Walk count:** warm native `Any` hit — 1 обход (было 3: hash + matches + bind); warm native
   projection hit — 2 обхода (filter + projection, каждый ровно один раз; было 3 на каждый root).
   Счётчик — `ShapeIdentity.Walks`, сбрасывается тестом.
@@ -330,11 +346,20 @@ Phase 1 + 2a зафиксированы коммитом `3deb5a89`; phase 2b п
   литералы, `HasContext` и closure-идентичности. Corpus-differential
   `Tokens_ShouldAgreeWithTheLegacyComparerOnTheCorpus`, node-differential `RawShapeTokenTests` и
   probe/stream-тест зелёные. `MatchesLegacy`/`ComputeLegacyFingerprint` остаются только diagnostic
-  oracle до 2d; closure scan всё ещё отдельный проход (2c).
+  oracle до 2d.
 - **Phase 2b allocations (Release, `--issue319-prep-probe`, median B/query):** первая
   eager-материализация токенов дала регрессию S2 47 176 / 74 072 / 26 888 (Cte / RecursiveCte /
-  Except) и была заменена режимами hash/compare (thread-static writer). Финальный кандидат против
-  базы `3deb5a89` (phase 1 + 2a): S2 `S2_rawlookup` — 9 376 vs 9 680, 11 088 vs 11 568,
+  Except) и была заменена режимами hash/compare (thread-static writer). Кандидат 2b против базы
+  `3deb5a89` (phase 1 + 2a): S2 `S2_rawlookup` — 9 376 vs 9 680, 11 088 vs 11 568,
   4 392 vs 4 808; S5 `full_hit` — 12 448 vs 12 536, 14 592 vs 14 856, 6 256 vs 6 456. Warm raw
-  lookup больше не материализует токены; аллокации ниже базы на всех трёх формах, отдельного
-  numeric gate для 2b нет.
+  lookup не материализует токены.
+- **Phase 2c:** closure scan слит с token-walk (production probe — один обход выражений вместо
+  двух); probe собирает live-handles без массива токенов, публикация — capture-слоты и binder,
+  после чего handles рекурсивно очищаются, поэтому кеш не удерживает closure. Warm hit связывает
+  значения reader-ами из слотов: изменение captured value переиспользует план и читает closure
+  ровно один раз. Fallback — `ParamRefreshRecipe`/`ExtractParams` для непроверяемого подмножества.
+- **Phase 2c allocations (Release, `--issue319-prep-probe`, median B/query, против 2b):**
+  S2 `S2_rawlookup` — 9 256 vs 9 376, 10 904 vs 11 088, 4 440 vs 4 392; S5 `full_hit` —
+  12 328 vs 12 448, 14 408 vs 14 592, 6 304 vs 6 256. Cte/RecursiveCte ниже 2b; Except +48 B —
+  размер трёх новых ссылочных полей на каждую `RawShape` (root + два operand-а), без изменения
+  числа объектов. Отдельного numeric gate для 2c нет.
