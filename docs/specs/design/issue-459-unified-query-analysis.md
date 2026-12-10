@@ -1,0 +1,305 @@
+# Единый анализ запроса: канонический IR, структурный ключ и значения исполнения
+
+**Статус:** утверждено пользователем 2026-12-10. Phase 1 (native route) и phase 2a (raw fingerprint
+из дескриптора) реализованы в ветке `issue-459-query-ir` без коммита; phase 2 продолжается срезами
+2b–2d (§5). Числовые пороги phase 3–4 фиксируются перед началом соответствующей фазы по
+утверждённой методике (§7). Evidence — в §10.
+
+**Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
+
+## 1. Контекст
+
+Сейчас подготовка запроса разделена на три маршрута, и каждый по-своему отвечает на одни и те же
+вопросы: «какие части запроса значимы для плана», «как доказать равенство», «откуда взять значения
+параметров текущего исполнения».
+
+| Маршрут | Структурный ключ | Сравнение | Значения на hit | SQL на miss |
+|---|---|---|---|---|
+| Normalized | `QueryCommand` plan hashes: `PreWhereShapeHash`, `InValuesShapeHash`, part hashes (`src/nextorm.core/Query/Commands/QueryCommand.QueryPreparer.cs:361,373,403,413,3822,3848`) | `QueryPlan` (`src/nextorm.core/DataContext/Cache/Plans/QueryPlan.cs:8`) + `QueryPlanEqualityComparer` (`src/nextorm.core/Query/Planning/QueryPlanEqualityComparer.cs:66`) | `ParamRefreshRecipe` (`src/nextorm.core/DataContext/Cache/Preparation/ParamRefreshRecipe.cs:107`) либо `ExtractParams` (`src/nextorm.core/DataContext/QueryPlanner.cs:109`) | повторный обход выражений в `QueryPreparer`/`SqlBuilder` |
+| Raw | `RawShape` fingerprint (`QueryCommand.QueryPreparer.cs:4123,4647,5264`) | `RawShape.Matches` (`QueryCommand.QueryPreparer.cs:4415`) + `QueryPlanStore.TryGetRaw` (`src/nextorm.core/DataContext/Cache/Plans/QueryPlanStore.cs:355`) | `ApplyPreparationFrom` / `CloneForRawRecipe` (`QueryCommand.QueryPreparer.cs:5562`, `QueryCommand.Clone.cs:320`) | отдельная предварительная форма |
+| Native | `ShapeKey` / `ShapeToken[]` (`src/nextorm.core/Query/Raw/ShapeIdentity.cs:157`) | `TryHash` (`:343`) отдельным обходом, затем `Matches` (`:384`) вторым обходом | `TryBind` (`:553`) третьим обходом через `NativeBinder.Write` (`:264`) | повторный обход выражений |
+
+`QueryPlanStore` держит три независимых индекса — `Plans`, `Raw`, `Native`
+(`QueryPlanStore.cs:20-28`) — и три разные проверки принадлежности. Native-маршрут уже ближе всех к
+целевому контракту: у него есть линейная форма `ShapeKey`/`ShapeToken[]`, и кэш не удерживает
+closure. Но на один тёплый hit он обходит свежее дерево трижды: hash, equality, bind.
+
+Отсюда цель #459: до поиска плана выполнить **один** анализ нового запроса и получить три разделённых
+результата:
+
+1. каноническое представление (IR), достаточное для доказательства равенства и последующей
+   SQL-компиляции;
+2. структурный хеш — только индекс кэша;
+3. значения параметров текущего исполнения в детерминированных слотах, отделённые от кешируемой
+   структуры.
+
+## 2. Целевой pipeline
+
+```mermaid
+flowchart TD
+    A[QueryCommand / Expression Trees] --> B[Query analysis: single traversal]
+    B --> C[Canonical IR + structural hash]
+    B --> D[Invocation parameter values]
+    C --> E{QueryPlanStore: hash + IR equality}
+    E -->|Hit| F[Cached compiled plan]
+    E -->|Miss| G[Compile SQL, parameter layout and mapper from IR]
+    G --> H[Publish compiled plan]
+    H --> F
+    F --> I[Bind parameters]
+    D --> I
+    I --> J[QueryExecutor]
+```
+
+Концептуальный контракт:
+
+```csharp
+var analysis = Analyze(command);            // IR + hash + invocation slots
+var plan = cache.Find(analysis.Hash, analysis.Shape)
+    ?? CompileAndPublish(analysis.Shape);   // SQL/layout/mapper из того же IR
+var invocation = plan.Bind(analysis.Values);
+return Execute(invocation);
+```
+
+**Hit:** поиск по хешу, точное сравнение IR, привязка значений текущего исполнения; ни повторного
+обхода дерева, ни SQL-рендеринга, ни повторной оценки захваченных выражений.
+
+**Miss:** SQL, layout параметров и артефакты материализации компилируются из IR; анализатор больше не
+передаёт исходные деревья в SQL pipeline и не извлекает значения повторно.
+
+## 3. Архитектурные инварианты
+
+1. **Хеш — индекс, не доказательство.** Коллизия не выбирает чужой план: после хеша всегда идёт
+   точное сравнение IR. IR включает все значимые измерения: контекст/провайдер/диалект, mapping,
+   физические источники, terminal/режим исполнения, подзапросы, render-опции, command timeout.
+2. **Значения обычных параметров не входят в идентичность.** Значения, меняющие форму SQL или layout
+   (размер раскрываемого `IN`, null-dependent lowering, SQL-литералы), входят в IR в минимально
+   необходимой форме: длина/null-layout списка, литеральный бит-паттерн, признак null-ветви.
+3. **Слоты детерминированы.** Layout однозначно связывает слот с SQL-параметрами независимо от
+   порядка рендеринга; повторные использования, одинаковые имена в разных closure, конвертеры,
+   NULL-типизация, составные параметры и provider-specific transforms учитываются один раз — при
+   публикации плана.
+4. **Значения принадлежат исполнению.** Канонический кэш не удерживает closure, пользовательские
+   объекты и значения. Binding не мутирует общий план: он пишет только в invocation-owned storage.
+5. **Evaluation semantics не меняются.** Захваченное выражение оценивается не более одного раза за
+   исполнение на поддерживаемом маршруте и с теми же observable-эффектами. Если анализ извлекает
+   значения до поиска, эти же значения обязаны попасть в SQL-компиляцию (без второго чтения); пока
+   такого контракта нет, анализ фиксирует только closure-хэндлы, а чтение выполняется после
+   подтверждения кандидата.
+6. **После анализа SQL pipeline не ходит в исходные деревья.** Пока фаза миграции сохраняет fallback,
+   он явно ограничен и не считается выполнением инварианта.
+7. **Reference-identity fast path не деградирует.** Повторное исполнение одного `QueryCommand` с
+   известной формой получает актуальные значения без повторного анализа неизменной структуры.
+   Cache clear/eviction, смена структуры и concurrency учитываются.
+
+## 4. Формат IR
+
+### 4.1 Компоненты
+
+```
+QueryAnalysis
+  Header        — контекст, провайдер/диалект, mapping, entity/result type, terminal,
+                  physical source stamp, render stamp, command options
+  Tokens        — канонический поток ShapeToken (value type)
+  Slots         — упорядоченные дескрипторы захватов: closure type, путь, value type, имя параметра
+  Values        — invocation-owned массив в порядке SQL-параметров (не кэшируется)
+  Hash          — XxHash32 по Header + Tokens
+```
+
+`ShapeToken` остаётся компактным value type: `Kind`, `Type`, `Payload`, `Bits`
+(`ShapeIdentity.cs:39-85`). Для phase 1 формат не расширяется: токены уже различают node kind, CLR
+тип, symbol (member/method/ctor/indexer/operator), literal bit pattern, closure type и путь захвата.
+Этого достаточно для native-маршрута; нормализованный IR phase 3 добавляет измерения, которые сейчас
+проверяет `QueryPlanEqualityComparer` (mapping variant, result type, terminal flags, DML и т. д.).
+
+### 4.2 Граница «структура ↔ значение»
+
+| Элемент запроса | В IR | В Values |
+|---|---|---|
+| Скалярный captured member | closure type + путь + symbol | значение, прочитанное один раз |
+| Литерал, влияющий на SQL | `Literal` + bit pattern | — |
+| `IN`/`Contains` по захваченной коллекции | длина, null-layout, наличие/форма списка | элементы списка |
+| Null-dependent lowering | признак null-ветви/тип | само значение |
+| Конвертер | идентичность конвертера/провайдерного типа | значение до/после конвертации по действующему контракту |
+| Повторный захват | один слот на первое появление; повторные чтения используют тот же слот | одно значение на слот |
+| Одинаковые имена в разных closure | разные closure type/путь → разные слоты | независимые значения |
+| Runtime placeholder / prepared command | слот не входит в план; позднее связывание сохраняется | значение аргумента исполнения |
+
+### 4.3 Равенство и binding
+
+1. Свежий IR строится один раз; хеш считается в том же проходе.
+2. `Find(hash, freshTokens)` перебирает только bucket и сравнивает `freshTokens` с сохранённым
+   потоком (плюс header). Никакого обхода выражения на этой стадии.
+3. `Bind` получает слоты из анализа и layout из плана; пишет invocation-owned массив.
+4. `Values` никогда не сохраняются в `ShapeKey`/`QueryPlan`/`QueryPlanStore`.
+
+### 4.4 Lifetime и pooling
+
+- Scratch-буферы анализатора — thread-static и переиспользуемые; на warm hit допускается ноль
+  managed-аллокаций, кроме invocation-массива значений (он существовал и раньше).
+- Опубликованный ключ материализует immutable-массивы один раз на miss.
+- Closure-хэндлы живут только в пределах вызова анализа; `Analysis.Dispose` очищает буфер.
+- При повторной входе (getter захвата исполняет вложенный запрос) анализ получает отдельный visitor,
+  чтобы не затереть внешний буфер.
+
+## 5. План миграции
+
+### Phase 1 — native route, один проход (текущая итерация)
+
+- `ShapeIdentity.Analyze(header, roots)` выполняет один обход и возвращает `ShapeAnalysis`:
+  токены, хеш, closure-хэндлы в каноническом порядке. Значения **не читаются** на этой стадии.
+- `QueryPlanStore.TryGetNative` выполняет анализ, ищет bucket по его хешу и сравнивает токены
+  напрямую; `Matches`-обход дерева из hit-пути удаляется.
+- `ShapeAnalysis.Bind(binder)` читает каждый closure ровно один раз и заполняет invocation-массив;
+  `ShapeIdentity.TryBind`-обход дерева удаляется.
+- Miss по-прежнему публикует `ShapeKey` через `TryCreate`; SQL-рендеринг остаётся на выражениях —
+  это явно объявленный fallback phase 1.
+- Пустой native-индекс сохраняет существующий fast path: анализа нет, первый запрос идёт legacy-
+  маршрутом и публикует план.
+- Маршруты: `NativeAnyRoute` (`src/nextorm.core/Query/Raw/Native/NativeAnyRoute.cs:76`),
+  `NativeProjectionRoute` (`NativeProjectionRoute.cs:50,107,150`), batch-read
+  (`src/nextorm.core/DataContext/QueryPlanner.cs:314`). Eligibility не расширяется.
+
+**Границы phase 1:** normal/raw не меняются; SQL из IR не компилируется; `ParamRefreshRecipe`,
+`ExtractParams`, `RawShape.Matches` и `QueryPlanEqualityComparer` остаются потребителями до phase 2–4.
+
+### Phase 2 — raw route
+
+**2a. Fingerprint из захваченного дескриптора — реализован.** `CaptureRawShape` уже строит
+`RawShape`, но затем заново обходит команду в `ComputeRawFingerprint`. Срез переносит хеширование на
+сам дескриптор: `RawShape.ComputeFingerprint(...)` рекурсивно использует `Fingerprint` вложенных
+CTE/union-описаний и closure-идентичности из `Closures`. Второй обход команды (и повторная проверка
+вложенных графов) удалён из production-пути; `ComputeRawFingerprint(cmd)` остаётся диагностическим
+и сверяется differential-тестом с дескрипторным хешем на семи представительных формах.
+
+**2b. Канонический raw-IR для равенства — следующий срез, не начат.** `Matches` перестаёт обходить
+выражения через `ExpressionPlanEqualityComparer`: захват строит канонический поток токенов для всех
+значимых измерений дескриптора (включая вложенные CTE/union, компоненты, sorting/joins/from),
+`TryGetRaw` сравнивает потоки. Нужен общий tokenizer выражений с семантикой
+`ExpressionPlanEqualityComparer`; он же станет основой phase 3, поэтому срез начинается с дизайна
+tokenizer-а, а не с механического переноса `Matches`. Семантика равенства проверяется
+дифференциальным тестом против старого `Matches` на существующем корпусе запросов до удаления
+старого компаратора.
+
+**2c. Значения и слоты raw-маршрута.** Replay-состояние связывается с invocation-слотами; чтение
+capture-значений отделяется от кешируемой структуры. `ApplyPreparationFrom` получает значения из
+слотов, не evaluates их повторно.
+
+**2d. Удаление.** После доказанного отсутствия потребителей удаляются старый fingerprint-обход,
+`RawShape.Matches` и его компараторы, а также отдельная предварительная форма, если 2b/2c её
+полностью заменяют.
+
+### Phase 3 — normal route
+
+- `QueryPreparer` строит IR один раз; `QueryPlan` key становится IR-равенством.
+- `QueryPlanStore.TryGet` сравнивает IR; hit связывает значения из слотов.
+- `QueryPlanEqualityComparer` и его expression-компараторы удаляются после миграции всех форм.
+- `ParamRefreshRecipe` остаётся fallback только на формах, ещё не переведённых на IR; покрытие
+  fallback фиксируется в статусе фазы.
+
+### Phase 4 — SQL из IR
+
+- `SqlBuilder`/`QueryPreparer` рендерера потребляют IR, а не `LambdaExpression`.
+- Miss не извлекает параметры повторно: значения из анализа передаются в layout/rendering.
+- Миграция по формам: projection, join, correlated subquery, group/having, window, CTE, union,
+  paging, eager loading, DML, provider-specific functions.
+- После полной миграции удаляются `ExtractParams`, `ParamRefreshRecipe`, старые ветви сравнения.
+
+### Phase 5 — консолидация
+
+- Один анализатор и один контракт binding для native/raw/normalized.
+- NativeAOT-путь и публичный API не меняются; удаляются только внутренние механизмы, у которых
+  доказано отсутствие потребителей.
+
+## 6. Соответствие acceptance criteria #459
+
+| AC #459 | Фаза | Evidence |
+|---|---|---|
+| Один анализ до cache lookup; IR + hash + invocation values | 1 (native: tokens + hash + closure-хэндлы; значения читаются после подтверждения кандидата), 3 (normal), 2 (raw) | walk-count счётчик, тесты hit-пути; evaluation semantics — §3.5 |
+| Hit с изменёнными значениями: план переиспользован, IR-равенство, binding без SQL/evaluation | 1 | native tests: fresh closure, null → value → null, повторные слоты |
+| Miss: SQL/layout из того же IR, без повторного обхода и извлечения | 4 | тесты рендеринга из IR; walk-count на miss |
+| Collisions, диалекты, схемы, типы, режимы, shape-sensitive values | 1–4 | forced collision, provider/dialect/mapping/result-type тесты |
+| SQL-конструкции и провайдеры, sync/async, prepared/compiled, no-cache, concurrency, NativeAOT | 1–4 | существующие suite + targeted integration; NativeAOT проверки |
+| Бенчмарки до/после и quantitative gates | 1–4 | benchmark report; gates ниже |
+| Документация RU/EN, схема pipeline | 4 | docs/engine + docs/ru/engine |
+
+Phase 1 закрывает только native-часть AC; тикет остаётся открытым до phase 4/5.
+
+## 7. Performance gates
+
+### Phase 1 (native)
+
+- **Tree walks на warm hit:** ровно один обход на каждый непустой root (Any — 1, projection
+  filter+projection — 2), измеряется диагностическим счётчиком анализатора в тесте. Было 3 обхода
+  каждого root (hash + matches + bind). Счётчик покрывает `ShapeIdentity`-анализ; eligibility-probes
+  (`InValues.ContainsAnyInValues`, metadata фильтров) остаются отдельными и в этот gate не входят —
+  их консолидация относится к phase 2+.
+- **Аллокации:** `Analyze` на прогретом пути — 0 B/op, не считая invocation-массива значений, который
+  выделялся и в базе. Новых удержаний closure в кэше нет.
+- **Время:** targeted Release-замер `SqliteBenchmarkAny.Nextorm_Cached` (100 свежих `Any` на
+  операцию) — отношение к базе ≤ 1.05 при 95 % интервале, с A/A-контролем; регрессия > 2 %
+  блокирует приёмку. Для projection/batch-read structural walk-count покрыт тестами; отдельный
+  time-замер не показателен, потому что I/O и материализация доминируют.
+- **Корректность:** `nextorm.core.tests` и `nextorm.sqlite.tests` зелёные; native-тесты покрывают
+  fresh closure, null → value → null и однократное чтение захвата; равенство доказывается токенами
+  (unit-тесты), concurrency не добавляет общего мутабельного состояния — binder immutable, буферы
+  анализа thread-static.
+
+### Полная миграция (phase 3–4)
+
+- Warm hit normal/raw/native: один анализ, ноль SQL-рендеров, ноль повторных evaluation.
+- Аллокации warm hit: не хуже базы; cold miss: не более +5 % времени и аллокаций.
+- Cache memory: размер ключа IR не более +10 % относительно текущего `QueryPlan`/`RawShape` при
+  сопоставимом наборе кейсов.
+- Benchmark matrix: cold miss, warm hit с новым `QueryCommand`/closure, warm hit с переиспользованным
+  `QueryCommand`, native/raw/normal, простые и сложные запросы, параметризованные и без параметров.
+- Пороговые значения для phase 3–4 утверждаются до начала соответствующей фазы; этот spec фиксирует
+  методику, а не разрешает миграцию.
+
+## 8. Риски и меры
+
+| Риск | Мера |
+|---|---|
+| Изменение observable evaluation захватов | phase 1 читает значения только после подтверждения кандидата; phase 3 передаёт значения из анализа в SQL без второго чтения |
+| Повторный вход (getter запускает вложенный запрос) | thread-static visitor; при binding создаётся отдельный visitor |
+| Удержание closure в кэше или thread-static | `Analysis.Dispose` очищает буфер; `ShapeKey` хранит только типы/пути, не инстансы |
+| Коллизия хеша | точное сравнение токенов и header после bucket lookup |
+| Устаревший план при смене диалекта/mapping/source | header stamps (`NativeContextStamp`, `NativeSourceStamp`) и существующие eligibility-гейты |
+| Гонка публикации/clear | неизменяемые snapshots bucket, текущая ownership-проверка `QueryPlanStore` |
+| NativeAOT/trimming | новые типы — value types и обычные массивы; никаких новых `Expression.Compile`/reflection |
+| Публичный API | изменений нет: всё internal |
+
+## 9. Открытые вопросы
+
+1. Утвердить quantitative gates phase 3–4 (порог времени/аллокаций для normal/raw, допуск роста кэша).
+2. Определить очередь миграции форм после native: raw → normal или normal → raw (влияет на скорость
+   удаления `ParamRefreshRecipe`).
+3. Решить, нужен ли отдельный публичный диагностический счётчик обходов или достаточно internal test
+   seam.
+
+## 10. Evidence phase 1
+
+Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`), без
+коммита; тикет #459 остаётся открытым.
+
+- **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
+  `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
+- **Полные unit-прогоны (финальный кандидат phase 1 + 2a):** `nextorm.core.tests` — 4453 passed /
+  0 failed / 0 skipped; `nextorm.sqlite.tests` — 2409 total / 0 failed / 1 skipped (существующий
+  env-probe `NEXTORM_LOB_SQLITE_PROBE`).
+- **Targeted:** `ShapeIdentityTests` 20/20; native `Any` + projection + InValues — 23/23.
+- **Walk count:** warm native `Any` hit — 1 обход (было 3: hash + matches + bind); warm native
+  projection hit — 2 обхода (filter + projection, каждый ровно один раз; было 3 на каждый root).
+  Счётчик — `ShapeIdentity.Walks`, сбрасывается тестом.
+- **Allocations:** `Analyze` на прогретом пути — 0 B/op; `SqliteBenchmarkAny.Nextorm_Cached` —
+  175.81 KB/op и в базе, и в кандидате (без изменений).
+- **Benchmark (Release, `NEXTORM_BENCH_FULL=1`, in-process):** база — 2.481 ms и 2.737 ms (два
+  прогона), кандидат — 2.412 ms и 2.419 ms (два прогона). Регрессии нет; аллокации идентичны.
+  Прогон `ShortRun` дал шумные 2.394/2.898 ms с перекрывающимися интервалами и в evidence не
+  используется.
+- **Fallback phase 1:** miss по-прежнему рендерит SQL из выражений (`TryCreate` + `SqlBuilder`);
+  normal/raw-маршруты в phase 1 не менялись.
+- **Phase 2a:** `CaptureRawShape` вычисляет fingerprint из дескриптора; production больше не вызывает
+  `ComputeRawFingerprint` (остался диагностическим oracle). Differential-тест
+  `Fingerprint_DescriptorDerived_ShouldMatchTheCommandWalk` проверяет точное совпадение хешей на
+  Simple, SortedPage, Distinct, Except, CTE, Recursive CTE и ORDER BY; 28/28 в
+  `CachedPreparationRecipeTests`, полные core/sqlite-прогоны выше зелёные.

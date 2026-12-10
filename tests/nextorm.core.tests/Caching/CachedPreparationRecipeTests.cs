@@ -445,6 +445,30 @@ public sealed class CachedPreparationRecipeTests
     }
 
     [Fact]
+    public void Fingerprint_DescriptorDerived_ShouldMatchTheCommandWalk()
+    {
+        using var ctx = CreateSqlServerContext();
+
+        FingerprintMatches(SimpleShape(ctx));
+        FingerprintMatches(SortedPageShape(ctx));
+        FingerprintMatches(DistinctShape(ctx));
+        FingerprintMatches(SetOperationShape(ctx, except: true));
+        FingerprintMatches(CteShape(ctx));
+        FingerprintMatches(RecursiveCteShape(ctx));
+        FingerprintMatches(ctx.From<SortProbeEntity>().Select(x => new { x.Id }).OrderBy(x => x.Id));
+    }
+
+    private static void FingerprintMatches(QueryCommand command)
+    {
+        var shape = QueryCommand.CaptureRawShape(command);
+        shape.Should().NotBeNull("the arm must be an eligible raw graph");
+        var walked = QueryCommand.ComputeRawFingerprint(command);
+        walked.Should().NotBeNull("the command-walk fingerprint must describe the same graph");
+        shape!.Fingerprint.Should().Be(walked!.Value,
+            "the descriptor-derived fingerprint and the command walk must partition the same bucket");
+    }
+
+    [Fact]
     public void Fingerprint_FilterValueList_IsIneligibleForRawRecipe()
     {
         using var ctx = CreateSqlServerContext();

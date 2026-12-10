@@ -101,35 +101,45 @@ internal static class QueryPlanStore
     }
 
     /// <summary>
-    /// Probes the native index for a plan compiled for the given value-agnostic shape. The hash is only
-    /// an index; every candidate in the bucket is verified with a structural comparison, so a collision
-    /// cannot select a wrong plan.
+    /// Probes the native index for a plan compiled for the given value-agnostic shape. The fresh graph
+    /// is analysed once: its hash indexes the bucket, its canonical tokens prove equality, and its
+    /// closure handles bind the invocation values after a match. A hash collision cannot select a wrong
+    /// plan.
     /// </summary>
     /// <param name="header">The non-expression dimensions of the request.</param>
     /// <param name="root">The fresh expression graph.</param>
     /// <param name="candidate">The matching candidate, when one was verified.</param>
+    /// <param name="analysis">The analysis that produced the hash, the tokens and the capture handles.</param>
     /// <param name="metrics">Optional observations owned by the current invocation.</param>
     /// <returns><see langword="true"/> when an exact structural match was found.</returns>
-    internal static bool TryGetNative(in ShapeHeader header, LambdaExpression? root, out NativeCandidate? candidate, PreparationMetrics? metrics = null)
+    internal static bool TryGetNative(
+        in ShapeHeader header,
+        LambdaExpression? root,
+        out NativeCandidate? candidate,
+        out ShapeIdentity.Analysis analysis,
+        PreparationMetrics? metrics = null)
     {
         candidate = null;
+        analysis = default;
         var index = Volatile.Read(ref _store).Native;
         if (index.IsEmpty)
             return false;
 
-        int hash;
         using (QueryActivities.Source.StartActivity(QueryActivities.CacheKey))
         using (new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey))
-            if (!ShapeIdentity.TryHash(header, root, out hash))
+        {
+            analysis = ShapeIdentity.Analyze(header, root);
+            if (!analysis.Success)
                 return false;
+        }
 
         using var probe = QueryActivities.Source.StartActivity(QueryActivities.CacheProbe);
         var started = metrics?.Start(QueryPreparationEvents.CacheProbe);
-        if (index.TryGetValue(hash, out var bucket))
+        if (index.TryGetValue(analysis.Hash, out var bucket))
         {
             foreach (var entry in bucket.Entries)
             {
-                if (!ShapeIdentity.Matches(entry.Shape, header, root))
+                if (!analysis.Matches(entry.Shape))
                     continue;
 
                 Interlocked.Increment(ref _nativeHits);
@@ -139,6 +149,8 @@ internal static class QueryPlanStore
             }
         }
 
+        analysis.Dispose();
+        analysis = default;
         Interlocked.Increment(ref _nativeMisses);
         metrics?.Record(QueryPreparationEvents.CacheProbe, QueryPreparationOutcome.Miss, started);
         return false;
@@ -146,14 +158,15 @@ internal static class QueryPlanStore
 
     /// <summary>
     /// Probes the native index for a plan compiled for a three-graph value-agnostic shape (filter,
-    /// grouping key, projection). Same contract as the single-graph overload: the hash indexes, the
-    /// structural comparison proves, and a collision cannot select a wrong plan.
+    /// grouping key, projection). Same contract as the single-graph overload: one analysis traversal
+    /// produces the hash, the canonical tokens and the capture handles; the tokens prove equality.
     /// </summary>
     /// <param name="header">The non-expression dimensions of the request.</param>
     /// <param name="root0">The fresh filter graph, or <see langword="null"/>.</param>
     /// <param name="root1">The fresh grouping graph, or <see langword="null"/>.</param>
     /// <param name="root2">The fresh projection graph, or <see langword="null"/>.</param>
     /// <param name="candidate">The matching candidate, when one was verified.</param>
+    /// <param name="analysis">The analysis that produced the hash, the tokens and the capture handles.</param>
     /// <param name="metrics">Optional observations owned by the current invocation.</param>
     /// <returns><see langword="true"/> when an exact structural match was found.</returns>
     internal static bool TryGetNative(
@@ -161,26 +174,31 @@ internal static class QueryPlanStore
         LambdaExpression? root0,
         LambdaExpression? root1,
         LambdaExpression? root2,
-        out NativeCandidate? candidate, PreparationMetrics? metrics = null)
+        out NativeCandidate? candidate,
+        out ShapeIdentity.Analysis analysis,
+        PreparationMetrics? metrics = null)
     {
         candidate = null;
+        analysis = default;
         var index = Volatile.Read(ref _store).Native;
         if (index.IsEmpty)
             return false;
 
-        int hash;
         using (QueryActivities.Source.StartActivity(QueryActivities.CacheKey))
         using (new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey))
-            if (!ShapeIdentity.TryHash(header, root0, root1, root2, out hash))
+        {
+            analysis = ShapeIdentity.Analyze(header, root0, root1, root2);
+            if (!analysis.Success)
                 return false;
+        }
 
         using var probe = QueryActivities.Source.StartActivity(QueryActivities.CacheProbe);
         var started = metrics?.Start(QueryPreparationEvents.CacheProbe);
-        if (index.TryGetValue(hash, out var bucket))
+        if (index.TryGetValue(analysis.Hash, out var bucket))
         {
             foreach (var entry in bucket.Entries)
             {
-                if (!ShapeIdentity.Matches(entry.Shape, header, root0, root1, root2))
+                if (!analysis.Matches(entry.Shape))
                     continue;
 
                 Interlocked.Increment(ref _nativeHits);
@@ -190,6 +208,8 @@ internal static class QueryPlanStore
             }
         }
 
+        analysis.Dispose();
+        analysis = default;
         Interlocked.Increment(ref _nativeMisses);
         metrics?.Record(QueryPreparationEvents.CacheProbe, QueryPreparationOutcome.Miss, started);
         return false;

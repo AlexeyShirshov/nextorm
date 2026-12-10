@@ -129,6 +129,18 @@ public sealed class Issue319NativeProjectionTests : IDisposable
     }
 
     [Fact]
+    public async Task Project_NativeHit_ShouldAnalyzeEachFreshRootOnce()
+    {
+        (await ProjectAsync(3)).Should().ContainSingle();
+
+        ShapeIdentity.ResetWalks();
+        (await ProjectAsync(4)).Should().ContainSingle();
+
+        ShapeIdentity.Walks.Should().Be(2,
+            "the filter and the projection are two roots, each walked exactly once by the analysis");
+    }
+
+    [Fact]
     public void Project_SynchronousTerminal_ShouldAlsoHit()
     {
         Project(1).Should().ContainSingle().Which.Id.Should().Be(1);

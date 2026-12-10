@@ -4159,6 +4159,9 @@ public partial class QueryCommand
         internal EagerLoadMode? EagerLoadMode;
         internal EagerLoadShape EagerLoadShape;
         internal CollectionSlotShape CollectionSlotShape;
+        // Whether the captured command had a data context. The fingerprint hashes the presence as a
+        // bucket dimension; structural equality still uses the effective settings below.
+        internal bool HasContext;
         // Effective (override ?? context) forms of the settings an apply overwrites via Resolved*:
         // two contexts of the same type with different defaults must never share a candidate.
         internal bool EffectiveQuoteIdentifiers;
@@ -4476,6 +4479,235 @@ public partial class QueryCommand
             if (UnionType != other.UnionType) return false;
             if (!NestedEqual(Union, other.Union, comparerSource)) return false;
             return CtesEqual(Ctes, other.Ctes, comparerSource);
+        }
+
+        /// <summary>
+        /// Computes the raw fingerprint from this captured descriptor instead of walking the command a
+        /// second time. Nested union/CTE descriptors already carry their own fingerprints, so the whole
+        /// graph is hashed without re-validating or re-capturing the nested commands.
+        /// </summary>
+        /// <param name="comparerSource">The command whose expression/join/from comparers hash the members.</param>
+        internal int ComputeFingerprint(QueryCommand comparerSource)
+        {
+            var comparers = new RawFingerprintComparers(comparerSource);
+            var exp = comparers.Expression;
+            XxHash32 hash = new();
+            unchecked
+            {
+                hash.Add(EntityType);
+                hash.Add(ResultType);
+                hash.Add(ProjectionType);
+                hash.Add(IdentitySlotAliases);
+                hash.Add(SingleRow);
+                hash.Add(IsDistinct);
+                hash.Add(GroupByWithTotals);
+                hash.Add(Final);
+                hash.Add(DocumentMode);
+                hash.Add(IgnoreColumns);
+                hash.Add(PerParentPaging);
+                hash.Add(PerParentPagingEmbedded);
+                hash.Add(DefaultOnEmpty);
+                hash.Add(SingleScalar);
+                hash.Add(HasPerParentEagerTopN);
+                hash.Add(BindArrayJoinElement);
+                hash.Add((int)GroupingType);
+                hash.Add((int)ArrayJoinKind);
+                hash.Add(QuoteIdentifiers.HasValue);
+                hash.Add(QuoteIdentifiers.GetValueOrDefault());
+                hash.Add(KeywordCase.HasValue);
+                hash.Add((int)KeywordCase.GetValueOrDefault());
+                hash.Add(CommandTimeout ?? int.MinValue);
+                hash.Add(EagerLoadMode.HasValue);
+                hash.Add((int)EagerLoadMode.GetValueOrDefault());
+                hash.Add(EffectiveQuoteIdentifiers);
+                hash.Add(EffectiveNamingConventionIdentity);
+                hash.Add((int)EffectiveKeywordCase);
+                hash.Add(EffectiveCommandTimeout ?? int.MinValue);
+                hash.Add(!HasContext);
+                hash.Add((int)(ContextEagerLoadMode ?? default));
+                hash.Add(NamingConventionIdentity);
+                EagerLoadShape.AddTo(ref hash);
+                CollectionSlotShape.AddTo(ref hash);
+                hash.Add(Tag);
+                foreach (var hint in Hints ?? []) hash.Add(hint);
+                foreach (var hint in TableHints ?? []) hash.Add(hint);
+                foreach (var hint in IndexHints ?? []) hash.Add(hint);
+                foreach (var hint in TablesInScopeHints ?? []) hash.Add(hint);
+                hash.Add((int)IndexHintKind);
+
+                hash.Add(FilterScope);
+                hash.Add(Paging.Limit);
+                hash.Add(Paging.Offset);
+                hash.Add(Paging.HasWithTies);
+                if (GroupingSets is { Count: > 0 } groupingSets)
+                {
+                    hash.Add(groupingSets.Count);
+                    for (var i = 0; i < groupingSets.Count; i++)
+                    {
+                        var set = groupingSets[i];
+                        hash.Add(set.Length);
+                        for (var j = 0; j < set.Length; j++) hash.Add(set[j]);
+                    }
+                }
+
+                if (Settings is { Count: > 0 } settings)
+                {
+                    hash.Add(settings.Count);
+                    for (var i = 0; i < settings.Count; i++)
+                    {
+                        hash.Add(settings[i].Key);
+                        hash.Add(settings[i].Value);
+                    }
+                }
+
+                hash.Add(SampleRatio.HasValue);
+                hash.Add(SampleRatio.GetValueOrDefault());
+                hash.Add(SampleOffset);
+                hash.Add(ForJsonClause?.GetHashCode() ?? 0);
+                hash.Add(ForXmlClause?.GetHashCode() ?? 0);
+                hash.Add(TableSample?.GetHashCode() ?? 0);
+                hash.Add(Temporal?.GetHashCode() ?? 0);
+                hash.Add(RowLock?.GetHashCode() ?? 0);
+                hash.Add(SourceLockClause?.GetHashCode() ?? 0);
+                hash.Add(LimitBy?.GetHashCode() ?? 0);
+                hash.Add(DistinctOn?.GetHashCode() ?? 0);
+
+                AddLambda(ref hash, Exp, exp);
+                AddLambda(ref hash, Condition, exp);
+                AddLambda(ref hash, Group, exp);
+                AddLambda(ref hash, Having, exp);
+                AddLambda(ref hash, PreWhere, exp);
+                AddLambda(ref hash, PerParentPartition, exp);
+                if (ArrayJoins is { Length: > 0 } arrayJoins)
+                {
+                    hash.Add(arrayJoins.Length);
+                    for (var i = 0; i < arrayJoins.Length; i++)
+                        AddLambda(ref hash, arrayJoins[i], exp);
+                }
+
+                if (Sorting is { Length: > 0 } sorting)
+                {
+                    hash.Add(sorting.Length);
+                    for (var i = 0; i < sorting.Length; i++)
+                    {
+                        var sortKey = sorting[i];
+                        hash.Add((int)sortKey.Direction);
+                        hash.Add((int)sortKey.NullsPosition);
+                        hash.Add(sortKey.ColumnIndex ?? int.MinValue);
+                        AddLambda(ref hash, sortKey.SortExpression, exp);
+                    }
+                }
+
+                if (Joins is { Length: > 0 } joinList)
+                {
+                    var joinComparer = comparers.Join;
+                    hash.Add(joinList.Length);
+                    for (var i = 0; i < joinList.Length; i++)
+                        hash.Add(joinComparer.GetHashCode(joinList[i]));
+                }
+
+                hash.Add(comparers.From.GetHashCode(From));
+                hash.Add(FromTable);
+                hash.Add(FromBinding is null ? 0 : RuntimeHelpers.GetHashCode(FromBinding));
+
+                if (Windows is { Count: > 0 } windows)
+                {
+                    hash.Add(windows.Count);
+                    for (var i = 0; i < windows.Count; i++)
+                    {
+                        var window = windows[i];
+                        hash.Add(window.Name);
+                        hash.Add(window.PartitionBy.Count);
+                        for (var p = 0; p < window.PartitionBy.Count; p++)
+                            AddLambda(ref hash, window.PartitionBy[p], exp);
+                        hash.Add(window.OrderBy.Count);
+                        for (var o = 0; o < window.OrderBy.Count; o++)
+                        {
+                            hash.Add((int)window.OrderBy[o].Direction);
+                            AddLambda(ref hash, window.OrderBy[o].Expression, exp);
+                        }
+
+                        var frame = window.Frame;
+                        hash.Add(frame is null);
+                        if (frame is not null)
+                        {
+                            hash.Add((int)frame.Type);
+                            hash.Add((int)frame.Start.Kind);
+                            hash.Add(frame.Start.Offset);
+                            hash.Add((int)frame.End.Kind);
+                            hash.Add(frame.End.Offset);
+                            hash.Add(frame.Exclusion.HasValue);
+                            hash.Add((int)frame.Exclusion.GetValueOrDefault());
+                        }
+                    }
+                }
+
+                hash.Add((int)UnionType);
+                if (Ctes is { Length: > 0 } cteDeclarations)
+                {
+                    hash.Add(cteDeclarations.Length);
+                    for (var i = 0; i < cteDeclarations.Length; i++)
+                    {
+                        var declaration = cteDeclarations[i];
+                        hash.Add(declaration.Name);
+                        hash.Add(declaration.Recursive);
+                        hash.Add(declaration.MaxRecursion ?? int.MinValue);
+                        hash.Add(declaration.TypedProjection);
+                        hash.Add(declaration.Body.Fingerprint);
+                    }
+                }
+
+                if (Union is { } union)
+                    hash.Add(union.Fingerprint);
+
+                if (!Components.IsEmpty)
+                {
+                    hash.Add(Components.Count);
+                    for (var i = 0; i < Components.Count; i++)
+                    {
+                        var component = Components[i];
+                        hash.Add(component.Slot);
+                        hash.Add((int)component.Contribution);
+                        if (component is IQueryComponentShape described)
+                        {
+                            hash.Add(described.ShapeState?.GetHashCode() ?? 0);
+                            var selectors = described.ShapeSelectors;
+                            for (var j = 0; j < selectors.Length; j++)
+                                hash.Add(exp.GetHashCode(selectors[j]));
+                        }
+                    }
+                }
+                else if (_componentShapes is { Length: > 0 } componentShapes)
+                {
+                    hash.Add(componentShapes.Length);
+                    for (var i = 0; i < componentShapes.Length; i++)
+                    {
+                        var component = componentShapes[i];
+                        hash.Add(component.Slot);
+                        hash.Add((int)component.Contribution);
+                        hash.Add(component.State?.GetHashCode() ?? 0);
+                        for (var j = 0; j < component.Selectors.Length; j++)
+                            hash.Add(exp.GetHashCode(component.Selectors[j]));
+                    }
+                }
+
+                // Closure identity partitions the bucket, so a graph captured from one closure instance
+                // is never matched against (or published over) another instance's recipe.
+                var closureHash = 0;
+                if (Closures is { Length: > 0 } closures)
+                {
+                    for (var i = 0; i < closures.Length; i++)
+                    {
+                        closureHash = HashCode.Combine(
+                            closureHash,
+                            closures[i] is null ? 0 : RuntimeHelpers.GetHashCode(closures[i]));
+                    }
+                }
+
+                hash.Add(closureHash);
+
+                return hash.ToHashCode();
+            }
         }
 
         private static bool NestedEqual(RawShape? a, RawShape? b, QueryCommand src)
@@ -4800,14 +5032,13 @@ public partial class QueryCommand
         // changed value into the same recipe while a different instance must build its own shape. A
         // captured QueryCommand can change the rendered statement without changing this shape, so it
         // stays ineligible exactly as before.
-        if (!TryScanClosureKey(cmd, capture: true, out var closureHash, out var closures)) return null;
+        if (!TryScanClosureKey(cmd, capture: true, out _, out var closures)) return null;
         shape.Closures = closures;
+        shape.HasContext = cmd._dataContext is not null;
 
-        // The fingerprint is the same structural identity the warm hit derives from a fresh command, so
-        // the published shape and a later probe can never disagree about which bucket they belong to.
-        var comparers = new RawFingerprintComparers(cmd);
-        if (ComputeRawFingerprint(cmd, 0, ref comparers, closureHash) is not int fingerprint) return null;
-        shape.Fingerprint = fingerprint;
+        // The fingerprint is derived from the descriptor captured above, so the production path walks
+        // the command structure once. Nested union/CTE descriptors already carry their fingerprints.
+        shape.Fingerprint = shape.ComputeFingerprint(cmd);
         return shape;
     }
 
@@ -5244,10 +5475,10 @@ public partial class QueryCommand
     }
 
     /// <summary>
-    /// Computes the raw-candidate fingerprint of a fresh command graph without materializing the
-    /// descriptor: every dimension the descriptor compares is folded into one structural hash —
-    /// including the nested union/CTE bodies and the captured closure identities — so a warm hit can
-    /// probe the raw index directly instead of building (and throwing away) a descriptor object graph.
+    /// Diagnostic oracle for <see cref="RawShape.ComputeFingerprint"/>: recomputes the raw-candidate
+    /// fingerprint by walking the fresh command graph directly. Production capture no longer calls it;
+    /// the differential test keeps it equal to the descriptor-derived fingerprint until phase 2d
+    /// removes it.
     /// </summary>
     /// <param name="cmd">The fresh command to describe.</param>
     /// <returns>The fingerprint, or <see langword="null"/> when the graph is not describable.</returns>

@@ -20,6 +20,21 @@ public sealed class Issue319NativeAnyTests : IDisposable
         public int Id { get; set; }
     }
 
+    private sealed class ValueSource
+    {
+        public int Id;
+        public int Reads;
+
+        public int IdValue
+        {
+            get
+            {
+                Reads++;
+                return Id;
+            }
+        }
+    }
+
     private readonly SqliteConnection _connection;
     private readonly SqliteDataContext _context;
 
@@ -61,6 +76,49 @@ public sealed class Issue319NativeAnyTests : IDisposable
         QueryPlanStore.NativeMisses.Should().BeLessThan(2, "an equivalent shape must not be probed as a miss again");
 
         (await AnyAsync(999)).Should().BeFalse("the bound value is the current one, not the published one");
+    }
+
+    [Fact]
+    public async Task Any_NativeHit_ShouldAnalyzeTheFreshTreeOnce()
+    {
+        (await AnyAsync(2)).Should().BeTrue();
+
+        ShapeIdentity.ResetWalks();
+        (await AnyAsync(3)).Should().BeTrue();
+
+        ShapeIdentity.Walks.Should().Be(1,
+            "the hash, the structural comparison and the capture slots come from one analysis traversal");
+    }
+
+    // The captured nullable value changes the bound value, not the shape.
+    private bool AnyNullable(int? id) => _context.From<NativeAnyRow>().Where(x => x.Id == id).Any();
+
+    [Fact]
+    public void Any_ShouldBindNullValueAndThenRestoreANonNullOne()
+    {
+        AnyNullable(2).Should().BeTrue();
+
+        var hits = QueryPlanStore.NativeHits;
+        AnyNullable(null).Should().BeFalse("a null bound value matches no row through the equality predicate");
+        QueryPlanStore.NativeHits.Should().BeGreaterThan(hits, "null is a value, not a different shape");
+
+        AnyNullable(3).Should().BeTrue("the next invocation binds its own value");
+    }
+
+    // Same call site for every invocation, so each call hoists a fresh display class over the source
+    // object while the captured property itself is read only by binding.
+    private bool Any(ValueSource source) => _context.From<NativeAnyRow>().Where(x => x.Id == source.IdValue).Any();
+
+    [Fact]
+    public void Any_NativeHit_ShouldReadTheCapturedValueOnce()
+    {
+        var source = new ValueSource { Id = 2 };
+        Any(source).Should().BeTrue("the first call misses, renders and publishes");
+        source.Reads = 0;
+
+        Any(source).Should().BeTrue();
+
+        source.Reads.Should().Be(1, "the hit binds the analysed slot once and does not render SQL");
     }
 
     // Same site, so the two calls share one shape and differ only in the captured value.

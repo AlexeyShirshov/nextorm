@@ -73,18 +73,24 @@ internal static class NativeAnyRoute
         if (!TryResolve(builder, @params, out _, out var header) || header is not { } shapeHeader)
             return null;
 
-        if (!QueryPlanStore.TryGetNative(shapeHeader, builder.Condition, out var candidate, metrics) || candidate is null)
+        if (!QueryPlanStore.TryGetNative(shapeHeader, builder.Condition, out var candidate, out var analysis, metrics)
+            || candidate is null)
+        {
             return null;
+        }
 
-        if (candidate.Holder is not DbPreparedQueryCommand<bool> prepared)
-            return null;
+        using (analysis)
+        {
+            if (candidate.Holder is not DbPreparedQueryCommand<bool> prepared)
+                return null;
 
-        var values = candidate.Binder.ParameterCount == 0 ? [] : new object?[candidate.Binder.ParameterCount];
-        if (values.Length != 0 && !ShapeIdentity.TryBind(candidate.Shape, shapeHeader, candidate.Binder, values, builder.Condition))
-            return null;
+            var values = analysis.Bind(candidate.Binder);
+            if (values is null)
+                return null;
 
-        var invocation = BoundQueryInvocation<bool>.Create(prepared, values);
-        return metrics is null ? invocation : metrics.Complete(invocation, QueryPreparationOutcome.Hit);
+            var invocation = BoundQueryInvocation<bool>.Create(prepared, values);
+            return metrics is null ? invocation : metrics.Complete(invocation, QueryPreparationOutcome.Hit);
+        }
     }
 
     /// <summary>

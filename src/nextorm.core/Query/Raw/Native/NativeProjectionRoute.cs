@@ -47,23 +47,27 @@ internal static class NativeProjectionRoute
         var group = command.GroupBy;
         var projection = command.ProjectionExpression;
 
-        if (QueryPlanStore.TryGetNative(header, condition, group, projection, out var candidate) && candidate is not null)
+        if (QueryPlanStore.TryGetNative(header, condition, group, projection, out var candidate, out var analysis)
+            && candidate is not null)
         {
-            if (candidate.Holder is not DbPreparedQueryCommand<TResult> holder)
+            using (analysis)
             {
-                probe = default;
+                if (candidate.Holder is not DbPreparedQueryCommand<TResult> holder)
+                {
+                    probe = default;
+                    return;
+                }
+
+                var values = analysis.Bind(candidate.Binder);
+                if (values is null)
+                {
+                    probe = default;
+                    return;
+                }
+
+                probe = new Probe<TResult>(command.DataContext!.ToList(BoundQueryInvocation<TResult>.Create(holder, values), @params));
                 return;
             }
-
-            var values = candidate.Binder.ParameterCount == 0 ? [] : new object?[candidate.Binder.ParameterCount];
-            if (values.Length != 0 && !ShapeIdentity.TryBind(candidate.Shape, header, candidate.Binder, values, condition, group, projection))
-            {
-                probe = default;
-                return;
-            }
-
-            probe = new Probe<TResult>(command.DataContext!.ToList(BoundQueryInvocation<TResult>.Create(holder, values), @params));
-            return;
         }
 
         // Miss: capture the shape now, before preparation mutates the raw graph. A captured value list in
@@ -104,23 +108,27 @@ internal static class NativeProjectionRoute
         var group = command.GroupBy;
         var projection = command.ProjectionExpression;
 
-        if (QueryPlanStore.TryGetNative(header, condition, group, projection, out var candidate) && candidate is not null)
+        if (QueryPlanStore.TryGetNative(header, condition, group, projection, out var candidate, out var analysis)
+            && candidate is not null)
         {
-            if (candidate.Holder is not DbPreparedQueryCommand<TResult> holder)
+            using (analysis)
             {
-                probe = default;
+                if (candidate.Holder is not DbPreparedQueryCommand<TResult> holder)
+                {
+                    probe = default;
+                    return;
+                }
+
+                var values = analysis.Bind(candidate.Binder);
+                if (values is null)
+                {
+                    probe = default;
+                    return;
+                }
+
+                probe = new Probe<TResult>(command.DataContext!.ToListAsync(BoundQueryInvocation<TResult>.Create(holder, values), @params, cancellationToken));
                 return;
             }
-
-            var values = candidate.Binder.ParameterCount == 0 ? [] : new object?[candidate.Binder.ParameterCount];
-            if (values.Length != 0 && !ShapeIdentity.TryBind(candidate.Shape, header, candidate.Binder, values, condition, group, projection))
-            {
-                probe = default;
-                return;
-            }
-
-            probe = new Probe<TResult>(command.DataContext!.ToListAsync(BoundQueryInvocation<TResult>.Create(holder, values), @params, cancellationToken));
-            return;
         }
 
         if (HasUnkeyedValueList(command))
@@ -147,18 +155,21 @@ internal static class NativeProjectionRoute
         var condition = command.Condition as LambdaExpression;
         var group = command.GroupBy;
         var projection = command.ProjectionExpression;
-        if (QueryPlanStore.TryGetNative(header, condition, group, projection, out var candidate, metrics)
+        if (QueryPlanStore.TryGetNative(header, condition, group, projection, out var candidate, out var analysis, metrics)
             && candidate is not null)
         {
-            if (candidate.Holder is not DbPreparedQueryCommand<TResult> holder)
-                return null;
+            using (analysis)
+            {
+                if (candidate.Holder is not DbPreparedQueryCommand<TResult> holder)
+                    return null;
 
-            var values = candidate.Binder.ParameterCount == 0 ? [] : new object?[candidate.Binder.ParameterCount];
-            if (values.Length != 0 && !ShapeIdentity.TryBind(candidate.Shape, header, candidate.Binder, values, condition, group, projection))
-                return null;
+                var values = analysis.Bind(candidate.Binder);
+                if (values is null)
+                    return null;
 
-            var prepared = BoundQueryInvocation<TResult>.Create(holder, values);
-            return metrics is null ? prepared : metrics.Complete(prepared, QueryPreparationOutcome.Hit);
+                var prepared = BoundQueryInvocation<TResult>.Create(holder, values);
+                return metrics is null ? prepared : metrics.Complete(prepared, QueryPreparationOutcome.Hit);
+            }
         }
 
         if (!HasUnkeyedValueList(command))

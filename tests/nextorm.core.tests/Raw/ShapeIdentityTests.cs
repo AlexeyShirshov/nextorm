@@ -23,6 +23,23 @@ public class ShapeIdentityTests
         public int Value { get; set; }
     }
 
+    private sealed class CountingProbe
+    {
+        private int _value;
+
+        public int Reads;
+
+        public int Value
+        {
+            get
+            {
+                Reads++;
+                return _value;
+            }
+            set => _value = value;
+        }
+    }
+
     private sealed class ProbeHolder
     {
         public Probe First { get; set; } = new();
@@ -38,6 +55,8 @@ public class ShapeIdentityTests
     private static Expression<Func<ShapeEntity, bool>> CapturedTwo(Probe a, Probe b) => x => x.Id > a.Value && x.Id < b.Value;
 
     private static Expression<Func<ShapeEntity, bool>> CapturedMember(Probe probe) => x => x.Id > probe.Value;
+
+    private static Expression<Func<ShapeEntity, bool>> CapturedCounted(CountingProbe probe) => x => x.Id > probe.Value;
 
     private static Expression<Func<ShapeEntity, bool>> FirstPath(ProbeHolder holder) => x => x.Id > holder.First.Value;
 
@@ -190,6 +209,67 @@ public class ShapeIdentityTests
 
         matched.Should().BeTrue();
         allocated.Should().Be(0, "the hit path walks the fresh graph and compares value-type tokens");
+    }
+
+    [Fact]
+    public void Analyze_ShouldMatchWithoutASecondTreeWalk()
+    {
+        var published = Create(CapturedGreater(1));
+
+        ShapeIdentity.ResetWalks();
+        using var analysis = ShapeIdentity.Analyze(Header, CapturedGreater(2));
+
+        analysis.Success.Should().BeTrue();
+        ShapeIdentity.Walks.Should().Be(1, "the hash and the token stream come from one traversal");
+        analysis.Matches(published).Should().BeTrue();
+        ShapeIdentity.Walks.Should().Be(1, "matching compares the analysed tokens, not the fresh graph");
+    }
+
+    [Fact]
+    public void Analyze_ShouldRecordTheClosureWithoutReadingItsValue()
+    {
+        var probe = new CountingProbe { Value = 3 };
+
+        using var analysis = ShapeIdentity.Analyze(Header, CapturedCounted(probe));
+
+        analysis.Success.Should().BeTrue();
+        probe.Reads.Should().Be(0, "a captured value is read only after a candidate matched, during binding");
+    }
+
+    [Fact]
+    public void Analyze_ShouldBeAllocationFreeOnTheProbePath()
+    {
+        Expression<Func<ShapeEntity, bool>> fresh = CapturedGreater(2);
+        var succeeded = true;
+        for (var i = 0; i < 20; i++)
+        {
+            using var warmup = ShapeIdentity.Analyze(Header, fresh);
+            succeeded &= warmup.Success;
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++)
+        {
+            using var analysis = ShapeIdentity.Analyze(Header, fresh);
+            succeeded &= analysis.Success;
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        succeeded.Should().BeTrue();
+        allocated.Should().Be(0, "the probe reuses the thread-static token and closure buffers");
+    }
+
+    [Fact]
+    public void Analyze_ShouldFailClosedForAnUnkeyableGraph()
+    {
+        var ids = new[] { 1, 2, 3 };
+        Expression<Func<ShapeEntity, bool>> expression = x => ids.Contains(x.Id);
+
+        using var analysis = ShapeIdentity.Analyze(Header, expression);
+
+        analysis.Success.Should().BeFalse();
+        analysis.Matches(Create(CapturedGreater(1))).Should().BeFalse();
     }
 
     [Fact]

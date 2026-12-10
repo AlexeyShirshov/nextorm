@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace NextORM.Core;
 
@@ -258,16 +259,27 @@ internal sealed class NativeBinder
     }
 
     /// <summary>
-    /// Writes the value of <paramref name="slot"/> (read from <paramref name="closure"/>) into every
-    /// invocation value slot bound to it.
+    /// Reads each capture slot from its closure exactly once and writes the values into the invocation
+    /// array at the parameter positions of the compiled statement.
     /// </summary>
-    public void Write(int slot, object? closure, object?[] values)
+    /// <param name="closures">The closure instances in canonical slot order.</param>
+    /// <param name="values">The invocation-owned array in placeholder order.</param>
+    /// <returns><see langword="true"/> when the slot and value counts match the binder.</returns>
+    internal bool Bind(ReadOnlySpan<object?> closures, object?[] values)
     {
-        var from = _slotStarts[slot];
-        var to = _slotStarts[slot + 1];
-        var value = _readers[slot](closure);
-        for (var i = from; i < to; i++)
-            values[_parameterIndices[i]] = value;
+        if (closures.Length != SlotCount || values.Length != ParameterCount)
+            return false;
+
+        for (var slot = 0; slot < closures.Length; slot++)
+        {
+            var value = _readers[slot](closures[slot]);
+            var from = _slotStarts[slot];
+            var to = _slotStarts[slot + 1];
+            for (var i = from; i < to; i++)
+                values[_parameterIndices[i]] = value;
+        }
+
+        return true;
     }
 
     private static Func<object?, object?>? CompileReader(ShapeCapture capture)
@@ -309,10 +321,10 @@ internal sealed class NativeBinder
 /// share a plan.
 /// </para>
 /// <para>
-/// The hash indexes candidates only: <see cref="Matches(ShapeKey, in ShapeHeader, LambdaExpression?)"/> compares the fresh graph against the
-/// stored token stream, so a hash collision can never reuse a wrong plan. Both directions are
-/// allocation-free (thread-static visitor, value-type tokens), which is what keeps the hit path
-/// inside its budget.
+/// The hash indexes candidates only: one analysis traversal materialises the fresh token stream, the
+/// structural hash and the closure handles, and a candidate is verified by comparing that stream, so
+/// a hash collision can never reuse a wrong plan. The probe path is allocation-free (thread-static
+/// visitor, value-type tokens), which is what keeps the hit path inside its budget.
 /// </para>
 /// <para>
 /// Fail closed: a graph the identity cannot prove (a captured collection, a nested command, an outer
@@ -322,6 +334,55 @@ internal sealed class NativeBinder
 internal static class ShapeIdentity
 {
     [ThreadStatic] private static Visitor? _visitor;
+    [ThreadStatic] private static int _walks;
+
+    /// <summary>Number of fresh expression graphs walked by this thread. Diagnostic test seam.</summary>
+    internal static int Walks => _walks;
+
+    /// <summary>Resets the per-thread expression-walk counter. Test seam.</summary>
+    internal static void ResetWalks() => _walks = 0;
+
+    /// <summary>
+    /// The result of one analysis traversal of the fresh expression graphs: the canonical token
+    /// stream, its structural hash and the closure instances of the capture slots. Call-scoped: the
+    /// next analysis on the same thread invalidates it unless that analysis starts during value
+    /// binding (which gets a separate visitor).
+    /// </summary>
+    internal readonly struct Analysis : IDisposable
+    {
+        private readonly Visitor? _visitor;
+        private readonly ShapeHeader _header;
+        private readonly int _hash;
+        private readonly int _captureCount;
+
+        internal Analysis(Visitor visitor, in ShapeHeader header)
+        {
+            _visitor = visitor;
+            _header = header;
+            _hash = visitor.Hash;
+            _captureCount = visitor.CaptureCount;
+        }
+
+        /// <summary>Whether the graphs were keyable.</summary>
+        public bool Success => _visitor is not null;
+
+        /// <summary>The structural hash of the analysed token stream.</summary>
+        public int Hash => _hash;
+
+        /// <summary>Whether the published shape has the same header, tokens and capture count.</summary>
+        public bool Matches(ShapeKey key)
+            => _visitor is { } visitor && visitor.Matches(key, _header, _captureCount);
+
+        /// <summary>
+        /// Reads every captured value from its closure exactly once into an invocation-owned array in
+        /// placeholder order. Returns <see langword="null"/> when this analysis cannot fill the binder.
+        /// </summary>
+        public object?[]? Bind(NativeBinder binder)
+            => _visitor?.Bind(binder);
+
+        /// <summary>Releases the closure handles held by this analysis.</summary>
+        public void Dispose() => _visitor?.ReleaseClosures();
+    }
 
     private static Visitor GetVisitor()
     {
@@ -347,6 +408,51 @@ internal static class ShapeIdentity
         var ok = ScanRoot(visitor, root);
         hash = ok ? visitor.Hash : 0;
         return ok;
+    }
+
+    /// <summary>
+    /// Performs the single analysis traversal: the canonical token stream, its structural hash and
+    /// the closure handles of the capture slots, without reading any captured member.
+    /// </summary>
+    /// <param name="header">The non-expression dimensions (types, context, terminal).</param>
+    /// <param name="root">The fresh expression graph.</param>
+    /// <returns>The analysis, or a default value when the graph is not keyable (fail closed).</returns>
+    internal static Analysis Analyze(in ShapeHeader header, LambdaExpression? root)
+    {
+        var visitor = GetVisitor();
+        visitor.BeginAnalyze(header);
+        if (!ScanRoot(visitor, root))
+        {
+            visitor.ReleaseAnalysis();
+            return default;
+        }
+
+        return new Analysis(visitor, header);
+    }
+
+    /// <summary>
+    /// Three-graph analysis for the filter, the grouping key and the projection, in canonical order.
+    /// </summary>
+    /// <param name="header">The non-expression dimensions (types, context, terminal).</param>
+    /// <param name="root0">The filter graph, or <see langword="null"/>.</param>
+    /// <param name="root1">The grouping graph, or <see langword="null"/>.</param>
+    /// <param name="root2">The projection graph, or <see langword="null"/>.</param>
+    /// <returns>The analysis, or a default value when a graph is not keyable (fail closed).</returns>
+    internal static Analysis Analyze(
+        in ShapeHeader header,
+        LambdaExpression? root0,
+        LambdaExpression? root1,
+        LambdaExpression? root2)
+    {
+        var visitor = GetVisitor();
+        visitor.BeginAnalyze(header);
+        if (!ScanRoots(visitor, root0, root1, root2))
+        {
+            visitor.ReleaseAnalysis();
+            return default;
+        }
+
+        return new Analysis(visitor, header);
     }
 
     /// <summary>Creates the identity of the given roots under <paramref name="header"/>.</summary>
@@ -498,39 +604,6 @@ internal static class ShapeIdentity
         return ScanRoots(visitor, root0, root1, root2) ? visitor.ToKey(header) : null;
     }
 
-    /// <summary>Three-graph bind; no <c>params</c> array.</summary>
-    /// <param name="key">The published identity.</param>
-    /// <param name="header">The non-expression dimensions of the fresh request.</param>
-    /// <param name="binder">The published binder.</param>
-    /// <param name="values">The invocation-owned array in placeholder order.</param>
-    /// <param name="root0">The filter graph, or <see langword="null"/>.</param>
-    /// <param name="root1">The grouping graph, or <see langword="null"/>.</param>
-    /// <param name="root2">The projection graph, or <see langword="null"/>.</param>
-    /// <returns><see langword="true"/> when every value was written.</returns>
-    public static bool TryBind(
-        ShapeKey key,
-        in ShapeHeader header,
-        NativeBinder binder,
-        object?[] values,
-        LambdaExpression? root0,
-        LambdaExpression? root1,
-        LambdaExpression? root2)
-    {
-        if (key.Header != header || values.Length != binder.ParameterCount || binder.SlotCount != key.Captures.Length)
-            return false;
-
-        var visitor = GetVisitor();
-        visitor.BeginBind(key, binder, values);
-        try
-        {
-            return ScanRoots(visitor, root0, root1, root2) && !visitor.CompareMismatch && visitor.Complete;
-        }
-        finally
-        {
-            visitor.EndCompare();
-        }
-    }
-
     private static bool ScanRoots(Visitor visitor, LambdaExpression? root0, LambdaExpression? root1, LambdaExpression? root2)
         => ScanRoot(visitor, root0) && ScanRoot(visitor, root1) && ScanRoot(visitor, root2);
 
@@ -543,54 +616,28 @@ internal static class ShapeIdentity
         return true;
     }
 
-    /// <summary>Single-graph bind. The caller has already verified the shape with <see cref="Matches(ShapeKey, in ShapeHeader, LambdaExpression?)"/>.</summary>
-    /// <param name="key">The published identity.</param>
-    /// <param name="header">The non-expression dimensions of the fresh request.</param>
-    /// <param name="binder">The published binder.</param>
-    /// <param name="values">The invocation-owned array in placeholder order.</param>
-    /// <param name="root">The fresh expression graph.</param>
-    /// <returns><see langword="true"/> when every value was written.</returns>
-    public static bool TryBind(
-        ShapeKey key,
-        in ShapeHeader header,
-        NativeBinder binder,
-        object?[] values,
-        LambdaExpression? root)
-    {
-        if (key.Header != header || values.Length != binder.ParameterCount || binder.SlotCount != key.Captures.Length)
-            return false;
-
-        var visitor = GetVisitor();
-        visitor.BeginBind(key, binder, values);
-        try
-        {
-            return ScanRoot(visitor, root) && !visitor.CompareMismatch && visitor.Complete;
-        }
-        finally
-        {
-            visitor.EndCompare();
-        }
-    }
-
-    private sealed class Visitor : ExpressionVisitor
+    internal sealed class Visitor : ExpressionVisitor
     {
         private readonly List<ShapeToken> _tokens = new();
         private readonly List<ShapeCapture> _captures = new();
+        private readonly List<object?> _closures = new();
         private readonly List<MemberInfo> _path = new();
         private XxHash32 _hash;
 
-        // Compare / bind mode
+        // Compare / analyze mode
         private ShapeKey? _expected;
         private bool _hashOnly;
+        private bool _createMode;
+        private bool _collectClosures;
+        private bool _reading;
         private int _cursor;
         private bool _mismatch;
-        private int _slot;
-        private NativeBinder? _binder;
-        private object?[]? _values;
 
-        private bool Comparing => _expected is not null;
+        public bool IsBinding => _reading;
 
-        public bool IsBinding => _binder is not null;
+        public int Hash => _hash.ToHashCode();
+
+        public int CaptureCount => _closures.Count;
 
         public bool CompareMismatch => _mismatch;
 
@@ -598,63 +645,57 @@ internal static class ShapeIdentity
 
         public void BeginCreate(in ShapeHeader header)
         {
-            _tokens.Clear();
-            _captures.Clear();
-            _hash = new XxHash32();
-            _expected = null;
-            _hashOnly = false;
-            _cursor = 0;
-            _mismatch = false;
-            _slot = 0;
-            _binder = null;
-            _values = null;
-            _hash.Add(header.GetHashCode());
+            Begin(header);
+            _createMode = true;
         }
 
         public void BeginHash(in ShapeHeader header)
         {
-            _hash = new XxHash32();
-            _expected = null;
+            Begin(header);
             _hashOnly = true;
-            _cursor = 0;
-            _mismatch = false;
-            _slot = 0;
-            _binder = null;
-            _values = null;
-            _hash.Add(header.GetHashCode());
         }
-
-        public int Hash => _hash.ToHashCode();
 
         public void BeginCompare(ShapeKey key)
         {
+            Begin(default);
             _expected = key;
-            _cursor = 0;
-            _mismatch = false;
-            _slot = 0;
-            _binder = null;
-            _values = null;
         }
 
-        public void BeginBind(ShapeKey key, NativeBinder binder, object?[] values)
+        /// <summary>
+        /// Starts a probe analysis: canonical tokens and hash are materialised into the per-thread
+        /// buffers, and each capture contributes its closure handle (never its value).
+        /// </summary>
+        public void BeginAnalyze(in ShapeHeader header)
         {
-            _expected = key;
+            Begin(header);
+            _collectClosures = true;
+        }
+
+        private void Begin(in ShapeHeader header)
+        {
+            _tokens.Clear();
+            _captures.Clear();
+            _closures.Clear();
+            _hash = new XxHash32();
+            _expected = null;
+            _hashOnly = false;
+            _createMode = false;
+            _collectClosures = false;
+            _reading = false;
             _cursor = 0;
             _mismatch = false;
-            _slot = 0;
-            _binder = binder;
-            _values = values;
+            _hash.Add(header.GetHashCode());
         }
 
         public void EndCompare()
         {
             _expected = null;
-            _binder = null;
-            _values = null;
+            _collectClosures = false;
         }
 
         public bool Scan(Expression root)
         {
+            _walks++;
             try
             {
                 Visit(root);
@@ -668,6 +709,52 @@ internal static class ShapeIdentity
 
         public ShapeKey ToKey(in ShapeHeader header)
             => new(header, _tokens.ToArray(), _captures.ToArray(), _hash.ToHashCode());
+
+        /// <summary>
+        /// Compares the analysed token stream with a published shape. No expression is walked: the
+        /// tokens were materialised by the single analysis traversal.
+        /// </summary>
+        public bool Matches(ShapeKey key, in ShapeHeader header, int captureCount)
+        {
+            if (key.Header != header || captureCount != key.Captures.Length)
+                return false;
+
+            return CollectionsMarshal.AsSpan(_tokens).SequenceEqual(key.Tokens);
+        }
+
+        /// <summary>
+        /// Reads each captured value from its recorded closure exactly once and fills the invocation
+        /// array through the published binder.
+        /// </summary>
+        public object?[]? Bind(NativeBinder binder)
+        {
+            if (_closures.Count != binder.SlotCount)
+                return null;
+
+            var values = binder.ParameterCount == 0 ? [] : new object?[binder.ParameterCount];
+            _reading = true;
+            try
+            {
+                return binder.Bind(CollectionsMarshal.AsSpan(_closures), values) ? values : null;
+            }
+            finally
+            {
+                _reading = false;
+            }
+        }
+
+        /// <summary>Clears the buffers of a failed analysis.</summary>
+        public void ReleaseAnalysis()
+        {
+            _tokens.Clear();
+            _captures.Clear();
+            _closures.Clear();
+            _expected = null;
+            _collectClosures = false;
+        }
+
+        /// <summary>Drops the closure handles after a probe or its binding is finished.</summary>
+        public void ReleaseClosures() => _closures.Clear();
 
         public void Add(ShapeTokenKind kind, Type? type = null, object? payload = null, long bits = 0)
             => Add(new ShapeToken(kind, type, payload, bits));
@@ -742,18 +829,12 @@ internal static class ShapeIdentity
 
                 Add(ShapeTokenKind.CapturedMember, node.Type, node.Member);
 
-                if (_binder is { } binder && _values is { } values)
-                {
-                    if (_slot >= binder.SlotCount)
-                        throw new UnsupportedShapeException();
+                if (_collectClosures)
+                    _closures.Add(closure.Value);
 
-                    binder.Write(_slot, closure.Value, values);
-                }
-
-                if (!Comparing && !_hashOnly)
+                if (_createMode)
                     _captures.Add(new ShapeCapture(closure.Type, node.Type, BuildPath(node), node.Member.Name));
 
-                _slot++;
                 return node;
             }
 
