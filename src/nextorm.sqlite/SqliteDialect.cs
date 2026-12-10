@@ -239,9 +239,23 @@ public sealed class SqliteDialect : SqlDialectBase
     public override bool SupportsOrdinalComparison => true;
 
     // SQLite's LIKE is case-insensitive for ASCII no matter the operand's COLLATE, so a byte-order
-    // LIKE cannot be expressed; the case-sensitive ordinal Contains/StartsWith/EndsWith are rejected.
-    /// <summary>SQLite's <c>LIKE</c> cannot be made byte-wise.</summary>
+    // LIKE cannot be expressed; the case-sensitive ordinal Contains/StartsWith/EndsWith therefore
+    // render through instr/substr (MakeOrdinalStringMatch) instead of LIKE, and SupportsOrdinalLike
+    // stays false so no caller silently takes the LIKE route.
+    /// <summary>SQLite's <c>LIKE</c> cannot be made byte-wise; the ordinal forms render through <c>instr</c>/<c>substr</c> instead.</summary>
     public override bool SupportsOrdinalLike => false;
+
+    /// <inheritdoc/>
+    public override string? MakeOrdinalStringMatch(string value, string substring, OrdinalStringMatchKind kind) => kind switch
+    {
+        OrdinalStringMatchKind.Contains => $"instr({value}, {substring}) > 0",
+        OrdinalStringMatchKind.StartsWith => $"instr({value}, {substring}) = 1",
+        // The suffix starting at length(value) - length(substring) + 1. A pattern longer than the
+        // value makes the start 0 or negative, and the shortened suffix can never equal the longer
+        // pattern, so the comparison stays false; a NULL operand propagates SQL NULL.
+        OrdinalStringMatchKind.EndsWith => $"substr({value}, length({value}) - length({substring}) + 1) collate binary = {substring}",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown ordinal string match kind.")
+    };
 
     /// <inheritdoc/>
     public override string MakeOrdinal(string value, bool ignoreCase) =>

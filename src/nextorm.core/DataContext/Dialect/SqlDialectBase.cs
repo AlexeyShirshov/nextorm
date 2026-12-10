@@ -774,6 +774,10 @@ public abstract class SqlDialectBase : ISqlDialect
         throw new NotSupportedException("Ordinal string comparison is not supported by this provider.");
     /// <inheritdoc/>
     public virtual bool SupportsOrdinalLike => SupportsOrdinalComparison;
+    // The non-LIKE ordinal rendering is opt-in per provider (SQLite); every other dialect keeps the
+    // default refusal, and the translator rejects the call instead of rendering a case-insensitive LIKE.
+    /// <inheritdoc/>
+    public virtual string? MakeOrdinalStringMatch(string value, string substring, OrdinalStringMatchKind kind) => null;
     // Grammar token: the LIKE escape operand goes through the provider policy, which picks a spelling
     // that stays valid in every session mode (PostgreSQL E'…', the MySQL family _utf8mb4 X'…').
     /// <inheritdoc/>

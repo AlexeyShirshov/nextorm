@@ -39,16 +39,59 @@ public abstract partial class CommonTestSuite
     [Fact]
     public void ContainsOrdinal_ShouldBeCaseSensitive()
     {
-        Assert.SkipUnless(((DataContext)_sut.DataProvider).Dialect.SupportsOrdinalLike, "This provider's LIKE cannot be made byte-wise.");
-
         // No seeded value contains an upper-case 'X', while id 2 is "xxx": a byte-order comparison
-        // must not match, unlike a case-insensitive database collation.
+        // must not match, unlike a case-insensitive database collation. This runs on every
+        // provider: SQLite renders the case-sensitive ordinal form through instr/substr instead
+        // of rejecting it, because its LIKE cannot be made byte-wise.
         var ids = _sut.ComplexEntity
             .Where(e => e.String!.Contains("X", StringComparison.Ordinal))
             .Select(e => e.Id)
             .ToList();
 
         ids.Should().BeEmpty();
+
+        var matching = _sut.ComplexEntity
+            .Where(e => e.String!.Contains("x", StringComparison.Ordinal))
+            .Select(e => e.Id)
+            .ToList();
+
+        matching.Should().Equal(2L);
+    }
+
+    [Fact]
+    public void StartsWithOrdinal_ShouldBeCaseSensitive()
+    {
+        var upper = _sut.ComplexEntity
+            .Where(e => e.String!.StartsWith("X", StringComparison.Ordinal))
+            .Select(e => e.Id)
+            .ToList();
+
+        upper.Should().BeEmpty();
+
+        var matching = _sut.ComplexEntity
+            .Where(e => e.String!.StartsWith("x", StringComparison.Ordinal))
+            .Select(e => e.Id)
+            .ToList();
+
+        matching.Should().Equal(2L);
+    }
+
+    [Fact]
+    public void EndsWithOrdinal_ShouldBeCaseSensitive()
+    {
+        var upper = _sut.ComplexEntity
+            .Where(e => e.String!.EndsWith("X", StringComparison.Ordinal))
+            .Select(e => e.Id)
+            .ToList();
+
+        upper.Should().BeEmpty();
+
+        var matching = _sut.ComplexEntity
+            .Where(e => e.String!.EndsWith("x", StringComparison.Ordinal))
+            .Select(e => e.Id)
+            .ToList();
+
+        matching.Should().Equal(2L);
     }
 
     [Fact]

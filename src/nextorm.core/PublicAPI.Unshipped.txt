@@ -68,6 +68,12 @@
 *REMOVED*static NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type! type) -> System.Reflection.ConstructorInfo!
 *REMOVED*virtual NextORM.Core.SqlDialectBase.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
+NextORM.Core.ISqlDialect.MakeOrdinalStringMatch(string! value, string! substring, NextORM.Core.OrdinalStringMatchKind kind) -> string?
+NextORM.Core.OrdinalStringMatchKind
+NextORM.Core.OrdinalStringMatchKind.Contains = 0 -> NextORM.Core.OrdinalStringMatchKind
+NextORM.Core.OrdinalStringMatchKind.EndsWith = 2 -> NextORM.Core.OrdinalStringMatchKind
+NextORM.Core.OrdinalStringMatchKind.StartsWith = 1 -> NextORM.Core.OrdinalStringMatchKind
+virtual NextORM.Core.SqlDialectBase.MakeOrdinalStringMatch(string! value, string! substring, NextORM.Core.OrdinalStringMatchKind kind) -> string?
 NextORM.Core.NextormQueryableExtensions
 static NextORM.Core.NextormQueryableExtensions.AsQueryable<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! source) -> System.Linq.IQueryable<TEntity>!
 static NextORM.Core.NextormQueryableExtensions.AsQueryable<TResult>(this NextORM.Core.QueryCommand<TResult>! command) -> System.Linq.IQueryable<TResult>!

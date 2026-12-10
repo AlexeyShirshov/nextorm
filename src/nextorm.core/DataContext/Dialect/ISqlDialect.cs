@@ -1290,14 +1290,26 @@ public interface ISqlDialect
     /// <summary>
     /// True when the provider can make the case-sensitive ordinal overloads of the LIKE-family string
     /// methods (<c>Contains</c>/<c>StartsWith</c>/<c>EndsWith</c> with
-    /// <see cref="System.StringComparison.Ordinal"/>) behave byte-wise. It defaults to
-    /// <see cref="SupportsOrdinalComparison"/>; SQLite overrides it to <c>false</c> because its
+    /// <see cref="System.StringComparison.Ordinal"/>) behave byte-wise through <c>LIKE</c>. It defaults
+    /// to <see cref="SupportsOrdinalComparison"/>; SQLite overrides it to <c>false</c> because its
     /// <c>LIKE</c> is always case-insensitive for ASCII regardless of the operand's collation, so a
-    /// byte-order match cannot be expressed there and the call is rejected instead of being silently
-    /// case-insensitive. The <c>OrdinalIgnoreCase</c> overloads are unaffected (they case-fold both
-    /// operands).
+    /// byte-order <c>LIKE</c> cannot be expressed there. On such a provider the translator falls back
+    /// to <see cref="MakeOrdinalStringMatch"/> and rejects the call only when that hook does not apply,
+    /// instead of silently matching case-insensitively. The <c>OrdinalIgnoreCase</c> overloads are
+    /// unaffected (they case-fold both operands).
     /// </summary>
     bool SupportsOrdinalLike => SupportsOrdinalComparison;
+    /// <summary>
+    /// Renders a case-sensitive ordinal containment/affix predicate (<see cref="OrdinalStringMatchKind"/>)
+    /// over the already <see cref="MakeOrdinal"/>-normalised <paramref name="value"/> and
+    /// <paramref name="substring"/> operands, without <c>LIKE</c>. Reached only for the case-sensitive
+    /// ordinal overloads on a provider whose <see cref="SupportsOrdinalLike"/> is <c>false</c>; returning
+    /// <see langword="null"/> (the default) means the provider cannot express the predicate and the call
+    /// is rejected. Declared as a default interface method so that existing external implementations
+    /// keep compiling. A provider that renders a non-<c>LIKE</c> form overrides it (SQLite uses
+    /// <c>instr</c>/<c>substr</c>).
+    /// </summary>
+    string? MakeOrdinalStringMatch(string value, string substring, OrdinalStringMatchKind kind) => null;
     /// <summary>
     /// Renders <see cref="string.Remove(int)"/>/<see cref="string.Remove(int, int)"/> and
     /// <see cref="string.Insert(int, string)"/> as one <c>stuff</c>/<c>overlay</c>-style expression over
@@ -2393,4 +2405,18 @@ public enum StringTrimKind
     Start,
     /// <summary>Trim trailing whitespace only.</summary>
     End
+}
+
+/// <summary>
+/// Which part of a string a case-sensitive ordinal <c>Contains</c>/<c>StartsWith</c>/<c>EndsWith</c>
+/// predicate matches, for <see cref="ISqlDialect.MakeOrdinalStringMatch"/>.
+/// </summary>
+public enum OrdinalStringMatchKind
+{
+    /// <summary>The substring occurs anywhere in the value.</summary>
+    Contains,
+    /// <summary>The substring is a prefix of the value.</summary>
+    StartsWith,
+    /// <summary>The substring is a suffix of the value.</summary>
+    EndsWith
 }

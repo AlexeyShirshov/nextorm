@@ -130,10 +130,13 @@ var loose = dataContext.From<IComplexEntity>()
 | SQLite | `s collate binary` | `lower(s) collate binary` |
 | ClickHouse | `s` (native byte order) | `lower(s)` |
 
-SQLite's `LIKE` is always case-insensitive for ASCII regardless of the operand's collation, so the
-**case-sensitive** ordinal `Contains`/`StartsWith`/`EndsWith` are rejected there
-([`SupportsOrdinalLike`](xref:NextORM.Core.ISqlDialect.SupportsOrdinalLike)); `CompareOrdinal`,
-`Equals` and `OrdinalIgnoreCase` work.
+On SQLite, `LIKE` is always case-insensitive for ASCII regardless of the operand's collation, so the
+**case-sensitive** ordinal `Contains`/`StartsWith`/`EndsWith` do not render through `LIKE` there
+([`SupportsOrdinalLike`](xref:NextORM.Core.ISqlDialect.SupportsOrdinalLike) stays `false`); they render
+through the binary `instr`/`substr` functions instead (`instr(v, p) > 0`, `instr(v, p) = 1`, and a
+`substr` suffix comparison for `EndsWith`), so `%`, `_` and `\` in the pattern are literal characters.
+Because these are function expressions rather than a `LIKE` prefix, they cannot use a `LIKE` prefix
+index. `CompareOrdinal`, `Equals` and `OrdinalIgnoreCase` work as on the other providers.
 
 For a one-off provider-native collation, apply it explicitly with `SqlFunctions.Sql.collate` (requires
 [`SupportsCollation`](xref:NextORM.Core.ISqlDialect.SupportsCollation), so every SQL provider except
