@@ -500,7 +500,18 @@ internal readonly struct SqlBuilder
 
                     // Both branches register sources in the same columns provider.
                     // Keep alias indexes aligned with those registrations across the set.
-                    var sql = MakeSelect(cmd.UnionQuery);
+                    // The right operand was prepared on its own, so the referenced-subquery
+                    // indices in its expressions belong to its own registry, not to this
+                    // (left) command's: resolving them against the left registry picks the
+                    // left operand's subquery, or dereferences a null list when the left
+                    // operand has none (#498). Switch the registry for this branch only,
+                    // mirroring the derived-source render in SqlSourceRenderer.MakeFrom.
+                    var sql = new SqlBuilder(_ctx with
+                    {
+                        QueryProvider = cmd.UnionQuery!.OuterRegistry is not null || cmd.UnionQuery.ReferencedQueries is { Count: > 0 }
+                            ? cmd.UnionQuery.RootRegistry
+                            : _ctx.QueryProvider,
+                    }).MakeSelect(cmd.UnionQuery);
                     if (!_ctx.ParamMode) sqlBuilder!.Append(sql);
                 }
 
