@@ -4189,6 +4189,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             return;
 
         var planKey = command.GetOrCreatePlanKey(null);
+        // The artifact path publishes the key only; it never binds SQL parameters from probe handles.
+        QueryCommand.PreparedShape.ReleaseProbeHandles();
         if (QueryPlanStore.TryGetForArtifactPublication(GetType(), planKey))
             _queryCache.GetOrAddScalarArtifact(key).PlanKey = planKey;
     }

@@ -29,18 +29,41 @@ public partial class QueryCommand
         /// <summary>The bucket fingerprint computed from the same walk.</summary>
         internal int Fingerprint;
 
+        /// <summary>
+        /// The publication capture slots (closure type, member path and parameter name) recorded by a
+        /// capture build, or <see langword="null"/> for a key-only build. They describe the plan, never a
+        /// closure instance, and the miss path turns them into the invocation binder.
+        /// </summary>
+        internal ShapeCapture[]? Captures;
+
         private const RawScanFlags RejectedGates = RawScanFlags.UnsupportedConstant | RawScanFlags.CapturedCommand;
 
+        // The live receivers of the last prepared probe on this thread, in occurrence order. They are
+        // copied out of the rented writer before its walk ends, so the invocation binder can read the
+        // current closures without a second tree traversal. The process-wide unique probe generation
+        // (stored on the probe plan key) lets a hit prove the buffer still belongs to its own probe; a
+        // mismatch keeps the fallback recipe. The buffer is thread-static, so a generation published on
+        // another thread can never address it.
+        [ThreadStatic] private static object?[]? _probeHandleBuffer;
+        [ThreadStatic] private static int _probeHandleCount;
+        [ThreadStatic] private static int _probeHandleGeneration;
+        private static int _probeGenerationCounter;
+
         /// <summary>Captures the prepared shape of <paramref name="cmd"/>, or <see langword="null"/> when a form is not representable.</summary>
-        internal static PreparedShape? Capture(QueryCommand cmd)
+        /// <param name="cmd">The prepared command to capture.</param>
+        /// <param name="recordCaptures">
+        /// Whether the same packed-stream walk records the publication capture slots for the hit binder.
+        /// </param>
+        internal static PreparedShape? Capture(QueryCommand cmd, bool recordCaptures = false)
         {
-            var writer = ShapeTokenWriter.CreatePackedBuild();
+            var writer = ShapeTokenWriter.CreatePackedBuild(recordCaptures);
             if (!WriteCommand(writer, cmd, includeCtes: true, depth: 0)
                 || (writer.ScanFlags & RejectedGates) != 0)
                 return null;
 
             var packed = writer.ToPacked();
-            return new PreparedShape { Packed = packed, Fingerprint = packed.Fingerprint };
+            var captures = recordCaptures ? writer.TakeCaptures(0) : null;
+            return new PreparedShape { Packed = packed, Fingerprint = packed.Fingerprint, Captures = captures };
         }
 
         /// <summary>
@@ -73,6 +96,107 @@ public partial class QueryCommand
             {
                 writer.End();
             }
+        }
+
+        /// <summary>
+        /// Computes the probe fingerprint and records the live captured receivers of the same walk for
+        /// the invocation binder. The handles are published to this thread's probe buffer and the
+        /// returned generation is stored on the probe plan key, so only that probe can read them.
+        /// </summary>
+        /// <param name="cmd">The prepared command to probe.</param>
+        /// <param name="fingerprint">The bucket fingerprint computed by the walk.</param>
+        /// <param name="handleGeneration">The published probe generation, or <c>0</c> for no handles.</param>
+        /// <returns><see langword="true"/> when the command is representable.</returns>
+        internal static bool TryCaptureProbe(
+            QueryCommand cmd, out int fingerprint, out int handleGeneration)
+        {
+            fingerprint = 0;
+            handleGeneration = 0;
+            if (!cmd.IsPrepared)
+                return false;
+
+            var writer = ShapeTokenWriter.RentPreparedHash(recordHandles: true);
+            var captured = false;
+            try
+            {
+                if (!WriteCommand(writer, cmd, includeCtes: true, depth: 0)
+                    || (writer.ScanFlags & RejectedGates) != 0)
+                    return false;
+
+                fingerprint = writer.Hash;
+                var count = writer.HandleCount;
+                if (count > 0)
+                {
+                    var buffer = _probeHandleBuffer;
+                    if (buffer is null || buffer.Length < count)
+                    {
+                        buffer = new object?[Math.Max(8, count)];
+                        _probeHandleBuffer = buffer;
+                    }
+
+                    writer.CopyHandlesTo(buffer);
+                    _probeHandleCount = count;
+                    handleGeneration = NextProbeGeneration();
+                    _probeHandleGeneration = handleGeneration;
+                }
+                else
+                {
+                    // A probe without slots still supersedes an older buffered probe on this thread.
+                    ReleaseProbeHandles();
+                }
+
+                captured = true;
+                return true;
+            }
+            finally
+            {
+                writer.End();
+                if (!captured)
+                    ReleaseProbeHandles();
+            }
+        }
+
+        /// <summary>
+        /// Reads this thread's probe handles when they still belong to the given generation. A probe
+        /// that was superseded, or that ran on another thread, returns <see langword="false"/> so the
+        /// hit keeps the guarded refresh recipe.
+        /// </summary>
+        internal static bool TryReadProbeHandles(int generation, int count, out ReadOnlySpan<object?> handles)
+        {
+            if (generation != 0
+                && _probeHandleGeneration == generation
+                && _probeHandleCount == count
+                && _probeHandleBuffer is { } buffer)
+            {
+                handles = buffer.AsSpan(0, count);
+                return true;
+            }
+
+            handles = default;
+            return false;
+        }
+
+        /// <summary>
+        /// Drops the last probe's live receivers. Every value is cleared so the thread-static buffer
+        /// never keeps a caller closure alive, and the generation is advanced so a plan key that still
+        /// remembers the released probe cannot read the buffer.
+        /// </summary>
+        internal static void ReleaseProbeHandles()
+        {
+            _probeHandleGeneration = NextProbeGeneration();
+            if (_probeHandleCount > 0 && _probeHandleBuffer is { } buffer)
+            {
+                Array.Clear(buffer, 0, _probeHandleCount);
+                _probeHandleCount = 0;
+            }
+        }
+
+        // A process-wide monotonic generation: a value published on one thread can never equal another
+        // thread's current generation, so a memoized key cannot read a foreign thread's buffer.
+        private static int NextProbeGeneration()
+        {
+            var next = Interlocked.Increment(ref _probeGenerationCounter);
+            return next == 0 ? Interlocked.Increment(ref _probeGenerationCounter) : next;
         }
 
         /// <summary>Compares two stored (packed) shapes.</summary>

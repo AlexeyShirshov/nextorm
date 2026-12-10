@@ -45,6 +45,12 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     private static int _recipeRejections;
     private static int _recipeApplyMismatches;
 
+    // Prepared-IR slot binding coverage: hits whose current closures came from the probe handles, and
+    // hits that carried a binder but could not use the probe buffer (superseded probe, another thread)
+    // and therefore kept the guarded refresh path.
+    private static int _preparedSlotBinds;
+    private static int _preparedSlotRejects;
+
     /// <summary>Number of cached-hit parameter refreshes that used the original <c>ExtractParams</c> path.</summary>
     internal static int FallbackRefreshes => Volatile.Read(ref _fallbackRefreshes);
 
@@ -60,6 +66,15 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     /// <summary>Number of staged applies rejected by the normalized-key/owner validation. Diagnostic only.</summary>
     internal static int RecipeApplyMismatches => Volatile.Read(ref _recipeApplyMismatches);
 
+    /// <summary>Number of prepared-IR hits bound from the probe's live capture handles. Diagnostic only.</summary>
+    internal static int PreparedSlotBinds => Volatile.Read(ref _preparedSlotBinds);
+
+    /// <summary>
+    /// Number of prepared-IR hits that carried a binder but could not read this thread's probe buffer
+    /// (a superseded probe or another thread) and kept the guarded refresh path. Diagnostic only.
+    /// </summary>
+    internal static int PreparedSlotRejects => Volatile.Read(ref _preparedSlotRejects);
+
     /// <summary>Resets the planner's cached-path diagnostic counters to zero. Test seam.</summary>
     internal static void ResetCounters()
     {
@@ -68,6 +83,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         Volatile.Write(ref _recipeReuses, 0);
         Volatile.Write(ref _recipeRejections, 0);
         Volatile.Write(ref _recipeApplyMismatches, 0);
+        Volatile.Write(ref _preparedSlotBinds, 0);
+        Volatile.Write(ref _preparedSlotRejects, 0);
         QueryPlanStore.ResetNativeCounters();
     }
 
@@ -1094,7 +1111,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                         {
                             if (createEnumerator)
                                 opaquePlan.EnableStreaming();
-                             return Complete(opaquePlan, QueryPreparationOutcome.Hit);
+                            QueryCommand.PreparedShape.ReleaseProbeHandles();
+                            return Complete(opaquePlan, QueryPreparationOutcome.Hit);
                         }
                     }
                 }
@@ -1163,61 +1181,75 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         List<Parameter>? renderedParameters = null;
         RenderedSqlPlanShape? renderedShape = null;
-        if (queryCommand.Cache && storeInCache)
+        object?[]? boundValues = null;
+        // Captured before the lookup: a mismatch path may clear storeInCache after the probe ran.
+        var probeMayRun = queryCommand.Cache && storeInCache;
+        try
         {
-            // A runtime SQL argument can change the statement or require validation even when the
-            // expression tree is unchanged. Render once to get the exact SQL and binding layout;
-            // cache the resulting plan without putting invocation parameters into its key or factory.
-            if (ext is null && queryCommand.HasUnkeyedSqlShape)
+            if (queryCommand.Cache && storeInCache)
             {
-                var (sql, parameters, capture) = MakeSelectInternal();
-                renderedParameters = parameters;
-                var factory = new PreparedCommandFactory(sql!, queryCommand.ResolvedCommandTimeout,
-                    parameters, requiresInvocationValues: parameters.Count > 0);
-                renderedShape = new RenderedSqlPlanShape(factory, capture!.Finalize(sql!, parameters), sequentialAccess);
+                // A runtime SQL argument can change the statement or require validation even when the
+                // expression tree is unchanged. Render once to get the exact SQL and binding layout;
+                // cache the resulting plan without putting invocation parameters into its key or factory.
+                if (ext is null && queryCommand.HasUnkeyedSqlShape)
+                {
+                    var (sql, parameters, capture) = MakeSelectInternal();
+                    renderedParameters = parameters;
+                    var factory = new PreparedCommandFactory(sql!, queryCommand.ResolvedCommandTimeout,
+                        parameters, requiresInvocationValues: parameters.Count > 0);
+                    renderedShape = new RenderedSqlPlanShape(factory, capture!.Finalize(sql!, parameters), sequentialAccess);
+                }
+
+                var planSql = renderedShape?.Factory.CommandText ?? ext?.ManualSql;
+                queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape, metrics);
+                var probeStarted = metrics?.Start(QueryPreparationEvents.CacheProbe);
+                var cacheHit = QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out var storedPlan);
+                if (planCache is DbPreparedQueryCommand<TRow> existing
+                    && existing.UsesRawSql != usesRawSql)
+                {
+                    cacheHit = false;
+                    planCache = null;
+                    storeInCache = false;
+                }
+                metrics?.Record(QueryPreparationEvents.CacheProbe, cacheHit ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, probeStarted);
+                if (cacheHit)
+                {
+                    // Remember the cached instance so the next lookup of this command can match it by
+                    // reference rather than re-comparing the whole expression tree.
+                    queryCommand.CacheStoredPlanKey(storedPlan!, planSql);
+                }
             }
 
-            var planSql = renderedShape?.Factory.CommandText ?? ext?.ManualSql;
-            queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape, metrics);
-            var probeStarted = metrics?.Start(QueryPreparationEvents.CacheProbe);
-            var cacheHit = QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out var storedPlan);
-            if (planCache is DbPreparedQueryCommand<TRow> existing
-                && existing.UsesRawSql != usesRawSql)
+            // A raw override's key verifies the ordered names. Only this invocation reads its bag.
+            boundValues = planCache is not null ? ext?.ReadValues() : null;
+            if (ext is null && planCache is DbPreparedQueryCommand<TRow> { NeedsParamRefresh: true } hit)
             {
-                cacheHit = false;
-                planCache = null;
-                storeInCache = false;
-            }
-            metrics?.Record(QueryPreparationEvents.CacheProbe, cacheHit ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, probeStarted);
-            if (cacheHit)
-            {
-                // Remember the cached instance so the next lookup of this command can match it by
-                // reference rather than re-comparing the whole expression tree.
-                queryCommand.CacheStoredPlanKey(storedPlan!, planSql);
+                if (renderedParameters is not null)
+                {
+                    boundValues = new object?[renderedParameters.Count];
+                    CopyInvocationValues(renderedParameters, boundValues);
+                }
+                else
+                {
+                    boundValues = ReadInvocationValues(queryCommand, queryPlan, hit, rawHit, recipeShape);
+                }
+
+                if (boundValues is null)
+                {
+                    // The rendered parameter layout disagrees with this candidate. Build an execution-
+                    // local command rather than using stale values or replacing the published recipe.
+                    planCache = null;
+                    storeInCache = false;
+                }
             }
         }
-
-        // A raw override's key verifies the ordered names. Only this invocation reads its bag.
-        object?[]? boundValues = planCache is not null ? ext?.ReadValues() : null;
-        if (ext is null && planCache is DbPreparedQueryCommand<TRow> { NeedsParamRefresh: true } hit)
+        finally
         {
-            if (renderedParameters is not null)
-            {
-                boundValues = new object?[renderedParameters.Count];
-                CopyInvocationValues(renderedParameters, boundValues);
-            }
-            else
-            {
-                boundValues = ReadInvocationValues(queryCommand, hit, rawHit, recipeShape);
-            }
-
-            if (boundValues is null)
-            {
-                // The rendered parameter layout disagrees with this candidate. Build an execution-
-                // local command rather than using stale values or replacing the published recipe.
-                planCache = null;
-                storeInCache = false;
-            }
+            // The probe's live receivers belong to this invocation only. Clearing them here keeps a
+            // caller closure out of the thread-static buffer and invalidates every plan generation
+            // that still references it. A call that could not probe pays nothing.
+            if (probeMayRun)
+                QueryCommand.PreparedShape.ReleaseProbeHandles();
         }
 
         if (planCache is null)
@@ -1364,7 +1396,18 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             if (publish)
             {
                 var publishStarted = metrics?.Start(QueryPreparationEvents.Publication);
-                var (storedKey, holder) = QueryPlanStore.Set(_contextType, queryPlan!.GetSqlCacheVersion(), compiledQuery, out var published);
+                var cacheVersion = queryPlan!.GetSqlCacheVersion(out var preparedCaptures);
+                // The prepared IR key carries the capture slots; the first hit builds the binder and
+                // reads the live values from the probe's handles, so a cold miss never compiles readers.
+                // The guarded refresh recipe remains the fallback.
+                if (ext is null && needsParamRefresh && renderedShape is null
+                    && preparedCaptures is { Length: > 0 }
+                    && InvocationSlotBinder.AreProvable(@params!, compiledQuery.DbCommandParams))
+                {
+                    compiledQuery.SetPreparedCaptures(preparedCaptures);
+                }
+
+                var (storedKey, holder) = QueryPlanStore.Set(_contextType, cacheVersion, compiledQuery, out var published);
                 if (published)
                     metrics?.Record(QueryPreparationEvents.Publication, null, publishStarted);
                 queryCommand.CacheStoredPlanKey(storedKey, renderedShape?.Factory.CommandText ?? ext?.ManualSql);
@@ -1496,6 +1539,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     // A count mismatch rejects this candidate for the current invocation without changing the plan.
     private object?[]? ReadInvocationValues<TResult>(
         QueryCommand queryCommand,
+        QueryPlan? queryPlan,
         DbPreparedQueryCommand<TResult> compiledQuery,
         QueryPlanStore.RawCandidate? rawHit,
         QueryCommand.RawShape? probeShape)
@@ -1512,6 +1556,22 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             && binder.TryBind(handles, values))
         {
             return values;
+        }
+
+        // The normal route's prepared IR key publishes the same capture slots. A hit reads the current
+        // closures from the probe that proved the key; a superseded probe (another query on this
+        // thread, another thread, or a memoized key) rejects here and keeps the guarded recipe.
+        if (compiledQuery.TryGetParamBinder(out var preparedBinder))
+        {
+            if (queryPlan is not null
+                && queryPlan.TryGetProbeHandles(preparedBinder!.HandleCount, out var preparedHandles)
+                && preparedBinder.TryBind(preparedHandles, values))
+            {
+                Interlocked.Increment(ref _preparedSlotBinds);
+                return values;
+            }
+
+            Interlocked.Increment(ref _preparedSlotRejects);
         }
 
         if (compiledQuery.ParamRecipe is { } recipe && recipe.TryReadValues(queryCommand, dbCommandParams, values))

@@ -133,12 +133,19 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var assertions = new AssertionScope();
         stream1.Current.Should().Be(1);
         stream2.Current.Should().Be(2);
-        firstTap.LastParameters.Should().Equal((0, "target", 1));
-        secondTap.LastParameters.Should().Equal((0, "target", 2));
         if (forceFallback)
+        {
+            // The value-list expansion adds its own placeholders around the captured target.
+            firstTap.LastParameters.Should().ContainSingle(parameter => parameter.Name == "target" && parameter.Value == 1);
+            secondTap.LastParameters.Should().ContainSingle(parameter => parameter.Name == "target" && parameter.Value == 2);
             QueryPlanner.FallbackRefreshes.Should().BeGreaterThan(beforeFallback);
+        }
         else
+        {
+            firstTap.LastParameters.Should().Equal((0, "target", 1));
+            secondTap.LastParameters.Should().Equal((0, "target", 2));
             ParamRefreshRecipe.FastBindHits.Should().BeGreaterThan(beforeRecipe);
+        }
         (await stream1.MoveNextAsync()).Should().BeFalse();
         (await stream2.MoveNextAsync()).Should().BeFalse();
     }
@@ -550,9 +557,14 @@ public sealed partial class SqliteSharedPlanBindingTests
     private static IAsyncEnumerator<int> OrdinaryStream(SqliteDataContext context, int target, bool forceFallback, CancellationToken cancellationToken)
     {
         var builder = Filter(context, target);
-        // A simple column sort can use the binding recipe; a computed sort still takes the fallback.
+        // A captured value list is outside both the guarded recipe and the slot-binder subset (its
+        // elements are unkeyed parameters), so it keeps the original ExtractParams fallback; the plain
+        // filter binds through a fast slot path.
         if (forceFallback)
-            builder = builder.OrderBy(row => row.Id + row.Id);
+        {
+            var ids = new[] { target };
+            builder = builder.Where(row => SqlFunctions.Sql.@in(row.Id, ids));
+        }
 
         return builder.Select(row => row.Id).CreateAsyncEnumerator(cancellationToken);
     }

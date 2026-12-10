@@ -53,16 +53,16 @@ internal sealed class ParamRefreshRecipe
     private static int _bindRejected;
 
     /// <summary>
-    /// Number of cache hits bound through the fast compiled-reader path: this guarded recipe or the raw
-    /// invocation binder. Diagnostic only.
+    /// Number of cache hits bound through a fast compiled-reader path: this guarded recipe or an
+    /// invocation-slot binder (raw or prepared). Diagnostic only.
     /// </summary>
     internal static int FastBindHits => Volatile.Read(ref _fastBindHits);
 
     /// <summary>
-    /// Records a fast bind performed by the raw invocation binder, so the cached-path diagnostic counts
+    /// Records a fast bind performed by an invocation-slot binder, so the cached-path diagnostic counts
     /// every hit that bound its values without the full extraction re-render.
     /// </summary>
-    internal static void RecordPreparedFastBind() => Interlocked.Increment(ref _fastBindHits);
+    internal static void RecordFastBind() => Interlocked.Increment(ref _fastBindHits);
 
     /// <summary>Number of cache-hit binds the recipe rejected (each early <see langword="false"/>).</summary>
     internal static int BindRejected => Volatile.Read(ref _bindRejected);

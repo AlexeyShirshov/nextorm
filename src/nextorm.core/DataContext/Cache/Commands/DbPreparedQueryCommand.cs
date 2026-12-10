@@ -51,6 +51,11 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     private int _createdCommandCount;
     private int _disposedCommandCount;
     private bool _streamingEnabled;
+    // Lazy prepared-IR slot binder: the publication stores the closure-free capture slots and the
+    // first hit (never the cold miss) builds the compiled readers. 0 = not built yet.
+    private InvocationSlotBinder? _paramBinder;
+    private ShapeCapture[]? _preparedCaptures;
+    private int _paramBinderBuilt;
 
     /// <summary>
     /// The plan's command-shaped diagnostic view: SQL text, timeout and connection-free parameter
@@ -110,6 +115,14 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     /// used.
     /// </summary>
     internal ParamRefreshRecipe? ParamRecipe { get; private set; }
+
+    /// <summary>
+    /// The immutable capture-slot binder for this plan's prepared IR key, or <see langword="null"/>
+    /// when the publication did not record provable slots. A hit whose probe still owns the live
+    /// receivers binds through it instead of the guarded refresh recipe; the recipe remains the
+    /// fallback. The binder is built lazily on the first hit, so a cold miss never compiles readers.
+    /// </summary>
+    internal InvocationSlotBinder? ParamBinder => Volatile.Read(ref _paramBinder);
 
     /// <summary>
     /// The immutable parameter-occurrence template of the statement the command was prepared with, or
@@ -238,6 +251,51 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     /// incompatible recipe and prove the mismatch-safe fallback.
     /// </summary>
     internal void SetParamRecipe(ParamRefreshRecipe? recipe) => ParamRecipe = recipe;
+
+    /// <summary>
+    /// Sets the immutable capture-slot binder directly. The production path uses
+    /// <see cref="SetPreparedCaptures"/> and builds lazily; the characterization tests use this seam to
+    /// disable the binder and keep a hit on the recipe contract.
+    /// </summary>
+    internal void SetParamBinder(InvocationSlotBinder? binder)
+    {
+        Volatile.Write(ref _paramBinder, binder);
+        Volatile.Write(ref _paramBinderBuilt, 1);
+    }
+
+    /// <summary>
+    /// Stores the closure-free capture slots of this plan's prepared IR key. The first hit builds the
+    /// binder from them; a cold miss never compiles readers.
+    /// </summary>
+    internal void SetPreparedCaptures(ShapeCapture[] captures) => _preparedCaptures = captures;
+
+    /// <summary>
+    /// Returns this plan's slot binder, building it on the first hit. <see langword="false"/> means the
+    /// plan has no provable slots and the guarded refresh recipe must bind.
+    /// </summary>
+    internal bool TryGetParamBinder(out InvocationSlotBinder? binder)
+    {
+        binder = Volatile.Read(ref _paramBinder);
+        if (binder is not null)
+            return true;
+
+        if (Volatile.Read(ref _paramBinderBuilt) != 0)
+            return false;
+
+        if (_preparedCaptures is not { Length: > 0 })
+        {
+            Volatile.Write(ref _paramBinderBuilt, 1);
+            return false;
+        }
+
+        // A concurrent first hit may build an equivalent binder too; both are immutable and the last
+        // published one serves every later hit.
+        var built = InvocationSlotBinder.TryCreate(_preparedCaptures, DbCommandParams);
+        Volatile.Write(ref _paramBinder, built);
+        Volatile.Write(ref _paramBinderBuilt, 1);
+        binder = built;
+        return built is not null;
+    }
 
     /// <summary>Enables streaming on this plan without storing an executing context or its settings.</summary>
     internal void EnableStreaming() => Volatile.Write(ref _streamingEnabled, true);

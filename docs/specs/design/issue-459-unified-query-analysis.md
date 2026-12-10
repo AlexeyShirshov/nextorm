@@ -5,9 +5,9 @@
 коммитом `6841baeb`; phase 2c (значения и invocation-слоты raw-маршрута) — коммитом `ba5521de`;
 phase 2d (удаление legacy-oracle) — коммитом `fb61fea0`. Phase 2 завершён; числовые пороги
 phase 3–4 утверждены пользователем и зафиксированы в §7 (warm allocations, cold miss и cache memory —
-строго ≤ базы `fb61fea0`, native time ratio ≤ 1.05). Phase 3 (normal route → IR) идёт: срез 3a
-(prepared-command IR + test-only differential) и срез 3b (packed IR-ключ + skeleton) реализованы.
-Evidence — в §10.
+строго ≤ базы `fb61fea0`, native time ratio ≤ 1.05). Phase 3 (normal route → IR) идёт: срезы 3a
+(prepared-command IR + test-only differential), 3b (packed IR-ключ + skeleton) и 3c (binding из
+слотов на normal-маршруте) реализованы. Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -201,16 +201,17 @@ production-пути удалён; его последний потребител
 `Handles` — live-экземпляры closure для текущего исполнения (только probe), `Captures` — пути
 публикации (тип closure, цепочка членов, имя параметра), материализуемые один раз на miss вторым,
 дешёвым capture-scan уже опубликованного descriptor-а. Кешируемая структура не удерживает closure:
-`SetRaw` строит `RawInvocationBinder` из `Captures` и параметров компилируемого statement, после
+`SetRaw` строит `InvocationSlotBinder` (в 2c — `RawInvocationBinder`) из `Captures` и параметров
+компилируемого statement, после
 чего `ReleaseHandles` рекурсивно (root + union + CTE bodies) очищает live-массивы. Warm raw hit
 после подтверждения кандидата читает каждое захваченное значение ровно один раз из `Handles` и
 пишет его в invocation-owned массив по позициям `DbCommandParams`; `ParamRefreshRecipe`/`ExtractParams`
 остаются fallback для непроверяемого подмножества (converter/stable/runtime-параметры, составные
 или вложенные captures, несовпадение имён/слотов). Fast-bind диагностика (`ParamRefreshRecipe
-.FastBindHits`) учитывает и raw-binder (счётчик означает «hit связан скомпилированными reader-ами,
-без повторного извлечения»). `ApplyPreparationFrom` значения не вычисляет: он только применяет
+.FastBindHits`) учитывает и invocation-slot binder обоих маршрутов (счётчик означает «hit связан
+скомпилированными reader-ами, без повторного извлечения»). `ApplyPreparationFrom` значения не вычисляет: он только применяет
 структуру, а binding идёт из слотов после проверки IR. Тесты:
-`RawInvocationBinderTests` (путь capture-слота, probe-хэндлы без токенов, hit с изменённым
+`InvocationSlotBinderTests` (путь capture-слота, probe-хэндлы без токенов, hit с изменённым
 значением читает closure один раз, согласованность legacy-fingerprint при captured member).
 
 **2d. Удаление — реализован.** Дифференциальные прогоны 2a–2c подтвердили эквивалентность
@@ -265,9 +266,22 @@ artifact для `Cache=false` команды (иначе IR-равенство �
 100-plan set — 256 168 B (2 562 B/plan) против базы 276 576 B (2 766 B/plan), −7.4 %; packed-only
 101 128 B. Warm allocations не выше базы (см. §10).
 
-**3c. Binding из слотов.** `QueryPlanStore.TryGet` после IR-равенства отдаёт слоты; normal hit
-читает значения текущим reader-контрактом (raw `RawInvocationBinder` уже доказал контракт в 2c),
-`ParamRefreshRecipe` остаётся fallback для непереведённых форм; покрытие фиксируется счётчиками.
+**3c. Binding из слотов — реализован.** Probe подготовленного ключа тем же обходом, что считает
+fingerprint, записывает live constant receivers в порядке канонического потока — без closure-identity
+токенов raw-маршрута и без аллокаций (thread-static буфер; `QueryPlan` не растёт). Публикация
+(`GetSqlCacheVersion(out captures)`) записывает capture slots в том же packed-обходе клона и строит
+`InvocationSlotBinder` (общий с raw-маршрутом reader-контракт); binder строится **лениво на первом
+hit** из сохранённых на holder-е closure-free capture slots, поэтому cold miss не компилирует
+readers; рядом остаётся `ParamRefreshRecipe`. Hit читает значения из слотов probe ровно один раз и
+пишет в invocation-owned массив; `ParamRefreshRecipe`/`ExtractParams` остаются fallback для форм вне
+subset (converter, stable, unkeyed value list, runtime placeholder) и для memoized-ключа без свежего
+probe. Владение буфером доказывает process-wide probe generation, сохранённый в probe-плане: другой
+поток, более поздний probe или release дают generation mismatch и fallback, поэтому
+чужой/устаревший closure не читается (буфер thread-static, а generation глобально уникален, так что
+чужой поток не может предъявить то же значение). Release выполняется в `finally` каждого preparation
+(и на in-memory/artifact путях), очищая ссылки. Покрытие фиксируется счётчиками
+`QueryPlanner.PreparedSlotBinds`/`PreparedSlotRejects`; `InvocationSlotBinder` дополнительно считает
+bind-hits/rejects обоих маршрутов.
 
 **3d. Удаление.** После миграции всех форм удаляются `QueryPlanEqualityComparer` и expression-
 компараторы; `QueryPlan.QueryCommand` больше не участвует в равенстве/hash.
@@ -374,11 +388,11 @@ Phase 1 закрывает только native-часть AC; тикет ост�
    seam.
 4. ~~Решение по `QueryPlan.QueryCommand` в 3b.~~ Принято: packed IR + metadata skeleton, §5.
 
-## 10. Evidence phase 1–3b
+## 10. Evidence phase 1–3c
 
 Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
-Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`, phase 3a — в рабочем дереве, phase 3b — в рабочем дереве. Тикет #459 остаётся
-открытым.
+Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`, phase 3a — в рабочем дереве, phase 3b — в рабочем дереве, phase 3c — в рабочем
+дереве. Тикет #459 остаётся открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
@@ -479,3 +493,38 @@ Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — 
   regression-точки: `PublishScalarArtifact` не публикует artifact для `Cache=false` команды;
   `EqualityReference` для converter identity сохраняет legacy bucket-семантику; сравнение
   legacy-хеша при `GetCacheVersion` использует исходный comparer, а не comparer клона.
+- **Phase 3c — warm allocations (Release, `--issue319-targets`, median 15 батчей × 10):**
+  `A3_plan_hit` 3 288 = база 3 288; `W2_plan_hit` 4 088 (один прогон 4 232) < 4 408;
+  `G1_plan_hit` 5 320 < 5 640; `P1_plan_hit` 6 352 < 6 672. Probe-обход prepared-команды
+  записывает handles без closure-identity токенов и без аллокаций; lazy binder строится на первом
+  hit (в warmup), в измеряемые батчи не попадает. `QueryPlan` не вырос: единственный
+  `int _probeGeneration` уместился в padding (A3 = 3 288).
+- **Phase 3c — cache memory (Release, `--issue459-cache-memory`):** stored IR key 256 168 B
+  (2 561.7 B/plan) против базы 276 576 B (2 765.8 B/plan) — **−7.4 %**, идентично 3b;
+  packed-only 101 928 B (2 562 B/plan + `PreparedShape.Captures`-ссылка на транзиентной форме,
+  +800 B к диагностическому 3b-замеру 101 128 B; stored-ключ не менялся).
+- **Phase 3c — cold miss (Release, `Issue319ConstructionDecomposition`,
+  `NEXTORM_BENCH_FULL=1`, замеры вперемешку с A/A worktree `4eef5d5b` в одном окне нагрузки):**
+  gated-армы вызывают `Prepare(..., storeInCache:false)`, поэтому publication/capture/binder
+  path 3c в них не исполняется; кандидат Cte 66.91 us / 23.79 KB против A/A 66.27–105.19 us /
+  23.76–23.87 KB; RecursiveCte 47.00 us / 22.85 KB против 44.36–48.05 us / 22.78–23.04 KB;
+  Except/Intersect 23.17–25.05 us / 12.78 KB против 21.23–38.66 us / 12.73–12.89 KB. Различия —
+  в наблюдённом A/A-разбросе (окно с параллельной нагрузкой); аллокации в пределах 0.02–0.05 KB.
+- **Phase 3c — raw warm path:** `--issue319-prep-probe` S1/S2/S5 совпадают с A/A-прогоном
+  `4eef5d5b` на той же машине: Cte 9 256 / 9 256 / 12 008, RecursiveCte 10 904 / 10 904 / 14 088,
+  Except 4 440 / 4 440 / 5 984 B/query. Единичный прогон дал +160 B на RecursiveCte, повторный —
+  точное совпадение; raw-маршрут 3c не меняет.
+- **Phase 3c — native warm-hit time (`SqliteBenchmarkAny.Nextorm_Cached`, `NEXTORM_BENCH_FULL=1`,
+  три interleaved пары кандидат/3b):** 4.063/3.670, 3.109/3.650, 3.116/3.274 ms; среднее
+  отношение **0.97** ≤ 1.05, аллокации 175.81 KB идентичны. Окно шумное (параллельная нагрузка),
+  A/A-разброс ≤ ±10 %; native-маршрут 3c не затрагивает.
+- **Phase 3c — correctness:** `PreparedSlotBinderTests` 6/6 (fresh closure hit читает closure один
+  раз и пишет `PreparedSlotBinds=1`; referenced capture в shared Any wrapper; null → value → null;
+  memoized key without a live probe даёт `PreparedSlotRejects=1` и recipe fallback; release и
+  foreign-thread probe отвергаются); `InvocationSlotBinderTests` 3/3 (raw, renaming из 2c);
+  `ConvertedCapturedEnum_OnHit_ShouldKeepTheFallbackAndBindTheProviderValue` доказывает, что
+  converter-форма не получает binder и идёт через `ExtractParams`. Полные прогоны:
+  core 4486/0/0, sqlite 2410/0/1 (env skip), live SQLite 88/88.
+- **Phase 3c — ownership:** буфер probe очищается в `finally` каждого preparation (включая
+  in-memory и artifact-пути), generation глобально уникален, поэтому чужой поток/более поздний
+  probe/release не могут прочитать чужой closure; кэш и план не удерживают closure.

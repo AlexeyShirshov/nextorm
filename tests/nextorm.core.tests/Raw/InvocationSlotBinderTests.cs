@@ -11,7 +11,7 @@ namespace NextORM.Core.Tests;
 /// staged prepared expressions.
 /// </summary>
 [Collection("Query cache controls")]
-public class RawInvocationBinderTests
+public class InvocationSlotBinderTests
 {
     private sealed class BinderEntity
     {
@@ -112,7 +112,7 @@ public class RawInvocationBinderTests
         var holder = new CountingHolder { Value = 1 };
         Expression<Func<BinderEntity, bool>> condition = x => x.Id > holder.Value;
 
-        var binderHits = RawInvocationBinder.BindHits;
+        var binderHits = InvocationSlotBinder.BindHits;
         var recipeHits = ParamRefreshRecipe.FastBindHits;
         var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
             CapturedCommand(ctx, condition), false, true, CancellationToken.None);
@@ -127,7 +127,7 @@ public class RawInvocationBinderTests
             .Should().BeTrue("the captured value is not part of the plan key");
         second.Values.Should().Equal([2], "the hit binds the current value from the captured closure");
         holder.Reads.Should().Be(1, "the captured member is evaluated exactly once");
-        RawInvocationBinder.BindHits.Should().Be(binderHits + 1,
+        InvocationSlotBinder.BindHits.Should().Be(binderHits + 1,
             "the verified raw hit binds from the analysis handles");
         ParamRefreshRecipe.FastBindHits.Should().Be(recipeHits + 1,
             "the raw binder counts as the fast compiled-reader path, not a full refresh");

@@ -74,7 +74,12 @@ public class ParamRefreshRecipeTests
     {
         var prepared = ctx.GetPreparedQueryCommand(cmd, false, cache, CancellationToken.None);
         values = (prepared as BoundQueryInvocation<T>)?.Values;
-        return BoundQueryInvocation<T>.GetPlan(prepared)!;
+        var plan = BoundQueryInvocation<T>.GetPlan(prepared)!;
+        // These tests characterize the guarded refresh recipe. The prepared-IR slot binder is a
+        // separate, preferred hit path with its own coverage (PreparedSlotBinderTests); disabling it
+        // here keeps every hit on the recipe/fallback contract this suite asserts.
+        plan.SetParamBinder(null);
+        return plan;
     }
 
     // The exact production route of the shared Any terminal: the parent command is prepared, the

@@ -31,6 +31,10 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
     // states, so the probe object does not grow.
     private object? _keyState;
     private QueryPlanEqualityComparer? LegacyComparer => _keyState as QueryPlanEqualityComparer;
+    // The process-wide unique probe generation this plan's constructor published. The thread-static
+    // probe buffer still belongs to that probe only while the current thread's generation matches; a
+    // later probe or another thread keeps the guarded refresh recipe instead of binding stale values.
+    private readonly int _probeGeneration;
     // The resolved eager-load strategy and the structural eager-load graph are captured here (not only
     // read back from the command) so plan identity stays stable after GetCacheVersion swaps in an equal
     // clone, exactly like _hashPlan.
@@ -65,7 +69,7 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         _sql = sql;
         _rawParameterNames = rawParameterNames;
         _renderedShape = renderedShape;
-        var hasShape = QueryCommand.PreparedShape.TryComputeProbeFingerprint(cmd, out var fingerprint);
+        var hasShape = QueryCommand.PreparedShape.TryCaptureProbe(cmd, out var fingerprint, out _probeGeneration);
         _keyState = hasShape ? null : cmd.GetQueryPlanEqualityComparer();
         _mapping = cmd.PlanMapping;
         _dialect = cmd.PlanDialect;
@@ -223,6 +227,20 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
     internal bool HasRenderedShape(RenderedSqlPlanShape? shape) => Equals(_renderedShape, shape);
 
     /// <summary>
+    /// Reads the live captured receivers when this plan's own probe still owns this thread's probe
+    /// buffer. A plan that was probed on another thread, or whose probe was superseded, returns
+    /// <see langword="false"/> and the hit keeps the guarded refresh recipe.
+    /// </summary>
+    internal bool TryGetProbeHandles(int count, out ReadOnlySpan<object?> handles)
+    {
+        if (_probeGeneration != 0)
+            return QueryCommand.PreparedShape.TryReadProbeHandles(_probeGeneration, count, out handles);
+
+        handles = default;
+        return false;
+    }
+
+    /// <summary>
     /// Replaces <see cref="QueryCommand"/> with a cache clone whose build-time state has been released,
     /// so the plan can be stored in the cache without retaining the original query tree. A plan with a
     /// prepared IR key promotes the probe fingerprint to the packed token stream and stores a metadata
@@ -230,12 +248,21 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
     /// preserving its identity as a dictionary key.
     /// </summary>
     /// <returns>This plan, after the command has been swapped for its cache clone.</returns>
-    public QueryPlan GetCacheVersion() => GetCacheVersion(detachSqlExpressions: false);
+    public QueryPlan GetCacheVersion() => GetCacheVersion(detachSqlExpressions: false, captureSlots: false, out _);
 
-    internal QueryPlan GetSqlCacheVersion() => GetCacheVersion(detachSqlExpressions: true);
+    internal QueryPlan GetSqlCacheVersion() => GetCacheVersion(detachSqlExpressions: true, captureSlots: false, out _);
 
-    private QueryPlan GetCacheVersion(bool detachSqlExpressions)
+    /// <summary>
+    /// SQL cache version that also returns the publication capture slots of a promoted prepared IR
+    /// key, so the miss path can build the invocation binder from the same packed-stream walk.
+    /// </summary>
+    internal QueryPlan GetSqlCacheVersion(out ShapeCapture[]? preparedCaptures)
+        => GetCacheVersion(detachSqlExpressions: true, captureSlots: true, out preparedCaptures);
+
+    private QueryPlan GetCacheVersion(bool detachSqlExpressions, bool captureSlots, out ShapeCapture[]? preparedCaptures)
     {
+        preparedCaptures = null;
+
         // The same plan key can be stored more than once (the shared store is cleared and a
         // reused command repopulates it), and after the first call the command is already the
         // detached cache clone — cloning again would be wasted work and a clone of a clone.
@@ -256,10 +283,11 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         if (!wasLegacy && _keyState is null && newCmd.IsPrepared)
         {
             var hasProbe = QueryCommand.PreparedShape.TryComputeProbeFingerprint(QueryCommand, out var probeFingerprint);
-            var stored = hasProbe ? QueryCommand.PreparedShape.Capture(newCmd) : null;
+            var stored = hasProbe ? QueryCommand.PreparedShape.Capture(newCmd, captureSlots) : null;
             if (stored?.Packed is { } packed && packed.Fingerprint == probeFingerprint)
             {
                 _keyState = packed;
+                preparedCaptures = stored.Captures;
                 newCmd.SkeletonizeForPreparedKey();
                 // A separate raw recipe must be built from the live command: the key no longer renders.
                 NeedsSeparateRawRecipe = true;

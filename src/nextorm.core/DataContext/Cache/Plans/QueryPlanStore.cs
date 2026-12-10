@@ -69,7 +69,7 @@ internal static class QueryPlanStore
     /// preparation, the normalized plan key, the holder, and the prepared graph to stage. The graph
     /// must be separate when the normalized key uses comparison-only expressions.
     /// </summary>
-    internal sealed class RawCandidate(Type contextType, QueryPlan plan, IDbCommandHolder holder, QueryCommand.RawShape shape, QueryCommand recipe, RawInvocationBinder? binder)
+    internal sealed class RawCandidate(Type contextType, QueryPlan plan, IDbCommandHolder holder, QueryCommand.RawShape shape, QueryCommand recipe, InvocationSlotBinder? binder)
     {
         internal Type ContextType { get; } = contextType;
         internal QueryPlan Plan { get; } = plan;
@@ -81,7 +81,7 @@ internal static class QueryPlanStore
         /// The invocation-slot binder of this candidate, or <see langword="null"/> when the parameter
         /// set is not the provable captured-scalar subset (the hit keeps the guarded refresh recipe).
         /// </summary>
-        internal RawInvocationBinder? Binder { get; } = binder;
+        internal InvocationSlotBinder? Binder { get; } = binder;
 
         internal void ApplyTo(QueryCommand command) =>
             command.ApplyPreparationFrom(Recipe, Shape);
@@ -428,7 +428,7 @@ internal static class QueryPlanStore
         // Record them now, from the same canonical occurrence order the live handles used.
         if (snapshot.Captures is null)
             _ = snapshot.TryBuildCaptures();
-        var binder = RawInvocationBinder.TryCreate(snapshot, parameters, dbCommandParams);
+        var binder = InvocationSlotBinder.TryCreate(snapshot, parameters, dbCommandParams);
         // The store must never root a caller closure; the binder holds only types, members and names.
         snapshot.ReleaseHandles();
 

@@ -223,6 +223,10 @@ internal sealed class ShapeTokenWriter
     private bool _collect;
     private bool _gateScan;
     private bool _recordCaptures;
+    // A prepared-command probe records the live receivers (the invocation handles) without the raw
+    // bucket partition: the prepared key compares captured receivers by declared type only, so the
+    // closure-identity tokens are neither needed nor collected.
+    private bool _recordHandles;
     private bool _scanOnly;
     private RawExpressionField _field;
     private RawScanFlags _scanFlags;
@@ -259,16 +263,24 @@ internal sealed class ShapeTokenWriter
     /// neither collects closure identities nor records capture slots (the prepared key compares
     /// captured receivers by declared type only).
     /// </summary>
-    public static ShapeTokenWriter RentPreparedHash()
+    /// <param name="recordHandles">
+    /// Whether the walk records the live constant receivers (the invocation handles) in occurrence
+    /// order. The prepared plan key's binder reads the refreshed values from these handles.
+    /// </param>
+    public static ShapeTokenWriter RentPreparedHash(bool recordHandles = false)
     {
         var writer = _hashWriter ??= new ShapeTokenWriter(materialize: false);
-        writer.Begin(expected: null, collect: false, recordCaptures: false);
+        writer.Begin(expected: null, collect: false, recordCaptures: false, recordHandles);
         writer._gateScan = true;
         return writer;
     }
 
     /// <summary>Creates a builder that writes the compact packed stream instead of the token array.</summary>
-    public static ShapeTokenWriter CreatePackedBuild()
+    /// <param name="recordCaptures">
+    /// Whether the same walk records the publication capture slots (types, member paths and parameter
+    /// names) the normal hit binder reads through. A key-only build leaves them out.
+    /// </param>
+    public static ShapeTokenWriter CreatePackedBuild(bool recordCaptures = false)
     {
         var writer = new ShapeTokenWriter(materialize: false)
         {
@@ -280,7 +292,7 @@ internal sealed class ShapeTokenWriter
             _packedPayloadIndices = new List<int>(32),
             _packedPayloadIndex = new Dictionary<object, int>(ReferenceEqualityComparer.Instance),
         };
-        writer.Begin(expected: null, collect: false, recordCaptures: false);
+        writer.Begin(expected: null, collect: false, recordCaptures, recordHandles: false);
         writer._gateScan = true;
         return writer;
     }
@@ -315,7 +327,7 @@ internal sealed class ShapeTokenWriter
         return writer;
     }
 
-    private void Begin(RawShapeToken[]? expected, bool collect, bool recordCaptures)
+    private void Begin(RawShapeToken[]? expected, bool collect, bool recordCaptures, bool recordHandles = false)
     {
         _expected = expected;
         _packedExpected = null;
@@ -335,6 +347,7 @@ internal sealed class ShapeTokenWriter
         _collect = collect;
         _gateScan = false;
         _recordCaptures = recordCaptures;
+        _recordHandles = recordHandles;
         _scanOnly = false;
         _field = RawExpressionField.Other;
         _scanFlags = RawScanFlags.None;
@@ -359,6 +372,7 @@ internal sealed class ShapeTokenWriter
         _collect = false;
         _gateScan = false;
         _recordCaptures = false;
+        _recordHandles = false;
         _scanOnly = false;
     }
 
@@ -370,6 +384,12 @@ internal sealed class ShapeTokenWriter
 
     /// <summary>The number of capture slots collected so far.</summary>
     public int CaptureCount => _captures.Count;
+
+    /// <summary>The number of live receivers recorded in occurrence order by a prepared probe walk.</summary>
+    public int HandleCount => _handles.Count;
+
+    /// <summary>Copies the recorded live receivers to <paramref name="destination"/> in occurrence order.</summary>
+    public void CopyHandlesTo(object?[] destination) => _handles.CopyTo(destination, 0);
 
     /// <summary>Sets the clause context of the expressions written next.</summary>
     public void SetField(RawExpressionField field) => _field = field;
@@ -731,13 +751,13 @@ internal sealed class ShapeTokenWriter
                 if (member.Expression is ConstantExpression receiver)
                 {
                     AddOwnerType(receiver.Type);
-                    if (_collect || _recordCaptures)
+                    if (_collect || _recordCaptures || _recordHandles)
                         RecordCapture(receiver, member);
                     return true;
                 }
 
                 // The capture path is the chain of member reads that ends at the constant receiver.
-                if ((_collect || _recordCaptures) && member.Expression is MemberExpression)
+                if ((_collect || _recordCaptures || _recordHandles) && member.Expression is MemberExpression)
                 {
                     _chain.Add(member);
                     try
@@ -821,10 +841,12 @@ internal sealed class ShapeTokenWriter
     private void RecordCapture(ConstantExpression receiver, MemberExpression innermost)
     {
         if (_collect)
-        {
             _closures.Add(PlanObjectIdentity.For(receiver.Value));
+
+        // The prepared probe needs the live receiver but not the identity token: the prepared key
+        // compares the receiver by declared type, and the invocation binder reads the current value.
+        if (_collect || _recordHandles)
             _handles.Add(receiver.Value);
-        }
 
         if (!_recordCaptures)
             return;

@@ -6,12 +6,13 @@ using System.Threading;
 namespace NextORM.Core;
 
 /// <summary>
-/// Binds the invocation values of a raw-plan hit from the closure handles the analysis captured,
-/// without walking the staged prepared expressions again.
+/// Binds the invocation values of a verified plan hit from the capture slots the analysis recorded,
+/// without walking the staged prepared expressions again. Serves both the raw shape hit and the
+/// prepared-IR hit of the normal route.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The published raw shape carries only capture slots (closure type, member path and parameter name),
+/// The published shape carries only capture slots (closure type, member path and parameter name),
 /// never a closure instance. The warm probe captures the live handles in the same canonical occurrence
 /// order; once a candidate is verified, this binder reads every slot exactly once and writes the values
 /// into the invocation-owned array at the compiled statement's parameter positions.
@@ -23,7 +24,7 @@ namespace NextORM.Core;
 /// and the hit keeps the existing <c>ParamRefreshRecipe</c>/<c>ExtractParams</c> fallback.
 /// </para>
 /// </remarks>
-internal sealed class RawInvocationBinder
+internal sealed class InvocationSlotBinder
 {
     private readonly Group[] _groups;
     private readonly int _handleCount;
@@ -34,10 +35,10 @@ internal sealed class RawInvocationBinder
     private static int _bindHits;
     private static int _bindRejected;
 
-    /// <summary>Number of raw hits whose values were bound from the analysis handles.</summary>
+    /// <summary>Number of hits whose values were bound from the analysis handles (raw or prepared).</summary>
     internal static int BindHits => Volatile.Read(ref _bindHits);
 
-    /// <summary>Number of raw hits the binder rejected (each falls back to the legacy refresh).</summary>
+    /// <summary>Number of hits the binder rejected (each falls back to the guarded refresh).</summary>
     internal static int BindRejected => Volatile.Read(ref _bindRejected);
 
     /// <summary>Resets the binder diagnostic counters. Test seam.</summary>
@@ -47,61 +48,103 @@ internal sealed class RawInvocationBinder
         Volatile.Write(ref _bindRejected, 0);
     }
 
-    private RawInvocationBinder(Group[] groups, int handleCount, int parameterCount)
+    private InvocationSlotBinder(Group[] groups, int handleCount, int parameterCount)
     {
         _groups = groups;
         _handleCount = handleCount;
         _parameterCount = parameterCount;
     }
 
+    /// <summary>The number of probe handles this binder consumes, in canonical occurrence order.</summary>
+    internal int HandleCount => _handleCount;
+
     /// <summary>
-    /// Builds the binder for a published shape and the compiled statement's parameter set, or returns
-    /// <see langword="null"/> when any slot is not provable.
+    /// Builds the binder for a published raw shape and the compiled statement's parameter set. A shape
+    /// whose publication slots could not be captured binds only an empty parameter set.
     /// </summary>
-    /// <param name="shape">The published raw shape (capture slots are required).</param>
-    /// <param name="parameters">The ordered miss-time parameter descriptors.</param>
-    /// <param name="dbCommandParams">The compiled statement's parameter collection, in binding order.</param>
-    internal static RawInvocationBinder? TryCreate(
+    internal static InvocationSlotBinder? TryCreate(
         QueryCommand.RawShape shape,
         IReadOnlyList<Parameter>? parameters,
         DbParameterCollection? dbCommandParams)
+        => shape.Captures is { } captures
+            ? TryCreate(captures, parameters, dbCommandParams)
+            : CreateForNoCaptures(dbCommandParams);
+
+    /// <summary>
+    /// Whether the ordered miss-time descriptors are the plain captured scalar subset the binder can
+    /// re-read: same order and names as the compiled collection, no stable/converter/runtime parameter,
+    /// and no duplicate name. Allocation-free, so publication can decide without building the binder.
+    /// </summary>
+    internal static bool AreProvable(IReadOnlyList<Parameter> parameters, DbParameterCollection dbCommandParams)
     {
-        if (dbCommandParams is null || parameters is null)
-            return null;
-
-        if (shape.Captures is not { Length: > 0 } captures)
-            return dbCommandParams.Count == 0 ? new RawInvocationBinder([], 0, 0) : null;
-
         if (parameters.Count != dbCommandParams.Count)
-            return null;
+            return false;
 
-        // The compiled layout and the miss-time descriptor list are the same statement in the same
-        // order; a mismatch means the binder cannot prove which descriptor a placeholder came from.
-        for (var i = 0; i < parameters.Count; i++)
-        {
-            if (!string.Equals(parameters[i].Name, dbCommandParams[i].ParameterName, StringComparison.Ordinal))
-                return null;
-        }
-
-        var parameterIndex = new Dictionary<string, int>(parameters.Count, StringComparer.Ordinal);
         for (var i = 0; i < parameters.Count; i++)
         {
             var parameter = parameters[i];
             // The same subset the guarded refresh recipe supports: a plain captured scalar. A stable
             // value, a converter, a runtime placeholder or an unkeyed value is not re-read here.
-            if (parameter.Stable
+            if (!string.Equals(parameter.Name, dbCommandParams[i].ParameterName, StringComparison.Ordinal)
+                || parameter.Stable
                 || parameter.HasConversion
                 || parameter.CapturedKey is null
                 || NormParam.IsName(parameter.Name))
             {
-                return null;
+                return false;
             }
 
-            if (!parameterIndex.TryAdd(parameter.Name, i))
+            // A duplicate name cannot be mapped back to one compiled placeholder.
+            for (var j = 0; j < i; j++)
+            {
+                if (string.Equals(parameters[j].Name, parameter.Name, StringComparison.Ordinal))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Builds the binder for a capture-slot set and the compiled statement's parameter set, or returns
+    /// <see langword="null"/> when any slot is not provable.
+    /// </summary>
+    /// <param name="captures">The publication capture slots, in canonical occurrence order.</param>
+    /// <param name="parameters">The ordered miss-time parameter descriptors.</param>
+    /// <param name="dbCommandParams">The compiled statement's parameter collection, in binding order.</param>
+    internal static InvocationSlotBinder? TryCreate(
+        ShapeCapture[] captures,
+        IReadOnlyList<Parameter>? parameters,
+        DbParameterCollection? dbCommandParams)
+    {
+        if (dbCommandParams is null || parameters is null || !AreProvable(parameters, dbCommandParams))
+            return null;
+
+        return TryBuild(captures, dbCommandParams);
+    }
+
+    /// <summary>
+    /// Builds the binder from capture slots whose parameter subset the caller already proved with
+    /// <see cref="AreProvable"/>. The prepared hit uses this on its first bind, so a cold miss never
+    /// compiles readers.
+    /// </summary>
+    internal static InvocationSlotBinder? TryCreate(ShapeCapture[] captures, DbParameterCollection dbCommandParams)
+        => TryBuild(captures, dbCommandParams);
+
+    private static InvocationSlotBinder? TryBuild(ShapeCapture[] captures, DbParameterCollection dbCommandParams)
+    {
+        if (captures is not { Length: > 0 })
+            return CreateForNoCaptures(dbCommandParams);
+
+        var parameterCount = dbCommandParams.Count;
+        var parameterIndex = new Dictionary<string, int>(parameterCount, StringComparer.Ordinal);
+        for (var i = 0; i < parameterCount; i++)
+        {
+            if (!parameterIndex.TryAdd(dbCommandParams[i].ParameterName, i))
                 return null;
         }
 
-        var groups = new List<Group>(Math.Min(captures.Length, parameters.Count));
+        var groups = new List<Group>(Math.Min(captures.Length, parameterCount));
         var byName = new Dictionary<string, int>(captures.Length, StringComparer.Ordinal);
         for (var captureIndex = 0; captureIndex < captures.Length; captureIndex++)
         {
@@ -123,10 +166,10 @@ internal sealed class RawInvocationBinder
 
         // Every capture slot must name exactly one compiled parameter and every parameter must be
         // explained by exactly one slot (a duplicate name is ambiguous and keeps the fallback).
-        if (groups.Count != parameters.Count)
+        if (groups.Count != parameterCount)
             return null;
 
-        var used = new bool[parameters.Count];
+        var used = new bool[parameterCount];
         foreach (var group in groups)
         {
             if (!parameterIndex.TryGetValue(group.Capture.Name, out var index) || used[index])
@@ -139,8 +182,13 @@ internal sealed class RawInvocationBinder
                 return null;
         }
 
-        return new RawInvocationBinder(groups.ToArray(), captures.Length, parameters.Count);
+        return new InvocationSlotBinder(groups.ToArray(), captures.Length, parameterCount);
     }
+
+    private static InvocationSlotBinder? CreateForNoCaptures(DbParameterCollection? dbCommandParams)
+        => dbCommandParams is null
+            ? null
+            : dbCommandParams.Count == 0 ? new InvocationSlotBinder([], 0, 0) : null;
 
     /// <summary>
     /// Reads every capture slot exactly once from its live closure and writes the values into the
@@ -157,11 +205,17 @@ internal sealed class RawInvocationBinder
             return false;
         }
 
-        // Validate the whole slot set before writing a single value: every occurrence of a captured
-        // name must resolve to the same live closure instance (the raw match already proved that).
+        // Validate the whole slot set before reading a single value: every occurrence of a captured
+        // name must resolve to the same live closure instance and the expected declared type.
         foreach (var group in _groups)
         {
             var closure = handles[group.HandleIndices[0]];
+            if (closure is null || !group.Capture.ClosureType.IsInstanceOfType(closure))
+            {
+                Interlocked.Increment(ref _bindRejected);
+                return false;
+            }
+
             for (var i = 1; i < group.HandleIndices.Count; i++)
             {
                 if (!ReferenceEquals(closure, handles[group.HandleIndices[i]]))
@@ -172,11 +226,17 @@ internal sealed class RawInvocationBinder
             }
         }
 
+        // Stage the closure references into the invocation-owned array before any reader runs. A
+        // captured getter may execute a nested query, which reuses the thread-static probe buffer; the
+        // staged references keep the outer bind independent of it. The group indices are unique.
         foreach (var group in _groups)
-            values[group.ParameterIndex] = group.Reader!(handles[group.HandleIndices[0]]) ?? DBNull.Value;
+            values[group.ParameterIndex] = handles[group.HandleIndices[0]];
+
+        foreach (var group in _groups)
+            values[group.ParameterIndex] = group.Reader!(values[group.ParameterIndex]) ?? DBNull.Value;
 
         Interlocked.Increment(ref _bindHits);
-        ParamRefreshRecipe.RecordPreparedFastBind();
+        ParamRefreshRecipe.RecordFastBind();
         return true;
     }
 

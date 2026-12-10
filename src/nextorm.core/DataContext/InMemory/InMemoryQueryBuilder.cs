@@ -64,6 +64,9 @@ internal static class InMemoryQueryBuilder
             if (context.CommandIndex.TryGetValue(queryPlan, out var planCache2)) planCache = planCache2 as IPreparedQueryCommand<TResult>;
         }
 
+        // The in-memory route binds no SQL parameters, so the probe's live receivers are never read.
+        QueryCommand.PreparedShape.ReleaseProbeHandles();
+
         if (planCache is null)
         {
             var @this = Expression.Constant(context);

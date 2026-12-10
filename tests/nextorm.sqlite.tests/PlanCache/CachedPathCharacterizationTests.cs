@@ -28,7 +28,12 @@ public class CachedPathCharacterizationTests
     {
         var prepared = ctx.GetPreparedQueryCommand(cmd, false, cache, CancellationToken.None);
         values = (prepared as BoundQueryInvocation<T>)?.Values;
-        return BoundQueryInvocation<T>.GetPlan(prepared)!;
+        var plan = BoundQueryInvocation<T>.GetPlan(prepared)!;
+        // This suite characterizes the guarded refresh recipe and its mismatch-safe fallback. The
+        // prepared-IR slot binder is the preferred hit path and has separate coverage
+        // (PreparedSlotBinderTests); disabling it keeps these hits on the recipe contract.
+        plan.SetParamBinder(null);
+        return plan;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -134,6 +139,39 @@ public class CachedPathCharacterizationTests
 
         var parameter = prepared.DbCommandParams.Cast<DbParameter>().Should().ContainSingle().Subject;
         parameter.Value.Should().Be("Closed", "the value converter maps the enum to its provider representation");
+    }
+
+    [Fact]
+    public void ConvertedCapturedEnum_OnHit_ShouldKeepTheFallbackAndBindTheProviderValue()
+    {
+        using var ctx = SqliteTestContext.Create();
+        ctx.PurgeQueryCache();
+        QueryPlanner.ResetCounters();
+        ParamRefreshRecipe.ResetCounters();
+        var captured = SqlGenState.Closed;
+
+        // The production helper (unlike this suite's Prepare) keeps the prepared-IR slot binder.
+        static DbPreparedQueryCommand<T> PrepareWithBinder<T>(IDataContext context, QueryCommand<T> command, out object?[]? values)
+        {
+            var prepared = context.GetPreparedQueryCommand(command, false, true, CancellationToken.None);
+            values = (prepared as BoundQueryInvocation<T>)?.Values;
+            return BoundQueryInvocation<T>.GetPlan(prepared)!;
+        }
+
+        var first = PrepareWithBinder(
+            ctx, ctx.From<IConverterEntity>().Where(x => x.State == captured).Select(x => x.Id), out _);
+        first.ParamBinder.Should().BeNull("a converter capture is outside the slot-binder subset");
+        first.ParamRecipe.Should().BeNull("a converter capture is outside the guarded recipe subset");
+
+        captured = SqlGenState.Active;
+        var second = PrepareWithBinder(
+            ctx, ctx.From<IConverterEntity>().Where(x => x.State == captured).Select(x => x.Id), out var values);
+
+        ReferenceEquals(first, second).Should().BeTrue("the captured value is not part of the plan key");
+        values.Should().Equal(["Active"], "the original extraction path keeps the converter's provider value");
+        QueryPlanner.PreparedSlotBinds.Should().Be(0);
+        QueryPlanner.FallbackRefreshes.Should().Be(1);
+        ParamRefreshRecipe.FastBindHits.Should().Be(0);
     }
 
     // ---------------------------------------------------------------------------------------------
