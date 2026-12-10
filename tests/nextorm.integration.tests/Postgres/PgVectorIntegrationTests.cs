@@ -236,4 +236,88 @@ public sealed class PgVectorIntegrationTests : ProviderTestSuite
         reader.Read().Should().BeTrue();
         reader.GetDouble(0).Should().BeApproximately(Math.Sqrt(27), 0.00001);
     }
+
+    [SqlTable("pgvector_ops_probe")]
+    public interface IVectorOpsProbe
+    {
+        [Key]
+        [Column("id")]
+        int Id { get; set; }
+
+        [Column("value")]
+        PgVector Value { get; set; }
+
+        [Column("other")]
+        PgVector Other { get; set; }
+    }
+
+    public sealed class VectorOpsProbe : IVectorOpsProbe
+    {
+        public int Id { get; set; }
+        public PgVector Value { get; set; } = default!;
+        public PgVector Other { get; set; } = default!;
+    }
+
+    [Fact]
+    public void PgVectorOperatorsAndUtilities_ShouldComputeLive()
+    {
+        var ctx = _sut.DataProvider;
+        using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            drop table if exists pgvector_ops_probe;
+            create table pgvector_ops_probe (id integer primary key, value vector not null, other vector not null);
+            insert into pgvector_ops_probe values (1, '[1,2,3]', '[4,5,6]');
+            """;
+        command.ExecuteNonQuery();
+
+        var row = ctx.From<VectorOpsProbe>().Where(x => x.Id == 1).Select(x => new
+        {
+            L1 = SqlFunctions.Postgres.l1_distance(x.Value, x.Other),
+            Added = SqlFunctions.Postgres.vector_add(x.Value, x.Other),
+            Subtracted = SqlFunctions.Postgres.vector_subtract(x.Value, x.Other),
+            Multiplied = SqlFunctions.Postgres.vector_multiply(x.Value, x.Other),
+            Concatenated = SqlFunctions.Postgres.vector_concat(x.Value, x.Other),
+            Normalized = SqlFunctions.Postgres.l2_normalize(x.Value),
+            Sub = SqlFunctions.Postgres.subvector(x.Value, 1, 2),
+            Quantized = SqlFunctions.Postgres.binary_quantize<PgVector, string>(x.Value)
+        }).First();
+
+        row.L1.Should().Be(9d);
+        row.Added.Should().Be(new PgVector([5f, 7f, 9f]));
+        row.Subtracted.Should().Be(new PgVector([-3f, -3f, -3f]));
+        row.Multiplied.Should().Be(new PgVector([4f, 10f, 18f]));
+        row.Concatenated.Should().Be(new PgVector([1f, 2f, 3f, 4f, 5f, 6f]));
+        row.Normalized.Dimensions.Should().Be(3);
+        row.Normalized.ToArray()[0].Should().BeApproximately(1f / (float)Math.Sqrt(14), 0.00001f);
+        row.Sub.Should().Be(new PgVector([1f, 2f]));
+        row.Quantized.Should().Be("111");
+    }
+
+    [Fact]
+    public void VectorDistanceWithCapturedMetric_Refuses()
+    {
+        var ctx = _sut.DataProvider;
+        var target = new PgVector([4f, 5f, 6f]);
+        var metric = VectorDistanceMetric.Cosine;
+
+        var act = () => ctx.From<VectorOpsProbe>()
+            .Select(x => SqlFunctions.VectorDistance(x.Value, target, metric)).ToList();
+
+        FluentActions.Invoking(act).Should().Throw<NotSupportedException>()
+            .WithMessage("*requires a constant VectorDistanceMetric*");
+    }
+
+    [Fact]
+    public void VectorDistanceWithUnknownMetric_Refuses()
+    {
+        var ctx = _sut.DataProvider;
+        var target = new PgVector([4f, 5f, 6f]);
+
+        var act = () => ctx.From<VectorOpsProbe>()
+            .Select(x => SqlFunctions.VectorDistance(x.Value, target, (VectorDistanceMetric)99)).ToList();
+
+        FluentActions.Invoking(act).Should().Throw<ArgumentOutOfRangeException>();
+    }
 }

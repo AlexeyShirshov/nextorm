@@ -540,3 +540,76 @@ builtin-прогоном, он и есть CI-гейт.
 
 Пилот-5 суммарно ≈ +99 ветвей числителя; проекция union после
 переколлекции ≈ 55876/72846 ≈ 76.70%.
+
+### Пилот-6: векторы, PG19-классы в гейте, pre-19 отказы
+
+- `PgVectorIntegrationTests` (PG17-pgvector, builtin): operator-matrix
+  факт — l1/add/subtract/multiply/concat операторы, l2_normalize,
+  subvector, binary_quantize (все вживую); captured-metric и
+  unknown-metric отказы `VectorDistance`. Hamming/Jaccard операторы
+  (`<~>`, `<%>`) отсутствуют в локальном pgvector (42883) — из
+  матрицы убраны, `l2_norm` неоднозначна (42725) — тоже убрана;
+  на CI обращать внимание на версию pgvector.
+- `VectorDistance` отказы: SQLite generic-message
+  (`VectorDistanceRefusalSqliteTests`) и SS16 version-reason
+  (факт в `SqlServerVectorSearchIntegrationTests`) закрыли
+  ExtendedScalar 144–149 и 153 полностью в коллекции.
+- Существующие PG19-классы `PostgresErrorOnNullLiveTests` и
+  `PostgresTidAccessorsLiveTests` добавлены в CI PG19
+  supplemental-фильтр (были только в builtin и скипались на
+  PG17-CI); туда же ранее добавлен `PostgresWindowNullTreatmentLiveTests`.
+  В оба класса добавлены PG17 pre-19 отказные факты
+  (error_on_null/tid требуют declared PG19) — исполняются в
+  builtin на PG17-CI.
+- Остаток ExtendedScalar: 162/167 (non-constant VectorSearchMode —
+  недостижимо: mode приходит в билдер константой), 206
+  (invalid metric в search-пути `<=>/<->/<#>` — нужен
+  VectorSearch с кастомным enum, форма не собрана), 180
+  (SS param-mode vector — только через CTE-walk).
+
+Пилот-6 ≈ +25 ветвей числителя.
+
+## Статус кампании (wrap-up)
+
+- Ветка `coverage/integration-branch-80` (worktree
+  `coverage-integration-branch-80`), после пилота-6 влита в
+  `1.1.6` локальным merge (без push — push за пользователем).
+  Коммиты: `328c6c39` (ядро+исключения+tzid-фикс), `47cbe651`
+  (PG19 workflow/гарды/MariaDB), `503c14cf` (пилот-1), `9cbe136f`
+  (пилот-2), `2f7eb22a` (пилот-3), `e9a7f3b7` (in-memory
+  исключения), `7378488e` (пилот-4), `4b73686d` (пилот-5),
+  пилот-6 коммит поверх.
+- Замеры (локальный union, ReportGenerator −InMemory*):
+  baseline 75.2% (55139/73234) → пилот-1 76.13% → пилот-2 76.23%
+  → пилот-3 **76.395% (55727/72946, измерено)**. Пилоты 4–6 —
+  дельты по сравнимым файлам (+50/+99/+25) и −100 знаменателя
+  (исключения пилота-4 части 1): проекция после чистой
+  переколлекции ≈ **76.7% (55901/72846)**. Честное число даст
+  только CI-прогон: локальный union после правки
+  CorrelatedQueryExpressionVisitor раздут сдвигом строк (+366
+  знаменателя-артефакта), свежий builtin-замер дорог и шумный
+  (ClickHouse resets). `MIN_INTEGRATION_BRANCH_COVERAGE` в CI
+  по-прежнему 75 — порог не поднят (решение пилотов).
+- Открытые ишью (milestone 1.1.6): #504 (bare APPLY item),
+  #505 (SelectGroup captured member), #506 (captured delegate),
+  #507 (new DateTime), #512 (ArrayJoin на File/Web молча
+  исполняется). #503 закрыт фиксом в `328c6c39`.
+- Следующие карманы (по убыванию отдачи): гарды
+  `ExecuteOrderedVariantBatch` на PG (2759/2776/2792/2814,
+  `IsOrderedReturningUpdateRead`, `InsertOrderedDeferredTableSteps`
+  — ×3 generic-вида); `CreateQueryDelete` LoadSpecs/JoinIntos
+  (eager-формы на SQLite); CH `MakeArrayResult` недостающие
+  фасады + `GetTupleComponentTypes`; SS spatial read bounds
+  `Validate`; param-mode петли трансляторов через CTE-walk
+  (JsonExtract/Dictionary/Math); `SourceDataContext.IsCount`
+  остаток; фикс #504 закроет `TryRenderBoundSlotValue` (+22).
+- Известные потолки (не целиться): string-switch деревья
+  (PG/MySQL/SS scalar Supports+Render, Math L13, WindowSql map,
+  Classify guard-false) — внутренние переходы дерева недостижимы
+  исполнением перечисленных имён; QueryPreparer fingerprint-руки
+  (пилот-2 STOP); SelectGroup comparer глубокие руки (пилот-1 STOP).
+- Локальные хелперы замеров живут в `/tmp/opencode/integration/`
+  (run_pg.py, env-файлы с кредами — не в репозитории); рецепты
+  коллекций — в AGENTS.md §Coverage. Локальные DB-эндпоинты:
+  PG17 pgvector, PG18, PG19, SS2022, SS2025, MySQL, MariaDB
+  11.4/12.2, ClickHouse (wslc, адреса — в env-файлах хелперов).
