@@ -4215,6 +4215,115 @@ public sealed class SqlServerSpecificTests : ProviderTestSuite
         }
     }
 
+    [Fact]
+    public void CurrentTimezoneId_ShouldExecuteLive()
+    {
+        var r = _sut.SimpleEntity
+            .Where(x => x.Id == 1)
+            .Select(x => new
+            {
+                TzId = SqlFunctions.SqlServer.current_timezone_id(),
+                TzName = SqlFunctions.SqlServer.current_timezone()
+            })
+            .First();
+
+        r.TzId.Should().Be("UTC");
+        r.TzName.Should().Contain("UTC");
+    }
+
+    [Fact]
+    public void StatsDate_ShouldResolveSeededTableAndReturnNullForMissingIndex()
+    {
+        var r = _sut.SimpleEntity
+            .Where(x => x.Id == 1)
+            .Select(x => new
+            {
+                TableId = SqlFunctions.SqlServer.object_id("simple_entity"),
+                Missing = SqlFunctions.SqlServer.stats_date(SqlFunctions.SqlServer.object_id("simple_entity"), 99)
+            })
+            .First();
+
+        r.TableId.Should().BeGreaterThan(0);
+        r.Missing.Should().BeNull();
+    }
+
+    [Fact]
+    public void JsonArrayAgg_ShouldAggregateSeededIds()
+    {
+        var r = _sut.SimpleEntity
+            .Select(x => new { Vals = SqlFunctions.SqlServer.json_arrayagg(x.Id) })
+            .First();
+
+        r.Vals.Should().StartWith("[");
+        r.Vals.Should().EndWith("]");
+        r.Vals.Should().Contain("1");
+        r.Vals.Should().Contain("10");
+    }
+
+    [Fact]
+    public void PercentileBare_ShouldThrowNotSupported()
+    {
+        var act = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.SqlServer.percentile(0.5, x.Id) })
+            .First();
+
+        act.Should().Throw<NotSupportedException>();
+    }
+
+    [Fact]
+    public void ApproxCountDistinct_NullStringOperand_ShouldThrowTypedNull()
+    {
+        var act = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.SqlServer.approx_count_distinct((string?)null) })
+            .First();
+
+        // The version-gated refusal (undeclared dialect version on the external route) and the
+        // typed-NULL refusal (declared-version route) are both NotSupportedException.
+        act.Should().Throw<NotSupportedException>();
+    }
+
+    [Fact]
+    public void ApproxPercentileCont_ConstantSortKey_ShouldThrow()
+    {
+        var act = () => _sut.SimpleEntity
+            .Select(x => new { V = SqlFunctions.SqlServer.approx_percentile_cont(0.5, 5) })
+            .First();
+
+        // The version-gated refusal (external route) and the constant-sort-key refusal
+        // (declared-version route) are both NotSupportedException.
+        act.Should().Throw<NotSupportedException>();
+    }
+
+    [Fact]
+    public void GroupingId_CapturedArray_ShouldThrow()
+    {
+        object?[] captured = { "anything" };
+        var act = () => _sut.SimpleEntity
+            .GroupBy(x => x.Id)
+            .Select(x => new { x.Id, V = SqlFunctions.SqlServer.grouping_id(captured) })
+            .ToList();
+
+        // SqlBuilder validates grouping arguments against the GROUP BY list before the
+        // translator's inline-array check can run.
+        act.Should().Throw<BuildSqlCommandException>()
+            .WithMessage("*GROUPING_ID*GROUP BY*");
+    }
+
+    [Fact]
+    public void GroupingId_WithACapturedWhere_ShouldExecute()
+    {
+        var threshold = 0;
+
+        var rows = _sut.SimpleEntity
+            .Where(x => x.Id > threshold)
+            .GroupBy(x => x.Id)
+            .Select(x => new { x.Id, G = SqlFunctions.SqlServer.grouping_id(x.Id) })
+            .ToList();
+
+        rows.Should().HaveCount(10);
+        rows.Should().OnlyContain(r => r.G == 0);
+    }
+
     private static void Execute(IDataContext ctx, string sql)
     {
         ((DataContext)ctx).EnsureConnectionOpen();

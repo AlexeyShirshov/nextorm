@@ -43,6 +43,26 @@ public sealed class PostgresTidAccessorsLiveTests
         row.NullOffset.Should().BeNull();
     }
 
+    [Fact]
+    public void RefusesOnPre19Dialect()
+    {
+        Assert.SkipUnless(PostgresContainer.IsExternallyConfigured, "Requires an external PostgreSQL endpoint.");
+        using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
+        connection.Open();
+        Assert.SkipUnless(connection.PostgreSqlVersion.Major == 17, "Requires PostgreSQL 17.");
+        using (var setup = connection.CreateCommand())
+        {
+            setup.CommandText = "CREATE TEMP TABLE pg17_tid_probe (id integer); INSERT INTO pg17_tid_probe VALUES (1);";
+            setup.ExecuteNonQuery();
+        }
+
+        using var context = new PostgresDataContext(connection, new DataContextBuilder());
+        var act = () => context.From<ProbeRow>().Select(_ => SqlFunctions.Postgres.tid_block(new PgTid(3, 4))).ToList();
+
+        FluentActions.Invoking(act).Should().Throw<NotSupportedException>()
+            .WithMessage("*TID accessors require a PostgreSQL dialect configured for version 19*");
+    }
+
     private sealed class Pg19Context(NpgsqlConnection connection)
         : PostgresDataContext(connection, new DataContextBuilder(), new Version(19, 0));
 

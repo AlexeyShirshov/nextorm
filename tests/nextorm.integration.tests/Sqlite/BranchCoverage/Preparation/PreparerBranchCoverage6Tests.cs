@@ -92,6 +92,17 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
             (2, '2023-07-02 11:00:00', '22222222-2222-2222-2222-222222222222'),
             (3, '2024-11-03 12:00:00', '33333333-3333-3333-3333-333333333333'),
             (4, '2025-01-04 13:00:00', null);
+        drop table if exists pr6_bind;
+        create table pr6_bind
+        (
+            id integer primary key,
+            tenant_id int not null,
+            grp int not null
+        );
+        insert into pr6_bind (id, tenant_id, grp) values
+            (1, 1, 1),
+            (2, 1, 2),
+            (3, 2, 1);
         """;
 
     private static int _filtersRegistered;
@@ -107,6 +118,12 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
             Context.From<Pr6KindsMonth>(b => b.HasQueryFilter(e => e.Created.Month >= 7));
             Context.From<Pr6KindsTokenValue>(b => b.HasQueryFilter(e => e.Token!.Value != Guid.Empty));
             Context.From<Pr6KindsInherited>(b => b.HasQueryFilter(e => e.BaseCreated.DayOfYear >= 100));
+            Context.From<Pr6KindsDay>(b => b.HasQueryFilter(e => e.Created.Day == 2));
+            Context.From<Pr6KindsHour>(b => b.HasQueryFilter(e => e.Created.Hour == 12));
+            Context.From<Pr6KindsMinute>(b => b.HasQueryFilter(e => e.Created.Minute == 0));
+            Context.From<Pr6KindsSecond>(b => b.HasQueryFilter(e => e.Created.Second == 0));
+            Context.From<Pr6BoundRow>(b => b.HasQueryFilter("tenant",
+                (e, c) => e.TenantId == (int)c.Properties["pr6_tenant"]!));
         }
     }
 
@@ -1473,6 +1490,283 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
         Rows(Prepare(clone)).Should().Equal(new long[] { 1, 2 }, "the independent live clone reads the same rows");
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // Pilot 2: PrepareColumns hash-less routes (storeInCache: false / Cache = false), joined
+    // whole-item expansion, remaining DateTime transparent filter members, raw-fingerprint
+    // eligibility shapes and bound raw sources with query filters.
+    // ---------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void PrepareColumns_IdentityReadStoreInCacheFalse_ShouldReadRows()
+    {
+        ResetPlanCache();
+
+        var command = Context.From<Pr6Marker>()
+            .Where(x => x.Id <= 2)
+            .OrderBy(x => x.Id)
+            .Select(x => x);
+        Rows(Prepare(command, storeInCache: false))
+            .Select(r => r.Id).Should().Equal(1L, 2L);
+    }
+
+    [Fact]
+    public void PrepareColumns_IdentityReadDontCache_ShouldReadRows()
+    {
+        ResetPlanCache();
+
+        var command = Context.From<Pr6Marker>()
+            .Where(x => x.Id <= 2)
+            .OrderBy(x => x.Id)
+            .Select(x => x);
+        command.Cache = false;
+        Rows(Prepare(command)).Select(r => r.Id).Should().Equal(1L, 2L);
+    }
+
+    [Fact]
+    public void PrepareColumns_ScalarTypedCteIdentityReadStoreInCacheFalse_ShouldReadRows()
+    {
+        ResetPlanCache();
+
+        var cte = Context.From<Pr6Marker>()
+            .Where(x => x.Id <= 3)
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id)
+            .AsCte("pr6_scalar_cte_nh");
+
+        Rows(Prepare(Context.From(cte).ToCommand(), storeInCache: false))
+            .Should().Equal(new long[] { 1, 2, 3 });
+    }
+
+    [Fact]
+    public void PrepareColumns_JoinedWholeItemStoreInCacheFalse_ShouldReadExpandedRows()
+    {
+        ResetPlanCache();
+
+        var command = Context.From<Pr6Marker>()
+            .Join(Context.From<Pr6Line>(), (m, l) => m.Id == l.MarkerId)
+            .Where(p => p.Item1.Id <= 2)
+            .OrderBy(p => p.Item1.Id)
+            .ThenBy(p => p.Item2.Id)
+            .Select(p => p.Item1);
+
+        var rows = Rows(Prepare(command, storeInCache: false));
+        rows.Select(r => r.Id).Should().Equal(1L, 1L, 2L);
+        rows.Select(r => r.Name).Should().Equal("alpha", "alpha", "beta");
+    }
+
+    [Fact]
+    public void PrepareColumns_JoinedWholeItemCancelledToken_ShouldRefuse()
+    {
+        ResetPlanCache();
+
+        var command = Context.From<Pr6Marker>()
+            .Join(Context.From<Pr6Line>(), (m, l) => m.Id == l.MarkerId)
+            .Select(p => p.Item1);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        FluentActions.Invoking(() => ((DataContext)Context).GetPreparedQueryCommand(
+                command, createEnumerator: false, storeInCache: false, cancelled.Token))
+            .Should().Throw<OperationCanceledException>();
+    }
+
+    [Fact]
+    public void BoundFilter_DateTimeDayTransparentMember_ShouldFilterOnTheColumn()
+    {
+        ResetPlanCache();
+
+        Run(Context.FromSql("select id, created from pr6_kinds")
+                .BindEntity<Pr6KindsDay>(["id", "created"])
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id))
+            .Should().Equal(new long[] { 2L }, "only 2023-07-02 is on day 2");
+
+        Run(Context.FromSql("select id, created from pr6_kinds")
+                .BindEntity<Pr6KindsDay>(["id", "created"])
+                .IgnoreFilters()
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id))
+            .Should().Equal(1L, 2L, 3L, 4L);
+    }
+
+    [Fact]
+    public void BoundFilter_DateTimeHourTransparentMember_ShouldFilterOnTheColumn()
+    {
+        ResetPlanCache();
+
+        Run(Context.FromSql("select id, created from pr6_kinds")
+                .BindEntity<Pr6KindsHour>(["id", "created"])
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id))
+            .Should().Equal(new long[] { 3L }, "only the 12:00 row matches hour 12");
+
+        Run(Context.FromSql("select id, created from pr6_kinds")
+                .BindEntity<Pr6KindsHour>(["id", "created"])
+                .IgnoreFilters()
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id))
+            .Should().Equal(1L, 2L, 3L, 4L);
+    }
+
+    [Fact]
+    public void BoundFilter_DateTimeMinuteTransparentMember_ShouldFilterOnTheColumn()
+    {
+        ResetPlanCache();
+
+        Run(Context.FromSql("select id, created from pr6_kinds")
+                .BindEntity<Pr6KindsMinute>(["id", "created"])
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id))
+            .Should().Equal(new long[] { 1L, 2L, 3L, 4L }, "every seeded row is on minute 0");
+
+        Run(Context.FromSql("select id, created from pr6_kinds")
+                .BindEntity<Pr6KindsMinute>(["id", "created"])
+                .IgnoreFilters()
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id))
+            .Should().Equal(1L, 2L, 3L, 4L);
+    }
+
+    [Fact]
+    public void BoundFilter_DateTimeSecondTransparentMember_ShouldFilterOnTheColumn()
+    {
+        ResetPlanCache();
+
+        Run(Context.FromSql("select id, created from pr6_kinds")
+                .BindEntity<Pr6KindsSecond>(["id", "created"])
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id))
+            .Should().Equal(new long[] { 1L, 2L, 3L, 4L }, "every seeded row is on second 0");
+
+        Run(Context.FromSql("select id, created from pr6_kinds")
+                .BindEntity<Pr6KindsSecond>(["id", "created"])
+                .IgnoreFilters()
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id))
+            .Should().Equal(1L, 2L, 3L, 4L);
+    }
+
+    [Fact]
+    public void RawFingerprint_DeepNestedCte_ShouldReadRows()
+    {
+        ResetPlanCache();
+
+        var level = Context.From<Pr6Marker>()
+            .Where(x => x.Id <= 2)
+            .OrderBy(x => x.Id)
+            .Select(x => new { x.Id, x.Name })
+            .AsCte("pr6_deep_0");
+        for (var i = 1; i <= 9; i++)
+            level = Context.From(level).Select(x => new { x.Id, x.Name }).AsCte($"pr6_deep_{i}");
+
+        Run(Context.From(level).Select(x => x.Id)).Should().Equal(1L, 2L);
+    }
+
+    [Fact]
+    public void RawFingerprint_JoinToDerived_ShouldReadRows()
+    {
+        ResetPlanCache();
+
+        var derived = Context.From<Pr6Line>()
+            .Where(l => l.Qty >= 3)
+            .Select(l => new { l.MarkerId, l.Qty });
+        var rows = Run(Context.From<Pr6Marker>()
+            .Join(derived, (m, d) => m.Id == d.MarkerId)
+            .Where(p => p.Item1.Id <= 2)
+            .OrderBy(p => p.Item1.Id)
+            .ThenBy(p => p.Item2.Qty)
+            .Select(p => new { Marker = p.Item1.Id, p.Item2.Qty }));
+
+        rows.Select(r => (r.Marker, r.Qty)).Should().Equal((1L, 3), (2L, 5));
+    }
+
+    [Fact]
+    public void RawFingerprint_CustomComponentWithoutShape_ShouldReadRows()
+    {
+        ResetPlanCache();
+
+        var rows = Run(Context.From<Pr6Marker>()
+            .WithComponent(new Pr6NoShapeComponent())
+            .Where(x => x.Id <= 2)
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id));
+
+        rows.Should().Equal(1L, 2L);
+    }
+
+    [Fact]
+    public void BoundRawSource_MatchingTenantFilter_ShouldRestrictRowsOnBothPrepares()
+    {
+        ResetPlanCache();
+        ((DataContext)Context).Properties["pr6_tenant"] = 1;
+
+        QueryCommand<long> Build() => Context.FromSql("select id, tenant_id, grp from pr6_bind")
+            .BindEntity<Pr6BoundRow>(["id", "tenant_id", "grp"])
+            .Where(x => x.Grp >= 1)
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id);
+
+        Shape(Build()).Should().BeNull(
+            "a bound raw graph is not raw-describable, so the probe's bound-source arm stays defensive");
+
+        Run(Build()).Should().Equal(1L, 2L);
+        Run(Build()).Should().Equal(1L, 2L);
+    }
+
+    [Fact]
+    public void BoundRawJoin_WithTenantFilter_ShouldRestrictRowsOnBothPrepares()
+    {
+        ResetPlanCache();
+        ((DataContext)Context).Properties["pr6_tenant"] = 1;
+
+        QueryCommand<long> Build()
+        {
+            var bound = Context.FromSql("select id, tenant_id, grp from pr6_bind")
+                .BindEntity<Pr6BoundRow>(["id", "tenant_id", "grp"]);
+            return Context.From<Pr6Marker>()
+                .Join(bound, (m, b) => m.Grp == b.Grp)
+                .OrderBy(p => p.Item1.Id)
+                .ThenBy(p => p.Item2.Id)
+                .Select(p => p.Item1.Id + p.Item2.Id);
+        }
+
+        Shape(Build()).Should().BeNull(
+            "a bound join graph is not raw-describable, so the probe's bound-join arm stays defensive");
+
+        Run(Build()).Should().Equal(2L, 3L, 5L, 6L);
+        Run(Build()).Should().Equal(2L, 3L, 5L, 6L);
+    }
+
+    [Fact]
+    public void RawGraphFilterProbe_UnfilteredBoundSourceAndJoins_ShouldReportNoFilters()
+    {
+        ResetPlanCache();
+
+        var unfilteredBound = Context.FromSql("select id, name, grp, tag, score from pr6_marker")
+            .BindEntity<Pr6Marker>(["id", "name", "grp", "tag", "score"])
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id);
+        Shape(unfilteredBound).Should().BeNull(
+            "even an unfiltered bound graph is not raw-describable");
+        Run(unfilteredBound).Should().Equal(1L, 2L, 3L, 4L);
+
+        var typedJoin = Context.From<Pr6Marker>()
+            .Join(Context.From<Pr6Line>(), (m, l) => m.Id == l.MarkerId)
+            .OrderBy(p => p.Item1.Id)
+            .ThenBy(p => p.Item2.Id)
+            .Select(p => p.Item1.Id);
+        QueryCommand.HasApplicableFiltersInRawGraph(Shape(typedJoin)!, Context)
+            .Should().BeFalse("neither join side carries a registered filter");
+        Run(typedJoin).Should().Equal(1L, 1L, 2L, 3L);
+
+        var crossJoin = Context.From<Pr6Marker>()
+            .CrossJoin(Context.From<Pr6Line>())
+            .Select(p => p.Item1.Id);
+        QueryCommand.HasApplicableFiltersInRawGraph(Shape(crossJoin)!, Context)
+            .Should().BeFalse("a join without an ON clause injects no filters");
+        Run(crossJoin).Should().HaveCount(16);
+    }
+
     /// <summary>Projection subset DTO used by the member-init fact.</summary>
     public sealed class Pr6Subset
     {
@@ -1563,5 +1857,97 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
         [Key]
         [Column("id")]
         public long Id { get; set; }
+    }
+
+    /// <summary>Bound-source entity whose filter walks the <c>DateTime.Day</c> transparent member.</summary>
+    [SqlTable("pr6_kinds")]
+    public sealed class Pr6KindsDay
+    {
+        [Key]
+        [Column("id")]
+        public long Id { get; set; }
+
+        [Column("created")]
+        public DateTime Created { get; set; }
+    }
+
+    /// <summary>Bound-source entity whose filter walks the <c>DateTime.Hour</c> transparent member.</summary>
+    [SqlTable("pr6_kinds")]
+    public sealed class Pr6KindsHour
+    {
+        [Key]
+        [Column("id")]
+        public long Id { get; set; }
+
+        [Column("created")]
+        public DateTime Created { get; set; }
+    }
+
+    /// <summary>Bound-source entity whose filter walks the <c>DateTime.Minute</c> transparent member.</summary>
+    [SqlTable("pr6_kinds")]
+    public sealed class Pr6KindsMinute
+    {
+        [Key]
+        [Column("id")]
+        public long Id { get; set; }
+
+        [Column("created")]
+        public DateTime Created { get; set; }
+    }
+
+    /// <summary>Bound-source entity whose filter walks the <c>DateTime.Second</c> transparent member.</summary>
+    [SqlTable("pr6_kinds")]
+    public sealed class Pr6KindsSecond
+    {
+        [Key]
+        [Column("id")]
+        public long Id { get; set; }
+
+        [Column("created")]
+        public DateTime Created { get; set; }
+    }
+
+    /// <summary>Bound raw-source entity filtered by the <c>pr6_tenant</c> context property.</summary>
+    [SqlTable("pr6_bind")]
+    public sealed class Pr6BoundRow
+    {
+        [Key]
+        [Column("id")]
+        public long Id { get; set; }
+
+        [Column("tenant_id")]
+        public int TenantId { get; set; }
+
+        [Column("grp")]
+        public int Grp { get; set; }
+    }
+
+    /// <summary>An additive component without an <see cref="IQueryComponentShape"/> identity.</summary>
+    private sealed class Pr6NoShapeComponent : IQueryComponent
+    {
+        public Type Slot => typeof(Pr6NoShapeComponent);
+
+        public QueryComponentContribution Contribution => QueryComponentContribution.AdditivePredicate;
+
+        public IQueryComponentDescriptor Prepare(IQueryComponentPrepareContext context) => new Descriptor();
+
+        public void BuildQuery(IQueryComponentBuildContext context)
+        {
+        }
+
+        private sealed class Descriptor : IQueryComponentDescriptor
+        {
+            public Type Slot => typeof(Pr6NoShapeComponent);
+
+            public Type ComponentType => typeof(Pr6NoShapeComponent);
+
+            public QueryComponentContribution Contribution => QueryComponentContribution.AdditivePredicate;
+
+            public string Discriminator => "none";
+
+            public int StructuralHash => 0;
+
+            public bool StructurallyEquals(IQueryComponentDescriptor? other) => other is Descriptor;
+        }
     }
 }

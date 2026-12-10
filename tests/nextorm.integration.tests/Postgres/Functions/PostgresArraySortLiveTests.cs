@@ -14,7 +14,7 @@ public sealed class PostgresArraySortLiveTests
         Assert.SkipUnless(PostgresContainer.IsExternallyConfigured, "Requires an external PostgreSQL 18 endpoint.");
         using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
         connection.Open();
-        Assert.SkipUnless(connection.PostgreSqlVersion.Major == 18, "Requires PostgreSQL 18.");
+        Assert.SkipUnless(connection.PostgreSqlVersion.Major >= 18, "Requires PostgreSQL 18 or later.");
         using var context = new Pg18Context(connection);
         var values = new[] { 3, -1, 3, 0 };
 

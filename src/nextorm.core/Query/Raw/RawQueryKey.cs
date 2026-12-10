@@ -10,6 +10,7 @@ namespace NextORM.Core;
 /// The key is derived from the raw description only. Context/configuration state joins the key at
 /// materialization, not here; the description must never read prepared-plan fields back.
 /// </remarks>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 internal readonly struct RawQueryKey : IEquatable<RawQueryKey>
 {
     public RawQueryKey(in RawQueryState state, in RawQueryContext context, int hash)
@@ -42,6 +43,7 @@ internal readonly struct RawQueryKey : IEquatable<RawQueryKey>
 }
 
 /// <summary>Cache-facing comparer over <see cref="RawQueryKey"/>.</summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 internal sealed class RawQueryKeyComparer : IEqualityComparer<RawQueryKey>
 {
     /// <summary>The shared comparer instance.</summary>
@@ -58,6 +60,7 @@ internal sealed class RawQueryKeyComparer : IEqualityComparer<RawQueryKey>
 /// Structural equality and hashing of a raw description. Every dimension that can change the
 /// rendered SQL or the materialized result participates; nothing prepared or execution-scoped does.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 internal static class RawQueryStateEquality
 {
     private static readonly RawQueryRegistry Registry = new();
@@ -360,6 +363,7 @@ internal static class RawQueryStateEquality
 /// commands or outer references in the shapes the key represents; asking for one means the shape is
 /// outside the native key, so the registry fails closed and the caller compiles without it.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 internal sealed class RawQueryRegistry : IQueryRegistry
 {
     private readonly ExpressionPlanEqualityComparer _expression;

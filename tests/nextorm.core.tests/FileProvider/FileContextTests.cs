@@ -1,4 +1,6 @@
 using FluentAssertions;
+using NextORM.ClickHouse;
+using NextORM.Postgres;
 using Xunit;
 
 namespace NextORM.Core.Tests;
@@ -15,6 +17,13 @@ public sealed class FileContextTests(ITestOutputHelper output)
     private sealed class SummaryEntry
     {
         public int Amount { get; set; }
+    }
+
+    [SqlTable("Data")]
+    private sealed class FilteredEntry
+    {
+        public int Amount { get; set; }
+        public string Label { get; set; } = "";
     }
 
     [SqlTable("Data!A1:B8")]
@@ -155,6 +164,137 @@ public sealed class FileContextTests(ITestOutputHelper output)
         xls.Should().Throw<NotSupportedException>();
         range.Should().Throw<InvalidOperationException>().WithMessage("*Data!A1:B8*worksheet name*");
     }
+
+    /// <summary>
+    /// Every shape the source-provider validation refuses (distinct, grouping, unions, ties,
+    /// windows, locks, hints, joins, CTE reads, FOR JSON) fails with the read-only provider's
+    /// unsupported-shape error when the command is executed, before the file is opened.
+    /// </summary>
+    [Fact]
+    public void ValidateSourceRejectsUnsupportedShapesBeforeOpeningFile()
+    {
+        using var context = CsvDataContext();
+        var source = context.From<Entry>();
+
+        var distinct = () => source.Distinct().Select(r => r.Amount).ToList();
+        var grouped = () => source.GroupBy(r => r.Label)
+            .Select(r => new { r.Label, Total = SqlFunctions.Sql.sum(r.Amount) }).ToList();
+        var having = () => source.Having(r => r.Amount > 0).Select(r => r.Amount).ToList();
+        var union = () => source.UnionAll(source).Select(r => r.Amount).ToList();
+        var ties = () => source.OrderBy(r => r.Amount).Limit(2).WithTies().Select(r => r.Amount).ToList();
+        var timeout = () => source.WithCommandTimeout(5).Select(r => r.Amount).ToList();
+        var window = () => source.Window("w", new System.Linq.Expressions.Expression<Func<Entry, object?>>[] { r => r.Label })
+            .Select(r => r.Amount).ToList();
+        var rowLock = () => source.ForUpdate().Select(r => r.Amount).ToList();
+        var scopeHint = () => source.WithTablesInScopeHint("x").Select(r => r.Amount).ToList();
+        var join = () => source.Join(source, (a, b) => a.Amount == b.Amount).Select(p => p.Item1.Amount).ToList();
+        var cte = source.Select(r => new { r.Amount }).AsCte("file_amounts");
+        var fromCte = () => context.From(cte).Select(r => r.Amount).ToList();
+        var forJson = () => source.Select(r => r.Amount).WithForJson().ToList();
+
+        distinct.Should().Throw<NotSupportedException>();
+        grouped.Should().Throw<NotSupportedException>();
+        having.Should().Throw<NotSupportedException>();
+        union.Should().Throw<NotSupportedException>();
+        ties.Should().Throw<NotSupportedException>();
+        timeout.Should().Throw<NotSupportedException>();
+        window.Should().Throw<NotSupportedException>();
+        rowLock.Should().Throw<NotSupportedException>();
+        scopeHint.Should().Throw<NotSupportedException>();
+        join.Should().Throw<NotSupportedException>();
+        fromCte.Should().Throw<NotSupportedException>();
+        forJson.Should().Throw<NotSupportedException>();
+    }
+
+    /// <summary>
+    /// The provider-specific clause shapes (settings, prewhere, final, limit-by, totals,
+    /// distinct-on, temporal, grouping sets, table sample, naming convention, FOR XML) are
+    /// refused by the same validation before the file is opened.
+    /// </summary>
+    [Fact]
+    public void ValidateSourceRejectsProviderSpecificShapesBeforeOpeningFile()
+    {
+        using var context = CsvDataContext();
+        var source = context.From<Entry>();
+
+        var settings = () => source.Settings(("max_threads", "1")).Select(r => r.Amount).ToList();
+        var preWhere = () => source.PreWhere(r => r.Amount > 0).Select(r => r.Amount).ToList();
+        var final = () => source.Final().Select(r => r.Amount).ToList();
+        var limitBy = () => source.LimitBy(1, r => r.Label).Select(r => r.Amount).ToList();
+        var totals = () => source.WithTotals().Select(r => r.Amount).ToList();
+        var distinctOn = () => source.DistinctOn(r => r.Label).Select(r => r.Amount).ToList();
+        var temporal = () => source.ForSystemTime(TemporalClause.All()).Select(r => r.Amount).ToList();
+        var groupingSets = () => source.GroupByGroupingSets(r => r.Label, new[] { new[] { 0 } })
+            .Select(r => r.Amount).ToList();
+        var tableSample = () => context.From<Entry>(o => o.TableSample(50, TableSampleMethod.Bernoulli))
+            .Select(r => r.Amount).ToList();
+        var naming = () => source.WithNamingConvention(SnakeCaseNamingConvention.Instance)
+            .Select(r => r.Amount).ToList();
+        var forXml = () => source.Select(r => r.Amount).WithForXml().ToList();
+
+        settings.Should().Throw<NotSupportedException>();
+        preWhere.Should().Throw<NotSupportedException>();
+        final.Should().Throw<NotSupportedException>();
+        limitBy.Should().Throw<NotSupportedException>();
+        totals.Should().Throw<NotSupportedException>();
+        distinctOn.Should().Throw<NotSupportedException>();
+        temporal.Should().Throw<NotSupportedException>();
+        groupingSets.Should().Throw<NotSupportedException>();
+        tableSample.Should().Throw<NotSupportedException>();
+        naming.Should().Throw<NotSupportedException>();
+        forXml.Should().Throw<NotSupportedException>();
+    }
+
+    /// <summary>
+    /// Query components and hint shapes (query hint, table hint, index hint) are refused by the
+    /// same validation before the file is opened.
+    /// </summary>
+    [Fact]
+    public void ValidateSourceRejectsComponentsAndHintsBeforeOpeningFile()
+    {
+        using var context = CsvDataContext();
+        var source = context.From<Entry>();
+
+        var component = () => source.WithComponent(new RejectedComponent()).Select(r => r.Amount).ToList();
+        var hint = () => source.Select(r => r.Amount).Hint("nolock").ToList();
+        var tableHint = () => context.From<Entry>(o => o.WithTableHint("nolock")).Select(r => r.Amount).ToList();
+        var indexHint = () => context.From<Entry>(o => o.WithIndex("ix_entry_amount")).Select(r => r.Amount).ToList();
+
+        component.Should().Throw<NotSupportedException>();
+        hint.Should().Throw<NotSupportedException>();
+        tableHint.Should().Throw<NotSupportedException>();
+        indexHint.Should().Throw<NotSupportedException>();
+    }
+
+    private sealed class RejectedComponent : IQueryComponent
+    {
+        public Type Slot => typeof(RejectedComponent);
+
+        public QueryComponentContribution Contribution => QueryComponentContribution.ExclusiveRowSource;
+
+        public IQueryComponentDescriptor Prepare(IQueryComponentPrepareContext context) =>
+            throw new InvalidOperationException("The file provider must reject the component before preparation.");
+
+        public void BuildQuery(IQueryComponentBuildContext context) =>
+            throw new InvalidOperationException("The file provider must reject the component before rendering.");
+    }
+
+    /// <summary>
+    /// A model with a configured query filter cannot run on the file provider at all: silently
+    /// dropping the filter would return unfiltered rows, so execution refuses instead.
+    /// </summary>
+    [Fact]
+    public void ValidateSourceRejectsConfiguredQueryFilters()
+    {
+        using var context = CsvDataContext();
+        context.From<FilteredEntry>(b => b.HasQueryFilter(r => r.Amount > 0));
+
+        var act = () => context.From<FilteredEntry>().Select(r => r.Amount).ToList();
+        act.Should().Throw<NotSupportedException>().WithMessage("*does not support configured query filters*");
+    }
+
+    private static DataContext CsvDataContext()
+        => (DataContext)new DataContextBuilder().UseCsv("missing-file.csv").CreateDataContext();
 
     [Fact]
     public void ExcelReadsCachedFormulaAndNamesMissingCache()

@@ -459,6 +459,73 @@ public sealed class SqliteExtendedFunctionTests : ProviderTestSuite
     private const string T313EnumMessage =
         "Enum scalar projections without a value converter are not supported in a server-side query.";
 
+    [Fact]
+    public void ArrayElement_OnSqlite_ShouldThrow()
+    {
+        FluentActions.Invoking(() => _sut.SimpleEntity
+                .Select(x => new { V = SqlFunctions.Postgres.array_element(new[] { 1, 2 }, 1) })
+                .ToList())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*array_element requires PostgreSQL array subscripting*");
+    }
+
+    [Fact]
+    public void ArrayReverse_OnSqlite_ShouldThrow()
+    {
+        FluentActions.Invoking(() => _sut.SimpleEntity
+                .Select(x => new { V = SqlFunctions.Postgres.array_reverse(new[] { 1, 2, 3 }) })
+                .ToList())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*Arrays are not supported by this provider*");
+    }
+
+    [Fact]
+    public void JsonGet_OnSqlite_ShouldThrow()
+    {
+        FluentActions.Invoking(() => _sut.SimpleEntity
+                .Select(x => new { V = SqlFunctions.Postgres.json_get("{\"a\":1}", "a") })
+                .ToList())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*JSON is not supported by this provider*");
+    }
+
+    [Fact]
+    public void JsonbSetLax_OnSqlite_ShouldThrow()
+    {
+        FluentActions.Invoking(() => _sut.SimpleEntity
+                .Select(x => new
+                {
+                    V = SqlFunctions.Postgres.jsonb_set_lax("{}", new string?[] { "a" }, "1", true, "return_target")
+                })
+                .ToList())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*jsonb_set_lax*not supported*");
+    }
+
+    [Fact]
+    public void SubstringRemoveIndexOfPad_WithCapturedArguments_ShouldExecute()
+    {
+        var start = 1;
+        var length = 3;
+        var paddedWidth = 6;
+
+        var r = _sut.SimpleEntity
+            .Where(x => x.Id == 1)
+            .Select(x => new
+            {
+                Sub = "abcdef".Substring(start, length),
+                Rem = "abcdef".Remove(start, 2),
+                Idx = "abcabc".IndexOf("bc", start + 1),
+                Pad = "42".PadLeft(paddedWidth)
+            })
+            .First();
+
+        r.Sub.Should().Be("bcd");
+        r.Rem.Should().Be("adef");
+        r.Idx.Should().Be(4);
+        r.Pad.Should().Be("    42");
+    }
+
     private static void ExecuteT313(IDataContext ctx, string sql)
     {
         var dataContext = (DataContext)ctx;

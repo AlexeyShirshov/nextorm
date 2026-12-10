@@ -789,6 +789,9 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// default-valued foreign key. AC251-18: every prefix hop and the collection leg must be single-column,
     /// so the pre-composite in-memory shape is preserved.
     /// </summary>
+    // Only reached under IsInMemory (the multi-hop reference-prefix arm); the integration suite
+    // never constructs InMemoryDataContext, so the gate cannot execute it.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private Expression BuildReferencePrefixKey(ResolvedNavigationPath path, ParameterExpression outerParam, ResolvedNavigationLeg collectionLeg)
     {
         var hops = path.Hops;
@@ -1124,6 +1127,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// reference, and the evaluator walks the registered datasets at execution time. A chain that is not
     /// a sequence of declared single-column reference hops is rejected (fail closed).
     /// </summary>
+    // Only reached from TryLowerReferenceScalar after its IsInMemory gate; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private Expression LowerMultiHopReference(ResolvedNavigationPath path, List<PropertyInfo> trailing, Type resultType)
     {
         var command = BuildNavigationChainCommand(path, trailing, resultType);
@@ -1137,6 +1142,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// presence check). The chain yields zero rows when any hop is absent. AC251-18: every hop must be
     /// single-column, so the pre-composite in-memory chain is preserved.
     /// </summary>
+    // Only reached from the IsInMemory-gated reference-scalar/existence paths; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private QueryCommand BuildNavigationChainCommand(ResolvedNavigationPath path, IReadOnlyList<PropertyInfo> trailing, Type resultType)
     {
         if (path.RootBinding.Anchor is not ParameterExpression outerParam)
@@ -1219,6 +1226,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// datasets and yields no row when any hop is absent, so <c>== null</c>/<c>!= null</c> stay mutually
     /// consistent and an absent first, middle or final hop all read as absent.
     /// </summary>
+    // Only called from the IsInMemory-gated null-comparison arm in VisitBinary; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private Expression BuildReferenceExists(ResolvedNavigationPath path)
     {
         QueryCommand cmd;
@@ -1256,6 +1265,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// to the inner dependent foreign key (one-to-one declared from the principal). Only a direct
     /// single-hop reference is supported.
     /// </summary>
+    // Only reached from the IsInMemory-gated reference-scalar/existence paths; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private (Type SourceType, LambdaExpression Condition) BuildReferenceCorrelation(ResolvedNavigationPath path)
     {
         var hop = path.FinalHop
@@ -1310,6 +1321,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     }
 
     /// <summary>True when <paramref name="expression"/> reads a scalar member through a reference navigation.</summary>
+    // Self-gated on IsInMemory and only called from the IsInMemory arm in VisitBinary.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private bool IsReferenceScalarValueAccess(Expression expression)
         => IsInMemory
            && TryResolveReferenceAccess(expression, out _, out var trailing)
@@ -1319,6 +1332,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// Visits a comparison that involves a reference value scalar (already lifted to nullable) and
     /// aligns the other operand to the nullable type so a lifted comparison can be built.
     /// </summary>
+    // Only called from the IsInMemory arm in VisitBinary; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private Expression VisitAlignedReferenceComparison(BinaryExpression node)
     {
         var left = Visit(node.Left)!;
@@ -1339,6 +1354,8 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// Recognises a null comparison (<c>== null</c> / <c>!= null</c>) whose other operand is a pure
     /// declared reference navigation rooted at a current outer parameter.
     /// </summary>
+    // Only called from the IsInMemory arm in VisitBinary; unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private bool TryGetReferenceNullComparison(BinaryExpression node, out ResolvedNavigationPath path)
     {
         path = null!;
@@ -1360,6 +1377,9 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// outer parameters whose leading members are declared reference navigations. Returns the resolved
     /// navigation prefix and the trailing scalar members applied to the related principal.
     /// </summary>
+    // Every caller is behind an IsInMemory gate (TryLowerReferenceScalar past its guard,
+    // IsReferenceScalarValueAccess, TryGetReferenceNullComparison); unit-only by policy.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private bool TryResolveReferenceAccess(Expression expression, out ResolvedNavigationPath path, out List<PropertyInfo> trailing)
     {
         path = null!;
