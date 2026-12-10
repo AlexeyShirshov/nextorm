@@ -104,13 +104,13 @@ internal static class Issue319PreparationProbe
 
     private static void FingerprintAndLookup<T>(QueryCommand<T> command)
     {
-        if (QueryCommand.CaptureRawShape(command) is { } shape)
+        if (QueryCommand.CaptureRawShapeForProbe(command) is { } shape)
             _sink += QueryPlanStore.TryGetRaw(command.DataContext!.GetType(), shape, command, out _) ? 1 : 0;
     }
 
     private static bool TryApply<T>(QueryCommand<T> command)
     {
-        if (QueryCommand.CaptureRawShape(command) is not { } shape) return false;
+        if (QueryCommand.CaptureRawShapeForProbe(command) is not { } shape) return false;
         if (!QueryPlanStore.TryGetRaw(command.DataContext!.GetType(), shape, command, out var plan) || plan is null) return false;
 
         _ = command.CaptureRawGraph();

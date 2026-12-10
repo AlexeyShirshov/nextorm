@@ -15,6 +15,9 @@ internal readonly struct CollectionSlotShape : IEquatable<CollectionSlotShape>
 
     private readonly string[]? _parts;
 
+    /// <summary>The canonical structural fingerprints, in slot declaration order (empty for the default shape).</summary>
+    internal ReadOnlySpan<string> Parts => _parts;
+
     /// <summary>Creates a shape from the ordered structural fingerprints.</summary>
     /// <param name="parts">The canonical fingerprints, in slot declaration order.</param>
     public CollectionSlotShape(string[] parts)

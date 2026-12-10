@@ -1,9 +1,10 @@
 # Единый анализ запроса: канонический IR, структурный ключ и значения исполнения
 
 **Статус:** утверждено пользователем 2026-12-10. Phase 1 (native route) и phase 2a (raw fingerprint
-из дескриптора) реализованы в ветке `issue-459-query-ir` без коммита; phase 2 продолжается срезами
-2b–2d (§5). Числовые пороги phase 3–4 фиксируются перед началом соответствующей фазы по
-утверждённой методике (§7). Evidence — в §10.
+из дескриптора) зафиксированы коммитом `3deb5a89`; phase 2b (канонический raw-IR для равенства)
+реализован в ветке `issue-459-query-ir` без коммита. Phase 2 продолжается срезами 2c–2d (§5).
+Числовые пороги phase 3–4 фиксируются перед началом соответствующей фазы по утверждённой методике
+(§7). Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -166,19 +167,29 @@ QueryAnalysis
 
 **2a. Fingerprint из захваченного дескриптора — реализован.** `CaptureRawShape` уже строит
 `RawShape`, но затем заново обходит команду в `ComputeRawFingerprint`. Срез переносит хеширование на
-сам дескриптор: `RawShape.ComputeFingerprint(...)` рекурсивно использует `Fingerprint` вложенных
+сам дескриптор: `RawShape.ComputeLegacyFingerprint(...)` рекурсивно использует хеш вложенных
 CTE/union-описаний и closure-идентичности из `Closures`. Второй обход команды (и повторная проверка
 вложенных графов) удалён из production-пути; `ComputeRawFingerprint(cmd)` остаётся диагностическим
 и сверяется differential-тестом с дескрипторным хешем на семи представительных формах.
 
-**2b. Канонический raw-IR для равенства — следующий срез, не начат.** `Matches` перестаёт обходить
-выражения через `ExpressionPlanEqualityComparer`: захват строит канонический поток токенов для всех
-значимых измерений дескриптора (включая вложенные CTE/union, компоненты, sorting/joins/from),
-`TryGetRaw` сравнивает потоки. Нужен общий tokenizer выражений с семантикой
-`ExpressionPlanEqualityComparer`; он же станет основой phase 3, поэтому срез начинается с дизайна
-tokenizer-а, а не с механического переноса `Matches`. Семантика равенства проверяется
-дифференциальным тестом против старого `Matches` на существующем корпусе запросов до удаления
-старого компаратора.
+**2b. Канонический raw-IR для равенства — реализован.** Захват на публикации строит
+`RawShapeToken[]` для всех значимых измерений дескриптора: выражения, components, sorting, joins,
+from, windows, вложенные CTE/union и closure-идентичности. Warm-probe не материализует массив:
+`ShapeTokenWriter` работает в режимах build / hash / compare. Probe-форма (`CaptureRawShapeForProbe`,
+production-путь `QueryPlanner`) за один обход считает fingerprint и не аллоцирует токены; `TryGetRaw`
+сравнивает свежий граф с сохранённым потоком потоковым compare-режимом. Expression-tokenizer
+воспроизводит семантику `ExpressionPlanEqualityComparer`, включая special case `MemberExpression` над
+константой (сравнивается только тип получателя), структурное равенство константных массивов, типы
+параметров и fail-closed на повторно связанном параметре. Границы полей кодируются
+`ExpressionStart/End`, вложенных CTE/union — `NestedStart/End`, поэтому конкатенация не может дать
+ложное совпадение на стыке разных структур. `HasContext` перенесён в поток, чтобы вложенные
+CTE/union сохранили разделение 2a; NaN-ratio/offset остаются на legacy-маршруте (они не могут
+совпасть сами с собой). Старые `MatchesLegacy`/`ComputeLegacyFingerprint` и их компараторы
+сохранены как diagnostic oracle до среза 2d. Дифференциальные тесты:
+`Tokens_ShouldAgreeWithTheLegacyComparerOnTheCorpus` (формы Simple/SortedPage/Distinct/set-op/CTE/
+recursive CTE/settings/literals/sorting/closures/joins), `RawShapeTokenTests` (все поддерживаемые узлы
+выражений против `ExpressionPlanEqualityComparer`) и
+`ProbeShape_ShouldStreamAgainstTheStoredStreamWithoutMaterializingTokens`.
 
 **2c. Значения и слоты raw-маршрута.** Replay-состояние связывается с invocation-слотами; чтение
 capture-значений отделяется от кешируемой структуры. `ApplyPreparationFrom` получает значения из
@@ -265,6 +276,7 @@ Phase 1 закрывает только native-часть AC; тикет ост�
 | Коллизия хеша | точное сравнение токенов и header после bucket lookup |
 | Устаревший план при смене диалекта/mapping/source | header stamps (`NativeContextStamp`, `NativeSourceStamp`) и существующие eligibility-гейты |
 | Гонка публикации/clear | неизменяемые snapshots bucket, текущая ownership-проверка `QueryPlanStore` |
+| Рост памяти raw-ключа из-за сохранённого токен-потока | warm hit не материализует поток; memory gate phase 3–4 измеряет ключ, при необходимости 2d/3 добавляет компактное кодирование или удаляет raw-форму |
 | NativeAOT/trimming | новые типы — value types и обычные массивы; никаких новых `Expression.Compile`/reflection |
 | Публичный API | изменений нет: всё internal |
 
@@ -276,17 +288,24 @@ Phase 1 закрывает только native-часть AC; тикет ост�
 3. Решить, нужен ли отдельный публичный диагностический счётчик обходов или достаточно internal test
    seam.
 
-## 10. Evidence phase 1
+## 10. Evidence phase 1–2b
 
-Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`), без
-коммита; тикет #459 остаётся открытым.
+Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
+Phase 1 + 2a зафиксированы коммитом `3deb5a89`; phase 2b пока без коммита. Тикет #459 остаётся
+открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
-- **Полные unit-прогоны (финальный кандидат phase 1 + 2a):** `nextorm.core.tests` — 4453 passed /
-  0 failed / 0 skipped; `nextorm.sqlite.tests` — 2409 total / 0 failed / 1 skipped (существующий
-  env-probe `NEXTORM_LOB_SQLITE_PROBE`).
-- **Targeted:** `ShapeIdentityTests` 20/20; native `Any` + projection + InValues — 23/23.
+- **Полные unit-прогоны (финальный кандидат phase 1 + 2a + 2b):** `nextorm.core.tests` — 4472
+  passed / 0 failed / 0 skipped; `nextorm.sqlite.tests` — 2409 total / 0 failed / 1 skipped
+  (существующий env-probe `NEXTORM_LOB_SQLITE_PROBE`).
+- **Targeted:** `ShapeIdentityTests` 20/20; native `Any` + projection + InValues — 23/23;
+  `RawShapeTokenTests` 17/17; `CachedPreparationRecipeTests` 30/30 (включая corpus-differential и
+  probe/stream-тест).
+- **Live SQLite raw-ветки:** 7 классов `RawShapeBranchCoverage2Tests`, `FilterTupleBranchCoverage5Tests`,
+  `PreparerBranchCoverage6Tests`, `PreparationBranchCoverage3Tests`,
+  `PreparationDifferentialBranchCoverage4Tests`, `PreparerBatteryBranchCoverage4Tests`,
+  `SourceRenderingBranchCoverage2Tests` — 121/121 passed против in-process SQLite, без skip.
 - **Walk count:** warm native `Any` hit — 1 обход (было 3: hash + matches + bind); warm native
   projection hit — 2 обхода (filter + projection, каждый ровно один раз; было 3 на каждый root).
   Счётчик — `ShapeIdentity.Walks`, сбрасывается тестом.
@@ -299,7 +318,23 @@ Phase 1 закрывает только native-часть AC; тикет ост�
 - **Fallback phase 1:** miss по-прежнему рендерит SQL из выражений (`TryCreate` + `SqlBuilder`);
   normal/raw-маршруты в phase 1 не менялись.
 - **Phase 2a:** `CaptureRawShape` вычисляет fingerprint из дескриптора; production больше не вызывает
-  `ComputeRawFingerprint` (остался диагностическим oracle). Differential-тест
-  `Fingerprint_DescriptorDerived_ShouldMatchTheCommandWalk` проверяет точное совпадение хешей на
-  Simple, SortedPage, Distinct, Except, CTE, Recursive CTE и ORDER BY; 28/28 в
-  `CachedPreparationRecipeTests`, полные core/sqlite-прогоны выше зелёные.
+  `ComputeRawFingerprint` (остался диагностическим oracle). Diagnostic differential
+  `LegacyFingerprint_DescriptorDerived_ShouldMatchTheCommandWalk` проверяет точное совпадение
+  legacy-хешей на Simple, SortedPage, Distinct, Except, CTE, Recursive CTE и ORDER BY.
+- **Phase 2b:** публикация (`CaptureRawShape`) один раз материализует `RawShapeToken[]`;
+  production-probe (`CaptureRawShapeForProbe`) считает только fingerprint в одном обходе без массива,
+  а `TryGetRaw` потоково сравнивает свежий граф с сохранённым потоком. Expression-tokenizer
+  (`Query/Planning/ExpressionShapeTokens.cs`) воспроизводит семантику
+  `ExpressionPlanEqualityComparer`; дескрипторный writer (`Query/Raw/RawShapeIdentity.cs`) кодирует
+  все измерения legacy `Matches`, включая вложенные CTE/union, components, sorting/joins/from/windows,
+  литералы, `HasContext` и closure-идентичности. Corpus-differential
+  `Tokens_ShouldAgreeWithTheLegacyComparerOnTheCorpus`, node-differential `RawShapeTokenTests` и
+  probe/stream-тест зелёные. `MatchesLegacy`/`ComputeLegacyFingerprint` остаются только diagnostic
+  oracle до 2d; closure scan всё ещё отдельный проход (2c).
+- **Phase 2b allocations (Release, `--issue319-prep-probe`, median B/query):** первая
+  eager-материализация токенов дала регрессию S2 47 176 / 74 072 / 26 888 (Cte / RecursiveCte /
+  Except) и была заменена режимами hash/compare (thread-static writer). Финальный кандидат против
+  базы `3deb5a89` (phase 1 + 2a): S2 `S2_rawlookup` — 9 376 vs 9 680, 11 088 vs 11 568,
+  4 392 vs 4 808; S5 `full_hit` — 12 448 vs 12 536, 14 592 vs 14 856, 6 256 vs 6 456. Warm raw
+  lookup больше не материализует токены; аллокации ниже базы на всех трёх формах, отдельного
+  numeric gate для 2b нет.

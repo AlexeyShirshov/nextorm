@@ -1065,7 +1065,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             {
                 using var key = QueryActivities.Source.StartActivity(QueryActivities.CacheKey);
                 using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey);
-                recipeShape = QueryCommand.CaptureRawShape(queryCommand);
+                recipeShape = QueryCommand.CaptureRawShapeForProbe(queryCommand);
             }
 
             if (recipeShape is null)

@@ -4120,7 +4120,7 @@ public partial class QueryCommand
     /// its nested command nodes. The descriptor still retains raw user lambdas; the receiver identities
     /// used to verify them are separate tokens, not references to the receivers.
     /// </summary>
-    internal sealed class RawShape
+    internal sealed partial class RawShape
     {
         internal Type? EntityType;
         internal Type? ResultType;
@@ -4222,6 +4222,10 @@ public partial class QueryCommand
                 copy.Windows = windows;
                 copy.UseCurrentWindows = true;
             }
+
+            // The comparison clauses are a different expression shape from the authored one; rebuild
+            // the stream now so a later finalize (or a direct compare) never sees the cloned tokens.
+            _ = copy.TryBuildTokens();
             return copy;
         }
 
@@ -4306,14 +4310,26 @@ public partial class QueryCommand
             }
 
             if (ReferenceEquals(union, Union) && ctes is null)
-                return replay;
+                return FinalizeReplay(replay);
 
             var copy = ReferenceEquals(replay, this) ? (RawShape)MemberwiseClone() : replay;
             copy.Union = union;
             copy.Ctes = ctes ?? Ctes;
             copy.HasCtesToStage |= ctes is not null;
             copy._requiresStaging = true;
-            return copy;
+            return FinalizeReplay(copy);
+        }
+
+        /// <summary>
+        /// Rebuilds the canonical stream of a replay clone after its expressions/flags were rewritten.
+        /// A clone whose stream cannot be proven stays on the legacy route (the caller treats
+        /// <see langword="null"/> as "do not publish a raw alias").
+        /// </summary>
+        private RawShape? FinalizeReplay(RawShape replay)
+        {
+            // A probe shape carries only its fingerprint; publishing a replay snapshot requires the
+            // materialised stream. Rebuild for every replay clone (its fields may have been rewritten).
+            return replay.TryBuildTokens() ? replay : null;
         }
 
         private RawShape? SnapshotComponents(QueryCommand prepared)
@@ -4410,12 +4426,12 @@ public partial class QueryCommand
             object? State, LambdaExpression[] Selectors);
 
         /// <summary>
-        /// Full raw structural differential against another descriptor of the same graph. Uses the
-        /// comparers of <paramref name="comparerSource"/> (the current fresh command) for every
-        /// expression-bearing member, so member/method identity, literal-vs-parameter classification
-        /// and shape-sensitive IN/PreWhere distinctions are compared the same way the plan key does.
+        /// Diagnostic oracle for the phase-2b differential: the original comparer-based structural
+        /// comparison. Production matching uses the canonical token stream (<see cref="Matches"/>);
+        /// this method is removed together with the comparers once the stream has proven equivalent on
+        /// the query corpus.
         /// </summary>
-        internal bool Matches(RawShape other, QueryCommand comparerSource)
+        internal bool MatchesLegacy(RawShape other, QueryCommand comparerSource)
         {
             if (ReferenceEquals(this, other)) return true;
             if (other is null) return false;
@@ -4482,12 +4498,13 @@ public partial class QueryCommand
         }
 
         /// <summary>
-        /// Computes the raw fingerprint from this captured descriptor instead of walking the command a
-        /// second time. Nested union/CTE descriptors already carry their own fingerprints, so the whole
-        /// graph is hashed without re-validating or re-capturing the nested commands.
+        /// Diagnostic oracle for the phase-2a descriptor hash: recomputes the original comparer-based
+        /// fingerprint (including nested union/CTE bodies) without walking the command. Production
+        /// fingerprints now come from the canonical token stream; this method is removed with the
+        /// comparers once the differential has proven the stream equivalent.
         /// </summary>
         /// <param name="comparerSource">The command whose expression/join/from comparers hash the members.</param>
-        internal int ComputeFingerprint(QueryCommand comparerSource)
+        internal int ComputeLegacyFingerprint(QueryCommand comparerSource)
         {
             var comparers = new RawFingerprintComparers(comparerSource);
             var exp = comparers.Expression;
@@ -4653,12 +4670,12 @@ public partial class QueryCommand
                         hash.Add(declaration.Recursive);
                         hash.Add(declaration.MaxRecursion ?? int.MinValue);
                         hash.Add(declaration.TypedProjection);
-                        hash.Add(declaration.Body.Fingerprint);
+                        hash.Add(declaration.Body.ComputeLegacyFingerprint(comparerSource));
                     }
                 }
 
                 if (Union is { } union)
-                    hash.Add(union.Fingerprint);
+                    hash.Add(union.ComputeLegacyFingerprint(comparerSource));
 
                 if (!Components.IsEmpty)
                 {
@@ -4711,7 +4728,7 @@ public partial class QueryCommand
         }
 
         private static bool NestedEqual(RawShape? a, RawShape? b, QueryCommand src)
-            => a is null ? b is null : b is not null && a.Matches(b, src);
+            => a is null ? b is null : b is not null && a.MatchesLegacy(b, src);
 
         private static bool RawSortingEqual(Sorting[]? a, Sorting[]? b, ExpressionPlanEqualityComparer exp)
         {
@@ -4763,7 +4780,7 @@ public partial class QueryCommand
                     if (!string.Equals(a[i].Name, b[j].Name, StringComparison.Ordinal)) continue;
                     if (a[i].Recursive != b[j].Recursive || a[i].MaxRecursion != b[j].MaxRecursion) return false;
                     if (a[i].TypedProjection != b[j].TypedProjection) return false;
-                    if (!a[i].Body.Matches(b[j].Body, src)) return false;
+                    if (!a[i].Body.MatchesLegacy(b[j].Body, src)) return false;
                     match = true;
                     break;
                 }
@@ -4876,9 +4893,16 @@ public partial class QueryCommand
     /// captured <see cref="QueryCommand"/> still makes the graph ineligible (it can change the rendered
     /// statement without changing this shape).
     /// </remarks>
-    internal static RawShape? CaptureRawShape(QueryCommand cmd) => CaptureRawShape(cmd, 0);
+    internal static RawShape? CaptureRawShape(QueryCommand cmd) => CaptureRawShape(cmd, 0, materializeTokens: true);
 
-    private static RawShape? CaptureRawShape(QueryCommand cmd, int depth)
+    /// <summary>
+    /// Captures the probe form of a fresh command: the structural fingerprint is computed in one
+    /// allocation-free stream walk and no token array is materialised. A hit streams the fresh graph
+    /// against the stored tokens; only a miss rebuilds the stream for publication.
+    /// </summary>
+    internal static RawShape? CaptureRawShapeForProbe(QueryCommand cmd) => CaptureRawShape(cmd, 0, materializeTokens: false);
+
+    private static RawShape? CaptureRawShape(QueryCommand cmd, int depth, bool materializeTokens)
     {
         // Deep/cyclic graphs and any already-mutated command are ineligible.
         if (depth > 8 || cmd._isPrepared) return null;
@@ -4911,7 +4935,7 @@ public partial class QueryCommand
         RawShape? union = null;
         if (cmd._union is not null)
         {
-            union = CaptureRawShape(cmd._union, depth + 1);
+            union = CaptureRawShape(cmd._union, depth + 1, materializeTokens);
             if (union is null) return null;
         }
 
@@ -4938,7 +4962,7 @@ public partial class QueryCommand
                 // A typed recursive reference owns the live anchor and cannot be staged from a recipe.
                 if (cte.Mutation is not null || cte.RecursiveReference is not null || cte.Query._ctes is { Count: > 0 }) return null;
 
-                var body = CaptureRawShape(cte.Query, depth + 1);
+                var body = CaptureRawShape(cte.Query, depth + 1, materializeTokens);
                 if (body is null) return null;
 
                 ctes[i] = new RawShape.CteShape
@@ -5036,9 +5060,19 @@ public partial class QueryCommand
         shape.Closures = closures;
         shape.HasContext = cmd._dataContext is not null;
 
-        // The fingerprint is derived from the descriptor captured above, so the production path walks
-        // the command structure once. Nested union/CTE descriptors already carry their fingerprints.
-        shape.Fingerprint = shape.ComputeFingerprint(cmd);
+        // One canonical stream is the structural identity; its hash only indexes the raw buckets. The
+        // probe keeps only the hash; publication materialises the stream once on the miss path.
+        if (materializeTokens)
+        {
+            if (!shape.TryBuildTokens()) return null;
+        }
+        else
+        {
+            var fingerprint = shape.ComputeFingerprint();
+            if (fingerprint is null) return null;
+            shape.Fingerprint = fingerprint.Value;
+        }
+
         return shape;
     }
 
@@ -5475,10 +5509,9 @@ public partial class QueryCommand
     }
 
     /// <summary>
-    /// Diagnostic oracle for <see cref="RawShape.ComputeFingerprint"/>: recomputes the raw-candidate
+    /// Diagnostic oracle for the original descriptor-based fingerprint: recomputes the raw-candidate
     /// fingerprint by walking the fresh command graph directly. Production capture no longer calls it;
-    /// the differential test keeps it equal to the descriptor-derived fingerprint until phase 2d
-    /// removes it.
+    /// the differential test keeps it equal to <c>ComputeLegacyFingerprint</c> until phase 2d removes it.
     /// </summary>
     /// <param name="cmd">The fresh command to describe.</param>
     /// <returns>The fingerprint, or <see langword="null"/> when the graph is not describable.</returns>
