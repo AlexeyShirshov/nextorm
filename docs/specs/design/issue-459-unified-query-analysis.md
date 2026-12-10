@@ -5,8 +5,8 @@
 коммитом `6841baeb`; phase 2c (значения и invocation-слоты raw-маршрута) — коммитом `ba5521de`;
 phase 2d (удаление legacy-oracle) — коммитом `fb61fea0`. Phase 2 завершён; числовые пороги
 phase 3–4 утверждены пользователем и зафиксированы в §7 (warm allocations, cold miss и cache memory —
-строго ≤ базы `fb61fea0`, native time ratio ≤ 1.05). Phase 3 (normal route → IR) начат. Evidence — в
-§10.
+строго ≤ базы `fb61fea0`, native time ratio ≤ 1.05). Phase 3 (normal route → IR) начат: срез 3a
+(prepared-command IR + test-only differential) реализован. Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -234,15 +234,20 @@ production-пути удалён; его последний потребител
 
 **Срезы phase 3 (начаты).**
 
-**3a. Prepared IR: формат и differential.** Adjusted-команда уже подготовлена; IR кодирует ровно
-те измерения `QueryPlanEqualityComparer.EqualsCore`, которые участвуют в ключе: тип/результат/
-mapping/терминал, paging/settings/hints, подготовленные выражения (`PreparedCondition`, HAVING,
-PREWHERE, select list, grouping, outer refs), joins/from/sorting/windows, CTE/union/referenced
+**3a. Prepared IR: формат и differential — реализован.** Adjusted-команда уже подготовлена; IR
+кодирует ровно те измерения `QueryPlanEqualityComparer.EqualsCore`, которые участвуют в ключе:
+тип/результат/mapping/терминал, paging/settings/hints, подготовленные выражения (`PreparedCondition`,
+HAVING, PREWHERE, select list, grouping, outer refs), joins/from/sorting/windows, CTE/union/referenced
 queries, components, value-list shape и resolved render-опции. Кодировщик переиспользует
-`ShapeTokenWriter` для выражений и добавляет command-level токены. Первый срез — test-only
-differential: `PreparedShape.Equals` против `QueryPlanEqualityComparer` на корпусе
-equal/unequal-пар, без production-потребителя. Неподдержанная форма даёт `not keyable` (fallback),
-а не ложное равенство.
+`ShapeTokenWriter` для выражений и добавляет command-level токены; для сравнения колонок без учёта
+регистра добавлен токен `TextIgnoreCase`. `PreparedShapeIdentity.cs` (вложенный в `QueryCommand`)
+строит поток и fingerprint за один обход. Неподдержанная форма (opaque prepared components, NaN)
+даёт `not keyable` (fallback), а не ложное равенство. `RouteEntityType` включён в поток: legacy
+сравнение его не читает, но legacy-хеш — читает, поэтому effective bucket-partition входит в
+IR-равенство, чтобы hash оставался согласованным. Дифференциальный тест
+`PreparedShapeDifferentialTests` (2/2) проверяет паритет на корпусе equal/unequal-пар: simple,
+captured closure (equal при разных значениях), paging/order, distinct, set-op, CTE (body), subquery
+source, join, group/having, tag, window. Production-потребителя нет.
 
 **3b. Хранение ключа.** `QueryPlan` получает immutable токен-поток и флаги; `QueryPlanStore`
 сравнивает поток. Строгий memory gate 0 % требует не добавлять второй тяжёлый ключ рядом с
@@ -359,15 +364,15 @@ Phase 1 закрывает только native-часть AC; тикет ост�
 3. Решить, нужен ли отдельный публичный диагностический счётчик обходов или достаточно internal test
    seam.
 
-## 10. Evidence phase 1–2b
+## 10. Evidence phase 1–3a
 
 Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
-Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — в
-рабочем дереве без коммита. Тикет #459 остаётся открытым.
+Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d —
+`fb61fea0`, phase 3a — в рабочем дереве. Тикет #459 остаётся открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
-- **Полные unit-прогоны (кандидат phase 1 + 2a + 2b + 2c + 2d):** `nextorm.core.tests` — 4473
+- **Полные unit-прогоны (кандидат phase 1 + 2a + 2b + 2c + 2d + 3a):** `nextorm.core.tests` — 4475
   passed / 0 failed / 0 skipped; `nextorm.sqlite.tests` — 2409 total / 0 failed / 1 skipped
   (существующий env-probe `NEXTORM_LOB_SQLITE_PROBE`).
 - **Targeted:** `ShapeIdentityTests` 20/20; native `Any` + projection + InValues — 23/23;
@@ -425,3 +430,15 @@ Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — 
   187/187. `S1_fingerprint` теперь измеряет probe-capture и совпадает с S2 по аллокациям
   (9 256 / 10 904 / 4 440 B/query); S2/S5 не изменились относительно 2c — удаление oracle не
   затрагивает warm path.
+- **Phase 3a:** `Query/Planning/Prepared/PreparedShapeIdentity.cs` кодирует prepared-команду одним
+  walk в `RawShapeToken[]` + fingerprint; `PreparedShape.Matches` сравнивает потоки, а
+  `Capture` возвращает `null` для непредставимых форм (opaque `PreparedComponents`, NaN, глубина
+  > 8). `ExpressionShapeTokens.cs` получил токен `TextIgnoreCase` для `EntityBinding.AvailableColumns`
+  (OrdinalIgnoreCase, как в `FromExpressionPlanEqualityComparer`); значение добавлено в конец enum,
+  поэтому числовые значения прежних токенов не сдвинулись. Differential
+  `PreparedShapeDifferentialTests` — 2/2 (equal-корпус: simple, captured closure с разными
+  значениями, paging/sort, distinct, set-op, CTE, subquery source, join, group, window;
+  unequal-корпус: literal-предикат, sort direction, offset, distinct flag, set-op type, tag,
+  CTE body, subquery predicate, join condition, window partition, grouping key). Для equal-пар
+  дополнительно проверяется равенство fingerprint. Production-потребителя нет; гейты §7 не
+  затрагиваются.

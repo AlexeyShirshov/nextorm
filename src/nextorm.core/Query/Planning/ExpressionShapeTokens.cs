@@ -42,6 +42,8 @@ internal enum RawShapeTokenKind : byte
     NestedStart,
     /// <summary>Ends one nested union/CTE descriptor.</summary>
     NestedEnd,
+    /// <summary>A string compared with <see cref="StringComparison.OrdinalIgnoreCase"/> (column lists).</summary>
+    TextIgnoreCase,
 }
 
 /// <summary>
@@ -76,6 +78,8 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
             RawShapeTokenKind.Constant => StructuralValueEquals(Payload, other.Payload),
             // Closure/receiver identities are exact instances, never value-equal lookalikes.
             RawShapeTokenKind.Reference => ReferenceEquals(Payload, other.Payload),
+            RawShapeTokenKind.TextIgnoreCase => string.Equals(
+                (string?)Payload, (string?)other.Payload, StringComparison.OrdinalIgnoreCase),
             _ => Bits == other.Bits && Equals(Payload, other.Payload),
         };
     }
@@ -91,6 +95,9 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
             {
                 RawShapeTokenKind.Constant => StructuralValueHash(Payload),
                 RawShapeTokenKind.Reference => Payload is null ? 0 : RuntimeHelpers.GetHashCode(Payload),
+                RawShapeTokenKind.TextIgnoreCase => Payload is string text
+                    ? StringComparer.OrdinalIgnoreCase.GetHashCode(text)
+                    : 0,
                 _ => Payload?.GetHashCode() ?? 0,
             });
             return hash * 397 + Bits.GetHashCode();
@@ -461,6 +468,8 @@ internal sealed class ShapeTokenWriter
     }
 
     public void AddText(string? value) => Add(RawShapeTokenKind.Text, value);
+    /// <summary>Adds a string compared with <see cref="StringComparison.OrdinalIgnoreCase"/>.</summary>
+    public void AddTextIgnoreCase(string value) => Add(RawShapeTokenKind.TextIgnoreCase, value);
 
     public void AddType(Type? value) => Add(RawShapeTokenKind.Type, value);
 

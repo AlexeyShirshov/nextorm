@@ -1,0 +1,670 @@
+using System.Linq.Expressions;
+
+namespace NextORM.Core;
+
+public partial class QueryCommand
+{
+    /// <summary>
+    /// Phase-3a prepared-command identity: one canonical token stream for the dimensions
+    /// <see cref="QueryPlanEqualityComparer"/> compares on the normal SQL route.
+    /// </summary>
+    /// <remarks>
+    /// The encoder mirrors <see cref="QueryPlanEqualityComparer.EqualsCore"/> dimension by dimension and
+    /// reuses <see cref="ShapeTokenWriter"/> for every expression field. It is test-only until the
+    /// differential proof against the legacy comparer is complete; no production consumer reads it yet.
+    /// A shape the encoder cannot prove returns <see langword="null"/> (the caller keeps the legacy
+    /// route) instead of risking a false equality.
+    /// <para>
+    /// <see cref="QueryCommand.RouteEntityType"/> is emitted even though <c>EqualsCore</c> does not compare
+    /// it directly: the legacy hash includes it, so two commands that differ only in the routed type land
+    /// in different buckets and never reach the structural comparison. The IR folds that effective
+    /// partition into equality so its own hash stays consistent with it.
+    /// </para>
+    /// </remarks>
+    internal sealed partial class PreparedShape
+    {
+        /// <summary>The canonical token stream, materialised on capture.</summary>
+        internal RawShapeToken[]? Tokens;
+
+        /// <summary>The bucket fingerprint computed from the same walk.</summary>
+        internal int Fingerprint;
+
+        /// <summary>Captures the prepared shape of <paramref name="cmd"/>, or <see langword="null"/> when a form is not representable.</summary>
+        internal static PreparedShape? Capture(QueryCommand cmd)
+        {
+            var writer = ShapeTokenWriter.CreateBuild(captureClosures: false);
+            var shape = new PreparedShape();
+            if (!shape.WriteCommand(writer, cmd, includeCtes: true, depth: 0))
+                return null;
+
+            shape.Tokens = writer.ToArray();
+            shape.Fingerprint = writer.Hash;
+            return shape;
+        }
+
+        /// <summary>Compares this prepared shape with another captured shape.</summary>
+        internal bool Matches(PreparedShape? other)
+        {
+            if (other is null) return false;
+            if (ReferenceEquals(this, other)) return true;
+
+            return Tokens is not null
+                && other.Tokens is not null
+                && Tokens.AsSpan().SequenceEqual(other.Tokens);
+        }
+
+        private bool WriteCommand(ShapeTokenWriter writer, QueryCommand cmd, bool includeCtes, int depth)
+        {
+            // Guards a pathological nested graph; the legacy comparer has no depth limit, so a deeper
+            // graph simply keeps the legacy route.
+            if (depth > 8)
+                return false;
+
+            writer.AddType(cmd.EntityType);
+            writer.AddType(cmd.RouteEntityType);
+            writer.AddObject(cmd.MappingVariant);
+            writer.AddType(cmd.ResultType);
+            writer.AddBool(cmd.SingleRow);
+            writer.AddBool(cmd.IsDistinct);
+            writer.AddBool(cmd.GroupByWithTotals);
+
+            if (!WriteLimitBy(writer, cmd.LimitBy)
+                || !WriteDistinctOn(writer, cmd.DistinctOn)
+                || !WriteWindows(writer, cmd.Windows))
+                return false;
+
+            writer.AddObject(cmd.TableSample);
+            writer.AddObject(cmd.Temporal);
+            writer.AddObject(cmd.RowLock);
+            writer.AddBool(cmd.Final);
+
+            if (!WriteNullableDouble(writer, cmd.SampleRatio)
+                || !WriteDouble(writer, cmd.SampleOffset))
+                return false;
+
+            if (!WriteSettings(writer, cmd.Settings)
+                || !writer.WriteExpressionRoot(cmd.PreparedPreWhere))
+                return false;
+
+            writer.AddInt(cmd.PreWhereShapeHash);
+            writer.AddObject(cmd.Prep?.PreWhereValueListShape);
+            writer.AddEnum(cmd.ArrayJoinKind);
+            writer.AddBool(cmd.BindArrayJoinElement);
+
+            if (!WriteExpressionList(writer, cmd.ArrayJoinExpressions))
+                return false;
+
+            writer.AddEnum(cmd.GroupingType);
+            if (!WriteGroupingSets(writer, cmd.GroupingSets)
+                || !WriteStringList(writer, cmd.TableHints)
+                || !WriteStringList(writer, cmd.IndexHints))
+                return false;
+
+            writer.AddEnum(cmd.IndexHintKind);
+
+            if (!WriteStringList(writer, cmd.TablesInScopeHints))
+                return false;
+
+            writer.AddObject(cmd.ForJsonClause);
+            writer.AddObject(cmd.ForXmlClause);
+            writer.AddBool(cmd.DocumentMode);
+
+            writer.AddInt(cmd.Paging.Limit);
+            writer.AddInt(cmd.Paging.Offset);
+            writer.AddBool(cmd.Paging.HasWithTies);
+            writer.AddBool(cmd.PerParentPaging);
+            if (cmd.PerParentPaging && !writer.WriteExpressionRoot(cmd.PerParentPartition))
+                return false;
+            if (cmd.PerParentPaging)
+                writer.AddBool(cmd.PerParentPagingEmbedded);
+
+            writer.AddBool(cmd.DefaultOnEmpty);
+            writer.AddBool(cmd.SingleScalar);
+            writer.AddEnum(cmd.UnionType);
+
+            if (!WriteFrom(writer, cmd.From, depth)
+                || !WriteSelectList(writer, cmd.SelectList)
+                || !writer.WriteExpressionRoot(cmd.PreparedCondition))
+                return false;
+
+            writer.AddInt(cmd.InValuesShapeHash);
+            writer.AddObject(cmd.Prep?.WhereValueListShape);
+
+            if (!WriteJoins(writer, cmd.Joins, depth)
+                || !WriteSorting(writer, cmd.Sorting)
+                || !WriteSelectList(writer, cmd.GroupingList)
+                || !writer.WriteExpressionRoot(cmd.Having))
+                return false;
+
+            // The set-operation operand is a full plan key of its own: the legacy comparison calls
+            // Equals (with CTEs included) for it regardless of the enclosing includeCtes flag.
+            if (!WriteNestedCommand(writer, cmd.UnionQuery, includeCtes: true, depth))
+                return false;
+
+            if (includeCtes && !WriteCtes(writer, cmd.Ctes, depth))
+                return false;
+
+            if (!WriteStringList(writer, cmd.Hints))
+                return false;
+
+            writer.AddText(cmd.Tag);
+            writer.AddBool(cmd.ResolvedQuoteIdentifiers);
+            writer.AddReference(cmd.PlanNamingIdentity);
+            writer.AddEnum(cmd.ResolvedKeywordCase);
+            writer.AddNullableInt(cmd.ResolvedCommandTimeout);
+            writer.AddEnum(cmd.ResolvedEagerLoadMode);
+
+            if (!WriteParts(writer, cmd.EagerLoadShape.Parts)
+                || !WriteParts(writer, cmd.CollectionSlotShape.Parts)
+                || !WriteComponents(writer, cmd)
+                || !WriteReferencedQueries(writer, cmd.ReferencedQueries, depth)
+                || !WriteExpressionList(writer, cmd.OuterReferences))
+                return false;
+
+            return true;
+        }
+
+        private static bool WriteLimitBy(ShapeTokenWriter writer, LimitByClause? limitBy)
+        {
+            writer.AddBool(limitBy is not null);
+            if (limitBy is null)
+                return true;
+
+            writer.AddInt(limitBy.Limit);
+            writer.AddInt(limitBy.Offset);
+            return writer.WriteExpressionRoot(limitBy.Expression);
+        }
+
+        private static bool WriteDistinctOn(ShapeTokenWriter writer, DistinctOnClause? distinctOn)
+        {
+            writer.AddBool(distinctOn is not null);
+            return distinctOn is null || writer.WriteExpressionRoot(distinctOn.Expression);
+        }
+
+        private static bool WriteWindows(ShapeTokenWriter writer, IReadOnlyList<WindowDefinition>? windows)
+        {
+            // WindowsEqual treats null and a non-null empty list as different.
+            writer.AddBool(windows is not null);
+            if (windows is null)
+                return true;
+
+            writer.AddCount(windows.Count);
+            for (var i = 0; i < windows.Count; i++)
+            {
+                var window = windows[i];
+                writer.AddText(window.Name);
+
+                var partitionBy = window.PartitionBy;
+                writer.AddCount(partitionBy.Count);
+                for (var p = 0; p < partitionBy.Count; p++)
+                {
+                    if (!writer.WriteExpressionRoot(partitionBy[p]))
+                        return false;
+                }
+
+                var orderBy = window.OrderBy;
+                writer.AddCount(orderBy.Count);
+                for (var o = 0; o < orderBy.Count; o++)
+                {
+                    writer.AddEnum(orderBy[o].Direction);
+                    if (!writer.WriteExpressionRoot(orderBy[o].Expression))
+                        return false;
+                }
+
+                var frame = window.Frame;
+                writer.AddBool(frame is not null);
+                if (frame is not null)
+                {
+                    writer.AddEnum(frame.Type);
+                    writer.AddEnum(frame.Start.Kind);
+                    writer.AddInt(frame.Start.Offset);
+                    writer.AddEnum(frame.End.Kind);
+                    writer.AddInt(frame.End.Offset);
+                    writer.AddNullableEnum(frame.Exclusion);
+                }
+            }
+
+            return true;
+        }
+
+        private static bool WriteNullableDouble(ShapeTokenWriter writer, double? value)
+        {
+            if (value is null)
+            {
+                writer.AddNull();
+                return true;
+            }
+
+            return WriteDouble(writer, value.GetValueOrDefault());
+        }
+
+        private static bool WriteDouble(ShapeTokenWriter writer, double value)
+        {
+            // The legacy comparison uses == / !=, so NaN never matches itself. The stream cannot express
+            // that, so such a graph falls back to the legacy route.
+            if (double.IsNaN(value))
+                return false;
+
+            writer.AddDouble(value);
+            return true;
+        }
+
+        private static bool WriteSettings(ShapeTokenWriter writer, IReadOnlyList<KeyValuePair<string, string>>? settings)
+        {
+            writer.AddBool(settings is not null);
+            if (settings is null)
+                return true;
+
+            writer.AddCount(settings.Count);
+            for (var i = 0; i < settings.Count; i++)
+            {
+                writer.AddText(settings[i].Key);
+                writer.AddText(settings[i].Value);
+            }
+
+            return true;
+        }
+
+        private static bool WriteGroupingSets(ShapeTokenWriter writer, IReadOnlyList<int[]>? sets)
+        {
+            writer.AddBool(sets is not null);
+            if (sets is null)
+                return true;
+
+            writer.AddCount(sets.Count);
+            for (var i = 0; i < sets.Count; i++)
+            {
+                var set = sets[i];
+                if (set is null)
+                    return false;
+
+                writer.AddCount(set.Length);
+                for (var j = 0; j < set.Length; j++)
+                    writer.AddInt(set[j]);
+            }
+
+            return true;
+        }
+
+        private static bool WriteStringList(ShapeTokenWriter writer, IReadOnlyList<string>? values)
+        {
+            writer.AddBool(values is not null);
+            if (values is null)
+                return true;
+
+            writer.AddCount(values.Count);
+            for (var i = 0; i < values.Count; i++)
+                writer.AddText(values[i]);
+
+            return true;
+        }
+
+        private static bool WriteExpressionList(ShapeTokenWriter writer, IReadOnlyList<Expression>? values)
+        {
+            writer.AddBool(values is not null);
+            if (values is null)
+                return true;
+
+            writer.AddCount(values.Count);
+            for (var i = 0; i < values.Count; i++)
+            {
+                if (!writer.WriteExpressionRoot(values[i]))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool WriteParts(ShapeTokenWriter writer, ReadOnlySpan<string> parts)
+        {
+            // EagerLoadShape/CollectionSlotShape: null and empty are equal.
+            writer.AddCount(parts.Length);
+            for (var i = 0; i < parts.Length; i++)
+                writer.AddText(parts[i]);
+
+            return true;
+        }
+
+        private bool WriteSelectList(ShapeTokenWriter writer, SelectExpression[]? selectList)
+        {
+            // The array comparer treats null and a non-null empty array as different.
+            writer.AddBool(selectList is not null);
+            if (selectList is null)
+                return true;
+
+            writer.AddCount(selectList.Length);
+            for (var i = 0; i < selectList.Length; i++)
+            {
+                if (!WriteSelectExpression(writer, selectList[i]))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private bool WriteSelectExpression(ShapeTokenWriter writer, SelectExpression? select)
+        {
+            writer.AddBool(select is not null);
+            if (select is null)
+                return true;
+
+            writer.AddInt(select.Index);
+            writer.AddType(select.PropertyType);
+            writer.AddText(select.PropertyName);
+            writer.AddText(select.PhysicalColumnName);
+            writer.AddBool(select.IsDynamicColumnsStore);
+            writer.AddBool(select.DefaultOnNull);
+            writer.AddBool(select.IsWideCountNarrowed);
+            writer.AddNullableEnum(select.DurationUnit);
+            writer.AddType(select.ProviderType);
+            writer.AddType(select.ReaderType);
+
+            var item = select.ProjectionItem;
+            writer.AddBool(item is not null);
+            if (item is not null)
+            {
+                writer.AddType(item.EntityType);
+                writer.AddInt(item.Slot);
+                writer.AddObject(item.Member);
+            }
+
+            writer.AddReference(select.PlanConverterIdentity);
+            return writer.WriteExpressionRoot(select.Expression);
+        }
+
+        private bool WriteFrom(ShapeTokenWriter writer, FromExpression? from, int depth)
+        {
+            writer.AddBool(from is not null);
+            if (from is null)
+                return true;
+
+            writer.AddText(from.TableNameOverride);
+            writer.AddText(from.SchemaOverride);
+            writer.AddText(from.DatabaseOverride);
+            writer.AddText(from.ServerOverride);
+            writer.AddText(from.TableExpressionOverride);
+
+            if (!WriteEntityBinding(writer, from.SourceBinding))
+                return false;
+
+            // Raw fragments are opaque to the comparer: identity is the plan identity object only.
+            if (from.RawSqlSource is not null)
+            {
+                writer.AddReference(from.RawSqlSource.PlanIdentity);
+                return true;
+            }
+
+            if (from.DerivedFragment is not null)
+            {
+                writer.AddReference(from.DerivedFragment);
+                return true;
+            }
+
+            writer.AddText(from.SubQueryHint);
+            writer.AddObject(from.SourceLock);
+
+            var hasTable = !string.IsNullOrEmpty(from.Table);
+            writer.AddBool(hasTable);
+            if (hasTable)
+            {
+                writer.AddText(from.Table);
+                writer.AddText(from.Schema);
+                writer.AddBool(from.IsAutoMapped);
+                writer.AddBool(from.SourceIsInterface);
+                writer.AddBool(from.HasColumnShape);
+                return true;
+            }
+
+            // Type-only sources are identified by their CLR source type; a named table never reaches
+            // this branch (the named-table comparison above ignores SourceType).
+            writer.AddType(from.SourceType);
+
+            if (from.LinqSource is not null)
+            {
+                writer.AddReference(from.LinqSource);
+                return true;
+            }
+
+            if (from.TableFunction is not null)
+                return WriteTableFunction(writer, from.TableFunction);
+
+            if (from.Pivot is not null)
+                return WritePivot(writer, from.Pivot, depth);
+
+            if (from.XmlNodes is not null)
+            {
+                writer.AddText(from.XmlNodes.XPath);
+                return writer.WriteExpressionRoot(from.XmlNodes.Operand);
+            }
+
+            return WriteNestedCommand(writer, from.SubQuery, includeCtes: true, depth);
+        }
+
+        private static bool WriteEntityBinding(ShapeTokenWriter writer, FromExpression.EntityBinding? binding)
+        {
+            writer.AddBool(binding is not null);
+            if (binding is null)
+                return true;
+
+            writer.AddType(binding.EntityType);
+            writer.AddReference(EffectiveMetadata(binding.EntityType));
+
+            var columns = binding.AvailableColumns;
+            writer.AddCount(columns.Count);
+            for (var i = 0; i < columns.Count; i++)
+                writer.AddTextIgnoreCase(columns[i]);
+
+            return true;
+        }
+
+        private static IEntityMetadata? EffectiveMetadata(Type entityType)
+            => DataContextCache.Metadata.TryGetValue(entityType, out var metadata) ? metadata : null;
+
+        private static bool WriteTableFunction(ShapeTokenWriter writer, TableFunctionExpression function)
+        {
+            writer.AddText(function.Name);
+            writer.AddText(function.Schema);
+            writer.AddText(function.WithClause);
+            writer.AddText(function.CallClause);
+            writer.AddBool(function.WithOrdinality);
+            writer.AddEnum(function.ResultSchema);
+            if (function.ResultSchema != TableFunctionSchema.None)
+                writer.AddType(function.ResultType);
+            writer.AddBool(IsBuiltInTableFunction(function));
+
+            // VerbatimArgumentsEqual treats null and an empty list as equal.
+            var verbatim = function.VerbatimArguments;
+            writer.AddCount(verbatim?.Count ?? 0);
+            if (verbatim is { Count: > 0 })
+            {
+                for (var i = 0; i < verbatim.Count; i++)
+                    writer.AddInt(verbatim[i]);
+            }
+
+            var arguments = function.Arguments;
+            writer.AddCount(arguments.Count);
+            for (var i = 0; i < arguments.Count; i++)
+            {
+                if (!writer.WriteExpressionRoot(arguments[i]))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool IsBuiltInTableFunction(TableFunctionExpression function)
+            => typeof(CommonFunctions).IsAssignableFrom(function.Call.Method.DeclaringType);
+
+        private bool WritePivot(ShapeTokenWriter writer, PivotExpression pivot, int depth)
+        {
+            writer.AddBool(pivot.IsUnpivot);
+            if (!WriteFrom(writer, pivot.Inner, depth))
+                return false;
+
+            if (pivot.IsUnpivot)
+            {
+                writer.AddText(pivot.UnpivotValueColumn);
+                writer.AddText(pivot.UnpivotNameColumn);
+
+                var columns = pivot.Columns;
+                writer.AddCount(columns.Count);
+                for (var i = 0; i < columns.Count; i++)
+                    writer.AddText(columns[i].Column);
+                return true;
+            }
+
+            writer.AddEnum(pivot.Aggregate);
+            if (!writer.WriteExpressionRoot(pivot.AggregateColumn)
+                || !writer.WriteExpressionRoot(pivot.ForColumn))
+                return false;
+
+            var values = pivot.Values;
+            writer.AddCount(values.Count);
+            for (var i = 0; i < values.Count; i++)
+                writer.AddText(values[i].Value);
+
+            return true;
+        }
+
+        private bool WriteSorting(ShapeTokenWriter writer, Sorting[]? sorting)
+        {
+            // The array comparer treats null and a non-null empty array as different.
+            writer.AddBool(sorting is not null);
+            if (sorting is null)
+                return true;
+
+            writer.AddCount(sorting.Length);
+            for (var i = 0; i < sorting.Length; i++)
+            {
+                ref readonly var sort = ref sorting[i];
+                writer.AddEnum(sort.Direction);
+                writer.AddEnum(sort.NullsPosition);
+                writer.AddNullableInt(sort.ColumnIndex);
+                if (!writer.WriteExpressionRoot(sort.PreparedExpression))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private bool WriteJoins(ShapeTokenWriter writer, JoinExpression[]? joins, int depth)
+        {
+            writer.AddBool(joins is not null);
+            if (joins is null)
+                return true;
+
+            writer.AddCount(joins.Length);
+            for (var i = 0; i < joins.Length; i++)
+            {
+                if (!WriteJoin(writer, joins[i], depth))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private bool WriteJoin(ShapeTokenWriter writer, JoinExpression join, int depth)
+        {
+            writer.AddEnum(join.JoinType);
+            writer.AddEnum(join.Strictness);
+            writer.AddBool(join.IsGlobal);
+            writer.AddText(join.JoinHint);
+
+            // JoinExpressionPlanEqualityComparer treats null and an empty hint list as equal.
+            var tableHints = join.TableHints;
+            writer.AddCount(tableHints?.Count ?? 0);
+            if (tableHints is { Count: > 0 })
+            {
+                for (var i = 0; i < tableHints.Count; i++)
+                    writer.AddText(tableHints[i]);
+            }
+
+            writer.AddObject(join.JoinIntoIdentity);
+
+            return writer.WriteExpressionRoot(join.JoinCondition)
+                && writer.WriteExpressionRoot(join.ApplySource)
+                && WriteFrom(writer, join.From, depth);
+        }
+
+        private bool WriteCtes(ShapeTokenWriter writer, IReadOnlyList<CteDefinition>? ctes, int depth)
+        {
+            writer.AddBool(ctes is not null);
+            if (ctes is null)
+                return true;
+
+            writer.AddCount(ctes.Count);
+            for (var i = 0; i < ctes.Count; i++)
+            {
+                var cte = ctes[i];
+                writer.AddText(cte.Name);
+                writer.AddBool(cte.Recursive);
+                writer.AddNullableInt(cte.MaxRecursion);
+                writer.AddBool(cte.TypedProjection);
+
+                if (cte.IsDataModifying)
+                {
+                    // A data-modifying CTE is never cached; the comparer matches its mutation by
+                    // reference and skips the body entirely.
+                    writer.AddReference(cte.Mutation);
+                    continue;
+                }
+
+                // A CTE body ignores its own nested declarations (they are hoisted into this list).
+                if (!WriteCommand(writer, cte.Query, includeCtes: false, depth + 1))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private bool WriteReferencedQueries(ShapeTokenWriter writer, IReadOnlyList<QueryCommand>? referenced, int depth)
+        {
+            writer.AddBool(referenced is not null);
+            if (referenced is null)
+                return true;
+
+            writer.AddCount(referenced.Count);
+            for (var i = 0; i < referenced.Count; i++)
+            {
+                if (!WriteCommand(writer, referenced[i], includeCtes: true, depth + 1))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private bool WriteNestedCommand(ShapeTokenWriter writer, QueryCommand? nested, bool includeCtes, int depth)
+        {
+            writer.AddBool(nested is not null);
+            return nested is null || WriteCommand(writer, nested, includeCtes, depth + 1);
+        }
+
+        private bool WriteComponents(ShapeTokenWriter writer, QueryCommand cmd)
+        {
+            // Opaque prepared descriptors are not tokenizable yet: the comparer delegates to
+            // StructurallyEquals, which the stream cannot reproduce, so such a command keeps the
+            // legacy route until the descriptor contract carries tokens.
+            if (cmd.PreparedComponents is { Count: > 0 })
+                return false;
+
+            var components = cmd.Components;
+            writer.AddBool(components is not null);
+            if (components is null)
+                return true;
+
+            writer.AddCount(components.Count);
+            for (var i = 0; i < components.Count; i++)
+            {
+                var component = components[i];
+                if (component is null)
+                    return false;
+
+                writer.AddType(component.Slot);
+                writer.AddEnum(component.Contribution);
+                writer.AddObject(component);
+            }
+
+            return true;
+        }
+    }
+}
