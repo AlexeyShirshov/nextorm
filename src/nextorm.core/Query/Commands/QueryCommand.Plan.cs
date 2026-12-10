@@ -43,8 +43,9 @@ public partial class QueryCommand
     /// </summary>
     /// <param name="sql">The raw-SQL override of the command, or <see langword="null"/>.</param>
     /// <param name="renderedShape">The parameter layout when <paramref name="sql"/> was rendered for lookup.</param>
+    /// <param name="metrics">Observations owned by the current preparation invocation.</param>
     /// <returns>The plan key to look up or store.</returns>
-    internal QueryPlan GetOrCreatePlanKey(string? sql, RenderedSqlPlanShape? renderedShape = null)
+    internal QueryPlan GetOrCreatePlanKey(string? sql, RenderedSqlPlanShape? renderedShape = null, PreparationMetrics? metrics = null)
     {
         var rawParameterNames = sql is not null && CustomData is RawSqlOverride raw ? raw.ParameterNames : default;
         if (_planKey is { } plan
@@ -57,6 +58,8 @@ public partial class QueryCommand
             && Equals(_planKeyPreWhereValueListShape, Prep?.PreWhereValueListShape))
             return plan;
 
+        using var activity = QueryActivities.Source.StartActivity(QueryActivities.CacheKey);
+        using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey);
         var created = new QueryPlan(this, sql, rawParameterNames, renderedShape);
         CacheStoredPlanKey(created, sql);
         return created;

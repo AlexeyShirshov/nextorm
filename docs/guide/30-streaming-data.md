@@ -548,6 +548,14 @@ await ctx.From<Order>().WriteCsvAsync(file);
 
 * **Spreadsheet formula injection (CWE-1236) is opt-in.** The guard is off by default (`ExcelMode = false`), so field values are written verbatim after RFC 4180 quoting unless you enable it; quoting alone does not neutralise a value whose first character is `=`, `+`, `-`, `@` or a leading tab or CR. If any exported value can come from untrusted input, set `ExcelMode = true` to prefix a single quote (or neutralise it yourself / disable formula evaluation in the consuming application).
 
+## Query a local CSV or Excel file
+
+See [Query a local CSV or Excel file](39-file-queries.md).
+
+## Query an OData service
+
+See [Query an OData service](40-odata-queries.md).
+
 ## See also
 
 * [JSON support across providers](16-json.md) — the per-provider SQL JSON surfaces (`ForJson`, `jsonb`, text JSON, `openjson`).

@@ -6,6 +6,70 @@
 
 **Prerequisites:** [Querying and projections](../../engine/index.md) · [SQL Server provider](../../connecting-providers/sqlserver.md)
 
+## Spatial columns
+
+Map a SQL Server `geometry` column to `SqlServerGeometry` and a `geography` column to
+`SqlServerGeography`. Construct either value from a NetTopologySuite geometry such as a `Point`
+or `Polygon`; set its `SRID` explicitly. Nextorm binds geometry as a native UDT and lets SQL Server construct geography from
+a binary parameter. It reads both column types back into their respective wrappers. Use `Srid` to inspect the identifier and `ToGeometry()` to extract the value.
+
+`Distance`, `Intersects`, `Contains`, and `Within` call `STDistance`, `STIntersects`, `STContains`,
+and `STWithin` in SQL Server. They work in filters and projections. The results are nullable:
+SQL Server returns `NULL` for a null operand or mismatched SRIDs. Use `== true` to keep only matches
+in a predicate. Other providers reject translation of these methods.
+
+`geometry` uses planar X/Y and distance in the units of that coordinate system. For `geography`,
+NetTopologySuite uses X = longitude, Y = latitude; SQL Server's `geography::Point` takes latitude
+first. Distance uses the units defined by the SRID (metres for 4326). Geography ring winding defines
+the enclosed region; reversing a ring is not a harmless normalization.
+
+Given a `Place` entity with a `SqlServerGeography? Location`, sort on SQL Server by distance:
+
+```csharp
+using NetTopologySuite.Geometries;
+using NextORM.SqlServer;
+
+var origin = new SqlServerGeography(new Point(-122.13, 47.64) { SRID = 4326 });
+var nearest = dataContext.From<Place>()
+    .Where(place => place.Location.Distance(origin) != null)
+    .OrderBy(place => place.Location.Distance(origin))
+    .Select(place => new { place.Id, Meters = place.Location.Distance(origin) })
+    .ToList();
+```
+
+Nextorm sends the origin as a `varbinary` command parameter. For a `Place` table with `Id` and
+`Location` columns, the parameterized SQL takes this form (using `@origin` as the parameter name):
+
+```sql
+select p.Id,
+       p.Location.STDistance(
+           case when @origin is null then cast(null as geography)
+                else geography::STGeomFromWKB(
+                    substring(@origin, 5, 2147483647),
+                    convert(int, substring(@origin, 1, 4)))
+           end) as [Meters]
+ from [Place] as p
+ where p.Location.STDistance(
+           case when @origin is null then cast(null as geography)
+                else geography::STGeomFromWKB(
+                    substring(@origin, 5, 2147483647),
+                    convert(int, substring(@origin, 1, 4)))
+           end) is not null
+ order by p.Location.STDistance(
+           case when @origin is null then cast(null as geography)
+                else geography::STGeomFromWKB(
+                    substring(@origin, 5, 2147483647),
+                    convert(int, substring(@origin, 1, 4)))
+           end);
+```
+
+SQL Server reconstructs the `geography` value from the Well-Known Binary (WKB) payload and the
+SRID stored in the parameter's first four bytes.
+
+The distinction between planar and geodetic data, explicit SRIDs, and the operation names can be
+reused by other spatial providers. The wrappers, UDT serialization, native method syntax, and
+SQL Server null and distance semantics are SQL Server-specific. This does not enable PostGIS or other providers.
+
 ## `CHOOSE`
 
 `SqlFunctions.SqlServer.choose(index, v1, v2, ...)` renders `CHOOSE(index, v1, v2, ...)`, gated by

@@ -29,7 +29,7 @@ public sealed class VariantVariableSqlTests
         }
 
         var renderer = typeof(DataContext).GetMethod("RenderVariantBatch", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var plan = (BatchPlan)renderer.Invoke(context, [steps, (IConnectionManager)context])!;
+        var plan = (BatchPlan)renderer.Invoke(context, [steps, (IConnectionManager)context, Type.Missing])!;
         plan.UseJoinedCommand.Should().BeTrue();
         plan.Statements.SelectMany(s => s.Parameters).Select(p => p.Value).Should().Equal(303, 313, 503, 513);
         plan.Results.Should().HaveCount(4);

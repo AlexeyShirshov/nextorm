@@ -108,17 +108,23 @@ internal static class QueryPlanStore
     /// <param name="header">The non-expression dimensions of the request.</param>
     /// <param name="root">The fresh expression graph.</param>
     /// <param name="candidate">The matching candidate, when one was verified.</param>
+    /// <param name="metrics">Optional observations owned by the current invocation.</param>
     /// <returns><see langword="true"/> when an exact structural match was found.</returns>
-    internal static bool TryGetNative(in ShapeHeader header, LambdaExpression? root, out NativeCandidate? candidate)
+    internal static bool TryGetNative(in ShapeHeader header, LambdaExpression? root, out NativeCandidate? candidate, PreparationMetrics? metrics = null)
     {
         candidate = null;
         var index = Volatile.Read(ref _store).Native;
         if (index.IsEmpty)
             return false;
 
-        if (!ShapeIdentity.TryHash(header, root, out var hash))
-            return false;
+        int hash;
+        using (QueryActivities.Source.StartActivity(QueryActivities.CacheKey))
+        using (new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey))
+            if (!ShapeIdentity.TryHash(header, root, out hash))
+                return false;
 
+        using var probe = QueryActivities.Source.StartActivity(QueryActivities.CacheProbe);
+        var started = metrics?.Start(QueryPreparationEvents.CacheProbe);
         if (index.TryGetValue(hash, out var bucket))
         {
             foreach (var entry in bucket.Entries)
@@ -128,11 +134,13 @@ internal static class QueryPlanStore
 
                 Interlocked.Increment(ref _nativeHits);
                 candidate = entry;
+                metrics?.Record(QueryPreparationEvents.CacheProbe, QueryPreparationOutcome.Hit, started);
                 return true;
             }
         }
 
         Interlocked.Increment(ref _nativeMisses);
+        metrics?.Record(QueryPreparationEvents.CacheProbe, QueryPreparationOutcome.Miss, started);
         return false;
     }
 
@@ -146,22 +154,28 @@ internal static class QueryPlanStore
     /// <param name="root1">The fresh grouping graph, or <see langword="null"/>.</param>
     /// <param name="root2">The fresh projection graph, or <see langword="null"/>.</param>
     /// <param name="candidate">The matching candidate, when one was verified.</param>
+    /// <param name="metrics">Optional observations owned by the current invocation.</param>
     /// <returns><see langword="true"/> when an exact structural match was found.</returns>
     internal static bool TryGetNative(
         in ShapeHeader header,
         LambdaExpression? root0,
         LambdaExpression? root1,
         LambdaExpression? root2,
-        out NativeCandidate? candidate)
+        out NativeCandidate? candidate, PreparationMetrics? metrics = null)
     {
         candidate = null;
         var index = Volatile.Read(ref _store).Native;
         if (index.IsEmpty)
             return false;
 
-        if (!ShapeIdentity.TryHash(header, root0, root1, root2, out var hash))
-            return false;
+        int hash;
+        using (QueryActivities.Source.StartActivity(QueryActivities.CacheKey))
+        using (new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey))
+            if (!ShapeIdentity.TryHash(header, root0, root1, root2, out hash))
+                return false;
 
+        using var probe = QueryActivities.Source.StartActivity(QueryActivities.CacheProbe);
+        var started = metrics?.Start(QueryPreparationEvents.CacheProbe);
         if (index.TryGetValue(hash, out var bucket))
         {
             foreach (var entry in bucket.Entries)
@@ -171,11 +185,13 @@ internal static class QueryPlanStore
 
                 Interlocked.Increment(ref _nativeHits);
                 candidate = entry;
+                metrics?.Record(QueryPreparationEvents.CacheProbe, QueryPreparationOutcome.Hit, started);
                 return true;
             }
         }
 
         Interlocked.Increment(ref _nativeMisses);
+        metrics?.Record(QueryPreparationEvents.CacheProbe, QueryPreparationOutcome.Miss, started);
         return false;
     }
 
@@ -185,11 +201,12 @@ internal static class QueryPlanStore
     /// <param name="shape">The shape the holder was compiled for.</param>
     /// <param name="holder">The compiled holder.</param>
     /// <param name="binder">The value binder for the holder's parameters.</param>
-    internal static void SetNative(Type contextType, QueryPlan plan, ShapeKey shape, IDbCommandHolder holder, NativeBinder binder)
+    /// <returns>Whether this call inserted an entry.</returns>
+    internal static bool SetNative(Type contextType, QueryPlan plan, ShapeKey shape, IDbCommandHolder holder, NativeBinder binder)
     {
         var store = Volatile.Read(ref _store);
         if (plan.RequiresWeakOwner || !Owns(store, contextType, plan, holder))
-            return;
+            return false;
 
         var bucket = store.Native.GetOrAdd(shape.Hash, static _ => new Bucket<NativeCandidate>());
         while (true)
@@ -198,18 +215,28 @@ internal static class QueryPlanStore
             foreach (var entry in entries)
             {
                 if (shape.Header == entry.Shape.Header && shape.Tokens.AsSpan().SequenceEqual(entry.Shape.Tokens))
-                    return;
+                    return false;
             }
 
             if (bucket.TryReplace(entries, [.. entries, new NativeCandidate(shape, holder, binder)]))
             {
                 Interlocked.Increment(ref _nativePublishes);
-                return;
+                return true;
             }
         }
     }
 
     internal static bool TryGet(Type contextType, QueryPlan plan, out IDbCommandHolder? holder, out QueryPlan? storedPlan)
+    {
+        using var probe = QueryActivities.Source.StartActivity(QueryActivities.CacheProbe);
+        return TryGetCore(contextType, plan, out holder, out storedPlan);
+    }
+
+    // This verifies ownership for an artifact written after execution, not a preparation probe.
+    internal static bool TryGetForArtifactPublication(Type contextType, QueryPlan plan)
+        => TryGetCore(contextType, plan, out _, out _);
+
+    private static bool TryGetCore(Type contextType, QueryPlan plan, out IDbCommandHolder? holder, out QueryPlan? storedPlan)
     {
         var store = Volatile.Read(ref _store);
         if (plan.RequiresWeakOwner && store.WeakOwners.TryGetValue(plan, out var registered)
@@ -235,7 +262,11 @@ internal static class QueryPlanStore
     }
 
     internal static (QueryPlan Plan, IDbCommandHolder Holder) Set(Type contextType, QueryPlan plan, IDbCommandHolder holder)
+        => Set(contextType, plan, holder, out _);
+
+    internal static (QueryPlan Plan, IDbCommandHolder Holder) Set(Type contextType, QueryPlan plan, IDbCommandHolder holder, out bool published)
     {
+        published = false;
         var store = Volatile.Read(ref _store);
         var bucket = store.Plans.GetOrAdd((contextType, plan.GetHashCode()),
             static _ => new Bucket<CandidateReference<Entry>>());
@@ -252,7 +283,10 @@ internal static class QueryPlanStore
             // Another writer may publish after this scan. In that case compare against the new
             // bucket rather than replacing the winner and leaving its aliases pointing elsewhere.
             if (TryPublish(store, bucket, entries, candidate))
+            {
+                published = true;
                 return (plan, holder);
+            }
         }
     }
 
@@ -320,6 +354,7 @@ internal static class QueryPlanStore
     /// </summary>
     internal static bool TryGetRaw(Type contextType, QueryCommand.RawShape shape, QueryCommand comparerSource, out RawCandidate? match)
     {
+        using var probe = QueryActivities.Source.StartActivity(QueryActivities.CacheProbe);
         match = null;
 
         var store = Volatile.Read(ref _store);

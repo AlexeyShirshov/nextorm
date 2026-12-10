@@ -87,6 +87,50 @@ public sealed class ReturningDto
 public class InsertSqlGenerationTests
 {
     [Fact]
+    public void ConflictDoNothing_Values_ShouldRenderBeforeReturning()
+    {
+        using var ctx = PostgresTestContext.Create();
+        var insert = ctx.CreateInsertBuilder<IInsertEntity>()
+            .Values([new InsertEntity { Name = "a", Age = 5 }, new InsertEntity { Name = "b", Age = 6 }]);
+
+        insert.Returning(x => x.Id).ToSql().Should().NotContain("on conflict");
+        insert.OnConflictDoNothing().Returning(x => x.Id).ToSql()
+            .Should().Be("insert into insert_entity (name, age) values (@p0, @p1), (@p2, @p3) on conflict do nothing returning id");
+    }
+
+    [Fact]
+    public void ConflictDoNothing_Select_ShouldSurviveCteRendering()
+    {
+        using var ctx = PostgresTestContext.Create();
+        var insert = ctx.CreateInsertBuilder<IInsertEntity>()
+            .Values(ctx.From<InsertSource>(), s => new { s.Name, s.Age })
+            .OnConflictDoNothing()
+            .Returning(x => new { x.Id });
+
+        SqlOf(ctx, ctx.With("ins", insert).From("ins").Select(x => new { x.Id }))
+            .Should().Be("with ins as (insert into insert_entity (name, age) select Name, Age\n from insert_source on conflict do nothing returning id) select id\n from ins as \"t1\"");
+    }
+
+    [Fact]
+    public void ConflictDoNothing_DefaultValues_ShouldRenderBeforeReturning()
+    {
+        using var ctx = PostgresTestContext.Create();
+        ctx.CreateInsertBuilder<IDefaultEntity>().OnConflictDoNothing().Returning(x => x.Id).ToSql()
+            .Should().Be("insert into default_entity default values on conflict do nothing returning id");
+    }
+
+    [Fact]
+    public void ConflictDoNothing_ShouldRejectConflictDoSelect()
+    {
+        using var ctx = PostgresTestContext.Create();
+        var insert = ctx.CreateInsertBuilder<IInsertEntity>().Value(x => x.Name, "a")
+            .OnConflictDoNothing().Returning(x => x.Name).OnConflictDoSelect(x => x.Name);
+
+        FluentActions.Invoking(insert.ToSql).Should().Throw<NotSupportedException>()
+            .WithMessage("*cannot be combined with ON CONFLICT DO SELECT*");
+    }
+
+    [Fact]
     public void Value_ShouldRenderParameterizedInsert()
     {
         using var ctx = PostgresTestContext.Create();

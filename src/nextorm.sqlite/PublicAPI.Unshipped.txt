@@ -1,16 +1,7 @@
 #nullable enable
-NextORM.Sqlite.SqliteMigrationHistory
-static NextORM.Sqlite.SqliteMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
-static NextORM.Sqlite.SqliteAdditiveMigration.GenerateRemovals(NextORM.Core.DataContextBuilder! options, string! previousSnapshot, params System.Type![]! models) -> (string! Sql, string! Snapshot)?
-NextORM.Sqlite.SqliteAdditiveMigration
-static NextORM.Sqlite.SqliteAdditiveMigration.Generate(NextORM.Core.DataContextBuilder! options, string! previousSnapshot, params System.Type![]! models) -> (string! Sql, string! Snapshot)?
-NextORM.Sqlite.SqliteInitialMigration
-static NextORM.Sqlite.SqliteInitialMigration.Generate<TEntity>(NextORM.Core.DataContextBuilder! options) -> (string! Sql, string! Snapshot)
-NextORM.Sqlite.SqliteDataContext.SqliteDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-static NextORM.Sqlite.SqliteDataContextOptionsBuilderExtensions.UseSqlite(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
-
 *REMOVED*override NextORM.Sqlite.SqliteDialect.SupportsSelectWhereMinMax.get -> bool
-static NextORM.Sqlite.SqliteMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+NextORM.Sqlite.SqliteAdditiveMigration
+NextORM.Sqlite.SqliteInitialMigration
 NextORM.Sqlite.SqliteMigrationForeignKey
 NextORM.Sqlite.SqliteMigrationForeignKey.<Clone>$() -> NextORM.Sqlite.SqliteMigrationForeignKey!
 NextORM.Sqlite.SqliteMigrationForeignKey.Deconstruct(out string! Name, out string! DependentTable, out string! DependentColumn, out string! PrincipalTable, out string! PrincipalColumn) -> void
@@ -26,9 +17,15 @@ NextORM.Sqlite.SqliteMigrationForeignKey.PrincipalColumn.init -> void
 NextORM.Sqlite.SqliteMigrationForeignKey.PrincipalTable.get -> string!
 NextORM.Sqlite.SqliteMigrationForeignKey.PrincipalTable.init -> void
 NextORM.Sqlite.SqliteMigrationForeignKey.SqliteMigrationForeignKey(string! Name, string! DependentTable, string! DependentColumn, string! PrincipalTable, string! PrincipalColumn) -> void
+NextORM.Sqlite.SqliteMigrationHistory
 override NextORM.Sqlite.SqliteMigrationForeignKey.Equals(object? obj) -> bool
 override NextORM.Sqlite.SqliteMigrationForeignKey.GetHashCode() -> int
 override NextORM.Sqlite.SqliteMigrationForeignKey.ToString() -> string!
+static NextORM.Sqlite.SqliteAdditiveMigration.Generate(NextORM.Core.DataContextBuilder! options, string! previousSnapshot, params System.Type![]! models) -> (string! Sql, string! Snapshot)?
+static NextORM.Sqlite.SqliteAdditiveMigration.GenerateRemovals(NextORM.Core.DataContextBuilder! options, string! previousSnapshot, params System.Type![]! models) -> (string! Sql, string! Snapshot)?
+static NextORM.Sqlite.SqliteInitialMigration.Generate<TEntity>(NextORM.Core.DataContextBuilder! options) -> (string! Sql, string! Snapshot)
 static NextORM.Sqlite.SqliteMigrationForeignKey.operator !=(NextORM.Sqlite.SqliteMigrationForeignKey? left, NextORM.Sqlite.SqliteMigrationForeignKey? right) -> bool
 static NextORM.Sqlite.SqliteMigrationForeignKey.operator ==(NextORM.Sqlite.SqliteMigrationForeignKey? left, NextORM.Sqlite.SqliteMigrationForeignKey? right) -> bool
+static NextORM.Sqlite.SqliteMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.Sqlite.SqliteMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
 static NextORM.Sqlite.SqliteMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.Sqlite.SqliteMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?

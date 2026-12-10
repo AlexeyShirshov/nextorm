@@ -88,6 +88,22 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     /// </summary>
     internal BatchPlan? PendingBatch { get; set; }
 
+    // Provenance belongs to the immutable plan, not the context that happened to prepare it.
+    internal bool UsesRawSql { get; init; }
+    internal EntityAccessRequirements? AccessRequirements { get; init; }
+
+    /// <summary>The memoized process-wide static access decision for this plan.</summary>
+    internal StaticAccessGate StaticAccess { get; } = new();
+
+    /// <summary>
+    /// The execution-local authorization grant that already covers <see cref="AccessRequirements"/>,
+    /// when this plan was prepared for one specific invocation of a deferred data-modifying CTE. The
+    /// executor consumes it instead of asking the interceptors a second time in the same execution.
+    /// Never set on a cached/shared plan: data-modifying CTE statements bypass the plan cache, and an
+    /// explicit prepared command leaves it <see langword="null"/> so every execution re-demands.
+    /// </summary>
+    internal EntityAccessRequirements.Grant? InvocationGrant { get; set; }
+
     /// <summary>
     /// The immutable guarded parameter-refresh recipe for this plan, or <see langword="null"/> when the
     /// plan does not support the scalar subset and the original <c>ExtractParams</c> refresh path must be
@@ -353,7 +369,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
             ApplyPlanValues(command, state, boundValues);
 
         if (!@params.IsEmpty)
-            BindRuntimeParameters(command, state, bookkeeping, createParam, @params);
+            BindRuntimeParameters(command, state, bookkeeping, createParam, @params, SpatialParameterDialect);
 
         if (!ReferenceEquals(command.Connection, connection))
             command.Connection = connection;
@@ -390,6 +406,8 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
         CommandParameterLimit.Validate(ParameterLimitDialect, connection, command.Parameters.Count);
     }
 
+    private SqlDialectBase? SpatialParameterDialect => ParameterLimitDialect is SqlDialectBase { SupportsSqlServerSpatial: true } dialect ? dialect : null;
+
     private void ApplyPlanValues(DbCommand command, CommandState state, object?[]? boundValues)
     {
         var planParameters = DbCommandParams;
@@ -406,6 +424,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
             state.PlanParamMap = map;
         }
 
+        var spatialDialect = SpatialParameterDialect;
         for (var i = 0; i < planParameters.Count; i++)
         {
             var name = planParameters[i].ParameterName;
@@ -417,7 +436,10 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
             }
 
             if (idx >= 0)
-                parameters[idx].Value = (boundValues is null ? planParameters[i].Value : boundValues[i]) ?? DBNull.Value;
+            {
+                var value = (boundValues is null ? planParameters[i].Value : boundValues[i]) ?? DBNull.Value;
+                parameters[idx].Value = spatialDialect?.NormalizeSpatialParameterValue(value) ?? value;
+            }
         }
     }
 
@@ -427,7 +449,8 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
         CommandState state,
         CommandState? bookkeeping,
         Func<DbCommand, string, object?, DbParameter> createParam,
-        ReadOnlySpan<object?> @params)
+        ReadOnlySpan<object?> @params,
+        SqlDialectBase? spatialDialect)
     {
         var parameters = command.Parameters;
         var pLength = @params.Length;
@@ -463,7 +486,8 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
             {
                 // Normalize null to DBNull so providers that reject null parameter values
                 // (Microsoft.Data.Sqlite) work and the equality check stays stable.
-                var newValue = @params[i] ?? DBNull.Value;
+                var rawValue = @params[i] ?? DBNull.Value;
+                var newValue = spatialDialect?.NormalizeSpatialParameterValue(rawValue) ?? rawValue;
                 if (parameters[idx].Value != newValue)
                     parameters[idx].Value = newValue;
             }

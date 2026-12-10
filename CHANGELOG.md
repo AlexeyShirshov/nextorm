@@ -1,5 +1,167 @@
 # Release notes
 
+## 1.1.5
+
+Nextorm 1.1.5 replaces interceptor-based entity access authorization with
+builder-registered access policies, adds set operations on query builders
+(including untyped sources), and fixes nested `@in` translation, `BindEntity`
+composition, and dynamic-columns predicates. Packages target .NET 10 and .NET 11.
+
+### Changed
+
+- **Entity access policies replace interceptors (breaking).** `IEntityAccessInterceptor`
+  is removed. Implement `IEntityAccessPolicy` and register it with
+  `DataContextBuilder.AddEntityAccessPolicy(...)` (including DI-keyed policies);
+  policies are read-only for the context's lifetime. Opaque/raw SQL provenance is
+  governed by the process-wide raw SQL policy. See
+  [Entity access authorization](docs/advanced/entity-access.md)
+  ([#469](https://github.com/AlexeyShirshov/nextorm/issues/469)).
+
+### Added
+
+- **Set operations on builders.** `Union`, `UnionAll`, `Intersect`,
+  `IntersectAll`, `Except`, and `ExceptAll` are available directly on
+  `EntityBuilder<T>` with a builder or command right operand, including untyped
+  `From("t")` sources. See [Set operations](docs/guide/08-set-operations.md)
+  ([#494](https://github.com/AlexeyShirshov/nextorm/issues/494)).
+
+### Fixed
+
+- **Nested `@in` subqueries no longer overflow the stack.** An `@in` inside another
+  `@in` subquery's `WHERE` now registers against the root query registry and
+  renders as nested `IN (SELECT ... WHERE x IN (SELECT ...))`
+  ([#491](https://github.com/AlexeyShirshov/nextorm/issues/491)).
+- **`BindEntity` after composition.** Predicates, sorting, grouping, paging,
+  filter scope, and source modifiers written over an untyped source are carried
+  onto the bound builder instead of being rejected; captured `TableAlias` column
+  names are evaluated. See [Raw SQL](docs/guide/14-raw-sql.md)
+  ([#492](https://github.com/AlexeyShirshov/nextorm/issues/492)).
+- **Dynamic-columns store in `Where`.** The store indexer renders as the named
+  column; `Count` and `ContainsKey` translate for bound sources from the declared
+  available columns. See [Dynamic columns](docs/guide/29-dynamic-columns.md)
+  ([#493](https://github.com/AlexeyShirshov/nextorm/issues/493)).
+- Hardened the parameter-refresh fallback and raw table-name handling, and
+  preserved empty qualifier parts when quoting multi-part table names.
+
+## 1.1.4
+
+Nextorm 1.1.4 adds the Valkey provider, packages the File and Web providers,
+adds SQL Server spatial support, and introduces process-wide raw SQL
+restrictions and entity access authorization. Packages target .NET 10 and .NET 11.
+
+### Added
+
+- **Valkey provider.** Use `nextorm.valkey` to query indexed documents,
+  run full-text predicates, and perform vector search
+  ([#310](https://github.com/AlexeyShirshov/nextorm/issues/310)).
+- **File and OData provider packages.** Configure CSV/XLSX with `UseCsv` or
+  `UseXlsx` via `nextorm.file` ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50))
+  and OData v4 with `UseOData` via `nextorm.web`
+  ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)), including
+  OData read batches and per-query POST requests. Both providers use the
+  standard `DataContext`, `From<T>()`, and `QueryCommand<T>` APIs.
+- **Entity access authorization and raw SQL prohibition.** Call
+  `DataContext.ConfigureRawSqlPolicy(disallowRawSql: true)` at startup to
+  prohibit raw SQL process-wide, and implement `IEntityAccessInterceptor` to
+  authorize `(entityType, operation)` pairs before SQL execution. See
+  [Entity access authorization](docs/advanced/entity-access.md) and
+  [Disable raw SQL execution](docs/guide/14-raw-sql.md#disable-raw-sql-execution)
+  ([#451](https://github.com/AlexeyShirshov/nextorm/issues/451)).
+- **SQL Server spatial support.** Added SQL Server spatial type support and
+  preserved scalar `NULL` semantics
+  ([#446](https://github.com/AlexeyShirshov/nextorm/issues/446)).
+- **Global query filter values on insert.** Insert operations can now populate
+  entity values from global query filters.
+
+### Fixed
+
+- Preserved the fast raw-shape preparation cache path for named sources and
+  enforced `TimeOnly` projection refusals on compiled scalar `First`/`Single`
+  paths.
+
+## 1.1.3
+
+Nextorm 1.1.3 adds libSQL and MongoDB providers, read-only queries over local
+files and OData services, and more ways to reuse rows inserted into PostgreSQL.
+Packages target .NET 10 and .NET 11.
+
+### Added
+
+- **libSQL.** Use `nextorm.libsql` and `UseLibSql` to run SQL against a remote
+  libSQL server or work with a local replica. Call `Sync` to download changes
+  and `Push` to upload committed changes. See [Connect to libSQL](docs/connecting-providers/libsql.md)
+  ([#429](https://github.com/AlexeyShirshov/nextorm/issues/429)).
+- **MongoDB.** Use `nextorm.mongodb` and `UseMongoDB` with an `IMongoDatabase`
+  to query, insert, update, and delete documents in a mapped collection.
+  See [MongoDB operations and limits](docs/connecting-providers/mongodb.md)
+  ([#411](https://github.com/AlexeyShirshov/nextorm/issues/411)).
+- **Local CSV and Excel queries.** Use `FileContext` to filter, sort, and stream
+  typed rows from a UTF-8 CSV file or a named `.xlsx` worksheet. See
+  [Query a local CSV or Excel file](docs/guide/39-file-queries.md)
+  ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)).
+- **OData v4 queries.** Use `WebContext` to read mapped entity sets and send
+  filters, projections, paging, navigation expansions, and search to the
+  service. See [Query an OData service](docs/guide/40-odata-queries.md)
+  ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
+- **PostgreSQL insert conflict handling.** Call `OnConflictDoNothing()` on
+  `InsertBuilder` with a `VALUES` or `SELECT` source. `Returning()` yields
+  only inserted rows, which you can pass to dependent operations through a
+  data-modifying CTE. See [Skip conflicting rows on PostgreSQL](docs/guide/17-insert-statement.md#skip-conflicting-rows-on-postgresql)
+  ([#445](https://github.com/AlexeyShirshov/nextorm/issues/445)).
+- **PostgreSQL bulk insert composition.** Use a bulk insert with `Returning()`
+  in a data-modifying CTE to feed a dependent insert in the same statement.
+  See [Use returned rows in dependent PostgreSQL inserts](docs/guide/22-bulk-insert.md#use-returned-rows-in-dependent-postgresql-inserts).
+
+[Changes since 1.1.2](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.2...v1.1.3)
+
+## 1.1.2
+
+Nextorm 1.1.2 adds SQL batches across mapping variants, typed SQL Server
+batch objects, and telemetry for query preparation and SQL batches.
+Packages target .NET 10 and .NET 11.
+
+### Added
+
+- **SQL batches across mapping variants.** Use `ExecuteVariantBatch` to declare a
+  batch once for multiple `MappingVariant` values. Variants on the same
+  connection share one physical batch; groups on different connections can run
+  in parallel. Nextorm preserves statement order within each variant and returns
+  result sets in the supplied variant order. Managed temporary objects are scoped
+  to each variant where the provider supports them. See [mapping variants in SQL batches](docs/guide/25-sql-batch.md#mapping-variants-and-connections)
+  ([#434](https://github.com/AlexeyShirshov/nextorm/issues/434)).
+- **Selected shard buckets.** Pass a list of bucket IDs to `AcrossBuckets` to
+  query only those buckets and receive results in the supplied order. See
+  [Read selected buckets](docs/guide/35-sharding-and-horizontal-partitioning.md#read-selected-buckets-or-run-a-manual-variant-batch).
+- **Typed SQL Server batch objects.** Use `DeclareTableVariable<T>` for a table
+  variable or `CreateTempTable<T>` for an empty local temporary table. Both derive
+  their columns from the entity mapping and accept batch-local column settings.
+  Use `InsertInto(...).FromProcedure(...)` to capture stored procedure results
+  with bound input parameters and read them with `batch.From(...)` in the same
+  batch. See [table variables](docs/guide/25-sql-batch.md#use-a-typed-sql-server-table-variable)
+  and [temporary tables](docs/guide/25-sql-batch.md#read-procedure-results-through-a-typed-temporary-table)
+  ([#425](https://github.com/AlexeyShirshov/nextorm/issues/425), [#442](https://github.com/AlexeyShirshov/nextorm/issues/442)).
+- **Query and batch telemetry.** Register `IQueryPreparationInterceptor` to
+  collect preparation and plan-cache metrics. Subscribe to the `NextORM`
+  activity source to trace query preparation, SQL rendering, and batch
+  preparation and execution. The batch execution span measures the driver call
+  through reader acquisition; it excludes result enumeration and row
+  materialization. See [Telemetry](docs/infrastructure/06-telemetry.md)
+  ([#432](https://github.com/AlexeyShirshov/nextorm/issues/432)).
+- **Repository joins.** Typed `JoinAlias` joins can take an `IRepository<T>`
+  as their source.
+
+### Fixed
+
+- PostgreSQL variant batches support both direct and derived reads of deferred
+  `AsTempTable()` sources and the documented ordered reads after an
+  `UPDATE … FROM … RETURNING` CTE. See the [PostgreSQL batch examples](docs/guide/25-sql-batch.md#read-a-deferred-postgresql-table-in-a-variant-batch)
+  ([#437](https://github.com/AlexeyShirshov/nextorm/issues/437), [#438](https://github.com/AlexeyShirshov/nextorm/issues/438), [#439](https://github.com/AlexeyShirshov/nextorm/issues/439), [#440](https://github.com/AlexeyShirshov/nextorm/issues/440), [#441](https://github.com/AlexeyShirshov/nextorm/issues/441)).
+- Correlated conditional projections in PostgreSQL variant batches no longer
+  throw `ArgumentException` during SQL generation
+  ([#436](https://github.com/AlexeyShirshov/nextorm/issues/436)).
+
+[Changes since 1.1.1](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.1...v1.1.2)
+
 ## 1.1.0
 
 This release adds reuse for explicit SQL batches, expands PostgreSQL and SQLite support,
@@ -16,7 +178,7 @@ and adds SQL Server change capture. Packages target .NET 10 and .NET 11.
 - For SQL queries that use `SelectWhereMinOld` or `SelectWhereMaxOld`, install `nextorm.extensions`
   and switch to `SelectWhereMin` or `SelectWhereMax`. The replacements don't support the
   in-memory provider. The old dialect hooks are also removed. See the
-  [extreme-row migration guide](docs/advanced/select-where-extrema-native.md).
+  [migration notes in Extensions package](docs/advanced/extensions-package.md#migrate-from-the-built-in-operators).
 - PostgreSQL `crc32` and `crc32c` return `long?` instead of `int?` to preserve the full checksum
   range. Recompile callers and update typed projections. These functions require an explicitly
   configured PostgreSQL 18 or later. See [PostgreSQL checksums](docs/scalar-functions/01-string-functions.md#postgresql-checksums).

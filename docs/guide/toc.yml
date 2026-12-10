@@ -2,6 +2,12 @@
   items:
     - name: Query sources
       href: 01-query-sources.md
+    - name: Query a Valkey index
+      href: 38-valkey-reader.md
+    - name: Query a local CSV or Excel file
+      href: 39-file-queries.md
+    - name: Query an OData service
+      href: 40-odata-queries.md
     - name: Repositories and application context
       href: 37-repositories.md
     - name: Projections

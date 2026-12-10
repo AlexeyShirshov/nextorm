@@ -5,6 +5,89 @@ namespace NextORM.Core;
 /// <summary>Shared bucket grouping and execution policy for both shard-query facades.</summary>
 internal static class ShardQueryExecution
 {
+    internal static (DataContext Context, EntityBuilderExtensions.PreparedEntityList<TEntity>[] Lists, EntityAccessRequirements.Grant Grant)?
+        PrepareAuthorizedEntityLists<TEntity>(EntityBuilder<TEntity> source, IReadOnlyList<int> buckets,
+            CancellationToken cancellationToken)
+    {
+        if (source.DataProvider is not DataContext { HasEntityAccessPolicy: true } context)
+            return null;
+        var requirements = new List<EntityAccessRequirements?>();
+        var lists = new EntityBuilderExtensions.PreparedEntityList<TEntity>[buckets.Count];
+        for (var i = 0; i < lists.Length; i++)
+            lists[i] = EntityBuilderExtensions.PrepareEntityList(Scoped(source, buckets[i]), context, requirements, cancellationToken);
+        return (context, lists, context.PreflightAccess(requirements));
+    }
+
+    internal static List<TEntity>[] MaterializeEntities<TEntity>(EntityBuilder<TEntity> source, IReadOnlyList<int> buckets,
+        IReadOnlyDictionary<int, string> bucketOwners, int? parallelism)
+    {
+        if (PrepareAuthorizedEntityLists(source, buckets, CancellationToken.None) is not { } authorized)
+            return Materialize(source, buckets, bucketOwners, parallelism, static query => query.ToParentCommand(),
+                static query => query.ToList());
+
+        var rows = new List<TEntity>[buckets.Count];
+        var groups = BucketsByShard(buckets, bucketOwners);
+        Parallel.ForEach(groups, new ParallelOptions { MaxDegreeOfParallelism = DegreeOfParallelism(parallelism, groups.Count) }, group =>
+        {
+            foreach (var (_, position) in group)
+                rows[position] = authorized.Lists[position].Read(authorized.Context, authorized.Grant, []);
+        });
+        return rows;
+    }
+
+    internal static async Task<List<TEntity>[]> MaterializeEntitiesAsync<TEntity>(EntityBuilder<TEntity> source, IReadOnlyList<int> buckets,
+        IReadOnlyDictionary<int, string> bucketOwners, int? parallelism, CancellationToken cancellationToken)
+    {
+        if (PrepareAuthorizedEntityLists(source, buckets, cancellationToken) is not { } authorized)
+            return await MaterializeAsync(source, buckets, bucketOwners, parallelism, static query => query.ToParentCommand(),
+                static (query, token) => query.ToListAsync(token), cancellationToken).ConfigureAwait(false);
+
+        var rows = new List<TEntity>[buckets.Count];
+        var groups = BucketsByShard(buckets, bucketOwners);
+        await Parallel.ForEachAsync(groups, new ParallelOptions
+        {
+            MaxDegreeOfParallelism = DegreeOfParallelism(parallelism, groups.Count), CancellationToken = cancellationToken
+        }, async (group, token) =>
+        {
+            foreach (var (_, position) in group)
+                rows[position] = await authorized.Lists[position].ReadAsync(authorized.Context, authorized.Grant, [], token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return rows;
+    }
+
+    internal static TResult[] RunTerminal<TEntity, TResult>(EntityBuilder<TEntity> source, IReadOnlyList<int> buckets,
+        IReadOnlyDictionary<int, string> bucketOwners, int? parallelism,
+        Func<EntityBuilder<TEntity>, TResult> run,
+        Func<DataContext, EntityBuilder<TEntity>, IPreparedQueryCommand<TResult>> prepare,
+        Func<DataContext, IPreparedQueryCommand<TResult>, EntityAccessRequirements.Grant, TResult> execute)
+    {
+        if (source.DataProvider is not DataContext { HasEntityAccessPolicy: true } context)
+            return RunEach(source, buckets, bucketOwners, parallelism, run);
+
+        var plans = new IPreparedQueryCommand<TResult>[buckets.Count];
+        for (var i = 0; i < plans.Length; i++)
+            plans[i] = prepare(context, Scoped(source, buckets[i]));
+        var grant = context.PreflightPrepared(plans);
+        var results = new TResult[buckets.Count];
+        var groups = BucketsByShard(buckets, bucketOwners);
+        Parallel.ForEach(groups, new ParallelOptions
+        {
+            MaxDegreeOfParallelism = DegreeOfParallelism(parallelism, groups.Count)
+        }, group =>
+        {
+            foreach (var (_, position) in group)
+                results[position] = execute(context, plans[position], grant);
+        });
+        return results;
+    }
+
+    internal static IPreparedQueryCommand<int> PrepareCount<TEntity>(DataContext context, EntityBuilder<TEntity> builder)
+    {
+        var command = builder.SelectParent(static _ => SqlFunctions.Sql.count());
+        command.SingleRow = true;
+        return context.PrepareTerminal(command, CancellationToken.None, null);
+    }
+
     internal static EntityBuilder<TEntity> Scoped<TEntity>(EntityBuilder<TEntity> source, int bucket)
         => source.CopyWithMappingVariant(new MappingVariant(bucket.ToString(CultureInfo.InvariantCulture)));
 
@@ -51,6 +134,9 @@ internal static class ShardQueryExecution
                 await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
+                    // WaitAsync can still grant the slot when Release races the cancellation, so a
+                    // queued group must re-check the token before any work starts.
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (tryRunGroup is not null && await tryRunGroup(group, cancellationToken).ConfigureAwait(false))
                         return;
 
@@ -74,7 +160,23 @@ internal static class ShardQueryExecution
         EntityBuilder<TEntity> source, IReadOnlyList<int> buckets, IReadOnlyDictionary<int, string> bucketOwners,
         int? parallelism, Func<EntityBuilder<TEntity>, QueryCommand<TResult>> build,
         Func<EntityBuilder<TEntity>, List<TResult>> run)
-        => RunEach(source, buckets, bucketOwners, parallelism, run, (group, results) =>
+    {
+        if (PrepareAuthorized(source, buckets, build, CancellationToken.None) is { } authorized)
+        {
+            var results = new List<TResult>[buckets.Count];
+            var groups = BucketsByShard(buckets, bucketOwners);
+            Parallel.ForEach(groups, new ParallelOptions
+            {
+                MaxDegreeOfParallelism = DegreeOfParallelism(parallelism, groups.Count)
+            }, group =>
+            {
+                foreach (var (_, position) in group)
+                    results[position] = authorized.Context.ReadAuthorizedList(authorized.Plans[position], authorized.Grant);
+            });
+            return results;
+        }
+
+        return RunEach(source, buckets, bucketOwners, parallelism, run, (group, results) =>
         {
             if (PrepareBatch(source, group, build, CancellationToken.None) is not { } batch)
                 return false;
@@ -83,6 +185,7 @@ internal static class ShardQueryExecution
             StoreResults(group, results, sets);
             return true;
         });
+    }
 
     internal static async Task<List<TResult>[]> MaterializeAsync<TEntity, TResult>(
         EntityBuilder<TEntity> source, IReadOnlyList<int> buckets, IReadOnlyDictionary<int, string> bucketOwners,
@@ -90,6 +193,22 @@ internal static class ShardQueryExecution
         Func<EntityBuilder<TEntity>, CancellationToken, Task<List<TResult>>> run, CancellationToken cancellationToken)
     {
         var results = new List<TResult>[buckets.Count];
+        if (PrepareAuthorized(source, buckets, build, cancellationToken) is { } authorized)
+        {
+            var groups = BucketsByShard(buckets, bucketOwners);
+            await Parallel.ForEachAsync(groups, new ParallelOptions
+            {
+                MaxDegreeOfParallelism = DegreeOfParallelism(parallelism, groups.Count),
+                CancellationToken = cancellationToken
+            }, async (group, token) =>
+            {
+                foreach (var (_, position) in group)
+                    results[position] = await authorized.Context.ReadAuthorizedListAsync(
+                        authorized.Plans[position], authorized.Grant, token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            return results;
+        }
+
         await RunEachAsync(source, buckets, bucketOwners, parallelism, run, (position, rows) => results[position] = rows,
             cancellationToken, async (group, token) =>
             {
@@ -102,6 +221,23 @@ internal static class ShardQueryExecution
                 return true;
             }).ConfigureAwait(false);
         return results;
+    }
+
+    internal static (DataContext Context, IPreparedQueryCommand<TResult>[] Plans, EntityAccessRequirements.Grant Grant)?
+        PrepareAuthorized<TEntity, TResult>(EntityBuilder<TEntity> source, IReadOnlyList<int> buckets,
+            Func<EntityBuilder<TEntity>, QueryCommand<TResult>> build, CancellationToken cancellationToken)
+    {
+        if (source.DataProvider is not DataContext { HasEntityAccessPolicy: true } context)
+            return null;
+
+        var commands = new QueryCommand<TResult>[buckets.Count];
+        for (var i = 0; i < commands.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            commands[i] = build(Scoped(source, buckets[i]));
+        }
+        var (plans, grant) = context.PrepareAuthorizedLists(commands, cancellationToken);
+        return (context, plans, grant);
     }
 
     private static (IBatchExecutor Executor, BatchPlan Plan, IBatchResultMaterializer[] Materializers)? PrepareBatch<TEntity, TResult>(

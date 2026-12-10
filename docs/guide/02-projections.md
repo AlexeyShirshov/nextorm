@@ -530,6 +530,8 @@ uses `Projection<T1>` — the only dimension-1 projection, a plain `IProjection`
 extendable, its slot-1 transition being supplied by the generated positional members — and a named
 slot is an expression-only property added on top of the same accumulator. See
 [Joins](04-joins.md#named-join-aliases).
+The generated alias types are marked as generated code; see
+[Generated code and IDE navigation](../advanced/generated-code.md) to filter or inspect them.
 
 ## What's next
 

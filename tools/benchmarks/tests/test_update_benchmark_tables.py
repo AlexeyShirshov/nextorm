@@ -283,6 +283,9 @@ class E2ETableTests(unittest.TestCase):
 
         self.assertIn("End-to-end suites run on **1.0.10.1**, **1.0.10.1-2-g0123456789ab**", text)
         self.assertIn("Category A suite run on **1.0.10.2**", text)
+        self.assertIn("Network batch: two PostgreSQL TCP reads, total mean", text)
+        self.assertIn("prepared Nextorm, compiled EF Core/linq2db, raw Dapper; mean per query", text)
+        self.assertLess(len(text), 600)
         self.assertNotIn("2026-10-", text)
 
     def test_date_override_remains_effective_in_conditions(self):
@@ -483,10 +486,6 @@ class CategoryBTests(unittest.TestCase):
             "Dapper_RawSql_Batch,450 μs,2 KB,",
         ]
         write_report(self.results, tables.POSTGRES_BATCH_CLASS, rows)
-        write_report(self.results, tables.SQLITE_BATCH_CLASS, [
-            "Nextorm_Batch_Prepared,4 μs,3 KB,",
-            *rows[1:],
-        ])
         write_suite_run_date_metadata(
             self.results, versions={tables.POSTGRES_BATCH_CLASS: "1.1-7-g2cb054946007"}
         )
@@ -496,12 +495,9 @@ class CategoryBTests(unittest.TestCase):
         self.assertIn("| Nextorm | Typed batch, warm cache | 600 μs | 21 KB |", table)
         self.assertIn("| linq2db | Two separate LINQ queries | 900 μs | 9 KB |", table)
 
-        prepared_table = tables.build_prepared_batch_table(self.results, "en")
-        self.assertIn("| SQLite (in-memory) | 4 μs | 3 KB |", prepared_table)
-        self.assertIn("| PostgreSQL (TCP) | 475 μs | 5 KB |", prepared_table)
-        self.assertLess(prepared_table.index("SQLite"), prepared_table.index("PostgreSQL"))
-        self.assertNotIn("450 μs", prepared_table)
-        self.assertNotIn("600 μs", prepared_table)
+        network_row = tables.build_network_batch_row(self.results)
+        self.assertIn("[Batch execution (network)](", network_row)
+        self.assertIn("| 475 μs | **450 μs** | 900 μs | 950 μs |", network_row)
 
         write_report(self.results, tables.POSTGRES_BATCH_CLASS, rows[:-1])
         with self.assertRaisesRegex(tables.TableError, "Dapper_RawSql_Batch"):

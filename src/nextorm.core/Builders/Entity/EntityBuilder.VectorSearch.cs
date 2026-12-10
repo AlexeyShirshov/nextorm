@@ -13,6 +13,19 @@ public partial class EntityBuilder<TEntity>
     private static readonly MethodInfo ColumnMethod =
         typeof(SqlFunctions).GetMethod(nameof(SqlFunctions.Column))!;
 
+    /// <summary>Searches for the nearest rows using exact distance.</summary>
+    /// <typeparam name="TVector">The vector property type.</typeparam>
+    /// <param name="vectorSelector">Selects the vector property on each entity.</param>
+    /// <param name="queryVector">The vector to search near.</param>
+    /// <param name="metric">The distance metric. Lower distances are nearer.</param>
+    /// <param name="topK">The positive maximum number of neighbors to return.</param>
+    /// <returns>A query of entities paired with their computed distance.</returns>
+    public QueryCommand<VectorSearchResult<TEntity>> VectorSearch<TVector>(
+        Expression<Func<TEntity, TVector>> vectorSelector, TVector queryVector,
+        VectorDistanceMetric metric, int topK)
+        where TVector : IVectorValue =>
+        VectorSearch(vectorSelector, queryVector, metric, topK, VectorSearchMode.Exact);
+
     /// <summary>
     /// Searches this entity query for its <paramref name="topK"/> nearest rows, ordered by the
     /// selected vector-distance metric.
@@ -32,8 +45,8 @@ public partial class EntityBuilder<TEntity>
     /// which are eligible for those indexes. SQL Server emits <paramref name="topK"/> as a literal and
     /// uses <c>VECTOR_DISTANCE</c> for exact search or the context's explicitly selected
     /// <c>VECTOR_SEARCH</c> grammar for approximate search.
-    /// The mode does not rewrite the query into a different metric or result semantics. Other providers
-    /// reject vector search during preparation unless their dialect advertises support.
+    /// Valkey uses the indexed field's metric and algorithm and requires them to match the request.
+    /// The mode does not rewrite the query into a different metric or result semantics.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="vectorSelector"/> or <paramref name="queryVector"/> is null.</exception>
     /// <exception cref="ArgumentException">The query vector has no dimensions, or an enum value is invalid.</exception>
@@ -43,7 +56,28 @@ public partial class EntityBuilder<TEntity>
         TVector queryVector,
         VectorDistanceMetric metric,
         int topK,
-        VectorSearchMode mode = VectorSearchMode.Exact)
+        VectorSearchMode mode)
+        where TVector : IVectorValue =>
+        VectorSearch(vectorSelector, queryVector, metric, topK,
+            (entity, distance) => new VectorSearchResult<TEntity>(entity, distance), mode);
+
+    /// <summary>Projects the nearest rows and their distances without loading the entire entity.</summary>
+    /// <typeparam name="TVector">The vector property type.</typeparam>
+    /// <typeparam name="TResult">The projected result type.</typeparam>
+    /// <param name="vectorSelector">Selects the vector property on each entity.</param>
+    /// <param name="queryVector">The vector to search near.</param>
+    /// <param name="metric">The distance metric. Lower distances are nearer.</param>
+    /// <param name="topK">The positive maximum number of neighbors to return.</param>
+    /// <param name="resultSelector">Projects each matching entity and its distance.</param>
+    /// <param name="mode">The requested exact or approximate search mode.</param>
+    /// <returns>A query ordered by ascending distance, with at most <paramref name="topK"/> results.</returns>
+    public QueryCommand<TResult> VectorSearch<TVector, TResult>(
+        Expression<Func<TEntity, TVector>> vectorSelector,
+        TVector queryVector,
+        VectorDistanceMetric metric,
+        int topK,
+        Expression<Func<TEntity, double?, TResult>> resultSelector,
+        VectorSearchMode mode)
         where TVector : IVectorValue
     {
         if (DataProvider is InMemoryDataContext)
@@ -52,6 +86,7 @@ public partial class EntityBuilder<TEntity>
 
         ArgumentNullException.ThrowIfNull(vectorSelector);
         ArgumentNullException.ThrowIfNull(queryVector);
+        ArgumentNullException.ThrowIfNull(resultSelector);
         if (queryVector.Dimensions <= 0)
             throw new ArgumentException("The query vector must have at least one dimension.", nameof(queryVector));
         if (topK <= 0 && mode == VectorSearchMode.Approximate)
@@ -77,6 +112,19 @@ public partial class EntityBuilder<TEntity>
                 throw new NotSupportedException("SQL Server approximate VECTOR_SEARCH requires a direct entity-table source without joins, grouping, DISTINCT, or a derived query.");
         }
 
+        // k-NN owns its primary order and page. Preserve the source filters and shape.
+        var search = Clone();
+        search._sorting = null;
+        search.Paging.Limit = topK;
+        search.Paging.Offset = 0;
+        var parameter = vectorSelector.Parameters[0];
+        if (DataProvider is IVectorSearchProvider provider)
+        {
+            var (predicate, nativeDistance) = provider.CreateVectorSearch(vectorSelector, queryVector, metric, topK, mode);
+            search = search.Where(Expression.Lambda<Func<TEntity, bool>>(predicate, parameter));
+            return SelectVectorResults(search, parameter, nativeDistance, resultSelector);
+        }
+
         Expression<Func<TVector>> queryVectorParameter = () => queryVector;
         var vectorDistance = Expression.Call(
             VectorDistanceMethod.MakeGenericMethod(typeof(TVector)),
@@ -89,27 +137,12 @@ public partial class EntityBuilder<TEntity>
             queryVectorParameter.Body,
             Expression.Constant(metric),
             Expression.Constant(mode));
-        var parameter = vectorSelector.Parameters[0];
         var distance = sqlServerApproximate
             ? Expression.Call(
                 ColumnMethod.MakeGenericMethod(typeof(double?)),
                 Expression.Convert(parameter, typeof(object)),
                 Expression.Constant("distance"))
             : vectorSearchDistance;
-        var orderSelector = Expression.Lambda<Func<TEntity, object?>>(
-            Expression.Convert(distance, typeof(object)), parameter);
-
-        var resultType = typeof(VectorSearchResult<TEntity>);
-        var resultConstructor = resultType.GetConstructor([typeof(TEntity), typeof(double?)])!;
-        var resultExpression = Expression.New(resultConstructor, parameter, distance);
-        var resultSelector = Expression.Lambda<Func<TEntity, VectorSearchResult<TEntity>>>(resultExpression, parameter);
-
-        // k-NN has its own primary order and page; an earlier user sort/offset must not change which
-        // rows are the nearest top-k. Filters and other source shape remain intact.
-        var search = Clone();
-        search._sorting = null;
-        search.Paging.Limit = topK;
-        search.Paging.Offset = 0;
         if (sqlServerApproximate)
         {
             var (tableName, columnName) = ResolveApproximateVectorSource(vectorSelector.Body);
@@ -128,7 +161,17 @@ public partial class EntityBuilder<TEntity>
             search._serverOverride = null;
         }
 
-        return search.OrderBy(orderSelector).Select(resultSelector);
+        return SelectVectorResults(search, parameter, distance, resultSelector);
+    }
+
+    private static QueryCommand<TResult> SelectVectorResults<TResult>(
+        EntityBuilder<TEntity> search, ParameterExpression entity, Expression distance,
+        Expression<Func<TEntity, double?, TResult>> resultSelector)
+    {
+        var body = JoinIntoSpecHelpers.ReplaceParameter(resultSelector.Body, resultSelector.Parameters[0], entity);
+        body = JoinIntoSpecHelpers.ReplaceParameter(body, resultSelector.Parameters[1], distance);
+        var order = Expression.Lambda<Func<TEntity, object?>>(Expression.Convert(distance, typeof(object)), entity);
+        return search.OrderBy(order).Select(Expression.Lambda<Func<TEntity, TResult>>(body, entity));
     }
 
     private (string TableName, string ColumnName) ResolveApproximateVectorSource(Expression vectorSelector)

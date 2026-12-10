@@ -181,7 +181,7 @@ internal sealed class DynamicColumnSet
     /// metadata: each mapped property contributes its CLR name and its physical column name (both range
     /// columns for a range property).
     /// </summary>
-    private static DynamicColumns MappedNames(IEntityMetadata metadata)
+    internal static DynamicColumns MappedNames(IEntityMetadata metadata)
     {
         var names = new List<string>(metadata.Properties.Count * 2);
         foreach (var property in metadata.Properties)

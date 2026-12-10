@@ -99,6 +99,7 @@ internal sealed class InterfaceEntityModel(
 
     internal void EmitImplementation(StringBuilder source, int model)
     {
+        GeneratedCodeEmitter.AppendMarkers(source, "", hideFromIntelliSense: true);
         source.Append("file sealed class __NextOrmInterfaceEntity").Append(model).Append(" : ").AppendLine(entityName);
         source.AppendLine("{");
         source.Append("    public __NextOrmInterfaceEntity").Append(model).AppendLine("() { }");

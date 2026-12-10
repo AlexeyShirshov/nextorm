@@ -16,6 +16,20 @@ public sealed class SqlServerDialect : SqlDialectBase
 
     internal override bool SupportsBoundedDelete => true;
 
+    internal override bool SupportsSqlServerSpatial => true;
+
+    internal override object NormalizeSpatialParameterValue(object value) => value switch
+    {
+        SqlServerGeometry geometry => geometry.Bytes,
+        SqlServerGeography geography => geography.ToParameterBytes(),
+        _ => value
+    };
+
+    internal override string FormatValueParameter(string placeholder, object? value) =>
+        value is SqlServerGeography
+            ? $"(CASE WHEN {placeholder} IS NULL THEN CAST(NULL AS geography) ELSE geography::STGeomFromWKB(SUBSTRING({placeholder}, 5, 2147483647), CONVERT(int, SUBSTRING({placeholder}, 1, 4))) END)"
+            : placeholder;
+
     // SqlClient sends parameterized text through sp_executesql, which uses two RPC slots itself.
     internal override int GetParameterLimit(DbConnection connection) => 2100 - 2;
 
@@ -590,6 +604,8 @@ public sealed class SqlServerDialect : SqlDialectBase
     /// <summary>Maps the CLR type to its SQL Server column type (<c>tinyint</c>, <c>smallint</c>, <c>int</c>, <c>bigint</c>, <c>real</c>, <c>float</c>, <c>decimal</c>).</summary>
     public override string MakeTypeName(Type type) => type switch
     {
+        _ when type == typeof(SqlServerGeometry) => "geometry",
+        _ when type == typeof(SqlServerGeography) => "geography",
         _ when typeof(IVectorValue).IsAssignableFrom(type) => throw new NotSupportedException(
             $"SQL Server cannot generate a vector column for CLR type '{type.Name}' without a declared dimension. Create the column explicitly as VECTOR(n)."),
         _ when type == typeof(byte) => "tinyint",

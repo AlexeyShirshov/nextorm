@@ -204,10 +204,12 @@ public sealed class Cycle7MySqlDialectTests : ProviderTestSuite
 
     /// <summary>
     /// Quoted-identifier arm: a table name with a space and a dash only parses when the backtick quoting
-    /// wrapper runs; the unquoted form is a server syntax error, so the two arms cannot be confused.
+    /// wrapper runs. A runtime table name that is not a plain dotted identifier is quoted defensively
+    /// even with the option off, so both arms read the row; the option only decides whether
+    /// already-simple names are quoted.
     /// </summary>
     [Fact]
-    public void QuotedSpecialCharacterName_ShouldReadTheRowAndFailUnquoted()
+    public void QuotedSpecialCharacterName_ShouldReadTheRowWithAndWithoutTheQuotingOption()
     {
         var labels = Context.From<My7Qualified>()
             .WithTableName("my7 odd-name")
@@ -217,12 +219,12 @@ public sealed class Cycle7MySqlDialectTests : ProviderTestSuite
 
         labels.Should().Equal("odd");
 
-        FluentActions.Invoking(() => Context.From<My7Qualified>()
-                .WithTableName("my7 odd-name")
-                .Select(x => x.Id)
-                .ToList())
-            .Should().Throw<MySqlConnector.MySqlException>()
-            .WithMessage("*SQL syntax*");
+        var unquotedLabels = Context.From<My7Qualified>()
+            .WithTableName("my7 odd-name")
+            .Select(x => x.Label)
+            .ToList();
+
+        unquotedLabels.Should().Equal("odd");
     }
 
     /// <summary>

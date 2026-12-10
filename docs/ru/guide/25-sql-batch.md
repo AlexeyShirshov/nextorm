@@ -251,6 +251,19 @@ var rows = batch.Query(ctx.From(target)
     .Select(row => row.GetInt32("id"))).ToList();
 ```
 
+Эквивалентный SQL-батч использует параметры `@id` и `@minimumId` для двух значений.
+В этом примере `ISimpleEntity` сопоставлен с таблицей `simple_entity`:
+
+```sql
+insert into simple_entity (id)
+output inserted.id into capture_log (id)
+values (@id);
+
+select id
+from capture_log
+where id >= @minimumId;
+```
+
 Создайте целевую таблицу заранее со столбцами, соответствующими проекции, и соблюдайте ограничения
 SQL Server для `OUTPUT INTO`. Запись и запрос отправляются вместе. Запрос читает все видимые строки,
 подходящие под фильтр, включая уже существовавшие в таблице. Он не различает строки по захвату.
@@ -258,21 +271,148 @@ SQL Server для `OUTPUT INTO`. Запись и запрос отправляю
 Проверка настроенных фильтров вставки следует общим правилам батча и может выполнять отдельную
 предварительную команду.
 
+## Используйте типизированную табличную переменную SQL Server
+
+В обычном батче SQL Server вызовите `DeclareTableVariable<T>`, чтобы объявить
+пустую табличную переменную (`DECLARE @name TABLE`). NextORM определяет её столбцы по
+сопоставленным свойствам `T`. Чтобы переопределить объявление столбца без изменения
+маппинга сущности, используйте `schema.Property(...)` с `HasName`, `IsNullable`,
+`HasLength` или `DecimalPrecision`. Используйте возвращённый дескриптор только в
+объявившем его батче. Добавляйте объявления и записи до первого `Query` или `AddQuery`.
+
+В примере `ctx` — контекст SQL Server, а `dbo.MyProc` принимает входной параметр
+`@p` типа `int` и возвращает одну строку с двумя столбцами `int`: `@p` и `@p + 10`
+в таком порядке. Чтобы объединить результат процедуры со значениями и строками
+из запроса, добавьте три вставки в один батч:
+
+```csharp
+var batch = ctx.CreateBatchBuilder();
+var variable = batch.DeclareTableVariable<BatchRow>("r");
+var insert = batch.InsertInto(variable, x => new { x.Id, x.Value });
+insert.FromProcedure("dbo.MyProc",
+    new ProcedureParameter("p", 42, DbType: System.Data.DbType.Int32));
+insert.FromValues(new BatchRow { Id = 1, Value = 10 });
+insert.FromSelect(batch.From(variable).Where(x => x.Id == 1)
+    .Select(x => new { Id = x.Id + 1, x.Value }));
+
+var query = batch.From(variable).OrderBy(x => x.Id).Select(x => x.Id);
+var ids = batch.Query(query).ToList(); // 1, 2, 42
+
+public sealed class BatchRow
+{
+    public int Id { get; set; }
+    public int Value { get; set; }
+}
+```
+
+В эквивалентном SQL-батче `@input` — связанный параметр со значением `42`.
+Для наглядности остальные значения показаны как литералы:
+
+```sql
+declare @r table (id int not null, [value] int not null);
+
+insert into @r (id, [value])
+exec dbo.MyProc @p = @input;
+
+insert into @r (id, [value])
+values (1, 10);
+
+insert into @r (id, [value])
+select id + 1, [value]
+from @r
+where id = 1;
+
+select id from @r order by id;
+```
+
+`FromProcedure` формирует `INSERT … EXEC` и привязывает переданные скалярные
+входные параметры. Процедура должна вернуть один набор результатов со столбцами,
+совместимыми с выбранными в `InsertInto` столбцами в том же порядке. SQL Server
+сопоставляет их по позиции, поэтому имена могут различаться. Вложенный
+`INSERT … EXEC` в SQL Server недопустим. `FromValues` вставляет одну строку,
+а `FromSelect` сопоставляет проекцию запроса с целевыми столбцами по позиции.
+Чтобы обновить или удалить строки по условию, передайте дескриптор в
+`batch.Update(...)` или `batch.Delete(...)`.
+
+`batch.From(variable)` также можно использовать в `Join`. Чтобы получить несколько
+наборов результатов, замените строку с `batch.Query(query).ToList()` на
+`AddQuery` и `Execute`:
+
+```csharp
+var other = batch.DeclareTableVariable<BatchRow>("s");
+batch.InsertInto(other, x => new { x.Id, x.Value })
+    .FromValues(new BatchRow { Id = 42, Value = 20 });
+
+batch.AddQuery(query);
+batch.AddQuery(batch.From(variable)
+    .Join(batch.From(other), (left, right) => left.Id == right.Id)
+    .Select(x => x.Item1.Value + x.Item2.Value));
+
+var result = batch.Execute();
+var ids = result.Read<int>();     // 1, 2, 42
+var totals = result.Read<int>();  // 72
+```
+
+В SQL-батче замените последний `SELECT` следующими инструкциями. Первый
+`SELECT` вернёт `1, 2, 42`, второй — `72`:
+
+```sql
+declare @s table (id int not null, [value] int not null);
+insert into @s (id, [value]) values (42, 20);
+
+select id from @r order by id;
+
+select r.[value] + s.[value]
+from @r as r
+inner join @s as s on r.id = s.id;
+```
+
+## Прочитать результат процедуры через типизированную временную таблицу
+
+Если запросу или процедуре SQL Server нужна локальная временная таблица (`#r`),
+вызовите `CreateTempTable<T>` с именем таблицы. Эта перегрузка создаёт пустую
+таблицу по сопоставленным свойствам `T`. Колбэк настройки схемы меняет
+SQL-определение столбца только для этой таблицы.
+
+Если `dbo.MyProc` принимает `@p int` и возвращает набор со столбцами,
+совместимыми с `int` и `decimal` в таком порядке, вставьте строки и прочитайте
+их идентификаторы в одном батче:
+
+```csharp
+var batch = ctx.CreateBatchBuilder();
+var table = batch.CreateTempTable<ProcRow>("#r", schema =>
+    schema.Property(x => x.Total).DecimalPrecision(18, 2));
+batch.InsertInto(table, x => new { x.Id, x.Total })
+    .FromProcedure("dbo.MyProc",
+        new ProcedureParameter("p", 42, DbType: System.Data.DbType.Int32));
+var rows = batch.Query(batch.From(table).Select(x => new { x.Id })).ToList();
+
+public sealed class ProcRow
+{
+    public int Id { get; set; }
+    public decimal Total { get; set; }
+}
+```
+
+SQL-батч проверяет, что имя свободно, а затем выполняет эквивалент следующих
+инструкций:
+
+```sql
+create table #r (id int not null, total decimal(18,2) not null);
+insert into #r (id, total) exec dbo.MyProc @p = @input;
+select id from #r;
+```
+
+`@input` обозначает связанное значение `42`. Используйте дескриптор только в
+создавшем таблицу батче. SQL Server удаляет таблицу при выходе из области
+видимости батча. Если в сессии уже есть локальная временная таблица с таким
+именем, выполнение завершится ошибкой и не заменит её.
+
 ## Сырые шаги
 
 В обычном батче на `CreateBatchBuilder()` добавляйте `Raw(sql)` и другие шаги с побочными эффектами до первого `Query` или `AddQuery`. `Raw` после любого из этих запросов вызывает `InvalidOperationException`. Батч из одних `Raw` отклоняется. `Raw` выполняется дословно в сессии батча: параметры не привязываются, их имена не переписываются. Передавайте только доверенный SQL. О порядке и сессии `Raw` в явном режиме см. [Выполните одну цепочку для нескольких вариантов SQLite](#выполните-одну-цепочку-для-нескольких-вариантов-sqlite).
 
-`Raw` участвует в `ToSql()`, а в многорезультатной форме `AddQuery`/`Execute` является одним из шагов с побочным эффектом, идущих перед запросами. SQL Server может прочитать результат хранимой процедуры через временную таблицу одним батчем, без транзакции:
-
-```csharp
-var rows = ctx.CreateBatchBuilder()
-    .Raw("create table #r (id int, total decimal(18,2))")
-    .Raw("insert into #r (id, total) exec dbo.MyProc @p = 42")
-    .Query(ctx.From("#r").Select(t => new { Id = t.GetInt32("id") }))
-    .ToList();
-```
-
-`INSERT … EXEC` не вкладывается (процедура, которая сама выполняет `INSERT … EXEC`, падает), и процедура должна вернуть **единственный** результат-набор, колонки которого совпадают с `#r` — текст передаётся как есть, поэтому NextORM не может проверить ни то, ни другое. `Raw` не привязывает параметров: `@p = 42` выше — доверенный литерал в тексте T-SQL, а не связанный параметр; значение, которое должно меняться, вызывающий обязан подставить сам.
+`Raw` участвует в `ToSql()`, а в многорезультатной форме `AddQuery`/`Execute` является одним из шагов с побочным эффектом, идущих перед запросами. Для `INSERT … EXEC` с привязкой параметров см. [Прочитать результат процедуры через типизированную временную таблицу](#прочитать-результат-процедуры-через-типизированную-временную-таблицу).
 
 ## Несколько наборов результатов
 
@@ -421,6 +561,12 @@ var second = results.Read<int>();  // вариант 5
 маршрутизируются на разные соединения, создайте `audit` на каждом соединении выполнения. Обычный вызов
 `CreateBatchBuilder()` не включает режим вариантов.
 
+На MySQL и MariaDB используйте ту же цепочку `Create` → `Raw` → `Update` → `Read` → `Drop`.
+Например, если бакеты 3 и 5 направляются на одно соединение шарда, их управляемые временные
+таблицы получают разные внутренние имена в одной сессии. Для группы отправляется одна
+объединённая SQL-команда. Источники вариантов и `audit` должны быть видны на этом соединении.
+`Raw` выполняется дословно, не разрешает управляемое имя `work`; записи в `audit` не изолируются.
+
 ### Прочитайте управляемое временное представление в батче вариантов SQLite
 
 Используйте `CreateView`, `Read` и `Drop`, чтобы представление и работающие с ним шаги выполнились
@@ -449,6 +595,123 @@ var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
 соединении. PostgreSQL отправляет один нативный батч на группу; каждому варианту присваивается
 своё имя временного представления в общей сессии. Ограничения на связанные параметры в определении
 представления и побочные эффекты `Raw` те же.
+
+### Прочитайте отложенную таблицу PostgreSQL в батче вариантов
+
+Создайте отложенный источник внутри декларации, чтобы запрос наполнения
+использовал текущий вариант. Передайте источник в `context.From(source)` без
+отдельного аргумента варианта. Пример для сопоставленной сущности `Order` и двух
+бакетов на одном соединении PostgreSQL:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    var minimum = batch.Variant.Key == "3" ? 10 : 20;
+    var source = batch.From<Order>()
+        .Where(order => order.Id > minimum)
+        .Select(order => new { value = order.Id })
+        .AsTempTable();
+    batch.AddQuery(context.From(source).Select(row => row.GetInt32("value")));
+});
+var bucket3 = results.Read<int>();
+var bucket5 = results.Read<int>();
+```
+
+Чтобы добавить один уровень проекции, замените строку `AddQuery` на:
+
+```csharp
+var nested = context.From(source).Select(row => new
+{
+    Value = row.GetInt32("value")
+});
+batch.AddQuery(context.From(nested).Select(row => row.Value));
+```
+
+В обеих формах NextORM удаляет и заново создаёт временную таблицу варианта
+перед чтением. Совместимая группа выполняет эти шаги одним батчем в одной
+сессии. После чтения таблица автоматически не удаляется. Используйте одну
+отложенную таблицу с параметрами создания по умолчанию: напрямую или через
+одну вложенную проекцию, как в примере. Это не охватывает другие вложенные
+формы, ссылки на управляемую таблицу `work` из `Create` и изменяющие CTE.
+
+### Прочитайте обновлённые строки в батче вариантов PostgreSQL
+
+На PostgreSQL сначала зарегистрируйте чтение строк из одного верхнеуровневого
+CTE `UPDATE … FROM … RETURNING`. После него можно добавить одно обычное
+чтение таблицы того же варианта.
+Пример для сопоставленных сущностей `Target` и `Delta` с одной совпадающей
+строкой на ключ:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    var id = int.Parse(batch.Variant.Key!);
+    var update = batch.From<Target>()
+        .Join(batch.From<Delta>(), (target, delta) => target.Id == delta.Id)
+        .CreateUpdateJoinBuilder()
+        .Where(row => row.Item1.Id == id)
+        .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
+        .Returning(row => new { row.Item1.Id, row.Item1.Value });
+    batch.AddQuery(context.With("updated", update).From("updated")
+        .Select(row => row.Value));
+    var readId = id == 3 ? 5 : 3;
+    batch.AddQuery(batch.From<Target>().Where(row => row.Id == readId)
+        .Select(row => row.Value));
+});
+```
+
+Оба источника обновления и последующее чтение наследуют вариант декларации.
+`From("updated")` читает строки, возвращённые этим обновлением, а не таблицу
+с именем `updated`. Второй результат берётся из обычной таблицы `Target`
+этого варианта. Читайте наборы результатов в порядке вариантов, а внутри
+варианта — в порядке шагов.
+Варианты на одном совместимом соединении выполняются одним батчем в одной
+сессии. Эта форма не охватывает другие изменяющие CTE. Обычный запрос с CTE
+не запускает fan-out.
+
+### Чтение управляемой таблицы work после изменяющего CTE PostgreSQL
+
+Чтобы сохранить копию входных строк каждого варианта, объявите `Create`,
+результат изменяющего CTE, `ReadNested` и `Drop` в этом порядке. Например, для
+настроенных типов `Target` и `Delta` задайте список вариантов один раз:
+
+```csharp
+var results = context.ExecuteVariantBatch([new("3"), new("5")], batch =>
+{
+    var id = batch.Variant.Key == "3" ? 3 : 5;
+    batch.Create("work", batch.From<Target>()
+        .Where(row => row.Id == id).Select(row => row));
+    var update = batch.From<Target>()
+        .Join(batch.From<Delta>(), (target, delta) => target.Id == delta.Id)
+        .CreateUpdateJoinBuilder()
+        .Where(row => row.Item1.Id == id)
+        .Set(row => row.Item1.Value, row => row.Item1.Value + row.Item2.Amount)
+        .Returning(row => new { row.Item1.Id, row.Item1.Value });
+    batch.AddQuery(context.With("updated", update).From("updated")
+        .Select(row => row.Value));
+    batch.ReadNested<Target, WorkValue, int>("work",
+        row => new WorkValue { SavedValue = row.Value }, row => row.SavedValue);
+    batch.Drop("work");
+});
+
+// Определите тип проекции рядом с типами сущностей.
+sealed class WorkValue
+{
+    public int SavedValue { get; set; }
+}
+```
+
+`ReadNested` строит вложенный `FROM` над активной таблицей из `Create("work", …)`.
+Не указывайте физическое имя и не создавайте второй временный источник.
+NextORM изолирует две таблицы в общей сессии и удаляет каждую в объявленном
+шаге. Для каждого варианта сначала прочитайте изменённое значение, затем
+сохранённое входное значение.
+
+Группа использует один физический батч, а не один SQL-оператор. Результат CTE
+берёт изменённые строки из `RETURNING`. Запросы внутри этого оператора используют
+общий снимок PostgreSQL; не перечитывайте целевую таблицу в том же операторе,
+чтобы получить изменённое значение. Отдельный вложенный запрос в примере читает
+ранее заполненную `work`, а не целевую таблицу CTE.
 
 ### Используйте управляемые целочисленные переменные в батче вариантов SQL Server
 

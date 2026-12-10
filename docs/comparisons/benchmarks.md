@@ -5,14 +5,14 @@ their stated conditions. Results depend on the provider, workload, and machine.
 
 <!-- benchmarks:conditions:start -->
 SQLite benchmark conditions: provider `Microsoft.Data.Sqlite` for every participant; async queries; each cell
-is the **fastest method** for that library in the linked BenchmarkDotNet report. Machine: AMD EPYC 7763 (4
-logical / 2 physical cores), .NET 11.0.0, BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`). As
-of **2026-11-30** for the end-to-end and allocations tables; the SQLite Category B run started on
-**2026-11-30**. Category A and Tier-1 keep the dates of their own runs. In each row the leading cell is
+is the **fastest method** for that library in the linked BenchmarkDotNet report. Machine: AMD EPYC 9V74 (4
+logical / 2 physical cores), .NET 11.0.1, BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`). As
+of **2026-12-09** for the end-to-end and allocations tables; the SQLite Category B run started on
+**2026-12-09**. Category A and Tier-1 keep the dates of their own runs. In each row the leading cell is
 **bold** — the fastest in the time tables and the smallest allocation in the allocations table.
 <!-- benchmarks:conditions:end -->
 
-> **Feature-level view:** a per-feature, tiered comparison — no `Prepare()` arms, one table per tier,
+> **Feature-level view:** a per-feature, tiered comparison — no explicitly prepared queries, one table per tier,
 > competitors as columns — is in [Feature benchmarks](feature-benchmarks.md).
 
 ## End-to-end scenarios
@@ -20,13 +20,13 @@ of **2026-11-30** for the end-to-end and allocations tables; the SQLite Category
 <!-- benchmarks:e2e:start -->
 | Method | Nextorm | Dapper | linq2db | EF Core |
 |---|:---:|:---:|:---:|:---:|
-| [Data fetch](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkIteration-report-github.md) | **10.84 μs** | 15.58 μs | 16.09 μs | 37.37 μs |
-| [Wide data fetch](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkLargeIteration-report-github.md) | **9.174 ms** | 10.060 ms | 10.089 ms | 10.760 ms |
-| [Where](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkWhere-report-github.md) | **926.9 μs** | 1,380.7 μs | 1,435.0 μs | 3,483.3 μs |
-| [Simulate work](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSimulateWork-report-github.md) | **9.798 ms** | 28.039 ms | 403.092 ms | 110.002 ms |
-| [Any](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkAny-report-github.md) | **963.9 μs** | 1,405.7 μs | 1,541.9 μs | 3,763.1 μs |
-| [FirstOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFirst-report-github.md) | **94.22 μs** | 145.89 μs | 373.64 μs | 360.43 μs |
-| [SingleOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSingle-report-github.md) | **93.72 μs** | 143.72 μs | 381.34 μs | 361.35 μs |
+| [Data fetch](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkIteration-report-github.md) | **10.07 μs** | 13.09 μs | 13.39 μs | 26.32 μs |
+| [Wide data fetch](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkLargeIteration-report-github.md) | **7.276 ms** | 7.950 ms | 8.117 ms | 8.589 ms |
+| [Where](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkWhere-report-github.md) | **858.7 μs** | 1,083.8 μs | 1,189.5 μs | 2,328.8 μs |
+| [Simulate work](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSimulateWork-report-github.md) | **7.598 ms** | 20.057 ms | 224.754 ms | 76.036 ms |
+| [Any](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkAny-report-github.md) | **891.0 μs** | 1,173.4 μs | 1,257.8 μs | 2,492.7 μs |
+| [FirstOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFirst-report-github.md) | **89.51 μs** | 119.31 μs | 206.61 μs | 238.84 μs |
+| [SingleOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSingle-report-github.md) | **90.41 μs** | 116.43 μs | 210.63 μs | 242.43 μs |
 <!-- benchmarks:e2e:end -->
 
 ### Allocations
@@ -39,10 +39,10 @@ Allocations for the same fastest method per library (BenchmarkDotNet `Allocated`
 | Data fetch | **968 B** | 1,896 B | 2,080 B | 9,776 B |
 | Wide data fetch | 2.21 MB | 2.59 MB | **2.14 MB** | 4.28 MB |
 | Where | **102.58 KB** | 179.23 KB | 252.74 KB | 745.41 KB |
-| Simulate work | **6.21 MB** | 8.86 MB | 107.45 MB | 13.57 MB |
+| Simulate work | **6.21 MB** | 8.86 MB | 108.55 MB | 13.57 MB |
 | Any | **84.38 KB** | 138.29 KB | 232.82 KB | 763.30 KB |
-| FirstOrDefault | **8.56 KB** | 16.12 KB | 159.77 KB | 76.03 KB |
-| SingleOrDefault | **8.28 KB** | 16.04 KB | 159.77 KB | 76.03 KB |
+| FirstOrDefault | **8.56 KB** | 16.12 KB | 159.77 KB | 76.02 KB |
+| SingleOrDefault | **8.28 KB** | 16.04 KB | 159.77 KB | 76.02 KB |
 <!-- benchmarks:allocations:end -->
 
 ## Feature-level comparison (fair)
@@ -50,7 +50,7 @@ Allocations for the same fastest method per library (BenchmarkDotNet `Allocated`
 The end-to-end table reports the fastest method for each library, but those methods use different
 query-reuse strategies. The SQLite feature comparison separates them into two categories:
 
-- **Category A — prepared / compiled / raw:** Nextorm through `Prepare()` against the closest
+- **Category A — prepared / compiled / raw:** explicitly prepared Nextorm queries against the closest
   *compiled* form of the same query (`EF.CompileAsyncQuery`, `LinqToDB.CompiledQuery.Compile`) and
   raw Dapper, whose IL is cached by SQL text. This compares reusable query forms: compiled against
   compiled, with Dapper's raw-SQL path as its available arm.
@@ -67,58 +67,45 @@ BenchmarkDotNet `Mean` and `Allocated` divided by 10. See the source reports:
 ### Category A — prepared vs compiled vs raw
 
 <!-- benchmarks:category-a:start -->
-As of **2026-11-30**.
+As of **2026-12-09**.
 
 | Feature | Nextorm (prepared) | Dapper | linq2db (compiled) | EF Core (compiled) |
 |---|---|---|---|---|
-| CASE WHEN | **9.53 μs / 664 B** | 14.66 μs / 1.34 KB | 15.32 μs / 1.59 KB | 37.10 μs / 7.46 KB |
-| CTE | **10.26 μs / 752 B** | 22.40 μs / 1.56 KB | 23.11 μs / 1.77 KB | — |
-| SELECT DISTINCT | **11.62 μs / 665 B** | 18.33 μs / 1.44 KB | 18.40 μs / 1.59 KB | 43.19 μs / 7.23 KB |
-| EXCEPT | **11.52 μs / 680 B** | 18.37 μs / 1.43 KB | 21.92 μs / 1.67 KB | 47.48 μs / 8.38 KB |
-| IN-list | **12.91 μs / 1.49 KB** | 19.15 μs / 1.26 KB | 47.14 μs / 13.63 KB | 67.29 μs / 14.34 KB |
-| INTERSECT | **10.77 μs / 665 B** | 17.04 μs / 1.28 KB | 20.49 μs / 1.62 KB | 44.93 μs / 7.50 KB |
-| 4-table join | **13.91 μs / 1.03 KB** | 27.87 μs / 2.02 KB | 25.39 μs / 2.06 KB | 51.68 μs / 8.05 KB |
-| LEFT JOIN | **13.41 μs / 1.16 KB** | 21.41 μs / 2.21 KB | 21.85 μs / 2.31 KB | 46.40 μs / 9.48 KB |
-| Recursive CTE | **12.83 μs / 672 B** | 26.66 μs / 1.52 KB | 28.14 μs / 1.77 KB | — |
-| String functions | **9.34 μs / 656 B** | 14.56 μs / 1.27 KB | 15.30 μs / 1.63 KB | 36.74 μs / 7.05 KB |
-| UDF | **9.51 μs / 688 B** | 14.91 μs / 1.27 KB | 15.47 μs / 1.63 KB | 36.45 μs / 7.05 KB |
-| Window functions | **15.36 μs / 793 B** | 32.84 μs / 1.54 KB | 34.73 μs / 1.74 KB | — |
+| CASE WHEN | **9.03 μs / 664 B** | 12.22 μs / 1.34 KB | 12.59 μs / 1.59 KB | 24.21 μs / 7.46 KB |
+| CTE | **9.54 μs / 752 B** | 16.79 μs / 1.56 KB | 16.86 μs / 1.77 KB | — |
+| SELECT DISTINCT | **10.24 μs / 665 B** | 13.51 μs / 1.44 KB | 13.44 μs / 1.59 KB | 26.19 μs / 7.23 KB |
+| EXCEPT | **10.54 μs / 680 B** | 14.65 μs / 1.43 KB | 16.37 μs / 1.67 KB | 28.86 μs / 8.38 KB |
+| IN-list | **11.30 μs / 1.49 KB** | 13.53 μs / 1.26 KB | 24.08 μs / 13.63 KB | 36.99 μs / 14.34 KB |
+| INTERSECT | **9.79 μs / 665 B** | 13.58 μs / 1.28 KB | 15.32 μs / 1.62 KB | 27.93 μs / 7.50 KB |
+| 4-table join | **12.42 μs / 1.03 KB** | 21.14 μs / 2.02 KB | 19.00 μs / 2.06 KB | 33.15 μs / 8.05 KB |
+| LEFT JOIN | **11.50 μs / 1.16 KB** | 16.94 μs / 2.21 KB | 16.97 μs / 2.31 KB | 29.06 μs / 9.48 KB |
+| Recursive CTE | **11.29 μs / 672 B** | 17.97 μs / 1.52 KB | 18.98 μs / 1.77 KB | — |
+| String functions | **8.90 μs / 656 B** | 11.88 μs / 1.27 KB | 12.60 μs / 1.63 KB | 24.09 μs / 7.05 KB |
+| UDF | **8.90 μs / 688 B** | 11.91 μs / 1.27 KB | 12.49 μs / 1.63 KB | 23.97 μs / 7.05 KB |
+| Window functions | **12.83 μs / 793 B** | 21.11 μs / 1.54 KB | 21.80 μs / 1.73 KB | — |
 <!-- benchmarks:category-a:end -->
 
 Nextorm prepared is the fastest on **every** feature and has the smallest allocation on 11 of 12 — IN-list is
 the exception, where Dapper's cached raw SQL allocates less. The exact ratios are in the table above; they move
 with the runner, so treat deltas below ~20 % as noise.
 
-#### Prepared batch execution
-
-Nextorm calls `Prepare()` once on the client, before timing starts. Each execution binds two keys,
-reads two rows, and buffers both results on one open connection. See [all PostgreSQL batch
-scenarios](#postgresql-batch-execution) for the comparison with direct execution and other libraries.
-
-<!-- benchmarks:prepared-batch:start -->
-| Database | Mean per batch | Allocated per batch | Benchmark report |
-|---|---:|---:|---|
-| SQLite (in-memory) | 4.178 μs | 3.09 KB | [2026-11-30](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md) |
-| PostgreSQL (TCP) | 462.3 μs | 3.06 KB | [2026-11-30](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) |
-<!-- benchmarks:prepared-batch:end -->
-
 ### Category B — warm cached vs regular
 
 <!-- benchmarks:category-b:start -->
 | Feature | Nextorm (cached) | Dapper | linq2db | EF Core |
 |---|---|---|---|---|
-| CASE WHEN | **12.52 μs / 2.06 KB** | 14.75 μs / 1.34 KB | 24.87 μs / 3.77 KB | 60.02 μs / 11.46 KB |
-| CTE | 46.41 μs / 12.56 KB | **22.32 μs / 1.56 KB** | 60.41 μs / 9.02 KB | — |
-| SELECT DISTINCT | 18.72 μs / 3.83 KB | **17.96 μs / 1.44 KB** | 30.20 μs / 3.88 KB | 65.95 μs / 11.70 KB |
-| EXCEPT | 21.76 μs / 6.80 KB | **18.27 μs / 1.43 KB** | 39.88 μs / 5.01 KB | 77.88 μs / 14.73 KB |
-| IN-list | 42.67 μs / 9.64 KB | **19.27 μs / 1.26 KB** | 73.47 μs / 17.28 KB | 112.64 μs / 22.05 KB |
-| INTERSECT | 21.01 μs / 6.78 KB | **17.19 μs / 1.28 KB** | 38.35 μs / 4.96 KB | 75.52 μs / 13.81 KB |
-| 4-table join | 45.29 μs / 11.61 KB | **27.68 μs / 2.02 KB** | 69.57 μs / 13.99 KB | 123.64 μs / 23.82 KB |
-| LEFT JOIN | 30.74 μs / 6.68 KB | **21.04 μs / 2.21 KB** | 74.21 μs / 8.94 KB | 103.52 μs / 19.66 KB |
-| Recursive CTE | 52.67 μs / 14.63 KB | **26.43 μs / 1.52 KB** | 67.07 μs / 8.31 KB | — |
-| String functions | **13.69 μs / 2.81 KB** | 14.38 μs / 1.27 KB | 32.34 μs / 4.74 KB | 68.99 μs / 12.74 KB |
-| UDF | 14.44 μs / 2.90 KB | **14.42 μs / 1.27 KB** | 49.75 μs / 6.63 KB | 68.17 μs / 12.74 KB |
-| Window functions | **30.46 μs / 4.20 KB** | 32.39 μs / 1.53 KB | 67.51 μs / 5.79 KB | — |
+| CASE WHEN | **10.95 μs / 2.06 KB** | 12.29 μs / 1.34 KB | 15.88 μs / 3.77 KB | 33.89 μs / 11.46 KB |
+| CTE | 25.62 μs / 12.89 KB | **16.78 μs / 1.56 KB** | 31.99 μs / 9.02 KB | — |
+| SELECT DISTINCT | **13.54 μs / 3.83 KB** | 13.55 μs / 1.44 KB | 17.65 μs / 3.88 KB | 36.98 μs / 11.70 KB |
+| EXCEPT | 16.30 μs / 6.97 KB | **14.56 μs / 1.43 KB** | 22.66 μs / 5.01 KB | 45.27 μs / 14.73 KB |
+| IN-list | 21.62 μs / 9.59 KB | **14.30 μs / 1.26 KB** | 39.29 μs / 17.28 KB | 77.30 μs / 22.05 KB |
+| INTERSECT | 15.87 μs / 6.95 KB | **13.65 μs / 1.28 KB** | 21.62 μs / 4.96 KB | 43.35 μs / 13.81 KB |
+| 4-table join | 27.94 μs / 11.92 KB | **21.47 μs / 2.02 KB** | 39.72 μs / 13.82 KB | 80.21 μs / 23.82 KB |
+| LEFT JOIN | 20.09 μs / 6.86 KB | **16.93 μs / 2.21 KB** | 40.19 μs / 9.13 KB | 62.77 μs / 19.77 KB |
+| Recursive CTE | 30.86 μs / 15.24 KB | **18.30 μs / 1.52 KB** | 36.16 μs / 8.62 KB | — |
+| String functions | **11.49 μs / 2.88 KB** | 11.93 μs / 1.27 KB | 18.56 μs / 4.74 KB | 37.88 μs / 12.74 KB |
+| UDF | **11.72 μs / 2.91 KB** | 11.96 μs / 1.27 KB | 25.55 μs / 6.63 KB | 38.20 μs / 12.74 KB |
+| Window functions | **19.01 μs / 4.12 KB** | 21.45 μs / 1.54 KB | 37.01 μs / 5.79 KB | — |
 <!-- benchmarks:category-b:end -->
 
 In the warm path Nextorm beats Dapper on `CASE WHEN` and `SELECT DISTINCT`, and is level on
@@ -143,18 +130,28 @@ after preparation and uses client-side plan reuse. Nextorm, linq2db, and EF Core
 LINQ queries as separate commands with warm caches. Dapper sends a batch with handwritten SQL.
 Times and allocations are per pair of reads.
 
+With Nextorm, you can prepare a typed batch once and execute it with new parameters in a single
+round trip, keeping a separate result set for each query without writing SQL. linq2db's
+[`CompiledQuery.Compile`](https://github.com/linq2db/linq2db/blob/v6.5.1/Source/LinqToDB/PublicAPI/PublicAPI.Shipped.txt)
+and EF Core's [`EF.CompileAsyncQuery`](https://learn.microsoft.com/en-us/ef/core/performance/advanced-performance-topics#compiled-queries)
+compile individual LINQ queries. For a single round trip with separate result sets, linq2db offers
+[`QueryMultipleAsync`](https://github.com/linq2db/linq2db/issues/1844) with handwritten SQL. With
+EF Core, you can use the PostgreSQL driver's [`NpgsqlBatch`](https://www.npgsql.org/doc/basic-usage.html#batching)
+directly; EF Core's `SaveChanges` batching applies to writes. The benchmark doesn't measure either
+of these alternative paths.
+
 <!-- benchmarks:postgres-batch:start -->
-As of **2026-11-30**. [Benchmark report](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) · [Benchmark code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Batch/BatchExecutionBenchmark.cs#L23).
+As of **2026-12-09**. [Benchmark report](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) · [Benchmark code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Batch/BatchExecutionBenchmark.cs#L23).
 
 | Library | Scenario | Mean per operation | Allocated per operation |
 |---|---|---:|---:|
-| Dapper | Batch with handwritten SQL | 454.8 μs | 2.08 KB |
-| Nextorm | Prepared typed batch | 462.3 μs | 3.06 KB |
-| Nextorm | Typed batch, cache disabled | 554.1 μs | 20.38 KB |
-| Nextorm | Typed batch, warm cache | 653.4 μs | 21.35 KB |
-| Nextorm | Two separate LINQ queries | 851.0 μs | 5.93 KB |
-| linq2db | Two separate LINQ queries | 895.7 μs | 9.37 KB |
-| EF Core | Two separate LINQ queries | 956.0 μs | 16.12 KB |
+| Dapper | Batch with handwritten SQL | 169.9 μs | 2.05 KB |
+| Nextorm | Prepared typed batch | 172.3 μs | 3.12 KB |
+| Nextorm | Typed batch, cache disabled | 251.0 μs | 21.25 KB |
+| Nextorm | Two separate LINQ queries | 317.1 μs | 5.96 KB |
+| linq2db | Two separate LINQ queries | 350.7 μs | 9.36 KB |
+| EF Core | Two separate LINQ queries | 377.8 μs | 16.11 KB |
+| Nextorm | Typed batch, warm cache | 476.8 μs | 22.26 KB |
 <!-- benchmarks:postgres-batch:end -->
 
 ## Tier-1 query-shape scenarios
@@ -180,7 +177,7 @@ source-generator analyzer; all 11 build/runtime hash rows matched those outputs.
 measurement time.
 <!-- benchmarks:tier1-run-info:end -->
 
-The reuse categories match the feature comparison: **Category A** compares Nextorm `Prepare()` with
+The reuse categories match the feature comparison: **Category A** compares explicitly prepared Nextorm queries with
 the closest *compiled* form (`EF.CompileAsyncQuery`, `LinqToDB.CompiledQuery.Compile`) and raw
 Dapper. **Category B** compares Nextorm's implicit plan cache with regular (non-compiled) EF Core
 and linq2db, and raw Dapper. Dapper has no separate compiled-query or compiled-reader variant in
@@ -382,9 +379,9 @@ see the [NativeAOT guide](../infrastructure/05-nativeaot.md).
 
 - Within a comparison, all libraries use the same ADO.NET driver: `Microsoft.Data.Sqlite` for
   SQLite or `Npgsql` for PostgreSQL. The SQLite database runs on tmpfs.
-- Nextorm reports both reuse paths: the implicit plan cache and explicit `Prepare()`. For Nextorm,
-  the end-to-end table shows the faster of its two reuse paths. See [Query reuse: cache vs
-  Prepare](../engine/03-plan-cache-and-reuse.md).
+- The reports cover both Nextorm reuse paths: the implicit plan cache and explicit preparation.
+  The end-to-end table shows the faster of the two. For the current API, see
+  [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md).
 - Each report records its BenchmarkDotNet job and toolchain. Treat small differences in the
   in-process runs as noise and check the error and standard deviation before drawing conclusions.
 - Reproduce the scenarios with your own data and hardware to assess the impact on your workload.
@@ -450,4 +447,4 @@ Actions tab. It opens a pull request with the new reports and tables.
 ## See also
 
 - [Capabilities](capabilities.md) — what each library supports.
-- [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md).
+- [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md).

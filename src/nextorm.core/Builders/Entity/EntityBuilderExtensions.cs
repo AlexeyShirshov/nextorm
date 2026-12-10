@@ -20,8 +20,12 @@ public static class EntityBuilderExtensions
     /// does not guarantee that every filter runs, so it is not a security boundary.
     /// </para>
     /// <para>
-    /// Only direct named/raw sources qualify, and the call must be the first operation after the source
-    /// is created (before predicates, projection or joins). The receiver is not mutated.
+    /// Only direct named/raw sources qualify. Composition written before the call over the untyped
+    /// source — predicates (<c>Where</c>/<c>PreWhere</c>), <c>OrderBy</c>, grouping/<c>Having</c>,
+    /// <c>LimitBy</c>/<c>DistinctOn</c>, paging, filter scope and source modifiers — is carried onto
+    /// the bound builder (its lambdas are re-rooted from <see cref="TableAlias"/> onto
+    /// <typeparamref name="TEntity"/>). Joins, projections, eager loads, query components, array joins
+    /// and named windows change the source shape and still reject the call. The receiver is not mutated.
     /// </para>
     /// <para>
     /// Binding is self-sufficient: it registers <typeparamref name="TEntity"/>'s mapping on the context
@@ -43,17 +47,18 @@ public static class EntityBuilderExtensions
     /// </summary>
     /// <typeparam name="TEntity">The mapped entity type whose metadata and filters are used.</typeparam>
     /// <param name="source">
-    /// The direct raw/named source builder created by <c>FromSql</c> or <c>From(string)</c>. The receiver
-    /// must not be composed: a predicate, projection, join or other query operator rejects the call. A CTE
-    /// declaration (<c>Ctes</c>) or a derived-table sub-query hint (<c>SubQueryHint</c>) is source metadata,
-    /// not composition, and does not disqualify the binding.
+    /// The direct raw/named source builder created by <c>FromSql</c> or <c>From(string)</c>. Predicates,
+    /// sorting, grouping, paging, filter scope and source modifiers written before the call are carried
+    /// onto the bound builder; joins, projections, eager loads, query components, array joins and named
+    /// windows reject the call. A CTE declaration (<c>Ctes</c>) or a derived-table sub-query hint
+    /// (<c>SubQueryHint</c>) is source metadata, not composition, and does not disqualify the binding.
     /// </param>
     /// <param name="availableColumns">The output columns the raw source exposes; names are compared case-insensitively.</param>
-    /// <returns>A new typed builder over the same raw source, carrying the binding.</returns>
+    /// <returns>A new typed builder over the same raw source, carrying the binding and any carried composition.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="availableColumns"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="availableColumns"/> contains a <see langword="null"/> or blank entry.</exception>
     /// <exception cref="NotSupportedException">The receiver is not a direct raw/named source, or <typeparamref name="TEntity"/> is exactly <see cref="TableAlias"/> (a mapped subclass of <see cref="TableAlias"/> is accepted).</exception>
-    /// <exception cref="InvalidOperationException">The source has already been composed (predicate, projection, join or another query operator).</exception>
+    /// <exception cref="InvalidOperationException">The source has been composed with a join, projection, eager load, query component, array join or named window.</exception>
     public static EntityBuilder<TEntity> BindEntity<TEntity>(this EntityBuilder<TableAlias> source, IReadOnlyCollection<string> availableColumns)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -103,6 +108,194 @@ public static class EntityBuilderExtensions
         set.CopyTo(result);
         Array.Sort(result, StringComparer.OrdinalIgnoreCase);
         return result;
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>UNION</c> (duplicates removed).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Union<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Union(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>UNION ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> UnionAll<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).UnionAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>INTERSECT</c> (distinct rows present in both operands).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Intersect<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Intersect(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>INTERSECT ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> IntersectAll<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).IntersectAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>EXCEPT</c> (distinct rows of this builder not present in the other).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Except<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Except(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/>'s rows through <c>EXCEPT ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand builder; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> ExceptAll<T>(this EntityBuilder<T> source, EntityBuilder<T> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).ExceptAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>UNION</c> (duplicates removed).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Union<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Union(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>UNION ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> UnionAll<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).UnionAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>INTERSECT</c> (distinct rows present in both operands).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Intersect<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Intersect(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>INTERSECT ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> IntersectAll<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).IntersectAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>EXCEPT</c> (distinct rows of this builder not present in the other).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> Except<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).Except(ToOperandCommand(other)));
+    }
+
+    /// <summary>Returns this builder's command combined with <paramref name="other"/> through <c>EXCEPT ALL</c> (duplicates preserved).</summary>
+    /// <typeparam name="T">The entity type (or <see cref="TableAlias"/> for an untyped source) this builder projects.</typeparam>
+    /// <typeparam name="TResult">The project type of the second operand.</typeparam>
+    /// <param name="source">The left operand builder; must not be <see langword="null"/>.</param>
+    /// <param name="other">The right operand command; must not be <see langword="null"/>.</param>
+    /// <returns>A builder over the set-operation command, readable like any other builder over <typeparamref name="T"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="other"/> is <see langword="null"/>.</exception>
+    public static EntityBuilder<T> ExceptAll<T, TResult>(this EntityBuilder<T> source, QueryCommand<TResult> other)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(other);
+        return source.DataProvider.From(ToOperandCommand(source).ExceptAll(ToOperandCommand(other)));
+    }
+
+    /// <summary>
+    /// The operand command for the builder set operations above. A whole-row untyped
+    /// (<see cref="TableAlias"/>) builder has no mapped columns or projection to prepare, so its
+    /// command is marked <c>IgnoreColumns</c>: preparation then accepts it and the branch renders
+    /// the wildcard (<c>select *</c>), which is the only shape an untyped whole-row source has (#494).
+    /// </summary>
+    private static QueryCommand<T> ToOperandCommand<T>(EntityBuilder<T> builder)
+    {
+        var command = builder.ToParentCommand();
+        if (typeof(T) == typeof(TableAlias))
+            command.IgnoreColumns = true;
+
+        return command;
+    }
+
+    /// <summary>The operand command for the builder set operations above; see the builder overload.</summary>
+    private static QueryCommand<TResult> ToOperandCommand<TResult>(QueryCommand<TResult> command)
+    {
+        if (typeof(TResult) != typeof(TableAlias))
+            return command;
+
+        var clone = (QueryCommand<TResult>)command.Clone();
+        clone.IgnoreColumns = true;
+        return clone;
     }
 
     /// <summary>Writes the builder's <c>Select</c> result as CSV to <paramref name="destination"/>.</summary>
@@ -314,20 +507,7 @@ public static class EntityBuilderExtensions
         // I7/M2 native route: a value-agnostic shape derived from the builder, the compiled holder the
         // miss published and the current closure values bound into it. Nothing is built, prepared or
         // re-rendered on a hit; an ineligible builder keeps the legacy path below.
-        if (NativeAnyRoute.TryExecute(builder, @params, out var native))
-            return native;
-
-        // A shard-scoped builder renders its bucket's table names and runs on that bucket's connection. The
-        // context-wide Any command is a single shared instance carrying one MappingVariant, so reusing it for a
-        // second bucket would render and execute the first bucket's statement; a scoped call builds its own.
-        if (builder.IsShardScoped)
-            return ExecuteScopedAny(builder, @params);
-
-        var cmd = builder.ToParentCommand();
-        cmd.IgnoreColumns = true;
-        var queryCommand = GetAnyCommand(builder.DataProvider, cmd);
-        var preparedCommand = builder.DataProvider.GetPreparedQueryCommand(queryCommand, false, true, CancellationToken.None);
-        NativeAnyRoute.Publish(builder, queryCommand, preparedCommand);
+        var preparedCommand = PrepareAnyInvocation(builder, @params, CancellationToken.None);
         return builder.DataProvider.ExecuteScalar<bool>(preparedCommand, @params, true);
     }
     /// <summary>
@@ -349,20 +529,42 @@ public static class EntityBuilderExtensions
     /// <returns>A task whose result is true if the query matches at least one row; otherwise, false.</returns>
     public static async Task<bool> AnyAsync<TEntity>(this EntityBuilder<TEntity> builder, CancellationToken cancellationToken, params object[] @params)
     {
-        // I7/M2 native route; see AnyCore.
-        if (NativeAnyRoute.TryExecuteAsync(builder, cancellationToken, @params, out var native))
-            return await native.ConfigureAwait(false);
+        var preparedCommand = PrepareAnyInvocation(builder, @params, cancellationToken);
+        return await builder.DataProvider.ExecuteScalar<bool>(preparedCommand, @params, true, cancellationToken).ConfigureAwait(false);
+    }
 
-        // Shard-scoped calls never share the context-wide Any command; see AnyCore.
+    internal static IPreparedQueryCommand<bool> PrepareAnyInvocation<TEntity>(
+        EntityBuilder<TEntity> builder, ReadOnlySpan<object?> args, CancellationToken token)
+    {
+        var provider = builder.DataProvider;
+        if (provider is SourceDataContext source)
+            return source.PrepareSource<bool>(builder.ToCommand(), streaming: false, token, exists: true);
+
+        var context = provider as DataContext;
+        using var activity = context is null ? null : QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
+        using var metrics = context?.BeginPreparationMetrics();
+        if (NativeAnyRoute.TryPrepare(builder, args, metrics) is { } native)
+            return native;
+
         if (builder.IsShardScoped)
-            return await ExecuteScopedAnyAsync(builder, cancellationToken, @params).ConfigureAwait(false);
+            return PrepareScopedAny(builder, context, metrics);
 
         var cmd = builder.ToParentCommand();
         cmd.IgnoreColumns = true;
-        var queryCommand = GetAnyCommand(builder.DataProvider, cmd);
-        var preparedCommand = builder.DataProvider.GetPreparedQueryCommand(queryCommand, false, true, cancellationToken);
-        NativeAnyRoute.Publish(builder, queryCommand, preparedCommand);
-        return await builder.DataProvider.ExecuteScalar<bool>(preparedCommand, @params, true, cancellationToken).ConfigureAwait(false);
+        var query = GetAnyCommand(provider, cmd);
+        var prepared = context is null
+            ? provider.GetPreparedQueryCommand(query, false, true, token)
+            : context.PrepareTerminal(query, token, metrics);
+        try
+        {
+            NativeAnyRoute.Publish(builder, query, prepared, metrics);
+        }
+        catch
+        {
+            metrics?.SuppressResult();
+            throw;
+        }
+        return prepared;
     }
 
     /// <summary>
@@ -396,14 +598,19 @@ public static class EntityBuilderExtensions
     /// <typeparam name="TEntity">The entity type being queried.</typeparam>
     /// <param name="builder">The builder carrying the bucket scope.</param>
     /// <returns>The prepared command bound to the bucket's scope.</returns>
-    private static IPreparedQueryCommand<bool> PrepareScopedAny<TEntity>(EntityBuilder<TEntity> builder)
+    /// <param name="context">The SQL context that owns the terminal, when available.</param>
+    /// <param name="metrics">Observations owned by the current preparation invocation.</param>
+    private static IPreparedQueryCommand<bool> PrepareScopedAny<TEntity>(EntityBuilder<TEntity> builder,
+        DataContext? context = null, PreparationMetrics? metrics = null)
     {
         var queryCommand = AnyCommand(builder);
         queryCommand.MappingVariant = builder.MappingVariant;
         // The EXISTS command is built from a query definition, so it has no source type of its own; record
         // the entity the scope belongs to so the planner can route the bucket to its topology's host.
         queryCommand.RouteEntityType = typeof(TEntity);
-        return builder.DataProvider.GetPreparedQueryCommand(queryCommand, false, true, CancellationToken.None);
+        return context is null
+            ? builder.DataProvider.GetPreparedQueryCommand(queryCommand, false, true, CancellationToken.None)
+            : context.PrepareTerminal(queryCommand, CancellationToken.None, metrics);
     }
 
     /// <summary>
@@ -653,6 +860,14 @@ public static class EntityBuilderExtensions
     /// </summary>
     private static List<TEntity> MaterializeList<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params)
     {
+        if (builder.DataProvider is DataContext { HasEntityAccessPolicy: true } context &&
+            builder.LoadSpecs is { Count: > 0 } && !UsesSingleQueryLoading(builder))
+        {
+            var requirements = new List<EntityAccessRequirements?>();
+            var execution = PrepareEntityList(builder, context, requirements, CancellationToken.None);
+            return execution.Read(context, context.PreflightAccess(requirements), @params);
+        }
+
         if (UsesSingleQueryLoading(builder))
         {
             // Validate the whole declared graph once (deterministic cycle guard, one graph-wide mode, no
@@ -681,6 +896,14 @@ public static class EntityBuilderExtensions
     /// <summary>Asynchronous counterpart of <see cref="MaterializeList{TEntity}"/>.</summary>
     private static async Task<List<TEntity>> MaterializeListAsync<TEntity>(EntityBuilder<TEntity> builder, CancellationToken cancellationToken, object[] @params)
     {
+        if (builder.DataProvider is DataContext { HasEntityAccessPolicy: true } context &&
+            builder.LoadSpecs is { Count: > 0 } && !UsesSingleQueryLoading(builder))
+        {
+            var requirements = new List<EntityAccessRequirements?>();
+            var execution = PrepareEntityList(builder, context, requirements, cancellationToken);
+            return await execution.ReadAsync(context, context.PreflightAccess(requirements), @params, cancellationToken).ConfigureAwait(false);
+        }
+
         if (UsesSingleQueryLoading(builder))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -704,6 +927,70 @@ public static class EntityBuilderExtensions
         var list = await command.ToListAsync(cancellationToken, @params).ConfigureAwait(false);
         await EntityBuilderEagerLoading.ExecuteAsync(builder, list, cancellationToken).ConfigureAwait(false);
         return list;
+    }
+
+    internal static PreparedEntityList<TEntity> PrepareEntityList<TEntity>(EntityBuilder<TEntity> builder,
+        DataContext context, List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var singleQuery = UsesSingleQueryLoading(builder);
+        if (singleQuery || builder.JoinIntos is { Count: > 0 })
+        {
+            QueryCommand command;
+            IReadOnlyList<IJoinIntoSpec<TEntity>> specs;
+            if (singleQuery)
+            {
+                _ = builder.NormalizeEagerLoadGraph(context);
+                var (singleSpecs, joins) = builder.BuildSingleQueryJoins();
+                specs = singleSpecs;
+                command = builder.CreatePairCommand(specs, joins);
+            }
+            else
+            {
+                EntityBuilderEagerLoading.ValidateLoadWithForJoinInto(builder);
+                specs = builder.JoinIntos!;
+                command = builder.CreateJoinIntoPairCommand();
+            }
+            var plan = context.GetObjectPreparedQueryCommand(command, false, true, PreparedCommandCache.Connection, cancellationToken);
+            requirements.Add(DataContext.DescribePreparedAccess(plan));
+            if (!singleQuery)
+                EntityBuilderEagerLoading.DescribeSplitChildren(context, builder, requirements, cancellationToken);
+            return new(builder, null, plan, specs, singleQuery);
+        }
+
+        var parent = builder.ToParentCommand(allowPerParentTopN: true);
+        MarkPerParentTopN(builder, parent);
+        var parentPlan = context.PrepareTerminal(parent, cancellationToken, null);
+        requirements.Add(DataContext.DescribePreparedAccess(parentPlan));
+        EntityBuilderEagerLoading.DescribeSplitChildren(context, builder, requirements, cancellationToken);
+        return new(builder, parentPlan, null, null, false);
+    }
+
+    internal readonly record struct PreparedEntityList<TEntity>(
+        EntityBuilder<TEntity> Builder, IPreparedQueryCommand<TEntity>? Parent, IPreparedQueryCommand<object?>? Pairs,
+        IReadOnlyList<IJoinIntoSpec<TEntity>>? Specs, bool SingleQuery)
+    {
+        internal List<TEntity> Read(DataContext context, EntityAccessRequirements.Grant grant, ReadOnlySpan<object?> args)
+        {
+            var rows = Pairs is { } pairs
+                ? JoinIntoStitcher.Stitch(Builder, Specs!, context.ReadAuthorizedList(pairs, args, grant), SingleQuery)
+                : context.ReadAuthorizedList(Parent!, args, grant);
+            if (!SingleQuery)
+                EntityBuilderEagerLoading.ExecuteLoadedChildren(Builder, rows, grant);
+            return rows;
+        }
+
+        internal async Task<List<TEntity>> ReadAsync(DataContext context, EntityAccessRequirements.Grant grant, object[] args,
+            CancellationToken cancellationToken)
+        {
+            var rows = Pairs is { } pairs
+                ? JoinIntoStitcher.Stitch(Builder, Specs!,
+                    await context.ReadAuthorizedListAsync(pairs, args, grant, cancellationToken).ConfigureAwait(false), SingleQuery)
+                : await context.ReadAuthorizedListAsync(Parent!, args, grant, cancellationToken).ConfigureAwait(false);
+            if (!SingleQuery)
+                await EntityBuilderEagerLoading.ExecuteLoadedChildrenAsync(Builder, rows, cancellationToken, grant).ConfigureAwait(false);
+            return rows;
+        }
     }
     /// <summary>
     /// Executes the query and materializes the distinct matching entities into a hash set.
@@ -2599,6 +2886,7 @@ public static class EntityBuilderExtensions
                     Exp = (TableAlias _) => SqlFunctions.Sql.exists(cmd),
                     Logger = cmd.Logger,
                 });
+                queryCommand.IsAnyTerminalArtifact = true;
                 queryCommand.SingleRow = true;
                 queryCommand.PrepareCommand(false, CancellationToken.None);
                 return queryCommand;
@@ -2617,32 +2905,46 @@ public static class EntityBuilderExtensions
     }
 
     private static long LongCountCore<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params)
-    {
-        var eligible = TryGetScalarArtifactKey<TEntity, long>(builder, ScalarTerminal.LongCount, null, @params, out var key, out var context);
-        if (eligible && context!.TryExecuteScalarArtifact<long>(key, @params, out var cached))
-            return cached;
-
-        var cmd = builder.SelectParent(e => SqlFunctions.Sql.count_big());
-        cmd.SingleRow = true;
-        var result = cmd.ExecuteScalar(@params);
-        if (eligible)
-            context!.PublishScalarArtifact(key, cmd);
-
-        return result;
-    }
+        => ExecuteScalarArtifactTerminal<TEntity, long, bool>(builder, ScalarTerminal.LongCount, null, @params, false,
+            static (source, _) => source.SelectParent(e => SqlFunctions.Sql.count_big()));
 
     private static int CountCore<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params)
+        => ExecuteScalarArtifactTerminal<TEntity, int, bool>(builder, ScalarTerminal.Count, null, @params, false,
+            static (source, _) => source.SelectParent(e => SqlFunctions.Sql.count()));
+
+    private static TResult? ExecuteScalarArtifactTerminal<TEntity, TResult, TState>(
+        EntityBuilder<TEntity> builder, ScalarTerminal terminal, MemberInfo? member, ReadOnlySpan<object?> args,
+        TState state, Func<EntityBuilder<TEntity>, TState, QueryCommand<TResult>> createCommand)
     {
-        var eligible = TryGetScalarArtifactKey<TEntity, int>(builder, ScalarTerminal.Count, null, @params, out var key, out var context);
-        if (eligible && context!.TryExecuteScalarArtifact<int>(key, @params, out var cached))
-            return cached;
+        var provider = builder.DataProvider;
+        var context = provider as DataContext;
+        IPreparedQueryCommand<TResult> prepared;
+        ScalarArtifactKey key;
+        QueryCommand<TResult>? publish = null;
+        using (context is null ? null : QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare))
+        using (var metrics = context?.BeginPreparationMetrics())
+        {
+            bool eligible;
+            using (context is null ? null : QueryActivities.Source.StartActivity(QueryActivities.CacheKey))
+            using (new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey))
+                eligible = TryGetScalarArtifactKey<TEntity, TResult>(builder, terminal, member, args, out key, out _);
+            if (eligible && context!.ProbeScalarArtifact<TResult>(key, metrics) is { } cached)
+                prepared = cached;
+            else
+            {
+                var cmd = createCommand(builder, state);
+                cmd.SingleRow = true;
+                prepared = context is null
+                    ? provider.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None)
+                    : context.PrepareTerminal(cmd, CancellationToken.None, metrics);
+                if (eligible)
+                    publish = cmd;
+            }
+        }
 
-        var cmd = builder.SelectParent(e => SqlFunctions.Sql.count());
-        cmd.SingleRow = true;
-        var result = cmd.ExecuteScalar(@params);
-        if (eligible)
-            context!.PublishScalarArtifact(key, cmd);
-
+        var result = provider.ExecuteScalar<TResult>(prepared, args, false);
+        if (publish is not null)
+            context!.PublishScalarArtifact(key, publish);
         return result;
     }
 
@@ -2651,22 +2953,15 @@ public static class EntityBuilderExtensions
         // Only the plain member Sum is normalized; Avg/Min/Max and the statistical aggregates always
         // take the ordinary path. A fresh inline lambda and an equivalent cached lambda produce the same
         // member identity, so both normalize to one artifact.
-        var key = default(ScalarArtifactKey);
-        DataContext? context = null;
-        var eligible = ReferenceEquals(sqlMethod, CommonFunctions.SumMI)
-            && TryGetScalarMember(exp, out var member)
-            && TryGetScalarArtifactKey<TEntity, TResult>(builder, ScalarTerminal.Sum, member, @params, out key, out context);
-
-        if (eligible && context!.TryExecuteScalarArtifact<TResult>(key, @params, out var cached))
-            return cached;
+        if (ReferenceEquals(sqlMethod, CommonFunctions.SumMI) && TryGetScalarMember(exp, out var member))
+            return ExecuteScalarArtifactTerminal<TEntity, TResult, (MethodInfo Method, Expression<Func<TEntity, TResult>> Selector)>(
+                builder, ScalarTerminal.Sum, member, @params, (sqlMethod, exp),
+                static (source, input) => source.SelectParent(Expression.Lambda<Func<TEntity, TResult>>(
+                    Expression.Call(CommonFunctions.SQLExpression, input.Method.MakeGenericMethod(typeof(TResult)), input.Selector.Body), input.Selector.Parameters)));
 
         var cmd = builder.SelectParent(Expression.Lambda<Func<TEntity, TResult>>(Expression.Call(CommonFunctions.SQLExpression, sqlMethod.MakeGenericMethod(typeof(TResult)), exp.Body), exp.Parameters));
         cmd.SingleRow = true;
-        var result = cmd.ExecuteScalar(@params);
-        if (eligible)
-            context!.PublishScalarArtifact(key, cmd);
-
-        return result;
+        return cmd.ExecuteScalar(@params);
     }
 
     /// <summary>
@@ -2726,7 +3021,7 @@ public static class EntityBuilderExtensions
             return false;
 
         // In-memory and any non-SQL context stay on their own executor; the SQL contexts own the cache.
-        if (builder.DataProvider is not DataContext sqlContext || !sqlContext.QueryCacheEnabled)
+        if (builder.DataProvider is not DataContext sqlContext || sqlContext is SourceDataContext || !sqlContext.QueryCacheEnabled)
             return false;
 
         // The builder must prove that nothing besides the entity source and the terminal projection can

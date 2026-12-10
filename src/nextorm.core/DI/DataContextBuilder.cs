@@ -29,6 +29,7 @@ public class DataContextBuilder
     // Resolved for the current creation only (cleared by CreateDataContext), so a transient service
     // is resolved once per context and never reused across creations.
     private IQueryInterceptor[]? _resolvedQueryInterceptors;
+    private IEntityAccessPolicy[]? _resolvedEntityAccessPolicies;
     private IConnectionInterceptor[]? _resolvedConnectionInterceptors;
 
     /// <summary>
@@ -104,6 +105,7 @@ public class DataContextBuilder
     /// per-command <c>QueryCommand.Cache</c> flag is never mutated.
     /// </summary>
     public bool QueryCacheEnabled { get; private set; } = true;
+
     // public bool CacheQueryCommand { get; set; } = true;
     // public bool CacheExpressions { get; set; } = true;
 
@@ -452,6 +454,55 @@ public class DataContextBuilder
     }
 
     /// <summary>
+    /// Registers an entity access policy for every context this builder creates. Policies are
+    /// resolved once and are read-only for the context's lifetime; they are invoked on each
+    /// execution, including a cache hit.
+    /// </summary>
+    /// <param name="policy">The policy to register; must not be <see langword="null"/>.</param>
+    /// <returns>This builder, to allow chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="policy"/> is <see langword="null"/>.</exception>
+    public DataContextBuilder AddEntityAccessPolicy(IEntityAccessPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        AddEntry(policy);
+        return this;
+    }
+
+    /// <summary>
+    /// Registers an entity access policy service key to resolve from the provider captured by this
+    /// builder when a context is created; see <see cref="AddEntityAccessPolicy(IEntityAccessPolicy)"/>.
+    /// </summary>
+    /// <param name="policyType">The closed reference type assignable to <see cref="IEntityAccessPolicy"/> to resolve.</param>
+    /// <returns>This builder, to allow chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="policyType"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="policyType"/> is an open generic or value type, or is not assignable to <see cref="IEntityAccessPolicy"/>.</exception>
+    /// <exception cref="InvalidOperationException">A context is created on a builder without a captured provider (a standalone builder).</exception>
+    public DataContextBuilder AddEntityAccessPolicy(Type policyType)
+    {
+        ArgumentNullException.ThrowIfNull(policyType);
+        if (!(policyType.IsClass || policyType.IsInterface)
+            || policyType.ContainsGenericParameters
+            || !typeof(IEntityAccessPolicy).IsAssignableFrom(policyType))
+        {
+            throw new ArgumentException(
+                $"Type '{policyType}' must be a closed reference type assignable to IEntityAccessPolicy.",
+                nameof(policyType));
+        }
+
+        AddEntry(policyType);
+        return this;
+    }
+
+    /// <summary>
+    /// Registers an entity access policy service key resolved from the provider captured by this
+    /// builder; see <see cref="AddEntityAccessPolicy(Type)"/>.
+    /// </summary>
+    /// <typeparam name="T">A closed reference type assignable to <see cref="IEntityAccessPolicy"/>.</typeparam>
+    /// <returns>This builder, to allow chaining.</returns>
+    public DataContextBuilder AddEntityAccessPolicy<T>() where T : class, IEntityAccessPolicy
+        => AddEntityAccessPolicy(typeof(T));
+
+    /// <summary>
     /// Registers an interceptor service key to resolve from the provider captured by this builder when
     /// a context is created. The type is validated immediately; the service is resolved once per
     /// <see cref="CreateDataContext"/> call, honouring the DI lifetime and keeping DI ownership of the
@@ -520,11 +571,24 @@ public class DataContextBuilder
         _interceptorEntries.Add(entry);
     }
 
+    /// <summary>Adds a preparation interceptor to contexts created by this builder.</summary>
+    /// <param name="interceptor">The interceptor instance.</param>
+    /// <returns>This builder.</returns>
+    public DataContextBuilder AddPreparationInterceptor(IQueryPreparationInterceptor interceptor)
+    {
+        ArgumentNullException.ThrowIfNull(interceptor);
+        AddEntry(interceptor);
+        return this;
+    }
+
+    private IQueryPreparationInterceptor[]? _resolvedPreparationInterceptors;
+
     private static bool IsValidInterceptorType(Type interceptorType)
         => !interceptorType.IsValueType
            && !interceptorType.ContainsGenericParameters
            && (typeof(IQueryInterceptor).IsAssignableFrom(interceptorType)
-               || typeof(IConnectionInterceptor).IsAssignableFrom(interceptorType));
+               || typeof(IConnectionInterceptor).IsAssignableFrom(interceptorType)
+               || typeof(IQueryPreparationInterceptor).IsAssignableFrom(interceptorType));
 
     /// <summary>
     /// Resolves the interceptor registrations into the two event pipelines, completing the work (and
@@ -534,11 +598,13 @@ public class DataContextBuilder
     /// </summary>
     internal (IQueryInterceptor[] Query, IConnectionInterceptor[] Connection) ResolveInterceptors()
     {
-        if (_resolvedQueryInterceptors is not null && _resolvedConnectionInterceptors is not null)
+        if (_resolvedQueryInterceptors is not null && _resolvedConnectionInterceptors is not null && _resolvedEntityAccessPolicies is not null)
             return (_resolvedQueryInterceptors, _resolvedConnectionInterceptors);
 
         var query = new List<IQueryInterceptor>();
         var connection = new List<IConnectionInterceptor>();
+        var preparation = new List<IQueryPreparationInterceptor>();
+        var entityAccess = new List<IEntityAccessPolicy>();
         foreach (var entry in _interceptorEntries)
         {
             var instance = entry is Type type ? ResolveType(type) : entry;
@@ -546,10 +612,16 @@ public class DataContextBuilder
                 query.Add(queryInterceptor);
             if (instance is IConnectionInterceptor connectionInterceptor)
                 connection.Add(connectionInterceptor);
+            if (instance is IQueryPreparationInterceptor preparationInterceptor)
+                preparation.Add(preparationInterceptor);
+            if (instance is IEntityAccessPolicy accessPolicy)
+                entityAccess.Add(accessPolicy);
         }
 
         _resolvedQueryInterceptors = [.. query];
         _resolvedConnectionInterceptors = [.. connection];
+        _resolvedPreparationInterceptors = [.. preparation];
+        _resolvedEntityAccessPolicies = [.. entityAccess];
         return (_resolvedQueryInterceptors, _resolvedConnectionInterceptors);
     }
 
@@ -564,6 +636,24 @@ public class DataContextBuilder
     internal IQueryInterceptor[] QueryInterceptors => ResolveInterceptors().Query;
 
     internal IConnectionInterceptor[] ConnectionInterceptors => ResolveInterceptors().Connection;
+
+    internal IEntityAccessPolicy[] EntityAccessPolicies
+    {
+        get
+        {
+            ResolveInterceptors();
+            return _resolvedEntityAccessPolicies!;
+        }
+    }
+
+    internal IQueryPreparationInterceptor[] PreparationInterceptors
+    {
+        get
+        {
+            ResolveInterceptors();
+            return _resolvedPreparationInterceptors!;
+        }
+    }
 
     /// <summary>
     /// Creates a data context from the current configuration by invoking <see cref="Factory"/>. Any
@@ -585,6 +675,7 @@ public class DataContextBuilder
         // never reused across calls; the factory reads the cached arrays through the two properties.
         _resolvedQueryInterceptors = null;
         _resolvedConnectionInterceptors = null;
+        _resolvedEntityAccessPolicies = null;
         ResolveInterceptors();
 
         return _factory(this);

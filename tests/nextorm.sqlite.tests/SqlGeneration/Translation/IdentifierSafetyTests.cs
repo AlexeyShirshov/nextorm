@@ -52,6 +52,29 @@ public class SqliteIdentifierSafetyTests
             .Should().Be("select \"0+(SELECT COUNT(*) FROM sys.tables)\" as 'C'\n from sales");
     }
 
+    /// <summary>
+    /// A raw physical table name is emitted verbatim only while every dotted part is a plain
+    /// identifier; a runtime name with punctuation is quoted part by part even with identifier
+    /// quoting off, so it can never become SQL text.
+    /// </summary>
+    [Fact]
+    public void From_UnquotedMode_QuotesOnlyNonSimpleTableNames()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        SqlOf(ctx, ctx.From("sales").Select(t => new { C = t.GetInt32("id") }))
+            .Should().Be("select id\n from sales");
+
+        SqlOf(ctx, ctx.From("main.sales").Select(t => new { C = t.GetInt32("id") }))
+            .Should().Be("select id\n from main.sales");
+
+        SqlOf(ctx, ctx.From("sales; drop table x").Select(t => new { C = t.GetInt32("id") }))
+            .Should().Be("select id\n from \"sales; drop table x\"");
+
+        SqlOf(ctx, ctx.From("main.sales\" ; drop").Select(t => new { C = t.GetInt32("id") }))
+            .Should().Be("select id\n from \"main\".\"sales\"\" ; drop\"");
+    }
+
     /// <summary>Identifier quoting on: the same single escaping pass for the column identifier.</summary>
     [Fact]
     public void Column_QuotedMode_QuotesTheNameExactlyOnce()

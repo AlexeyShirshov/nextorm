@@ -13,6 +13,7 @@ namespace NextORM.Sqlite.Tests;
 /// without a native range type (SQLite). The lower/upper bounds are written to and read from the two
 /// columns declared with <see cref="RangeColumnsAttribute"/>; a SQL <c>NULL</c> bound is unbounded.
 /// </summary>
+[Collection("Query plan cache")]
 public class RangeColumnsTests
 {
     [SqlTable("reservation")]

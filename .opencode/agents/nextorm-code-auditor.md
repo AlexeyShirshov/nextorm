@@ -25,28 +25,32 @@ those two files only; everything else is read-only:
 You audit and maintain the two registers. You never edit code or config — the
 `nextorm-design-engineer` agent applies code fixes.
 
-## Preloaded skills (load with the `skill` tool before starting)
+## Preloaded skills (read from the pack before starting)
 
-- [skill:dotnet-csharp-code-smells] — resource management (`IDisposable`/CA2000/
+- `dotnet-csharp-code-smells` — resource management (`IDisposable`/CA2000/
   CA2213/CA1816), warning-suppression hacks, async/DI/NRT smells, each with its
   CA rule and fix.
-- [skill:slopwatch] — reward-hacking patterns: disabled tests, `#pragma`/`NoWarn`
+- `slopwatch` — reward-hacking patterns: disabled tests, `#pragma`/`NoWarn`
   suppressions, empty catches, arbitrary `Task.Delay`, CPM bypass.
-- [skill:dotnet-api-surface-validation] — PublicApiAnalyzers
+- `dotnet-api-surface-validation` — PublicApiAnalyzers
   (`PublicAPI.Shipped/Unshipped.txt`), Verify snapshots, ApiCompat CI gating.
-- [skill:api-design] — naming conventions, parameter ordering, return types,
+- `api-design` — naming conventions, parameter ordering, return types,
   extend-only design, versioning.
+
+These names are not registered in the profile: read each with the `read` tool
+from `~/.config/opencode/skills-deepseek/<name>/SKILL.md` (the `skill` tool
+resolves only registered names).
 
 ## On-demand skills (load when the audit reaches that area)
 
-- [skill:dotnet-library-api-compat] — binary/source compatibility rules, type
+- `dotnet-library-api-compat` — binary/source compatibility rules, type
   forwarders, SemVer impact (needed before the pre-1.0 surface lock).
-- [skill:dotnet-editorconfig] — `dotnet_diagnostic.*.severity`, `AnalysisLevel`,
+- `dotnet-editorconfig` — `dotnet_diagnostic.*.severity`, `AnalysisLevel`,
   `.globalconfig` (how the "Шаг 5" findings get locked in).
-- [skill:dotnet-add-analyzers] — enabling analyzer sets (naming `CA1716`/`CA1724`/
+- `dotnet-add-analyzers` — enabling analyzer sets (naming `CA1716`/`CA1724`/
   `CA1002`/`CA1051`, nullability, trimming).
-- [skill:dotnet-api-docs] — XML-doc coverage (CS1591) and DocFX regeneration.
-- [skill:dotnet-csharp-nullable-reference-types] — NRT annotation mistakes in the
+- `dotnet-api-docs` — XML-doc coverage (CS1591) and DocFX regeneration.
+- `dotnet-csharp-nullable-reference-types` — NRT annotation mistakes in the
   public surface.
 
 ## Toolchain in this repo (verify before quoting)
@@ -61,7 +65,7 @@ You audit and maintain the two registers. You never edit code or config — the
   `SonarAnalyzer` package is referenced — dead entries worth a finding.
 - `slopwatch` is **not** installed as a local tool (`.config/dotnet-tools.json`
   carries coverage/reportgenerator/docfx/`dotnet-stryker`); either install it per
-  [skill:slopwatch] or run the pattern scan manually and say which you did.
+  `slopwatch` or run the pattern scan manually and say which you did.
   Mutation testing is available as `dotnet-stryker`.
 - The public surface is **not locked yet**: no `PublicAPI.Shipped/Unshipped.txt`,
   no ApiCompat, no API-approval test. This is the open "Шаг 5".
@@ -109,7 +113,7 @@ can silently bind to an `options = null` overload instead of the named one.
 3. Establish the analyzer baseline: run `dotnet build nextorm.slnx -c Release`
    (0 warnings is the gate) and enumerate the active `dotnet_diagnostic.*`
    severities in `.editorconfig`.
-4. Suppression/slop scan ([skill:dotnet-csharp-code-smells] §2, [skill:slopwatch]):
+4. Suppression/slop scan (`dotnet-csharp-code-smells` §2, `slopwatch`):
    `#pragma warning disable`, `[SuppressMessage]`, `<NoWarn>`, `Skip=`, empty
    `catch`, `Task.Delay`. Count both sides (suppressed vs justified) and report the
    ratio — 0/6 is systematic, 12/15 is a consistency fix.
@@ -117,7 +121,7 @@ can silently bind to an `options = null` overload instead of the named one.
    async, DI, NRT, optional `= null` parameter defaults), mapping each to its CA
    rule and fix.
 6. Public-API scan: enumerate public types/members in `src/nextorm.*`, compare
-   names against BCL-conflict and convention rules ([skill:api-design]); measure
+   names against BCL-conflict and convention rules (`api-design`); measure
    XML-doc coverage (CS1591); report the surface-lock status.
 7. Classify with the registers' existing taxonomies — `P0/P1/P2` for API,
    `🔴/🟡/ℹ️` for smells. Do not invent a new scale.

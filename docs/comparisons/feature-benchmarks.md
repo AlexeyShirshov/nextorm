@@ -8,7 +8,7 @@ and includes the explicit prepared path. Here, results are grouped into tiers an
 query, with Nextorm using only its implicit plan cache.
 
 - **No prepared path.** Every Nextorm number comes from the implicit plan cache (`B_Nextorm_Cached_*`) or a
-  direct terminal (`WriteJson`/`WriteCsv`). No `Prepare()` / `A_*` Nextorm arm is used. The separate
+  direct terminal (`WriteJson`/`WriteCsv`). This report excludes the prepared Nextorm runs (`A_*`). The separate
   Category A results on the [benchmarks](benchmarks.md) page show Nextorm fastest on every listed
   prepared feature; this report focuses on the implicit-cache path and compares it with the
   competitors' regular APIs.
@@ -29,7 +29,7 @@ query, with Nextorm using only its implicit plan cache.
   BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`), SQLite through `Microsoft.Data.Sqlite`;
   the database lives on tmpfs.
 - **Nextorm:** implicit plan cache for the Category B–derived groups, and the cached Tier-1 arms
-  (`B_Nextorm_Cached_*`, `B_Nextorm_ToDataReader`). No `Prepare()` and no compiled-query arm.
+  (`B_Nextorm_Cached_*`, `B_Nextorm_ToDataReader`).
 - **Dapper:** raw SQL with its cached IL. Dapper has no separate prepared or compiled query arm in
   this suite, so its raw-SQL arm is used
   unchanged.
@@ -37,8 +37,9 @@ query, with Nextorm using only its implicit plan cache.
   `CompiledQuery`/`Compile()` arms.
 - **Missing arms:** EF Core has no equivalent in this suite for CTE, recursive CTE, window functions or the
   synchronous raw reader; those cells are `—`.
-- **Raw reader:** synchronous, shared non-retaining sink, zero materialization; EF Core is excluded by
-  design because it has no LINQ raw-reader counterpart.
+- **Raw reader:** synchronous, shared non-retaining sink, zero materialization. Nextorm uses its
+  query terminal `ToDataReader`. Dapper and linq2db run hand-written SQL through `ExecuteReader`.
+  This benchmark excludes EF Core.
 - **JSON/CSV:** the competitor arms are the closest equivalent — materialize then serialize manually —
   whereas Nextorm writes directly. These two rows are useful, but they are not a shared-terminal comparison.
 

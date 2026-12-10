@@ -38,6 +38,7 @@ internal sealed partial class QueryPlanner
             return new BatchStatement(template.Format(dialect, parameters), parameters);
         }
 
+        using var activity = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
         var capture = new SqlParameterTemplateCapture();
         var lowering = MutationParameterLowering.For(dialect, MutationRenderKind.Batch);
         var (whereSql, bindings) = RenderPredicate(source, provider, null, prefix, lowering, capture: capture);

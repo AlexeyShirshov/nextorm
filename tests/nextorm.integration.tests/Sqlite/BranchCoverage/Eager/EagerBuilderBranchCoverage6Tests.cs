@@ -533,7 +533,7 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
     /// Distinguishing arm: the flat scalar entity binds a direct named source and executes, proving the
     /// fully false short-circuit of <c>HasCompositionState</c>; then the <c>IgnoreFilters</c> filter
     /// scope (:2454), the <c>SelectWhereMax</c> extreme row (:2452) and a from-option table hint
-    /// (:2459) each reject a later <c>BindEntity</c> through a different arm of the same chain.
+    /// (:2459) each carry onto a later <c>BindEntity</c> (#492); the extreme-row component state still rejects it.
     /// </summary>
     [Fact]
     public void BindEntity_FlatScalarSource_ShouldExecuteAndRejectFilterScopeExtremeAndHintCompositions()
@@ -548,12 +548,11 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
         ids.Should().Equal(new[] { 9601, 9602, 9603 },
             "a plain named source binds and executes through the fully false composition chain");
 
-        FluentActions
-            .Invoking(() => Context.From("eb6_parent")
-                .IgnoreFilters()
-                .BindEntity<Eb6Flat>(new[] { "id", "name" }))
-            .Should().Throw<InvalidOperationException>()
-            .WithMessage("*BindEntity must be called immediately after FromSql/From(string)*");
+        Context.From("eb6_parent")
+            .IgnoreFilters()
+            .BindEntity<Eb6Flat>(new[] { "id", "name" })
+            .Should().BeOfType<EntityBuilder<Eb6Flat>>(
+                "the filter scope is projection-independent state carried onto the bound builder (#492)");
 
         FluentActions
             .Invoking(() => Context.From("eb6_parent")
@@ -561,10 +560,10 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
                 .BindEntity<Eb6Flat>(new[] { "id", "name" }))
             .Should().Throw<InvalidOperationException>();
 
-        FluentActions
-            .Invoking(() => Context.From("eb6_parent", o => o.WithTableHint("NOLOCK"))
-                .BindEntity<Eb6Flat>(new[] { "id", "name" }))
-            .Should().Throw<InvalidOperationException>();
+        Context.From("eb6_parent", o => o.WithTableHint("NOLOCK"))
+            .BindEntity<Eb6Flat>(new[] { "id", "name" })
+            .Should().BeOfType<EntityBuilder<Eb6Flat>>(
+                "a table hint is projection-independent source state carried onto the bound builder (#492)");
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -572,7 +571,7 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
     // ---------------------------------------------------------------------------------------------
     /// <summary>
     /// Distinguishing arm: an entity whose reference navigation is a declared one-to-one binds the same
-    /// way and returns exact rows; the temporal <c>ForSystemTime</c> state (:2456) rejects the binding
+    /// way and returns exact rows; the temporal <c>ForSystemTime</c> state (:2456) carries onto the binding (#492) and
     /// through its own arm of <c>HasCompositionState</c>.
     /// </summary>
     [Fact]
@@ -587,11 +586,11 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
         ids.Should().Equal(new[] { 9671, 9672, 9673 },
             "the reference-navigation entity binds and executes over its raw source");
 
-        FluentActions
-            .Invoking(() => Context.From("eb6_ref_parent")
-                .ForSystemTime(TemporalClause.AsOf(new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc)))
-                .BindEntity<Eb6RefParent>(new[] { "id", "ref_id" }))
-            .Should().Throw<InvalidOperationException>();
+        Context.From("eb6_ref_parent")
+            .ForSystemTime(TemporalClause.AsOf(new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc)))
+            .BindEntity<Eb6RefParent>(new[] { "id", "ref_id" })
+            .Should().BeOfType<EntityBuilder<Eb6RefParent>>(
+                "a temporal clause is projection-independent source state carried onto the bound builder (#492)");
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -599,7 +598,7 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
     // ---------------------------------------------------------------------------------------------
     /// <summary>
     /// Distinguishing arm: an entity whose collection navigation is a declared one-to-many binds and
-    /// returns exact rows; a from-option index hint (:2460) rejects the binding through its own arm of
+    /// returns exact rows; a from-option index hint (:2460) carries onto the binding (#492) through its own arm of
     /// <c>HasCompositionState</c>.
     /// </summary>
     [Fact]
@@ -614,10 +613,10 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
         ids.Should().Equal(new[] { 9691, 9692 },
             "the collection-navigation entity binds and executes over its raw source");
 
-        FluentActions
-            .Invoking(() => Context.From("eb6_coll_parent", o => o.WithIndex("eb6_parent_name_idx"))
-                .BindEntity<Eb6CollParent>(new[] { "id", "name" }))
-            .Should().Throw<InvalidOperationException>();
+        Context.From("eb6_coll_parent", o => o.WithIndex("eb6_parent_name_idx"))
+            .BindEntity<Eb6CollParent>(new[] { "id", "name" })
+            .Should().BeOfType<EntityBuilder<Eb6CollParent>>(
+                "an index hint is projection-independent source state carried onto the bound builder (#492)");
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -625,7 +624,7 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
     // ---------------------------------------------------------------------------------------------
     /// <summary>
     /// Distinguishing arm: an entity inheriting its mapped members from a base class binds and returns
-    /// exact rows; a from-option source <c>ForShare</c> lock (:2458) rejects the binding through its own
+    /// exact rows; a from-option source <c>ForShare</c> lock (:2458) carries onto the binding (#492) through its own
     /// arm of <c>HasCompositionState</c>.
     /// </summary>
     [Fact]
@@ -640,10 +639,10 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
         names.Should().Equal(new[] { "alpha", "beta" },
             "the inherited base member resolves through the bound raw source");
 
-        FluentActions
-            .Invoking(() => Context.From("eb6_inherited", o => o.ForShare())
-                .BindEntity<Eb6Inherited>(new[] { "id", "name" }))
-            .Should().Throw<InvalidOperationException>();
+        Context.From("eb6_inherited", o => o.ForShare())
+            .BindEntity<Eb6Inherited>(new[] { "id", "name" })
+            .Should().BeOfType<EntityBuilder<Eb6Inherited>>(
+                "a source lock is projection-independent source state carried onto the bound builder (#492)");
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -652,7 +651,7 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
     /// <summary>
     /// Distinguishing arm: an entity whose composite key carries a nullable component binds and returns
     /// exact rows including the NULL key component; a from-option <c>TABLESAMPLE</c> clause (:2455)
-    /// rejects the binding through its own arm of <c>HasCompositionState</c>.
+    /// carries onto the binding (#492) through its own arm of <c>HasUnbindableCompositionState</c>.
     /// </summary>
     [Fact]
     public void BindEntity_NullableCompositeEntity_ShouldExecuteAndRejectTableSampleComposition()
@@ -667,10 +666,10 @@ public sealed class EagerBuilderBranchCoverage6Tests : ProviderTestSuite
             "the composite-key entity binds and returns every row, including the NULL key component");
         keys[1].TenantId.Should().BeNull("the nullable composite component is materialized as NULL");
 
-        FluentActions
-            .Invoking(() => Context.From("eb6_nullable", o => o.TableSample(10, TableSampleMethod.System, null))
-                .BindEntity<Eb6Nullable>(new[] { "tenant", "id", "name" }))
-            .Should().Throw<InvalidOperationException>();
+        Context.From("eb6_nullable", o => o.TableSample(10, TableSampleMethod.System, null))
+            .BindEntity<Eb6Nullable>(new[] { "tenant", "id", "name" })
+            .Should().BeOfType<EntityBuilder<Eb6Nullable>>(
+                "a tablesample clause is projection-independent source state carried onto the bound builder (#492)");
     }
 
     /// <summary>Parent of the class-owned eager graph.</summary>

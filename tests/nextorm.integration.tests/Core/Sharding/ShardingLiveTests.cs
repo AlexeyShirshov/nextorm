@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Globalization;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -19,6 +20,64 @@ public sealed class SqliteShardingLiveTests : IDisposable
         Path.GetTempPath(), "nextorm-sharding-live-" + Guid.NewGuid().ToString("N"));
 
     public SqliteShardingLiveTests() => Directory.CreateDirectory(_directory);
+
+    [Fact]
+    public void FanOut_DeduplicatesAuthorizationAndDenialPreventsBucketExecution()
+    {
+        var topology = CreateTopology();
+        var interceptor = new ShardAccessPolicy { Allowed = false };
+        using var context = CreateContext(topology, policy: interceptor);
+        Seed(topology);
+        var (firstTenant, firstBucket) = FindTenant(topology, "shard-1");
+        var (secondTenant, secondBucket) = FindTenant(topology, "shard-2");
+
+        int Insert(int id, string tenant) => context.CreateInsertBuilder<ShardedRow>()
+            .Values(new ShardedRow { Id = id, Tenant = tenant, Name = tenant }).Insert();
+
+        FluentActions.Invoking(() => Insert(1, firstTenant)).Should().Throw<UnauthorizedAccessException>()
+            .WithMessage($"*Entity access denied: Insert on '*{nameof(ShardedRow)}'*");
+        CountRows(topology, "shard-1", $"SELECT COUNT(*) FROM ShardedRow_{firstBucket}").Should().Be(0L);
+        interceptor.CommandsExecuted.Should().Be(0);
+
+        interceptor.Allowed = true;
+        Insert(1, firstTenant).Should().Be(1);
+        Insert(2, secondTenant).Should().Be(1);
+        interceptor.Requests.Should().Equal(
+            (typeof(ShardedRow), EntityOperation.Insert, context),
+            (typeof(ShardedRow), EntityOperation.Insert, context),
+            (typeof(ShardedRow), EntityOperation.Insert, context));
+
+        var query = context.From<ShardedRow>().AcrossBuckets([firstBucket, secondBucket], parallelism: 1)
+            .Select(row => row.Name);
+        interceptor.Requests.Clear();
+        var before = interceptor.CommandsExecuted;
+        interceptor.Allowed = false;
+        FluentActions.Invoking(() => query.ToList()).Should().Throw<UnauthorizedAccessException>()
+            .WithMessage($"*Entity access denied: Select on '*{nameof(ShardedRow)}'*");
+        interceptor.CommandsExecuted.Should().Be(before);
+
+        interceptor.Allowed = true;
+        query.ToList().SelectMany(bucket => bucket).Should().BeEquivalentTo(new[] { firstTenant, secondTenant });
+        interceptor.Requests.Should().Equal(
+            (typeof(ShardedRow), EntityOperation.Select, context),
+            (typeof(ShardedRow), EntityOperation.Select, context));
+    }
+
+    private sealed class ShardAccessPolicy : IEntityAccessPolicy, IQueryInterceptor
+    {
+        public bool Allowed { get; set; }
+        public List<(Type, EntityOperation, IDataContext)> Requests { get; } = [];
+        public int CommandsExecuted { get; private set; }
+
+        public bool IsDenied(Type entityType, EntityOperation operation, IDataContext dataContext)
+        {
+            Requests.Add((entityType, operation, dataContext));
+            return !Allowed;
+        }
+
+        public void CommandExecuted(CommandEventData eventData, DbCommand command, TimeSpan elapsed)
+            => CommandsExecuted++;
+    }
 
     [Fact]
     public void RoutedInsertPointReadUpdateDelete_ShouldTargetTheBucketTable()
@@ -246,13 +305,15 @@ public sealed class SqliteShardingLiveTests : IDisposable
         }
     }
 
-    private static SqliteDataContext CreateContext(ShardTopology topology, ILoggerFactory? loggerFactory = null)
+    private static SqliteDataContext CreateContext(ShardTopology topology, ILoggerFactory? loggerFactory = null, IEntityAccessPolicy? policy = null)
     {
         var builder = new DataContextBuilder()
             .UseSharding(topology)
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
         if (loggerFactory is not null)
             builder.UseLoggerFactory(loggerFactory);
+        if (policy is not null)
+            builder.AddEntityAccessPolicy(policy);
 
         var context = new SqliteDataContext(builder);
         context.EnsureConnectionOpen();

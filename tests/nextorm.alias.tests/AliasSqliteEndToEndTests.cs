@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using NextORM.Core;
+using NextORM.Core.Repositories;
 using NextORM.Generated.nextorm_alias_tests;
 using NextORM.Sqlite;
 
@@ -13,6 +14,46 @@ namespace NextORM.AliasTests;
 /// </summary>
 public class AliasSqliteEndToEndTests
 {
+    [Fact]
+    public void Repository_alias_joins_match_builder_alias_joins()
+    {
+        var (path, ctx, sql) = AliasSqliteDatabase.CreateContext();
+        try
+        {
+            var orders = ctx.From<Order>(b => b.Table("orders"));
+            var repositories = new AliasRepositories(ctx);
+            var repository = repositories.People;
+            var people = repository.Query();
+
+            var fromBuilders = orders.WithAlias(Alias.Root)
+                .Join(people, (p, person) => p.Root.BuyerId == person.Id, Alias.Buyer)
+                .LeftJoin(people, (p, person) => p.Root.ApproverId == person.Id, Alias.Approver)
+                .Select(p => new { Buyer = p.Buyer.Id, Approver = p.Approver.Id })
+                .ToList();
+            var fromRepositories = repositories.Orders.WithAlias(Alias.Root)
+                .Join(repository, (p, person) => p.Root.BuyerId == person.Id, Alias.Buyer)
+                .LeftJoin<Person>(repository, (p, person) => p.Root.ApproverId == person.Id, Alias.Approver)
+                .Select(p => new { Buyer = p.Buyer.Id, Approver = p.Approver.Id })
+                .ToList();
+
+            fromRepositories.Should().Equal(fromBuilders);
+            fromRepositories.Should().ContainSingle().Which.Approver.Should().Be(AliasSqliteDatabase.ApproverId);
+            sql.Statements.Should().HaveCount(2);
+            sql.Statements[1].Should().Be(sql.Statements[0]);
+        }
+        finally
+        {
+            ctx.Dispose();
+            File.Delete(path);
+        }
+    }
+
+    private sealed class AliasRepositories(IDataContext dataContext) : RepositoryContext(dataContext)
+    {
+        public IRepository<Order> Orders => Repository<Order>(b => b.Table("orders"));
+        public IRepository<Person> People => Repository<Person>(b => b.Table("person"));
+    }
+
     [Fact]
     public void Repeated_joined_type_resolves_to_distinct_slots_and_distinct_sql_aliases()
     {
@@ -146,8 +187,11 @@ public class AliasSqliteEndToEndTests
 
             var positional = orders.CrossJoin(people).Select(p => p.Item2.Id).ToList();
             var alias = orders.CrossJoin(people, Alias.Buyer).Select(p => p.Buyer.Id).ToList();
-
             AssertParity(" cross join ", positional, alias, sql.Statements[^1]);
+
+            var repository = new AliasRepositories(ctx).People;
+            var repositoryAlias = orders.CrossJoin(repository, Alias.Buyer).Select(p => p.Buyer.Id).ToList();
+            AssertParity(" cross join ", positional, repositoryAlias, sql.Statements[^1]);
         }
         finally
         {

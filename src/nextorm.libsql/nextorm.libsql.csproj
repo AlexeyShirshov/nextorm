@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>nextorm.libsql</PackageId>
+    <Title>Nextorm libSQL provider</Title>
+    <Description>Nextorm provider for direct libSQL and explicitly synchronized Turso replicas.</Description>
+    <PackageTags>$(PackageTags);libsql;turso;sqlite</PackageTags>
+    <PackageValidationBaselineVersion />
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../nextorm.core/nextorm.core.csproj" />
+    <PackageReference Include="Turso.Data.Sqlite.Provider" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="readme.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

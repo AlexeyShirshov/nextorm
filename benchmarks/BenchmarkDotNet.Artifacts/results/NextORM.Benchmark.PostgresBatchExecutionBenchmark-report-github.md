@@ -1,22 +1,22 @@
 ```
 
-BenchmarkDotNet v0.15.8, Linux Ubuntu 22.04.5 LTS (Jammy Jellyfish)
-AMD Ryzen 7 5800HS with Radeon Graphics 3.19GHz, 1 CPU, 8 logical and 4 physical cores
-.NET SDK 11.0.100
-  [Host] : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.70GHz, 1 CPU, 4 logical and 2 physical cores
+.NET SDK 11.0.101
+  [Host] : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
 
 Job=ShortRun  Toolchain=InProcessEmitToolchain  InvocationCount=256  
 IterationCount=20  LaunchCount=1  WarmupCount=10  
 
 ```
-| Method                  | Categories            | Mean     | Error     | StdDev    | Ratio | RatioSD | Allocated | Alloc Ratio |
-|------------------------ |---------------------- |---------:|----------:|----------:|------:|--------:|----------:|------------:|
-| Nextorm_Batch_Prepared  | NextORM batch cache   | 462.3 μs |  12.25 μs |  13.10 μs |  0.73 |    0.11 |   3.06 KB |        0.14 |
-| Nextorm_Batch_Uncached  | NextORM batch cache   | 554.1 μs |  12.08 μs |  13.42 μs |  0.87 |    0.13 |  20.38 KB |        0.95 |
-| Nextorm_Batch_Cached    | NextORM batch cache   | 653.4 μs | 101.89 μs | 117.34 μs |  1.03 |    0.24 |  21.35 KB |        1.00 |
-|                         |                       |          |           |           |       |         |           |             |
-| Dapper_RawSql_Batch     | Raw SQL reference     | 454.8 μs |  10.94 μs |  12.16 μs |     ? |       ? |   2.08 KB |           ? |
-|                         |                       |          |           |           |       |         |           |             |
-| Nextorm_Separate_Cached | Separate LINQ queries | 851.0 μs |  19.88 μs |  20.42 μs |  1.00 |    0.03 |   5.93 KB |        1.00 |
-| Linq2Db_Separate_Cached | Separate LINQ queries | 895.7 μs |  12.87 μs |  14.82 μs |  1.05 |    0.03 |   9.37 KB |        1.58 |
-| EFCore_Separate_Cached  | Separate LINQ queries | 956.0 μs |  23.20 μs |  26.72 μs |  1.12 |    0.04 |  16.12 KB |        2.72 |
+| Method                  | Categories            | Mean     | Error    | StdDev   | Ratio | RatioSD | Allocated | Alloc Ratio |
+|------------------------ |---------------------- |---------:|---------:|---------:|------:|--------:|----------:|------------:|
+| Nextorm_Batch_Prepared  | NextORM batch cache   | 172.3 μs |  6.59 μs |  6.47 μs |  0.37 |    0.04 |   3.12 KB |        0.14 |
+| Nextorm_Batch_Uncached  | NextORM batch cache   | 251.0 μs | 21.75 μs | 25.05 μs |  0.53 |    0.08 |  21.25 KB |        0.95 |
+| Nextorm_Batch_Cached    | NextORM batch cache   | 476.8 μs | 47.79 μs | 55.04 μs |  1.01 |    0.16 |  22.26 KB |        1.00 |
+|                         |                       |          |          |          |       |         |           |             |
+| Dapper_RawSql_Batch     | Raw SQL reference     | 169.9 μs |  4.76 μs |  5.49 μs |     ? |       ? |   2.05 KB |           ? |
+|                         |                       |          |          |          |       |         |           |             |
+| Nextorm_Separate_Cached | Separate LINQ queries | 317.1 μs |  8.03 μs |  9.25 μs |  1.00 |    0.04 |   5.96 KB |        1.00 |
+| Linq2Db_Separate_Cached | Separate LINQ queries | 350.7 μs | 12.41 μs | 13.79 μs |  1.11 |    0.05 |   9.36 KB |        1.57 |
+| EFCore_Separate_Cached  | Separate LINQ queries | 377.8 μs | 20.41 μs | 23.50 μs |  1.19 |    0.08 |  16.11 KB |        2.71 |

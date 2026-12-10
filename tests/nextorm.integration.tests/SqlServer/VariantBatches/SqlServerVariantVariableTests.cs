@@ -12,10 +12,7 @@ public sealed class SqlServerVariantVariableTests(ITestOutputHelper output)
     [Fact]
     public void VariableScopesUseOneBatchAndTheSameServerSession()
     {
-        // Fail closed: this targeted test does not provision any provider or accept a skip.
-        var endpoint = Environment.GetEnvironmentVariable("NEXTORM_SQLSERVER_CONNECTION");
-        ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
-        using var connection = new SqlConnection(endpoint);
+        using var connection = new SqlConnection(SqlServerContainer.ConnectionString);
         connection.Open();
         using var context = new SqlServerDataContext(connection, new DataContextBuilder());
         using var setup = connection.CreateCommand();

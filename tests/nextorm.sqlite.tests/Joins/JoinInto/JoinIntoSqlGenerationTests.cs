@@ -10,6 +10,7 @@ namespace NextORM.Sqlite.Tests;
 /// so a bare <see cref="EntityBuilder{TEntity}.ToCommand"/> renders it while the command still
 /// materializes the parent type. These tests never open a database connection.
 /// </summary>
+[Collection("Query plan cache")]
 public class JoinIntoSqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");

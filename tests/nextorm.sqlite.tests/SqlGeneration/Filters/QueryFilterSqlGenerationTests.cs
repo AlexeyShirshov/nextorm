@@ -14,6 +14,7 @@ namespace NextORM.Sqlite.Tests;
 /// inlined) and two contexts with different values share one cached plan. The SQL-only test never
 /// opens a database; the two-context test uses a temp file database.
 /// </summary>
+[Collection("Query plan cache")]
 public class QueryFilterSqlGenerationTests
 {
     private const string TenantKey = "tenant";

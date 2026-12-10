@@ -5,19 +5,23 @@
 поддержки. **yes** означает полноценную поддержку через публичный API библиотеки; **partial** —
 возможность поддерживается с оговорённым ограничением либо ещё не реализована, хотя её можно
 реализовать; **no** — возможность не поддерживается. В ячейке Nextorm может быть указано ограничение
-самой СУБД. Учитывайте его при выборе провайдера; оно не меняет оценку библиотеки в целом. Пробелы
-конкурентов с открытым issue даны ссылкой. Исходный снимок на **2026-10-04**. Строка о генерации
-по схеме учитывает отдельные инструменты, описанные на этой странице.
+самой СУБД. Учитывайте его при выборе провайдера; оно не меняет оценку библиотеки в целом. Столбец
+linq2db опирается на [публичный API версии 6.5.1](https://github.com/linq2db/linq2db/blob/v6.5.1/Source/LinqToDB/PublicAPI/PublicAPI.Shipped.txt)
+и реализации провайдеров на том же теге. Сырой SQL и пользовательский маппинг SQL считаются
+обходными путями, кроме строк, которые явно их сравнивают. Генерация по схеме и интеграция с EF Core
+учитывают отдельные инструменты и пакеты.
 
 Строки сгруппированы по областям — запросы, типы и маппинг, провайдерные функции, запись, модель и
 инструменты. Строка **Итого** считает yes / partial / no в каждом столбце (`n/a` не учитывается,
 перечень провайдеров не оценивается). Это простой подсчёт, а не оценка пригодности: выбирайте по
 обязательным для приложения возможностям и ограничениям целевого провайдера. Ширина API по каждому
-движку описана на странице [«Функции провайдеров»](provider-features.md).
+движку описана на странице [«Функции провайдеров»](provider-features.md). В столбце EF Core
+приведены примеры провайдеров Microsoft и других разработчиков. Совместимость с основной
+версией EF Core проверяйте по ссылке на каталог.
 
 | Область | Nextorm | linq2db | EF Core |
 |---|---|---|---|
-| Поиск ближайших соседей по векторам и значения/операции pgvector | yes (общий API поиска ближайших соседей для PostgreSQL и SQL Server 2025+; типы pgvector и маркеры PostgreSQL сохранены) | partial (поддержка зависит от провайдера) | partial (поддержка провайдера Npgsql; не перевод nextorm) |
+| Поиск ближайших соседей по векторам и значения/операции pgvector | yes (общий API поиска ближайших соседей для PostgreSQL и SQL Server 2025+; типы pgvector и маркеры PostgreSQL сохранены) | partial (`SqlFn.VectorDistance` с сортировкой и `Take` для точного поиска на SQL Server 2025+; встроенного API `VECTOR_SEARCH` и операторов pgvector нет) | partial (поддержка провайдера Npgsql; не перевод nextorm) |
 | Проекции (сущность, DTO, anonymous, record, tuple, скаляр; несопоставленные колонки через `SqlFunctions.Column`) | yes | yes | yes |
 | Предикаты (`WHERE`: сравнение, `and`/`or`/`!`, арифметика, битовые операции/сдвиг) | yes | yes | yes |
 | Null-safe-сравнение (`IS [NOT] DISTINCT FROM`; `SqlFunctions.Sql.is_distinct_from` / `is_not_distinct_from`) | yes (нативно на PostgreSQL, SQLite и MySQL/MariaDB; эмуляция в SQL Server и ClickHouse) | yes (`Sql.Is[Not]DistinctFrom`; покрытие зависит от провайдера) | no |
@@ -26,52 +30,52 @@
 | `APPLY` / `LATERAL` | yes (выключено там, где у движка нет lateral-источника) | yes | partial |
 | Строгость join (`ANY`/`ALL`/`ASOF`) и `GLOBAL` в ClickHouse | yes | yes | no |
 | Подзапросы (`FROM`, скалярные, коррелированные `EXISTS`/`IN`/`ANY`/`ALL`) | yes (in-memory вычисляет только глубину один) | yes | yes |
-| `IN` по списку/массиву | yes | partial (нет распределённого `GLOBAL IN` в ClickHouse) | yes |
-| `GROUP BY` / `HAVING` / агрегаты (`FILTER`, ClickHouse `-If`, статистические/квантильные/ordered-семейства) | yes | yes (`Sql.Ext`) | partial (нет `FILTER`, меньше семейств агрегатов) |
-| `ROLLUP` / `CUBE` / `GROUPING SETS` / `WITH TOTALS` | yes | yes | partial |
+| `IN` по списку/массиву | yes | yes (`Contains`; отдельного API ClickHouse `GLOBAL IN` нет) | yes |
+| `GROUP BY` / `HAVING` / агрегаты (`FILTER`, ClickHouse `-If`, статистические/квантильные/ordered-семейства) | yes | partial (`Sql.Window` поддерживает статистические и ordered-set функции и фильтры агрегатов там, где они доступны; отдельного семейства ClickHouse `-If` нет) | partial (нет `FILTER`, меньше семейств агрегатов) |
+| `ROLLUP` / `CUBE` / `GROUPING SETS` / `WITH TOTALS` | yes | partial (нет ClickHouse `WITH TOTALS`) | partial |
 | `LIMIT n BY expr` | yes на ClickHouse | no | no |
 | Модификаторы запроса ClickHouse (`FINAL`, `SAMPLE`, `PREWHERE`, `SETTINGS`) | yes | partial (только `FINAL` и `SETTINGS`) | no |
 | `ORDER BY` / пагинация (`LIMIT`/`OFFSET`/`TOP`/`FETCH`) | yes | yes | yes |
-| Оконные функции (`OVER`, ранжирование, рамковые агрегаты, `lag`/`lead`, перцентили) | yes (именованные окна, `GROUPS`/`EXCLUDE`) | partial (нет именованных окон и рамок `GROUPS`/`EXCLUDE`) | partial |
+| Оконные функции (`OVER`, ранжирование, рамковые агрегаты, `lag`/`lead`, перцентили) | yes (именованные окна, `GROUPS`/`EXCLUDE`) | partial ([`Sql.Window`](https://github.com/linq2db/linq2db/blob/v6.5.1/Source/LinqToDB/Sql/WindowFunctions.FeatureMatrix.md) поддерживает `GROUPS`/`EXCLUDE` на PostgreSQL и SQLite; именованных объявлений `WINDOW` нет) | partial |
 | Операции над множествами (`UNION`/`UNION ALL`/`INTERSECT`/`EXCEPT`, `ALL` где он есть у движка) | yes | yes | yes |
-| `DISTINCT ON` / `WITH TIES` / `TABLESAMPLE` | yes (по провайдерам) | no | no |
-| CTE (рекурсивные, типизированные `AsCte`/`AsRecursiveCte`; data-modifying CTE на PostgreSQL) | yes | yes (нет data-modifying CTE) | partial (нет data-modifying CTE) |
+| `DISTINCT ON` / `WITH TIES` / `TABLESAMPLE` | yes (по провайдерам) | partial ([`DistinctBy`](https://github.com/linq2db/linq2db/blob/v6.5.1/Tests/Linq/Linq/DistinctByMethodTests.cs#L488-L521) генерирует `DISTINCT ON` на PostgreSQL для совместимых запросов; `TakeHints.WithTies` на SQL Server и ClickHouse; отдельного API `TABLESAMPLE` нет) | no |
+| CTE (рекурсивные, типизированные `AsCte`/`AsRecursiveCte`; data-modifying CTE на PostgreSQL) | yes | partial (`AsCte`/`GetCte`; нет модифицирующего CTE как источника на PostgreSQL) | partial (нет data-modifying CTE) |
 | Выбор экстремальной строки (`SelectWhereMax`/`SelectWhereMin`) | yes | partial (оконные функции + `OrderBy`/`Take`) | partial (`OrderBy`+`First`) |
-| Per-query переопределения источника (таблица/схема/база/сервер) | yes | partial | partial (на уровне модели) |
+| Per-query переопределения источника (таблица/схема/база/сервер) | yes | yes (`TableName`/`SchemaName`/`DatabaseName`/`ServerName`, если позволяет провайдер) | partial (на уровне модели) |
 | Вариант сопоставления времени выполнения (имена таблицы/схемы/колонок и префикс параметров в пределах команды, по ключу) | yes (`IEntityVariantResolver` + `IEntityMetadataProvider`, явный вариант в `From` или `CreateMergeBuilder`, метаданные, планы и префиксы параметров изолированы по варианту) | partial (per-connection `MappingSchema` переименовывает таблицы и колонки; нет варианта на команду и изоляции планов по варианту) | partial (база на арендатора — только выбором строки подключения на экземпляр `DbContext`, а переключение требует времени жизни `Transient`; схема на арендатора по документации не поддерживается; переименования во время запроса нет) |
 | Маршрутизация запроса на сервер по типу сущности (правила по структуре и по данным, пиннинг хоста, транзакция на маршрутизированном хосте) | yes (`[RouteTo]`, `RouteNamespace`/`RouteAssembly`, собственный `IEntityRouteResolver`, `RoundRobinTopology`, `PinHost`, `IRoutedTransactionManager`) | no (соединение фиксировано на экземпляр `DataConnection`; правил на тип нет) | partial (строка подключения на экземпляр `DbContext`; правил на тип сущности и роутинга внутри одного контекста нет) |
 | Шардирование (размещение по бакетам и сбор по бакетам) | yes (кольцо консистентного хеширования бакетов по шардам, соединение на шард, `AcrossBuckets()` возвращает по вектору результата на бакет без склейки на клиенте) | no | no (балансировка по нескольким хостам на уровне провайдера, например Npgsql `Load Balance Hosts` / `Target Session Attributes`, выбирает хост при открытии соединения и роутингом не является) |
-| Temporal-таблицы (`FOR SYSTEM_TIME`) | yes (SQL Server, MariaDB) | no | partial (только SQL Server) |
+| Temporal-таблицы (`FOR SYSTEM_TIME`) | yes (SQL Server, MariaDB) | partial (хинты `TemporalTable*` на SQL Server; отдельного temporal API для MariaDB нет) | partial (только SQL Server) |
 | Блокировки строк (`FOR UPDATE`/`FOR SHARE`, `NOWAIT`/`SKIP LOCKED`) | yes | yes | no (только сырой SQL) |
 | Хинты запроса / таблицы / индекса | yes | partial | no (сырой SQL или интерцептор) |
 | Сырой SQL (целый запрос, composable-источник, сырые команды с параметрами/выходными параметрами/несколькими наборами результатов) | yes | yes | yes |
-| Батч / несколько наборов результатов из одного вызова | yes (PostgreSQL, SQL Server, MySQL, MariaDB, SQLite) | yes | no |
+| Батч чтения с несколькими наборами результатов за один вызов | yes ([подготовка и повторное выполнение типизированного батча](../guide/25-sql-batch.md#как-подготовить-батч-для-повторного-выполнения); PostgreSQL, SQL Server, MySQL, MariaDB, SQLite) | yes (`QueryMultipleAsync` с сырым SQL; компиляции LINQ-батча нет) | no (можно использовать драйвер напрямую) |
 | Хранимые процедуры (`ExecuteProcedure`, `CommandType.StoredProcedure`) | yes (SQL Server, PostgreSQL, MySQL/MariaDB) | yes | yes |
-| Стриминг result-set (поток LOB, `ToDataReader`) | yes (последовательное потоковое чтение LOB на PostgreSQL/SQL Server; SQLite буферизует; MySQL/MariaDB/ClickHouse и in-memory отклоняют) | yes | partial (сырой reader) |
+| Потоковое чтение результата (поток LOB, `ToDataReader`) | yes (чтение LOB зависит от провайдера) | partial (`ExecuteReader` для сырых команд; нет терминала LINQ для reader или LOB) | partial (сырой reader) |
 | Экспорт result-set в поток (JSON, CSV) | yes | partial (клиентская сериализация) | partial (клиентская сериализация) |
 | `CASE WHEN` / тернарный оператор / `switch`, `COALESCE`, числовой `CAST` | yes | yes | yes |
 | Скалярные функции строк / математики / дат, `LIKE`, конкатенация, `NULLIF` | yes | yes | yes |
-| CLR `Regex` (`IsMatch`/`Replace`, константный шаблон) | yes (PostgreSQL, MySQL/MariaDB, ClickHouse, SQLite, SQL Server 2025+) | partial | no |
+| CLR `Regex` (`IsMatch`/`Replace`, константный шаблон) | yes (PostgreSQL, MySQL/MariaDB, ClickHouse, SQLite, SQL Server 2025+) | no (встроенная трансляция этих методов CLR не найдена) | no |
 | `string.Format` / интерполяция в SQL | yes (culture-invariant подмножество) | partial | no |
 | Арифметика дат (`date_add`/`date_diff`/`date_trunc`/`end_of_month`/`date_from_parts`, `DateTime.Add*`) | yes | yes | yes |
 | Полнотекстовый поиск | yes (SQL Server, PostgreSQL, MySQL/MariaDB; SQLite FTS3/4/5 — запрос + `FROM`, билдер FTS5 maintenance/control) | yes | partial |
-| Условные функции (`iif`/`choose`/`multi_if`) | yes | no | no |
-| Пользовательские скалярные функции | yes (`[SqlFunction]`) | yes (`DbFunction` / `Sql.Ext`) | yes |
+| Условные функции (`iif`/`choose`/`multi_if`) | yes | partial (`SqlFn.Iif`/`Choose` на SQL Server; отдельного ClickHouse `multi_if` нет) | no |
+| Пользовательские скалярные функции | yes (`[SqlFunction]`) | yes (`[Sql.Function]` / `[Sql.Expression]`) | yes |
 | Табличные функции | yes (runtime-фабрики `TvfEntityBuilder<T>`) | yes (`TableFunction`; TVF из БД можно скаффолдить) | yes |
 | Динамическая схема результата табличных функций | yes | no | no |
 | Нативный источник `PIVOT` / `UNPIVOT` | yes (SQL Server) | no | no |
-| `FOR JSON` / `FOR XML` | yes (SQL Server) | yes | partial |
-| Методы XML-типа (`.value`/`.query`/`.exist`/`.nodes`) | partial (только SQL Server) | yes | no |
-| `GREATEST` / `LEAST` | yes (обработка `NULL` зависит от провайдера) | partial | partial |
+| `FOR JSON` / `FOR XML` | yes (SQL Server) | no (нет отдельного API запроса) | partial |
+| Методы XML-типа (`.value`/`.query`/`.exist`/`.nodes`) | yes (SQL Server) | no (нет отдельного API методов XML) | no |
+| `GREATEST` / `LEAST` | yes (обработка `NULL` зависит от провайдера) | partial (трансляция двухаргументных `Math.Max`/`Math.Min` зависит от провайдера) | partial |
 | `STRING_AGG` / `ARRAY_AGG` | yes (`array_agg` на PostgreSQL) | yes | partial |
 | Конвертеры значений | yes | yes | yes (`HasConversion`) |
 | Динамические колонки (хранилище `[DynamicColumns]`) | yes | yes | no (обход через JSON/TPH) |
 | JSON-колонка ↔ объект | yes | partial | yes (JSON-колонки) |
 | Колонки-длительности / interval | yes (PostgreSQL `interval` → `TimeSpan` — только для представимых значений с нулевыми месяцами) | yes | partial (маппинг interval провайдером) |
-| Нативные JSON-документы | yes на PostgreSQL | partial (тип `json`/`jsonb` плюс `@>`, `#>>` и `Json.Value`; не полная библиотека `jsonb_*`) | partial (маппинг JSON-колонок + Npgsql `EF.Functions.Json*`) |
-| JSON-скаляры (`json_value`/`json_query`/`json_modify`, `isjson`) | yes (SQL Server, MySQL/MariaDB) | yes | partial |
+| Нативные JSON-документы | yes на PostgreSQL | partial (маппинг `json`/`jsonb`; примеры PostgreSQL [`@>`][json-contains] и [`#>>`][json-path] определяют собственный маппинг SQL) | partial (маппинг JSON-колонок + Npgsql `EF.Functions.Json*`) |
+| JSON-скаляры (`json_value`/`json_query`/`json_modify`, `isjson`) | yes (SQL Server, MySQL/MariaDB) | partial (все четыре через `SqlFn` на SQL Server; для MySQL/MariaDB такого набора нет) | partial |
 | Строковый JSON + нативные JSON- и dictionary-функции (ClickHouse) | yes на ClickHouse | no | no |
-| Массивы и higher-order функции (`cardinality`/`array_*`/`@>`/`&&`, `Array(T)`, `ARRAY JOIN`) | yes на PostgreSQL и ClickHouse | partial (только операторы массивов PostgreSQL) | partial |
+| Массивы и higher-order функции (`cardinality`/`array_*`/`@>`/`&&`, `Array(T)`, `ARRAY JOIN`) | yes на PostgreSQL и ClickHouse | partial (функции и операторы массивов PostgreSQL; нет отдельного API функций высшего порядка или `ARRAY JOIN` для ClickHouse) | partial |
 | Row values / tuple (`ROW`/`(a, b)`, доступ к элементу, сравнение строк) | yes — PostgreSQL `ROW`/`(row).fN` и ClickHouse `tuple`/`tupleElement`; плоский `(a, b)` в MySQL/MariaDB/SQLite | yes (`Sql.Row`; эмуляция там, где у провайдера нет нативной строки) | partial |
 | Range-типы и range поверх пары скалярных колонок (`Range<T>`, `Overlaps`, `range_contains`, инспекция границ) | yes — нативные range/multirange на PostgreSQL; пара скалярных колонок (`[RangeColumns]`) в остальных | partial (только провайдерный маппинг `NpgsqlRange<T>`/multirange; нет переносимого `Range<T>`/пары) | partial |
 | Collation и ordinal-семантика строк | yes | partial | partial |
@@ -81,40 +85,40 @@
 | `INSERT` / `UPDATE` / `DELETE` / `MERGE` | yes | yes | partial (нет `MERGE`) |
 | Возврат затронутых строк | yes | yes | partial (`ExecuteUpdate`/`ExecuteDelete` возвращают счётчик; значения строк — через `SaveChanges`) |
 | Массовое копирование / вставка / временные таблицы | partial (нативный `COPY`/`SqlBulkCopy` или пакетный `VALUES`, `ToTable`/`ToTempTable` — уже, чем bulk/temp-поверхность linq2db) | yes | partial |
-| Табличные параметры | yes (нативно в SQL Server; эмуляция массивом/JSON/`Array(T)`+`arrayJoin` в PostgreSQL, MySQL/MariaDB, SQLite и ClickHouse) | yes (`TableParameterValue`) | no |
-| `CREATE TABLE AS SELECT`, временные таблицы | yes | yes | no |
+| Табличные параметры | yes (нативно в SQL Server; эмуляция массивом/JSON/`Array(T)`+`arrayJoin` в PostgreSQL, MySQL/MariaDB, SQLite и ClickHouse) | partial (нативно в SQL Server через `DataParameter` и `DataType.Structured`) | no |
+| `CREATE TABLE AS SELECT`, временные таблицы | yes | partial (`TempTable` может заполнить таблицу из запроса отдельными командами создания и вставки) | no |
 | `TRUNCATE` | yes (SQLite/in-memory отклоняют) | yes | no (только сырой SQL) |
 | Оптимистичная конкурентность | partial (явный паттерн с токеном; метаданных concurrency-токена нет) | yes | yes |
 | `OUTPUT ... INTO` | yes (SQL Server) | partial (`…WithOutputInto` пишет в таблицу; одновременно вернуть строки вызывающему коду нельзя) | no |
 | Транзакции (собственные и переданные извне) | yes (SQLite, PostgreSQL, SQL Server, MySQL/MariaDB; ClickHouse и in-memory отклоняют) | yes | yes |
-| Savepoints (создание / откат к / освобождение) | yes (через `ITransactionManager`; release в SQL Server — no-op, в ClickHouse их нет) | partial (только сырой SQL) | yes (методы savepoint у `IDbContextTransaction`; зависит от провайдера) |
+| Savepoints (создание / откат к / освобождение) | yes (через `ITransactionManager`; release в SQL Server — no-op, в ClickHouse их нет) | partial (через `DbTransaction`, если позволяет провайдер) | yes (методы savepoint у `IDbContextTransaction`; зависит от провайдера) |
 | Поиск по захваченной коллекции (`dict[column]`, `list[column]`) | yes | no (поддержан только `Contains` → `IN`) | no (индексатор не транслируется; клиентская оценка заблокирована) |
 | Класс сущности необязателен (запрос без маппинга типа) | yes | partial | no |
 | Навигационные свойства / связи / eager loading | partial (декларативные метаданные O2M/M2O/O2O/M2M, `JoinInto`, eager loading `LoadWith` — split или single-query, вложенность уровня 2+ с единым режимом на граф и порядком/top-N на уровне — и неявная навигация по объявленным связям; вывод по конвенции FK отсутствует и в linq2db) | yes (`[Association]`, `LoadWith`) | yes |
 | Конфигурация контекста, логирование и DI | yes | yes | yes |
 | Кэш планов запросов | yes | yes (компилируемые запросы, кэш запросов) | yes |
-| Явный `PrepareBuffered()` | yes (`IPreparedBufferedQueryCommand<TResult>`) | yes | no |
-| Отслеживание изменений / identity map | no (по замыслу) | partial | yes |
+| Явная переиспользуемая буферизованная команда запроса | yes (`PrepareBuffered()` / `IPreparedBufferedQueryCommand<TResult>`) | no (`CompiledQuery.Compile` возвращает делегат) | no |
+| Отслеживание изменений / identity map | no (по замыслу) | no (явные команды записи и оптимистичные блокировки) | yes |
 | Миграции | no | partial (schema API; миграции через сторонние) | yes |
 | Генерация по существующей БД | partial ([отдельный инструмент](../advanced/schema-scaffolding.md): CLI для SQLite, PostgreSQL, MySQL, MariaDB и SQL Server; для ClickHouse — генератор по переданным метаданным) | yes ([CLI и T4](https://github.com/linq2db/docs/blob/master/source/articles/CLI.md)) | yes ([CLI и консоль диспетчера пакетов Visual Studio](https://learn.microsoft.com/en-us/ef/core/managing-schemas/scaffolding/)) |
 | Интеграция с EF Core | yes (read-only MVP, `nextorm.entityframeworkcore`) | yes (`linq2db.EntityFrameworkCore`) | n/a |
-| Провайдеры | SQL Server, PostgreSQL, MySQL, MariaDB, SQLite, ClickHouse, in-memory | SQL Server, PostgreSQL, MySQL/MariaDB, SQLite, Oracle, Firebird, DB2, SAP HANA, Informix, Sybase, Access, SQL CE, ClickHouse, DuckDB, Ydb | SQL Server, PostgreSQL, MySQL, SQLite, Oracle и другие |
+| Провайдеры | SQL Server, PostgreSQL, MySQL, MariaDB, SQLite, ClickHouse, [libSQL (удалённый SQL и локальные реплики)](../connecting-providers/libsql.md), [MongoDB (базовые операции с документами)](../connecting-providers/mongodb.md), чтение из [Valkey Search](../connecting-providers/valkey.md), [CSV/XLSX](../connecting-providers/file.md) и [OData v4](../connecting-providers/web.md), а также встроенные запросы в памяти | SQL Server, PostgreSQL, MySQL/MariaDB, SQLite, Oracle, Firebird, DB2, SAP HANA, Informix, Sybase, Access, SQL CE, ClickHouse, DuckDB, YDB; см. [перечень провайдеров linq2db 6.5.1](https://github.com/linq2db/linq2db/blob/v6.5.1/Source/LinqToDB.CLI/SKILL.md#supported-provider-families) | SQL Server/Azure SQL, SQLite, Azure Cosmos DB for NoSQL и InMemory от Microsoft; PostgreSQL, MySQL/MariaDB, Oracle и [MongoDB](https://www.mongodb.com/docs/entity-framework/current/) от других разработчиков; см. [каталог провайдеров EF Core](https://learn.microsoft.com/en-us/ef/core/providers/) |
 | `SelectMany` / `GroupJoin` | partial (только in-memory; SQL-провайдеры отклоняют) | yes (трансляция в SQL) | yes |
-| In-memory-провайдер (только чтение, зарегистрированные CLR-наборы) | yes | partial | partial |
+| In-memory-провайдер (только чтение, зарегистрированные CLR-наборы) | yes | no | partial |
 | Жизненный цикл соединения (`IConnectionManager`: переданное vs собственное, переиспользование, dispose) | yes | yes | yes |
 | Расширяемость (диалект, `[SqlFunction]`/фабрики `TvfEntityBuilder<T>`, интерцепторы, глобальные фильтры, сырой SQL; плюс **компоненты запроса** — повторно используемые структурные операторы, добавляемые третьими сторонами без friend-доступа, с сохранением кэша планов и привязки параметров) | yes (компоненты запроса) | partial (`Sql.Ext`/`Sql.Function`/интерцепторы; нет структурного контракта компонентов) | partial (интерцепторы, глобальные фильтры; нет структурного контракта компонентов) |
-| **Итого** | 77 / 6 / 2 | 48 / 25 / 12 | 27 / 31 / 26 |
+| Авторизация операций над сущностями (сопоставленные типы сущностей и CRUD-операции, необходимые для SQL-команды) | yes ([`IEntityAccessPolicy`](../advanced/entity-access.md); непрозрачный SQL регулируется политикой raw SQL) | partial ([интерцепторы](https://linq2db.github.io/articles/general/interceptors.html) и [фильтры запросов](https://github.com/linq2db/linq2db/wiki/releases-and-roadmap); нужна собственная авторизация) | partial ([интерцепторы](https://learn.microsoft.com/en-us/ef/core/logging-events-diagnostics/interceptors) и [фильтры запросов](https://learn.microsoft.com/en-us/ef/core/querying/filters); нужна собственная авторизация) |
+| Запрет сырого SQL на уровне процесса | yes ([`ConfigureRawSqlPolicy`](../advanced/entity-access.md); только SQL-контексты) | partial (собственная реализация через интерцепторы; нет отдельного переключателя политики) | partial (собственная реализация через интерцепторы; нет отдельного переключателя политики) |
+| **Итого** | 80 / 5 / 2 | 40 / 32 / 15 | 27 / 33 / 26 |
 
 ## Где Nextorm впереди
 
-На общей поверхности Nextorm не уступает linq2db или превосходит её; сверх этого он добавляет:
+Матрица показывает, какие конструкты поддерживают обе библиотеки и где их API различаются:
 
-- Полную аналитическую поверхность запросов: все типы join, включая `APPLY`/`LATERAL` (с коррелированными
-  источниками), join к производным таблицам, строгость join/`GLOBAL` в ClickHouse, операции над
-  множествами, `DISTINCT` (плюс `DISTINCT ON`/`WITH TIES`), CTE (рекурсивные и data-modifying на
-  PostgreSQL), оконные функции (именованные окна, `GROUPS`, `EXCLUDE`, перцентили),
-  `ROLLUP`/`CUBE`/`GROUPING SETS`/`WITH TOTALS`, temporal-таблицы, блокировки строк, хинты и сырой SQL на
-  целый запрос.
+- Именованные окна, модифицирующие CTE PostgreSQL, темпоральные таблицы MariaDB и клаузы ClickHouse,
+  в том числе `LIMIT BY`, `PREWHERE` и `WITH TOTALS`. Обе библиотеки поддерживают основные типы
+  соединений, рекурсивные CTE, оконные функции и темпоральные запросы SQL Server с учётом
+  ограничений провайдера.
 - Несопоставленные колонки (`SqlFunctions.Column`), именованные алиасы join (`Alias.<Name>`) и per-query
   переопределения источника — каждое входит в ключ плана.
 
@@ -140,8 +144,9 @@
   объявленным связям, с глобальными фильтрами на дочерних уровнях.
 - Пакет интеграции с EF Core (`nextorm.entityframeworkcore`), использующий соединение, маппинг модели и
   транзакцию EF.
-- **Zero-config миграция на NativeAOT.** В проверенной области — все шесть провайдеров на .NET 11 /
-  `linux-x64` — потребителю достаточно изменить только `PublishAot=true`. Не нужны compiled model,
+- **Zero-config миграция на NativeAOT.** Для проверенных провайдеров (SQLite, PostgreSQL, SQL Server,
+  MySQL, MariaDB и ClickHouse) на .NET 11 `linux-x64` достаточно задать `PublishAot=true`.
+  Не нужны compiled model,
   precompilation, opt-in анализатора или интерцепторов, регистрация сущностей и запросов, linker-
   дескрипторы или roots. EF Core требует compiled model и interceptor-based precompilation и не
   поддерживает динамически компонуемые запросы. Dapper требует `Dapper.AOT`, `[module: DapperAot]`,
@@ -205,18 +210,15 @@
 - **Dapper** [сопоставляет результаты запроса](https://github.com/DapperLib/Dapper#execute-a-query-and-map-it-to-a-list-of-typed-objects)
   с заданными типами или динамическими объектами. Основной пакет не генерирует модели из схемы БД.
 
-## Осознанные границы: что Nextorm оставляет linq2db
+## Запись и управление схемой
 
-Это сознательные решения по scope в сфокусированной модели Nextorm без отслеживания изменений — не пробелы
-на поверхности запросов, где Nextorm не уступает:
+Эти различия влияют на то, как приложение записывает данные и с какими СУБД работает:
 
 - **Отслеживание изменений и identity map**: каждая запись остаётся явной командой; нет `SaveChanges` и
-  автоматического отслеживания. linq2db сбрасывает отслеживаемый unit of work.
+  автоматического отслеживания. linq2db тоже выполняет запись явными командами; оптимистичная
+  блокировка не подразумевает отслеживания изменений или identity map.
   В [примере своего Unit of Work](../guide/26-optimistic-concurrency.md#свой-трекер-изменений)
   приложение отслеживает статус заказа и сохраняет изменения в транзакции. Identity map в примере нет.
-- **Широта провайдеров**: помимо общих провайдеров linq2db дополнительно покрывает Oracle, Firebird, DB2,
-  SAP HANA, Informix, Sybase, Access, SQL CE, DuckDB и Ydb, тогда как Nextorm добавляет in-memory object
-  context и отдельные провайдеры MySQL/MariaDB.
 - **DDL / управление схемой**: у linq2db есть `CreateTable`/`DropTable` и schema API; Nextorm меняет схему
   только через `CREATE TABLE AS SELECT` — ad-hoc DDL идёт через `ExecuteRaw` (вне области).
 
@@ -235,14 +237,13 @@ SQL-провайдеры поддерживают коррелированные
 | Модель | Конструктор запросов и мапер без отслеживания изменений, с полной явной поверхностью записи (`INSERT`/`UPDATE`/`DELETE`/`MERGE`), массовой вставкой и транзакциями | Явный CRUD-ORM со связями; без автоматического отслеживания изменений |
 | Требование к сущности | Класс сущности необязателен — маппинг атрибутами/fluent/конвенциями либо без него, через `From("table")` + `TableAlias` | Нужен сопоставленный класс (атрибуты, fluent или конвенции) |
 | Переиспользование | Неявный кэш планов и `PrepareBuffered()` | Компилируемые запросы, кэш запросов |
-| Потребление результата | Терминалы на запросе без материализации: потоковое чтение LOB одной колонки (`ToStream`/`ToTextReader`), `DbDataReader` во владении вызывающего (`ToDataReader`) и экспорт JSON/CSV (`WriteJson`/`WriteCsv`), стримящие строки без построения `TResult` | Всегда материализует сопоставленный тип построчно; сырой доступ только через `DataConnection.ExecuteReader`/`DataReaderWrapper`, без LOB- и JSON/CSV-терминалов |
+| Потребление результата | Терминалы на запросе без материализации: потоковое чтение LOB одной колонки (`ToStream`/`ToTextReader`), `DbDataReader` во владении вызывающего (`ToDataReader`) и экспорт JSON/CSV (`WriteJson`/`WriteCsv`), стримящие строки без построения `TResult` | Типизированный запрос может отдавать сопоставленные результаты потоком. `ExecuteReader`/`DataReaderWrapper` даёт доступ к reader без материализации сущностей; отдельных терминалов для LOB и JSON/CSV нет |
 
 ## Итог
 
 Если приложение читает данные, строит отчёты или явно изменяет существующую схему, сверьте
 обязательные конструкты и ограничения нужного провайдера по строкам матрицы; сумма оценок сама по
-себе не определяет выбор. Матрица показывает, что Nextorm покрывает почти всю аналитическую
-поверхность запросов linq2db, включая провайдерные семейства функций, конструкты ClickHouse,
+себе не определяет выбор. Для своей нагрузки сравните провайдерные семейства функций, конструкты ClickHouse,
 кросс-провайдерные row values и табличные функции. Также настраивается вывод SQL: квотирование
 идентификаторов, соглашения об именах и регистр ключевых слов включаются явно и могут
 переопределяться для команды.
@@ -263,3 +264,6 @@ Core требует compiled model и precompilation, а Dapper — opt-in AOT-�
 - [JOIN](../guide/04-joins.md) — `CrossApply`/`OuterApply`.
 - [Range-колонки](../guide/27-range-columns.md) — `Range<T>` как пара скалярных колонок.
 - [Хинты запросов](../guide/15-query-hints.md).
+
+[json-contains]: https://github.com/linq2db/linq2db/blob/v6.5.1/Tests/Linq/DataProvider/PostgreSQLTests.cs#L2859-L2874
+[json-path]: https://github.com/linq2db/linq2db/blob/v6.5.1/Tests/Linq/Linq/ExpressionsTests.cs#L983-L997

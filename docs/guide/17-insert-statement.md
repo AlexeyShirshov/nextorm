@@ -529,6 +529,24 @@ input order of a multi-row insert (SQLite documents the output order as arbitrar
 return the whole row as a [generated interface entity](../getting-started/03-entities-and-metadata.md#query-an-interface-entity).
 If you only need selected columns, use a projection such as `Returning(x => new { x.Id, x.Name })`.
 
+### Skip conflicting rows on PostgreSQL
+
+Call `OnConflictDoNothing()` on the insert builder to let PostgreSQL skip conflicting rows,
+including conflicts with concurrent inserts. You can use it with multi-row `VALUES` or with an
+`INSERT ... SELECT` source:
+
+```csharp
+var inserted = ctx.CreateInsertBuilder<Order>()
+    .Values([o1, o2])
+    .OnConflictDoNothing()
+    .Returning(x => new { x.Id, x.Name })
+    .ToList();
+```
+
+`Returning()` and `Returning(projection)` include only rows inserted by this statement. Use
+`ToList()` or `ToListAsync()` to accept an empty result if every row conflicts. To pass the inserted
+rows to another statement on the server, use the returning insert as a data-modifying CTE.
+
 ## Return explicit row images on PostgreSQL 18
 
 For a plain insert of a new row on PostgreSQL 18, use [raw SQL](14-raw-sql.md) with `INSERT ... RETURNING old.column, new.column`. There is no previous row: `old.column` is SQL NULL. The `new` image contains the inserted values. Map the old value to a nullable property. Ordinary builder `Returning` still returns the inserted values. Raw SQL does not apply NextORM global query filters; include any required constraints in the statement and bind values with `ProcedureParameter`:

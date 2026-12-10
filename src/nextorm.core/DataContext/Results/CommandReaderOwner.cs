@@ -22,12 +22,14 @@ internal sealed class CommandReaderOwner : IDisposable, IAsyncDisposable
     private CommandLease? _lease;
     private int _recordsAffected = -1;
     private bool _recordsAffectedCaptured;
+    private readonly bool _readAffectedRowsAfterRelease;
 
-    internal CommandReaderOwner(DbCommand command, DbDataReader reader, CommandLease? lease)
+    internal CommandReaderOwner(DbCommand command, DbDataReader reader, CommandLease? lease, bool readAffectedRowsAfterRelease = true)
     {
         _command = command;
         _reader = reader;
         _lease = lease;
+        _readAffectedRowsAfterRelease = readAffectedRowsAfterRelease;
     }
 
     /// <summary>The command this owner created; available until the owner is disposed.</summary>
@@ -86,7 +88,7 @@ internal sealed class CommandReaderOwner : IDisposable, IAsyncDisposable
 
     private void PublishAfterRelease(DbDataReader reader)
     {
-        if (!_recordsAffectedCaptured)
+        if (!_recordsAffectedCaptured || !_readAffectedRowsAfterRelease)
             return;
 
         var afterRelease = ReadRecordsAffected(reader);

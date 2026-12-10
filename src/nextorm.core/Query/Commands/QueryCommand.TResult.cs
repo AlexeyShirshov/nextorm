@@ -308,6 +308,21 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A sequence over the result rows.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<TResult> ToEnumerable(params object[] @params) => _dataContext!.GetEnumerable(_dataContext.GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
+    /// <summary>
+    /// Evaluates the entity access policies for this query without executing it, through the standard
+    /// preparation flow: a cache hit reuses the stored plan's requirements, a cache miss builds and
+    /// publishes the plan exactly like an execution would. This is the same decision execution makes,
+    /// as a value instead of an exception — execution still re-checks on every run.
+    /// </summary>
+    /// <returns><see langword="true"/> when every policy allows the query; otherwise <see langword="false"/>. Queries without an SQL context or without any registered policy always return <see langword="true"/>.</returns>
+    public bool IsAllowed()
+    {
+        if (DataContext is not DataContext context)
+            return true;
+
+        return context.IsAllowed(this);
+    }
+
     /// <summary>Executes the command and materializes every row into a list, binding no parameters.</summary>
     /// <remarks>
     /// The parameterless form is the expression-tree-usable terminal: the <c>params ReadOnlySpan&lt;object?&gt;</c>
@@ -331,14 +346,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         // I7/M3 native route: a value-agnostic shape derived from this command, the holder the miss
         // published and the current closure values bound into it. Nothing is fingerprinted, staged,
         // keyed or looked up on a hit; an ineligible command keeps the legacy path below.
-        NativeProjectionRoute.Run(this, @params, out var native);
-        if (native.Hit)
-            return native.Rows!;
-
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
-        native.Publish(this, preparedCommand);
-
-        return _dataContext.ToList<TResult>(preparedCommand, @params);
+        var preparedCommand = PrepareListInvocation(@params, CancellationToken.None);
+        return _dataContext!.ToList<TResult>(preparedCommand, @params);
     }
     /// <summary>Executes the command asynchronously and materializes every row into a list, using the default cancellation token.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -355,13 +364,31 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     private Task<List<TResult>> ToListAsyncCore(CancellationToken cancellationToken, object[] @params)
     {
         // I7/M3 native route; see ToList.
-        NativeProjectionRoute.RunAsync(this, @params, cancellationToken, out var native);
-        if (native.Hit)
-            return native.Pending!;
+        var preparedCommand = PrepareListInvocation(@params, cancellationToken);
+        return _dataContext!.ToListAsync(preparedCommand, @params, cancellationToken);
+    }
 
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
-        native.Publish(this, preparedCommand);
-        return _dataContext.ToListAsync(preparedCommand, @params, cancellationToken);
+    private IPreparedQueryCommand<TResult> PrepareListInvocation(ReadOnlySpan<object?> args, CancellationToken token)
+    {
+        if (_dataContext is not DataContext context || context is SourceDataContext)
+            return _dataContext!.GetPreparedQueryCommand(this, false, true, token);
+
+        using var activity = QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
+        using var metrics = context.BeginPreparationMetrics();
+        if (NativeProjectionRoute.TryPrepare(this, args, metrics, out var probe) is { } native)
+            return native;
+
+        var prepared = context.PrepareTerminal(this, token, metrics);
+        try
+        {
+            probe.Publish(this, prepared, metrics);
+        }
+        catch
+        {
+            metrics?.SuppressResult();
+            throw;
+        }
+        return prepared;
     }
 
     /// <inheritdoc/>
@@ -498,6 +525,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns><c>true</c> if at least one row exists; otherwise <c>false</c>.</returns>
     public bool Any(params ReadOnlySpan<object?> @params)
     {
+        if (_dataContext is SourceDataContext source)
+            return source.ExecuteScalar(source.PrepareSource<bool>(this, false, CancellationToken.None, exists: true), @params, true);
+
         if (this is not QueryCommand<bool> queryCommand || !queryCommand.SingleRow)
         {
             // Keep IgnoreColumns set: restoring it would change ColumnsPlanHash and force a full
@@ -525,6 +555,10 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing <c>true</c> if at least one row exists; otherwise <c>false</c>.</returns>
     public async Task<bool> AnyAsync(CancellationToken cancellationToken, params object[] @params)
     {
+        if (_dataContext is SourceDataContext source)
+            return await source.ExecuteScalar(source.PrepareSource<bool>(this, false, cancellationToken, exists: true),
+                @params, true, cancellationToken).ConfigureAwait(false);
+
         if (this is not QueryCommand<bool> queryCommand || !queryCommand.SingleRow)
         {
             if (!_isPrepared || !IgnoreColumns)
@@ -565,17 +599,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>The first result row.</returns>
     public TResult First(params ReadOnlySpan<object?> @params)
     {
-        // Keep the single-row shape on the command. Restoring Paging.Limit would change the cached
-        // plan key (QueryPlanEqualityComparer includes Limit/SingleRow) and force a full re-prepare
-        // (SQL + hashes) on every call.
-        if (Paging.Limit != 1 || !_isPrepared)
-        {
-            SingleRow = true;
-            Paging.Limit = 1;
-            PrepareCommand(false, CancellationToken.None);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
-        return _dataContext.First<TResult>(preparedCommand, @params);
+        var preparedCommand = PrepareCardinalityCommand(1, CancellationToken.None);
+        return _dataContext!.First(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the first row of the query, using the default cancellation token, and throws when it produces none.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -588,14 +613,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing the first result row.</returns>
     public Task<TResult> FirstAsync(CancellationToken cancellationToken, params object[] @params)
     {
-        if (Paging.Limit != 1 || !_isPrepared)
-        {
-            SingleRow = true;
-            Paging.Limit = 1;
-            PrepareCommand(false, cancellationToken);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
-        return _dataContext.FirstAsync<TResult>(preparedCommand, @params, cancellationToken);
+        var preparedCommand = PrepareCardinalityCommand(1, cancellationToken);
+        return _dataContext!.FirstAsync(preparedCommand, @params, cancellationToken);
     }
     /// <summary>Returns the first row of the query, or the default value when it produces none.</summary>
     /// <returns>The first result row, or the default value for the element type.</returns>
@@ -605,14 +624,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>The first result row, or the default value for the element type.</returns>
     public TResult? FirstOrDefault(params ReadOnlySpan<object?> @params)
     {
-        if (Paging.Limit != 1 || !_isPrepared)
-        {
-            SingleRow = true;
-            Paging.Limit = 1;
-            PrepareCommand(false, CancellationToken.None);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
-        return _dataContext.FirstOrDefault<TResult>(preparedCommand, @params);
+        var preparedCommand = PrepareCardinalityCommand(1, CancellationToken.None);
+        return _dataContext!.FirstOrDefault(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the first row of the query using the default cancellation token, or the default value when it produces none.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -625,14 +638,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing the first result row, or the default value for the element type.</returns>
     public Task<TResult?> FirstOrDefaultAsync(CancellationToken cancellationToken, params object[] @params)
     {
-        if (Paging.Limit != 1 || !_isPrepared)
-        {
-            SingleRow = true;
-            Paging.Limit = 1;
-            PrepareCommand(false, cancellationToken);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
-        return _dataContext.FirstOrDefaultAsync<TResult>(preparedCommand, @params, cancellationToken);
+        var preparedCommand = PrepareCardinalityCommand(1, cancellationToken);
+        return _dataContext!.FirstOrDefaultAsync(preparedCommand, @params, cancellationToken);
     }
     /// <summary>Returns the only row of the query and throws when it produces zero or more than one row.</summary>
     /// <returns>The single result row.</returns>
@@ -642,13 +649,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>The single result row.</returns>
     public TResult Single(params ReadOnlySpan<object?> @params)
     {
-        if (Paging.Limit != 2 || !_isPrepared)
-        {
-            Paging.Limit = 2;
-            PrepareCommand(false, CancellationToken.None);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
-        return _dataContext.Single<TResult>(preparedCommand, @params);
+        var preparedCommand = PrepareCardinalityCommand(2, CancellationToken.None);
+        return _dataContext!.Single(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the only row of the query using the default cancellation token, and throws when it produces zero or more than one row.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -661,13 +663,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing the single result row.</returns>
     public Task<TResult> SingleAsync(CancellationToken cancellationToken, params object[] @params)
     {
-        if (Paging.Limit != 2 || !_isPrepared)
-        {
-            Paging.Limit = 2;
-            PrepareCommand(false, cancellationToken);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
-        return _dataContext.SingleAsync<TResult>(preparedCommand, @params, cancellationToken);
+        var preparedCommand = PrepareCardinalityCommand(2, cancellationToken);
+        return _dataContext!.SingleAsync(preparedCommand, @params, cancellationToken);
     }
     /// <summary>Returns the only row of the query, or the default value when it produces no rows; throws when it produces more than one.</summary>
     /// <returns>The single result row, or the default value for the element type when there is none.</returns>
@@ -677,13 +674,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>The single result row, or the default value for the element type when there is none.</returns>
     public TResult? SingleOrDefault(params ReadOnlySpan<object?> @params)
     {
-        if (Paging.Limit != 2 || !_isPrepared)
-        {
-            Paging.Limit = 2;
-            PrepareCommand(false, CancellationToken.None);
-        }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
-        return _dataContext.SingleOrDefault<TResult>(preparedCommand, @params);
+        var preparedCommand = PrepareCardinalityCommand(2, CancellationToken.None);
+        return _dataContext!.SingleOrDefault(preparedCommand, @params);
     }
     /// <summary>Asynchronously returns the only row of the query using the default cancellation token, or the default value when it produces no rows; throws when it produces more than one.</summary>
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
@@ -696,13 +688,28 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing the single result row, or the default value for the element type when there is none.</returns>
     public Task<TResult?> SingleOrDefaultAsync(CancellationToken cancellationToken, params object[] @params)
     {
-        if (Paging.Limit != 2 || !_isPrepared)
+        var preparedCommand = PrepareCardinalityCommand(2, cancellationToken);
+        return _dataContext!.SingleOrDefaultAsync(preparedCommand, @params, cancellationToken);
+    }
+
+    private IPreparedQueryCommand<TResult> PrepareCardinalityCommand(int limit, CancellationToken token)
+    {
+        if (_dataContext is SourceDataContext source)
         {
-            Paging.Limit = 2;
-            PrepareCommand(false, cancellationToken);
+            var command = Clone();
+            command.Paging.Limit = Paging.Limit > 0 ? Math.Min(Paging.Limit, limit) : limit;
+            return source.PrepareSource<TResult>(command, streaming: false, token);
         }
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
-        return _dataContext.SingleOrDefaultAsync<TResult>(preparedCommand, @params, cancellationToken);
+
+        // SQL terminals keep the bounded shape on the command so it can reuse its cached plan.
+        if (Paging.Limit != limit || !_isPrepared)
+        {
+            if (limit == 1)
+                SingleRow = true;
+            Paging.Limit = limit;
+            PrepareCommand(false, token);
+        }
+        return _dataContext!.GetPreparedQueryCommand(this, false, true, token);
     }
     /// <summary>Creates an empty command of the same concrete type, bound to this command's context.</summary>
     /// <returns>A new command used as the clone destination.</returns>
@@ -1315,6 +1322,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> Union<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.
@@ -1331,6 +1341,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> UnionAll<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.
@@ -1347,6 +1360,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> Intersect<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.
@@ -1363,6 +1379,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> IntersectAll<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.
@@ -1379,6 +1398,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> Except<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.
@@ -1395,6 +1417,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> ExceptAll<T>(QueryCommand<T> queryCommand)
     {
         var cmd = (QueryCommand<TResult>)Clone();
+        // Clone drops the execution-only IgnoreColumns flag (see CopyTo); the operand's
+        // wildcard shape is preparation state for this operation, so preserve it (#494).
+        cmd.IgnoreColumns = IgnoreColumns;
         // ResetPreparation clears _from; a typed-CTE source stores its ColumnShape there, so preserve
         // it (as Hint/WithTag do) or the set operation's first operand would lose its source and fail
         // to prepare when that source is not a mapped entity.

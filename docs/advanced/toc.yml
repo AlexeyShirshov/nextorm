@@ -1,11 +1,11 @@
 - name: Global query filters
   href: query-filters.md
+- name: Entity access authorization
+  href: entity-access.md
 - name: Entity Framework Core integration
   href: integration-efcore.md
 - name: Limitations and out-of-scope features
   href: limitations.md
-- name: Migrate from the built-in extreme-row operators
-  href: select-where-extrema-native.md
 - name: "Extensibility"
   href: extensibility.md
 - name: Extensions package (`nextorm.extensions`)
@@ -14,5 +14,7 @@
   href: schema-scaffolding.md
 - name: Discover models for offline migrations
   href: model-migrations.md
+- name: Generated code and IDE navigation
+  href: generated-code.md
 - name: API quick reference
   href: api-reference.md

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>nextorm.mongodb</PackageId>
+    <Title>Nextorm MongoDB provider</Title>
+    <Description>Native MongoDB execution for Nextorm.</Description>
+    <PackageTags>$(PackageTags);mongodb;bson</PackageTags>
+    <PackageValidationBaselineVersion />
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../nextorm.core/nextorm.core.csproj" />
+    <PackageReference Include="MongoDB.Driver" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <None Include="readme.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

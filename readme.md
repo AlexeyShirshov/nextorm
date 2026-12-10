@@ -24,22 +24,25 @@ without requiring an entity class.
 * **Zero materialization** — read directly from a `DbDataReader` or
   [stream JSON or CSV](https://alexeyshirshov.github.io/nextorm/guide/30-streaming-data.html)
   without creating a result object for each row.
-* **Six database engines** — SQLite, SQL Server, PostgreSQL, MySQL, MariaDB, ClickHouse, plus a built-in in-memory provider.
+* **Data source providers** — SQL providers for SQLite, libSQL, SQL Server, PostgreSQL, MySQL,
+  MariaDB, and ClickHouse; document operations for MongoDB; read-only queries for Valkey Search,
+  local CSV and Excel files, and OData v4 services; and a built-in in-memory provider.
 * **PostgreSQL 19** — use [`INSERT … ON CONFLICT DO SELECT`](https://alexeyshirshov.github.io/nextorm/guide/17-insert-statement.html#postgresql-19-insert-or-return-an-existing-row)
   to insert or return an existing row, set `IGNORE NULLS` or `RESPECT NULLS` on supported
   window functions, and export JSON with native `COPY`.
 * **Sharding** — [route reads and writes by shard key](https://alexeyshirshov.github.io/nextorm/guide/35-sharding-and-horizontal-partitioning.html)
   to tables or schemas across database servers.
 * **Vector search** — use the same [`VectorSearch` API](https://alexeyshirshov.github.io/nextorm/guide/36-ai-and-vector-search.html)
-  for nearest-neighbor queries on PostgreSQL with pgvector and SQL Server 2025+, with exact
-  and approximate modes depending on your database setup.
+  for nearest-neighbor queries on PostgreSQL with pgvector, SQL Server 2025+, and
+  [Valkey Search](https://alexeyshirshov.github.io/nextorm/guide/38-valkey-reader.html#find-the-nearest-vectors).
+  Valkey reads from an existing vector index. Exact and approximate search depend on the provider
+  and index setup.
+* **Security audit and access control** — [entity-level CRUD authorization](https://alexeyshirshov.github.io/nextorm/advanced/entity-access.html)
+  and optional process-wide prohibition of raw SQL.
 * **Extensible without forking** — public query components (`IQueryComponent` + `WithComponent`),
   global query filters, value converters, SQL functions, interceptors, custom dialects and renderers.
   No `InternalsVisibleTo`, no translator registry and no global mutable state.
-* **NativeAOT** — enable `PublishAot=true` without a separate compiled model or manual query
-  registration. Representative scenarios are verified for all six database providers on
-  .NET 11 `linux-x64`, and 40 SQLite scenarios also pass on Windows `win-x64`; see the
-  [NativeAOT guide](https://alexeyshirshov.github.io/nextorm/infrastructure/05-nativeaot.html).
+* **NativeAOT** — [publish native binaries](https://alexeyshirshov.github.io/nextorm/infrastructure/05-nativeaot.html) with build-time row materializers.
 
 ## Installation
 
@@ -50,17 +53,24 @@ dotnet add package nextorm.sqlite   # pick one provider
 
 Package Manager Console equivalent: `Install-Package nextorm`.
 
+Choose a provider package for your data source:
+
 | Package | Provider | Driver |
 |---|---|---|
-| `nextorm` | Core engine + in-memory provider | — |
-| `nextorm.sqlite` | SQLite | `Microsoft.Data.Sqlite` |
-| `nextorm.sqlserver` | SQL Server | `Microsoft.Data.SqlClient` |
-| `nextorm.postgres` | PostgreSQL | `Npgsql` |
-| `nextorm.mysql` | MySQL | `MySqlConnector` |
-| `nextorm.mariadb` | MariaDB | `MySqlConnector` |
-| `nextorm.clickhouse` | ClickHouse | `ClickHouse.Driver` |
-| `nextorm.extensions` | Query components: `SelectWhereMin`/`SelectWhereMax`, `SelectGroup`/`SelectGroupHaving` | — |
-| `nextorm.entityframeworkcore` | EF Core integration: `db.CreateNextOrmContext()` over an existing `DbContext` | `Microsoft.EntityFrameworkCore.Relational` |
+| [`nextorm`](https://www.nuget.org/packages/nextorm) | Core engine + [in-memory provider](https://alexeyshirshov.github.io/nextorm/connecting-providers/in-memory.html) | — |
+| [`nextorm.sqlite`](https://www.nuget.org/packages/nextorm.sqlite) | [SQLite](https://alexeyshirshov.github.io/nextorm/connecting-providers/sqlite.html) | [`Microsoft.Data.Sqlite`](https://www.nuget.org/packages/Microsoft.Data.Sqlite) |
+| [`nextorm.libsql`](https://www.nuget.org/packages/nextorm.libsql) | [libSQL](https://alexeyshirshov.github.io/nextorm/connecting-providers/libsql.html): remote SQL or a local replica | [`Turso.Data.Sqlite.Provider`](https://www.nuget.org/packages/Turso.Data.Sqlite.Provider) |
+| [`nextorm.sqlserver`](https://www.nuget.org/packages/nextorm.sqlserver) | [SQL Server](https://alexeyshirshov.github.io/nextorm/connecting-providers/sqlserver.html) | [`Microsoft.Data.SqlClient`](https://www.nuget.org/packages/Microsoft.Data.SqlClient) |
+| [`nextorm.postgres`](https://www.nuget.org/packages/nextorm.postgres) | [PostgreSQL](https://alexeyshirshov.github.io/nextorm/connecting-providers/postgres.html) | [`Npgsql`](https://www.nuget.org/packages/Npgsql) |
+| [`nextorm.mysql`](https://www.nuget.org/packages/nextorm.mysql) | [MySQL](https://alexeyshirshov.github.io/nextorm/connecting-providers/mysql.html) | [`MySqlConnector`](https://www.nuget.org/packages/MySqlConnector) |
+| [`nextorm.mariadb`](https://www.nuget.org/packages/nextorm.mariadb) | [MariaDB](https://alexeyshirshov.github.io/nextorm/connecting-providers/mariadb.html) | [`MySqlConnector`](https://www.nuget.org/packages/MySqlConnector) |
+| [`nextorm.clickhouse`](https://www.nuget.org/packages/nextorm.clickhouse) | [ClickHouse](https://alexeyshirshov.github.io/nextorm/connecting-providers/clickhouse.html) | [`ClickHouse.Driver`](https://www.nuget.org/packages/ClickHouse.Driver) |
+| [`nextorm.mongodb`](https://www.nuget.org/packages/nextorm.mongodb) | [MongoDB](https://alexeyshirshov.github.io/nextorm/connecting-providers/mongodb.html): basic document operations | [`MongoDB.Driver`](https://www.nuget.org/packages/MongoDB.Driver) |
+| [`nextorm.valkey`](https://www.nuget.org/packages/nextorm.valkey) | [Valkey](https://alexeyshirshov.github.io/nextorm/connecting-providers/valkey.html): read through an existing Search index | [`Valkey.Glide`](https://www.nuget.org/packages/Valkey.Glide) |
+| [`nextorm.file`](https://www.nuget.org/packages/nextorm.file) | [Files](https://alexeyshirshov.github.io/nextorm/connecting-providers/file.html): read local CSV and Excel worksheets | No external driver |
+| [`nextorm.web`](https://www.nuget.org/packages/nextorm.web) | [OData v4](https://alexeyshirshov.github.io/nextorm/connecting-providers/web.html): read from a web service | [`Microsoft.OData.Core`](https://www.nuget.org/packages/Microsoft.OData.Core) |
+| [`nextorm.extensions`](https://www.nuget.org/packages/nextorm.extensions) | [Query components](https://alexeyshirshov.github.io/nextorm/advanced/extensions-package.html): `SelectWhereMin`/`SelectWhereMax`, `SelectGroup`/`SelectGroupHaving` | — |
+| [`nextorm.entityframeworkcore`](https://www.nuget.org/packages/nextorm.entityframeworkcore) | [EF Core integration](https://alexeyshirshov.github.io/nextorm/advanced/integration-efcore.html): `db.CreateNextOrmContext()` over an existing `DbContext` | [`Microsoft.EntityFrameworkCore.Relational`](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore.Relational) |
 
 ## Quick start
 
@@ -100,119 +110,46 @@ Already have a database? [Generate models and a repository context from its
 schema](https://alexeyshirshov.github.io/nextorm/getting-started/05-existing-database.html)
 with the separate Nextorm scaffolding tool.
 
-## Query reuse
-
-Avoid rebuilding a query plan on every execution in two independent ways: the **implicit plan cache**
-(used automatically by the terminal methods) and the explicit
-preparation methods `PrepareBuffered()` and `PrepareStreaming()`, which return separate interfaces.
-They differ in cost, lifetime and thread-safety rules — see
-[Query reuse: cache vs Prepare](https://alexeyshirshov.github.io/nextorm/engine/03-plan-cache-and-reuse.html).
-
-## Extensibility
-
-Extensibility is a first-class part of the design, not a set of internal escape hatches. Every hook
-is public and usable from a separate assembly — there is no `InternalsVisibleTo`, no translator
-registry and no global mutable state.
-
-- **Query components (structural operators).** Implement
-  [`IQueryComponent`](https://alexeyshirshov.github.io/nextorm/advanced/extensibility.html#extending-query-construction-with-query-components)
-  and attach it with `WithComponent`. A component validates itself in `Prepare`, contributes SQL
-  structure in `BuildQuery` and carries a descriptor that participates in the plan key, so a warm
-  plan-cache hit does not rebuild it. The
-  [`nextorm.extensions`](https://alexeyshirshov.github.io/nextorm/advanced/extensions-package.html)
-  package is built entirely on this surface:
-
-  ```csharp
-  using NextORM.Extensions;
-
-  var leaders = dataContext.From<Player>()
-                           .SelectWhereMax(p => p.Score, groupBy: p => p.TeamId)
-                           .Select(p => new { p.Id, p.TeamId, p.Score });
-  ```
-
-  `SelectWhereMax`/`SelectWhereMin` and `SelectGroup`/`SelectGroupHaving` are ordinary components —
-  your own package can add operators the same way, with the same plan cache and parameter binding.
-
-- **Configuration hooks** — global query filters (tenant isolation, soft delete), value converters,
-  naming conventions, `[SqlFunction]` declarations and query/connection interceptors.
-- **Custom dialects and renderers** — subclass a provider context and its dialect
-  when the emitted SQL itself must change.
-
-The complete guide — which hook to choose, who calls it and when, and a working example for each —
-is [Extensibility](https://alexeyshirshov.github.io/nextorm/advanced/extensibility.html).
-
 ## NativeAOT
 
-Native binaries run against SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, and ClickHouse on
-`net11.0` (`linux-x64`); Windows x64 (`win-x64`) is also verified with 40 SQLite scenarios.
-Server providers have not been verified on Windows in that run.
-Native-versus-JIT checks cover representative scenarios, including
-writes, bulk insert, raw SQL row mapping, streaming, and eager loading. The EF Core bridge
-requires JIT. See the [NativeAOT guide](https://alexeyshirshov.github.io/nextorm/infrastructure/05-nativeaot.html)
-for the tested scope, JSON serialization requirements, and limitations.
-
-Row materializers are generated at build time for every projection type in the assembly — named
-types, record DTOs and anonymous types alike — so a prepared query keeps compiled-class
-materialization under AOT instead of falling back to the expression interpreter.
-
-That is the lightest AOT migration contract among the compared libraries. EF Core needs a compiled model
-plus interceptor-based query precompilation and rejects dynamically composed queries; Dapper needs
-`Dapper.AOT` with `[module: DapperAot]`, an `InterceptorsNamespaces` opt-in and statically known SQL;
-linq2db does not officially support NativeAOT. On a 13 GB SQLite reporting app nextorm published natively
-with no source changes — 8.2 MB binary, 0.12 s, 30 MB RSS — against EF Core's 17.3 MB, 0.23 s and 42 MB
-after two code-generation workarounds (Dapper.AOT reaches 3.5 MB and 0.12 s only with hand-written SQL).
-The reference app ships in the repository:
-[`examples/nextorm.examples.oc-report`](https://github.com/AlexeyShirshov/nextorm/tree/main/examples/nextorm.examples.oc-report).
+Publish with `PublishAot=true` without a separate compiled model or manual query registration.
+See the [NativeAOT guide](https://alexeyshirshov.github.io/nextorm/infrastructure/05-nativeaot.html) for verified providers,
+platforms, and limitations (EF Core integration requires JIT).
 
 ## Benchmarks
 
 <!-- benchmarks:conditions:start -->
-Benchmark conditions: provider SQLite (`Microsoft.Data.Sqlite`); async queries; each cell is the fastest
-method for that ORM in the linked report. Machine: AMD EPYC 7763 (4 logical / 2 physical cores), .NET 11.0.0,
-BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`). End-to-end suites run on
-**1.0.11-180-g353e44bb8cf0**. Each method name links to its BenchmarkDotNet report, and the **Code** column
-links to the benchmark source in this repository — the exact code behind the row. The last twelve rows are the
-basic-feature scenarios (Category A in the [comparison
-article](https://alexeyshirshov.github.io/nextorm/comparisons/benchmarks.html)): Nextorm through `Prepare()`
-against the compiled form of EF Core and linq2db and raw Dapper, ten queries per iteration, so each cell there
-is the per-query mean. Those rows come from the Category A suite run on **1.0.11-180-g353e44bb8cf0**.
+SQLite async queries (`Microsoft.Data.Sqlite`), fastest method per ORM. AMD EPYC 9V74 (4 logical / 2 physical
+cores), .NET 11.0.1, BenchmarkDotNet 0.15.8 (`ShortRun` + `InProcessEmitToolchain`). End-to-end suites run on
+**1.1.4-31-ga084001619f7**. Category A suite run on **1.1.4-31-ga084001619f7** (prepared Nextorm, compiled EF
+Core/linq2db, raw Dapper; mean per query). Network batch: two PostgreSQL TCP reads, total mean (Nextorm/Dapper
+batched, linq2db/EF Core separate).
 <!-- benchmarks:conditions:end -->
 
 <!-- benchmarks:e2e:start -->
 | Method | Nextorm | Dapper | linq2db | EF Core | Code |
 |---|:---:|:---:|:---:|:---:|---|
-| [Data fetch](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkIteration-report-github.md) | **10.84 μs** | 15.58 μs | 16.09 μs | 37.37 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkIteration.cs#L17) |
-| [Wide data fetch](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkLargeIteration-report-github.md) | **9.174 ms** | 10.060 ms | 10.089 ms | 10.760 ms | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkLargeIteration.cs#L24) |
-| [Where](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkWhere-report-github.md) | **926.9 μs** | 1,380.7 μs | 1,435.0 μs | 3,483.3 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkWhere.cs#L20) |
-| [Simulate work](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSimulateWork-report-github.md) | **9.798 ms** | 28.039 ms | 403.092 ms | 110.002 ms | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkSimulteWork.cs#L17) |
-| [Any](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkAny-report-github.md) | **963.9 μs** | 1,405.7 μs | 1,541.9 μs | 3,763.1 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkAny.cs#L17) |
-| [FirstOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFirst-report-github.md) | **94.22 μs** | 145.89 μs | 373.64 μs | 360.43 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFirst.cs#L17) |
-| [SingleOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSingle-report-github.md) | **93.72 μs** | 143.72 μs | 381.34 μs | 361.35 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkSingle.cs#L17) |
-| [CASE WHEN](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **9.53 μs** | 14.66 μs | 15.32 μs | 37.10 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L398) |
-| [CTE](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **10.26 μs** | 22.40 μs | 23.11 μs | — | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L618) |
-| [SELECT DISTINCT](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **11.62 μs** | 18.33 μs | 18.40 μs | 43.19 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L359) |
-| [EXCEPT](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **11.52 μs** | 18.37 μs | 21.92 μs | 47.48 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L718) |
-| [IN-list](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **12.91 μs** | 19.15 μs | 47.14 μs | 67.29 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L511) |
-| [INTERSECT](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **10.77 μs** | 17.04 μs | 20.49 μs | 44.93 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L683) |
-| [4-table join](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **13.91 μs** | 27.87 μs | 25.39 μs | 51.68 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L315) |
-| [LEFT JOIN](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **13.41 μs** | 21.41 μs | 21.85 μs | 46.40 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L275) |
-| [Recursive CTE](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **12.83 μs** | 26.66 μs | 28.14 μs | — | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L647) |
-| [String functions](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **9.34 μs** | 14.56 μs | 15.30 μs | 36.74 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L437) |
-| [UDF](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **9.51 μs** | 14.91 μs | 15.47 μs | 36.45 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L757) |
-| [Window functions](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **15.36 μs** | 32.84 μs | 34.73 μs | — | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L558) |
+| [Data fetch](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkIteration-report-github.md) | **10.07 μs** | 13.09 μs | 13.39 μs | 26.32 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkIteration.cs#L17) |
+| [Wide data fetch](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkLargeIteration-report-github.md) | **7.276 ms** | 7.950 ms | 8.117 ms | 8.589 ms | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkLargeIteration.cs#L24) |
+| [Where](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkWhere-report-github.md) | **858.7 μs** | 1,083.8 μs | 1,189.5 μs | 2,328.8 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkWhere.cs#L20) |
+| [Simulate work](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSimulateWork-report-github.md) | **7.598 ms** | 20.057 ms | 224.754 ms | 76.036 ms | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkSimulteWork.cs#L17) |
+| [Any](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkAny-report-github.md) | **891.0 μs** | 1,173.4 μs | 1,257.8 μs | 2,492.7 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkAny.cs#L17) |
+| [FirstOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFirst-report-github.md) | **89.51 μs** | 119.31 μs | 206.61 μs | 238.84 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFirst.cs#L17) |
+| [SingleOrDefault](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkSingle-report-github.md) | **90.41 μs** | 116.43 μs | 210.63 μs | 242.43 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkSingle.cs#L17) |
+| [CASE WHEN](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **9.03 μs** | 12.22 μs | 12.59 μs | 24.21 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L398) |
+| [CTE](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **9.54 μs** | 16.79 μs | 16.86 μs | — | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L618) |
+| [SELECT DISTINCT](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **10.24 μs** | 13.51 μs | 13.44 μs | 26.19 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L359) |
+| [EXCEPT](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **10.54 μs** | 14.65 μs | 16.37 μs | 28.86 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L718) |
+| [IN-list](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **11.30 μs** | 13.53 μs | 24.08 μs | 36.99 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L511) |
+| [INTERSECT](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **9.79 μs** | 13.58 μs | 15.32 μs | 27.93 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L683) |
+| [4-table join](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **12.42 μs** | 21.14 μs | 19.00 μs | 33.15 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L315) |
+| [LEFT JOIN](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **11.50 μs** | 16.94 μs | 16.97 μs | 29.06 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L275) |
+| [Recursive CTE](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **11.29 μs** | 17.97 μs | 18.98 μs | — | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L647) |
+| [String functions](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **8.90 μs** | 11.88 μs | 12.60 μs | 24.09 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L437) |
+| [UDF](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **8.90 μs** | 11.91 μs | 12.49 μs | 23.97 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L757) |
+| [Window functions](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBenchmarkFeaturesFair-report-github.md) | **12.83 μs** | 21.11 μs | 21.80 μs | — | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Sqlite/SqliteBenchmarkFeaturesFair.cs#L558) |
+| [Batch execution (network)](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) | 172.3 μs | **169.9 μs** | 350.7 μs | 377.8 μs | [code](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/nextorm.benchmark/Batch/BatchExecutionBenchmark.cs#L23) |
 <!-- benchmarks:e2e:end -->
-
-### Prepared batch execution
-
-Nextorm prepares the batch once, then reads and buffers two rows by primary key per execution.
-The measurements exclude the one-time `Prepare()` call.
-
-<!-- benchmarks:prepared-batch:start -->
-| Database | Mean per batch | Allocated per batch | Benchmark report |
-|---|---:|---:|---|
-| SQLite (in-memory) | 4.178 μs | 3.09 KB | [2026-11-30](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.SqliteBatchExecutionBenchmark-report-github.md) |
-| PostgreSQL (TCP) | 462.3 μs | 3.06 KB | [2026-11-30](https://github.com/AlexeyShirshov/nextorm/blob/main/benchmarks/BenchmarkDotNet.Artifacts/results/NextORM.Benchmark.PostgresBatchExecutionBenchmark-report-github.md) |
-<!-- benchmarks:prepared-batch:end -->
 
 The full comparison — capabilities and benchmarks, with methodology — is in the
 [docs](https://alexeyshirshov.github.io/nextorm/comparisons/).
@@ -221,6 +158,11 @@ The full comparison — capabilities and benchmarks, with methodology — is in 
 
 Stable. The packages target .NET 10 and .NET 11. Package validation checks public API compatibility
 against a published baseline.
+
+<!-- test-summary:start -->
+[CI tests](https://github.com/AlexeyShirshov/nextorm/actions/runs/48373787128) for commit `a084001619f7`: **15,265 unit and component tests** and **9,048 integration tests** passed.
+Live integration tests passed on **6 database engines** across **10 version configurations**: ClickHouse 25.8 and 25.9, MariaDB 11.4, MySQL 8.4, PostgreSQL 17, 18 and 19, SQLite, and SQL Server 2022 and 2025.
+<!-- test-summary:end -->
 
 ## Contributing
 

@@ -30,6 +30,7 @@ internal static class SqlMutationBuilder
     /// <param name="capture">Records planner-owned placeholders for an eligible plain VALUES batch step.</param>
     /// <param name="conflictPredicateSql">The translated conflict action condition, without the WHERE keyword.</param>
     /// <param name="conflictParameters">The parameters bound by the conflict action condition.</param>
+    /// <param name="returningAliases">Optional names for the projected columns of a PostgreSQL INSERT CTE.</param>
     /// <returns>The rendered SQL and the parameters it references.</returns>
     internal static (string Sql, List<Parameter> Parameters) MakeInsert(
         ISqlDialect dialect,
@@ -45,7 +46,8 @@ internal static class SqlMutationBuilder
         IEntityMetadataProvider? metadataProvider = null,
         SqlParameterTemplateCapture? capture = null,
         string? conflictPredicateSql = null,
-        IReadOnlyList<Parameter>? conflictParameters = null)
+        IReadOnlyList<Parameter>? conflictParameters = null,
+        IReadOnlyList<string?>? returningAliases = null)
     {
         var parameters = new List<Parameter>();
         var lowering = MutationParameterLowering.For(dialect, renderKind);
@@ -70,12 +72,21 @@ internal static class SqlMutationBuilder
                 writer.Append(SqlKeywords.Of(keywordCase, " as ")).Append(DefaultAliasProvider.GetAliasName(1));
 
             var returningColumns = RenderReturningColumns(dialect, quoteIdentifiers, namingConvention, command, command.MappingVariant, metadataProvider);
+            if (returningAliases is not null && returningColumns is not null)
+            {
+                var aliased = new string[returningColumns.Count];
+                for (var i = 0; i < aliased.Length; i++)
+                    aliased[i] = returningAliases[i] is { } alias
+                        ? returningColumns[i] + SqlKeywords.Of(keywordCase, " as ") + dialect.QuoteIdentifier(alias)
+                        : returningColumns[i];
+                returningColumns = aliased;
+            }
 
             SqlParameterTemplateRecorder? recorder = null;
             if (command.Source is not null)
                 RenderSourceInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, sourceSql, sourceParameters, parameters, keywordCase, overrideIdentity, emitConflictDoNothing, captureInto, metadataProvider, conflictPredicateSql);
             else if (command.Columns.Count == 0 && command.DynamicColumns is null)
-                RenderDefaultValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, keywordCase, captureInto, metadataProvider, conflictPredicateSql);
+                RenderDefaultValuesInsert(writer, dialect, quoteIdentifiers, namingConvention, command, returningColumns, keywordCase, emitConflictDoNothing, captureInto, metadataProvider, conflictPredicateSql);
             else
             {
                 // Captured offsets describe this writer, not a later batch or identity wrapper.
@@ -163,6 +174,7 @@ internal static class SqlMutationBuilder
         InsertCommand command,
         IReadOnlyList<string>? returningColumns,
         KeywordCase keywordCase,
+        bool emitConflictDoNothing,
         OutputIntoClause? captureInto,
         IEntityMetadataProvider? metadataProvider,
         string? conflictPredicateSql)
@@ -173,6 +185,9 @@ internal static class SqlMutationBuilder
         AppendOutputClauses(writer, dialect, quoteIdentifiers, namingConvention, command.OutputInto, returningColumns, deleted: false, keywordCase, captureInto, command.MappingVariant, metadataProvider);
 
         writer.Append(dialect.MakeDefaultValues(keywordCase));
+
+        if (emitConflictDoNothing)
+            writer.Append(dialect.MakeOnConflictDoNothing(keywordCase));
 
         AppendInsertConflictSelect(writer, dialect, quoteIdentifiers, namingConvention, command, keywordCase, metadataProvider, conflictPredicateSql);
 
@@ -1705,7 +1720,8 @@ internal static class SqlMutationBuilder
             return;
         }
 
-        var placeholder = dialect.MakeParam(name);
+        var token = dialect.MakeParam(name);
+        var placeholder = dialect is SqlDialectBase provider ? provider.FormatValueParameter(token, finalValue) : token;
         if (recorder is not null)
         {
             recorder.AdvanceTo(writer.Length);

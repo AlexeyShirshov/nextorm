@@ -32,6 +32,16 @@ internal static class PostgresTestContext
         new(PlaceholderConnectionString, new DataContextBuilder());
 
     /// <summary>
+    /// Creates a context that carries an entity-access interceptor, for the SQL-generation tests that
+    /// must observe the authorization ordering without opening a connection (a denial is decided before
+    /// any provider preparation or source enumeration).
+    /// </summary>
+    /// <param name="policy">The policy to register.</param>
+    /// <returns>A context using the placeholder connection string.</returns>
+    public static PostgresDataContext CreateWithInterceptor(IEntityAccessPolicy policy) =>
+        new(PlaceholderConnectionString, new DataContextBuilder().AddEntityAccessPolicy(policy));
+
+    /// <summary>
     /// Creates a version-aware PostgreSQL context. <typeparamref name="TMarker"/> selects the concrete
     /// context type: the server version is immutable per concrete context type (the plan cache is keyed
     /// by the context type), so every distinct version needs a distinct marker type. Reusing one marker

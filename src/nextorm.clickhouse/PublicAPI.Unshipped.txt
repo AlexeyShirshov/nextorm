@@ -1,7 +1,4 @@
 #nullable enable
-NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
-
 *REMOVED*override NextORM.ClickHouse.ClickHouseDialect.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*override NextORM.ClickHouse.ClickHouseDialect.SupportsSelectWhereMinMax.get -> bool
 NextORM.ClickHouse.ClickHouseMigrationHistory

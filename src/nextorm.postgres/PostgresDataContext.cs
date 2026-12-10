@@ -113,6 +113,8 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
 
     internal override bool SupportsOrderedVariantBatch => true;
 
+    internal override string OrderedDeferredTableSchema => "pg_temp";
+
     /// <summary>
     /// PostgreSQL <c>time</c> is a true time of day and the driver surfaces it as
     /// <see cref="TimeSpan"/> with microsecond precision, so the projection is supported.
@@ -516,6 +518,8 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
     /// <returns>The number of rows written.</returns>
     int IBulkInsertExecutor.BulkInsert(BulkInsertCommand command)
     {
+        DemandBulkInsertAccess(command);
+
         var rows = command.SyncRows
             ?? throw new InvalidOperationException("BulkInsert is synchronous but the source is async; use BulkInsertAsync instead.");
 
@@ -531,6 +535,8 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
     /// <returns>A task producing the number of rows written.</returns>
     async Task<int> IBulkInsertExecutor.BulkInsertAsync(BulkInsertCommand command, CancellationToken cancellationToken)
     {
+        DemandBulkInsertAccess(command);
+
         var rows = command.AsyncRows ?? new SyncToAsyncEnumerable<object?[]>(command.SyncRows!);
         var copyCommand = PrepareNativeCopy(command, out var chunkSize);
         using var deadline = BulkInsertDeadline.Start(command.Timeout, cancellationToken);
@@ -790,6 +796,8 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
         if (schema.Contains('\0') || table.Contains('\0'))
             throw new ArgumentException("COPY relation names cannot contain NUL characters.");
 
+        CheckRawSqlAllowed();
+        DemandOpaqueEntityAccess();
         await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
         var connection = (NpgsqlConnection)GetConnection();
         if (connection.PostgreSqlVersion.Major < 19)
@@ -849,6 +857,8 @@ public class PostgresDataContext : DataContext, IBulkInsertExecutor, IBulkInsert
         if (schema.Contains('\0') || table.Contains('\0'))
             throw new ArgumentException("COPY relation names cannot contain NUL characters.");
 
+        CheckRawSqlAllowed();
+        DemandOpaqueEntityAccess();
         await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
         var connection = (NpgsqlConnection)GetConnection();
         if (connection.PostgreSqlVersion.Major < minimumMajor)

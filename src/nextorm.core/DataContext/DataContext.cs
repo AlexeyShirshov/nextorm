@@ -14,7 +14,7 @@ namespace NextORM.Core;
 /// commands. Providers derive from it and supply the SQL dialect, the connection factory and
 /// parameter creation.
 /// </summary>
-public abstract class DataContext : IDataContext, IConnectionManager, ITransactionManager, IRoutedTransactionManager, IMutationExecutor, IBulkInsertExecutor, IBatchExecutor
+public abstract class DataContext : IDataContext, IConnectionManager, ITransactionManager, IRoutedTransactionManager, IMutationExecutor, IGrantedMutationExecutor, IBulkInsertExecutor, IBatchExecutor
 {
     private bool _disposed;
     private readonly ContextEnvironment _environment;
@@ -48,6 +48,16 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private readonly TerminalPlanCache _terminalPlans = new();
     private readonly JsonRowWriterCache _jsonRowWriters;
 
+    internal IQueryPreparationInterceptor[] PreparationInterceptors { get; }
+
+    internal PreparationMetrics? BeginPreparationMetrics()
+        => PreparationInterceptors.Length == 0 ? null : new(PreparationInterceptors);
+
+    // Four-argument interface dispatch is synchronous. Pass the outer scope to the base
+    // implementation without changing the public signature or bypassing reimplementations.
+    [ThreadStatic]
+    private static (DataContext? Context, QueryCommand? Command, PreparationMetrics? Metrics) _terminalPreparation;
+
     /// <summary>
     /// Creates a context from builder options (logger factory, mapping mode, naming convention and
     /// identifier quoting). The connection is created lazily by the provider on first use.
@@ -67,6 +77,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <param name="providedConnection">An already-created connection owned by the caller, or <see langword="null"/>.</param>
     /// <param name="optionsBuilder">The options collected from <c>DataContextBuilder</c>.</param>
     protected DataContext(string? connectionString, DbConnection? providedConnection, DataContextBuilder optionsBuilder)
+        : this(connectionString, providedConnection, optionsBuilder, logConnectionString: true)
+    {
+    }
+
+    internal DataContext(string? connectionString, DbConnection? providedConnection, DataContextBuilder optionsBuilder, bool logConnectionString)
     {
         ArgumentNullException.ThrowIfNull(optionsBuilder);
 
@@ -86,6 +101,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         EntityVariantResolver = optionsBuilder.EntityVariantResolver;
 
         QueryCacheEnabled = optionsBuilder.QueryCacheEnabled;
+        if (this is not SourceDataContext)
+        {
+            Interlocked.CompareExchange(ref _rawSqlPolicy, RawSqlAllowed, RawSqlUnconfigured);
+            FreezeEntityAccessPolicies();
+        }
 
         // The context-wide default eager-load strategy is snapshotted here; it never mutates a
         // static/global value, so two contexts can carry different defaults concurrently.
@@ -98,14 +118,15 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         // Interceptors are created once and shared with every axis, so a per-instance
         // AddInterceptor is visible to the connection, planning and execution paths alike.
-        _interceptors = new InterceptorHooks(optionsBuilder.QueryInterceptors, optionsBuilder.ConnectionInterceptors);
+        _interceptors = new InterceptorHooks(optionsBuilder.QueryInterceptors, optionsBuilder.ConnectionInterceptors, optionsBuilder.EntityAccessPolicies);
+        PreparationInterceptors = optionsBuilder.PreparationInterceptors;
 
         // The connection axis owns the connection state machine; the provider keeps its two hooks on
         // the context and they are passed in as delegates (bound here, never invoked during
         // construction). `connectionString`/`providedConnection` differ in ownership: the context
         // disposes only the connection it creates from the string.
         _connectionHooks = new ConnectionHooks(CreateDbConnection, OnConnectionCreated);
-        _connectionLogging = new LoggingOptions(_environment.Logger, LogSensitiveData: _environment.LogSensitiveData);
+        _connectionLogging = new LoggingOptions(_environment.Logger, LogSensitiveData: logConnectionString && _environment.LogSensitiveData);
         _topologies = optionsBuilder.Topologies;
         _routes = optionsBuilder.Routes;
 
@@ -237,6 +258,14 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// the sticky <see cref="QueryCommand.Cache"/> flag on a shared command.
     /// </summary>
     public bool QueryCacheEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Fills default-valued writable properties of reference-type entities from active equality
+    /// query filters before INSERT and bulk INSERT. Defaults to <see langword="false"/>.
+    /// With this option enabled, preparing a write can modify the supplied entities, even if
+    /// validation or execution later fails. Non-default values still undergo normal validation.
+    /// </summary>
+    public bool FillInsertValuesFromQueryFilters { get; set; }
 
     // Late-bound provider hooks: only the delegates are created in the constructor, never the values.
     private ISqlDialect GetDialect() => Dialect;
@@ -812,7 +841,25 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <param name="cancellationToken">Token used to cancel preparation.</param>
     /// <returns>The prepared command, ready to execute.</returns>
     public IPreparedQueryCommand<TResult> GetPreparedQueryCommand<TResult>(QueryCommand<TResult> queryCommand, bool createEnumerator, bool storeInCache, CancellationToken cancellationToken)
-        => GetPreparedQueryCommand(queryCommand, createEnumerator, storeInCache, PreparedCommandCache.Connection, streamingRows: false, cancellationToken);
+    {
+        if (this is SourceDataContext source)
+            return source.PrepareSource<TResult>(queryCommand, createEnumerator, cancellationToken);
+
+        var scope = _terminalPreparation;
+        if (!ReferenceEquals(scope.Context, this) || !ReferenceEquals(scope.Command, queryCommand))
+            return GetPreparedQueryCommand(queryCommand, createEnumerator, storeInCache, PreparedCommandCache.Connection, streamingRows: false, cancellationToken);
+
+        // Claim once. A nested preparation must not inherit the outer queue or its span ownership.
+        _terminalPreparation = default;
+        RequireNoBatchOutputSource(queryCommand);
+        if (!queryCommand.HasTemporarySource())
+            return _planner.PrepareTerminal(queryCommand, storeInCache && QueryCacheEnabled, cancellationToken, scope.Metrics, createEnumerator);
+
+        var sources = new List<ITemporarySource>();
+        queryCommand.CollectTemporarySources(sources);
+        return GetPreparedTemporaryTableCommand(queryCommand, sources, createEnumerator, PreparedCommandCache.Connection,
+            cancellationToken, terminalOwnsPreparation: true, terminalMetrics: scope.Metrics);
+    }
 
     /// <summary>
     /// Prepares a non-generic command through the boxed row path. The runtime
@@ -851,7 +898,20 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private IPreparedQueryCommand<TResult> GetPreparedQueryCommand<TResult>(QueryCommand<TResult> queryCommand, bool createEnumerator, bool storeInCache, PreparedCommandCache cache, bool streamingRows, CancellationToken cancellationToken)
     {
+        if (this is SourceDataContext source)
+            return source.PrepareSource<TResult>(queryCommand, createEnumerator, cancellationToken);
+
         RequireNoBatchOutputSource(queryCommand);
+
+        // A deferred bulk-insert CTE cannot bake in a composition-time grant or executing-context row
+        // filters: always return a deferred handle so the executing context authorizes and binds filters
+        // before any DB effect. When prepared on a context without an entity access interceptor, capture
+        // a preparation-time source snapshot to preserve INT-C6 without re-enumerating at execution.
+        if (queryCommand.HasDeferredBulkCte)
+        {
+            var snapshots = HasEntityAccessPolicy ? null : queryCommand.CaptureDeferredBulkCteSnapshots();
+            return new DeferredBulkCteQueryCommand<TResult>(queryCommand, createEnumerator, streamingRows, snapshots);
+        }
 
         // The check is allocation-free and false for every ordinary query, so the common preparation
         // path only pays a few branches.
@@ -867,6 +927,90 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         return _planner.GetPreparedQueryCommand(queryCommand, createEnumerator, (storeInCache && cache != PreparedCommandCache.None) && QueryCacheEnabled, cache, false, streamingRows, cancellationToken);
     }
 
+    internal IPreparedQueryCommand<TResult> PrepareTerminal<TResult>(QueryCommand<TResult> command, CancellationToken token, PreparationMetrics? metrics)
+    {
+        // A terminal prepares and executes in the same call, so the planner can demand the complete
+        // access decision before it materializes a deferred bulk-insert source, and this execution
+        // consumes that execution-local grant. The public and explicit prepared-plan entries return a
+        // deferred handle instead, which re-prepares and re-demands on every actual execution.
+        if (command.HasDeferredBulkCte)
+        {
+            if (command.HasTemporarySource())
+            {
+                var tempTables = new List<ITemporarySource>();
+                command.CollectTemporarySources(tempTables);
+                return GetPreparedTemporaryTableCommand(command, tempTables, createEnumerator: false,
+                    PreparedCommandCache.None, token, terminalOwnsPreparation: true, terminalMetrics: metrics);
+            }
+            return _planner.PrepareTerminal(command, storeInCache: false, token, metrics, createEnumerator: false);
+        }
+
+        var previous = _terminalPreparation;
+        _terminalPreparation = (this, command, metrics);
+        try
+        {
+            return ((IQueryPlanner)this).GetPreparedQueryCommand(command, false, true, token);
+        }
+        finally
+        {
+            _terminalPreparation = previous;
+        }
+    }
+
+    /// <summary>
+    /// Builds one execution-local, uncached plan for a deferred bulk-insert CTE on this context. The
+    /// planner demands the complete access requirements before it renders the CTE body, so the caller's
+    /// source is materialized only after the decision for this execution and every later execution of
+    /// the same composed query prepares a fresh plan and asks again.
+    /// </summary>
+    /// <typeparam name="TResult">The projected result type.</typeparam>
+    /// <param name="command">The composed query carrying the deferred CTE.</param>
+    /// <param name="createEnumerator">Whether the execution needs a streaming enumerator.</param>
+    /// <param name="streamingRows">Whether the row projection needs the streaming mapper.</param>
+    /// <param name="bulkCteSnapshots">Optional preparation-time snapshots captured on an unguarded context.</param>
+    /// <returns>The execution-local prepared plan.</returns>
+    internal IPreparedQueryCommand<TResult> PrepareDeferredBulkCteExecution<TResult>(QueryCommand<TResult> command,
+        bool createEnumerator, bool streamingRows, IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null)
+    {
+        var prepared = (DbPreparedQueryCommand<TResult>)_planner.GetPreparedQueryCommand(command, createEnumerator,
+            storeInCache: false, PreparedCommandCache.None, sequentialAccess: false,
+            streamingRowsRequested: streamingRows, suppressLobLocator: false, CancellationToken.None,
+            deferBulkBodyMaterialization: command.HasTemporarySource(), bulkCteSnapshots: bulkCteSnapshots);
+        AttachTemporarySourceBatch(command, prepared, bulkCteSnapshots);
+        return prepared;
+    }
+
+    /// <summary>Boxed counterpart of <see cref="PrepareDeferredBulkCteExecution{TResult}"/>.</summary>
+    /// <param name="command">The composed runtime-typed query carrying the deferred CTE.</param>
+    /// <param name="createEnumerator">Whether the execution needs a streaming enumerator.</param>
+    /// <param name="bulkCteSnapshots">Optional preparation-time snapshots captured on an unguarded context.</param>
+    /// <returns>The execution-local boxed prepared plan.</returns>
+    internal IPreparedQueryCommand<object?> PrepareDeferredBulkCteExecution(QueryCommand command, bool createEnumerator,
+        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null)
+    {
+        var prepared = (DbPreparedQueryCommand<object?>)_planner.GetObjectPreparedQueryCommand(command, createEnumerator,
+            storeInCache: false, PreparedCommandCache.None, CancellationToken.None,
+            deferBulkBodyMaterialization: command.HasTemporarySource(), bulkCteSnapshots: bulkCteSnapshots);
+        AttachTemporarySourceBatch(command, prepared, bulkCteSnapshots);
+        return prepared;
+    }
+
+    /// <summary>
+    /// Attaches the lazy temporary-source create/read batch to a deferred bulk-insert execution plan.
+    /// A temporary source only exists inside the executing session, so the deferred branch must mirror
+    /// the ordinary temporary-source preparation instead of returning the read plan alone.
+    /// </summary>
+    private void AttachTemporarySourceBatch<TResult>(QueryCommand command, DbPreparedQueryCommand<TResult> prepared,
+        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null)
+    {
+        if (!command.HasTemporarySource())
+            return;
+
+        var tempTables = new List<ITemporarySource>();
+        command.CollectTemporarySources(tempTables);
+        prepared.PendingBatch = BuildTemporaryTableBatch(command, tempTables, prepared.InvocationGrant, bulkCteSnapshots);
+    }
+
     /// <summary>
     /// A batch capture source is a table variable that only exists inside the batch that declared and
     /// populated it (<c>DECLARE @t TABLE (...); DML OUTPUT ... INTO @t</c>). Rendering or executing a
@@ -879,6 +1023,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <exception cref="NotSupportedException">The command reads a batch output source.</exception>
     private static void RequireNoBatchOutputSource(QueryCommand queryCommand)
     {
+        if (queryCommand.HasForeignBatchTableVariable(null))
+            throw new NotSupportedException("A batch table variable cannot be read outside its owning batch.");
+
         if (ReadsBatchOutputSource(queryCommand.From))
             ThrowStandaloneBatchOutputSource();
 
@@ -938,9 +1085,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         var temporarySource = query.From?.TemporarySource is not null ? query.From : null;
         var command = CloneForJsonStream(query, temporarySource, jsonShapeMode: false);
-        var prepared = (DbPreparedQueryCommand<TResult>)GetPreparedQueryCommand(
-            command, createEnumerator: false, storeInCache: false, cache: PreparedCommandCache.None,
-            streamingRows: false, cancellationToken);
+        var prepared = PrepareJsonOrCopyCommand(command, PreparedCommandCache.None, cancellationToken);
         return _executor.CopyQuery(prepared, parameters, copy, cancellationToken);
     }
 
@@ -984,8 +1129,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             // matching the managed IgnoreNull=true; INCLUDE_NULL_VALUES matches IgnoreNull=false.
             nativeCmd.ForJsonClause = new ForJsonClause(ForJsonMode.Path, null, IncludeNullValues: !options.IgnoreNull);
 
-            var nativePrepared = (DbPreparedQueryCommand<TResult>)GetPreparedQueryCommand(
-                nativeCmd, createEnumerator: false, storeInCache: false, cache: PreparedCommandCache.Connection, streamingRows: false, cancellationToken);
+            var nativePrepared = PrepareJsonOrCopyCommand(nativeCmd, PreparedCommandCache.Connection, cancellationToken);
 
             var nativePlan = JsonShapePlan.Build(nativeCmd.SelectList, nativeCmd.OneColumn, options, nativeCmd.JsonShape);
             if (JsonNativeStream.IsEligible(nativePlan, options))
@@ -993,11 +1137,30 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         }
 
         var cmd = CloneForJsonStream(queryCommand, tempSource);
-        var prepared = (DbPreparedQueryCommand<TResult>)GetPreparedQueryCommand(
-            cmd, createEnumerator: false, storeInCache: false, cache: PreparedCommandCache.Connection, streamingRows: false, cancellationToken);
+        var prepared = PrepareJsonOrCopyCommand(cmd, PreparedCommandCache.Connection, cancellationToken);
 
         var plan = JsonShapePlan.Build(cmd.SelectList, cmd.OneColumn, options, cmd.JsonShape);
         return (prepared, _jsonRowWriters.GetOrBuild(plan), plan, false);
+    }
+
+    /// <summary>
+    /// Prepares a JSON/COPY read plan, resolving a deferred bulk-insert CTE handle into its
+    /// execution-local plan (with the lazy temporary-source batch attached when needed). The async
+    /// document and CSV terminals need a database plan, not the public deferred handle.
+    /// </summary>
+    private DbPreparedQueryCommand<TResult> PrepareJsonOrCopyCommand<TResult>(QueryCommand<TResult> command,
+        PreparedCommandCache cache, CancellationToken cancellationToken)
+    {
+        var prepared = GetPreparedQueryCommand(command, createEnumerator: false, storeInCache: false,
+            cache, streamingRows: false, cancellationToken);
+        if (prepared is IDeferredBulkCtePreparedQueryCommand<TResult> deferred)
+        {
+            // The execution-local path defers the CTE body for a temporary source (the batch render
+            // owns the single real read) and attaches that batch; duplicating the planner call here
+            // would read the source once for the read plan and again for the batch.
+            return (DbPreparedQueryCommand<TResult>)deferred.PrepareExecution(this);
+        }
+        return (DbPreparedQueryCommand<TResult>)prepared;
     }
 
     // Clones the caller's command into a JSON-stream preparation. DocumentMode is the planner's existing
@@ -1008,10 +1171,15 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         bool jsonShapeMode = true)
     {
         var cmd = (QueryCommand<TResult>)queryCommand.Clone();
+        // ResetPreparation clears the source. Restore it exactly like ResetPreparationPreservingFrom:
+        // a typed-CTE read keeps its ColumnShape marker there, and re-deriving a mapped source from a
+        // scalar projection type (for example int) fails with "Table name is not registered". A
+        // temporary-table source is the same expression the caller supplied, so the batch guard still
+        // sees it.
+        var source = queryCommand.From;
         cmd.DocumentMode = true;
         cmd.ResetPreparation();
-        if (tempSource is not null)
-            cmd.From = tempSource;
+        cmd.From = tempSource ?? source;
 
         cmd.JsonShapeMode = jsonShapeMode;
         cmd.JsonShape = null;
@@ -1028,16 +1196,30 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         List<ITemporarySource> tempTables,
         bool createEnumerator,
         PreparedCommandCache cache,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool terminalOwnsPreparation = false,
+        PreparationMetrics? terminalMetrics = null)
     {
         // storeInCache: false is what keeps the read plan out of the plan cache (the source query's
         // captured parameters must be re-rendered on every execution). Setting Cache = false here
         // would leak: for `Any` the command is the context-shared AnyCommand, so it would disable
         // plan caching for every later query on that context.
-        var prepared = (DbPreparedQueryCommand<TResult>)_planner.GetPreparedQueryCommand(queryCommand, createEnumerator, false, cache, cancellationToken);
-
-        prepared.PendingBatch = BuildTemporaryTableBatch(queryCommand, tempTables);
-        return prepared;
+        using var activity = terminalOwnsPreparation ? null : QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
+        using var ownedMetrics = terminalOwnsPreparation ? null : BeginPreparationMetrics();
+        var metrics = terminalMetrics ?? ownedMetrics;
+        var deferBulkBodyMaterialization = queryCommand.HasDeferredBulkCte;
+        var prepared = (DbPreparedQueryCommand<TResult>)_planner.PrepareTerminal(queryCommand, false, cancellationToken, metrics, createEnumerator, cache,
+            deferBulkBodyMaterialization);
+        try
+        {
+            prepared.PendingBatch = BuildTemporaryTableBatch(queryCommand, tempTables, prepared.InvocationGrant);
+            return prepared;
+        }
+        catch
+        {
+            metrics?.SuppressResult();
+            throw;
+        }
     }
 
     internal CommandReaderOwner OpenLobReader<TResult>(QueryCommand<TResult> queryCommand, ReadOnlySpan<object?> @params, CancellationToken cancellationToken, string? terminalName = null)
@@ -1189,14 +1371,16 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         return BuildTemporaryTableBatch(command, tempTables);
     }
 
-    private BatchPlan BuildTemporaryTableBatch(QueryCommand command, List<ITemporarySource> sources)
+    private BatchPlan BuildTemporaryTableBatch(QueryCommand command, List<ITemporarySource> sources,
+        EntityAccessRequirements.Grant? accessGrant = null,
+        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null)
     {
         // The command's resolved quoting/case flags are set during preparation; ToBatchSql may be the
         // first to look at them, so prepare the command before rendering the DROP.
         if (!command.IsPrepared)
             command.PrepareCommand(false, CancellationToken.None);
 
-        return RenderBatch([BatchStepSpec.ForResult(command)], sources);
+        return RenderBatch([BatchStepSpec.ForResult(command)], sources, accessGrant: accessGrant, bulkCteSnapshots: bulkCteSnapshots);
     }
 
     private IReadOnlyList<BatchStepSpec> PrependTemporarySourceSteps(
@@ -1456,6 +1640,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     object? IMutationExecutor.ExecuteIdentityFunction(MutationCommand command)
     {
         EnsureIdentityFunctionSupported();
+        DemandMutationAccess(command);
         var (sql, parameters) = BuildInsertSql((InsertCommand)command);
         // The identity function runs in the same batch as the insert: SCOPE_IDENTITY() is scoped to the
         // batch, so issuing it as a separate command would return NULL on SQL Server.
@@ -1465,18 +1650,35 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     async Task<object?> IMutationExecutor.ExecuteIdentityFunction(MutationCommand command, CancellationToken cancellationToken)
     {
         EnsureIdentityFunctionSupported();
+        DemandMutationAccess(command);
         var (sql, parameters) = BuildInsertSql((InsertCommand)command);
         return await _executor.ExecuteScalarAsync(sql + "; " + Dialect.MakeIdentityFunction(KeywordCase), parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
     }
 
     int IMutationExecutor.Execute(MutationCommand command)
     {
+        DemandMutationAccess(command);
         var (sql, parameters) = BuildMutationSql(command);
         return _executor.ExecuteNonQuery(sql, parameters, command.MappingVariant, command.EntityType, command.RouteSources);
     }
 
     async Task<int> IMutationExecutor.Execute(MutationCommand command, CancellationToken cancellationToken)
     {
+        DemandMutationAccess(command);
+        var (sql, parameters) = BuildMutationSql(command);
+        return await _executor.ExecuteNonQueryAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
+    }
+
+    int IGrantedMutationExecutor.Execute(MutationCommand command, EntityAccessRequirements.Grant grant)
+    {
+        grant.Require(this, EntityAccessRequirements.ForMutation(command));
+        var (sql, parameters) = BuildMutationSql(command);
+        return _executor.ExecuteNonQuery(sql, parameters, command.MappingVariant, command.EntityType, command.RouteSources);
+    }
+
+    async Task<int> IGrantedMutationExecutor.ExecuteAsync(MutationCommand command, EntityAccessRequirements.Grant grant, CancellationToken cancellationToken)
+    {
+        grant.Require(this, EntityAccessRequirements.ForMutation(command));
         var (sql, parameters) = BuildMutationSql(command);
         return await _executor.ExecuteNonQueryAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
     }
@@ -1485,6 +1687,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     {
         if (Dialect.SupportsReturning || Dialect.SupportsOutput)
         {
+            DemandMutationAccess(command);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
             return _executor.ExecuteScalar(sql, parameters, command.MappingVariant, command.EntityType, command.RouteSources);
         }
@@ -1492,6 +1695,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         if (Dialect.SupportsLastInsertId)
         {
             EnsureIdentityColumn(command);
+            DemandMutationAccess(command);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
             _executor.ExecuteNonQuery(sql, parameters, command.MappingVariant, command.EntityType, command.RouteSources);
             return _executor.ExecuteScalar(Dialect.MakeLastInsertId(KeywordCase), [], command.MappingVariant, command.EntityType, command.RouteSources);
@@ -1505,6 +1709,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     {
         if (Dialect.SupportsReturning || Dialect.SupportsOutput)
         {
+            DemandMutationAccess(command);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
             return await _executor.ExecuteScalarAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
         }
@@ -1512,6 +1717,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         if (Dialect.SupportsLastInsertId)
         {
             EnsureIdentityColumn(command);
+            DemandMutationAccess(command);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
             await _executor.ExecuteNonQueryAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
             return await _executor.ExecuteScalarAsync(Dialect.MakeLastInsertId(KeywordCase), [], cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
@@ -1522,22 +1728,189 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     }
 
     IReadOnlyList<TResult> IMutationExecutor.ExecuteReturning<TResult>(MutationCommand command, SelectExpression[] selectList, bool oneColumn)
+        => ExecuteReturningCore<TResult>(command, selectList, oneColumn, grant: null);
+
+    async Task<IReadOnlyList<TResult>> IMutationExecutor.ExecuteReturning<TResult>(MutationCommand command, SelectExpression[] selectList, bool oneColumn, CancellationToken cancellationToken)
+        => await ExecuteReturningCoreAsync<TResult>(command, selectList, oneColumn, grant: null, cancellationToken).ConfigureAwait(false);
+
+    IReadOnlyList<TResult> IGrantedMutationExecutor.ExecuteReturning<TResult>(MutationCommand command, SelectExpression[] selectList, bool oneColumn, EntityAccessRequirements.Grant grant)
+        => ExecuteReturningCore<TResult>(command, selectList, oneColumn, grant);
+
+    async Task<IReadOnlyList<TResult>> IGrantedMutationExecutor.ExecuteReturningAsync<TResult>(MutationCommand command, SelectExpression[] selectList, bool oneColumn, EntityAccessRequirements.Grant grant, CancellationToken cancellationToken)
+        => await ExecuteReturningCoreAsync<TResult>(command, selectList, oneColumn, grant, cancellationToken).ConfigureAwait(false);
+
+    private IReadOnlyList<TResult> ExecuteReturningCore<TResult>(MutationCommand command, SelectExpression[] selectList, bool oneColumn, EntityAccessRequirements.Grant? grant)
     {
         EnsureReturningSupported(command);
         EnsureReturningMaterializable<TResult>(oneColumn);
+        if (grant is null)
+            DemandMutationAccess(command);
+        else
+            grant.Require(this, EntityAccessRequirements.ForMutation(command));
         var (sql, parameters) = BuildReturningSql(command);
         var mapper = RowMapperFactory.GetOrBuild<TResult>(sql, GetType(), selectList, oneColumn, MapColumnExpression);
         return _executor.ExecuteReader(sql, parameters, mapper, command.MappingVariant, command.EntityType, command.RouteSources);
     }
 
-    async Task<IReadOnlyList<TResult>> IMutationExecutor.ExecuteReturning<TResult>(MutationCommand command, SelectExpression[] selectList, bool oneColumn, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<TResult>> ExecuteReturningCoreAsync<TResult>(MutationCommand command, SelectExpression[] selectList, bool oneColumn, EntityAccessRequirements.Grant? grant, CancellationToken cancellationToken)
     {
         EnsureReturningSupported(command);
         EnsureReturningMaterializable<TResult>(oneColumn);
+        if (grant is null)
+            DemandMutationAccess(command);
+        else
+            grant.Require(this, EntityAccessRequirements.ForMutation(command));
         var (sql, parameters) = BuildReturningSql(command);
         var mapper = RowMapperFactory.GetOrBuild<TResult>(sql, GetType(), selectList, oneColumn, MapColumnExpression);
         return await _executor.ExecuteReaderAsync(sql, parameters, mapper, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
     }
+
+    private void DemandMutationAccess(MutationCommand command)
+    {
+        var interceptors = _interceptors.EntityAccessPolicies;
+        if (interceptors.Length != 0)
+            EntityAccessRequirements.Demand(this, interceptors, EntityAccessRequirements.ForMutation(command));
+    }
+
+    internal EntityAccessRequirements.Grant? DemandMutationAccessGrant(MutationCommand command)
+    {
+        var interceptors = _interceptors.EntityAccessPolicies;
+        if (interceptors.Length == 0)
+            return null;
+        return EntityAccessRequirements.DemandAndGrant(this, interceptors, EntityAccessRequirements.ForMutation(command));
+    }
+
+    internal void DemandOpaqueEntityAccess()
+        => EntityAccessRequirements.Demand(this, _interceptors.EntityAccessPolicies, null);
+
+    internal bool HasEntityAccessPolicy => _interceptors.EntityAccessPolicies.Length != 0;
+
+    internal IEntityAccessPolicy[] EntityAccessPolicies => _interceptors.EntityAccessPolicies;
+
+    /// <summary>
+    /// Determines whether an operation on an entity is allowed here: no static policy and no
+    /// dynamic policy of this context denies the `(entityType, operation)` pair. This is the
+    /// per-pair decision the query-level <see cref="IsAllowed{TResult}(QueryCommand{TResult})"/>
+    /// composes.
+    /// </summary>
+    /// <param name="entityType">The mapped CLR entity type.</param>
+    /// <param name="operation">The operation requiring access.</param>
+    /// <returns><see langword="true"/> when every policy allows the pair; otherwise <see langword="false"/>.</returns>
+    public bool IsAllowed(Type entityType, EntityOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        if (StaticEntityAccessPolicies is { Length: > 0 } staticPolicies)
+        {
+            foreach (var policy in staticPolicies)
+                if (policy.IsDenied(entityType, operation, this))
+                    return false;
+        }
+
+        foreach (var policy in EntityAccessPolicies)
+            if (policy.IsDenied(entityType, operation, this))
+                return false;
+
+        return true;
+    }
+
+    /// <summary>
+    /// Evaluates the static and dynamic access policies for a query through the standard preparation
+    /// flow: a cache hit reuses the stored plan's requirements, a miss builds and publishes the plan
+    /// exactly like an execution would. The command only contributes its required
+    /// `(entityType, operation)` pairs; each pair is decided by
+    /// <see cref="IsAllowed(Type, EntityOperation)"/>. No SQL is executed.
+    /// </summary>
+    /// <param name="query">The query to evaluate.</param>
+    /// <returns><see langword="true"/> when every policy allows every required pair; otherwise <see langword="false"/>.</returns>
+    public bool IsAllowed<TResult>(QueryCommand<TResult> query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (!HasEntityAccessPolicy && StaticEntityAccessPolicies is not { Length: > 0 })
+            return true;
+
+        try
+        {
+            var prepared = GetPreparedQueryCommand(query, createEnumerator: false, storeInCache: true, CancellationToken.None);
+            var plan = UnwrapPlan(prepared);
+            if (plan is null)
+                return true;
+
+            plan.StaticAccess.Demand(this, plan.AccessRequirements);
+            if (plan.AccessRequirements is null)
+                return false;
+
+            foreach (var (entity, operation) in plan.AccessRequirements.Pairs)
+                if (!IsAllowed(entity, operation))
+                    return false;
+
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private DbPreparedQueryCommand<TResult>? UnwrapPlan<TResult>(IPreparedQueryCommand<TResult> prepared)
+    {
+        if (prepared is IDeferredBulkCtePreparedQueryCommand<TResult> deferred)
+            return BoundQueryInvocation<TResult>.GetPlan(deferred.PrepareExecution(this));
+        return BoundQueryInvocation<TResult>.GetPlan(prepared);
+    }
+
+    internal (IPreparedQueryCommand<TResult>[] Plans, EntityAccessRequirements.Grant Grant)
+        PrepareAuthorizedLists<TResult>(IReadOnlyList<QueryCommand<TResult>> commands, CancellationToken cancellationToken)
+    {
+        var plans = new IPreparedQueryCommand<TResult>[commands.Count];
+        for (var i = 0; i < plans.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            plans[i] = _planner.PrepareTerminal(commands[i], true, cancellationToken, null);
+        }
+        return (plans, PreflightPrepared(plans));
+    }
+
+    internal EntityAccessRequirements.Grant PreflightPrepared<TResult>(IEnumerable<IPreparedQueryCommand<TResult>> plans)
+        => PreflightAccess(plans.Select(DescribePreparedAccess));
+
+    internal EntityAccessRequirements.Grant PreflightAccess(IEnumerable<EntityAccessRequirements?> requirements)
+        => EntityAccessRequirements.Preflight(this, _interceptors.EntityAccessPolicies, requirements);
+
+    internal static EntityAccessRequirements? DescribePreparedAccess<TResult>(IPreparedQueryCommand<TResult> plan)
+    {
+        // A deferred handle has not rendered yet; its requirements come from the value-free command
+        // shape (the deferred source is not read).
+        if (plan is IDeferredBulkCtePreparedQueryCommand<TResult> deferred)
+            return deferred.DescribeAccess();
+
+        var dbPlan = BoundQueryInvocation<TResult>.GetPlan(plan);
+        return dbPlan?.PendingBatch is { } batch ? batch.AccessRequirements : dbPlan?.AccessRequirements;
+    }
+
+    internal TResult ReadAuthorizedScalar<TResult>(IPreparedQueryCommand<TResult> plan, EntityAccessRequirements.Grant grant)
+        => _executor.ExecuteScalar(plan, [], throwIfNull: true, allowDatabaseNull: false, grant)!;
+
+    internal TResult ReadAuthorizedFirst<TResult>(IPreparedQueryCommand<TResult> plan, EntityAccessRequirements.Grant grant)
+        => _executor.First(plan, [], grant);
+
+    internal TResult ReadAuthorizedSingle<TResult>(IPreparedQueryCommand<TResult> plan, EntityAccessRequirements.Grant grant)
+        => _executor.Single(plan, [], grant);
+
+    internal List<TResult> ReadAuthorizedList<TResult>(IPreparedQueryCommand<TResult> plan,
+        EntityAccessRequirements.Grant grant)
+        => _executor.ToList(plan, [], grant);
+
+    internal List<TResult> ReadAuthorizedList<TResult>(IPreparedQueryCommand<TResult> plan, ReadOnlySpan<object?> args,
+        EntityAccessRequirements.Grant grant)
+        => _executor.ToList(plan, args, grant);
+
+    internal Task<List<TResult>> ReadAuthorizedListAsync<TResult>(IPreparedQueryCommand<TResult> plan,
+        EntityAccessRequirements.Grant grant, CancellationToken cancellationToken)
+        => _executor.ToListAsync(plan, null, grant, cancellationToken);
+
+    internal Task<List<TResult>> ReadAuthorizedListAsync<TResult>(IPreparedQueryCommand<TResult> plan, object[] args,
+        EntityAccessRequirements.Grant grant, CancellationToken cancellationToken)
+        => _executor.ToListAsync(plan, args, grant, cancellationToken);
 
     // Raw command execution (IRawCommandExecutor). Public so a concrete context exposes the entry
     // point directly; the role interface carries a throwing default for providers without raw support.
@@ -1585,6 +1958,130 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         var owner = _executor.OpenReader(sql, parameters, CommandType.Text);
         return new ProcedureResult(this, owner);
+    }
+
+    /// <summary>
+    /// The process-wide raw SQL policy: set once by <see cref="ConfigureRawSqlPolicy"/> at startup or locked in
+    /// as allowed by the first SQL context. Read-only afterwards.
+    /// </summary>
+    internal static bool DisallowRawSql => Volatile.Read(ref _rawSqlPolicy) == RawSqlDisallowed;
+
+    private const int RawSqlUnconfigured = 0;
+    private const int RawSqlAllowed = 1;
+    private const int RawSqlDisallowed = 2;
+    private static int _rawSqlPolicy;
+
+    private const int EntityAccessEditable = 0;
+    private const int EntityAccessFrozen = 1;
+    private static readonly object _entityAccessPolicyGate = new();
+    private static readonly List<IEntityAccessPolicy> _entityAccessPolicies = [];
+    private static IEntityAccessPolicy[]? _entityAccessPoliciesSnapshot;
+    private static int _entityAccessPolicyState;
+
+    /// <summary>
+    /// The process-wide static entity access policies frozen by the first SQL context, or
+    /// <see langword="null"/> before that. Every policy must allow; the set never changes afterwards.
+    /// </summary>
+    internal static IEntityAccessPolicy[]? StaticEntityAccessPolicies => Volatile.Read(ref _entityAccessPoliciesSnapshot);
+
+    /// <summary>
+    /// Adds a process-wide static entity access policy. Call it during startup, before creating any
+    /// SQL context; modules may register from static constructors. Several policies compose — every
+    /// one must allow. The registration set is editable until the first SQL context freezes it.
+    /// </summary>
+    /// <param name="policy">The policy to add; must not be <see langword="null"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="policy"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The policies are already locked in by the first SQL context.</exception>
+    public static void ConfigureEntityAccessPolicy(IEntityAccessPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        lock (_entityAccessPolicyGate)
+        {
+            ThrowIfEntityAccessFrozen();
+            foreach (var existing in _entityAccessPolicies)
+            {
+                if (existing.GetType() == policy.GetType())
+                    return;
+            }
+
+            _entityAccessPolicies.Add(policy);
+        }
+    }
+
+    /// <summary>
+    /// Removes every static registration of <typeparamref name="T"/>, like `RemoveAll` on a DI service
+    /// collection. Call it during startup, before the first SQL context freezes the set.
+    /// </summary>
+    /// <typeparam name="T">The policy implementation type to remove.</typeparam>
+    /// <exception cref="InvalidOperationException">The policies are already locked in by the first SQL context.</exception>
+    public static void RemoveEntityAccessPolicies<T>() where T : class, IEntityAccessPolicy
+    {
+        lock (_entityAccessPolicyGate)
+        {
+            ThrowIfEntityAccessFrozen();
+            _entityAccessPolicies.RemoveAll(policy => policy.GetType() == typeof(T));
+        }
+    }
+
+    /// <summary>
+    /// Removes every static entity access policy registration. Call it during startup, before the
+    /// first SQL context freezes the set.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The policies are already locked in by the first SQL context.</exception>
+    public static void ClearEntityAccessPolicies()
+    {
+        lock (_entityAccessPolicyGate)
+        {
+            ThrowIfEntityAccessFrozen();
+            _entityAccessPolicies.Clear();
+        }
+    }
+
+    private static void ThrowIfEntityAccessFrozen()
+    {
+        if (Volatile.Read(ref _entityAccessPolicyState) == EntityAccessFrozen)
+            throw new InvalidOperationException("The process-wide entity access policies are already locked in by the first SQL context; configure them before creating any SQL context.");
+    }
+
+    private static void FreezeEntityAccessPolicies()
+    {
+        lock (_entityAccessPolicyGate)
+        {
+            if (_entityAccessPolicyState == EntityAccessFrozen)
+                return;
+            Volatile.Write(ref _entityAccessPoliciesSnapshot, [.. _entityAccessPolicies]);
+            Volatile.Write(ref _entityAccessPolicyState, EntityAccessFrozen);
+        }
+    }
+
+    /// <summary>Restores the editable state so a test can exercise the startup registration.</summary>
+    internal static void ResetEntityAccessPolicyForTests()
+    {
+        lock (_entityAccessPolicyGate)
+        {
+            _entityAccessPolicies.Clear();
+            Volatile.Write(ref _entityAccessPoliciesSnapshot, null);
+            Volatile.Write(ref _entityAccessPolicyState, EntityAccessEditable);
+        }
+    }
+
+    /// <summary>
+    /// Sets the process-wide raw SQL policy once at startup, before creating any SQL context.
+    /// Without an explicit setting, the first SQL context locks in <see langword="false"/>.
+    /// </summary>
+    /// <param name="disallowRawSql">Whether to prohibit raw SQL execution.</param>
+    /// <exception cref="InvalidOperationException">The process-wide policy has already been set.</exception>
+    public static void ConfigureRawSqlPolicy(bool disallowRawSql)
+    {
+        var policy = disallowRawSql ? RawSqlDisallowed : RawSqlAllowed;
+        if (Interlocked.CompareExchange(ref _rawSqlPolicy, policy, RawSqlUnconfigured) != RawSqlUnconfigured)
+            throw new InvalidOperationException("The process-wide raw SQL policy is already set.");
+    }
+
+    internal void CheckRawSqlAllowed()
+    {
+        if (DisallowRawSql)
+            throw new InvalidOperationException("Raw SQL execution is disabled for this data context.");
     }
 
     /// <summary>
@@ -1712,6 +2209,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     // when the provider has no native bulk API.
     int IBulkInsertExecutor.BulkInsert(BulkInsertCommand command)
     {
+        DemandBulkInsertAccess(command);
         var rows = command.SyncRows
             ?? throw new InvalidOperationException("BulkInsert is synchronous but the source is async; use BulkInsertAsync instead.");
 
@@ -1729,6 +2227,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     async Task<int> IBulkInsertExecutor.BulkInsertAsync(BulkInsertCommand command, CancellationToken cancellationToken)
     {
+        DemandBulkInsertAccess(command);
         var rows = command.AsyncRows ?? new SyncToAsyncEnumerable<object?[]>(command.SyncRows!);
 
         return await BulkInsertRowsAsync(
@@ -1742,6 +2241,17 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             command.NotifyEvery,
             command.BulkCopy,
             cancellationToken).ConfigureAwait(false);
+    }
+
+    internal EntityAccessRequirements.Grant? DemandBulkInsertAccess(BulkInsertCommand command)
+        => DemandBulkInsertAccess(EntityAccessRequirements.ForBulkInsert(command));
+
+    internal EntityAccessRequirements.Grant? DemandBulkInsertAccess(EntityAccessRequirements requirements)
+    {
+        var interceptors = _interceptors.EntityAccessPolicies;
+        if (interceptors.Length == 0)
+            return null;
+        return EntityAccessRequirements.DemandAndGrant(this, interceptors, requirements);
     }
 
     private string[] ResolveBulkColumnNames(IReadOnlyList<IPropertyMetadata> columns)
@@ -2088,7 +2598,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <param name="cancellationToken">Cancels the database operation.</param>
     public Task CreateEmptyTempTable(string name, IReadOnlyList<(string Name, Type Type)> columns, string primaryKey,
         bool withoutRowId, CancellationToken cancellationToken)
-        => _executor.ExecuteNonQueryAsync(EmptyTempTableSql.Build(Dialect, KeywordCase, name, columns, primaryKey, withoutRowId), [], cancellationToken);
+    {
+        DemandOpaqueEntityAccess();
+        return _executor.ExecuteNonQueryAsync(EmptyTempTableSql.Build(Dialect, KeywordCase, name, columns, primaryKey, withoutRowId), [], cancellationToken);
+    }
 
     private (string Sql, List<Parameter> Parameters) BuildCreateTempViewSql(
         CreateTempViewCommand command, bool forceProjectionAliases = false)
@@ -2147,9 +2660,57 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         => RenderBatch(steps, null, explicitBatch: true);
 
     BatchPlan IBatchExecutor.RenderPreparedBatch(IReadOnlyList<BatchStepSpec> steps)
-        => RenderBatch(steps, null, explicitBatch: true, prepare: true);
+    {
+        // A prepared batch normally renders once. A deferred bulk-insert CTE cannot: its SQL shape and
+        // source rows are execution-local, and a registered handler requires a fresh decision for every
+        // execution. Build a value-free shape now (no source read, no decision) and re-render on each
+        // execution; the shape supplies validation, mappers and the captured values frozen at Prepare().
+        // Without a handler the baseline prepared-batch behavior is preserved unchanged.
+        if (_interceptors.EntityAccessPolicies.Length != 0
+            && steps.Any(static step => StepHasDeferredBulkCte(step)))
+        {
+            var shape = RenderBatch(steps, null, explicitBatch: true, prepare: true,
+                skipDeferredAccess: true, deferBulkBodyMaterialization: true);
+            shape.PreparedDeferred = true;
+            return shape;
+        }
+        return RenderBatch(steps, null, explicitBatch: true, prepare: true);
+    }
+
+    BatchPlan IBatchExecutor.RenderPreparedBatchExecution(IReadOnlyList<BatchStepSpec> steps)
+    {
+        // Demand the complete batch decision once, on the executing context, before RenderBatch
+        // materializes the deferred source. Passing the grant through means the execution primitive
+        // does not ask a second time; the plan is fresh, so no prior decision or source row is reused.
+        var accessGrant = EntityAccessRequirements.DemandAndGrant(this, _interceptors.EntityAccessPolicies,
+            EntityAccessRequirements.ForBatch(steps));
+        return RenderBatch(steps, null, explicitBatch: true, prepare: true,
+            accessGrant: accessGrant, keepExecutionGrant: true);
+    }
+
+    private static bool StepHasDeferredBulkCte(BatchStepSpec step)
+        => step.Query?.HasDeferredBulkCte == true
+        || step.TableVariableQuery?.HasDeferredBulkCte == true
+        || step.CreateTableAs?.Source.HasDeferredBulkCte == true
+        || ((step.Capture?.Mutation ?? step.Mutation) is { } mutation && MutationHasDeferredBulkCte(mutation));
+
+    private static bool MutationHasDeferredBulkCte(MutationCommand mutation)
+        => mutation switch
+        {
+            InsertCommand insert => insert.Source?.HasDeferredBulkCte == true,
+            UpdateCommand update => update.Source.HasDeferredBulkCte,
+            UpdateJoinCommand update => update.Source.HasDeferredBulkCte,
+            DeleteJoinCommand delete => delete.Source.HasDeferredBulkCte,
+            MergeCommand merge => merge.Source?.HasDeferredBulkCte == true || merge.Registry?.HasDeferredBulkCte == true,
+            CreateTableAsCommand create => create.Source.HasDeferredBulkCte,
+            CreateTempViewCommand view => view.Source.HasDeferredBulkCte,
+            _ => false,
+        };
 
     internal virtual bool SupportsOrderedVariantBatch => false;
+    internal virtual bool VariantBatchUsesJoinedCommand => false;
+
+    internal virtual string? OrderedDeferredTableSchema => null;
 
     /// <summary>Executes one ordered batch declaration for the specified mapping variants, in parallel across connections.</summary>
     /// <param name="variants">The distinct variants that receive the whole declaration.</param>
@@ -2170,16 +2731,24 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             throw new ArgumentException("Specify one or more distinct variants.", nameof(variants));
 
         var groups = new Dictionary<DbConnection, VariantBatchGroup>(ReferenceEqualityComparer.Instance);
+        var interceptors = _interceptors.EntityAccessPolicies;
+        var declarations = interceptors.Length == 0
+            ? null
+            : new List<(VariantTemporaryBatch Fragment, IConnectionManager Owner)>(variants.Count);
         var resultOffset = 0;
         foreach (var variant in variants)
         {
             var fragment = new VariantTemporaryBatch(this, variant);
             configure(fragment);
             fragment.RequireComplete();
+            CheckBatchRawSql(fragment.Steps, CancellationToken.None);
             IConnectionManager? manager = null;
             var kind = BatchKind(fragment.Steps);
-            foreach (var step in fragment.Steps)
+            var followsReturningUpdate = false;
+            var followsManagedReturningUpdate = false;
+            for (var i = 0; i < fragment.Steps.Count; i++)
             {
+                var step = fragment.Steps[i];
                 var source = step.Query ?? step.CreateTableAs?.Source ?? (step.Mutation as CreateTempViewCommand)?.Source;
                 if (source is not null)
                 {
@@ -2187,8 +2756,57 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                         throw new ArgumentException("Use queries from the batch's context.", nameof(configure));
                     if (!source.IsPrepared)
                         source.PrepareCommand(false, CancellationToken.None);
-                    if (source.HasTemporarySource() || source.HasDataModifyingCte)
-                        throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+                    if (followsReturningUpdate &&
+                        (!ReferenceEquals(step.Query, source) || source.MappingVariant != variant ||
+                         !IsSimpleOrderedReadShape(source, variant) || source.Ctes is { Count: > 0 } ||
+                         source.HasTemporarySource() ||
+                         (followsManagedReturningUpdate
+                             ? !fragment.IsManagedNestedRead(source)
+                             : source.RouteEntityType is null ||
+                               source.From is { TemporarySource: not null } or { SubQuery: not null })))
+                        throw new NotSupportedException("An ordered UPDATE RETURNING read can only be followed by a scoped table read.");
+
+                    if (source.HasDataModifyingCte)
+                    {
+                        // The returned-row SELECT is unscoped by default. Its single
+                        // modifying declaration owns the scope and must use a writer.
+                        var managed = fragment.IsManagedCteAndNestedRead(i);
+                        var ordinary = i == 0 && (fragment.Steps.Count == 1 ||
+                            (fragment.Steps.Count == 2 && fragment.Steps[1].Query is not null));
+                        if ((!managed && !ordinary) ||
+                            !ReferenceEquals(step.Query, source) ||
+                            !IsOrderedReturningUpdateRead(source, variant))
+                            throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+
+                        kind = CommandKind.Write;
+                        var updateManager = ManagerFor(variant, CommandRouteSources.Collect(source), kind);
+                        if (manager is not null && !ReferenceEquals(manager, updateManager))
+                            throw new NotSupportedException("Each variant must stay on one connection in its declared scope.");
+                        manager = updateManager;
+                        followsReturningUpdate = true;
+                        followsManagedReturningUpdate = managed;
+                        continue;
+                    }
+                    if (fragment.IsManagedNestedRead(source))
+                    {
+                        if (!followsManagedReturningUpdate || source.From?.SubQuery is not { } nested ||
+                            !IsSimpleOrderedReadShape(nested, variant) || nested.Ctes is { Count: > 0 })
+                            throw new NotSupportedException("ReadNested requires a simple derived read after a managed UPDATE RETURNING CTE result.");
+
+                        // The table was created on the already validated writer route.
+                        // A derived projection type is not another mapped routing source.
+                        continue;
+                    }
+                    if (source.HasTemporarySource())
+                    {
+                        var routeSources = InsertOrderedDeferredTableSteps(fragment, i, step.Query, variant);
+                        var deferredManager = ManagerFor(variant, routeSources, CommandKind.Write);
+                        if (manager is not null && !ReferenceEquals(manager, deferredManager))
+                            throw new NotSupportedException("Each variant must stay on one connection in its declared scope.");
+                        manager = deferredManager;
+                        i += 2; // The generated DROP/CTAS and the original read share this route.
+                        continue;
+                    }
                 }
                 if (BatchStepRoute(step) is not { } route)
                     continue;
@@ -2198,6 +2816,23 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 manager = current;
             }
             var owner = manager ?? _connectionManager;
+            if (declarations is null)
+                AddFragment(fragment, owner);
+            else
+                declarations.Add((fragment, owner));
+        }
+
+        EntityAccessRequirements.Grant? accessGrant = null;
+        if (declarations is not null)
+        {
+            var steps = declarations.SelectMany(static declaration => declaration.Fragment.Steps).ToArray();
+            accessGrant = EntityAccessRequirements.Preflight(this, interceptors, [EntityAccessRequirements.ForBatch(steps)]);
+            foreach (var (fragment, owner) in declarations)
+                AddFragment(fragment, owner);
+        }
+
+        void AddFragment(VariantTemporaryBatch fragment, IConnectionManager owner)
+        {
             var connection = owner.GetConnection();
             if (!groups.TryGetValue(connection, out var group))
                 groups.Add(connection, group = new VariantBatchGroup(owner));
@@ -2210,20 +2845,29 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         // Rendering and mapper construction use context-owned planning state. Only already
         // prepared batches run concurrently, and each worker owns a distinct connection.
         var work = groups.Values.Select(group => (
-            Batch: BindVariantBatch(RenderVariantBatch(group.Steps, group.Manager),
+            Batch: BindVariantBatch(RenderVariantBatch(group.Steps, group.Manager, deferredSourcesExpanded: true),
                 (executor, plan, index) => group.Factories[index](executor, plan, index)),
             group.ResultPositions)).ToArray();
+        if (accessGrant is not null)
+            foreach (var (batch, _) in work)
+                accessGrant.Require(this, batch.Plan.AccessRequirements);
+
         if (work.Length == 1)
         {
             var (batch, _) = work[0];
-            return batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers);
+            return accessGrant is null
+                ? batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers)
+                : _executor.RunPreflightedBatchMultiple(batch.Plan, batch.Materializers, accessGrant);
         }
 
         var results = new (BatchResult Result, IReadOnlyList<int> Positions)[work.Length];
         Parallel.For(0, work.Length, i =>
         {
             var (batch, positions) = work[i];
-            results[i] = (batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers), positions);
+            var result = accessGrant is null
+                ? batch.Executor.ExecuteBatchResults(batch.Plan, batch.Materializers)
+                : _executor.RunPreflightedBatchMultiple(batch.Plan, batch.Materializers, accessGrant);
+            results[i] = (result, positions);
         });
         return BatchResult.MergeVariantGroups(results, resultOffset);
     }
@@ -2238,13 +2882,89 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         return (executor, plan, materializers);
     }
 
+    private bool IsOrderedReturningUpdateRead(QueryCommand read, MappingVariant variant)
+    {
+        if (!Dialect.SupportsUpdateJoinReturning || read.Ctes is not { Count: 1 } ctes ||
+            !IsSimpleOrderedReadShape(read, variant) || read.HasTemporarySource() ||
+            read.From is not { ColumnShape: { } shape } from)
+            return false;
+
+        var declaration = ctes[0];
+        // A deferred bulk-insert CTE has not materialized its source yet: asking for its Command here
+        // would enumerate the application's source before the execution's authorization demand.
+        if (declaration.Mutation is not { IsDeferred: false } mutation)
+            return false;
+
+        return mutation.Command is UpdateJoinCommand
+            {
+                ReturningProjection: not null, ReturningColumns.Count: > 0
+            } update &&
+            ReferenceEquals(shape, declaration.Query) && from.Table == declaration.Name &&
+            ReferenceEquals(update.Source.DataContext, this) && update.Source.MappingVariant == variant &&
+            update.Source.Ctes is not { Count: > 0 } && !update.Source.HasTemporarySource();
+    }
+
     // The public and shard-read entries lower scope-bound steps through the same variant plan.
-    private BatchPlan RenderVariantBatch(IReadOnlyList<BatchStepSpec> steps, IConnectionManager manager)
-        => RenderBatch(steps, null, manager, orderedEffects: SupportsOrderedVariantBatch);
+    private IReadOnlyList<Type> InsertOrderedDeferredTableSteps(VariantTemporaryBatch fragment, int index,
+        QueryCommand? read, MappingVariant variant)
+    {
+        if (OrderedDeferredTableSchema is not { } schema || read is null ||
+            !IsSimpleOrderedReadShape(read, variant) || read.Ctes is { Count: > 0 } ||
+            FindOrderedDeferredTable(read, variant) is not { } table ||
+            !ReferenceEquals(table.Source.DataContext, this) || table.Source.MappingVariant != variant ||
+            table.Options.DropExisting)
+            throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+
+        if (!table.Source.IsPrepared)
+            table.Source.PrepareCommand(false, CancellationToken.None);
+        if (table.Source.HasTemporarySource() || table.Source.HasDataModifyingCte)
+            throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+
+        var sources = new List<ITemporarySource>();
+        read.CollectTemporarySources(sources);
+        if (sources.Count != 1 || !ReferenceEquals(sources[0], table))
+            throw new NotSupportedException("Use typed table steps instead of deferred temporary sources or modifying CTEs.");
+
+        var create = new CreateTableAsCommand(table.Source.ResultType ?? typeof(object), table.Name,
+            temporary: true, table.Source, table.Options);
+        // Qualify the DROP so it cannot resolve a persistent table with the same name.
+        var drop = SqlKeywords.Of(read.ResolvedKeywordCase, "drop table if exists ")
+            + Dialect.QuoteIdentifier(schema) + "." + Dialect.QuoteIdentifier(table.Name);
+        fragment.Steps.Insert(index, BatchStepSpec.ForDeferredTableDrop(create, drop));
+        fragment.Steps.Insert(index + 1, BatchStepSpec.ForCreateTableAs(create));
+        return CommandRouteSources.Collect(read);
+    }
+
+    private ITempTableSource? FindOrderedDeferredTable(QueryCommand read, MappingVariant variant)
+    {
+        if (read.From?.TemporarySource is ITempTableSource direct)
+            return direct;
+
+        // A single derived SELECT can project the same deferred table without
+        // introducing another resource or another route.
+        return read.From?.SubQuery is { } nested &&
+            ReferenceEquals(nested.DataContext, this) &&
+            IsSimpleOrderedReadShape(nested, variant) && nested.Ctes is not { Count: > 0 }
+                ? nested.From?.TemporarySource as ITempTableSource
+                : null;
+    }
+
+    private static bool IsSimpleOrderedReadShape(QueryCommand read, MappingVariant variant)
+        => (read.MappingVariant == MappingVariant.Default || read.MappingVariant == variant) &&
+            read.Joins is not { Length: > 0 } && read.UnionQuery is null &&
+            read.ReferencedQueries is not { Count: > 0 };
+
+    private BatchPlan RenderVariantBatch(IReadOnlyList<BatchStepSpec> steps, IConnectionManager manager,
+        bool deferredSourcesExpanded = false)
+        => RenderBatch(steps, null, manager, orderedEffects: SupportsOrderedVariantBatch,
+            forceJoinedCommand: VariantBatchUsesJoinedCommand, deferredSourcesExpanded: deferredSourcesExpanded);
 
     private BatchPlan RenderBatch(IReadOnlyList<BatchStepSpec> steps, List<ITemporarySource>? sources,
         IConnectionManager? resolvedManager = null, bool explicitBatch = false, bool prepare = false,
-        bool orderedEffects = false)
+        bool orderedEffects = false, bool forceJoinedCommand = false, bool deferredSourcesExpanded = false,
+        EntityAccessRequirements.Grant? accessGrant = null, bool skipDeferredAccess = false,
+        bool keepExecutionGrant = false, bool deferBulkBodyMaterialization = false,
+        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null)
     {
         if (!Dialect.SupportsBatch)
             throw new NotSupportedException(
@@ -2253,6 +2973,19 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         if (steps.Count == 0)
             throw new InvalidOperationException("A batch must contain at least one statement.");
+
+        CheckBatchRawSql(steps, CancellationToken.None);
+
+        // A deferred bulk-insert CTE materializes its source while the batch SQL is rendered. Demand
+        // the complete decision first and carry the execution-local grant into the plan, so the source
+        // is never read before authorization and the later execution does not ask a second time. A
+        // caller that already demanded the same execution (a read plan prepared just before this batch)
+        // passes its grant so the pairs are asked exactly once per execution.
+        var deferredBulkGrant = accessGrant;
+        if (!skipDeferredAccess && deferredBulkGrant is null
+            && steps.Any(static step => StepHasDeferredBulkCte(step)))
+            deferredBulkGrant = EntityAccessRequirements.DemandAndGrant(this, _interceptors.EntityAccessPolicies,
+                EntityAccessRequirements.ForBatch(steps));
 
         var firstResult = -1;
         var resultCount = 0;
@@ -2275,7 +3008,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         if (firstResult < 0)
             throw new InvalidOperationException("A batch must end with at least one result-bearing query.");
 
-        if (sources is null)
+        if (sources is null && !deferredSourcesExpanded)
         {
             for (var i = firstResult; i < steps.Count; i++)
             {
@@ -2304,6 +3037,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         HashSet<string>? comparableTempNames = null;
         var scopeStart = -1;
         var hasDeferredTableDrop = false;
+        HashSet<string>? tableVariableDeclarations = null;
 
         for (var i = 0; i < steps.Count; i++)
         {
@@ -2327,8 +3061,33 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             {
                 sql = rawSql;
             }
+            else if (step.TableVariableStatement is { } tableVariable)
+            {
+                if (step.TableVariableDeclaration is { } declaration)
+                    (tableVariableDeclarations ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(declaration);
+                sql = tableVariable.Sql;
+                accumulator.AddRange(tableVariable.Parameters);
+                if (step.TableVariableQuery is { } source)
+                {
+                    if (step.TableVariablePredicate)
+                    {
+                        var (where, _) = _planner.RenderPredicate(source, provider, accumulator, BatchParameterPrefix(i));
+                        if (string.IsNullOrWhiteSpace(where))
+                            throw new InvalidOperationException("A batch table variable update/delete requires a rendered predicate.");
+                        sql += SqlKeywords.Of(KeywordCase, " where ") + where;
+                    }
+                    else
+                    {
+                        var (with, select, _, maxRecursion) = _planner.RenderSource(source, provider, accumulator,
+                            parameterNamePrefix: BatchParameterPrefix(i), allowRuntimeParameters: prepare,
+                            deferBulkBodyMaterialization: deferBulkBodyMaterialization, bulkCteSnapshots: bulkCteSnapshots);
+                        sql = AppendMaxRecursionStmt(with + sql + " " + select, maxRecursion);
+                    }
+                }
+            }
             else if (step.CreateTableAs is { } createTableAs)
             {
+                using var render = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
                 var quoteIdentifiers = createTableAs.Source.QuoteIdentifiers ?? QuoteIdentifiers;
                 var keywordCase = createTableAs.Source.KeywordCase ?? KeywordCase;
                 if (createTableAs.Options.DropExisting)
@@ -2337,13 +3096,15 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                         Array.Empty<Parameter>()));
 
                 var selectInto = SqlMutationBuilder.ResolveCreateTableAsInto(Dialect, quoteIdentifiers, createTableAs, keywordCase);
-                var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(createTableAs.Source, provider, accumulator, selectInto, BatchParameterPrefix(i));
+                var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(createTableAs.Source, provider, accumulator, selectInto, BatchParameterPrefix(i),
+                    deferBulkBodyMaterialization: deferBulkBodyMaterialization, bulkCteSnapshots: bulkCteSnapshots);
                 var (ctasSql, _) = SqlMutationBuilder.MakeCreateTableAsSelect(Dialect, quoteIdentifiers, withSql, sourceSql, accumulator, createTableAs, keywordCase);
                 // Statement-local: the option must stay inside this step's string, before the batch joins steps.
                 sql = AppendMaxRecursionStmt(ctasSql, maxRecursionStmt);
             }
             else if (step.Capture is { } capture)
             {
+                using var render = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
                 var captureInto = new OutputIntoClause(
                     capture.VariableName,
                     capture.ColumnDefinitions,
@@ -2358,6 +3119,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
             else if (step.Mutation is CreateTempViewCommand view)
             {
+                using var render = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
                 // Deferred views expose projection aliases to TableAlias. Managed views are read
                 // through the mapped row type, which needs the provider column names instead.
                 (sql, _) = BuildCreateTempViewSql(view, forceProjectionAliases: !view.HasExplicitLifetime);
@@ -2404,6 +3166,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 }
                 else
                 {
+                    using var render = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
                     (sql, var mutationParameters) = BuildBatchMutationSql(mutation, provider, BatchParameterPrefix(i));
                     accumulator.AddRange(mutationParameters);
                 }
@@ -2459,7 +3222,8 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
                 }
 
                 var (withSql, sourceSql, _, maxRecursionStmt) = _planner.RenderSource(query, statementProvider, accumulator,
-                    parameterNamePrefix: memberPrefix, allowRuntimeParameters: prepare);
+                    parameterNamePrefix: memberPrefix, allowRuntimeParameters: prepare,
+                    deferBulkBodyMaterialization: deferBulkBodyMaterialization, bulkCteSnapshots: bulkCteSnapshots);
                 if (generatedPrefix is not null)
                 {
                     for (var p = start; p < accumulator.Count; p++)
@@ -2479,6 +3243,14 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             statements.Add(new BatchStatement(sql, SliceStatementParameters(accumulator, start, count)));
         }
 
+        if (tableVariableDeclarations is not null)
+            foreach (var parameter in accumulator)
+            {
+                var name = Dialect.MakeParam(parameter.Name);
+                if (tableVariableDeclarations.Contains(name))
+                    throw new InvalidOperationException($"The batch table variable '{name}' conflicts with a bound batch parameter.");
+            }
+
         // Drop dependants first, after all reads and before releasing the session to a pooler.
         if (cleanup is not null)
         {
@@ -2488,9 +3260,16 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
         // A generated deferred-table DROP used to opt out as raw SQL. Enable L2 for this path
         // only when both the drop/create pair and the complete set of reads were proven.
-        return new BatchPlan(statements, results, route, Dialect.BatchUsesJoinedCommand, MultilineBatchSql,
+        return new BatchPlan(statements, results, route, forceJoinedCommand || Dialect.BatchUsesJoinedCommand, MultilineBatchSql,
             cacheExecutable: cacheExecutable && (!hasDeferredTableDrop || readScope is not null),
-            resolvedManager: resolvedManager, drainTrailingEffects: orderedEffects);
+            resolvedManager: resolvedManager, drainTrailingEffects: orderedEffects)
+        {
+            AccessRequirements = EntityAccessRequirements.ForBatch(steps),
+            // A prepared-for-reuse plan never carries a decision: its executions are separate
+            // invocations and must demand their own grant. The no-handler shape has no decision to
+            // carry, so this is false only for the baseline prepared-batch path.
+            ExecutionGrant = prepare && !keepExecutionGrant ? null : deferredBulkGrant
+        };
     }
 
     // The public batch can share session state across its steps. Only the independent SELECTs
@@ -2499,6 +3278,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     internal BatchPlan? TryRenderShardReadBatch(IReadOnlyList<BatchStepSpec> steps, CancellationToken cancellationToken)
     {
+        CheckBatchRawSql(steps, cancellationToken);
         IConnectionManager? manager = null;
         foreach (var step in steps)
         {
@@ -2545,6 +3325,42 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         }
 
         return plan;
+    }
+
+    private void CheckBatchRawSql(IReadOnlyList<BatchStepSpec> steps, CancellationToken cancellationToken)
+    {
+        if (!DisallowRawSql)
+            return;
+
+        foreach (var step in steps)
+            if (step.RawSql is not null)
+                CheckRawSqlAllowed();
+
+        foreach (var step in steps)
+        {
+            CheckSource(step.Query);
+            CheckSource(step.TableVariableQuery);
+            CheckSource(step.CreateTableAs?.Source);
+            CheckSource((step.Capture?.Mutation ?? step.Mutation) switch
+            {
+                CreateTempViewCommand view => view.Source,
+                InsertCommand insert => insert.Source,
+                MergeCommand merge => merge.Source,
+                UpdateJoinCommand update => update.Source,
+                DeleteJoinCommand delete => delete.Source,
+                _ => null,
+            });
+        }
+
+        void CheckSource(QueryCommand? source)
+        {
+            if (source is null)
+                return;
+            if (!source.IsPrepared)
+                source.PrepareCommand(false, cancellationToken);
+            if (source.ContainsRawSql(includeUnmappedSqlSources: true))
+                CheckRawSqlAllowed();
+        }
     }
 
     private int _batchReadTemplateHits;
@@ -2723,7 +3539,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private static bool CanCacheBatchExecutable(BatchStepSpec step)
     {
         // Verbatim SQL can change session settings or command semantics outside this renderer.
-        if (step.RawSql is not null || step.Capture is { HasPlainColumnDefinitions: false }
+        if (step.RawSql is not null || step.TableVariableStatement is not null || step.Capture is { HasPlainColumnDefinitions: false }
             || step.Query is { Cache: false } || step.CreateTableAs?.Source is { Cache: false })
             return false;
 
@@ -2813,7 +3629,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <returns>The step's mapping variant and entities, or <see langword="null"/>.</returns>
     private static (MappingVariant Scope, IReadOnlyList<Type> Sources)? BatchStepRoute(BatchStepSpec step)
     {
-        if (step.Query is { } query)
+        if ((step.Query ?? step.TableVariableQuery) is { } query)
             return (query.MappingVariant, CommandRouteSources.Collect(query));
 
         if (step.CreateTableAs is { } createTableAs)
@@ -3123,7 +3939,20 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <returns>The prepared boxed command.</returns>
     internal IPreparedQueryCommand<object?> GetObjectPreparedQueryCommand(QueryCommand queryCommand, bool createEnumerator, bool storeInCache, PreparedCommandCache cache, CancellationToken cancellationToken)
     {
+        if (this is SourceDataContext source)
+            return source.PrepareSource<object?>(queryCommand, createEnumerator, cancellationToken);
+
         RequireNoBatchOutputSource(queryCommand);
+
+        // A deferred bulk-insert CTE is prepared again by the context that executes it, so a public
+        // preparation cannot materialize the source or freeze a decision. Boxed execution is used by
+        // the internal immediate terminals, which consume the handle inside the same call. This holds
+        // with or without a registered handler.
+        if (queryCommand.HasDeferredBulkCte)
+        {
+            var snapshots = HasEntityAccessPolicy ? null : queryCommand.CaptureDeferredBulkCteSnapshots();
+            return new DeferredBulkCteObjectQueryCommand(queryCommand, createEnumerator, snapshots);
+        }
 
         // A lazy temporary-table source is a batch (DROP + CREATE TEMPORARY TABLE + read) that must run on
         // one session; the boxed path mirrors the typed one: prepare the read plan uncached and attach the
@@ -3188,6 +4017,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <returns>A synchronous enumerator over the result rows.</returns>
     public IEnumerator<TResult> CreateEnumerator<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params)
         => _executor.CreateEnumerator(preparedQueryCommand, @params);
+
+    Task<IEnumerator<TResult>> IRowReaderFactory.CreateEnumeratorAsync<TResult>(
+        IPreparedQueryCommand<TResult> preparedQueryCommand, object[]? @params, CancellationToken cancellationToken)
+        => ((IRowReaderFactory)_executor).CreateEnumeratorAsync(preparedQueryCommand, @params, cancellationToken);
 
     /// <summary>Returns the first row of the result.</summary>
     /// <typeparam name="TResult">The projected result type.</typeparam>
@@ -3305,17 +4138,38 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <returns><see langword="true"/> when a warm plan was found and executed.</returns>
     internal bool TryExecuteScalarArtifact<TResult>(in ScalarArtifactKey key, ReadOnlySpan<object?> @params, out TResult? result)
     {
-        var artifact = _queryCache.FindScalarArtifact(key);
-        if (artifact?.PlanKey is { } planKey
-            && QueryPlanStore.TryGet(GetType(), planKey, out var holder, out _)
-            && holder is IPreparedQueryCommand<TResult> prepared)
+        IPreparedQueryCommand<TResult>? prepared;
+        using (QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare))
+        using (var metrics = BeginPreparationMetrics())
+            prepared = ProbeScalarArtifact<TResult>(key, metrics);
+
+        if (prepared is not null)
         {
             result = ExecuteScalar(prepared, @params, false);
             return true;
         }
-
         result = default;
         return false;
+    }
+
+    internal IPreparedQueryCommand<TResult>? ProbeScalarArtifact<TResult>(in ScalarArtifactKey key, PreparationMetrics? metrics)
+    {
+        var started = metrics?.Start(QueryPreparationEvents.CacheProbe);
+        using var probe = QueryActivities.Source.StartActivity(QueryActivities.CacheProbe);
+        var artifact = _queryCache.FindScalarArtifact(key);
+        metrics?.Record(QueryPreparationEvents.CacheProbe,
+            artifact is null ? QueryPreparationOutcome.Miss : QueryPreparationOutcome.Hit, started);
+        if (artifact?.PlanKey is not { } planKey)
+            return null;
+
+        started = metrics?.Start(QueryPreparationEvents.CacheProbe);
+        var found = QueryPlanStore.TryGet(GetType(), planKey, out var holder, out _);
+        metrics?.Record(QueryPreparationEvents.CacheProbe,
+            found ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, started);
+        var prepared = holder as IPreparedQueryCommand<TResult>;
+        if (prepared is not null)
+            metrics?.Complete(prepared, QueryPreparationOutcome.Hit);
+        return prepared;
     }
 
     /// <summary>
@@ -3330,7 +4184,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     internal void PublishScalarArtifact<TResult>(in ScalarArtifactKey key, QueryCommand<TResult> command)
     {
         var planKey = command.GetOrCreatePlanKey(null);
-        if (QueryPlanStore.TryGet(GetType(), planKey, out _, out _))
+        if (QueryPlanStore.TryGetForArtifactPublication(GetType(), planKey))
             _queryCache.GetOrAddScalarArtifact(key).PlanKey = planKey;
     }
 }

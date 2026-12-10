@@ -41,6 +41,13 @@ public partial class QueryCommand
         // not reentrant (they only read the command graph), so clearing at entry/exit is enough.
         [ThreadStatic] private static HashSet<QueryCommand>? _unkeyedScanVisited;
 
+        // These SELECT sources describe a row shape, not an entity mapping. Mapped table
+        // sources resolved by the planner, and composed sources whose origin can be
+        // inspected by the command graph walk, do not use this test.
+        internal static bool IsUnmappedSqlSource(FromExpression? source) =>
+            source is { SourceBinding: null } and
+                ({ TableFunction: not null } or { DerivedFragment: not null } or { XmlNodes: not null });
+
         internal static void Prepare(QueryCommand cmd, bool dontCalculateHash, CancellationToken cancellationToken)
         {
             if (cmd._dataContext is null) throw new InvalidOperationException("Cannot prepare command in cache");
@@ -93,8 +100,6 @@ public partial class QueryCommand
 #if DEBUG
             if (cmd.Logger?.IsEnabled(LogLevel.Debug) ?? false) cmd.Logger.LogDebug("Preparing command");
 #endif
-            cmd.OneColumn = false;
-
             var srcType = cmd._srcType;
             if (srcType is null)
             {
@@ -653,16 +658,35 @@ public partial class QueryCommand
     private static (SelectExpression[]?, int) PrepareColumns(QueryCommand cmd, bool noHash, Type? srcType, CancellationToken cancellationToken)
         {
             var selectList = cmd._selectList;
+            // A reused select list already carries its scalar/row shape. Reset the flag only
+            // when preparing a new list or when the caller is ignoring columns altogether.
+            if (selectList is null || cmd.IgnoreColumns)
+                cmd.OneColumn = false;
+
             int columnsPlanHash = 7;
             if (selectList is null && !cmd.IgnoreColumns)
             {
+                if (cmd._from is { BatchTableVariableOwner: not null, ColumnShape: { SelectList: { } tableColumns } shape }
+                    && (cmd.ProjectionType ?? srcType) == shape.ResultType
+                    && cmd._joins is not { Length: > 0 }
+                    && (cmd._exp is null || cmd._exp.Body is ParameterExpression))
+                {
+                    if (!cmd._dontCache && !noHash)
+                    {
+                        var comparer = cmd.GetSelectExpressionPlanEqualityComparer();
+                        foreach (var column in tableColumns)
+                            columnsPlanHash = unchecked(columnsPlanHash * 13 + comparer.GetHashCode(column));
+                    }
+
+                    return (tableColumns, columnsPlanHash);
+                }
+
+                var contextMetadata = cmd._dataContext as IContextEntityMetadata;
                 if (cmd._exp is not null)
                 {
                     // Resolve the projection source metadata once: it is consulted for every projected
                     // column (duration unit, converter), so the shared lookup is not repeated per column.
-                    IEntityMetadata? srcMetadata = srcType is not null && DataContextCache.Metadata.TryGetValue(srcType, out var resolvedSource)
-                        ? resolvedSource
-                        : null;
+                    var srcMetadata = srcType is null ? null : FindRegisteredMetadata(contextMetadata, srcType);
 
                     // JSON-only preparation: an explicit construction that contains nested objects, arrays
                     // or expanded entity items is captured as a recursive JSON shape and its scalar
@@ -785,7 +809,7 @@ public partial class QueryCommand
                         && cmd._from?.ColumnShape is null
                         && cmd._dataContext!.NeedMapping
                         && cmd._exp.Body.Type == (cmd.ProjectionType ?? srcType)
-                        && DataContextCache.Metadata.TryGetValue(cmd._exp.Body.Type, out var identityMeta)
+                        && FindRegisteredMetadata(contextMetadata, cmd._exp.Body.Type) is { } identityMeta
                         && identityMeta.DynamicColumnsStore is null
                         && identityMeta.Properties.Count > 0)
                     {
@@ -794,7 +818,8 @@ public partial class QueryCommand
                         // hand-seeded or legacy empty entry cannot shadow the ordinary build. This
                         // cannot create one, because the arm requires mapped properties and the helper
                         // emits exactly one column per property.
-                        if (!DataContextCache.SelectListCache.TryGetValue(identityType, out var identityColumns)
+                        if (contextMetadata is not null
+                            || !DataContextCache.SelectListCache.TryGetValue(identityType, out var identityColumns)
                             || identityColumns.Length == 0)
                         {
                             // Same helper the ordinary projection-less path uses; the per-column plan
@@ -806,7 +831,8 @@ public partial class QueryCommand
                             {
                                 for (var i = 0; i < identityColumns.Length; i++)
                                     identityColumns[i].PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(identityColumns[i]);
-                                DataContextCache.SelectListCache[identityType] = identityColumns;
+                                if (contextMetadata is null)
+                                    DataContextCache.SelectListCache[identityType] = identityColumns;
                             }
                         }
 
@@ -969,6 +995,11 @@ public partial class QueryCommand
                         }
                     }
                     else if (TypeFacts.IsSingleColumnProjection(cmd._exp.Body.Type)
+                         // Boxing a scalar changes the CLR result type, not the SQL column shape.
+                         || (cmd._exp.Body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked,
+                                 Type: var boxedType, Method: null } boxed
+                             && boxedType == typeof(object)
+                             && TypeFacts.IsSingleColumnProjection(boxed.Operand.Type))
                          || (cmd._exp.Body is MemberExpression { Member.DeclaringType: { IsGenericType: true } owner }
                              && owner.GetGenericTypeDefinition() == typeof(SqlFunctions.IRangeMinusMultiRow<>))
                         || bodyIsStreaming
@@ -981,7 +1012,13 @@ public partial class QueryCommand
                         var selectExp = innerQueryVisitor.Visit(cmd._exp);
                         var (scalarDurationUnit, scalarDurationPrecision) = ResolveDuration(srcMetadata, cmd._exp.Body);
 
-                        var selExp = new SelectExpression(cmd._exp.Body.Type)
+                        // SQL supplies the operand type; the mapper boxes the result after null handling.
+                        var columnType = cmd._exp.Body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked,
+                                Type: var boxedResultType, Method: null } conversion
+                            && boxedResultType == typeof(object) && TypeFacts.IsSingleColumnProjection(conversion.Operand.Type)
+                                ? conversion.Operand.Type
+                                : cmd._exp.Body.Type;
+                        var selExp = new SelectExpression(columnType)
                         {
                             // The output alias of a direct member projection (x.Id) is the member name;
                             // storing it lets a typed CTE read over this shape resolve the member by its
@@ -1193,13 +1230,13 @@ public partial class QueryCommand
                         }
                         else
                         {
-                            DataContextCache.Metadata.TryGetValue(srcType, out var entityMeta);
+                            var entityMeta = FindRegisteredMetadata(contextMetadata, srcType);
                             if (entityMeta is not null
                                 && entityMeta.DynamicColumnsStore is not null
                                 && cmd.Joins is { Length: > 0 })
                                 throw new NotSupportedException("A dynamic-columns store is only supported for a query over a single physical source; the query has joins.");
 
-                            if (/*!CacheList || */!DataContextCache.SelectListCache.TryGetValue(srcType, out selectList))
+                            if (contextMetadata is not null || !DataContextCache.SelectListCache.TryGetValue(srcType, out selectList))
                             {
                                 if (entityMeta is not null)
                                 {
@@ -1232,7 +1269,7 @@ public partial class QueryCommand
                                                 columnsPlanHash = columnsPlanHash * 13 + selectList[i].PlanHashCode;
                                             }
 
-                                    if (selectList.Length > 0)
+                                    if (contextMetadata is null && selectList.Length > 0)
                                         DataContextCache.SelectListCache[srcType] = selectList;
                                 }
 
@@ -1311,6 +1348,10 @@ public partial class QueryCommand
 
             return (selectList, columnsPlanHash);
         }
+
+        private static IEntityMetadata? FindRegisteredMetadata(IContextEntityMetadata? context, Type entityType) =>
+            context?.FindMetadata(entityType)
+            ?? (DataContextCache.Metadata.TryGetValue(entityType, out var metadata) ? metadata : null);
 
         /// <summary>
         /// Captures a JSON-specific recursive shape from an explicit construction projection and lowers

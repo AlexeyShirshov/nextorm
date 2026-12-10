@@ -740,6 +740,19 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     /// <inheritdoc/>
     IEagerLoadNodeSource IEagerLoadNodeSpec.ResolveChildNodeSource(IDataContext context) => ResolveChild(context);
 
+    void IEagerLoadNodeSpec.DescribeSplitAccess(DataContext context, QueryFilterScope parentScope,
+        List<EntityAccessRequirements?> requirements, CancellationToken cancellationToken)
+    {
+        if (Binding.Relationship.Kind == RelationshipKind.ManyToMany)
+            requirements.Add((EntityAccessRequirements?)typeof(MetadataEagerLoadSpec<TEntity, TChild>)
+                .GetMethod(nameof(DescribeJunctionAccess), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(JunctionType()).Invoke(null, [context, cancellationToken]));
+        EntityBuilderEagerLoading.DescribeSplitChild(context, BuildChild(context, parentScope), requirements, cancellationToken);
+    }
+
+    private static EntityAccessRequirements? DescribeJunctionAccess<TJunction>(DataContext context, CancellationToken cancellationToken)
+        => DataContext.DescribePreparedAccess(context.PrepareTerminal(context.From<TJunction>().ToCommand(), cancellationToken, null));
+
     /// <inheritdoc/>
     bool IEagerLoadSpec<TEntity>.RequiresPerParentTopN(IDataContext context)
         => EntityBuilderEagerLoading.HasPerParentTopN(ResolveChild(context));
@@ -753,45 +766,47 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
         => EntityBuilderEagerLoading.SubtreeItemCount(this, context);
 
     /// <inheritdoc/>
-    void IEagerLoadSpec<TEntity>.Execute(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents)
+    void IEagerLoadSpec<TEntity>.Execute(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+        EntityAccessRequirements.Grant? accessGrant)
     {
         if (parents.Count == 0)
             return;
 
         if (Binding.IsReference)
         {
-            ExecuteReference(context, parentScope, parents);
+            ExecuteReference(context, parentScope, parents, accessGrant);
             return;
         }
 
         if (Binding.Relationship.Kind == RelationshipKind.ManyToMany)
         {
-            ExecuteManyToMany(context, parentScope, parents);
+            ExecuteManyToMany(context, parentScope, parents, accessGrant);
             return;
         }
 
-        ((IEagerLoadSpec<TEntity>)CollectionSpec()).Execute(context, parentScope, parents);
+        ((IEagerLoadSpec<TEntity>)CollectionSpec()).Execute(context, parentScope, parents, accessGrant);
     }
 
     /// <inheritdoc/>
-    async Task IEagerLoadSpec<TEntity>.ExecuteAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents, CancellationToken cancellationToken)
+    async Task IEagerLoadSpec<TEntity>.ExecuteAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+        CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         if (parents.Count == 0)
             return;
 
         if (Binding.IsReference)
         {
-            await ExecuteReferenceAsync(context, parentScope, parents, cancellationToken).ConfigureAwait(false);
+            await ExecuteReferenceAsync(context, parentScope, parents, cancellationToken, accessGrant).ConfigureAwait(false);
             return;
         }
 
         if (Binding.Relationship.Kind == RelationshipKind.ManyToMany)
         {
-            await ExecuteManyToManyAsync(context, parentScope, parents, cancellationToken).ConfigureAwait(false);
+            await ExecuteManyToManyAsync(context, parentScope, parents, cancellationToken, accessGrant).ConfigureAwait(false);
             return;
         }
 
-        await ((IEagerLoadSpec<TEntity>)CollectionSpec()).ExecuteAsync(context, parentScope, parents, cancellationToken).ConfigureAwait(false);
+        await ((IEagerLoadSpec<TEntity>)CollectionSpec()).ExecuteAsync(context, parentScope, parents, cancellationToken, accessGrant).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -1278,12 +1293,13 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     // Reference route: buffered full-identity resolution and assignment.
     // ---------------------------------------------------------------------------------------------
 
-    private void ExecuteReference(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents)
+    private void ExecuteReference(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+        EntityAccessRequirements.Grant? accessGrant)
     {
         var child = BuildChild(context, parentScope);
         EnsureReferenceChildIsSupported(child);
 
-        var grouped = _keyPlan.Load(child, parents, loaded: null);
+        var grouped = _keyPlan.Load(child, parents, loaded: null, accessGrant);
         var resolved = ResolveReferences(parents, grouped);
         MetadataReferenceAssignment.Assign(
             parents,
@@ -1295,15 +1311,16 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
 
         var assigned = CollectAssignedReferences(resolved);
         if (assigned.Count > 0 && ((IEagerLoadNodeSource)child).EagerLoadNodeSpecs is { Count: > 0 })
-            EntityBuilderEagerLoading.ExecuteLoadedChildren(child, assigned);
+            EntityBuilderEagerLoading.ExecuteLoadedChildren(child, assigned, accessGrant);
     }
 
-    private async Task ExecuteReferenceAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents, CancellationToken cancellationToken)
+    private async Task ExecuteReferenceAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+        CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         var child = BuildChild(context, parentScope);
         EnsureReferenceChildIsSupported(child);
 
-        var grouped = await _keyPlan.LoadAsync(child, parents, loaded: null, cancellationToken).ConfigureAwait(false);
+        var grouped = await _keyPlan.LoadAsync(child, parents, loaded: null, cancellationToken, accessGrant).ConfigureAwait(false);
         var resolved = ResolveReferences(parents, grouped);
         MetadataReferenceAssignment.Assign(
             parents,
@@ -1315,7 +1332,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
 
         var assigned = CollectAssignedReferences(resolved);
         if (assigned.Count > 0 && ((IEagerLoadNodeSource)child).EagerLoadNodeSpecs is { Count: > 0 })
-            await EntityBuilderEagerLoading.ExecuteLoadedChildrenAsync(child, assigned, cancellationToken).ConfigureAwait(false);
+            await EntityBuilderEagerLoading.ExecuteLoadedChildrenAsync(child, assigned, cancellationToken, accessGrant).ConfigureAwait(false);
     }
 
     private static void EnsureReferenceChildIsSupported(EntityBuilder<TChild> child)
@@ -1364,30 +1381,32 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     // Many-to-many route: one batched junction read and one batched child read per bounded chunk.
     // ---------------------------------------------------------------------------------------------
 
-    private void ExecuteManyToMany(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents)
+    private void ExecuteManyToMany(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+        EntityAccessRequirements.Grant? accessGrant)
     {
         var child = BuildChild(context, parentScope);
         ValidateManyToManyPaging(child);
 
         var loaded = new List<TChild>();
-        var grouped = LoadManyToMany(context, child, parents, loaded);
+        var grouped = LoadManyToMany(context, child, parents, loaded, accessGrant);
         CollectionSpec().Assign(parents, grouped);
 
         if (((IEagerLoadNodeSource)child).EagerLoadNodeSpecs is { Count: > 0 })
-            EntityBuilderEagerLoading.ExecuteLoadedChildren(child, loaded);
+            EntityBuilderEagerLoading.ExecuteLoadedChildren(child, loaded, accessGrant);
     }
 
-    private async Task ExecuteManyToManyAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents, CancellationToken cancellationToken)
+    private async Task ExecuteManyToManyAsync(IDataContext context, QueryFilterScope parentScope, IReadOnlyList<TEntity> parents,
+        CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         var child = BuildChild(context, parentScope);
         ValidateManyToManyPaging(child);
 
         var loaded = new List<TChild>();
-        var grouped = await LoadManyToManyAsync(context, child, parents, loaded, cancellationToken).ConfigureAwait(false);
+        var grouped = await LoadManyToManyAsync(context, child, parents, loaded, cancellationToken, accessGrant).ConfigureAwait(false);
         CollectionSpec().Assign(parents, grouped);
 
         if (((IEagerLoadNodeSource)child).EagerLoadNodeSpecs is { Count: > 0 })
-            await EntityBuilderEagerLoading.ExecuteLoadedChildrenAsync(child, loaded, cancellationToken).ConfigureAwait(false);
+            await EntityBuilderEagerLoading.ExecuteLoadedChildrenAsync(child, loaded, cancellationToken, accessGrant).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1408,7 +1427,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
         IDataContext context,
         EntityBuilder<TChild> child,
         IReadOnlyList<TEntity> parents,
-        List<TChild> loaded)
+        List<TChild> loaded, EntityAccessRequirements.Grant? accessGrant)
     {
         var (parentLinkProperties, childLinkProperties) = ResolveJunctionComponents();
         var links = new List<(object ParentKey, object ChildKey)>();
@@ -1422,11 +1441,11 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
                 parentLinkProperties,
                 _keyPlan.ParentValues(chunk));
 
-            var linkRows = LoadJunctionRows(context, JunctionType(), parentPredicate);
+            var linkRows = LoadJunctionRows(context, JunctionType(), parentPredicate, accessGrant);
             AppendLinks(linkRows, parentLinkProperties, childLinkProperties, links, distinctChildren, seenChildKeys);
         }
 
-        LoadLinkedChildren(child, distinctChildren, loaded);
+        LoadLinkedChildren(child, distinctChildren, loaded, accessGrant);
         return ApplyPerParentPage(MetadataManyToManyAssignment.Group(links, loaded, MatchableChildKey), child.Paging);
     }
 
@@ -1435,7 +1454,7 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
         EntityBuilder<TChild> child,
         IReadOnlyList<TEntity> parents,
         List<TChild> loaded,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         var (parentLinkProperties, childLinkProperties) = ResolveJunctionComponents();
         var links = new List<(object ParentKey, object ChildKey)>();
@@ -1450,11 +1469,11 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
                 parentLinkProperties,
                 _keyPlan.ParentValues(chunk));
 
-            var linkRows = await LoadJunctionRowsAsync(context, JunctionType(), parentPredicate, cancellationToken).ConfigureAwait(false);
+            var linkRows = await LoadJunctionRowsAsync(context, JunctionType(), parentPredicate, cancellationToken, accessGrant).ConfigureAwait(false);
             AppendLinks(linkRows, parentLinkProperties, childLinkProperties, links, distinctChildren, seenChildKeys);
         }
 
-        await LoadLinkedChildrenAsync(child, distinctChildren, loaded, cancellationToken).ConfigureAwait(false);
+        await LoadLinkedChildrenAsync(child, distinctChildren, loaded, cancellationToken, accessGrant).ConfigureAwait(false);
         return ApplyPerParentPage(
             MetadataManyToManyAssignment.Group(links, loaded, MatchableChildKey),
             child.Paging);
@@ -1533,12 +1552,12 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     private void LoadLinkedChildren(
         EntityBuilder<TChild> child,
         IReadOnlyList<(object Key, object?[] Values)> distinctChildren,
-        List<TChild> loaded)
+        List<TChild> loaded, EntityAccessRequirements.Grant? accessGrant)
     {
         for (var offset = 0; offset < distinctChildren.Count; offset += _keyPlan.ChunkSize)
         {
             var predicate = BuildChildPredicate(distinctChildren, offset);
-            var children = BuildLinkedChildCommand(child, predicate).ToList();
+            var children = EntityBuilderEagerLoading.ReadSplit(BuildLinkedChildCommand(child, predicate), accessGrant);
             loaded.AddRange(children);
         }
     }
@@ -1547,13 +1566,13 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
         EntityBuilder<TChild> child,
         IReadOnlyList<(object Key, object?[] Values)> distinctChildren,
         List<TChild> loaded,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         for (var offset = 0; offset < distinctChildren.Count; offset += _keyPlan.ChunkSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var predicate = BuildChildPredicate(distinctChildren, offset);
-            var children = await BuildLinkedChildCommand(child, predicate).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var children = await EntityBuilderEagerLoading.ReadSplitAsync(BuildLinkedChildCommand(child, predicate), accessGrant, cancellationToken).ConfigureAwait(false);
             loaded.AddRange(children);
         }
     }
@@ -1623,22 +1642,25 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
             nameof(LoadJunctionRowsAsyncCore),
             BindingFlags.NonPublic | BindingFlags.Static)!;
 
-    private static IReadOnlyList<object> LoadJunctionRows(IDataContext context, Type junctionType, LambdaExpression predicate)
-        => (IReadOnlyList<object>)JunctionLoadMethod.MakeGenericMethod(junctionType).Invoke(null, [context, predicate])!;
+    private static IReadOnlyList<object> LoadJunctionRows(IDataContext context, Type junctionType, LambdaExpression predicate,
+        EntityAccessRequirements.Grant? accessGrant)
+        => (IReadOnlyList<object>)JunctionLoadMethod.MakeGenericMethod(junctionType).Invoke(null, [context, predicate, accessGrant])!;
 
     private static Task<IReadOnlyList<object>> LoadJunctionRowsAsync(
         IDataContext context,
         Type junctionType,
         LambdaExpression predicate,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
         => (Task<IReadOnlyList<object>>)JunctionLoadAsyncMethod
             .MakeGenericMethod(junctionType)
-            .Invoke(null, [context, predicate, cancellationToken])!;
+            .Invoke(null, [context, predicate, cancellationToken, accessGrant])!;
 
-    private static IReadOnlyList<object> LoadJunctionRowsCore<TJunction>(IDataContext context, LambdaExpression predicate)
+    private static IReadOnlyList<object> LoadJunctionRowsCore<TJunction>(IDataContext context, LambdaExpression predicate,
+        EntityAccessRequirements.Grant? accessGrant)
     {
         var typed = (Expression<Func<TJunction, bool>>)predicate;
-        var rows = context.From<TJunction>().Where(typed).ToList();
+        var builder = context.From<TJunction>().Where(typed);
+        var rows = accessGrant is null ? builder.ToList() : EntityBuilderEagerLoading.ReadSplit(builder.ToCommand(), accessGrant);
         var result = new object[rows.Count];
         for (var i = 0; i < rows.Count; i++)
             result[i] = rows[i]!;
@@ -1649,10 +1671,12 @@ internal sealed class MetadataEagerLoadSpec<TEntity, TChild> : IEagerLoadSpec<TE
     private static async Task<IReadOnlyList<object>> LoadJunctionRowsAsyncCore<TJunction>(
         IDataContext context,
         LambdaExpression predicate,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, EntityAccessRequirements.Grant? accessGrant)
     {
         var typed = (Expression<Func<TJunction, bool>>)predicate;
-        var rows = await context.From<TJunction>().Where(typed).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var builder = context.From<TJunction>().Where(typed);
+        var rows = await (accessGrant is null ? builder.ToListAsync(cancellationToken)
+            : EntityBuilderEagerLoading.ReadSplitAsync(builder.ToCommand(), accessGrant, cancellationToken)).ConfigureAwait(false);
         var result = new object[rows.Count];
         for (var i = 0; i < rows.Count; i++)
             result[i] = rows[i]!;

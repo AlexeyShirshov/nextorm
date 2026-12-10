@@ -75,6 +75,11 @@ public class MySqlDataContext : DataContext, IBulkInsertExecutor, IBulkInsertNat
     /// <inheritdoc/>
     public override ISqlDialect Dialect => MySqlDialect.Instance;
 
+    internal override bool SupportsOrderedVariantBatch => true;
+
+    // Use one text protocol query for the whole group on both MySQL and MariaDB.
+    internal override bool VariantBatchUsesJoinedCommand => true;
+
     /// <summary>
     /// MySQL has no time of day: <c>TIME</c> is a signed duration that may be negative or exceed 24 h, so a
     /// <see cref="TimeOnly"/> projection would have to truncate or reject values the column legitimately
@@ -241,8 +246,13 @@ public class MySqlDataContext : DataContext, IBulkInsertExecutor, IBulkInsertNat
         var rows = command.SyncRows
             ?? throw new InvalidOperationException("BulkInsert is synchronous but the source is async; use BulkInsertAsync instead.");
 
+        // The access decision precedes every provider request of the operation, including the native
+        // prerequisite probes (the server @@local_infile read and the catalog read behind KeepNulls=false).
+        // The portable fallback then executes under that decision instead of asking the interceptors again.
+        var accessGrant = DemandBulkInsertAccess(command);
+
         if (!TryUseNative(command))
-            return new PortableBulkInsertExecutor(this).BulkInsert(command);
+            return new PortableBulkInsertExecutor(this, accessGrant).BulkInsert(command);
 
         using var deadline = BulkInsertDeadline.Start(command.Timeout, CancellationToken.None);
         return WriteNativeRows(command, rows, deadline);
@@ -252,8 +262,13 @@ public class MySqlDataContext : DataContext, IBulkInsertExecutor, IBulkInsertNat
     {
         var rows = command.AsyncRows ?? new SyncToAsyncEnumerable<object?[]>(command.SyncRows!);
 
+        // The access decision precedes every provider request of the operation, including the native
+        // prerequisite probes (the server @@local_infile read and the catalog read behind KeepNulls=false).
+        // The portable fallback then executes under that decision instead of asking the interceptors again.
+        var accessGrant = DemandBulkInsertAccess(command);
+
         if (!await TryUseNativeAsync(command, cancellationToken).ConfigureAwait(false))
-            return await new PortableBulkInsertExecutor(this).BulkInsertAsync(command, cancellationToken).ConfigureAwait(false);
+            return await new PortableBulkInsertExecutor(this, accessGrant).BulkInsertAsync(command, cancellationToken).ConfigureAwait(false);
 
         using var deadline = BulkInsertDeadline.Start(command.Timeout, cancellationToken);
         try

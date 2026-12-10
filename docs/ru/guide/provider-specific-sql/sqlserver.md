@@ -7,6 +7,43 @@
 
 **Что нужно знать:** [Запросы и проекции](../../engine/index.md) · [Провайдер SQL Server](../../connecting-providers/sqlserver.md)
 
+## Пространственные столбцы
+
+Сопоставьте столбец `geometry` с `SqlServerGeometry`, а `geography` — с `SqlServerGeography`.
+Создайте значение из геометрии NetTopologySuite, например `Point` или `Polygon`, и явно задайте
+`SRID`. Nextorm передаёт geometry как нативный UDT, а geography SQL Server строит из бинарного
+параметра. Оба типа читаются в соответствующие обёртки.
+Свойство `Srid` возвращает идентификатор, метод `ToGeometry()` — само значение.
+
+Методы `Distance`, `Intersects`, `Contains` и `Within` вызывают `STDistance`, `STIntersects`,
+`STContains` и `STWithin` в фильтрах и проекциях. SQL Server возвращает `NULL`, если один из
+аргументов равен `NULL` или SRID не совпадают. В фильтре используйте `== true`, чтобы оставить
+только совпадающие строки. Другие провайдеры явно отклоняют трансляцию этих методов.
+
+`geometry` использует плоские координаты X/Y и единицы соответствующей системы координат.
+Для `geography` в NetTopologySuite X — долгота, Y — широта; в SQL Server `geography::Point`
+сначала принимает широту. Единицы расстояния зависят от SRID (метры для 4326). Направление
+обхода кольца определяет область; разворот кольца может её изменить.
+
+Для сущности `Place` со свойством `SqlServerGeography? Location` сортировка по расстоянию
+выполняется на SQL Server:
+
+```csharp
+using NetTopologySuite.Geometries;
+using NextORM.SqlServer;
+
+var origin = new SqlServerGeography(new Point(-122.13, 47.64) { SRID = 4326 });
+var nearest = dataContext.From<Place>()
+    .Where(place => place.Location.Distance(origin) != null)
+    .OrderBy(place => place.Location.Distance(origin))
+    .Select(place => new { place.Id, Meters = place.Location.Distance(origin) })
+    .ToList();
+```
+
+Различие между плоскими и геодезическими данными, явный SRID и набор операций можно использовать
+в других пространственных провайдерах. Обёртки, сериализация UDT, синтаксис вызовов и правила
+SQL Server для `NULL` и расстояний специфичны для этого провайдера. Поддержка PostGIS не добавляется.
+
 ## `CHOOSE`
 
 `SqlFunctions.SqlServer.choose(index, v1, v2, ...)` формирует SQL-вызов

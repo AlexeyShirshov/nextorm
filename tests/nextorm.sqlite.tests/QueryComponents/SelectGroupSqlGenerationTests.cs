@@ -4,6 +4,7 @@ using NextORM.Extensions.ProviderTests;
 
 namespace NextORM.Sqlite.Tests.QueryComponents;
 
+[Collection("Query plan cache")]
 public sealed class SelectGroupSqlGenerationTests : SelectGroupSqlGenerationTestsBase
 {
     protected override IDataContext CreateContext() => SqliteTestContext.Create();

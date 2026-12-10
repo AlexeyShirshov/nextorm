@@ -52,6 +52,7 @@ public sealed class FromExpression
            Schema = schema;
            IsAutoMapped = isAutoMapped;
            SourceIsInterface = sourceIsInterface;
+           HasMappedTableProvenance = true;
       }
      /// <summary>Creates a source from a derived-table subquery.</summary>
      /// <param name="subQuery">The subquery that produces the rows.</param>
@@ -179,6 +180,8 @@ public sealed class FromExpression
      /// identifier-quoted, unlike every other physical table source.
      /// </summary>
      internal bool IsTableVariableSource { get; init; }
+
+     internal object? BatchTableVariableOwner { get; init; }
      /// <summary>
      /// Optional provider-specific hint attached to this derived-table source, or <c>null</c> when it has
      /// none. Set through <c>FromOptions.WithSubQueryHint</c>. Only dialects with an inline hint
@@ -226,7 +229,10 @@ public sealed class FromExpression
      /// Per-query raw SQL fragment rendered as the <c>FROM</c> source in place of the table. Set through
      /// <c>EntityBuilder&lt;TEntity&gt;.WithTableExpression</c>.
      /// </summary>
-     internal readonly string? TableExpressionOverride;
+      internal readonly string? TableExpressionOverride;
+       internal bool IsExplicitTableSource { get; init; }
+       // Only metadata-backed physical sources use the internal table constructor.
+       internal bool HasMappedTableProvenance { get; }
      /// <summary>
      /// Optional entity binding declared through <c>EntityBuilder&lt;TableAlias&gt;.BindEntity&lt;TEntity&gt;</c>
      /// for a direct raw source (<c>FromSql</c>/<c>From(string)</c>); <c>null</c> for an unbound source.
@@ -265,12 +271,15 @@ public sealed class FromExpression
           SchemaOverride = schema ?? source.SchemaOverride;
           DatabaseOverride = database ?? source.DatabaseOverride;
           ServerOverride = server ?? source.ServerOverride;
-          TableExpressionOverride = tableExpression ?? source.TableExpressionOverride;
+           TableExpressionOverride = tableExpression ?? source.TableExpressionOverride;
+            IsExplicitTableSource = source.IsExplicitTableSource;
+           HasMappedTableProvenance = source.HasMappedTableProvenance;
           SubQueryHint = source.SubQueryHint;
           SourceLock = source.SourceLock;
           SourceBinding = sourceBinding ?? source.SourceBinding;
           RecursiveOwner = source.RecursiveOwner;
           IsTableVariableSource = source.IsTableVariableSource;
+          BatchTableVariableOwner = source.BatchTableVariableOwner;
           BindOccurrenceByParameter = source.BindOccurrenceByParameter;
      }
 
@@ -301,7 +310,13 @@ public sealed class FromExpression
      /// metadata-cached source stays shared. A <c>null</c> argument keeps the current value.
      /// </summary>
      internal FromExpression WithOverrides(string? tableName, string? schema, string? database, string? server, string? tableExpression)
-          => new(this, tableName, schema, database, server, tableExpression);
+     {
+          if (BatchTableVariableOwner is not null && (tableName is not null || schema is not null
+               || database is not null || server is not null || tableExpression is not null))
+               throw new NotSupportedException("A batch table variable source cannot be renamed, qualified, or replaced.");
+
+          return new(this, tableName, schema, database, server, tableExpression);
+     }
 
      /// <summary>
      /// Returns a copy of this source carrying <paramref name="binding"/>; the original is not mutated so

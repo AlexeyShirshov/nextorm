@@ -2,10 +2,11 @@
 NextORM.ClickHouse.ClickHouseDataContext
 NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(ClickHouse.Driver.ClickHouseClient! client, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
-NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(System.Version! serverVersion, string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(System.Version! serverVersion, System.Data.Common.DbConnection! connection, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(System.Version! serverVersion, string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.ClickHouse.ClickHouseDataContext.ClickHouseDataContext(string! connectionString, NextORM.Core.DataContextBuilder! optionsBuilder) -> void
 NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions
 NextORM.ClickHouse.ClickHouseDialect
 NextORM.ClickHouse.ClickHouseDialect.ClickHouseDialect() -> void
@@ -157,13 +158,14 @@ override NextORM.ClickHouse.ClickHouseDialect.UpdateRequiresWhere.get -> bool
 override NextORM.ClickHouse.ClickHouseDialect.UuidGenerators.get -> NextORM.Core.IUuidGenerators!
 override NextORM.ClickHouse.ClickHouseDialect.WrapCount(string! countExpression, bool big) -> string!
 override NextORM.ClickHouse.ClickHouseDialect.WrapIntegerWindowResult(string! windowExpression) -> string!
+override NextORM.ClickHouse.ClickHouseDialect.WrapTableFunction(string! name, string! call) -> string!
 override NextORM.ClickHouse.ClickHouseDialect.WrapsAverageResult.get -> bool
 override NextORM.ClickHouse.ClickHouseDialect.WrapsCountResult.get -> bool
-override NextORM.ClickHouse.ClickHouseDialect.WrapTableFunction(string! name, string! call) -> string!
+static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
 static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, ClickHouse.Driver.ADO.ClickHouseDataSource! dataSource) -> NextORM.Core.DataContextBuilder!
 static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, ClickHouse.Driver.ClickHouseClient! client) -> NextORM.Core.DataContextBuilder!
-static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
 static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, System.Data.Common.DbConnection! connection) -> NextORM.Core.DataContextBuilder!
+static NextORM.ClickHouse.ClickHouseDataContextOptionsBuilderExtensions.UseClickHouse(this NextORM.Core.DataContextBuilder! builder, string! connectionString) -> NextORM.Core.DataContextBuilder!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.AntiJoin(this NextORM.Core.EntityBuilder! builder, NextORM.Core.EntityBuilder! from, System.Linq.Expressions.Expression<System.Func<NextORM.Core.TableAlias!, NextORM.Core.TableAlias!, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.EntityBuilder!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.AntiJoin<TEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.EntityBuilder<TJoinEntity>! join, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.AntiJoin<TEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.QueryCommand<TJoinEntity>! query, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.EntityBuilder<TEntity>!
@@ -174,8 +176,8 @@ static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.Final<TEntity>(this 
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.Global(this NextORM.Core.JoinOptions! options) -> NextORM.Core.JoinOptions!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.LeftArrayJoin<TEntity, TArray>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, TArray>!>! array) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.LeftArrayJoinElement<TEntity, TElement>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, System.Collections.Generic.IEnumerable<TElement>!>!>! array) -> NextORM.Core.EntityBuilder<NextORM.Core.ArrayJoinProjection<TEntity, TElement>!>!
-static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.LimitBy<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, int limit, int offset, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! exp) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.LimitBy<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, int limit, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! exp) -> NextORM.Core.EntityBuilder<TEntity>!
+static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.LimitBy<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, int limit, int offset, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! exp) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.PasteJoin(this NextORM.Core.EntityBuilder! builder, NextORM.Core.EntityBuilder! from, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.JoinedEntityBuilder<NextORM.Core.TableAlias!, NextORM.Core.TableAlias!>!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.PasteJoin<TEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.EntityBuilder<TJoinEntity>! join, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.JoinedEntityBuilder<TEntity, TJoinEntity>!
 static NextORM.ClickHouse.ClickHouseEntityBuilderExtensions.PasteJoin<TEntity, TJoinEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, NextORM.Core.QueryCommand<TJoinEntity>! query, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.JoinedEntityBuilder<TEntity, TJoinEntity>!

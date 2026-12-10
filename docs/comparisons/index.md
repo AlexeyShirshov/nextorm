@@ -1,18 +1,15 @@
 # Comparisons: Nextorm vs Dapper, linq2db and EF Core
 
 Use this section to choose a library based on the query features, database providers, and
-change-tracking needs of your application. It compares Nextorm with the libraries it is most often
-measured against; the results are a dated snapshot, not a universal ranking:
+change-tracking needs of your application. The table summarizes all four libraries in the
+comparison:
 
 | Library | Profile |
 |---|---|
+| **Nextorm** | Query builder and mapper for reporting and analytic queries. Generates provider-portable SQL and supports explicit writes against an existing schema. |
 | **Dapper** | Micro-ORM: hand-written SQL with object mapping; no LINQ and no change tracking. |
-| **linq2db** | Mature LINQ-to-SQL ORM: associations, change tracking, a broad provider matrix and database-first tooling. |
+| **linq2db** | LINQ-to-SQL ORM with associations, explicit writes, broad provider coverage, and database-first tooling. No automatic change tracking. |
 | **Entity Framework Core** | Full ORM with change tracking, relationships, migrations and LINQ. |
-
-Nextorm is a **query builder and mapper without change tracking**. It supports reporting and
-analytic queries, plus explicit write commands against an existing schema. It generates
-provider-portable SQL; the benchmark results cover only the shipped scenarios.
 
 The comparison has four parts:
 
@@ -22,7 +19,7 @@ The comparison has four parts:
 - **[Benchmarks](benchmarks.md)** — SQLite query scenarios and PostgreSQL batch execution, with links
   to the full BenchmarkDotNet reports.
 - **[Feature benchmarks](feature-benchmarks.md)** — per-feature results grouped by query shape. This
-  view uses Nextorm's implicit plan cache, omits `Prepare()` runs, and puts the libraries in
+  view uses Nextorm's implicit plan cache, excludes explicitly prepared queries, and puts the libraries in
   columns.
 
 ## How to read the marks
@@ -31,39 +28,44 @@ The comparison has four parts:
 - **partial** — the feature has a named limitation, or it could be implemented but is not.
 - **no** — the feature is not supported.
 
-Marks are judgement calls against the **public documentation** of each library, as of **2026-10-04**. Where a
-competitor has an open tracking issue for a gap, it is linked. A Nextorm cell names a restriction imposed by
-the database engine when one exists; that does not lower the mark. This is a summary — the [guide](../engine/index.md)
-and the [API reference](../advanced/api-reference.md) are authoritative for Nextorm, and each competitor's own
-documentation is authoritative for that competitor.
+The capability and provider tables use the released linq2db **6.5.1** API and provider source. A
+Nextorm cell can note a database-engine restriction without lowering the mark. For Nextorm behavior,
+see the [guide](../engine/index.md) and [API reference](../advanced/api-reference.md).
 
 ## Scope and fairness
 
 - Capability marks describe the library, not a specific database. Per-provider restrictions are noted inline.
-- Benchmark results apply to the listed workloads and setups. See the [benchmarks](benchmarks.md)
-  page for methodology and caveats.
-- The comparison focuses on **overlap**. Relationship modelling and change tracking are deliberate
-  boundaries in Nextorm, not missing implementations of features it claims to support.
+- Benchmark results are a snapshot of the listed workloads and setups. See the
+  [benchmarks](benchmarks.md) page for methodology and caveats.
+- The tables cover shared and library-specific features. Nextorm supports declared relationships,
+  [nested eager loading with `LoadWith`](../relationships/eager-loading.md), and
+  [`JoinInto`](../relationships/relationships.md), which joins and groups on every declared key
+  component, including composite foreign, principal and junction keys. Writes are explicit and
+  don't use change tracking.
 
 ## Where Nextorm leads
 
-Across the overlapping constructs in the matrix, Nextorm matches or exceeds the three libraries. The
-following points highlight additional features; provider-specific restrictions still apply where
-noted:
+The following points highlight features to compare for your workload. Check the matrix for shared
+features and provider limits:
 
-- **A complete analytic query surface**: every join type including `APPLY`/`LATERAL`, derived-table joins,
-  ClickHouse join strictness/`GLOBAL`, `DISTINCT` (plus `DISTINCT ON`/`WITH TIES`/`TABLESAMPLE`), CTEs
-  (recursive, and data-modifying on PostgreSQL), window functions (named windows, `GROUPS`, frame `EXCLUDE`),
-  `ROLLUP`/`CUBE`/`GROUPING SETS`, temporal tables (`FOR SYSTEM_TIME`), row locking and
-  statement/table/index hints.
+- **Analytic queries**: PostgreSQL data-modifying CTEs, named window declarations, `TABLESAMPLE`,
+  MariaDB temporal tables, and ClickHouse `PREWHERE`, `LIMIT BY`, and `WITH TOTALS`.
 - **A complete explicit write surface** with no change tracking: `INSERT`/`UPDATE`/`DELETE`/full `MERGE`,
   bulk insert (`COPY`/`SqlBulkCopy` or chunked `VALUES`), `CREATE TABLE AS SELECT`/temporary tables and
-  transactions — all explicit commands, no `SaveChanges`.
+  transactions.
 - **More of the type and mapping surface**: native `Range<T>` (and the `[RangeColumns]` pair mapping the
   others lack), arrays and higher-order array functions, row values/tuples, dynamic result schemas,
   captured-collection lookup and an optional mapped entity type.
 - **Configurable SQL output**: opt-in identifier quoting, naming conventions and keyword casing,
-  overridable per command — whereas linq2db quotes by default and fixes names in its mapping schema.
+  overridable per command. linq2db also supports per-query table, schema, database, and server name
+  overrides, where the provider permits them.
+- **Security and entity access control.** Nextorm supports application-defined authorization for all
+  mapped entity types and CRUD operations required by a SQL command, with an independent process-wide
+  raw SQL prohibition. linq2db and EF Core provide interceptors and query filters but require custom
+  authorization logic; [Dapper](https://github.com/DapperLib/Dapper/blob/main/Readme.md) executes caller-supplied SQL and has no built-in equivalent.
+  This is application-level enforcement for Nextorm SQL contexts, not database row-level security or a
+  built-in audit log. See [Entity access authorization](../advanced/entity-access.md) and the
+  [capability matrix](capabilities.md).
 - **Extensibility through query components.** A third party can add a structural operator that
   changes
   generated SQL, such as an added predicate or a reshaped row source. The new operator keeps the
@@ -92,30 +94,25 @@ noted:
 
 ## Growth points
 
-The in-scope work still ahead is separate from deliberate boundaries. This distinction helps you
-tell an implementation gap from a feature Nextorm does not aim to provide:
-
 - **Warm-path performance**: the implicit plan cache still trails Dapper by roughly 1.32–1.75× on the
   4-table join, CTE, recursive CTE and IN-list (inline as well as captured), and its allocations stay
   above the prepared path; closing that gap is ongoing (see [Benchmarks](benchmarks.md)).
-- **EF Core integration**: the `ToNextOrm` adapter translates only a bounded operator subset —
-  `Select`, `Include`/navigations, `Join`, `GroupBy`,
-  `EF.Property`/`EF.Functions`, `AsSplitQuery`, raw-SQL roots and subqueries are not translated — and the
-  MariaDB shared-connection and ClickHouse no-EF-adapter slices remain open (see
-  [EF Core integration](../advanced/integration-efcore.md)).
-- **Eager loading and relationships**: `LoadWith` eager loading covers finite nested graphs (level 2+,
-  with a single graph-wide mode and per-level ordering/top-N) in split and expressible single-query;
-  `JoinInto` joins and groups on every declared key component, composite foreign, principal and junction
-  keys included, while loading a many-to-many graph in a single eager-loading query remains out of scope.
+- **EF Core integration**: `ToNextOrm` doesn't translate `Select`, `Include`/navigations, `Join`,
+  `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, raw-SQL roots, or subqueries. The bridge
+  doesn't recognize a ClickHouse EF Core provider. See [EF Core integration](../advanced/integration-efcore.md).
+- **Eager loading**: `SingleQuery` can't load a nested graph below a reference or many-to-many
+  navigation. See [Eager loading](../relationships/eager-loading.md).
 - **Deeper query forms**: `SelectMany`/`GroupJoin` are not translated on the SQL providers, `APPLY`/`LATERAL`
   cannot take a join projection, and in-memory correlation stops at depth one.
-- **Dynamic SQL assembly**: building SQL at runtime stays outside the builder surface.
+
+## Scope and provider limits
+
 - **Provider-gated native types**: native range/multirange, native JSON columns and arrays are not available
   on every provider; the others fall back to the pair/text mappings or reject them.
 - **Provider breadth**: fewer providers than linq2db and EF Core (no Oracle, Firebird, DB2, SAP HANA,
   Informix, Sybase or SQL CE).
 
-Nextorm doesn't provide change tracking, `SaveChanges`, or migrations. Database-first code
+Nextorm doesn't provide change tracking or migrations. Database-first code
 generation is available through a separate tool. See [Database-first workflows](capabilities.md#database-first-workflows)
 for the supported inputs and generated code. For runtime boundaries, see
 [Limitations and out-of-scope features](../advanced/limitations.md).

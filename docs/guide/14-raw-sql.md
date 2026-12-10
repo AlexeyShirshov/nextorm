@@ -1,8 +1,28 @@
 # Raw SQL
 
+## Disable raw SQL execution
+
+To reject raw SQL, call the following once at application startup, before creating
+any nextorm SQL context:
+
+```csharp
+NextORM.Core.DataContext.ConfigureRawSqlPolicy(disallowRawSql: true);
+```
+
+The setting applies to all nextorm SQL contexts in the process, including contexts
+created directly and those resolved through dependency injection in any host.
+If you omit the call, the first SQL context fixes the default at `false`.
+Any later configuration call throws, even if it specifies the same value.
+
+If nextorm cannot identify an entity from its metadata, it treats the unmapped SQL
+source as raw SQL. Binding an entity with `BindEntity` does not exempt a raw source.
+The flag also applies to raw SQL inside a prepared query or a batch. A batch
+containing a prohibited operation is rejected before its first statement runs.
+The setting does not restrict SQL run over a separate ADO.NET connection.
+
 > Replace a query's generated SQL with hand-written text while keeping nextorm's row mapping.
 
-**Prerequisites:** [Querying and projections](../engine/index.md) · [Entities and metadata](../getting-started/03-entities-and-metadata.md) · [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md)
+**Prerequisites:** [Querying and projections](../engine/index.md) · [Entities and metadata](../getting-started/03-entities-and-metadata.md) · [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md)
 
 ## Overview
 
@@ -121,7 +141,7 @@ Output:
 ## [`PrepareFromSql`](xref:NextORM.Core.EntityExtensions.PrepareFromSql``1(NextORM.Core.EntityBuilder{``0},System.String))
 
 Use `PrepareFromSql` to prepare a raw statement for execution through the context. Pass runtime parameters
-to the execution method, as you do with `Prepare(...)`:
+to the execution method:
 
 ```csharp
 var prepared = dataContext.From<ISimpleEntity>()
@@ -286,9 +306,11 @@ select id, tenant_id as 'TenantId'
 
 - Column names are the **output/SQL names** of the raw select list (a configured column mapping wins over
   the auto name), compared case-insensitively.
-- `BindEntity` must be the first call after `FromSql`/`From(string)`: a later call (after
-  `Where`/`Select`/`Join`/projection) throws `InvalidOperationException`, and another source shape, or
-  binding to `TableAlias`, throws `NotSupportedException`.
+- Composition written over the untyped source before `BindEntity` carries onto the bound builder:
+  `Where`/`PreWhere`, `OrderBy`, grouping/`Having`, `LimitBy`/`DistinctOn`, paging, filter scope and
+  source modifiers are re-rooted onto the bound type. A join, projection, eager load, query component,
+  array join or named window still throws `InvalidOperationException`, another source shape, or binding
+  to `TableAlias`, throws `NotSupportedException`.
 - The list is a caller declaration, not a schema probe: nextorm does not parse the SQL, does not add or
   rename columns and does not verify that the columns actually exist.
 - Binding applies best-effort filters only and is **not** a security guarantee: a filter whose columns you
@@ -860,7 +882,7 @@ If your application writes to a PostgreSQL 19 primary and reads from an asynchro
 
 ## See also
 
-* [Query reuse: cache vs Prepare](../engine/03-plan-cache-and-reuse.md) - the `PrepareOptions` / `storeInCache` trade-offs.
+* [Plan cache and reuse](../engine/03-plan-cache-and-reuse.md) - options for reusing queries.
 * [Scalar functions](../scalar-functions/index.md) - stay in LINQ instead of dropping to raw SQL.
 * [Provider overview](../connecting-providers/overview.md) - parameter placeholder per provider.
 

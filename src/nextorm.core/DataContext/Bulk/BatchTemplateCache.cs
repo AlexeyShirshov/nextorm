@@ -151,6 +151,7 @@ internal static class BatchTemplateCache
             if (_occurrences.Length == 0)
                 return _text[0];
 
+            using var activity = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
             var placeholders = new string[parameters.Count];
             for (var i = 0; i < placeholders.Length; i++)
                 placeholders[i] = dialect.MakeParam(parameters[i].Name);

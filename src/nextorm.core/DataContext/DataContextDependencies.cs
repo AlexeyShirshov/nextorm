@@ -33,28 +33,34 @@ internal readonly record struct ConnectionHooks(
     Action<DbConnection> OnConnectionCreated);
 
 /// <summary>
-/// The interceptors registered for a context, grouped by the lifecycle they observe. A context
-/// creates one instance from its builder options and shares it with the connection, planning and
-/// execution axes, so a per-instance <c>AddInterceptor</c> is seen by all of them.
+/// The interceptors registered for a context, grouped by the lifecycle they observe, and the entity
+/// access policies fixed for its lifetime. A context creates one instance from its builder options
+/// and shares it with the connection, planning and execution axes, so a per-instance
+/// <c>AddInterceptor</c> is seen by all of them.
 /// </summary>
 /// <remarks>
-/// The lists are copy-on-write and read through <see cref="Volatile"/> so a <c>DataContext.AddInterceptor</c>
-/// racing an execution never tears: a reader observes either the old or the new array. Appending is
-/// rare, so the copy is not on the hot path.
+/// The event-interceptor lists are copy-on-write and read through <see cref="Volatile"/> so a
+/// <c>DataContext.AddInterceptor</c> racing an execution never tears: a reader observes either the
+/// old or the new array. Appending is rare, so the copy is not on the hot path. Entity access
+/// policies are set by the builder and never change after the context is created.
 /// </remarks>
 internal sealed class InterceptorHooks
 {
     private readonly object _sync = new();
     private IQueryInterceptor[] _query;
+    private readonly IEntityAccessPolicy[] _entityAccess;
     private IConnectionInterceptor[] _connection;
 
-    internal InterceptorHooks(IQueryInterceptor[] query, IConnectionInterceptor[] connection)
+    internal InterceptorHooks(IQueryInterceptor[] query, IConnectionInterceptor[] connection, IEntityAccessPolicy[] entityAccess)
     {
         _query = query;
+        _entityAccess = entityAccess;
         _connection = connection;
     }
 
     internal IQueryInterceptor[] QueryInterceptors => Volatile.Read(ref _query);
+
+    internal IEntityAccessPolicy[] EntityAccessPolicies => _entityAccess;
 
     internal IConnectionInterceptor[] ConnectionInterceptors => Volatile.Read(ref _connection);
 
