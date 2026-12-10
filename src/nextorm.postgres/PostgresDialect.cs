@@ -7,7 +7,7 @@ namespace NextORM.Postgres;
 /// PostgreSQL dialect: <c>||</c> concatenation, <c>@name</c> parameters, double-quoted identifiers,
 /// <c>limit/offset</c> paging and the aggregate name mapping (<c>stdev</c> -> <c>stddev</c>, ...).
 /// </summary>
-public class PostgresDialect : SqlDialectBase
+partial class PostgresDialect : SqlDialectBase
 {
     internal override string TemporaryViewSchema => "pg_temp";
 
@@ -17,24 +17,12 @@ public class PostgresDialect : SqlDialectBase
 
     internal override bool SupportsEmptyTempTables => true;
 
-    // Npgsql 10.0.3 appends to a batch command's internal positional parameter list whenever
-    // it rewrites named placeholders. Clearing the public Parameters collection leaves that list intact.
-    internal override bool RecreateParameterizedBatchCommandsOnReuse => true;
-
     internal override bool SupportsBoundedDelete => true;
 
     internal override bool SupportsWindowNullTreatment => _version is { Major: >= 19 };
     internal override bool SupportsTemporalRandom => _version is { Major: >= 19 };
     internal override bool SupportsTidAccessors => _version is { Major: >= 19 };
     internal override bool SupportsErrorOnNull => _version is { Major: >= 19 };
-
-    // DateTime scalar parameters can mix timestamp and timestamptz based on Kind. One array cannot.
-    internal override bool SupportsMembershipArray(Type elementType)
-        => elementType == typeof(short) || elementType == typeof(int) || elementType == typeof(long)
-        || elementType == typeof(uint) || elementType == typeof(bool) || elementType == typeof(decimal)
-        || elementType == typeof(float) || elementType == typeof(double) || elementType == typeof(string)
-        || elementType == typeof(Guid) || elementType == typeof(DateTimeOffset)
-        || elementType == typeof(DateOnly) || elementType == typeof(TimeOnly) || elementType == typeof(TimeSpan);
 
     // The first PostgreSQL release with the ANSI aggregate FILTER clause (SQL:2003 T612, 9.4).
     private static readonly Version AggregatesFilterMinVersion = new(9, 4);
@@ -106,9 +94,6 @@ public class PostgresDialect : SqlDialectBase
     /// <summary>PostgreSQL returns the affected rows of a multi-table <c>DELETE ... USING ... JOIN</c> through <c>RETURNING</c>.</summary>
     public override bool SupportsDeleteJoinReturning => true;
 
-    /// <summary>Npgsql exposes streaming <c>GetStream</c>/<c>GetTextReader</c> accessors for LOB columns.</summary>
-    public override bool SupportsSequentialAccess => true;
-
     /// <summary>PostgreSQL renders the native <c>NULLS FIRST</c>/<c>NULLS LAST</c> ordering modifier.</summary>
     public override bool SupportsNullsOrdering => true;
 
@@ -122,18 +107,6 @@ public class PostgresDialect : SqlDialectBase
     /// <summary>PostgreSQL expresses a key upsert as <c>INSERT ... ON CONFLICT (&lt;keys&gt;) DO UPDATE SET ...</c> (9.5+).</summary>
     public override bool SupportsOnConflict => true;
     internal override bool SupportsOnConflictDoSelect => _version is { Major: >= 19 };
-
-    /// <summary>PostgreSQL has a native bulk path (<c>COPY ... FROM STDIN (FORMAT BINARY)</c>).</summary>
-    public override bool SupportsBulkCopy => true;
-
-    /// <summary>PostgreSQL batches through <c>NpgsqlBatch</c>, which wraps the commands in an implicit transaction so they share one backend.</summary>
-    public override bool SupportsBatch => true;
-
-    /// <summary>Npgsql maps <c>CommandType.StoredProcedure</c> to <c>CALL name(...)</c>, so PostgreSQL procedures (not functions) are invoked through <c>ExecuteProcedure</c>.</summary>
-    public override bool SupportsStoredProcedures => true;
-
-    /// <summary>PostgreSQL emulates a table-valued parameter with a typed array (<c>unnest</c>/<c>ANY</c>) or a JSON document (<c>jsonb_to_recordset</c>).</summary>
-    public override bool SupportsTableValuedParameters => true;
 
     /// <summary>PostgreSQL skips conflicting rows with a trailing <c>ON CONFLICT DO NOTHING</c>.</summary>
     public override bool SupportsOnConflictDoNothing => true;
@@ -214,9 +187,6 @@ public class PostgresDialect : SqlDialectBase
     public override string MakeIdentityFunction(KeywordCase keywordCase = KeywordCase.Lower) => Kw(keywordCase, "select lastval()");
 
     /// <inheritdoc/>
-    public override string MakeParam(string name) => $"@{name}";
-
-    /// <inheritdoc/>
     public override string MakeCoalesce(string v1, string v2) => $"coalesce({v1}, {v2})";
 
     /// <inheritdoc/>
@@ -227,15 +197,15 @@ public class PostgresDialect : SqlDialectBase
     /// <returns>The PostgreSQL type name.</returns>
     public override string MakeTypeName(Type type)
     {
-        if (PostgresVectorTypes.NameFor(type) is { } vectorTypeName)
+        if (ProviderTypeName(type) is { } vectorTypeName)
             return vectorTypeName;
 
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Range<>))
-            return PostgresRangeTypes.NameFor(type.GetGenericArguments()[0]);
+            return PostgresSqlTypeNames.RangeNameFor(type.GetGenericArguments()[0]);
 
         if (type.IsArray && type.GetElementType() is { } element
             && element.IsGenericType && element.GetGenericTypeDefinition() == typeof(Range<>))
-            return PostgresRangeTypes.MultirangeNameFor(element.GetGenericArguments()[0]);
+            return PostgresSqlTypeNames.MultirangeNameFor(element.GetGenericArguments()[0]);
 
         return type switch
         {
@@ -245,6 +215,9 @@ public class PostgresDialect : SqlDialectBase
             _ => base.MakeTypeName(type)
         };
     }
+
+    // Compile-time provider policy; no additional virtual dispatch.
+    private static partial string? ProviderTypeName(Type type);
 
     /// <summary>PostgreSQL has a native duration type (<c>interval</c>), so a <see cref="TimeSpan"/> is stored natively.</summary>
     public override bool SupportsNativeDuration => true;
@@ -270,19 +243,6 @@ public class PostgresDialect : SqlDialectBase
 
     /// <summary>PostgreSQL supports a raw SQL derived table (<c>FROM (&lt;sql&gt;) AS alias</c>).</summary>
     public override bool SupportsRawSqlSource => true;
-
-    /// <summary>
-    /// PostgreSQL has no statement hints in the core server; the optional <c>pg_hint_plan</c> extension
-    /// reads an inline <c>/*+ ... */</c> comment. nextorm renders that comment unconditionally, because
-    /// on a server without the extension it is an ordinary comment.
-    /// </summary>
-    public override bool SupportsQueryHints => true;
-
-    /// <summary>PostgreSQL renders join/subquery/tables-in-scope hints as one <c>/*+ ... */</c> comment.</summary>
-    public override bool SupportsInlineHints => true;
-
-    /// <summary>PostgreSQL expresses the subquery hint through the same <c>/*+ ... */</c> comment.</summary>
-    public override bool SupportsSubQueryHints => true;
 
     /// <summary>
     /// Renders the statement-level hints as a <c>/*+ ... */</c> comment immediately after the top-level
@@ -648,14 +608,8 @@ public class PostgresDialect : SqlDialectBase
     /// <inheritdoc/>
     public override bool SupportsExtendedScalarFunctions => true;
 
-    /// <summary>PostgreSQL uses pgvector distance functions for exact and operators for approximate unified vector search.</summary>
-    public override bool SupportsVectorSearch => true;
-
     /// <summary>PostgreSQL has the standalone session random seed <c>setseed</c>.</summary>
     public override bool SupportsRandomSeed => true;
-
-    /// <summary>PostgreSQL renders the <c>digest</c> (pgcrypto) and <c>sha256</c> (core) hash functions.</summary>
-    public override bool SupportsCryptoFunctions => true;
 
     /// <summary>PostgreSQL is the only provider with the native <c>tsvector</c>/<c>tsquery</c> text-search surface.</summary>
     public override bool SupportsTextSearchFunctions => true;
@@ -683,16 +637,6 @@ public class PostgresDialect : SqlDialectBase
     /// <inheritdoc/>
     public override string MakeBase64Decode(string value) =>
         $"decode({TypedNull(value, "text")}, 'base64')";
-
-    /// <summary>PostgreSQL generates random bytes through <c>pgcrypto</c>'s <c>gen_random_bytes</c>.</summary>
-    public override bool SupportsCryptGenRandom => true;
-
-    /// <inheritdoc/>
-    public override string MakeCryptGenRandom(string length)
-    {
-        var argument = TypedNull(length, "integer");
-        return $"CASE WHEN {argument} IS NULL THEN CAST(NULL AS bytea) ELSE gen_random_bytes({argument}) END";
-    }
 
     /// <summary>
     /// Replaces the bare <c>null</c> token of a literal NULL argument with the provider's typed NULL,

@@ -13,58 +13,58 @@ namespace NextORM.Postgres;
 /// </summary>
 internal static class PostgresRangeTypes
 {
-    private static readonly FrozenDictionary<Type, (string Name, NpgsqlDbType DbType)> Types =
-        new Dictionary<Type, (string Name, NpgsqlDbType DbType)>
+    private static readonly FrozenDictionary<Type, NpgsqlDbType> Types =
+        new Dictionary<Type, NpgsqlDbType>
         {
-            [typeof(int)] = ("int4range", NpgsqlDbType.IntegerRange),
-            [typeof(long)] = ("int8range", NpgsqlDbType.BigIntRange),
-            [typeof(decimal)] = ("numrange", NpgsqlDbType.NumericRange),
-            [typeof(DateTime)] = ("tsrange", NpgsqlDbType.TimestampRange),
-            [typeof(DateTimeOffset)] = ("tstzrange", NpgsqlDbType.TimestampTzRange),
-            [typeof(DateOnly)] = ("daterange", NpgsqlDbType.DateRange)
+            [typeof(int)] = NpgsqlDbType.IntegerRange,
+            [typeof(long)] = NpgsqlDbType.BigIntRange,
+            [typeof(decimal)] = NpgsqlDbType.NumericRange,
+            [typeof(DateTime)] = NpgsqlDbType.TimestampRange,
+            [typeof(DateTimeOffset)] = NpgsqlDbType.TimestampTzRange,
+            [typeof(DateOnly)] = NpgsqlDbType.DateRange
         }.ToFrozenDictionary();
 
     /// <summary>Returns the PostgreSQL range type name for the given bound type.</summary>
     /// <param name="boundType">The CLR bound type of the range.</param>
     /// <returns>The PostgreSQL type name (for example <c>int4range</c>).</returns>
     /// <exception cref="NotSupportedException">The bound type has no PostgreSQL range type.</exception>
-    public static string NameFor(Type boundType) => Resolve(boundType).Name;
+    public static string NameFor(Type boundType) => PostgresSqlTypeNames.RangeNameFor(boundType);
 
     /// <summary>Returns the Npgsql parameter type of the range over the given bound type.</summary>
     /// <param name="boundType">The CLR bound type of the range.</param>
     /// <returns>The matching <c>NpgsqlDbType</c>.</returns>
     /// <exception cref="NotSupportedException">The bound type has no PostgreSQL range type.</exception>
-    public static NpgsqlDbType DbTypeFor(Type boundType) => Resolve(boundType).DbType;
+    public static NpgsqlDbType DbTypeFor(Type boundType) => Resolve(boundType);
 
-    private static readonly FrozenDictionary<Type, (string Name, NpgsqlDbType DbType)> MultirangeTypes =
-        new Dictionary<Type, (string Name, NpgsqlDbType DbType)>
+    private static readonly FrozenDictionary<Type, NpgsqlDbType> MultirangeTypes =
+        new Dictionary<Type, NpgsqlDbType>
         {
-            [typeof(int)] = ("int4multirange", NpgsqlDbType.IntegerMultirange),
-            [typeof(long)] = ("int8multirange", NpgsqlDbType.BigIntMultirange),
-            [typeof(decimal)] = ("nummultirange", NpgsqlDbType.NumericMultirange),
-            [typeof(DateTime)] = ("tsmultirange", NpgsqlDbType.TimestampMultirange),
-            [typeof(DateTimeOffset)] = ("tstzmultirange", NpgsqlDbType.TimestampTzMultirange),
-            [typeof(DateOnly)] = ("datemultirange", NpgsqlDbType.DateMultirange)
+            [typeof(int)] = NpgsqlDbType.IntegerMultirange,
+            [typeof(long)] = NpgsqlDbType.BigIntMultirange,
+            [typeof(decimal)] = NpgsqlDbType.NumericMultirange,
+            [typeof(DateTime)] = NpgsqlDbType.TimestampMultirange,
+            [typeof(DateTimeOffset)] = NpgsqlDbType.TimestampTzMultirange,
+            [typeof(DateOnly)] = NpgsqlDbType.DateMultirange
         }.ToFrozenDictionary();
 
     /// <summary>Returns the PostgreSQL multirange type name for the given bound type.</summary>
     /// <param name="boundType">The CLR bound type of the multirange.</param>
     /// <returns>The PostgreSQL type name (for example <c>int4multirange</c>).</returns>
     /// <exception cref="NotSupportedException">The bound type has no PostgreSQL multirange type.</exception>
-    public static string MultirangeNameFor(Type boundType) => ResolveMultirange(boundType).Name;
+    public static string MultirangeNameFor(Type boundType) => PostgresSqlTypeNames.MultirangeNameFor(boundType);
 
     /// <summary>Returns the Npgsql parameter type of the multirange over the given bound type.</summary>
     /// <param name="boundType">The CLR bound type of the multirange.</param>
     /// <returns>The matching <c>NpgsqlDbType</c>.</returns>
     /// <exception cref="NotSupportedException">The bound type has no PostgreSQL multirange type.</exception>
-    public static NpgsqlDbType MultirangeDbTypeFor(Type boundType) => ResolveMultirange(boundType).DbType;
+    public static NpgsqlDbType MultirangeDbTypeFor(Type boundType) => ResolveMultirange(boundType);
 
-    private static (string Name, NpgsqlDbType DbType) Resolve(Type boundType) =>
+    private static NpgsqlDbType Resolve(Type boundType) =>
         Types.TryGetValue(boundType, out var entry)
             ? entry
             : throw new NotSupportedException($"The CLR type {boundType} has no PostgreSQL range type.");
 
-    private static (string Name, NpgsqlDbType DbType) ResolveMultirange(Type boundType) =>
+    private static NpgsqlDbType ResolveMultirange(Type boundType) =>
         MultirangeTypes.TryGetValue(boundType, out var entry)
             ? entry
             : throw new NotSupportedException($"The CLR type {boundType} has no PostgreSQL multirange type.");

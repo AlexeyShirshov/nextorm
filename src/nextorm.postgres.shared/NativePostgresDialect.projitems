@@ -1,0 +1,8 @@
+<Project>
+  <!-- Source reuse: no extra package dependency or public type forwarding. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../nextorm.postgres/PostgresDialect.cs" Link="Dialect/PostgresDialect.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)PostgresSqlTypeNames.cs" Link="Dialect/PostgresSqlTypeNames.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)PostgresDialect.Native.cs" Link="Dialect/PostgresDialect.Native.cs" />
+  </ItemGroup>
+</Project>

@@ -66,6 +66,8 @@
     <!-- The PostgreSQL/MySQL/SQL Server JoinInto SQL-generation tests render the internal pair command
          to assert the many-to-many derived junction shape without opening a connection. -->
     <InternalsVisibleTo Include="nextorm.postgres.tests" />
+    <!-- Compile the shared dialect in isolation without the Npgsql provider. -->
+    <InternalsVisibleTo Include="nextorm.postgres.native.dialect.tests" />
     <InternalsVisibleTo Include="nextorm.mysql.tests" />
     <InternalsVisibleTo Include="nextorm.sqlserver.tests" />
     <!-- The MariaDB SQL-generation tests render the internal JoinInto pair command (standalone and
