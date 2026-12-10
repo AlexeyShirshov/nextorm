@@ -3494,17 +3494,23 @@ public partial class QueryCommand
             {
                 if (ReferenceEquals(node.Expression, sortParameter))
                 {
-                    for (var (i, cnt) = (0, selectList.Length); i < cnt; i++)
+                    // Constructor projections name their columns after the constructor parameters, which
+                    // may differ from the member names only by case (KeyValuePair's key/value).
+                    for (var comparison = 0; comparison < 2; comparison++)
                     {
-                        var item = selectList[i];
-                        if (string.Equals(item.PropertyName, node.Member.Name, StringComparison.Ordinal) && item.Expression is not null)
+                        var comparisonType = comparison == 0 ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+                        for (var (i, cnt) = (0, selectList.Length); i < cnt; i++)
                         {
-                            if (_nestedLambdaDepth > 0
-                                && item.Expression is ParameterExpression projectedParameter
-                                && ReferenceEquals(projectedParameter, scalarProjectionParameter))
-                                DetachedScalarLink.Register(scalarProjectionParameter, node);
+                            var item = selectList[i];
+                            if (string.Equals(item.PropertyName, node.Member.Name, comparisonType) && item.Expression is not null)
+                            {
+                                if (_nestedLambdaDepth > 0
+                                    && item.Expression is ParameterExpression projectedParameter
+                                    && ReferenceEquals(projectedParameter, scalarProjectionParameter))
+                                    DetachedScalarLink.Register(scalarProjectionParameter, node);
 
-                            return item.Expression is LambdaExpression projection ? projection.Body : item.Expression;
+                                return item.Expression is LambdaExpression projection ? projection.Body : item.Expression;
+                            }
                         }
                     }
 

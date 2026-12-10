@@ -243,7 +243,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             + "or after non-indexed Queryable.Where operators on that root, optionally followed by Distinct, ordering, or paging.");
 
     private static bool IsCommand(MethodCallExpression call) =>
-        IsOperator(call, SelectDefinition) || IsOperator(call, DistinctDefinition) || IsOrdering(call)
+        IsOperator(call, SelectDefinition) || IsOperator(call, DistinctDefinition) || IsCountBy(call) || IsDistinctBy(call) || IsOrdering(call)
         || IsOperator(call, SkipDefinition) || IsOperator(call, TakeDefinition) || IsOperator(call, TakeRangeDefinition)
         || IsOperator(call, WhereDefinition)
         || IsJoin(call) || IsGroupResult(call)
@@ -266,6 +266,8 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             return types[3];
         if (IsGroupResult(call))
             return types[^1];
+        if (IsCountBy(call))
+            return typeof(KeyValuePair<,>).MakeGenericType(types[1], typeof(int));
         if (IsOperator(call, SelectManyResultDefinition))
             return types[2];
 
@@ -325,6 +327,9 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
 
         if (IsOperator(call, WhereDefinition))
             return TranslateProjectedFilter<TResult>(call, out isEmpty);
+
+        if (IsCountBy(call) || IsDistinctBy(call))
+            return TranslateKeyOperator<TResult>(call, out isEmpty);
 
         if (IsOperator(call, DistinctDefinition))
         {

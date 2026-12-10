@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -81,13 +82,15 @@ internal sealed partial class NextormQueryProvider<TEntity>
             shape = nullableRow.IfTrue;
         }
 
-        if (output is null && shape is NewExpression { Members: { } members } constructor)
+        if (output is null && shape is NewExpression constructor
+            && (constructor.Members as IReadOnlyList<MemberInfo> ?? GetConstructorProjectionMembers(constructor)) is { } members)
         {
             var ordinal = sort.ColumnIndex is not null && constructor.Arguments.All(arg => RawMapperFactory.IsScalarType(arg.Type))
                 ? sort.ColumnIndex : null;
             for (var i = 0; i < members.Count; i++)
             {
-                if (ordinal == i + 1 || SemanticExpressionEqualityComparer.Instance.Equals(constructor.Arguments[i], expression))
+                if (ordinal == i + 1 || SemanticExpressionEqualityComparer.Instance.Equals(constructor.Arguments[i], expression)
+                    || IsDistinctByCarrierValueMember(constructor.Arguments[i], expression))
                 {
                     output = Expression.MakeMemberAccess(row, members[i]);
                     break;
@@ -107,7 +110,8 @@ internal sealed partial class NextormQueryProvider<TEntity>
                     continue;
 
                 var member = Expression.MakeMemberAccess(row, assignment.Member);
-                if (ordinal == i + 1 || SemanticExpressionEqualityComparer.Instance.Equals(assignment.Expression, expression))
+                if (ordinal == i + 1 || SemanticExpressionEqualityComparer.Instance.Equals(assignment.Expression, expression)
+                    || IsDistinctByCarrierValueMember(assignment.Expression, expression))
                 {
                     output = member;
                     break;
@@ -143,6 +147,22 @@ internal sealed partial class NextormQueryProvider<TEntity>
 
         return Expression.Lambda<Func<T, object?>>(Expression.Convert(output, typeof(object)), row);
     }
+
+    // A DistinctBy result projection reads each member through the carrier's Value slot
+    // (carrier.Value.Member); a sort over the result member binds to that slot's column.
+    private static bool IsDistinctByCarrierValueMember(Expression binding, Expression? sortExpression) =>
+        sortExpression is MemberExpression { Expression: ParameterExpression } sortMember
+        && binding is MemberExpression
+        {
+            Expression: MemberExpression
+            {
+                Member.Name: "Value",
+                Expression: ParameterExpression carrier
+            }
+        } bound
+        && carrier.Type.IsGenericType
+        && carrier.Type.GetGenericTypeDefinition() == typeof(DistinctByCarrier<>)
+        && bound.Member.Name == sortMember.Member.Name;
 
     private static bool IsMappedProjection(LambdaExpression? projection)
         => projection?.Body is NewExpression or MemberInitExpression
@@ -277,6 +297,33 @@ internal sealed partial class NextormQueryProvider<TEntity>
         return (select, projection, input);
     }
 
+    // Constructor projections without a member list (KeyValuePair<,>, positional records) name their
+    // outputs through the constructor parameters matching the readable properties.
+    private static MemberInfo[]? GetConstructorProjectionMembers(NewExpression constructor)
+    {
+        if (constructor.Constructor is null)
+            return null;
+
+        var parameters = constructor.Constructor.GetParameters();
+        if (parameters.Length == 0 || parameters.Length != constructor.Arguments.Count)
+            return null;
+
+        var members = new MemberInfo[parameters.Length];
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            var member = constructor.Type.GetProperty(parameters[i].Name!,
+                    BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase) as MemberInfo
+                ?? constructor.Type.GetField(parameters[i].Name!,
+                    BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (member is null)
+                return null;
+
+            members[i] = member;
+        }
+
+        return members;
+    }
+
     private static QueryCommand<TResult> ExportEmpty<TResult>(QueryCommand<TResult> input)
     {
         // Filter the complete result, not its inputs: an aggregate can produce a row from no inputs.
@@ -298,6 +345,10 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (original is NewExpression { Members: not null } constructor)
         {
             projection = constructor.Update(constructor.Members.Select(member => Expression.MakeMemberAccess(row, member)));
+        }
+        else if (original is NewExpression plain && GetConstructorProjectionMembers(plain) is { } plainMembers)
+        {
+            projection = plain.Update(plainMembers.Select(member => Expression.MakeMemberAccess(row, member)));
         }
         else if (original is MemberInitExpression initializer && initializer.NewExpression.Arguments.Count == 0
             && initializer.Bindings.All(static binding => binding is MemberAssignment))
