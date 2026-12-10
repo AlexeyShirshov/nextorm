@@ -149,11 +149,13 @@ description: "nextorm overlay for the global `pdca-dotnet` cycle: project implem
    текущим milestone, а не `deferred` в будущий релиз. Запись ограничения в
    `docs/advanced/limitations.md` фиксирует поведение, но **не заменяет** задачу в
    текущем milestone.
-9. **Поиск — ignore-aware; символы — `roslyn`.** Для C#-символов (типы/члены/`refs`/`callers`/overloads/
-    implementations/renames) — только инструмент `roslyn`, не текстовый поиск. В V2 `roslyn` не
-    top-level: вызов — **внутри `execute`** (`const r = await tools.roslyn({ action: "members",
-    target: "Ns.Type" }); return r`), батч — одним `execute` (`Promise.all`); если его нет в каталоге
-    Code Mode, сначала `search({ query: "roslyn" })`. Для текста (доки,
+9. **Поиск — ignore-aware; навигация — `codegraph`.** Для C#-символов (типы/члены/`refs`/`callers`/overloads/
+    implementations) — сначала MCP-инструменты `codegraph`, не текстовый поиск. В V2 они не
+    top-level: вызов — **внутри `execute`** (`const r = await tools.codegraph.find_references({
+    symbol: "Ns.Type.Member" }); return r`), батч — одним `execute` (`Promise.all`); если его нет в каталоге
+    Code Mode, сначала `search({ query: "codegraph" })`. Граф приблизительный (по именам, без
+    разрешения перегрузок/дженериков/интерфейсов): семантику сверяй сборкой/тестами или чтением кода.
+    Для текста (доки,
     комментарии, строковые литералы, имена SQL) — `rg`/`git grep` с ограничением по исходникам
     (`rg -n --glob '*.cs' "<lit>" src tests`). **Никогда `grep -r`/`grep -rn`/`find`** по дереву: они
     игнорируют `.gitignore` и читают `bin/`/`obj/`/`TestResults/` (≈1.3 GB артефактов под `src`/`tests`),

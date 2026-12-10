@@ -8,12 +8,12 @@
 - `Directory.Build.props` redirects build output into per-host-OS dirs: `bin/<linux|windows>/`, `obj/<linux|windows>/`, so WSL and Windows builds coexist. Look there for artifacts; there is no shared `obj/`.
 - Benchmarks: `benchmarks/nextorm.benchmark` is a BenchmarkDotNet console app using `BenchmarkSwitcher` — `dotnet run --project benchmarks/nextorm.benchmark -c Release -- --filter *SqliteBenchmarkWhere*`.
 
-## C# semantic analysis (Roslyn-only)
-- **Roslyn-only.** Definitions, references, call sites, implementations, overloads and renames go through the `roslyn` tool; text search reads only non-symbol material (string literals, comments, docs, configs). The global rule in `~/.config/opencode/AGENTS.md` is the authority.
-- V2: the tool is never top-level — call it inside `execute`: `const r = await tools.roslyn({ action: "refs", target: "NextORM.Core.SqlBuilder.MakeSelect" }); return r`. A missing catalog entry means the catalog is partial, not the tool gone: run `search({ query: "roslyn" })` first.
-- Batch calls in ONE `execute` (`Promise.all([...])`): the `MSBuildWorkspace` cold start is slow on this solution and is paid once. Pass `solution: "/home/alex/sources/nextorm/nextorm.slnx"` only when auto-detection is wrong or the call is made from outside this repo. The tool wraps the global `roslynq` binary.
-- Actions: `structure`, `types`, `symbols`, `members`, `refs`, `callers`, `implementations`, `rename`; pass symbols by full name (`NextORM.Core.SqlBuilder.MakeSelect`).
-- Bulk renames: `rename <symbol> <newName>` (dry-run), then `apply=true` once the diff looks right — never file-by-file edits. Verify with `dotnet build`.
+## C# navigation (codegraph first, semantics verified)
+- **Codegraph-first.** Definitions, references, call sites, members and impact start with the `codegraph` MCP tools; text search reads only non-symbol material (string literals, comments, docs, configs). The global rule in `~/.config/opencode/AGENTS.md` is the authority.
+- V2: MCP tools are called inside `execute`: `const r = await tools.codegraph.find_references({ symbol: "NextORM.Core.SqlBuilder.MakeSelect" }); return r`. Batch calls in ONE `execute` (`Promise.all([...])`); if a tool is missing from the partial catalog, run `search({ query: "codegraph" })` first.
+- The graph is name-based and approximate: it does not resolve overloads, generics, type inference or interface implementations, and drops ambiguous call edges. Anything that depends on exact semantics must be verified with `dotnet build`/tests or by reading the code; never present a graph edge as a resolved symbol.
+- Tools: `project_map`, `find_references`, `get_call_graph`, `get_ast_node`, `module_overview`, `ast_search`, `semantic_code_search`; pass symbols by full name (`NextORM.Core.SqlBuilder.MakeSelect`). The index lives in `.code-graph/` and refreshes on the next query after edits (`code-graph-mcp incremental-index` from the repo root refreshes it manually).
+- Renames are manual edits informed by `find_references` — never blind `sed` over the tree. Verify with `dotnet build`.
 
 ### Searching text (ignore-aware only)
 - Plain text is searched with ignore-aware tools only: the built-in `grep` (ripgrep), `rg`, or — cheapest — `git grep` (tracked files only), scoped to sources: `rg -n --glob '*.cs' '<literal>' src tests` or `git grep -n '<literal>' -- 'src/**' 'tests/**'`.
