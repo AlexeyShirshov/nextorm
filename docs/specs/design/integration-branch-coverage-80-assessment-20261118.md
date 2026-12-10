@@ -401,3 +401,50 @@ identity read (hash/no-hash/dontCache), joined whole-item
 no-shape компонент, bound tenant main/join. Все точечно зелёные
 (Preparer6 целиком 55/55, TVP 8/8, variant-refusal 4/4);
 conventions-тесты 4/4.
+
+### Пилот-3: source-validation и query-delete гарды
+
+После пилота-2 union составлял 76.23% (55609/72946); после пилота-3
+(union + pilot3-fileweb + pilot3-qdelete): **76.40% (55727/72946),
++118 ветвей**. Пилот-3 целился в OR-цепочки гардов, где каждая форма
+запроса закрывает свою руку, — тот же приём, что сработал для
+`ValidateSource` в пилоте-1 на raw-policy.
+
+Что дало ветви:
+
+- `SourceDataContext.ValidateSource` (File/Web, строка 39):
+  49/120 → 108/120 (+59) плюс рука query-filters строка 60 (+1).
+  Факты в `FileContextTests` исполняют формы через DataContext-путь
+  (`UseCsv(...).CreateDataContext()`): distinct/grouping/having/
+  union/ties/timeout/window/rowlock/hints/join/CTE/FOR JSON,
+  provider-specific (settings/prewhere/final/limit-by/totals/
+  distinct-on/temporal/grouping-sets/table-sample/naming/FOR XML) и
+  components/hint/table-hint/index-hint.
+- `EntityBuilder.CreateQueryDelete` (SQLite, новый файл
+  `Sqlite/Guards/QueryDeleteGuardSqliteTests.cs`): строка 26
+  (guard single-table) 20/26, строка 41 (options guard) 74/80,
+  строка 57 5/6 в union — суммарно +58 к пилоту-2 на чистом
+  QueryDeleteGuard (7/7 зелёных, включая валидный Where-delete с
+  чтением остатка строк и DeleteAsync-отказ).
+
+STOP / недостижимо (с доказательствами):
+
+- Оставшиеся 12 ветвей `ValidateSource:39`: ArrayJoinExpressions
+  (19/20) — **баг #512**: рука читает `Prep?.PreparedArrayJoin`,
+  который null до preparation, поэтому ARRAY JOIN на File/Web
+  молча исполняется как обычный запрос вместо отказа (probe-факт
+  удалён, issue заведён в milestone 1.1.6); Ctes (28/29) — `From`
+  (рука раньше в цепочке) срабатывает первой на CTE-источнике;
+  OuterReferences (32/33) и NavigationPaths (35/36) — prep-time
+  поля, до preparation всегда null на этом пути.
+- `CreateQueryDelete`: guard1 _joins (3/4) — `JoinedEntityBuilder`
+  .Delete() бросает раньше из DeleteBuilder («does not support
+  deleting from a joined table», факт пинит это сообщение); Ctes
+  (5/6) — та же тень `_from`; guard2 LoadSpecs/JoinIntos (11–14) —
+  нужны eager-метаданные отношений, форма не собрана (отложено);
+  SubQueryHint-рука недостижима: `FromOptions.SubQueryHint`
+  копируется только в derived-From перегрузках, где guard1 `_from`
+  срабатывает раньше guard2.
+
+Проверка: FileContextTests целиком (ValidateSource 4/4), QueryDelete
+7/7, conventions 4/4; замер — точечные коллекции + union.
