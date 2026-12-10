@@ -355,3 +355,49 @@ pilot-extensions): **76.13% (55534/72946), +410 ветвей** от 14 новы�
   биндит незанятый `$parityid` вместо трансляции/отказа (plain и grouped).
 - #507 — `new DateTime(...)` в проекции рендерит невалидный SQL
   (SQLite `near "(": syntax error`) вместо трансляции/отказа.
+
+### Пилот-2: остатки QueryPreparer и raw-policy
+
+После пилота-1 union составлял 76.13% (55534/72946); после пилота-2
+(union + pilot2-builtin): **76.23% (55609/72946), +75 ветвей**.
+Зона QueryPreparer уже выработана циклами 2–6
+(`Sqlite/BranchCoverage/Preparation/*`), поэтому большинство новых
+фактов перебили уже покрытые ветви; зафиксированные STOP здесь не
+менее ценны, чем прирост.
+
+Что дало ветви:
+
+- Остальные DateTime transparent members (`Day`/`Hour`/`Minute`/
+  `Second`) через bound-source фильтры (`FromSql(...).BindEntity<T>`,
+  форма фактов цикла 6): `IsTransparentMember` 13/34 → 22/34 (+9).
+  Plain typed select с теми же фильтрами dependency walk не запускает.
+- Raw-graph probe для cross join без ON закрыл строку 4980 полностью.
+- Child raw-policy: plain batch шаги CreateTempTable и Insert
+  (values и from-select) — `CheckBatchRawSql` 23/30 → 25/30.
+
+STOP / недостижимо (с доказательствами):
+
+- Bound-руки `HasApplicableFiltersInRawGraph` (4942 main binding,
+  4975 join binding): `Shape()` для bound raw графов возвращает
+  null — графы не describable, руки защитные. Факты пинят
+  `Shape() == null` плюс живые значения фильтрованных выборок.
+- Поля `RawShape.Matches`: fingerprint включает почти каждое поле
+  Matches, поэтому differing-пары попадают в разные бакеты;
+  оставшиеся false-стороны достижимы только через хэш-коллизии.
+- Hash-стороны `PrepareColumns` (674/766/781/830/840/870): факты
+  identity/TVP whole-row/scalar-CTE/joined-item с
+  `storeInCache: false` и `Cache = false` перебили те же ветви;
+  остаток — loop-exit/empty-list локальные переходы arm'ов.
+- Остаток switch `CheckBatchRawSql` (3344, 5 ветвей): руки
+  UpdateJoin/DeleteJoin/Merge достижимы только через capture-шаги
+  `OutputIntoTableVariable` (парный SqlServer API), рука
+  CreateTempView недостижима под policy (Drop в variant batch —
+  raw-шаг, первая петля бросает до source-цикла; plain-batch
+  temp-view API нет).
+
+Независимо от ветвей новые факты — регрессионное покрытие: маршруты
+identity read (hash/no-hash/dontCache), joined whole-item
+(+ cancelled token), глубокий CTE (9 уровней), join-to-derived,
+no-shape компонент, bound tenant main/join. Все точечно зелёные
+(Preparer6 целиком 55/55, TVP 8/8, variant-refusal 4/4);
+conventions-тесты 4/4.

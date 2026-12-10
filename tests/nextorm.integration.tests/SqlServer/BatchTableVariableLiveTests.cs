@@ -264,6 +264,21 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
             .Should().Throw<ArgumentException>().WithMessage("*distinct, valid names*");
     }
 
+    [Fact]
+    public void WholeRowRead_UsesTableVariableShape()
+    {
+        var ctx = _sut.DataProvider;
+        var batch = ctx.CreateBatchBuilder();
+        var variable = batch.DeclareTableVariable<Row>("r", s => s.Property(x => x.Id).HasName("local_id"));
+        batch.InsertInto(variable, x => new { x.Id, x.Value })
+            .FromValues(new Row { Id = 7, Value = 70 });
+
+        var rows = batch.Query(batch.From(variable).Select(x => x)).ToList();
+
+        rows.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(new Row { Id = 7, Value = 70 });
+    }
+
     public enum LevelKind
     {
         Low = 0,

@@ -93,7 +93,11 @@ public sealed class VariantBatchRefusalSqliteTests
             connection.Open();
             using (var seed = connection.CreateCommand())
             {
-                seed.CommandText = "CREATE TABLE raw_seed (id INTEGER); INSERT INTO raw_seed VALUES (17);";
+                seed.CommandText = """
+                    CREATE TABLE raw_seed (id INTEGER);
+                    INSERT INTO raw_seed VALUES (17);
+                    CREATE TABLE raw_dst (id INTEGER PRIMARY KEY, value INTEGER);
+                    """;
                 seed.ExecuteNonQuery();
             }
             using var context = new SqliteDataContext(connection, new DataContextBuilder());
@@ -110,6 +114,25 @@ public sealed class VariantBatchRefusalSqliteTests
                 .Should().Throw<InvalidOperationException>().WithMessage(refusal);
             var result = typedBatch.Execute();
             result.Read<int>().Should().Equal(17);
+
+            var createTableBatch = context.CreateBatchBuilder()
+                .CreateTempTable("raw_tmp", typed)
+                .AddQuery(typed);
+            createTableBatch.Execute().Read<int>().Should().Equal(17);
+
+            var insertValuesBatch = context.CreateBatchBuilder()
+                .Insert(context.CreateInsertBuilder<RawDst>().Value(r => r.Id, 18).Value(r => r.Value, 7))
+                .AddQuery(typed);
+            insertValuesBatch.Execute();
+
+            var insertFromSelectBatch = context.CreateBatchBuilder()
+                .Insert(context.CreateInsertBuilder<RawDst>()
+                    .Values(context.From<RawSeed>(), s => new RawDst { Id = s.Id + 100, Value = s.Id }))
+                .AddQuery(typed);
+            insertFromSelectBatch.Execute();
+
+            context.From<RawDst>().OrderBy(r => r.Id).Select(r => r.Value).ToList()
+                .Should().Equal(7, 17);
             Console.WriteLine($"Completed pilot raw policy scenario {scenario}");
             return;
         }
@@ -185,5 +208,12 @@ public sealed class VariantBatchRefusalSqliteTests
     private sealed class RawSeed
     {
         public int Id { get; set; }
+    }
+
+    [SqlTable("raw_dst")]
+    private sealed class RawDst
+    {
+        public int Id { get; set; }
+        public int Value { get; set; }
     }
 }
