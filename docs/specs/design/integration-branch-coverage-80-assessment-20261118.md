@@ -473,3 +473,41 @@ builtin-запуск; точечная коллекция на новом бин
 `DbPreparedQueryCommand.GetDbCommandCore` (32 ветви, только
 unit-вызывающие) сознательно не исключён: это не in-memory член, а
 тестируемая unit-ппокрытием поверхность — оставлен в знаменателе.
+
+### Пилот-4 (часть 2): селекторы ключей и окна
+
+- `RelationshipKeySelectorParser.Describe`: 0/40 → 37/40 (+37).
+  Факты в `Sqlite/Guards/RelationshipKeySelectorGuardSqliteTests.cs`
+  исполняют каждую отклоняемую форму селектора через живой
+  SQLite-контекст (`HasShardKey` в конфиге From<T>) и пинят имя
+  формы в сообщении; валидная composite-форма читает живые строки.
+  Остаток: tuple-руки недостижимы из C#-синтаксиса (CS8143:
+  expression tree не содержит tuple literal — только hand-built
+  деревья), IndexExpression — аналогично.
+- `WindowFunctionTranslator`: строка 49 ( misuse null-treatment)
+  6/18 → 16/18, строки 47/95 закрыты полностью, строка 184
+  (median partition-only guard) 4/6 → 5/6 — суммарно +13.
+  Факты: SQLite-исполнение всех Common window-фасадов со
+  значениями (`WindowFunctionGuardSqliteTests`), отказы
+  IGNORE/RESPECT NULLS на SQLite, misuse (ranking, дубль
+  модификатора); SQL Server: percentile OVER отказ, median
+  partition-only исполнение `percentile_cont(0.5) within group …
+  over` вживую на SS2022 и отказ median с ORDER BY.
+- Существующий `PostgresWindowNullTreatmentLiveTests` (PG19-матрицы
+  lag/lead/first/last/nth × default/ignore/respect, inline+named)
+  добавлен в CI PG19 supplemental-фильтр — раньше класс был только
+  в builtin и скипался на PG17-CI; теперь исполняется в gate на
+  PG19 (локально 3/4, PG17-факт скипнут по версии).
+- `WindowSql.MapWindowFunctionName` (91/116) и строка 58
+  (SupportsWindowNullTreatment dialect-предусловие, 2/4) не
+  сдвинулись: исполнение недостающих имён фасадов перебило уже
+  покрытые руки switch-дерева, остаток — внутренние переходы
+  дерева и ветви не-SqlDialectBase диалектов.
+
+Суммарно пилот-4: +50 ветвей числителя по сравнимым файлам +
+−100 знаменателя (часть 1); проекция union после переколлекции
+55777/72846 ≈ 76.57%. Локальный union со старыми отчётами для
+проекта не годится: правка correlated-файла сдвинула строки, и
+ReportGenerator считает старые и новые номера как разные строки
+(знаменатель раздут на 366) — честный замер только свежим
+builtin-прогоном, он и есть CI-гейт.
