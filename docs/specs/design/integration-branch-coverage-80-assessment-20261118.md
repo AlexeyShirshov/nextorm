@@ -305,3 +305,53 @@ MariaDB: поднят образ 12.2; новые факты `months_between`/`t
 исполняются на 12.2 (floor 12.2.1), `to_date` (floor 12.3) и `xxh3`
 (floor 13.1) корректно отказывают. Value-рука `xxh3` требует MariaDB
 13.1 — локально недоступна.
+
+### Пилот по п.1: TVP, CheckBatchRawSql/ordered batch, SelectGroup
+
+Baseline того же union: **75.57% (55124/72946)**. После пилота
+(union шести отчётов: прежние четыре + pilot-builtin +
+pilot-extensions): **76.13% (55534/72946), +410 ветвей** от 14 новых
+фактов (все точечно зелёные на живых БД; conventions-тесты 4/4).
+До 80% при том же знаменателе осталось 2 823 ветви.
+
+- **TVP (`BatchBuilder.TableVariables`, GO):** широкий факт объявляет
+  table variable со всеми bound-типами (enum, char, ulong→decimal(20,0),
+  DateOnly/TimeOnly/TimeSpan, byte[] с длиной, decimal precision,
+  nullable-override) и гоняет insert/update/delete/read на живом
+  SQL Server; плюс отказы имён/схемы/вставок. `RenderTableVariableType`
+  33/77 → **77/77**, класс `BatchBuilder` 664/1164 → 912/1164 (+248),
+  `ConvertTableVariableValue` 3/8 → 4/8.
+- **Ordered variant batch + raw-policy (GO):** отказы
+  empty/duplicate variants, foreign-context source, incomplete
+  declaration (SQLite), non-scoped follow-up read (PostgreSQL).
+  `ExecuteOrderedVariantBatch` 84/126 → 90/126, `RequireComplete`
+  10/12 → 12/12, класс `DataContext` +108. Ключевой результат:
+  `CheckBatchRawSql` 1/30 → **23/30** — `dotnet-coverage collect`
+  собирает покрытие дочернего процесса, поэтому subprocess-факт с
+  `ConfigureRawSqlPolicy(true)` работает прямо в gate-коллекции
+  (raw-шаг batch и raw-источник отклоняются, typed batch исполняется).
+  Осталось 7 ветвей: mutation-source руки switch (Insert/Merge/
+  UpdateJoin/DeleteJoin sources в plain batch под disallowed policy).
+- **SelectGroup comparer (STOP по глубоким рукам):** дублирующиеся
+  ключи разных видов узлов (conditional/convert/binary/coalesce/
+  member/substring/null-constant), static/unary дубликаты, TypeBinary
+  отказ транслятора, order-by по ключу, отказы анализатора
+  (identity/non-scalar/list-binding/uncovered HAVING+ORDER BY/window).
+  `Equals` компаратора 42/96 → 47/96 (+5), анализатор +12,
+  `UnsupportedShapeFinder` +3, `ValidateCoverage` → 14/14.
+  Руки NewArray/MemberInit/Lambda недостижимы через публичный API:
+  `AddKey` бросает на не-scalar ключе до компаратора, а
+  `ValidateCoverage` сравнивает только scalar-ключи;
+  `GetHashCode` (0/14) никем не вызывается — компаратор используется
+  только ручными Equals-циклами; `BindingsEqual`/`ParametersEqual`
+  остаются 0 по тем же причинам.
+
+Баги пилота (milestone 1.1.6, дублей поиском не найдено;
+диагностические факты удалены, не запинены):
+- #505 — SelectGroup-ключ с nested captured member (`holder.Limit`)
+  не биндится при исполнении (`$Limit`); plain `Select` с тем же
+  выражением работает.
+- #506 — captured delegate invocation в проекции (`parity(x.Id)`)
+  биндит незанятый `$parityid` вместо трансляции/отказа (plain и grouped).
+- #507 — `new DateTime(...)` в проекции рендерит невалидный SQL
+  (SQLite `near "(": syntax error`) вместо трансляции/отказа.

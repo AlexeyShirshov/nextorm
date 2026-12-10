@@ -112,6 +112,201 @@ public sealed class BatchTableVariableLiveTests : ProviderTestSuite
         result.Read<int>().Should().Equal(20);
     }
 
+    [Fact]
+    public void WideTypedTableVariable_DeclaresAllBoundTypesAndRoundTripsSubset()
+    {
+        var ctx = _sut.DataProvider;
+        var batch = ctx.CreateBatchBuilder();
+        var variable = batch.DeclareTableVariable<WideRow>("wide", schema =>
+        {
+            schema.Property(x => x.Id).HasName("wide_id");
+            schema.Property(x => x.S).HasName("label_text").HasLength(50).IsNullable(false);
+            schema.Property(x => x.Blob).HasLength(100);
+            schema.Property(x => x.M).DecimalPrecision(18, 2);
+            schema.Property(x => x.Dt).IsNullable(true);
+            // Columns outside the inserted subset stay nullable: a table variable has no defaults.
+            schema.Property(x => x.Sb).IsNullable(true);
+            schema.Property(x => x.Ush).IsNullable(true);
+            schema.Property(x => x.I).IsNullable(true);
+            schema.Property(x => x.Ui).IsNullable(true);
+            schema.Property(x => x.Ul).IsNullable(true);
+            schema.Property(x => x.C).IsNullable(true);
+            schema.Property(x => x.Dto).IsNullable(true);
+            schema.Property(x => x.Do).IsNullable(true);
+            schema.Property(x => x.To).IsNullable(true);
+            schema.Property(x => x.Span).IsNullable(true);
+            schema.Property(x => x.Level).IsNullable(true);
+        });
+        var moment = new DateTime(2024, 3, 4, 5, 6, 7);
+        var guid = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        batch.InsertInto(variable, x => new { x.Id, x.Flag, x.B, x.Sh, x.L, x.F, x.D, x.S, x.Blob, x.M, x.Dt, x.G })
+            .FromValues(new WideRow
+            {
+                Id = 1, Flag = true, B = 7, Sb = -3, Sh = -300, Ush = 60000, I = 42, Ui = 4000000000u,
+                L = 9000000000L, Ul = 123UL, F = 1.5f, D = 2.25, C = 'Z', S = "wide", Blob = [1, 2, 3],
+                M = 123.45m, Dt = moment, Dto = new DateTimeOffset(moment, TimeSpan.FromHours(2)),
+                Do = new DateOnly(2024, 3, 4), To = new TimeOnly(5, 6, 7), Span = TimeSpan.FromMinutes(30),
+                G = guid, Level = LevelKind.High
+            });
+        batch.Update(variable, x => x.Span, TimeSpan.FromMinutes(90), x => x.Id == 1);
+        batch.Delete(variable, x => x.Id == 999);
+        var query = batch.Query(batch.From(variable).Select(x =>
+            new { x.Id, x.Flag, x.B, x.Sh, x.L, x.F, x.D, x.S, x.Blob, x.M, x.Dt, x.G, x.Span }));
+
+        query.ToSql().Should().Contain(
+            "declare @wide table ([wide_id] int not null, [Flag] bit not null, [B] tinyint not null, " +
+            "[Sb] smallint null, [Sh] smallint not null, [Ush] int null, [I] int null, " +
+            "[Ui] bigint null, [L] bigint not null, [Ul] decimal(20,0) null, [F] real not null, " +
+            "[D] float not null, [C] nchar(1) null, [label_text] nvarchar(50) not null, " +
+            "[Blob] varbinary(100) not null, [M] decimal(18,2) not null, [Dt] datetime2 null, " +
+            "[Dto] datetimeoffset null, [Do] date null, [To] time null, [Span] bigint null, " +
+            "[G] uniqueidentifier not null, [Level] int null)");
+
+        var rows = query.ToList();
+        rows.Should().ContainSingle();
+        var row = rows[0];
+        row.Id.Should().Be(1);
+        row.Flag.Should().BeTrue();
+        row.B.Should().Be(7);
+        row.Sh.Should().Be(-300);
+        row.L.Should().Be(9000000000L);
+        row.F.Should().Be(1.5f);
+        row.D.Should().Be(2.25);
+        row.S.Should().Be("wide");
+        row.Blob.Should().BeEquivalentTo(new byte[] { 1, 2, 3 });
+        row.M.Should().Be(123.45m);
+        row.Dt.Should().Be(moment);
+        row.G.Should().Be(guid);
+        row.Span.Should().Be(TimeSpan.FromMinutes(90));
+    }
+
+    [Fact]
+    public void MalformedTableVariableDeclarations_RefuseBeforeExecution()
+    {
+        var ctx = _sut.DataProvider;
+        var batch = ctx.CreateBatchBuilder();
+
+        FluentActions.Invoking(() => batch.DeclareTableVariable<Row>(new string('a', 129)))
+            .Should().Throw<ArgumentException>().WithParameterName("variableName")
+            .WithMessage("*cannot exceed 128 characters*");
+        _ = batch.DeclareTableVariable<Row>("r");
+        FluentActions.Invoking(() => batch.DeclareTableVariable<Row>("R"))
+            .Should().Throw<InvalidOperationException>().WithMessage("*already registered*");
+        FluentActions.Invoking(() => batch.CreateTempTable<Row>("r"))
+            .Should().Throw<ArgumentException>().WithParameterName("tableName");
+        FluentActions.Invoking(() => batch.CreateTempTable<Row>("#"))
+            .Should().Throw<ArgumentException>().WithParameterName("tableName");
+        FluentActions.Invoking(() => batch.CreateTempTable<Row>("#bad-name"))
+            .Should().Throw<ArgumentException>().WithParameterName("tableName");
+        _ = batch.CreateTempTable<Row>("#r");
+        FluentActions.Invoking(() => batch.CreateTempTable<Row>("#r"))
+            .Should().Throw<InvalidOperationException>().WithMessage("*already registered*");
+    }
+
+    [Fact]
+    public void InvalidTableVariableSchema_RefusesBeforeExecution()
+    {
+        var ctx = _sut.DataProvider;
+        var batch = ctx.CreateBatchBuilder();
+
+        FluentActions.Invoking(() => batch.DeclareTableVariable<Row>("len1", s => s.Property(x => x.Id).HasLength(20)))
+            .Should().Throw<ArgumentException>()
+            .WithMessage("*Invalid length for the batch table variable column's bound type*");
+        FluentActions.Invoking(() => batch.DeclareTableVariable<WideRow>("len2", s => s.Property(x => x.S).HasLength(0)))
+            .Should().Throw<ArgumentException>().WithMessage("*Invalid length*");
+        FluentActions.Invoking(() => batch.DeclareTableVariable<WideRow>("len3", s => s.Property(x => x.S).HasLength(4001)))
+            .Should().Throw<ArgumentException>().WithMessage("*Invalid length*");
+        FluentActions.Invoking(() => batch.DeclareTableVariable<ProcedureRow>("prec1",
+                s => s.Property(x => x.Total).DecimalPrecision(0, 0)))
+            .Should().Throw<ArgumentException>().WithMessage("*Invalid decimal precision or scale*");
+        FluentActions.Invoking(() => batch.DeclareTableVariable<ProcedureRow>("prec2",
+                s => s.Property(x => x.Total).DecimalPrecision(5, 10)))
+            .Should().Throw<ArgumentException>().WithMessage("*Invalid decimal precision or scale*");
+        FluentActions.Invoking(() => batch.DeclareTableVariable<Row>("prec3",
+                s => s.Property(x => x.Id).DecimalPrecision(10, 2)))
+            .Should().Throw<ArgumentException>().WithMessage("*Decimal precision applies only to decimal*");
+        FluentActions.Invoking(() => batch.DeclareTableVariable<Row>("dupcol",
+                s => s.Property(x => x.Value).HasName("Id")))
+            .Should().Throw<ArgumentException>()
+            .WithMessage("*Invalid or duplicate batch table variable column 'Id'*");
+        FluentActions.Invoking(() => batch.DeclareTableVariable<UriRow>("uri"))
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*Unsupported batch table variable column bound type 'Uri'*");
+        FluentActions.Invoking(() => batch.DeclareTableVariable<EmptyRow>("empty"))
+            .Should().Throw<ArgumentException>().WithParameterName("configure")
+            .WithMessage("*between 1 and 1024 mapped columns*");
+    }
+
+    [Fact]
+    public void TableVariableInsertRefusals_RefuseBeforeExecution()
+    {
+        var ctx = _sut.DataProvider;
+        var batch = ctx.CreateBatchBuilder();
+        var variable = batch.DeclareTableVariable<Row>("r");
+
+        FluentActions.Invoking(() => batch.InsertInto(variable, x => new { First = x.Id, Second = x.Id }))
+            .Should().Throw<ArgumentException>().WithMessage("*distinct mapped batch table variable columns*");
+        FluentActions.Invoking(() => batch.InsertInto(variable, x => x.Id).FromValues(null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("row");
+        FluentActions.Invoking(() => batch.InsertInto(variable, x => x.Id).FromProcedure("a.b.c.d.e"))
+            .Should().Throw<ArgumentException>().WithParameterName("procedureName");
+        FluentActions.Invoking(() => batch.InsertInto(variable, x => x.Id).FromProcedure("dbo.GetRows",
+                new ProcedureParameter("p", 1, ParameterDirection.Output)))
+            .Should().Throw<ArgumentException>().WithMessage("*Only scalar input procedure arguments are supported*");
+        FluentActions.Invoking(() => batch.InsertInto(variable, x => x.Id).FromProcedure("dbo.GetRows",
+                new ProcedureParameter("p", 1, TypeName: "dbo.T")))
+            .Should().Throw<ArgumentException>().WithMessage("*Only scalar input procedure arguments are supported*");
+        FluentActions.Invoking(() => batch.InsertInto(variable, x => x.Id).FromProcedure("dbo.GetRows",
+                new ProcedureParameter("p", new DataTable())))
+            .Should().Throw<ArgumentException>().WithMessage("*Only scalar input procedure arguments are supported*");
+        FluentActions.Invoking(() => batch.InsertInto(variable, x => x.Id).FromProcedure("dbo.GetRows",
+                new ProcedureParameter("bad-name", 1)))
+            .Should().Throw<ArgumentException>().WithMessage("*distinct, valid names*");
+    }
+
+    public enum LevelKind
+    {
+        Low = 0,
+        High = 1
+    }
+
+    public sealed class WideRow
+    {
+        public int Id { get; set; }
+        public bool Flag { get; set; }
+        public byte B { get; set; }
+        public sbyte Sb { get; set; }
+        public short Sh { get; set; }
+        public ushort Ush { get; set; }
+        public int I { get; set; }
+        public uint Ui { get; set; }
+        public long L { get; set; }
+        public ulong Ul { get; set; }
+        public float F { get; set; }
+        public double D { get; set; }
+        public char C { get; set; }
+        public string S { get; set; } = "";
+        public byte[] Blob { get; set; } = [];
+        public decimal M { get; set; }
+        public DateTime Dt { get; set; }
+        public DateTimeOffset Dto { get; set; }
+        public DateOnly Do { get; set; }
+        public TimeOnly To { get; set; }
+        public TimeSpan Span { get; set; }
+        public Guid G { get; set; }
+        public LevelKind Level { get; set; }
+    }
+
+    private sealed class UriRow
+    {
+        public int Id { get; set; }
+        public Uri? Link { get; set; }
+    }
+
+    private sealed class EmptyRow
+    {
+    }
+
     public sealed class Row
     {
         public int Id { get; set; }
