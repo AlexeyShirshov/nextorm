@@ -5,15 +5,15 @@ namespace NextORM.Core;
 public partial class QueryCommand
 {
     /// <summary>
-    /// Phase-3a prepared-command identity: one canonical token stream for the dimensions
-    /// <see cref="QueryPlanEqualityComparer"/> compares on the normal SQL route.
+    /// Canonical prepared-command IR: one token stream for the dimensions
+    /// <see cref="QueryPlanEqualityComparer"/> compares on the normal SQL route, stored as the packed
+    /// plan key since phase 3b.
     /// </summary>
     /// <remarks>
     /// The encoder mirrors <see cref="QueryPlanEqualityComparer.EqualsCore"/> dimension by dimension and
-    /// reuses <see cref="ShapeTokenWriter"/> for every expression field. It is test-only until the
-    /// differential proof against the legacy comparer is complete; no production consumer reads it yet.
-    /// A shape the encoder cannot prove returns <see langword="null"/> (the caller keeps the legacy
-    /// route) instead of risking a false equality.
+    /// reuses <see cref="ShapeTokenWriter"/> for every expression field. A shape the encoder cannot prove
+    /// returns <see langword="false"/> (the caller keeps the legacy comparer) instead of risking a false
+    /// equality.
     /// <para>
     /// <see cref="QueryCommand.RouteEntityType"/> is emitted even though <c>EqualsCore</c> does not compare
     /// it directly: the legacy hash includes it, so two commands that differ only in the routed type land
@@ -23,37 +23,83 @@ public partial class QueryCommand
     /// </remarks>
     internal sealed partial class PreparedShape
     {
-        /// <summary>The canonical token stream, materialised on capture.</summary>
-        internal RawShapeToken[]? Tokens;
+        /// <summary>The compact stored token stream, or <see langword="null"/> for a probe shape.</summary>
+        internal PackedShapeTokens? Packed;
 
         /// <summary>The bucket fingerprint computed from the same walk.</summary>
         internal int Fingerprint;
 
+        private const RawScanFlags RejectedGates = RawScanFlags.UnsupportedConstant | RawScanFlags.CapturedCommand;
+
         /// <summary>Captures the prepared shape of <paramref name="cmd"/>, or <see langword="null"/> when a form is not representable.</summary>
         internal static PreparedShape? Capture(QueryCommand cmd)
         {
-            var writer = ShapeTokenWriter.CreateBuild(captureClosures: false);
-            var shape = new PreparedShape();
-            if (!shape.WriteCommand(writer, cmd, includeCtes: true, depth: 0))
+            var writer = ShapeTokenWriter.CreatePackedBuild();
+            if (!WriteCommand(writer, cmd, includeCtes: true, depth: 0)
+                || (writer.ScanFlags & RejectedGates) != 0)
                 return null;
 
-            shape.Tokens = writer.ToArray();
-            shape.Fingerprint = writer.Hash;
-            return shape;
+            var packed = writer.ToPacked();
+            return new PreparedShape { Packed = packed, Fingerprint = packed.Fingerprint };
         }
 
-        /// <summary>Compares this prepared shape with another captured shape.</summary>
-        internal bool Matches(PreparedShape? other)
+        /// <summary>
+        /// Captures the probe form: the fingerprint is computed in one allocation-free walk and no token
+        /// stream is materialised. A hit streams the fresh command against the stored packed stream.
+        /// </summary>
+        internal static PreparedShape? CaptureForProbe(QueryCommand cmd)
+            => TryComputeProbeFingerprint(cmd, out var fingerprint)
+                ? new PreparedShape { Fingerprint = fingerprint }
+                : null;
+
+        /// <summary>Computes the probe fingerprint without allocating a shape.</summary>
+        internal static bool TryComputeProbeFingerprint(QueryCommand cmd, out int fingerprint)
         {
-            if (other is null) return false;
-            if (ReferenceEquals(this, other)) return true;
+            fingerprint = 0;
+            if (!cmd.IsPrepared)
+                return false;
 
-            return Tokens is not null
-                && other.Tokens is not null
-                && Tokens.AsSpan().SequenceEqual(other.Tokens);
+            var writer = ShapeTokenWriter.RentPreparedHash();
+            try
+            {
+                if (!WriteCommand(writer, cmd, includeCtes: true, depth: 0)
+                    || (writer.ScanFlags & RejectedGates) != 0)
+                    return false;
+
+                fingerprint = writer.Hash;
+                return true;
+            }
+            finally
+            {
+                writer.End();
+            }
         }
 
-        private bool WriteCommand(ShapeTokenWriter writer, QueryCommand cmd, bool includeCtes, int depth)
+        /// <summary>Compares two stored (packed) shapes.</summary>
+        internal bool Matches(PreparedShape? other)
+            => other is not null
+                && Packed is not null
+                && other.Packed is not null
+                && Packed.Matches(other.Packed);
+
+        /// <summary>Streams <paramref name="cmd"/> against this stored packed stream.</summary>
+        internal bool MatchesCommand(QueryCommand cmd) => Packed is not null && MatchesCommand(Packed, cmd);
+
+        /// <summary>Streams <paramref name="cmd"/> against a stored packed stream.</summary>
+        internal static bool MatchesCommand(PackedShapeTokens packed, QueryCommand cmd)
+        {
+            var writer = ShapeTokenWriter.RentCompare(packed);
+            try
+            {
+                return WriteCommand(writer, cmd, includeCtes: true, depth: 0) && writer.Matches;
+            }
+            finally
+            {
+                writer.End();
+            }
+        }
+
+        private static bool WriteCommand(ShapeTokenWriter writer, QueryCommand cmd, bool includeCtes, int depth)
         {
             // Guards a pathological nested graph; the legacy comparer has no depth limit, so a deeper
             // graph simply keeps the legacy route.
@@ -62,7 +108,7 @@ public partial class QueryCommand
 
             writer.AddType(cmd.EntityType);
             writer.AddType(cmd.RouteEntityType);
-            writer.AddObject(cmd.MappingVariant);
+            writer.AddText(cmd.MappingVariant.Key);
             writer.AddType(cmd.ResultType);
             writer.AddBool(cmd.SingleRow);
             writer.AddBool(cmd.IsDistinct);
@@ -105,8 +151,8 @@ public partial class QueryCommand
             if (!WriteStringList(writer, cmd.TablesInScopeHints))
                 return false;
 
-            writer.AddObject(cmd.ForJsonClause);
-            writer.AddObject(cmd.ForXmlClause);
+            WriteForJson(writer, cmd.ForJsonClause);
+            WriteForXml(writer, cmd.ForXmlClause);
             writer.AddBool(cmd.DocumentMode);
 
             writer.AddInt(cmd.Paging.Limit);
@@ -249,6 +295,29 @@ public partial class QueryCommand
             return true;
         }
 
+        private static void WriteForJson(ShapeTokenWriter writer, ForJsonClause? clause)
+        {
+            writer.AddBool(clause.HasValue);
+            if (clause is not { } value)
+                return;
+
+            writer.AddEnum(value.Mode);
+            writer.AddText(value.Root);
+            writer.AddBool(value.IncludeNullValues);
+        }
+
+        private static void WriteForXml(ShapeTokenWriter writer, ForXmlClause? clause)
+        {
+            writer.AddBool(clause.HasValue);
+            if (clause is not { } value)
+                return;
+
+            writer.AddEnum(value.Mode);
+            writer.AddText(value.ElementName);
+            writer.AddText(value.Root);
+            writer.AddBool(value.Elements);
+        }
+
         private static bool WriteSettings(ShapeTokenWriter writer, IReadOnlyList<KeyValuePair<string, string>>? settings)
         {
             writer.AddBool(settings is not null);
@@ -325,7 +394,7 @@ public partial class QueryCommand
             return true;
         }
 
-        private bool WriteSelectList(ShapeTokenWriter writer, SelectExpression[]? selectList)
+        private static bool WriteSelectList(ShapeTokenWriter writer, SelectExpression[]? selectList)
         {
             // The array comparer treats null and a non-null empty array as different.
             writer.AddBool(selectList is not null);
@@ -342,7 +411,7 @@ public partial class QueryCommand
             return true;
         }
 
-        private bool WriteSelectExpression(ShapeTokenWriter writer, SelectExpression? select)
+        private static bool WriteSelectExpression(ShapeTokenWriter writer, SelectExpression? select)
         {
             writer.AddBool(select is not null);
             if (select is null)
@@ -368,11 +437,11 @@ public partial class QueryCommand
                 writer.AddObject(item.Member);
             }
 
-            writer.AddReference(select.PlanConverterIdentity);
+            writer.AddEqualityReference(select.PlanConverterIdentity);
             return writer.WriteExpressionRoot(select.Expression);
         }
 
-        private bool WriteFrom(ShapeTokenWriter writer, FromExpression? from, int depth)
+        private static bool WriteFrom(ShapeTokenWriter writer, FromExpression? from, int depth)
         {
             writer.AddBool(from is not null);
             if (from is null)
@@ -495,7 +564,7 @@ public partial class QueryCommand
         private static bool IsBuiltInTableFunction(TableFunctionExpression function)
             => typeof(CommonFunctions).IsAssignableFrom(function.Call.Method.DeclaringType);
 
-        private bool WritePivot(ShapeTokenWriter writer, PivotExpression pivot, int depth)
+        private static bool WritePivot(ShapeTokenWriter writer, PivotExpression pivot, int depth)
         {
             writer.AddBool(pivot.IsUnpivot);
             if (!WriteFrom(writer, pivot.Inner, depth))
@@ -526,7 +595,7 @@ public partial class QueryCommand
             return true;
         }
 
-        private bool WriteSorting(ShapeTokenWriter writer, Sorting[]? sorting)
+        private static bool WriteSorting(ShapeTokenWriter writer, Sorting[]? sorting)
         {
             // The array comparer treats null and a non-null empty array as different.
             writer.AddBool(sorting is not null);
@@ -547,7 +616,7 @@ public partial class QueryCommand
             return true;
         }
 
-        private bool WriteJoins(ShapeTokenWriter writer, JoinExpression[]? joins, int depth)
+        private static bool WriteJoins(ShapeTokenWriter writer, JoinExpression[]? joins, int depth)
         {
             writer.AddBool(joins is not null);
             if (joins is null)
@@ -563,7 +632,7 @@ public partial class QueryCommand
             return true;
         }
 
-        private bool WriteJoin(ShapeTokenWriter writer, JoinExpression join, int depth)
+        private static bool WriteJoin(ShapeTokenWriter writer, JoinExpression join, int depth)
         {
             writer.AddEnum(join.JoinType);
             writer.AddEnum(join.Strictness);
@@ -586,7 +655,7 @@ public partial class QueryCommand
                 && WriteFrom(writer, join.From, depth);
         }
 
-        private bool WriteCtes(ShapeTokenWriter writer, IReadOnlyList<CteDefinition>? ctes, int depth)
+        private static bool WriteCtes(ShapeTokenWriter writer, IReadOnlyList<CteDefinition>? ctes, int depth)
         {
             writer.AddBool(ctes is not null);
             if (ctes is null)
@@ -617,7 +686,7 @@ public partial class QueryCommand
             return true;
         }
 
-        private bool WriteReferencedQueries(ShapeTokenWriter writer, IReadOnlyList<QueryCommand>? referenced, int depth)
+        private static bool WriteReferencedQueries(ShapeTokenWriter writer, IReadOnlyList<QueryCommand>? referenced, int depth)
         {
             writer.AddBool(referenced is not null);
             if (referenced is null)
@@ -633,13 +702,13 @@ public partial class QueryCommand
             return true;
         }
 
-        private bool WriteNestedCommand(ShapeTokenWriter writer, QueryCommand? nested, bool includeCtes, int depth)
+        private static bool WriteNestedCommand(ShapeTokenWriter writer, QueryCommand? nested, bool includeCtes, int depth)
         {
             writer.AddBool(nested is not null);
             return nested is null || WriteCommand(writer, nested, includeCtes, depth + 1);
         }
 
-        private bool WriteComponents(ShapeTokenWriter writer, QueryCommand cmd)
+        private static bool WriteComponents(ShapeTokenWriter writer, QueryCommand cmd)
         {
             // Opaque prepared descriptors are not tokenizable yet: the comparer delegates to
             // StructurallyEquals, which the stream cannot reproduce, so such a command keeps the

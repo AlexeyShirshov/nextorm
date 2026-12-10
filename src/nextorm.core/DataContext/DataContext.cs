@@ -4183,6 +4183,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     /// <param name="command">The command the ordinary path just executed (not retained).</param>
     internal void PublishScalarArtifact<TResult>(in ScalarArtifactKey key, QueryCommand<TResult> command)
     {
+        // A command that opted out of the plan cache is never stored, so its key cannot own a plan; do
+        // not let a structurally equal store entry (published by another command) make the artifact live.
+        if (!command.Cache)
+            return;
+
         var planKey = command.GetOrCreatePlanKey(null);
         if (QueryPlanStore.TryGetForArtifactPublication(GetType(), planKey))
             _queryCache.GetOrAddScalarArtifact(key).PlanKey = planKey;

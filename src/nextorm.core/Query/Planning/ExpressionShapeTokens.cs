@@ -10,6 +10,10 @@ internal enum RawShapeTokenKind : byte
 {
     /// <summary>An explicit <see langword="null"/> marker (an absent node, list or value).</summary>
     Null,
+    /// <summary>A <see langword="true"/> boolean; no payload or bits follow.</summary>
+    True,
+    /// <summary>A <see langword="false"/> boolean; no payload or bits follow.</summary>
+    False,
     /// <summary>An expression node: the node type is in <c>Bits</c>, the CLR type in the payload.</summary>
     Node,
     /// <summary>A literal constant; two tokens are equal when the values are equal (arrays structurally).</summary>
@@ -24,6 +28,8 @@ internal enum RawShapeTokenKind : byte
     Count,
     /// <summary>A primitive/enum scalar, compared by its bit pattern.</summary>
     Scalar,
+    /// <summary>A scalar whose bit pattern does not fit an <see cref="int"/>.</summary>
+    Scalar64,
     /// <summary>A <see cref="double"/> compared with <c>==</c> semantics (canonical zero; no NaN).</summary>
     Double,
     /// <summary>A string, compared by value.</summary>
@@ -44,6 +50,12 @@ internal enum RawShapeTokenKind : byte
     NestedEnd,
     /// <summary>A string compared with <see cref="StringComparison.OrdinalIgnoreCase"/> (column lists).</summary>
     TextIgnoreCase,
+    /// <summary>
+    /// An object compared by reference identity but excluded from the bucket fingerprint. Used for
+    /// identities that the legacy hash intentionally does not see (for example a projection converter
+    /// attached after preparation, whose legacy column hash is already frozen).
+    /// </summary>
+    EqualityReference,
 }
 
 /// <summary>
@@ -77,7 +89,8 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
             // The structural rule of ExpressionPlanEqualityComparer.CompareConstant.
             RawShapeTokenKind.Constant => StructuralValueEquals(Payload, other.Payload),
             // Closure/receiver identities are exact instances, never value-equal lookalikes.
-            RawShapeTokenKind.Reference => ReferenceEquals(Payload, other.Payload),
+            RawShapeTokenKind.Reference or RawShapeTokenKind.EqualityReference
+                => ReferenceEquals(Payload, other.Payload),
             RawShapeTokenKind.TextIgnoreCase => string.Equals(
                 (string?)Payload, (string?)other.Payload, StringComparison.OrdinalIgnoreCase),
             _ => Bits == other.Bits && Equals(Payload, other.Payload),
@@ -95,6 +108,8 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
             {
                 RawShapeTokenKind.Constant => StructuralValueHash(Payload),
                 RawShapeTokenKind.Reference => Payload is null ? 0 : RuntimeHelpers.GetHashCode(Payload),
+                // Equality-only identity: keep it out of the bucket fingerprint on purpose.
+                RawShapeTokenKind.EqualityReference => 0,
                 RawShapeTokenKind.TextIgnoreCase => Payload is string text
                     ? StringComparer.OrdinalIgnoreCase.GetHashCode(text)
                     : 0,
@@ -180,6 +195,17 @@ internal sealed class ShapeTokenWriter
 
     private readonly List<RawShapeToken>? _tokens;
     private RawShapeToken[]? _expected;
+    // Packed build/compare streams: a stored key keeps only these three arrays.
+    private List<byte>? _packedKinds;
+    private List<int>? _packedInts;
+    private List<long>? _packedLongs;
+    private List<int>? _packedPayloadIndices;
+    private List<object?>? _packedPayloads;
+    private Dictionary<object, int>? _packedPayloadIndex;
+    private PackedShapeTokens? _packedExpected;
+    private int _packedIntCursor;
+    private int _packedLongCursor;
+    private int _packedPayloadCursor;
     // Bound lambda parameters, in lexical order. The comparer's ParameterScope rejects a nested lambda
     // that reuses an outer ParameterExpression instance; such a graph has no reusable raw identity.
     private readonly List<ParameterExpression> _parameters = new(4);
@@ -195,6 +221,7 @@ internal sealed class ShapeTokenWriter
     private int _cursor;
     private bool _mismatch;
     private bool _collect;
+    private bool _gateScan;
     private bool _recordCaptures;
     private bool _scanOnly;
     private RawExpressionField _field;
@@ -227,11 +254,51 @@ internal sealed class ShapeTokenWriter
         return writer;
     }
 
+    /// <summary>
+    /// Rents the hash writer for a prepared-command probe: it evaluates the publishability gates but
+    /// neither collects closure identities nor records capture slots (the prepared key compares
+    /// captured receivers by declared type only).
+    /// </summary>
+    public static ShapeTokenWriter RentPreparedHash()
+    {
+        var writer = _hashWriter ??= new ShapeTokenWriter(materialize: false);
+        writer.Begin(expected: null, collect: false, recordCaptures: false);
+        writer._gateScan = true;
+        return writer;
+    }
+
+    /// <summary>Creates a builder that writes the compact packed stream instead of the token array.</summary>
+    public static ShapeTokenWriter CreatePackedBuild()
+    {
+        var writer = new ShapeTokenWriter(materialize: false)
+        {
+            _packedKinds = new List<byte>(64),
+            _packedInts = new List<int>(32),
+            _packedLongs = new List<long>(0),
+            // Index 0 is the null payload; the dictionary deduplicates non-null references.
+            _packedPayloads = new List<object?>(32) { null },
+            _packedPayloadIndices = new List<int>(32),
+            _packedPayloadIndex = new Dictionary<object, int>(ReferenceEqualityComparer.Instance),
+        };
+        writer.Begin(expected: null, collect: false, recordCaptures: false);
+        writer._gateScan = true;
+        return writer;
+    }
+
     /// <summary>Rents the thread-static allocation-free compare writer for one probe walk.</summary>
     public static ShapeTokenWriter RentCompare(RawShapeToken[] expected)
     {
         var writer = _compareWriter ??= new ShapeTokenWriter(materialize: false);
         writer.Begin(expected, collect: false, recordCaptures: false);
+        return writer;
+    }
+
+    /// <summary>Rents the compare writer for one probe walk against a stored packed stream.</summary>
+    public static ShapeTokenWriter RentCompare(PackedShapeTokens expected)
+    {
+        var writer = _compareWriter ??= new ShapeTokenWriter(materialize: false);
+        writer.Begin(expected: null, collect: false, recordCaptures: false);
+        writer._packedExpected = expected;
         return writer;
     }
 
@@ -251,6 +318,10 @@ internal sealed class ShapeTokenWriter
     private void Begin(RawShapeToken[]? expected, bool collect, bool recordCaptures)
     {
         _expected = expected;
+        _packedExpected = null;
+        _packedIntCursor = 0;
+        _packedLongCursor = 0;
+        _packedPayloadCursor = 0;
         _tokens?.Clear();
         _parameters.Clear();
         _closures.Clear();
@@ -262,6 +333,7 @@ internal sealed class ShapeTokenWriter
         _cursor = 0;
         _mismatch = false;
         _collect = collect;
+        _gateScan = false;
         _recordCaptures = recordCaptures;
         _scanOnly = false;
         _field = RawExpressionField.Other;
@@ -272,12 +344,20 @@ internal sealed class ShapeTokenWriter
     public void End()
     {
         _expected = null;
+        _packedExpected = null;
+        _packedKinds = null;
+        _packedInts = null;
+        _packedLongs = null;
+        _packedPayloadIndices = null;
+        _packedPayloads = null;
+        _packedPayloadIndex = null;
         _parameters.Clear();
         _closures.Clear();
         _handles.Clear();
         _captures.Clear();
         _chain.Clear();
         _collect = false;
+        _gateScan = false;
         _recordCaptures = false;
         _scanOnly = false;
     }
@@ -382,7 +462,10 @@ internal sealed class ShapeTokenWriter
     public int Hash => _hash.ToHashCode();
 
     /// <summary>Whether a compare-mode writer consumed exactly the expected stream.</summary>
-    public bool Matches => _expected is not null && !_mismatch && _cursor == _expected.Length;
+    public bool Matches
+        => (_expected is not null || _packedExpected is not null)
+            && !_mismatch
+            && _cursor == (_expected?.Length ?? _packedExpected!.Count);
 
     public void AddNull() => Add(new RawShapeToken(RawShapeTokenKind.Null));
 
@@ -399,6 +482,39 @@ internal sealed class ShapeTokenWriter
             if (_cursor >= _expected.Length || !_expected[_cursor].Equals(token))
                 _mismatch = true;
         }
+        else if (_packedExpected is not null)
+        {
+            if (_cursor >= _packedExpected.Count
+                || !_packedExpected.Read(_cursor, ref _packedIntCursor, ref _packedLongCursor, ref _packedPayloadCursor).Equals(token))
+                _mismatch = true;
+        }
+        else if (_packedKinds is not null)
+        {
+            _packedKinds.Add((byte)token.Kind);
+            if (PackedShapeTokens.KindHasInt(token.Kind))
+                _packedInts!.Add((int)token.Bits);
+            else if (PackedShapeTokens.KindHasLong(token.Kind))
+                _packedLongs!.Add(token.Bits);
+            if (PackedShapeTokens.KindHasPayload(token.Kind))
+            {
+                var payload = token.Payload;
+                if (payload is null)
+                {
+                    _packedPayloadIndices!.Add(0);
+                }
+                else
+                {
+                    if (!_packedPayloadIndex!.TryGetValue(payload, out var index))
+                    {
+                        index = _packedPayloads!.Count;
+                        _packedPayloads.Add(payload);
+                        _packedPayloadIndex.Add(payload, index);
+                    }
+
+                    _packedPayloadIndices!.Add(index);
+                }
+            }
+        }
         else
         {
             _tokens?.Add(token);
@@ -410,9 +526,11 @@ internal sealed class ShapeTokenWriter
 
     public void AddCount(int count) => Add(RawShapeTokenKind.Count, null, count);
 
-    public void AddScalar(long bits) => Add(RawShapeTokenKind.Scalar, null, bits);
+    public void AddScalar(long bits) => Add(
+        bits is >= int.MinValue and <= int.MaxValue ? RawShapeTokenKind.Scalar : RawShapeTokenKind.Scalar64,
+        null, bits);
 
-    public void AddBool(bool value) => AddScalar(value ? 1 : 0);
+    public void AddBool(bool value) => Add(value ? RawShapeTokenKind.True : RawShapeTokenKind.False);
 
     public void AddNullableBool(bool? value)
     {
@@ -478,6 +596,8 @@ internal sealed class ShapeTokenWriter
     public void AddObject(object? value) => Add(RawShapeTokenKind.Object, value);
 
     public void AddReference(object? value) => Add(RawShapeTokenKind.Reference, value);
+    /// <summary>Adds a reference compared by identity but excluded from the fingerprint.</summary>
+    public void AddEqualityReference(object? value) => Add(RawShapeTokenKind.EqualityReference, value);
 
     public void AddSymbolOrNull(object? symbol)
     {
@@ -488,6 +608,25 @@ internal sealed class ShapeTokenWriter
     }
 
     public RawShapeToken[] ToArray() => _tokens is null ? [] : _tokens.ToArray();
+
+    /// <summary>Materialises the compact packed stream built by this writer.</summary>
+    public PackedShapeTokens ToPacked()
+    {
+        var packed = new PackedShapeTokens(
+            _packedKinds?.ToArray() ?? [],
+            _packedInts?.ToArray() ?? [],
+            _packedLongs?.ToArray() ?? [],
+            _packedPayloadIndices?.ToArray() ?? [],
+            _packedPayloads?.ToArray() ?? [],
+            _hash.ToHashCode());
+        _packedKinds = null;
+        _packedInts = null;
+        _packedLongs = null;
+        _packedPayloadIndices = null;
+        _packedPayloads = null;
+        _packedPayloadIndex = null;
+        return packed;
+    }
 
     /// <summary>
     /// Writes one expression field with an explicit boundary. The boundary tokens keep a flat stream
@@ -539,7 +678,7 @@ internal sealed class ShapeTokenWriter
                     && WriteExpression(conditional.IfFalse);
 
             case ConstantExpression constant:
-                if (_collect && !QueryCommand.IsImmutableSqlConstant(constant.Value))
+                if ((_collect || _gateScan) && !QueryCommand.IsImmutableSqlConstant(constant.Value))
                     _scanFlags |= RawScanFlags.UnsupportedConstant;
                 Add(RawShapeTokenKind.Constant, constant.Value);
                 return true;
@@ -582,7 +721,7 @@ internal sealed class ShapeTokenWriter
             case MemberExpression member:
                 // A captured command is a nested plan of its own: its graph can change while this shape
                 // stays identical, so the capture gates the whole graph out.
-                if (_collect && typeof(QueryCommand).IsAssignableFrom(member.Type))
+                if ((_collect || _gateScan) && typeof(QueryCommand).IsAssignableFrom(member.Type))
                     _scanFlags |= RawScanFlags.CapturedCommand;
 
                 AddSymbolOrNull(member.Member);
@@ -665,7 +804,7 @@ internal sealed class ShapeTokenWriter
                 {
                     // The comparer falls back to the extension's own Equals; a published recipe must
                     // not own an arbitrary extension payload.
-                    if (_collect)
+                    if (_collect || _gateScan)
                         _scanFlags |= RawScanFlags.UnsupportedConstant;
                     AddObject(node);
                     return true;

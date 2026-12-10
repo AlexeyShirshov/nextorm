@@ -359,6 +359,144 @@ public partial class QueryCommand
         }
     }
 
+    /// <summary>
+    /// Releases the expression graphs of the stored plan-cache key after the prepared IR stream has been
+    /// captured. Metadata, flags, list shapes, CTE declarations and the referenced-query structure stay,
+    /// so <see cref="QueryPlan.QueryCommand"/> remains a useful metadata skeleton; the expressions that
+    /// define plan equality are carried by the packed IR stream instead of by the command.
+    /// </summary>
+    internal void SkeletonizeForPreparedKey()
+    {
+        Clear(this, depth: 0);
+
+        static void Clear(QueryCommand command, int depth)
+        {
+            if (depth > 8)
+                return;
+
+            // Opaque prepared descriptors are not IR-representable; such a key never reaches here.
+            if (command.Prep?.PreparedComponents is { Count: > 0 })
+                return;
+
+            command.PreparedCondition = null;
+            command.PreparedHaving = null;
+            command.PreparedPreWhere = null;
+            command._having = null;
+            command._preWhere = null;
+            command._arrayJoins = null;
+            command.PerParentPartition = null;
+            command.LimitBy = null;
+            command.DistinctOn = null;
+            ClearColumns(command._selectList);
+
+            if (command._preparedState is { } prepared)
+            {
+                prepared.PreparedArrayJoin = null;
+                prepared.OuterRefs = null;
+                prepared.OuterRefBindings = null;
+                prepared.InValuesPartitions = null;
+                prepared.LookupPartitions = null;
+                prepared.EffectiveGroupingKeys = null;
+                prepared.EffectiveHaving = null;
+                prepared.EffectiveSourcePredicate = null;
+                prepared.ComponentRenderShape = null;
+                prepared.GroupingList = null;
+                prepared.LimitByColumns = null;
+                prepared.DistinctOnColumns = null;
+                prepared.PerParentPartitionColumns = null;
+            }
+
+            if (command._sorting is { } sorting)
+            {
+                // The IR stream carries the ordering keys; the preserved hash fields keep identity.
+                _ = sorting;
+                command._sorting = null;
+            }
+
+            ClearSource(command._from, depth);
+            if (command._joins is { } joins)
+            {
+                for (var i = 0; i < joins.Length; i++)
+                {
+                    joins[i].ClearExpressionsForPreparedKey();
+                    ClearSource(joins[i].From, depth);
+                }
+            }
+
+            if (command._ctes is { } ctes)
+            {
+                for (var i = 0; i < ctes.Count; i++)
+                    ClearNested(ctes[i].Query, depth + 1);
+            }
+
+            if (command._union is { } union)
+                ClearNested(union, depth + 1);
+
+            if (command.Prep?.ReferencedQueries is { } referenced)
+            {
+                for (var i = 0; i < referenced.Count; i++)
+                    ClearNested(referenced[i], depth + 1);
+            }
+        }
+
+        static void ClearNested(QueryCommand command, int depth)
+        {
+            Clear(command, depth);
+            if (depth > 8)
+                return;
+
+            // A nested body is part of the top-level key only through the IR stream; its metadata is not
+            // part of the public key surface of the root command, so it can be released entirely.
+            command._from = null;
+            command._joins = null;
+            command._selectList = null;
+            command._sorting = null;
+            command._windows = null;
+            command._ctes = null;
+            command.LimitBy = null;
+            command.DistinctOn = null;
+            if (command._preparedState is { } prepared)
+            {
+                prepared.GroupingList = null;
+                prepared.LimitByColumns = null;
+                prepared.DistinctOnColumns = null;
+                prepared.PerParentPartitionColumns = null;
+            }
+        }
+
+        static void ClearSource(FromExpression? source, int depth)
+        {
+            for (var current = source; current is not null;)
+            {
+                if (current.Pivot is { } pivot)
+                {
+                    current = pivot.Inner;
+                    continue;
+                }
+
+                if (current.SubQuery is { } subQuery)
+                    ClearNested(subQuery, depth + 1);
+                if (current.ColumnShape is { } columnShape)
+                    ClearNested(columnShape, depth + 1);
+                return;
+            }
+        }
+
+        static void ClearColumns(SelectExpression[]? columns)
+        {
+            if (columns is null)
+                return;
+
+            for (var i = 0; i < columns.Length; i++)
+            {
+                // The IR stream carries the converter identity token; the key must not own the converter
+                // instance itself, even on the public (non-SQL-detaching) cache-version path.
+                columns[i].DetachConverterForSqlPlanKey();
+                columns[i].Expression = null;
+            }
+        }
+    }
+
     // SQL keys are compared, not rendered. Keep the legacy cache clone executable for raw recipe
     // adoption and for the in-memory route. Walk only command edges owned by the cache clone.
     internal bool DetachSqlPlanKey(out bool requiresWeakOwner)

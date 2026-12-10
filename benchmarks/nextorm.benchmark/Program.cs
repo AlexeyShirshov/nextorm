@@ -95,6 +95,12 @@ if (args.Length > 0 && args[0] == "--issue319-targets")
     return await Issue319TargetsProbe.RunAsync(
         args.Length > 1 ? args[1] : throw new ArgumentException("--issue319-targets needs an output directory"));
 
+// Issue #459 phase 3b: retained bytes of the normal plan key (QueryPlan + detached clone) versus the
+// candidate prepared IR token stream on a fixed 100-plan set.
+if (args.Length > 0 && args[0] == "--issue459-cache-memory")
+    return await Issue459CacheMemoryProbe.RunAsync(
+        args.Length > 1 ? args[1] : throw new ArgumentException("--issue459-cache-memory needs an output directory"));
+
 // T297-G8 (#297): BenchmarkDotNet launches one process per benchmark, so the class-level static
 // collector never sees more than the last probe of a BDN run. This env-gated entry point runs all
 // 32 probe bodies in a single process and writes the evidence; benchmark-project-only, and with

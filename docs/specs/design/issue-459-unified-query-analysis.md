@@ -5,8 +5,9 @@
 коммитом `6841baeb`; phase 2c (значения и invocation-слоты raw-маршрута) — коммитом `ba5521de`;
 phase 2d (удаление legacy-oracle) — коммитом `fb61fea0`. Phase 2 завершён; числовые пороги
 phase 3–4 утверждены пользователем и зафиксированы в §7 (warm allocations, cold miss и cache memory —
-строго ≤ базы `fb61fea0`, native time ratio ≤ 1.05). Phase 3 (normal route → IR) начат: срез 3a
-(prepared-command IR + test-only differential) реализован. Evidence — в §10.
+строго ≤ базы `fb61fea0`, native time ratio ≤ 1.05). Phase 3 (normal route → IR) идёт: срез 3a
+(prepared-command IR + test-only differential) и срез 3b (packed IR-ключ + skeleton) реализованы.
+Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -249,12 +250,20 @@ IR-равенство, чтобы hash оставался согласованн
 captured closure (equal при разных значениях), paging/order, distinct, set-op, CTE (body), subquery
 source, join, group/having, tag, window. Production-потребителя нет.
 
-**3b. Хранение ключа.** `QueryPlan` получает immutable токен-поток и флаги; `QueryPlanStore`
-сравнивает поток. Строгий memory gate 0 % требует не добавлять второй тяжёлый ключ рядом с
-существующим `QueryCommand`-клоном. Нужно решение по публичному `QueryPlan.QueryCommand`:
-поле остаётся ради совместимости, но для SQL-планов хранит компактный detached skeleton
-(подготовленные выражения уже очищены `DetachSqlPlanKey`), либо клон сохраняется только пока он
-нужен in-memory/raw потребителям. Вариант фиксируется до 3b; до него production не меняется.
+**3b. Хранение ключа — реализован.** Решение пользователя: packed IR + skeleton. Хранимый ключ —
+компактный поток `PackedShapeTokens` (kind-байты, int-биты, редкие long-биты, таблица ссылок с
+дедупликацией по identity) + fingerprint; probe-форма не материализует поток и не растёт по памяти
+(`QueryPlan._keyState` — одна ссылка: `null` = probe IR, comparer = legacy, packed = stored).
+`GetSqlCacheVersion` промоутит probe-fingerprint в packed-поток, проверяет совпадение и вызывает
+`SkeletonizeForPreparedKey`: expression-графы клона очищаются (PreparedCondition/Having/PreWhere,
+select/sorting/grouping, joins/from/CTE/union/referenced queries, outer refs), metadata/flags/CTE-имена
+остаются; `QueryPlan.QueryCommand` — публичный metadata skeleton. Raw recipe публикуется отдельно
+(`NeedsSeparateRawRecipe`). `PlanConverterIdentity` кодируется `EqualityReference`-токеном: равенство
+по identity, но не в fingerprint — legacy `ColumnsPlanHash` замораживается до позднего converter-а,
+поэтому legacy bucket не различает converters; `PublishScalarArtifact` дополнительно не публикует
+artifact для `Cache=false` команды (иначе IR-равенство находило бы чужой stored-план). Memory:
+100-plan set — 256 168 B (2 562 B/plan) против базы 276 576 B (2 766 B/plan), −7.4 %; packed-only
+101 128 B. Warm allocations не выше базы (см. §10).
 
 **3c. Binding из слотов.** `QueryPlanStore.TryGet` после IR-равенства отдаёт слоты; normal hit
 читает значения текущим reader-контрактом (raw `RawInvocationBinder` уже доказал контракт в 2c),
@@ -264,7 +273,7 @@ source, join, group/having, tag, window. Production-потребителя не�
 компараторы; `QueryPlan.QueryCommand` больше не участвует в равенстве/hash.
 
 **Порядок:** 3a → (решение 3b) → 3b → 3c → 3d. Каждый срез обязан пройти gates §7 до следующего;
-3a test-only и на production-гейты не влияет.
+3a test-only и на production-гейты не влияет, 3b — первый production-срез.
 
 ### Phase 4 — SQL из IR
 
@@ -358,17 +367,18 @@ Phase 1 закрывает только native-часть AC; тикет ост�
 
 ## 9. Открытые вопросы
 
-1. Утвердить quantitative gates phase 3–4 (порог времени/аллокаций для normal/raw, допуск роста кэша).
+1. ~~Утвердить quantitative gates phase 3–4.~~ Утверждены пользователем 2026-12-10, §7.
 2. Определить очередь миграции форм после native: raw → normal или normal → raw (влияет на скорость
    удаления `ParamRefreshRecipe`).
 3. Решить, нужен ли отдельный публичный диагностический счётчик обходов или достаточно internal test
    seam.
+4. ~~Решение по `QueryPlan.QueryCommand` в 3b.~~ Принято: packed IR + metadata skeleton, §5.
 
-## 10. Evidence phase 1–3a
+## 10. Evidence phase 1–3b
 
 Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
-Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d —
-`fb61fea0`, phase 3a — в рабочем дереве. Тикет #459 остаётся открытым.
+Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`, phase 3a — в рабочем дереве, phase 3b — в рабочем дереве. Тикет #459 остаётся
+открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
@@ -434,11 +444,38 @@ Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — 
   walk в `RawShapeToken[]` + fingerprint; `PreparedShape.Matches` сравнивает потоки, а
   `Capture` возвращает `null` для непредставимых форм (opaque `PreparedComponents`, NaN, глубина
   > 8). `ExpressionShapeTokens.cs` получил токен `TextIgnoreCase` для `EntityBinding.AvailableColumns`
-  (OrdinalIgnoreCase, как в `FromExpressionPlanEqualityComparer`); значение добавлено в конец enum,
-  поэтому числовые значения прежних токенов не сдвинулись. Differential
+  (OrdinalIgnoreCase, как в `FromExpressionPlanEqualityComparer`), а также `True`/`False`/`Scalar64`
+  для компактного packed-потока (3b). Fingerprint'ы — process-local, между процессами не сравниваются. Differential
   `PreparedShapeDifferentialTests` — 2/2 (equal-корпус: simple, captured closure с разными
   значениями, paging/sort, distinct, set-op, CTE, subquery source, join, group, window;
   unequal-корпус: literal-предикат, sort direction, offset, distinct flag, set-op type, tag,
   CTE body, subquery predicate, join condition, window partition, grouping key). Для equal-пар
   дополнительно проверяется равенство fingerprint. Production-потребителя нет; гейты §7 не
   затрагиваются.
+- **Phase 3b — warm allocations (Release, `--issue319-targets`, median 15 батчей):** `A3_plan_hit`
+  3 288 vs база 3 288; `W2_plan_hit` 4 088 vs 4 408; `G1_plan_hit` 5 320–5 400 vs 5 640;
+  `P1_plan_hit` 6 352 vs 6 672. Warm hit не выше базы (A3 равен, остальные ниже); probe не
+  материализует packed-массив и не создаёт `PreparedShape`-объект.
+- **Phase 3b — cache memory (Release, `--issue459-cache-memory`, фиксированный 100-plan set
+  simple/paged/join/cte/setop/group):** stored IR key 256 168 B (2 562 B/plan) против базы
+  276 576 B (2 766 B/plan) — **−7.4 %**; packed-only 101 128 B (1 011 B/plan), 18 090 токенов,
+  3 790 int / 130 long / 1 570 уникальных payload-ссылок. Skeleton освобождает expression-графы,
+  packed-поток добавляет ~1 KB/план; итог ниже базы.
+- **Phase 3b — cold miss (Release, `Issue319ConstructionDecomposition`, `NEXTORM_BENCH_FULL=1`,
+  isolated runs):** Cte 60.91–69.87 us / 23.77–23.99 KB против базы 61.17–63.43 us /
+  23.74–23.93 KB; RecursiveCte 44.50 us / 22.96 KB (isolated) против 43.08 us / 22.96 KB;
+  Except/Intersect 19.5–21.4 us / 12.74 KB против 19.2–23.4 us / 12.76 KB; `WhereSelect_Control`
+  1.982 us / 2.36 KB против 2.147 us / 2.36 KB; `Identity_Control` 622 ns / 1.27 KB против
+  623 ns / 1.27 KB. Различия — в пределах A/A-шума, аллокации не выросли (Cte/Recursive — в
+  пределах 0.1–0.2 KB run-to-run).
+- **Phase 3b — native warm-hit time:** `SqliteBenchmarkAny.Nextorm_Cached` — 2.521 / 2.582 ms
+  против базы 2.398 / 2.671 ms (A/A-разброс ±10 %), аллокации 175.81 KB идентичны; отношение
+  средних 1.007 ≤ 1.05.
+- **Phase 3b — raw warm path:** `--issue319-prep-probe` S2 без изменений (9 256 / 10 904 /
+  4 440 B/query); S5 12 008 / 14 088 / 5 984 vs 12 328 / 14 408 / 6 304 (ниже).
+- **Phase 3b — correctness:** `PreparedKeyStorageTests` 5/5 (packed stream + skeleton contract,
+  fresh equal command, probe streaming, CTE metadata, converter weak-ref); полные прогоны:
+  core 4480/0/0, sqlite 2409/0/1 (env skip), live SQLite 187/187. Найденные и исправленные
+  regression-точки: `PublishScalarArtifact` не публикует artifact для `Cache=false` команды;
+  `EqualityReference` для converter identity сохраняет legacy bucket-семантику; сравнение
+  legacy-хеша при `GetCacheVersion` использует исходный comparer, а не comparer клона.

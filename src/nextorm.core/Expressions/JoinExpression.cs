@@ -171,6 +171,18 @@ public class JoinExpression(LambdaExpression? joinCondition, JoinType joinType =
     }
     /// <summary>Installs the derived query built from <see cref="ApplySource"/> during preparation.</summary>
     internal void SetFrom(FromExpression from) => _from = from;
+
+    /// <summary>
+    /// Releases the expression graphs of a plan-cache key command. The prepared IR stream carries their
+    /// identity; the key clone only keeps the metadata/lists the public key surface exposes.
+    /// </summary>
+    internal void ClearExpressionsForPreparedKey()
+    {
+        JoinCondition = null;
+        _originalJoinCondition = null;
+        _applySource = null;
+        ApplyLeftSlots = null;
+    }
     /// <summary>
     /// Whether this join was added by <c>JoinInto</c> (as opposed to an explicit <c>Join</c>). The flag
     /// lets the non-list terminals build a parent-only command that excludes the stitching join.
