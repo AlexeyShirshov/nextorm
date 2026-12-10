@@ -417,6 +417,48 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             throw new NotSupportedException(group.UnsupportedTerminal());
     }
 
+    // List materialization for enumeration terminals (ToList/foreach) over a translated command.
+    // A command carrying eager-load shape must run the declared LoadWith loaders over the materialized
+    // parents: executing the parent rows alone would silently return empty collections. The loaders
+    // run through the split execution path regardless of the declared mode — the mode selects the
+    // builder's execution strategy, and the split loaders stitch the same graphs onto the parents the
+    // translated command already filtered, ordered and paged. A collection-slot carrier only supports
+    // the buffered list terminals, so it materializes through ToList() instead of the preparer's
+    // streaming refusal.
+    private IEnumerator<TResult> EnumerateCommand<TResult>(QueryCommand<TResult> command)
+    {
+        if (command.CollectionSlotCarrier is not null)
+            return command.ToList().GetEnumerator();
+
+        if (_source.JoinIntos is { Count: > 0 })
+            throw new NotSupportedException(
+                "NextORM JoinInto declarations are not supported through the native LINQ provider: " +
+                "the provider cannot stitch JoinInto collections onto translated rows. " +
+                "Execute the builder query directly, or remove the JoinInto declaration.");
+
+        if (!command.EagerLoadShape.IsEmpty)
+        {
+            if (typeof(TResult) != typeof(TEntity))
+                throw new NotSupportedException(
+                    "NextORM LoadWith eager loading cannot be combined with a LINQ projection through " +
+                    "the native provider: the projection changes the result shape the loaders stitch onto. " +
+                    "Materialize the entity first, or drop the LoadWith declaration.");
+
+            if (_source.LoadSpecs is not { Count: > 0 })
+                throw new NotSupportedException(
+                    "NextORM LoadWith eager loading cannot be executed through the native LINQ provider " +
+                    "from a QueryCommand root: the eager-load specifications are carried by the builder, " +
+                    "not by the command. Root the query in the EntityBuilder instead " +
+                    "(LoadWith(...).AsQueryable()).");
+
+            var list = command.ToList();
+            EntityBuilderEagerLoading.Execute(_source, (List<TEntity>)(object)list);
+            return list.GetEnumerator();
+        }
+
+        return command.ToEnumerable().GetEnumerator();
+    }
+
     private QueryCommand<TResult> TranslateProjectedFilter<TResult>(MethodCallExpression call, out bool isEmpty)
     {
         var predicates = new Stack<Expression<Func<TResult, bool>>>();
@@ -792,13 +834,8 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         public Expression Expression { get; }
         public IQueryProvider Provider { get; }
 
-        public IEnumerator<TEntity> GetEnumerator()
-        {
-            var command = GetCommand();
-            return command.CollectionSlotCarrier is IBufferedGroupJoinCarrier
-                ? command.ToList().GetEnumerator()
-                : command.ToEnumerable().GetEnumerator();
-        }
+        public IEnumerator<TEntity> GetEnumerator() =>
+            _provider.EnumerateCommand(GetCommand());
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
@@ -821,9 +858,7 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             if (isEmpty)
                 return Enumerable.Empty<TResult>().GetEnumerator();
 
-            return command.CollectionSlotCarrier is IBufferedGroupJoinCarrier
-                ? command.ToList().GetEnumerator()
-                : command.ToEnumerable().GetEnumerator();
+            return provider.EnumerateCommand(command);
         }
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();

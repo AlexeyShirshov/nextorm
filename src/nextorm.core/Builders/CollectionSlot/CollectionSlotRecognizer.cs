@@ -17,9 +17,12 @@ internal sealed class CollectionSlotRecognition
 
 /// <summary>
 /// Recognition of the approved collection-valued projection slots (#249 / T353): a direct member of a mapped
-/// collection navigation, or an adapter chain (<c>nav.AsEntityBuilder&lt;T&gt;()</c> followed by
+/// collection navigation, an adapter chain (<c>nav.AsEntityBuilder&lt;T&gt;()</c> followed by
 /// <c>Where</c>/<c>OrderBy</c>/<c>ThenBy</c>/<c>Limit</c>/<c>Select</c>) terminated by a parameterless
-/// <c>ToList()</c>/<c>ToArray()</c>. Recognition is structural and side-effect free: every unsupported shape is
+/// <c>ToList()</c>/<c>ToArray()</c>, or a plain LINQ chain over the navigation itself
+/// (<c>nav.Where(...).OrderBy(...).ThenByDescending(...).Take(...).Select(...)</c>, with an optional
+/// terminal <c>ToList()</c>/<c>ToArray()</c>) — the LINQ form binds to the same operations as its adapter
+/// equivalent. Recognition is structural and side-effect free: every unsupported shape is
 /// rejected here, before any SQL is built and before any plan entry exists.
 /// </summary>
 internal static class CollectionSlotRecognizer
@@ -138,8 +141,9 @@ internal static class CollectionSlotRecognizer
             {
                 throw new NotSupportedException(
                     $"The collection projection slot '{Describe(member)}' is expressed as '{expression}', which is not a " +
-                    "supported collection slot: declare it as a direct navigation member or as a navigation adapter " +
-                    "(nav.AsEntityBuilder<T>() ... .ToList()/.ToArray()).");
+                    "supported collection slot: declare it as a direct navigation member, as a navigation adapter " +
+                    "(nav.AsEntityBuilder<T>() ... .ToList()/.ToArray()), or as a LINQ chain over the navigation " +
+                    "(nav.Where(...).OrderBy(...).ThenByDescending(...).Take(...).Select(...)).");
             }
 
             return;
@@ -170,6 +174,7 @@ internal static class CollectionSlotRecognizer
         slot = null!;
 
         return TryRecognizeAdapter(expression, root, destinationType, parentType, dataProvider, out slot)
+            || TryRecognizeLinqChain(expression, root, destinationType, parentType, dataProvider, out slot)
             || TryRecognizeDirect(expression, root, destinationType, parentType, dataProvider, out slot)
             || TryRecognizeReference(expression, root, parentType, dataProvider, out slot);
     }
@@ -279,7 +284,7 @@ internal static class CollectionSlotRecognizer
             }
             else if (OrderingMethods.Contains(call.Method.Name))
             {
-                var descending = call.Method.Name is "OrderByDescending" or "ThenByDescending";
+                var descending = ResolveDescending(call);
                 var thenBy = call.Method.Name is "ThenBy" or "ThenByDescending";
                 operations.Insert(0, new CollectionSlotOrder(UnwrapLambda(call.Arguments[0], call.Method.Name), descending, thenBy));
             }
@@ -338,6 +343,141 @@ internal static class CollectionSlotRecognizer
             NestedNodes = nested.Nodes ?? new List<Expression>(0),
         };
         return true;
+    }
+
+    /// <summary>
+    /// Recognizes a plain LINQ chain over the declared collection navigation itself
+    /// (<c>nav.Where(...).OrderBy(...).ThenByDescending(...).Take(...).Select(...)</c>, optionally terminated by
+    /// <c>ToList()</c>/<c>ToArray()</c>) and binds it to the same operations as the equivalent adapter chain:
+    /// <c>Take(count)</c> is the adapter's per-parent <c>Limit</c>. A chain carrying any other operator is not
+    /// recognized here and falls through to the unsupported-slot refusal.
+    /// </summary>
+    private static bool TryRecognizeLinqChain(
+        Expression expression,
+        ParameterExpression root,
+        Type destinationType,
+        Type parentType,
+        IDataContext dataProvider,
+        out CollectionSlotDescriptor slot)
+    {
+        slot = null!;
+
+        Expression current = expression;
+
+        if (current is MethodCallExpression terminal
+            && terminal.Method.DeclaringType is { } terminalDeclaring
+            && (terminalDeclaring == typeof(Enumerable) || terminalDeclaring == typeof(Queryable))
+            && terminal.Method.Name is "ToList" or "ToArray"
+            && terminal.Arguments.Count == 1)
+        {
+            current = terminal.Arguments[0];
+        }
+
+        if (current is not MethodCallExpression)
+            return false;
+
+        var operations = new List<CollectionSlotOperation>();
+
+        while (current is MethodCallExpression call)
+        {
+            var declaring = call.Method.DeclaringType;
+            if (declaring != typeof(Enumerable) && declaring != typeof(Queryable))
+                return false;
+
+            if (call.Arguments.Count != 2)
+                return false;
+
+            switch (call.Method.Name)
+            {
+                case "Where":
+                    operations.Insert(0, new CollectionSlotWhere(UnwrapLambda(call.Arguments[1], "Where")));
+                    break;
+
+                case "OrderBy":
+                case "OrderByDescending":
+                case "ThenBy":
+                case "ThenByDescending":
+                {
+                    var descending = call.Method.Name is "OrderByDescending" or "ThenByDescending";
+                    var thenBy = call.Method.Name is "ThenBy" or "ThenByDescending";
+                    operations.Insert(0, new CollectionSlotOrder(UnwrapLambda(call.Arguments[1], call.Method.Name), descending, thenBy));
+                    break;
+                }
+
+                case "Take":
+                    if (call.Arguments[1].Type != typeof(int))
+                        return false;
+
+                    operations.Insert(0, new CollectionSlotLimit(call.Arguments[1]));
+                    break;
+
+                case "Select":
+                {
+                    var projection = UnwrapLambda(call.Arguments[1], "Select");
+                    operations.Insert(0, new CollectionSlotSelect(projection, projection.ReturnType));
+                    break;
+                }
+
+                default:
+                    return false;
+            }
+
+            current = call.Arguments[0];
+        }
+
+        if (operations.Count == 0
+            || current is not MemberExpression navigation
+            || navigation.Member is not PropertyInfo navigationProperty
+            || RelationshipKindOf(dataProvider, parentType, navigationProperty) is not (RelationshipKind.OneToMany or RelationshipKind.ManyToMany)
+            || !IsRootedAt(navigation, root)
+            || !TryGetCollectionElement(navigation.Type, out var childType))
+            return false;
+
+        EnsureAssignableNavigation(navigationProperty);
+
+        var elementType = operations.OfType<CollectionSlotSelect>().LastOrDefault()?.ResultType ?? childType;
+
+        if (!CollectionSlotShapes.IsSupported(destinationType, elementType))
+            throw UnsupportedShape(Describe(navigation.Member), destinationType);
+
+        var nested = default(RecognitionState);
+        if (operations.OfType<CollectionSlotSelect>().LastOrDefault() is { } select)
+            VisitProjection(select.Projection.Body, select.Projection.Parameters[0], childType, dataProvider, ref nested);
+
+        slot = new CollectionSlotDescriptor
+        {
+            SlotType = destinationType,
+            ElementType = elementType,
+            ChildType = childType,
+            ParentType = parentType,
+            Navigation = navigation,
+            Root = root,
+            Path = Describe(navigation.Member),
+            Operations = operations,
+            Nested = nested.Slots ?? new List<CollectionSlotDescriptor>(0),
+            NestedNodes = nested.Nodes ?? new List<Expression>(0),
+        };
+        return true;
+    }
+
+    /// <summary>
+    /// Resolves an adapter ordering's direction: the descending method names decide on their own, while the
+    /// <c>OrderBy</c>/<c>ThenBy</c> overloads carry an explicit <see cref="OrderDirection"/> argument that must
+    /// be honored (a compile-time constant), never silently dropped.
+    /// </summary>
+    private static bool ResolveDescending(MethodCallExpression call)
+    {
+        var descending = call.Method.Name is "OrderByDescending" or "ThenByDescending";
+        if (call.Arguments.Count < 2)
+            return descending;
+
+        if (call.Arguments[1] is ConstantExpression { Value: OrderDirection direction })
+            return direction == OrderDirection.Desc;
+
+        throw new NotSupportedException(
+            $"The collection projection slot applies {call.Method.Name}(...) with a non-constant OrderDirection " +
+            "argument; declare the direction as a compile-time constant (OrderDirection.Asc/OrderDirection.Desc) " +
+            "or use the OrderByDescending/ThenByDescending overload.");
     }
 
     private static bool IsEntityBuilderMethod(MethodInfo method)
