@@ -511,3 +511,32 @@ unit-вызывающие) сознательно не исключён: это 
 ReportGenerator считает старые и новые номера как разные строки
 (знаменатель раздут на 366) — честный замер только свежим
 builtin-прогоном, он и есть CI-гейт.
+
+### Пилот-5: variant-batch policy, capture-формы, JSON gate
+
+- Interceptor-preflight путь `ExecuteOrderedVariantBatch`
+  (SQLite, `OrderedVariantBatchPolicySqliteTests`): batch с
+  `AddEntityAccessPolicy` разрешён → preflight+Require, запрещён →
+  `UnauthorizedAccessException` до исполнения, seed цел (проверка
+  raw-соединением). Закрыты строки 2826–2852 и связанные условия
+  2735/2818/2819/2858 (+11/view ×3 generic-вида DataContext).
+  Отказ на неподдерживаемом провайдере (ClickHouse,
+  `OrderedVariantBatchUnsupportedClickHouseTests`) закрыл 2728.
+- Capture-формы `IsPlainBatchCapture` (SQL Server,
+  `BatchCapturePlainShapeTests`, все 4/4 зелёные): string-constant
+  insert, identity insert, insert-from-select и converter-column
+  returning — каждая форма исполняется одним batch и читает
+  захваченные строки. Ключевой нюанс: `DescribeBatchTempProducers`
+  доходит до capture-руки только при plain column definitions
+  (`id int`): `nvarchar(50)` не plain и продюсер-цикл выходит
+  раньше — первая версия фактов это и показала (0 хитов).
+  Дельта: 3463 → 26/26, 3482 → 20/20, 3452 +1 (converter) —
+  суммарно +18/view ×3. Остаток: пустые ReturningColumns (3444)
+  и Values.Count mismatch (3475) — защитные, билдер их не строит.
+- `JsonExtractSqlTranslator` gate-ternary (SQLite,
+  `JsonExtractRefusalSqliteTests`): native-JSON и JSONPath
+  сообщения отказа + refused-имена по версии — строки 188–193
+  закрыты полностью в коллекции.
+
+Пилот-5 суммарно ≈ +99 ветвей числителя; проекция union после
+переколлекции ≈ 55876/72846 ≈ 76.70%.
