@@ -4,9 +4,15 @@
 name: Build & test
 
 on:
-  # Every push to every branch (and tag): the run is attached to the commit, so it also shows up
-  # in the "Checks" tab of any pull request - no separate pull_request trigger needed.
+  # Main and tags on push, everything else on pull_request (merge commit). Push-only missed
+  # the benchmarks bot PR: its branch is pushed with GITHUB_TOKEN, and GitHub creates no
+  # workflow run for GITHUB_TOKEN events - the required "Build & test checks" context then
+  # stayed "Expected - waiting for status" forever. The pull_request run is created for
+  # github-actions[bot] PRs too (pending approval) and reports the same check names.
   push:
+    branches: [main]
+    tags: ['*']
+  pull_request:
   # Manual (re)publish of an existing tag, e.g. `v1.0.3-alpha`.
   workflow_dispatch:
     inputs:
