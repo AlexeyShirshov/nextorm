@@ -176,7 +176,7 @@ internal static class InMemoryQueryBuilder
 
 
             var callCreateEnumeratorAdapter = Expression.Call(@this, InMemoryDataContext.miCreateEnumeratorAdapter.MakeGenericMethod(typeof(TResult), resultType),
-                p1, p2, callCreateEnumerator
+                p1, p2, callCreateEnumerator, p4
             );
 
             var del = Expression.Lambda<CreateEnumeratorDelegate<TResult>>(callCreateEnumeratorAdapter, p1, p2, p4, p3).Compile();
@@ -216,7 +216,8 @@ internal static class InMemoryQueryBuilder
     public static IAsyncEnumerator<TResult> CreateAsyncEnumerator<TResult>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, object[]? @params, CancellationToken cancellationToken)
     {
         var cacheEntry = GetCacheEntry(context, queryCommand, cancellationToken);
-        return cacheEntry.CreateEnumerator(cacheEntry.QueryCommand, cacheEntry, @params, cancellationToken)!;
+        var enumerator = cacheEntry.CreateEnumerator(cacheEntry.QueryCommand, cacheEntry, @params, cancellationToken)!;
+        return InMemoryPaging.Apply(enumerator, cacheEntry.QueryCommand.Paging);
     }
 
     public static IAsyncEnumerator<TResult> CreateEnumerator<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, object[] @params, CancellationToken cancellationToken)
@@ -246,15 +247,7 @@ internal static class InMemoryQueryBuilder
             throw new NotSupportedException($"Aggregate '{asyncAggregateName}' over an async source is not supported by the in-memory provider.");
         if (queryCommand.GroupBy is not null)
             throw new NotSupportedException("GroupBy over an async source is not supported by the in-memory provider.");
-        if (queryCommand.Sorting is not null)
-        {
-            // An async source cannot be sorted lazily without buffering; wrap it in an iterator that
-            // materialises once and then serves the ordered rows. The raw source is cached above so a
-            // repeat call does not wrap an already-wrapped sequence.
-            var ordered = InMemoryOrdering.OrderAsyncEnumerable(context, asyncData, queryCommand, cancellationToken, context.SortingSelectorCache);
-            return CreateEnumeratorAdapter(context, queryCommand, cacheEntry, ordered.GetAsyncEnumerator(cancellationToken));
-        }
-        return CreateEnumeratorAdapter(context, queryCommand, cacheEntry, asyncData.GetAsyncEnumerator(cancellationToken));
+        return CreateEnumeratorAdapter(context, queryCommand, cacheEntry, asyncData.GetAsyncEnumerator(cancellationToken), @params);
 
     next:
         {
@@ -391,7 +384,7 @@ internal static class InMemoryQueryBuilder
         }
     }
 
-    public static IAsyncEnumerator<TResult> CreateEnumeratorAdapter<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, IAsyncEnumerator<TEntity> enumerator)
+    public static IAsyncEnumerator<TResult> CreateEnumeratorAdapter<TResult, TEntity>(InMemoryDataContext context, QueryCommand<TResult> queryCommand, InMemoryPreparedQueryCommand<TResult> cacheEntry, IAsyncEnumerator<TEntity> enumerator, object[]? @params)
     {
         if (queryCommand.Joins is { Length: > 0 } && !typeof(TEntity).IsAssignableTo(typeof(IProjection)))
             throw new NotSupportedException($"The {queryCommand.Joins[0].JoinType} join is not supported by the in-memory provider.");
@@ -405,6 +398,13 @@ internal static class InMemoryQueryBuilder
         {
             compiledQuery = (InMemoryCompiledQuery<TResult, TEntity>)CreateCompiledQuery<TResult, TEntity>(context, queryCommand);
             cacheEntry.CompiledQuery = compiledQuery;
+        }
+
+        if (queryCommand.GroupBy is not null)
+        {
+            var rows = new List<TEntity>();
+            InMemoryLinqSource.Materialize(enumerator, rows);
+            return InMemoryGrouping.CreateGroupedEnumerator(context, queryCommand, cacheEntry, rows, @params);
         }
 
         // An aggregate over a subquery (for example ctx.From(cmd).Count()) is not a per-row map: fold
@@ -433,6 +433,9 @@ internal static class InMemoryQueryBuilder
 
             return new InMemoryScalarEnumerator<TResult>((TResult)aggregateValue!);
         }
+
+        if (queryCommand.Sorting is { Length: > 0 })
+            enumerator = InMemoryOrdering.OrderEnumerator(context, enumerator, queryCommand);
 
         return new InMemoryEnumeratorAdapter<TResult, TEntity>(compiledQuery, enumerator, queryCommand.IsDistinct);
     }

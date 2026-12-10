@@ -148,6 +148,7 @@ public partial class QueryCommand
         // The inferred SelectGroup state is derived at preparation, but `_isPrepared` travels with the
         dst.LimitBy = LimitBy;
         dst.DistinctOn = DistinctOn;
+        dst.DerivedOutputColumn = DerivedOutputColumn;
         // #368: component state is stored flat; share the immutable component/prepared lists and views,
         // and drop the render-scoped shape on the clone (it belongs to the source instance).
         dst._components = _components;

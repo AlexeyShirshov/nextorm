@@ -949,6 +949,10 @@ internal static class SqlSourceRenderer
                     ExactProjectionAliases = false,
                     RequireDerivedScalarOutputName = true,
                     MappingVariant = cmd.MappingVariant,
+                    // An APPLY body or a derived table containing a subquery resolves reference
+                    // indices in the registry used to prepare that body, not the wrapping SELECT.
+                    QueryProvider = cmd.OuterRegistry is not null || cmd.ReferencedQueries is { Count: > 0 }
+                        ? cmd.RootRegistry : ctx.QueryProvider,
                 }).MakeSelect(cmd);
 
                 if (ctx.ParamMode) return string.Empty;
@@ -1661,6 +1665,13 @@ internal static class SqlSourceRenderer
 
         return visitor.ToString();
     }
+
+    // A projection over another derived table can resolve its members only in its own FROM scope.
+    // Give the consumer stable identifiers so it never re-renders those expressions in its scope.
+    internal static bool HasNamedDerivedProjection(QueryCommand command) =>
+        (command.From?.SubQuery is not null
+            && command.ProjectionExpression?.Body is NewExpression { Members: not null } or MemberInitExpression)
+        || QueryCommand.TryGetNamedRowPresence(command.ProjectionExpression?.Body, out _, out _);
 
     internal static (bool NeedAliasForColumn, string Column) MakeColumn(in SqlBuildContext ctx, SelectExpression selExp, Type entityType, bool dontNeedAlias, bool renameAware = false, bool selectList = false, bool bridgeVectorToText = true)
     {

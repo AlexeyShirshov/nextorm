@@ -537,3 +537,222 @@ The generated alias types are marked as generated code; see
 
 Continue with [joins](04-joins.md) to combine values from related tables.
 
+
+## Project through `IQueryable`
+
+Call `AsQueryable()` on a mapped NextORM builder to use the standard LINQ
+provider without Entity Framework. Use a non-indexed `Queryable.Select`,
+optionally preceded by one or more non-indexed `Queryable.Where` calls:
+
+```csharp
+using NextORM.Core;
+
+var root = db.From<Product>().AsQueryable();
+var filtered = Queryable.Where(root, product => product.Id > 0);
+var query = Queryable.Select(filtered, product => new { product.Id });
+var rows = query.ToArray();
+int count = Queryable.Count(root);
+```
+
+The predicate and projection must be supported by NextORM's native `Where`
+and `Select`. Creating the query doesn't read rows; enumerating the query
+executes a NextORM query command. To remove duplicate projected rows, call
+`Distinct()` without a comparer after `Select`. To sort a projection, use
+`OrderBy` or `OrderByDescending`, followed by `ThenBy` or `ThenByDescending`
+for additional keys. Use key selectors supported by NextORM, without a custom
+comparer. Page the projection with `Skip(int)` and `Take(int)`. Repeated
+calls narrow the same window, and `Take(0)` returns no rows without executing
+a command. Apply ordering before paging. For a named or scalar projection,
+`Distinct()` before paging deduplicates the input, while `Distinct()` after
+paging deduplicates only the page. Enumerate a mapped root or a filtered root
+directly to read mapped rows.
+
+Use `Take(Range)` to select an interval, such as `Take(1..4)`,
+`Take(^3..)`, or `Take(1..^1)`. For indexes that count from the end, specify
+an order and keep its keys available in the projection. For a range such as
+`^3..5`, with a start counted from the end and an end counted from the start,
+use an ordered SQL query over mapped rows or a scalar or flat named projection.
+For simple scalar or flat named projections, the mixed range can use the input
+ordering even when the projection omits the sort keys.
+
+You can also order and page a mapped source before calling `Select`.
+You can chain `Where` and `Select` over scalar or named projections, including
+projections that already read from a derived query. After paging, these operators
+process only the selected page. For SQL queries, keep the sort keys available in
+the input projection so NextORM can carry the ordering across the derived query.
+For example, `Select(row => new ProductSummary { Key = row.Id })` exposes
+`Id` as `Key` for a subsequent filter on the page.
+The final `Select` can omit those keys. When a LINQ `Select` produces a scalar
+or flat named projection from columns, constants, or simple expressions without
+function calls, NextORM can preserve the omitted keys through a subsequent
+`Where` or `Select`.
+
+`Count()` and `LongCount()` execute native scalar commands and return an `int`
+and a `long`, respectively, without enumerating rows. Use them on a mapped
+root, a filtered root, or a supported projection. Both operators accept a
+predicate on shapes that support `Where`. Use `First`, `FirstOrDefault`,
+`Single`, and `SingleOrDefault` on mapped sources and projections. The
+predicate overloads use the same shapes as `Where`. You can pass an explicit
+default to `FirstOrDefault`, `LastOrDefault`, or `SingleOrDefault` to use when
+the query returns no rows. Unsupported shapes,
+including indexed selectors, are not evaluated using LINQ to Objects.
+
+Use `Reverse`, `Last`, `LastOrDefault`, `ElementAt`, and `ElementAtOrDefault`
+on queries with an explicit order. After `Skip` or `Take`, `OrderBy` and
+`Reverse` reorder the selected rows, and positional operators count from the
+start or end of that page. Use enough keys to make the order deterministic.
+Keep those keys available in the page's result unless the query uses a simple
+LINQ projection that NextORM can move after the operation.
+
+Use `Any()` to check whether a root, a filtered root, or a projection contains
+rows. Use `Any(predicate)` and `All(predicate)` to
+test a predicate against a mapped root, a filtered root, or a projection.
+For scalar projections, these predicates and `Contains(value)` without a
+comparer apply directly after `Select`.
+
+Use `Sum`, `Average`, `Min`, and `Max` on supported scalar projections.
+You can also pass a selector to aggregate an unpaged mapped root or a filtered
+mapped root. NextORM executes these terminals as native scalar commands and
+applies LINQ's rule for empty results.
+
+For direct calls to `IQueryProvider`, either `CreateQuery` overload can
+recreate the original root from `root.Expression` without executing a query.
+Either `Execute` overload can execute a supported `Count` or `LongCount`
+expression. The non-generic overload returns a boxed `int` or `long`.
+
+To keep a native query shape, call `AsQueryable()` on a `QueryCommand<T>`.
+For example, you can build a distinct projection natively and then compose
+`OrderBy` and `Take` through LINQ. Call `ToQueryCommand()` on the resulting
+query to use native materialization or output methods on that same query.
+This conversion doesn't execute the query. It also works on mapped and
+filtered roots. When a translated window is known to be empty, the exported
+command filters the result to zero rows.
+On providers that support `WithTies()`, LINQ `Skip`, `Take`, and row terminals
+operate on the rows returned by the native tied page. Keep its sort keys in
+the native projection for operations that depend on row order, such as
+`First`, `Last`, and `ElementAt`.
+
+To combine projections in the same data context, use `Union`, `Concat`,
+`Intersect`, or `Except` without a comparer. NextORM translates these to
+native set operations. On SQL queries, you can page each operand before
+combining them. Apply `OrderBy` to the combined result when its order matters.
+You can also nest set operations or page the combined result. `First` and `Single`
+and their `OrDefault` variants operate on the combined rows. Add an `OrderBy`
+before `First` if the choice of row matters. To apply native operations to the
+combination, retrieve its command with `ToQueryCommand()`.
+
+Use `DefaultIfEmpty()` on a scalar SQL query to return one default value
+when the query has no rows. Pass `DefaultIfEmpty(value)` to choose that value.
+A row whose value is SQL `NULL` still counts as a row and keeps its value.
+If the query is ordered, keep its sort keys available in the scalar projection.
+
+For a mapped reference-type entity with a non-nullable value-type key, use
+`DefaultIfEmpty()` to return one `null` when the query has no rows.
+Use `DefaultIfEmpty(entity)` to supply mapped property values instead. This form
+requires a public parameterless constructor and writable scalar properties
+mapped directly to individual columns without value converters.
+
+For a flat named reference-type projection of scalar values, use
+`DefaultIfEmpty()` or `DefaultIfEmpty(null)` to return one `null` when the
+query returns no rows. Pass a non-null object to use its projected member
+values instead. A row with `NULL` in every projected column still
+materializes as an object.
+
+Use `Join`, `LeftJoin`, or `RightJoin` without a custom comparer to match native
+sources from the same data context and project the joined rows. Use a scalar key
+or a flat anonymous object of scalar key components. You can join projections as
+well as mapped roots. The data context must support joins over the derived
+sources used by the provider.
+
+To group a mapped source or a projection, use `GroupBy` with a result
+selector or follow it with `Select`. Group projections can use the key,
+predicate-free `Count` and `LongCount`, and `Sum`, `Average`, `Min`, or `Max`
+over scalar elements or with a scalar selector. To test or count the groups
+themselves, call `Any`, `All`, `Count`, or `LongCount` on the grouped query.
+Predicates over keys and supported aggregates run as `HAVING`. To enumerate `IGrouping`
+objects in a SQL context, use a provider that supports window functions and
+group by a scalar key or a flat anonymous object of scalar components.
+The elements can be mapped rows, flat anonymous projections of scalar
+columns, or scalar values. The database assigns each row to a group and NextORM
+buffers the groups for enumeration. To control the order in which groups and
+their elements are enumerated, order the source before `GroupBy` and keep the
+ordering keys available in its result.
+
+On `InMemoryDataContext`, non-indexed `SelectMany` and comparer-free `GroupJoin`
+work on mapped and projected sources. In a SQL context, these forms are
+available:
+
+- Capture another NextORM query from the same context in a local variable and
+  return it from the `SelectMany` collection selector. Add `Queryable.Where` to
+  match rows against the outer row. Add `DefaultIfEmpty()` to keep unmatched outer
+  rows.
+- To use `Distinct` or a set operation in the collection selector, build it
+  from captured NextORM queries. The inputs of these operations must be
+  independent of the outer row. You can add a matching filter after the
+  operation, or after paging an independent inner query.
+- To page matches per outer row, place `Skip` or `Take` inside the collection
+  selector after the filter and ordering. For `Take(range)`, capture a range
+  in a local variable. If the filter before `Take` refers to the outer row, use
+  a dialect with `APPLY` or `LATERAL`. You can use a start-based range such as
+  `1..3` or `1..`. To use an index from the end, as in `^3..^1`, `^2..`,
+  `1..^2`, or `^3..4`, specify an inner ordering. You can chain ranges
+  with each other and with `Skip` and `Take` counts. A range such as
+  `^3..4` also requires window functions.
+- To project matches in the collection selector, place `Select` after the
+  filter and ordering, before or after paging. The projection can refer to
+  the outer row. When the projection uses columns, constants, or simple
+  expressions without function calls, you can add `Where` or `OrderBy` after
+  `Select` and before any paging in the collection selector. Inner sort keys
+  must be independent of the outer row. A later `OrderBy` and its `ThenBy`
+  keys take precedence. Earlier sort keys break ties.
+- To use `DefaultIfEmpty()` after `Select` in the collection selector, project
+  a scalar or a flat named reference type with scalar members. For a named
+  projection, you can return the matching object or test for `null` in the
+  result selector. If the filter or projection uses the outer row, the database
+  dialect must support `APPLY` or `LATERAL`. If the inner page can return
+  multiple matches and the scalar omits an inner sort key, the dialect also
+  needs window functions to preserve the order. Ordered named projections
+  with multiple matches also need window functions. Use `DefaultIfEmpty(value)`
+  to supply a scalar or a non-null default for a flat named projection with
+  scalar members. The fallback may use the outer row. SQL `NULL` values in an
+  existing match stay `NULL`. For multiple ordered matches with an explicit
+  fallback, the dialect needs window functions.
+- You can also supply an explicit default when the collection selector reads
+  a captured flat named query or a mapped entity. For a mapped entity, use
+  the same constructor and property mapping requirements as for standalone
+  `DefaultIfEmpty(entity)`.
+- To flatten a `GroupJoin`, carry the group in an anonymous projection and use
+  `SelectMany` over that group. Add `DefaultIfEmpty()` to translate the
+  combination to a left join.
+- To summarize a `GroupJoin` with scalar or flat anonymous keys, call `Any()`
+  or `LongCount()` on the group in the result selector. An unmatched outer row
+  returns `false` or `0`, respectively.
+- To return the matches of a `GroupJoin`, return the group itself or assign
+  it to a member of the result. Either operand can return scalars, mapped
+  reference entities, or flat named reference-type projections with scalar
+  members. Use a dialect with window functions.
+  NextORM reads the matches in one SQL query and buffers
+  a separate collection for each outer row. Unmatched rows receive an empty
+  collection. To control the order of matches, order the inner query before
+  `GroupJoin`. Enumerate the result or call `ToList()` or `ToArray()`.
+  The command returned by `ToQueryCommand()` supports `ToEnumerable()`,
+  `ToAsyncEnumerable()`, `Pipeline()`, `ToList()`, `ToArray()`, `ToListAsync()`,
+  and `ToArrayAsync()`. Enumeration buffers the groups before yielding the
+  first result. Order the outer query to define the row positions.
+  On the LINQ result, `Skip`, `Take`, and `Reverse` apply to the outer rows
+  and keep each selected row's full collection. If the
+  result selector returns an anonymous object, you can also filter and sort
+  by members that come from the outer row. You can filter groups using
+  `Where` with `Any()`, `Any(predicate)`,
+  `All(predicate)`, `Count()`, or `LongCount()` on the matches. `Count()` and
+  `LongCount()` also accept a predicate. You can call `Where` on the matches
+  before any of these operations. Use the same expressions with `OrderBy`
+  and `ThenBy` (or their descending variants) to sort groups before paging.
+  Each returned group still contains all its matches.
+  Use `Select` to keep the collection itself or place it in a new result
+  alongside outer-row members. When you compose directly on the LINQ
+  `GroupJoin`, `Count`, `LongCount`, `Any`, and `All` run in SQL without
+  materializing the collections.
+  `First`, `Single`, `Last`, `ElementAt`, and their `OrDefault` variants
+  limit the outer rows in SQL before reading matches. Specify an order
+  for `Last` and `ElementAt`.

@@ -144,6 +144,14 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         [EnumeratorCancellation] CancellationToken cancellationToken,
         params object[] @params)
     {
+        if (CollectionSlotCarrier is IAsyncCollectionSlotCarrier<TResult> carrier)
+        {
+            await foreach (var group in EnumerateBufferedGroupsAsync(carrier, @params, cancellationToken).ConfigureAwait(false))
+                yield return group;
+
+            yield break;
+        }
+
         var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, true, true, cancellationToken);
 
         await using var enumerator = _dataContext.CreateAsyncEnumerator<TResult>(preparedCommand, @params, cancellationToken);
@@ -168,6 +176,14 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     // member to sequential access (see DataContext.GetStreamingRowsQueryCommand).
     private async IAsyncEnumerable<TResult> ToAsyncEnumerableCore([EnumeratorCancellation] CancellationToken cancellationToken, object[] @params)
     {
+        if (CollectionSlotCarrier is IAsyncCollectionSlotCarrier<TResult> carrier)
+        {
+            await foreach (var group in EnumerateBufferedGroupsAsync(carrier, @params, cancellationToken).ConfigureAwait(false))
+                yield return group;
+
+            yield break;
+        }
+
         var dataContext = _dataContext!;
         var preparedCommand = dataContext is DataContext db
             ? db.GetStreamingRowsQueryCommand(this, cancellationToken)
@@ -175,6 +191,17 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
         await foreach (var row in dataContext.GetAsyncEnumerable<TResult>(preparedCommand, cancellationToken, @params).ConfigureAwait(false))
             yield return row;
+    }
+
+    private static async IAsyncEnumerable<TResult> EnumerateBufferedGroupsAsync(
+        IAsyncCollectionSlotCarrier<TResult> carrier, object[] args, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var groups = await carrier.ToListAsync(cancellationToken, args).ConfigureAwait(false);
+        foreach (var group in groups)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return group;
+        }
     }
 
     /// <summary>
@@ -307,7 +334,17 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
     /// <returns>A sequence over the result rows.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<TResult> ToEnumerable(params object[] @params) => _dataContext!.GetEnumerable(_dataContext.GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
+    public IEnumerable<TResult> ToEnumerable(params object[] @params)
+        => CollectionSlotCarrier is CollectionSlotCarrier<TResult> carrier and IBufferedGroupJoinCarrier
+            ? EnumerateBufferedGroups(carrier, @params)
+            : _dataContext!.GetEnumerable(_dataContext.GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
+
+    private static IEnumerable<TResult> EnumerateBufferedGroups(CollectionSlotCarrier<TResult> carrier, object[] args)
+    {
+        foreach (var group in carrier.ToList(args))
+            yield return group;
+    }
+
     /// <summary>
     /// Evaluates the entity access policies for this query without executing it, through the standard
     /// preparation flow: a cache hit reuses the stored plan's requirements, a cache miss builds and
@@ -363,6 +400,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
     private Task<List<TResult>> ToListAsyncCore(CancellationToken cancellationToken, object[] @params)
     {
+        if (CollectionSlotCarrier is IAsyncCollectionSlotCarrier<TResult> carrier)
+            return carrier.ToListAsync(cancellationToken, @params);
+
         // I7/M3 native route; see ToList.
         var preparedCommand = PrepareListInvocation(@params, cancellationToken);
         return _dataContext!.ToListAsync(preparedCommand, @params, cancellationToken);

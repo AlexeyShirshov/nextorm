@@ -830,6 +830,19 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     }
     /// <summary>The prepared key columns of <see cref="DistinctOn"/>, or <c>null</c> when there is none.</summary>
     internal SelectExpression[]? DistinctOnColumns => Prep?.DistinctOnColumns;
+
+    internal (string Name, Expression Expression)? DerivedOutputColumn
+    {
+        get => _rawOptions?.DerivedOutputColumn;
+        set
+        {
+            if (value is not null)
+                (_rawOptions ??= new QueryCommandRawOptions()).DerivedOutputColumn = value;
+            else if (_rawOptions is not null)
+                _rawOptions.DerivedOutputColumn = null;
+        }
+    }
+
     /// <summary>Sets the prepared projection columns. Engine-owned structural primitive for query components.</summary>
     public void SetComponentSelectList(SelectExpression[]? value) => _selectList = value;
 

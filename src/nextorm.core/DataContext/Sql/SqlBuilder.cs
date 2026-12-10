@@ -498,8 +498,9 @@ internal readonly struct SqlBuilder
                         }).Append(SqlText.NewLine);
                     }
 
-                    var builder = new SqlBuilder(_ctx with { AliasProvider = new DefaultAliasProvider() });
-                    var sql = builder.MakeSelect(cmd.UnionQuery);
+                    // Both branches register sources in the same columns provider.
+                    // Keep alias indexes aligned with those registrations across the set.
+                    var sql = MakeSelect(cmd.UnionQuery);
                     if (!_ctx.ParamMode) sqlBuilder!.Append(sql);
                 }
 
@@ -700,6 +701,9 @@ internal readonly struct SqlBuilder
                     selectBuilder!.Append(topStmt).Append(' ');
                 }
 
+                var forceProjectionAliases = _ctx.ForceProjectionAliases
+                    || (_ctx.RequireDerivedScalarOutputName && SqlSourceRenderer.HasNamedDerivedProjection(cmd));
+                var derivedOutputName = cmd.DerivedOutputColumn?.Name;
                 var selectListCount = selectList.Length;
                 for (var i = 0; i < selectListCount; i++)
                 {
@@ -750,7 +754,8 @@ internal readonly struct SqlBuilder
                         selectBuilder!.Append(column);
 
                         if (needAliasForColumn
-                            || (_ctx.ForceProjectionAliases && item.PropertyName is not null)
+                            || (derivedOutputName is not null && derivedOutputName == item.PropertyName)
+                            || (forceProjectionAliases && item.PropertyName is not null)
                             || (_ctx.RequireDerivedScalarOutputName && item.PropertyName is null && item.OutputName is not null))
                         {
                             // A generated output name (an unaliased computed scalar) is an alias only for

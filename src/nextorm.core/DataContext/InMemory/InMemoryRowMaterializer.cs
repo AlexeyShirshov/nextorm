@@ -29,11 +29,10 @@ internal static class InMemoryRowMaterializer
         var resultType = queryCommand.BoxedResultType ?? typeof(TResult);
         var boxed = resultType != typeof(TResult);
 
-        // An entity-sourced command (for example ctx.From(scalarSubquery) or From<Entity>()) materialises
-        // the source rows as-is: the in-memory data is already TResult, so no row materializer is needed.
-        // Without this, scalar sources (int, ...) would fail in RowMaterializerBuilder, which expects a
-        // constructor.
-        if (resultType == typeof(TEntity))
+        // An identity read already yields TResult. A same-type projection such as Select(n => n + 1)
+        // still needs its mapper, including when the source is a derived scalar query.
+        if (resultType == typeof(TEntity)
+            && queryCommand.ProjectionExpression is null or { Body: ParameterExpression })
             return static () => static (TEntity e) => (TResult)(object)e!;
 
         return () =>

@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
 
@@ -90,23 +89,67 @@ internal static class InMemoryOrdering
         return compiled;
     }
 
-    /// <summary>
-    /// Orders an async source by buffering it: ordering needs the whole set before the first row can
-    /// be yielded, and an <see cref="IAsyncEnumerable{T}"/> cannot be re-sorted lazily.
-    /// </summary>
-    public static async IAsyncEnumerable<TEntity> OrderAsyncEnumerable<TEntity>(
-        InMemoryDataContext context,
-        IAsyncEnumerable<TEntity> source,
-        QueryCommand queryCommand,
-        [EnumeratorCancellation] CancellationToken cancellationToken,
-        IDictionary<ExpressionKey, Delegate> sortingSelectorCache)
-    {
-        var data = new List<TEntity>();
-        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
-            data.Add(item);
+    public static IAsyncEnumerator<TEntity> OrderEnumerator<TEntity>(InMemoryDataContext context,
+        IAsyncEnumerator<TEntity> source, QueryCommand command) => new OrderedEnumerator<TEntity>(context, source, command);
 
-        foreach (var item in ApplyOrdering(context, data, queryCommand, sortingSelectorCache))
-            yield return item;
+    private sealed class OrderedEnumerator<TEntity>(InMemoryDataContext context,
+        IAsyncEnumerator<TEntity> source, QueryCommand command) : IAsyncEnumerator<TEntity>, IEnumerator<TEntity>
+    {
+        private IEnumerator<TEntity>? _ordered;
+        private bool _sourceConsumed;
+
+        public TEntity Current => _ordered!.Current;
+        object? System.Collections.IEnumerator.Current => Current;
+
+        public bool MoveNext()
+        {
+            if (_ordered is null)
+            {
+                if (source is not IEnumerator<TEntity>)
+                    throw new NotSupportedException("Synchronous enumeration over an async in-memory source is not supported.");
+
+                var rows = new List<TEntity>();
+                _sourceConsumed = true;
+                InMemoryLinqSource.Materialize(source, rows);
+                StartOrdering(rows);
+            }
+
+            return _ordered!.MoveNext();
+        }
+
+        public ValueTask<bool> MoveNextAsync() =>
+            _ordered is not null ? ValueTask.FromResult(_ordered.MoveNext()) : BufferAsync();
+
+        private async ValueTask<bool> BufferAsync()
+        {
+            var rows = new List<TEntity>();
+            _sourceConsumed = true;
+            await using (source.ConfigureAwait(false))
+            {
+                while (await source.MoveNextAsync().ConfigureAwait(false))
+                    rows.Add(source.Current);
+            }
+
+            StartOrdering(rows);
+            return _ordered!.MoveNext();
+        }
+
+        private void StartOrdering(List<TEntity> rows) =>
+            _ordered = ApplyOrdering(context, rows, command, context.SortingSelectorCache).GetEnumerator();
+
+        public void Reset() => throw new NotSupportedException();
+
+        public void Dispose() => _ordered?.Dispose();
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            if (_sourceConsumed)
+                return ValueTask.CompletedTask;
+
+            _sourceConsumed = true;
+            return source.DisposeAsync();
+        }
     }
 
     /// <summary>

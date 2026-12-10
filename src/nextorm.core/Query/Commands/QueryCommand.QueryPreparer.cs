@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -7,6 +8,30 @@ namespace NextORM.Core;
 
 public partial class QueryCommand
 {
+    internal const string NamedRowPresenceColumn = "__nextorm_collection_present";
+
+    internal static bool TryGetNamedRowPresence(Expression? expression,
+        [NotNullWhen(true)] out ConditionalExpression? row, [NotNullWhen(true)] out MethodCallExpression? marker)
+    {
+        if (expression is ConditionalExpression
+            {
+                IfFalse: ConstantExpression { Value: null },
+                Test: BinaryExpression { NodeType: ExpressionType.NotEqual, Left: MethodCallExpression column,
+                    Right: ConstantExpression { Value: null } },
+            } shape
+            && column.Method.DeclaringType == typeof(SqlFunctions) && column.Method.Name == nameof(SqlFunctions.Column)
+            && column.Arguments[1] is ConstantExpression { Value: NamedRowPresenceColumn })
+        {
+            row = shape;
+            marker = column;
+            return true;
+        }
+
+        row = null;
+        marker = null;
+        return false;
+    }
+
     /// <summary>AND-combines two single-parameter source predicates over a shared parameter.</summary>
     private static LambdaExpression CombinePredicates(LambdaExpression left, LambdaExpression right)
     {
@@ -285,6 +310,7 @@ public partial class QueryCommand
             cmd.HasUnkeyedSqlShape = ScanUnkeyedSqlShape(cmd);
             cmd._isPrepared = true;
             cmd.HasEverPrepared = true;
+            InlineReferencedSelfProjectionOuterReferences(cmd, selectList);
 
             cmd.ColumnsPlanHash = columnsPlanHash == 7 ? 0 : columnsPlanHash;
             cmd.JoinPlanHash = joinPlanHash == 7 ? 0 : joinPlanHash;
@@ -843,6 +869,19 @@ public partial class QueryCommand
                                 columnsPlanHash = columnsPlanHash * 13 + selectList[i].PlanHashCode;
                         }
                     }
+                    else if (cmd._dataContext!.NeedMapping && PrepareNullableNamedRow(cmd, cancellationToken) is { } nullableRow)
+                    {
+                        selectList = nullableRow;
+                        if (!cmd._dontCache && !noHash)
+                        {
+                            var comparer = cmd.GetSelectExpressionPlanEqualityComparer();
+                            foreach (var column in nullableRow)
+                            {
+                                column.PlanHashCode = comparer.GetHashCode(column);
+                                columnsPlanHash = unchecked(columnsPlanHash * 13 + column.PlanHashCode);
+                            }
+                        }
+                    }
                     else if (TryGetDirectEntityItem(cmd, out var directItemType, out var directSlot, out var directMemberName, out var directItemExpression))
                     {
                         // A direct whole-entity projection of a recognized joined projection item
@@ -938,6 +977,8 @@ public partial class QueryCommand
 
                         var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
                         using var outerScope = innerQueryVisitor.PushOuter(cmd._exp.Parameters[0]);
+                        var isGroupRow = cmd._dataContext!.NeedMapping
+                            && ctor.Type.IsGenericType && ctor.Type.GetGenericTypeDefinition() == typeof(QueryableGroupRow<,>);
                         for (var idx = 0; idx < argsCount; idx++)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
@@ -945,40 +986,55 @@ public partial class QueryCommand
                             var arg = args[idx];
                             var ctorParam = ctor.Constructor!.GetParameters()[idx];
 
+                            if (isGroupRow && idx < 2 && arg is NewExpression { Constructor: { } valueConstructor,
+                                Members: not null, Arguments.Count: > 0 } valueShape
+                                && valueShape.Arguments.All(value => TypeFacts.IsSingleColumnProjection(value.Type)
+                                    || RawMapperFactory.IsScalarType(value.Type)))
+                            {
+                                var item = new ProjectionEntityItem(idx, arg.Type, null) { ValueConstructor = valueConstructor };
+                                for (var component = 0; component < valueShape.Arguments.Count; component++)
+                                {
+                                    var value = valueShape.Arguments[component];
+                                    var column = BuildColumn(value, value.Type, $"{ctorParam.Name}_{component}", null);
+                                    column.ProjectionItem = item;
+                                    expanded.Add(column);
+                                }
+
+                                continue;
+                            }
+
                             // An entity-typed projection item (for example Right = p.Item2) is expanded
                             // into its mapped scalar columns so the SQL row mapper can read them; the
                             // materializer rebuilds the entity from the group (and produces null when
                             // every column is SQL NULL, i.e. the missing side of an outer join).
                             if (cmd._dataContext!.NeedMapping
-                                && TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, innerQueryVisitor, expanded, cancellationToken))
+                                && (TryExpandNullableNamedRow(arg, idx, ctor.Members?[idx] as PropertyInfo, innerQueryVisitor, expanded)
+                                    || TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, innerQueryVisitor, expanded, cancellationToken)))
                                 continue;
 
-                            var (durationUnit, durationPrecision) = ResolveDuration(srcMetadata, arg);
-                            var converter = ResolveConverter(srcMetadata, arg) ?? ResolveShapeConverter(cmd, arg);
+                            // Carry authored members into the mapper instead of resolving them from the result type by name.
+                            expanded.Add(BuildColumn(arg, ctorParam.ParameterType, ctorParam.Name!, ctor.Members?[idx] as PropertyInfo));
+                        }
 
-                            var selExp = new SelectExpression(ctorParam.ParameterType)
+                        SelectExpression BuildColumn(Expression argument, Type type, string name, PropertyInfo? member)
+                        {
+                            var (durationUnit, durationPrecision) = ResolveDuration(srcMetadata, argument);
+                            var converter = ResolveConverter(srcMetadata, argument) ?? ResolveShapeConverter(cmd, argument);
+                            var column = new SelectExpression(type)
                             {
                                 Index = expanded.Count,
-                                PropertyName = ctorParam.Name!,
-                                // A NewExpression that constructs a property-carrying type (an anonymous
-                                // type, a positional record/DTO) exposes the target members here. The row
-                                // materializer binds a non-item value through this member, so it travels
-                                // with the column instead of being re-resolved from the result type by
-                                // name (a trimming hazard on the runtime-typed result type). It is not
-                                // PropertyInfo: a projected anonymous/DTO column is not entity-derived.
-                                MaterializerMember = ctor.Members is { } members && idx < members.Count
-                                    ? members[idx] as PropertyInfo
-                                    : null,
-                                Expression = innerQueryVisitor.Visit(arg),
+                                PropertyName = name,
+                                MaterializerMember = member,
+                                Expression = innerQueryVisitor.Visit(argument),
                                 DurationUnit = durationUnit,
                                 DurationPrecision = durationPrecision,
                                 ProviderType = converter?.ProviderType,
                                 Converter = converter,
-                                IsLobStreaming = TableAliasAccessors.IsStreaming(arg),
+                                IsLobStreaming = TableAliasAccessors.IsStreaming(argument),
                             };
-                            selExp.DefaultOnNull = !selExp.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(arg);
-                            TagWideCountNarrowing(selExp, cmd);
-                            expanded.Add(selExp);
+                            column.DefaultOnNull = !column.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(argument);
+                            TagWideCountNarrowing(column, cmd);
+                            return column;
                         }
 
                         selectList = expanded.ToArray();
@@ -1344,6 +1400,42 @@ public partial class QueryCommand
                         }
                     }
                 }
+            }
+
+            if (!cmd.IgnoreColumns && cmd.DerivedOutputColumn is { } output && selectList is { Length: > 0 })
+            {
+                foreach (var column in selectList)
+                {
+                    if (column.IsDynamicColumnsStore)
+                        throw new NotSupportedException("A derived query cannot add an internal column to a dynamic column store.");
+
+                    var physicalName = column.PropertyInfo?.GetPropertyColumnName(cmd.NamingConvention);
+                    if (string.Equals(output.Name, column.PropertyName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(output.Name, column.OutputName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(output.Name, column.PhysicalColumnName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(output.Name, physicalName, StringComparison.OrdinalIgnoreCase))
+                        throw new NotSupportedException($"The derived query already exposes a column named '{output.Name}'.");
+                }
+
+                var expression = output.Expression;
+                if (expression is LambdaExpression lambda)
+                {
+                    // A scoped output can contain correlated expressions, just like an ordinary projection.
+                    var visitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken,
+                        cmd._dataContext!.Logger) { ProjectionMode = true };
+                    using var outerScope = visitor.PushOuter(lambda.Parameters[0]);
+                    expression = visitor.Visit(lambda.Body);
+                }
+
+                var extra = new SelectExpression(expression.Type)
+                {
+                    PropertyName = output.Name,
+                    Expression = expression,
+                    Index = selectList.Length
+                };
+                selectList = [.. selectList, extra];
+                if (!cmd._dontCache && !noHash)
+                    columnsPlanHash = unchecked(columnsPlanHash * 13 + cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(extra));
             }
 
             return (selectList, columnsPlanHash);
@@ -1907,7 +1999,6 @@ public partial class QueryCommand
             // would make the consumer address a column the derived table does not expose.
             var outputName = src.PropertyName is { } propertyName
                 ? TryGetColumnIdentifier(src.Expression, out var columnIdentifier)
-                    && string.Equals(columnIdentifier, propertyName, StringComparison.OrdinalIgnoreCase)
                     ? columnIdentifier
                     : propertyName
                 : src.OutputName;
@@ -1954,6 +2045,26 @@ public partial class QueryCommand
                 && declaringType == typeof(SqlFunctions))
             {
                 columnIdentifier = name;
+                return true;
+            }
+
+            // A raw table column accessor (x["Id"].AsInt or x.GetInt32("Id")) is emitted by
+            // MakeColumn as the underlying column identifier, not as the CLR accessor member name.
+            // The derived-table consumer must reference that emitted identifier.
+            if (expression is { } raw
+                && TypeFacts.UnwrapConvert(raw) is MemberExpression
+                {
+                    Member.DeclaringType: var columnType,
+                    Expression: MethodCallExpression
+                    {
+                        Method.DeclaringType: var aliasType,
+                        Arguments: [ConstantExpression { Value: string rawName }]
+                    }
+                }
+                && columnType == typeof(TableColumn)
+                && aliasType == typeof(TableAlias))
+            {
+                columnIdentifier = rawName;
                 return true;
             }
 
@@ -2263,6 +2374,60 @@ public partial class QueryCommand
             return true;
         }
 
+        private static SelectExpression[]? PrepareNullableNamedRow(QueryCommand command, CancellationToken cancellationToken)
+        {
+            if (!TryGetNamedRowPresence(command._exp!.Body, out _, out _))
+                return null;
+
+            var visitor = new CorrelatedQueryExpressionVisitor(command._dataContext!, command, cancellationToken,
+                command._dataContext!.Logger) { ProjectionMode = true };
+            using var outer = visitor.PushOuter(command._exp.Parameters[0]);
+            var columns = new List<SelectExpression>();
+            return TryExpandNullableNamedRow(command._exp.Body, 0, null, visitor, columns) ? [.. columns] : null;
+        }
+
+        private static bool TryExpandNullableNamedRow(Expression expression, int slot, PropertyInfo? member,
+            CorrelatedQueryExpressionVisitor visitor, List<SelectExpression> columns)
+        {
+            if (!TryGetNamedRowPresence(expression, out var row, out var marker))
+                return false;
+
+            switch (row.IfTrue)
+            {
+                case NewExpression { Members: not null, Constructor: { } constructor } shape
+                    when shape.Arguments.All(static argument => RawMapperFactory.IsScalarType(argument.Type)):
+                    var constructorItem = new ProjectionEntityItem(slot, row.Type, member)
+                        { ValueConstructor = constructor, HasPresenceColumn = true };
+                    Append(marker, member: null, constructorItem);
+                    for (var i = 0; i < shape.Arguments.Count; i++)
+                        Append(shape.Arguments[i], shape.Members[i], constructorItem);
+                    return true;
+                case MemberInitExpression { NewExpression: { Constructor: { } constructor, Arguments.Count: 0 } } shape
+                    when shape.Bindings.All(static binding => binding is MemberAssignment { Member: PropertyInfo } assignment
+                        && RawMapperFactory.IsScalarType(assignment.Expression.Type)):
+                    var initializerItem = new ProjectionEntityItem(slot, row.Type, member)
+                        { ValueConstructor = constructor, HasPresenceColumn = true };
+                    Append(marker, member: null, initializerItem);
+                    foreach (var binding in shape.Bindings.Cast<MemberAssignment>())
+                        Append(binding.Expression, binding.Member, initializerItem);
+                    return true;
+                default:
+                    return false;
+            }
+
+            void Append(Expression value, MemberInfo? member, ProjectionEntityItem item)
+            {
+                columns.Add(new SelectExpression(value.Type)
+                {
+                    Index = columns.Count,
+                    PropertyName = member?.Name ?? NamedRowPresenceColumn,
+                    MaterializerMember = member as PropertyInfo,
+                    Expression = visitor.Visit(value),
+                    ProjectionItem = item,
+                });
+            }
+        }
+
         /// <summary>
         /// Expands one entity-typed projection item into its mapped scalar <see cref="SelectExpression"/>s.
         /// Each column is re-rooted onto <paramref name="itemExpression"/> (so it renders against the
@@ -2285,7 +2450,7 @@ public partial class QueryCommand
 
             var (columns, _) = EntitySelectListBuilder.Build(itemType, metadata, cancellationToken);
 
-            var group = new ProjectionEntityItem(slot, itemType, member);
+            var group = new ProjectionEntityItem(slot, itemType, member) { IsSourceRow = itemExpression is ParameterExpression };
 
             if (linkKeyColumns is not null)
             {
@@ -3284,7 +3449,19 @@ public partial class QueryCommand
             if (sortParam.Type == projection.Parameters[0].Type)
                 return sortExpression;
 
-            var body = new ProjectionSortRewriter(sortParam, selectList).Visit(lambda.Body);
+            Expression body;
+            if (RawMapperFactory.IsScalarType(sortParam.Type)
+                && selectList is [{ Expression: { } item, PropertyType: var itemType }]
+                && itemType == sortParam.Type)
+            {
+                var value = item is LambdaExpression column ? column.Body : item;
+                body = JoinIntoSpecHelpers.ReplaceParameter(lambda.Body, sortParam, value);
+            }
+            else
+            {
+                body = new ProjectionSortRewriter(sortParam, selectList, projection.Parameters[0]).Visit(lambda.Body);
+            }
+
             return Expression.Lambda(body, projection.Parameters[0]);
         }
 
@@ -3293,17 +3470,48 @@ public partial class QueryCommand
         /// produces the same column. A member that is not part of the projection is rejected, because it
         /// cannot be rendered against the source.
         /// </summary>
-        private sealed class ProjectionSortRewriter(ParameterExpression sortParameter, SelectExpression[] selectList) : ExpressionVisitor
+        private sealed class ProjectionSortRewriter(
+            ParameterExpression sortParameter,
+            SelectExpression[] selectList,
+            ParameterExpression scalarProjectionParameter) : ExpressionVisitor
         {
+            private int _nestedLambdaDepth;
+
+            protected override Expression VisitLambda<T>(Expression<T> node)
+            {
+                _nestedLambdaDepth++;
+                try
+                {
+                    return base.VisitLambda(node);
+                }
+                finally
+                {
+                    _nestedLambdaDepth--;
+                }
+            }
+
             protected override Expression VisitMember(MemberExpression node)
             {
                 if (ReferenceEquals(node.Expression, sortParameter))
                 {
-                    for (var (i, cnt) = (0, selectList.Length); i < cnt; i++)
+                    // Constructor projections name their columns after the constructor parameters, which
+                    // may differ from the member names only by case (KeyValuePair's key/value).
+                    for (var comparison = 0; comparison < 2; comparison++)
                     {
-                        var item = selectList[i];
-                        if (string.Equals(item.PropertyName, node.Member.Name, StringComparison.Ordinal) && item.Expression is not null)
-                            return item.Expression is LambdaExpression projection ? projection.Body : item.Expression;
+                        var comparisonType = comparison == 0 ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+                        for (var (i, cnt) = (0, selectList.Length); i < cnt; i++)
+                        {
+                            var item = selectList[i];
+                            if (string.Equals(item.PropertyName, node.Member.Name, comparisonType) && item.Expression is not null)
+                            {
+                                if (_nestedLambdaDepth > 0
+                                    && item.Expression is ParameterExpression projectedParameter
+                                    && ReferenceEquals(projectedParameter, scalarProjectionParameter))
+                                    DetachedScalarLink.Register(scalarProjectionParameter, node);
+
+                                return item.Expression is LambdaExpression projection ? projection.Body : item.Expression;
+                            }
+                        }
                     }
 
                     throw new QueryPreparationException($"The ORDER BY member '{node.Member.Name}' is not part of the projection.");
@@ -3311,6 +3519,94 @@ public partial class QueryCommand
 
                 return base.VisitMember(node);
             }
+        }
+
+        private static void InlineReferencedSelfProjectionOuterReferences(QueryCommand cmd, SelectExpression[]? selectList)
+        {
+            if (cmd.Paging.IsEmpty
+                || selectList is not { Length: > 0 }
+                || cmd.ReferencedQueries is not { Count: > 0 })
+                return;
+
+            var hasDetachedScalar = false;
+            for (var i = 0; i < selectList.Length; i++)
+            {
+                if (selectList[i].Expression is ParameterExpression projected
+                    && DetachedScalarLink.TryGet(projected, out _))
+                {
+                    hasDetachedScalar = true;
+                    break;
+                }
+            }
+
+            if (!hasDetachedScalar)
+                return;
+
+            var outerReferences = cmd.OuterReferences
+                ?? (cmd.OuterRegistry as QueryCommand)?.OuterReferences;
+            if (outerReferences is not { Count: > 0 })
+                return;
+
+            for (var i = 0; i < cmd.ReferencedQueries.Count; i++)
+            {
+                var referenced = cmd.ReferencedQueries[i];
+                if (referenced.PreparedCondition is { } condition)
+                    referenced.PreparedCondition = new ReferencedSelfProjectionOuterReferenceInliner(
+                        cmd, selectList, outerReferences).Visit(condition);
+            }
+        }
+
+        private sealed class ReferencedSelfProjectionOuterReferenceInliner(
+            QueryCommand outer,
+            SelectExpression[] selectList,
+            IReadOnlyList<Expression> outerReferences) : ExpressionVisitor
+        {
+            public override Expression? Visit(Expression? node)
+            {
+                if (node is not null
+                    && OuterReference.TryGetValue(node, out var index, out _)
+                    && (uint)index < (uint)outerReferences.Count
+                    && outerReferences[index] is MemberExpression
+                    {
+                        Expression: ParameterExpression owner,
+                        Member: PropertyInfo member,
+                    }
+                    && owner.Type == outer.ResultType)
+                {
+                    for (var i = 0; i < selectList.Length; i++)
+                    {
+                        var item = selectList[i];
+                        if (!string.Equals(item.PropertyName, member.Name, StringComparison.Ordinal)
+                            || item.Expression is null)
+                            continue;
+
+                        if (item.Expression is not ParameterExpression projected
+                            || !DetachedScalarLink.TryGet(projected, out _))
+                            continue;
+
+                        var replacement = item.Expression is LambdaExpression lambda ? lambda.Body : item.Expression;
+                        if (replacement is ParameterExpression
+                            && outer._from?.SubQuery?.ProjectionExpression is { Body: var sourceBody }
+                            && sourceBody.Type == replacement.Type)
+                            replacement = sourceBody;
+
+                        return replacement.Type == node.Type ? replacement : Expression.Convert(replacement, node.Type);
+                    }
+                }
+
+                return base.Visit(node);
+            }
+        }
+
+        internal static class DetachedScalarLink
+        {
+            private static readonly ConditionalWeakTable<ParameterExpression, Expression> Links = new();
+
+            internal static void Register(ParameterExpression parameter, Expression outerExpression)
+                => Links.AddOrUpdate(parameter, outerExpression);
+
+            internal static bool TryGet(ParameterExpression parameter, [NotNullWhen(true)] out Expression? outerExpression)
+                => Links.TryGetValue(parameter, out outerExpression);
         }
 
         /// <summary>
