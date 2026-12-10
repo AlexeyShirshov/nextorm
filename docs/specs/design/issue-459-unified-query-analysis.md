@@ -3,9 +3,10 @@
 **Статус:** утверждено пользователем 2026-12-10. Phase 1 (native route) и phase 2a (raw fingerprint
 из дескриптора) зафиксированы коммитом `3deb5a89`; phase 2b (канонический raw-IR для равенства) —
 коммитом `6841baeb`; phase 2c (значения и invocation-слоты raw-маршрута) — коммитом `ba5521de`;
-phase 2d (удаление legacy-oracle) реализован в ветке `issue-459-query-ir`. Phase 2 завершён;
-следующие шаги — numeric gates и phase 3 (§5). Числовые пороги phase 3–4 фиксируются перед началом
-соответствующей фазы по утверждённой методике (§7). Evidence — в §10.
+phase 2d (удаление legacy-oracle) — коммитом `fb61fea0`. Phase 2 завершён; числовые пороги
+phase 3–4 утверждены пользователем и зафиксированы в §7 (warm allocations, cold miss и cache memory —
+строго ≤ базы `fb61fea0`, native time ratio ≤ 1.05). Phase 3 (normal route → IR) начат. Evidence — в
+§10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -231,6 +232,35 @@ production-пути удалён; его последний потребител
 - `ParamRefreshRecipe` остаётся fallback только на формах, ещё не переведённых на IR; покрытие
   fallback фиксируется в статусе фазы.
 
+**Срезы phase 3 (начаты).**
+
+**3a. Prepared IR: формат и differential.** Adjusted-команда уже подготовлена; IR кодирует ровно
+те измерения `QueryPlanEqualityComparer.EqualsCore`, которые участвуют в ключе: тип/результат/
+mapping/терминал, paging/settings/hints, подготовленные выражения (`PreparedCondition`, HAVING,
+PREWHERE, select list, grouping, outer refs), joins/from/sorting/windows, CTE/union/referenced
+queries, components, value-list shape и resolved render-опции. Кодировщик переиспользует
+`ShapeTokenWriter` для выражений и добавляет command-level токены. Первый срез — test-only
+differential: `PreparedShape.Equals` против `QueryPlanEqualityComparer` на корпусе
+equal/unequal-пар, без production-потребителя. Неподдержанная форма даёт `not keyable` (fallback),
+а не ложное равенство.
+
+**3b. Хранение ключа.** `QueryPlan` получает immutable токен-поток и флаги; `QueryPlanStore`
+сравнивает поток. Строгий memory gate 0 % требует не добавлять второй тяжёлый ключ рядом с
+существующим `QueryCommand`-клоном. Нужно решение по публичному `QueryPlan.QueryCommand`:
+поле остаётся ради совместимости, но для SQL-планов хранит компактный detached skeleton
+(подготовленные выражения уже очищены `DetachSqlPlanKey`), либо клон сохраняется только пока он
+нужен in-memory/raw потребителям. Вариант фиксируется до 3b; до него production не меняется.
+
+**3c. Binding из слотов.** `QueryPlanStore.TryGet` после IR-равенства отдаёт слоты; normal hit
+читает значения текущим reader-контрактом (raw `RawInvocationBinder` уже доказал контракт в 2c),
+`ParamRefreshRecipe` остаётся fallback для непереведённых форм; покрытие фиксируется счётчиками.
+
+**3d. Удаление.** После миграции всех форм удаляются `QueryPlanEqualityComparer` и expression-
+компараторы; `QueryPlan.QueryCommand` больше не участвует в равенстве/hash.
+
+**Порядок:** 3a → (решение 3b) → 3b → 3c → 3d. Каждый срез обязан пройти gates §7 до следующего;
+3a test-only и на production-гейты не влияет.
+
 ### Phase 4 — SQL из IR
 
 - `SqlBuilder`/`QueryPreparer` рендерера потребляют IR, а не `LambdaExpression`.
@@ -279,15 +309,32 @@ Phase 1 закрывает только native-часть AC; тикет ост�
   (unit-тесты), concurrency не добавляет общего мутабельного состояния — binder immutable, буферы
   анализа thread-static.
 
-### Полная миграция (phase 3–4)
+### Полная миграция (phase 3–4) — утверждено пользователем
 
-- Warm hit normal/raw/native: один анализ, ноль SQL-рендеров, ноль повторных evaluation.
-- Аллокации warm hit: не хуже базы; cold miss: не более +5 % времени и аллокаций.
-- Cache memory: размер ключа IR не более +10 % относительно текущего `QueryPlan`/`RawShape` при
-  сопоставимом наборе кейсов.
-- Benchmark matrix: cold miss, warm hit с новым `QueryCommand`/closure, warm hit с переиспользованным
-  `QueryCommand`, native/raw/normal, простые и сложные запросы, параметризованные и без параметров.
-- Пороговые значения для phase 3–4 утверждаются до начала соответствующей фазы; этот spec фиксирует
+База: коммит `fb61fea0` (phase 1 + 2a–2d). Все замеры — Release, .NET 11, эта же машина, без
+параллельной нагрузки; allocation-пробы — `--issue319-targets` (median 15 батчей × 10 итераций),
+время — BenchmarkDotNet с A/A-контролем.
+
+- **Warm hit normal/raw/native — структурно:** один анализ, ноль SQL-рендеров, ноль повторных
+  evaluation, ноль повторных обходов для hash/equality/bind. Проверяется счётчиками/тестами, не
+  числовым порогом.
+- **Warm hit allocations:** не хуже базы строго (0 % допуска), median B/op:
+  `A3_plan_hit` = 3 288, `W2_plan_hit` = 4 408, `G1_plan_hit` = 5 640, `P1_plan_hit` = 6 672.
+  Кандидат обязан быть ≤ каждого baseline; рост требует отдельного утверждения.
+- **Cold miss:** ≤ baseline по времени и аллокациям (0 % допуска), arms
+  `Cte_ConstructAndPrepare`, `RecursiveCte_ConstructAndPrepare`, `Except_ConstructAndPrepare`,
+  `Intersect_ConstructAndPrepare`, `WhereSelect_Control`, `Identity_Control`
+  (`Issue319ConstructionDecomposition`, BenchmarkDotNet mean/median).
+- **Cache memory:** ≤ baseline (0 % допуска). Методика: опубликовать фиксированный набор из 100
+  репрезентативных планов (simple/join/CTE/union/group/window/page), выполнить
+  `GC.Collect(); GC.GetTotalMemory(true)`, вычесть пустой baseline; сравнивать удержанные байты
+  ключей `QueryPlan`/`RawShape` (без holder-ов и DbCommand).
+- **Native warm-hit time:** отношение к базе ≤ 1.05 при 95 % интервале
+  (`SqliteBenchmarkAny.Nextorm_Cached`, 100 свежих `Any` на операцию, A/A-контроль).
+- **Benchmark matrix:** cold miss, warm hit с новым `QueryCommand`/closure, warm hit с
+  переиспользованным `QueryCommand`, native/raw/normal, простые и сложные запросы,
+  параметризованные и без параметров.
+- Пороговые значения phase 3–4 зафиксированы выше до начала phase 3; этот spec фиксирует
   методику, а не разрешает миграцию.
 
 ## 8. Риски и меры
