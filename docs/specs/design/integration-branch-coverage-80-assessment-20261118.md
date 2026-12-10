@@ -196,3 +196,97 @@ unit-only, требуемая поддержка отсутствует или �
 `coverage.integration.settings.xml` и `.config/dotnet-tools.json`.
 Перенос выводов в эту спеку не сопровождался новым запуском тестов,
 изменением кода или генерацией DocFX.
+
+## Addendum 2026-12-10: попытка в ворктри coverage-integration-branch-80
+
+Ветка `coverage/integration-branch-80` от `f020780ba` (1.1.6), правки не
+закоммичены (ревью по diff). Baseline на этом HEAD (union трёх коллекций,
+тот же ReportGenerator и фильтр `-NextORM.Core.InMemory*`): **75.2%
+(55139/73234)**, строки 79.7%. Финальный serial-замер после правок:
+**75.4% (55066/72946)**, строки 79.9%. До 80% не хватает **3291** единиц
+метрики CI при неизменном знаменателе; порог `MIN_INTEGRATION_BRANCH_COVERAGE`
+не поднят.
+
+Что сделано:
+
+- Исключения `[ExcludeFromCodeCoverage]` для типов без SQL-входа и без
+  вызывающих в `src` (только unit-тесты): `RawQueryStateEquality`,
+  `RawQueryKey`, `RawQueryKeyComparer`, `RawQueryRegistry`
+  (`Query/Raw/RawQueryKey.cs`), `RawQueryContext`
+  (`Query/Raw/RawQueryContext.cs`), публичный
+  `SemanticExpressionEqualityComparer` (вызывающих в `src` нет).
+  Знаменатель union-метрики: 73234 → 72946 (-288).
+- Баг `SqlServerFunctions.current_timezone_id()`: хелпер был объявлен
+  `int?`, T-SQL возвращает имя зоны строкой — любое живое исполнение
+  падало `FormatException`. Тип изменён на `string?`
+  (`PublicAPI.Shipped.txt` обновлён), ишью #503 в milestone 1.1.6:
+  https://github.com/AlexeyShirshov/nextorm/issues/503
+- Новые живые факты (все зелёные точечно): PG `char`→`chr`
+  (`PostgresExtendedFunctionTests`), SqlServer `current_timezone_id`,
+  `stats_date`, `json_arrayagg` (`SqlServerSpecificTests`).
+
+Почему прирост мал при полном знаменателе:
+
+- Перечисление отсутствующих по имени функций в `PostgresScalarFunctions`
+  (151 имя), `MySqlNativeFunctions` (115) и `SqlServerSpecificFunctions`
+  (97) дало 1 (`char`), 0 и 4 несостыковки соответственно: существующие
+  свипы уже вызывают почти всё через публичные хелперы. Остаток ветвей —
+  внутренние узлы деревьев решений `Supports/Render` и руки-отказники
+  версионных гейтов (Pg18/Pg19/SQL Server 2025-семейства), недостижимые
+  через публичный SQL-запрос в gate-конфигурации CI (PostgreSQL 17 /
+  SQL Server 2025 по умолчанию).
+- Классы инфраструктуры (`Context`/`EntityBuilder`/`QueryPreparer` и
+  трансляторы) дают диффузный остаток: сотни полупокрытых guard-веток и
+  хвосты in-memory-only путей в общих классах, которые по политике
+  репозитория остаются в знаменателе.
+
+Оговорки замера: финальный serial-прогон builtin — 9051 тест, 244 failed
+(преимущественно транспортные ресеты ClickHouse под нагрузкой на этой
+машине, плюс 2 MySQL-теста, сломанных локальным
+`AllowLoadLocalInfile=true` в моей env-строке, и 3 qualifier-теста
+Cycle7MySql от остаточного состояния БД). Extensions 150/150 и file/web
+66/66 — чисто. Цифра CI (свежие контейнеры) может отличаться на десятые
+доли процента в обе стороны; до 80% это не меняет.
+
+Вывод прежний: 80% правдоподобно только отдельной кампанией с пилотом
+по достижимости (см. «Приоритеты ограниченного пилота») и, вероятно,
+расширением gate на PG18/PG19 и SQL Server 2022 сценарии; нынешний
+прогон цель не закрыл.
+
+### Продолжение: батчи по core-трансляторам
+
+По прямому указанию сопровождающего («ядерный функционал должен быть
+протестирован») добавлены живые факты по непокрытым рукам трансляторов;
+все точечно зелёные:
+
+- `AdvancedAggregateTranslator`: PG `percentile`-alias отказ,
+  int-sort отказ `percentile_cont`, row-dependent и out-of-range
+  fraction отказы, float-sort медианы, captured fraction (param-mode +
+  `ReadFraction` closure-ветка); PG отказы `grouping_id`/`uniq`/`quantile`;
+  SqlServer bare `percentile` отказ, approx-typed-null и constant-sortkey
+  отказы, `grouping_id` с captured-threshold (param-mode) и captured-array
+  (`ValidateGroupingId` в SqlBuilder).
+- `ArraySqlTranslator`: PG `array_reverse`/`array_sort` (PG17) отказы,
+  `array_shuffle` значение; SQLite отказы `array_element`/`array_reverse`.
+- `JsonSqlTranslator`: PG captured-аргументы (`json_get` ключ,
+  `jsonb_array`, `jsonb_set_lax` путь, `jsonb_path_exists_tz`) —
+  param-mode ветки; SQLite отказы `json_get`/`jsonb_set_lax`.
+- `StringFunctionTranslator`: captured-аргументы
+  `Substring`/`Remove`/`IndexOf(start)`/`PadLeft` (param-mode ветки).
+- ClickHouse param-mode: `quantiles` с captured WHERE, `top_k_weighted`
+  с captured k, `retention` с captured условием.
+
+Финальный serial-перезамер после батчей: **75.4% (55031/72946)** —
+в пределах шума между локальными serial-прогонами (ClickHouse-ресеты
+дают ±35 и более ветвей от прогона к прогону; builtin 9079 тестов,
+243 failed преимущественно транспортом CH, extensions/fileweb чисто).
+Точечные приросты батчей подтверждены targeted-коллекциями по целевым
+строкам (например `AdvancedAggregateTranslator:403` 0/4 → 100%), но на
+фоне шума полной сборки вклад в union — десятки ветвей, а не тысячи:
+остаток по-прежнему доминируют недостижимые в gate guard-стороны,
+in-memory хвосты общих визиторов и версионные ветки.
+
+Найден ещё один дефект ядра: bare-проекция single-column derived APPLY
+(`p.Item2` целиком) рендерит невалидный SQL (`select Item2. from ...`)
+вместо привязки слота — заведён ишью #504 в milestone 1.1.6:
+https://github.com/AlexeyShirshov/nextorm/issues/504

@@ -5528,7 +5528,7 @@ NextORM.Core.SqlServerFunctions.compress(string? value) -> byte[]?
 NextORM.Core.SqlServerFunctions.containstable<TKey>(string! table, string! column, string! search) -> NextORM.Core.TvfEntityBuilder<NextORM.Core.SqlFunctions.IKeyRankRow<TKey>!>!
 NextORM.Core.SqlServerFunctions.current_request_id() -> short?
 NextORM.Core.SqlServerFunctions.current_timezone() -> string?
-NextORM.Core.SqlServerFunctions.current_timezone_id() -> int?
+NextORM.Core.SqlServerFunctions.current_timezone_id() -> string?
 NextORM.Core.SqlServerFunctions.current_transaction_id() -> long?
 NextORM.Core.SqlServerFunctions.date_bucket(string? datepart, int width, System.DateTime? date) -> System.DateTime?
 NextORM.Core.SqlServerFunctions.date_bucket(string? datepart, int width, System.DateTime? date, System.DateTime? origin) -> System.DateTime?

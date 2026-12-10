@@ -465,6 +465,44 @@ public sealed class Cycle8ClickHouseResidualTests : ProviderTestSuite
         dialect.MakeNullableDurationType(DurationUnit.Milliseconds).Should().Be("Nullable(Int64)");
     }
 
+    [Fact]
+    public void Quantiles_WithACapturedWhere_ShouldExecute()
+    {
+        var threshold = 0;
+
+        var r = Context.From<Ch8Row>()
+            .Where(x => x.Id > threshold)
+            .Select(x => new { V = SqlFunctions.ClickHouse.quantiles(new double[] { 0.5, 0.9 }, x.Id) })
+            .First();
+
+        r.V.Should().HaveCount(2);
+        r.V[0].Should().BeApproximately(2.5, 1.0);
+    }
+
+    [Fact]
+    public void TopKWeighted_WithCapturedK_ShouldExecute()
+    {
+        var k = 2L;
+
+        var r = Context.From<Ch8Row>()
+            .Select(x => new { V = SqlFunctions.ClickHouse.top_k_weighted(k, x.Label, x.Id) })
+            .First();
+
+        r.V.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Retention_WithCapturedCondition_ShouldExecute()
+    {
+        var threshold = 2;
+
+        var r = Context.From<Ch8Row>()
+            .Select(x => new { V = SqlFunctions.ClickHouse.retention(x.Id > threshold, x.Grp == 1) })
+            .First();
+
+        r.V.Should().HaveCount(2);
+    }
+
     [SqlTable("ch8_residual")]
     public sealed class Ch8Row
     {
