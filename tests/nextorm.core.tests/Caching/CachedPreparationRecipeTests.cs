@@ -450,79 +450,6 @@ public sealed class CachedPreparationRecipeTests
     }
 
     [Fact]
-    public void LegacyFingerprint_DescriptorDerived_ShouldMatchTheCommandWalk()
-    {
-        using var ctx = CreateSqlServerContext();
-
-        LegacyFingerprintMatches(SimpleShape(ctx));
-        LegacyFingerprintMatches(SortedPageShape(ctx));
-        LegacyFingerprintMatches(DistinctShape(ctx));
-        LegacyFingerprintMatches(SetOperationShape(ctx, except: true));
-        LegacyFingerprintMatches(CteShape(ctx));
-        LegacyFingerprintMatches(RecursiveCteShape(ctx));
-        LegacyFingerprintMatches(ctx.From<SortProbeEntity>().Select(x => new { x.Id }).OrderBy(x => x.Id));
-    }
-
-    private static void LegacyFingerprintMatches(QueryCommand command)
-    {
-        var shape = QueryCommand.CaptureRawShape(command);
-        shape.Should().NotBeNull("the arm must be an eligible raw graph");
-        var walked = QueryCommand.ComputeRawFingerprint(command);
-        walked.Should().NotBeNull("the command-walk fingerprint must describe the same graph");
-        shape!.ComputeLegacyFingerprint(command).Should().Be(walked!.Value,
-            "the descriptor-derived legacy fingerprint and the command walk must partition the same bucket");
-    }
-
-    /// <summary>
-    /// Phase-2b differential: the canonical token stream must agree with the original comparer-based
-    /// <c>Matches</c> on every representative shape, both equal and unequal. The old path stays as the
-    /// oracle until the stream has proven equivalent.
-    /// </summary>
-    [Fact]
-    public void Tokens_ShouldAgreeWithTheLegacyComparerOnTheCorpus()
-    {
-        using var ctx = CreateSqlServerContext();
-
-        AssertSameRawVerdict(ctx, SimpleShape(ctx), SimpleShape(ctx));
-        AssertSameRawVerdict(ctx, SimpleShape(ctx), SortedPageShape(ctx));
-        AssertSameRawVerdict(ctx, SortedPageShape(ctx), SortedPageShape(ctx));
-        AssertSameRawVerdict(ctx, SimpleShape(ctx), DistinctShape(ctx));
-        AssertSameRawVerdict(ctx, DistinctShape(ctx), DistinctShape(ctx));
-        AssertSameRawVerdict(ctx, SetOperationShape(ctx, except: true), SetOperationShape(ctx, except: true));
-        AssertSameRawVerdict(ctx, SetOperationShape(ctx, except: true), SetOperationShape(ctx, except: false));
-        AssertSameRawVerdict(ctx, CteShape(ctx), CteShape(ctx));
-        AssertSameRawVerdict(ctx, CteShape(ctx), RecursiveCteShape(ctx));
-
-        AssertSameRawVerdict(ctx, SimpleShape(ctx), SimpleShape(ctx).WithCommandTimeout(42));
-        AssertSameRawVerdict(ctx, SimpleShape(ctx), SimpleShape(ctx).WithQuotedIdentifiers());
-        AssertSameRawVerdict(ctx, SimpleShape(ctx), SimpleShape(ctx).WithKeywordCase(KeywordCase.Lower));
-        AssertSameRawVerdict(ctx, SimpleShape(ctx), SimpleShape(ctx).WithNamingConvention(new SnakeCaseNamingConvention()));
-        AssertSameRawVerdict(ctx,
-            ctx.From<SimpleEntity>().Where(x => x.Id > 10).Select(x => x.Id),
-            ctx.From<SimpleEntity>().Where(x => x.Id > 11).Select(x => x.Id));
-
-        AssertSameRawVerdict(ctx,
-            ctx.From<SortProbeEntity>().Select(x => new { x.Id }).OrderBy(x => x.Id),
-            ctx.From<SortProbeEntity>().Select(x => new { x.Id }).OrderByDescending(x => x.Id));
-        AssertSameRawVerdict(ctx,
-            ctx.From<SortProbeEntity>().Select(x => new { x.Id }).OrderBy(x => x.Id),
-            ctx.From<SortProbeEntity>().Select(x => new { Name = x.Name }).OrderBy(x => x.Name));
-
-        // The same closure instance is one raw key; a fresh display class (one per call) is another.
-        var threshold = 5;
-        QueryCommand<int> SameClosure() => ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id);
-        AssertSameRawVerdict(ctx, SameClosure(), SameClosure());
-        AssertSameRawVerdict(ctx, CapturedShape(ctx, 5), CapturedShape(ctx, 5));
-
-        AssertSameRawVerdict(ctx,
-            ctx.From<SimpleEntity>().Join(ctx.From<SortProbeEntity>(), (a, b) => a.Id == b.Id).Select(p => p.Item1.Id),
-            ctx.From<SimpleEntity>().LeftJoin(ctx.From<SortProbeEntity>(), (a, b) => a.Id == b.Id).Select(p => p.Item1.Id));
-    }
-
-    private static QueryCommand<int> CapturedShape(IDataContext ctx, int threshold)
-        => ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id);
-
-    [Fact]
     public void ProbeShape_ShouldStreamAgainstTheStoredStreamWithoutMaterializingTokens()
     {
         using var ctx = CreateSqlServerContext();
@@ -558,40 +485,28 @@ public sealed class CachedPreparationRecipeTests
             "the streamed fresh graph must match the stored stream, nested CTE/union included");
     }
 
-    private static void AssertSameRawVerdict(IDataContext ctx, QueryCommand leftCommand, QueryCommand rightCommand)
-    {
-        var left = QueryCommand.CaptureRawShape(leftCommand);
-        var right = QueryCommand.CaptureRawShape(rightCommand);
-        left.Should().NotBeNull("the left arm must be an eligible raw graph");
-        right.Should().NotBeNull("the right arm must be an eligible raw graph");
-
-        var legacy = left!.MatchesLegacy(right!, leftCommand);
-        left.Matches(right!, leftCommand).Should().Be(legacy,
-            "the canonical token stream must make the same decision as the legacy comparer");
-    }
-
     [Fact]
-    public void Fingerprint_FilterValueList_IsIneligibleForRawRecipe()
+    public void Capture_FilterValueList_IsIneligibleForRawRecipe()
     {
         using var ctx = CreateSqlServerContext();
         _ = ctx.From<SimpleEntity>();
 
-        QueryCommand.ComputeRawFingerprint(
+        QueryCommand.CaptureRawShape(
                 ctx.From<SimpleEntity>().Where(x => new int[] { 1, 3, 10 }.Contains(x.Id)).Select(x => x.Id))
             .Should().BeNull("a filter value list can never be published by the raw-recipe gate");
 
         var values = new int[] { 1, 3, 10 };
-        QueryCommand.ComputeRawFingerprint(
+        QueryCommand.CaptureRawShape(
                 ctx.From<SimpleEntity>().Where(x => values.Contains(x.Id)).Select(x => x.Id))
             .Should().BeNull("a captured filter list can never be published by the raw-recipe gate");
 
-        QueryCommand.ComputeRawFingerprint(ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id))
+        QueryCommand.CaptureRawShape(ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id))
             .Should().NotBeNull("a non-value-list filter remains eligible");
 
-        QueryCommand.ComputeRawFingerprint(ctx.From<SortProbeEntity>().Where(x => x.Name!.Contains("df")).Select(x => x.Id))
+        QueryCommand.CaptureRawShape(ctx.From<SortProbeEntity>().Where(x => x.Name!.Contains("df")).Select(x => x.Id))
             .Should().NotBeNull("a scalar string Contains is not a value-list membership");
 
-        QueryCommand.ComputeRawFingerprint(
+        QueryCommand.CaptureRawShape(
                 ctx.From<SimpleEntity>().Select(x => new { Has = new int[] { 1, 3 }.Contains(x.Id) }))
             .Should().NotBeNull("an inline scalar list in the projection is keyed and remains publishable");
     }

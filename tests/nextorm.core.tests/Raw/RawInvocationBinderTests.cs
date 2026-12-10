@@ -100,24 +100,6 @@ public class RawInvocationBinderTests
     }
 
     [Fact]
-    public void LegacyFingerprint_ShouldAgreeForACapturedMember()
-    {
-        using var ctx = new NextORM.Core.Tests.ParamRefreshRecipeTests.RecipeTestContext();
-        _ = ctx.From<BinderEntity>();
-        ctx.PurgeQueryCache();
-
-        var holder = new NestedHolder();
-        Expression<Func<BinderEntity, bool>> condition = x => x.Id > holder.Probe.Value;
-        var command = CapturedCommand(ctx, condition);
-        var shape = QueryCommand.CaptureRawShape(command);
-
-        shape.Should().NotBeNull();
-        shape!.ComputeLegacyFingerprint(command).Should().Be(
-            QueryCommand.ComputeRawFingerprint(command),
-            "the merged capture walk must collect the same closure sequence as the descriptor scan");
-    }
-
-    [Fact]
     public void RawHit_ShouldBindTheCurrentValueFromTheAnalysisHandle()
     {
         using var ctx = new NextORM.Core.Tests.ParamRefreshRecipeTests.RecipeTestContext();

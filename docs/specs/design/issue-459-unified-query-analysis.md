@@ -2,9 +2,10 @@
 
 **Статус:** утверждено пользователем 2026-12-10. Phase 1 (native route) и phase 2a (raw fingerprint
 из дескриптора) зафиксированы коммитом `3deb5a89`; phase 2b (канонический raw-IR для равенства) —
-коммитом `6841baeb`; phase 2c (значения и invocation-слоты raw-маршрута) реализован в ветке
-`issue-459-query-ir`. Phase 2 продолжается срезом 2d (§5). Числовые пороги phase 3–4 фиксируются
-перед началом соответствующей фазы по утверждённой методике (§7). Evidence — в §10.
+коммитом `6841baeb`; phase 2c (значения и invocation-слоты raw-маршрута) — коммитом `ba5521de`;
+phase 2d (удаление legacy-oracle) реализован в ветке `issue-459-query-ir`. Phase 2 завершён;
+следующие шаги — numeric gates и phase 3 (§5). Числовые пороги phase 3–4 фиксируются перед началом
+соответствующей фазы по утверждённой методике (§7). Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -169,8 +170,8 @@ QueryAnalysis
 `RawShape`, но затем заново обходит команду в `ComputeRawFingerprint`. Срез переносит хеширование на
 сам дескриптор: `RawShape.ComputeLegacyFingerprint(...)` рекурсивно использует хеш вложенных
 CTE/union-описаний и closure-идентичности из `Closures`. Второй обход команды (и повторная проверка
-вложенных графов) удалён из production-пути; `ComputeRawFingerprint(cmd)` остаётся диагностическим
-и сверяется differential-тестом с дескрипторным хешем на семи представительных формах.
+вложенных графов) удалён из production-пути; `ComputeRawFingerprint(cmd)` сверялся differential-тестом
+с дескрипторным хешем на семи представительных формах и удалён вместе с oracle в 2d.
 
 **2b. Канонический raw-IR для равенства — реализован.** Захват на публикации строит
 `RawShapeToken[]` для всех значимых измерений дескриптора: выражения, components, sorting, joins,
@@ -185,7 +186,7 @@ production-путь `QueryPlanner`) за один обход считает fing
 ложное совпадение на стыке разных структур. `HasContext` перенесён в поток, чтобы вложенные
 CTE/union сохранили разделение 2a; NaN-ratio/offset остаются на legacy-маршруте (они не могут
 совпасть сами с собой). Старые `MatchesLegacy`/`ComputeLegacyFingerprint` и их компараторы
-сохранены как diagnostic oracle до среза 2d. Дифференциальные тесты:
+использовались как diagnostic oracle и удалены в 2d. Дифференциальные прогоны 2b:
 `Tokens_ShouldAgreeWithTheLegacyComparerOnTheCorpus` (формы Simple/SortedPage/Distinct/set-op/CTE/
 recursive CTE/settings/literals/sorting/closures/joins), `RawShapeTokenTests` (все поддерживаемые узлы
 выражений против `ExpressionPlanEqualityComparer`) и
@@ -193,7 +194,7 @@ recursive CTE/settings/literals/sorting/closures/joins), `RawShapeTokenTests` (�
 
 **2c. Значения и слоты raw-маршрута — реализован.** Захват выполняет closure-scan и проверку
 publishability-гейтов в том же обходе, что и токен-поток (отдельный проход `TryScanClosureKey` из
-production-пути удалён; он остался только в диагностическом `ComputeRawFingerprint`). В одном
+production-пути удалён; его последний потребитель `ComputeRawFingerprint` также удалён в 2d). В одном
 проходе собираются три разделённых результата: `Closures` — identity-токены bucket-раздела,
 `Handles` — live-экземпляры closure для текущего исполнения (только probe), `Captures` — пути
 публикации (тип closure, цепочка членов, имя параметра), материализуемые один раз на miss вторым,
@@ -210,9 +211,17 @@ production-пути удалён; он остался только в диагн
 `RawInvocationBinderTests` (путь capture-слота, probe-хэндлы без токенов, hit с изменённым
 значением читает closure один раз, согласованность legacy-fingerprint при captured member).
 
-**2d. Удаление.** После доказанного отсутствия потребителей удаляются старый fingerprint-обход,
-`RawShape.Matches` и его компараторы, а также отдельная предварительная форма, если 2b/2c её
-полностью заменяют.
+**2d. Удаление — реализован.** Дифференциальные прогоны 2a–2c подтвердили эквивалентность
+канонического потока на корпусе и live SQLite-ветках, после чего удалены: `RawShape.MatchesLegacy`
+и все его компараторы (`ComponentsMatch`, `RawSortingEqual`, `ClosureIdentitiesEqual`, `CtesEqual`,
+`LambdaArraysEqual`, `WindowsEqual`, `FilterScopeEqual`, `StringListsEqual`, `SettingsEqual`,
+`GroupingSetsEqual`), `RawShape.ComputeLegacyFingerprint`, диагностический `ComputeRawFingerprint`
+вместе с `RawFingerprintComparers`/`AddLambda`, а также отдельный `TryScanClosureKey`/`ClosureKeyScan`
+(его работа уже выполняется merged-обходом 2c). Production-сравнение — только `RawShape.Matches`
+по каноническому потоку; отдельная предварительная форма (`SnapshotForReplay`/`CloneForRawRecipe`)
+остаётся, потому что 2b/2c её не заменяют: она применяет prepared-состояние на hit. Тест
+непубликуемых форм переведён с fingerprint-oracle на `CaptureRawShape`, поэтому гейты value-list
+проверяются на production-пути; `S1_fingerprint` бенчмарка измеряет probe-capture.
 
 ### Phase 3 — normal route
 
@@ -306,17 +315,17 @@ Phase 1 закрывает только native-часть AC; тикет ост�
 ## 10. Evidence phase 1–2b
 
 Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
-Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — в рабочем дереве без коммита.
-Тикет #459 остаётся открытым.
+Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — в
+рабочем дереве без коммита. Тикет #459 остаётся открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
-- **Полные unit-прогоны (кандидат phase 1 + 2a + 2b + 2c):** `nextorm.core.tests` — 4476
+- **Полные unit-прогоны (кандидат phase 1 + 2a + 2b + 2c + 2d):** `nextorm.core.tests` — 4473
   passed / 0 failed / 0 skipped; `nextorm.sqlite.tests` — 2409 total / 0 failed / 1 skipped
   (существующий env-probe `NEXTORM_LOB_SQLITE_PROBE`).
 - **Targeted:** `ShapeIdentityTests` 20/20; native `Any` + projection + InValues — 23/23;
-  `RawShapeTokenTests` 17/17; `CachedPreparationRecipeTests` 30/30 (включая corpus-differential и
-  probe/stream-тест); `RawInvocationBinderTests` 4/4.
+  `RawShapeTokenTests` 17/17; `CachedPreparationRecipeTests` 28/28 (probe/stream-тест; corpus-
+  differential удалён вместе с oracle в 2d); `RawInvocationBinderTests` 3/3.
 - **Live SQLite raw-ветки:** 8 классов `RawShapeBranchCoverage2Tests`, `FilterTupleBranchCoverage5Tests`,
   `PreparerBranchCoverage6Tests`, `PreparationBranchCoverage3Tests`,
   `PreparationDifferentialBranchCoverage4Tests`, `PreparerBatteryBranchCoverage4Tests`,
@@ -333,10 +342,10 @@ Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — 
   используется.
 - **Fallback phase 1:** miss по-прежнему рендерит SQL из выражений (`TryCreate` + `SqlBuilder`);
   normal/raw-маршруты в phase 1 не менялись.
-- **Phase 2a:** `CaptureRawShape` вычисляет fingerprint из дескриптора; production больше не вызывает
-  `ComputeRawFingerprint` (остался диагностическим oracle). Diagnostic differential
-  `LegacyFingerprint_DescriptorDerived_ShouldMatchTheCommandWalk` проверяет точное совпадение
-  legacy-хешей на Simple, SortedPage, Distinct, Except, CTE, Recursive CTE и ORDER BY.
+- **Phase 2a:** `CaptureRawShape` вычисляет fingerprint из дескриптора; production больше не вызывал
+  `ComputeRawFingerprint`. Diagnostic differential `LegacyFingerprint_DescriptorDerived_ShouldMatchTheCommandWalk`
+  проверял точное совпадение legacy-хешей на Simple, SortedPage, Distinct, Except, CTE, Recursive CTE
+  и ORDER BY; после подтверждения oracle удалён в 2d.
 - **Phase 2b:** публикация (`CaptureRawShape`) один раз материализует `RawShapeToken[]`;
   production-probe (`CaptureRawShapeForProbe`) считает только fingerprint в одном обходе без массива,
   а `TryGetRaw` потоково сравнивает свежий граф с сохранённым потоком. Expression-tokenizer
@@ -345,8 +354,8 @@ Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — 
   все измерения legacy `Matches`, включая вложенные CTE/union, components, sorting/joins/from/windows,
   литералы, `HasContext` и closure-идентичности. Corpus-differential
   `Tokens_ShouldAgreeWithTheLegacyComparerOnTheCorpus`, node-differential `RawShapeTokenTests` и
-  probe/stream-тест зелёные. `MatchesLegacy`/`ComputeLegacyFingerprint` остаются только diagnostic
-  oracle до 2d.
+  probe/stream-тест зелёные. `MatchesLegacy`/`ComputeLegacyFingerprint` и отдельный closure scan
+  удалены в 2d; в production остаётся только канонический поток.
 - **Phase 2b allocations (Release, `--issue319-prep-probe`, median B/query):** первая
   eager-материализация токенов дала регрессию S2 47 176 / 74 072 / 26 888 (Cte / RecursiveCte /
   Except) и была заменена режимами hash/compare (thread-static writer). Кандидат 2b против базы
@@ -363,3 +372,9 @@ Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — 
   12 328 vs 12 448, 14 408 vs 14 592, 6 304 vs 6 256. Cte/RecursiveCte ниже 2b; Except +48 B —
   размер трёх новых ссылочных полей на каждую `RawShape` (root + два operand-а), без изменения
   числа объектов. Отдельного numeric gate для 2c нет.
+- **Phase 2d:** удалено ~1000 строк legacy-oracle (сравнение/хеширование старым обходом и
+  отдельный closure scan); production-равенство — только `RawShape.Matches` по каноническому
+  потоку. Полные прогоны после удаления: core 4473/0/0, sqlite 2409/0/1 (env skip), live SQLite
+  187/187. `S1_fingerprint` теперь измеряет probe-capture и совпадает с S2 по аллокациям
+  (9 256 / 10 904 / 4 440 B/query); S2/S5 не изменились относительно 2c — удаление oracle не
+  затрагивает warm path.

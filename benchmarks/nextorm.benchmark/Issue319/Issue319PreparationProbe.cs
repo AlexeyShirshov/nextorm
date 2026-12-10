@@ -71,7 +71,7 @@ internal static class Issue319PreparationProbe
     private static IEnumerable<Row> Probe<T>(string arm, Func<QueryCommand<T>> build)
     {
         yield return Measure(arm, "S0_build", build, static cmd => { });
-        yield return Measure(arm, "S1_fingerprint", build, static cmd => { _ = QueryCommand.ComputeRawFingerprint(cmd); });
+        yield return Measure(arm, "S1_fingerprint", build, static cmd => { _ = QueryCommand.CaptureRawShapeForProbe(cmd); });
         yield return Measure(arm, "S2_rawlookup", build, static cmd => FingerprintAndLookup(cmd));
         yield return Measure(arm, "S3_applyprep", build, static cmd => TryApply(cmd));
         yield return Measure(arm, "S4_plankey", build, static cmd =>
