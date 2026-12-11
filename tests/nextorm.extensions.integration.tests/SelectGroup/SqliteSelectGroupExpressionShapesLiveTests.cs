@@ -293,6 +293,147 @@ public sealed class SqliteSelectGroupExpressionShapesLiveTests : ProviderTestSui
             .Should().Throw<QueryPreparationException>().WithMessage("*window*");
     }
 
+    [Fact]
+    public void SelectGroup_NestedCapturedMemberKey_RefusesAtPreparation()
+    {
+        // #505: a grouping key that contains a nested captured member (`low.Limit`, not a
+        // plain captured local) is refused at preparation with a diagnostic naming the nested
+        // member, instead of failing at execution with an unbound $Limit parameter. Binding
+        // the nested value to a local first (see the simple-capture fact below) keeps working.
+        var low = new Threshold(5);
+        var query = Extrema.Where(x => x.Score != null)
+            .SelectGroup(x => new
+            {
+                Above = x.Score > low.Limit,
+                Rows = SqlFunctions.Sql.count(x.Id)
+            });
+
+        var ctx = _sut.DataProvider;
+        var token = TestContext.Current.CancellationToken;
+        FluentActions.Invoking(() => ctx.GetPreparedQueryCommand(query, false, true, token))
+            .Should().Throw<QueryPreparationException>()
+            .WithMessage("*nested captured member*Limit*");
+
+        // Output order is irrelevant: the same nested-key expression as a later output is
+        // the same authorized SelectGroup form and is refused the same way.
+        var secondOutput = Extrema.Where(x => x.Score != null)
+            .SelectGroup(x => new
+            {
+                Rows = SqlFunctions.Sql.count(x.Id),
+                Above = x.Score > low.Limit
+            });
+        FluentActions.Invoking(() => ctx.GetPreparedQueryCommand(secondOutput, false, true, token))
+            .Should().Throw<QueryPreparationException>()
+            .WithMessage("*nested captured member*Limit*");
+    }
+
+    [Fact]
+    public void Select_NestedCapturedMember_BindsValueAndExactRows()
+    {
+        // #505 (505-2): the same expression in a plain projection binds the nested captured
+        // member and reports the same three above-threshold rows (scores 9, 9, 7).
+        var low = new Threshold(5);
+
+        var rows = Extrema.Where(x => x.Score != null)
+            .Select(x => new { Above = x.Score > low.Limit }).ToList();
+
+        rows.Should().HaveCount(8);
+        rows.Count(row => row.Above).Should().Be(3);
+    }
+
+    [Fact]
+    public void SelectGroup_SimpleCapturedLocalKey_StillBindsValueAndExactGroups()
+    {
+        // #505 (505-2): a plain captured local in the grouping key keeps working unchanged.
+        var limit = 5;
+
+        var rows = Extrema.Where(x => x.Score != null)
+            .SelectGroup(x => new
+            {
+                Above = x.Score > limit,
+                Rows = SqlFunctions.Sql.count(x.Id)
+            }).ToList();
+
+        rows.Sum(row => row.Rows).Should().Be(8);
+        rows.Where(row => row.Above).Should().ContainSingle()
+            .Which.Rows.Should().Be(3, "only scores 9, 9 and 7 are above the limit 5");
+        rows.Where(row => !row.Above).Should().ContainSingle()
+            .Which.Rows.Should().Be(5);
+    }
+
+    [Fact]
+    public void SelectGroupHaving_NestedCapturedMemberKey_BindsValueAndExactGroups()
+    {
+        // #505 corrective (CHECK 505-COMPAT): the preparation refusal is authorized only for
+        // the reported SelectGroup form. SelectGroupHaving with the same nested captured
+        // member in the inferred key worked at baseline (3 rows above the threshold) and
+        // must keep working.
+        var low = new Threshold(5);
+
+        var rows = Extrema.Where(x => x.Score != null)
+            .SelectGroupHaving(
+                x => new
+                {
+                    Above = x.Score > low.Limit,
+                    Rows = SqlFunctions.Sql.count(x.Id)
+                },
+                group => group.Above)
+            .ToList();
+
+        rows.Should().ContainSingle()
+            .Which.Above.Should().BeTrue();
+        rows[0].Rows.Should().Be(3, "only scores 9, 9 and 7 are above the limit 5");
+    }
+
+    [Fact]
+    public void SelectGroup_NestedCapturedMemberInNonKeyOutput_StillBindsValue()
+    {
+        // #505 corrective (505-2): a nested captured member that is not part of any grouping
+        // key (constant output) is never refused; it binds as in a plain projection.
+        var low = new Threshold(5);
+
+        var rows = Extrema
+            .SelectGroup(x => new
+            {
+                x.Category,
+                LimitCopy = low.Limit,
+                Rows = SqlFunctions.Sql.count(x.Id)
+            }).ToList();
+
+        rows.Should().HaveCount(5);
+        rows.Sum(row => row.Rows).Should().Be(11);
+        rows.Should().OnlyContain(row => row.LimitCopy == 5);
+    }
+
+    [Fact]
+    public void SelectGroupHaving_NestedCapturedMemberInConditionOnly_StillBindsValue()
+    {
+        // #505 corrective (505-2): a nested captured member used only in the HAVING
+        // condition, not in the grouping key, keeps binding as before.
+        var low = new Threshold(5) { MinRows = 1 };
+
+        var rows = Extrema
+            .SelectGroupHaving(
+                x => new
+                {
+                    x.Category,
+                    Rows = SqlFunctions.Sql.count(x.Id)
+                },
+                group => group.Rows > low.MinRows)
+            .ToList();
+
+        rows.Should().HaveCount(3);
+        rows.Sum(row => row.Rows).Should().Be(9);
+        rows.Should().OnlyContain(row => row.Rows > 1);
+    }
+
+    private sealed class Threshold(int limit)
+    {
+        public int Limit { get; set; } = limit;
+
+        public int MinRows { get; set; }
+    }
+
     private sealed class ShapeRow
     {
         public List<int> Scores { get; set; } = [];

@@ -298,7 +298,10 @@ The following combinations throw `QueryPreparationException`:
 * window functions in the projection, `Having` or an expression `OrderBy`;
 * scalar or correlated subqueries in those expressions, including inside aggregate arguments and
   inside a `FILTER` predicate. That rejection is unconditional and independent of key inference; a
-  subquery in `Where` remains supported.
+  subquery in `Where` remains supported;
+* a `SelectGroup` grouping key that contains a nested captured member such as `holder.Limit` -
+  bind the nested value to a local variable first and group by that local instead. The same key
+  shape under `SelectGroupHaving` keeps binding as it did before.
 
 The in-memory provider is not supported: both operators throw `NotSupportedException` before any plan is built, so inferred grouping always runs on a real database.
 

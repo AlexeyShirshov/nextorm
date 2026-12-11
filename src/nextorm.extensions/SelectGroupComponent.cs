@@ -120,8 +120,11 @@ public sealed class SelectGroupComponent<TEntity> : IQueryComponent, IQueryCompo
                 : CombinePredicates(combinedHaving, condition);
         }
 
+        // The #505 nested-captured-member refusal applies only to the plain SelectGroup
+        // form (no SelectGroupHaving condition); SelectGroupHaving with the same key shape
+        // keeps its baseline binding behaviour (CHECK 505-COMPAT).
         var (keys, outputs, mode) = SelectGroupExpressionAnalyzer.Analyze(
-            projection, combinedHaving, cmd.Sorting, CancellationToken.None);
+            projection, combinedHaving, cmd.Sorting, _condition is null, CancellationToken.None);
 
         QueryPreparationContribution contribution;
         switch (mode)
@@ -265,7 +268,9 @@ public static class SelectGroupExtensions
     /// <exception cref="ArgumentNullException"><paramref name="projection"/> is <see langword="null"/>.</exception>
     /// <exception cref="QueryPreparationException">
     /// The command already carries explicit grouping, the projection contains a window function or a
-    /// subquery, or a <c>Having</c>/expression <c>OrderBy</c> member is not covered by an inferred key.
+    /// subquery, a grouping key contains a nested captured member (bind the nested value to a local
+    /// variable first), or a <c>Having</c>/expression <c>OrderBy</c> member is not covered by an
+    /// inferred key.
     /// </exception>
     /// <exception cref="NotSupportedException">The command targets the in-memory provider.</exception>
     public static QueryCommand<TResult> SelectGroup<TEntity, TResult>(
@@ -291,9 +296,9 @@ public static class SelectGroupExtensions
     /// <exception cref="ArgumentNullException"><paramref name="projection"/> or <paramref name="condition"/> is <see langword="null"/>.</exception>
     /// <exception cref="QueryPreparationException">
     /// The command already carries explicit grouping, the projection contains a window function or a
-    /// subquery, the condition references a member the projection does not bind (or the result as a
-    /// whole), or a row member of the projection or of the effective <c>HAVING</c> is not covered by an
-    /// inferred key.
+    /// subquery, the condition references a member the projection does not bind (or the result
+    /// as a whole), or a row member of the projection or of the effective <c>HAVING</c> is not covered
+    /// by an inferred key.
     /// </exception>
     /// <exception cref="NotSupportedException">The command targets the in-memory provider.</exception>
     public static QueryCommand<TResult> SelectGroupHaving<TEntity, TResult>(
