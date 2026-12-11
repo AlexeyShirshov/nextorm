@@ -1769,6 +1769,12 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     internal void SetSorting(Sorting[]? value) => _sorting = value;
 
     /// <summary>
+    /// Sets the named window declarations. Used only by internal lowering paths that build detached
+    /// command variants; never mutates the original command.
+    /// </summary>
+    internal void SetWindows(IReadOnlyList<WindowDefinition>? value) => _windows = value;
+
+    /// <summary>
     /// Discards every prepared piece (from, columns, grouping, conditions, array joins and hashes) so the
     /// command is prepared again on its next execution. Called after a clone is mutated.
     /// </summary>

@@ -30,7 +30,12 @@ internal readonly struct QueryIrCommand
         Expression? preparedHaving,
         LambdaExpression? effectiveHaving,
         QueryPreparationHavingMode effectiveHavingMode,
-        IReadOnlyList<LambdaExpression>? effectiveGroupingKeys)
+        IReadOnlyList<LambdaExpression>? effectiveGroupingKeys,
+        Sorting[]? sorting,
+        IReadOnlyList<WindowDefinition>? windows,
+        QueryCommand? unionQuery,
+        UnionType unionType,
+        IReadOnlyList<CteDefinition>? ctes)
     {
         From = from;
         Joins = joins;
@@ -45,6 +50,11 @@ internal readonly struct QueryIrCommand
         EffectiveHaving = effectiveHaving;
         EffectiveHavingMode = effectiveHavingMode;
         EffectiveGroupingKeys = effectiveGroupingKeys;
+        Sorting = sorting;
+        Windows = windows;
+        UnionQuery = unionQuery;
+        UnionType = unionType;
+        Ctes = ctes;
     }
 
     /// <summary>The prepared <c>FROM</c> source, including its derived/raw/table-function forms.</summary>
@@ -92,6 +102,21 @@ internal readonly struct QueryIrCommand
     /// </summary>
     internal IReadOnlyList<LambdaExpression>? EffectiveGroupingKeys { get; }
 
+    /// <summary>The prepared <c>ORDER BY</c> entries, or <see langword="null"/> when there are none.</summary>
+    internal Sorting[]? Sorting { get; }
+
+    /// <summary>The named <c>WINDOW</c> declarations, or <see langword="null"/> when there are none.</summary>
+    internal IReadOnlyList<WindowDefinition>? Windows { get; }
+
+    /// <summary>The second operand of the set operation, or <see langword="null"/>.</summary>
+    internal QueryCommand? UnionQuery { get; }
+
+    /// <summary>The kind of set operation applied to <see cref="UnionQuery"/>.</summary>
+    internal UnionType UnionType { get; }
+
+    /// <summary>The common table expressions declared by the command, or <see langword="null"/>.</summary>
+    internal IReadOnlyList<CteDefinition>? Ctes { get; }
+
     /// <summary>Captures the canonical roots of <paramref name="command"/> without allocating.</summary>
     /// <param name="command">The prepared command whose roots are captured.</param>
     /// <returns>The value snapshot the identity writer and the renderer both consume.</returns>
@@ -109,5 +134,10 @@ internal readonly struct QueryIrCommand
             command.PreparedHaving,
             command.EffectiveHaving,
             command.EffectiveHavingMode,
-            command.EffectiveGroupingKeys);
+            command.EffectiveGroupingKeys,
+            command.Sorting,
+            command.Windows,
+            command.UnionQuery,
+            command.UnionType,
+            command.Ctes);
 }

@@ -243,7 +243,7 @@ public partial class QueryCommand
 
             if (!WriteLimitBy(writer, cmd.LimitBy)
                 || !WriteDistinctOn(writer, cmd.DistinctOn)
-                || !WriteWindows(writer, cmd.Windows))
+                || !WriteWindows(writer, ir.Windows))
                 return false;
 
             writer.AddObject(cmd.TableSample);
@@ -293,7 +293,7 @@ public partial class QueryCommand
 
             writer.AddBool(cmd.DefaultOnEmpty);
             writer.AddBool(cmd.SingleScalar);
-            writer.AddEnum(cmd.UnionType);
+            writer.AddEnum(ir.UnionType);
 
             if (!WriteFrom(writer, ir.From, depth)
                 || !WriteSelectList(writer, ir.Projection)
@@ -304,17 +304,17 @@ public partial class QueryCommand
             writer.AddObject(cmd.Prep?.WhereValueListShape);
 
             if (!WriteJoins(writer, ir.Joins, depth)
-                || !WriteSorting(writer, cmd.Sorting)
+                || !WriteSorting(writer, ir.Sorting)
                 || !WriteSelectList(writer, ir.GroupingList)
                 || !writer.WriteExpressionRoot(ir.Having))
                 return false;
 
             // The set-operation operand is a full plan key of its own: the legacy comparison calls
             // Equals (with CTEs included) for it regardless of the enclosing includeCtes flag.
-            if (!WriteNestedCommand(writer, cmd.UnionQuery, includeCtes: true, depth))
+            if (!WriteNestedCommand(writer, ir.UnionQuery, includeCtes: true, depth))
                 return false;
 
-            if (includeCtes && !WriteCtes(writer, cmd.Ctes, depth))
+            if (includeCtes && !WriteCtes(writer, ir.Ctes, depth))
                 return false;
 
             if (!WriteStringList(writer, cmd.Hints))

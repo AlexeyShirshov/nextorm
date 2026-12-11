@@ -1,7 +1,7 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
-**Статус:** 4b.3 (SQL из IR: source/joins, grouping, HAVING, PREWHERE) — реализован. Следующий
-срез — 4b.4 (window, CTE, union, sorting, paging, eager loading).
+**Статус:** 4b.4 (SQL из IR: sorting, windows, union, CTE) — реализован. Следующий срез — 4b.5
+(paging, eager loading, DML, provider-specific).
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -174,7 +174,9 @@ IR пишет эту структуру в поток: member-symbol + owner typ
    `IrProjectionWhereDifferentialTests`: 12 projection/WHERE-форм, detached-view после замены полей
    команды, однократное чтение захвата через IR-путь и неизменность packed-потока после рендера.
    4b.3 добавил `IrJoinGroupHavingDifferentialTests`: join/left join/derived source, group/having,
-   PREWHERE, detached-view для from/joins/grouping/having и packed-поток.
+   PREWHERE, detached-view для from/joins/grouping/having и packed-поток. 4b.4 добавил
+   `IrSortingWindowUnionCteDifferentialTests`: sorting/window/union/CTE, detached-view для каждого
+   корня и packed-поток.
 4. **Финальное состояние:** после удаления legacy-рендера форма физически не может отрендериться
    без IR. Это архитектурная гарантия, а не договорённость.
 
@@ -186,7 +188,8 @@ IR пишет эту структуру в поток: member-symbol + owner typ
 | 4b.1 | тотальный кодек: captured command, non-immutable constants, components; расширение differential-корпуса | реализован |
 | 4b.2 | SQL из IR: projection + WHERE, byte-identical differential | реализован |
 | 4b.3 | SQL из IR: source/joins, grouping, HAVING, PREWHERE, byte-identical differential | реализован |
-| 4b.4+ | window, CTE, union, sorting, paging, eager loading, DML, provider-specific | следующий |
+| 4b.4 | SQL из IR: sorting, windows, union, CTE, byte-identical differential | реализован |
+| 4b.5+ | paging, eager loading, DML, provider-specific | следующий |
 | 4c | удаление legacy comparer/recipe/ExtractParams и старого expression-рендера; закрытие 3d | — |
 
 ## 8. 4b.2. SQL из IR: projection + WHERE
@@ -256,6 +259,33 @@ render не могут разойтись в том, какие узлы они 
   detached-view после очистки `PreparedPreWhere`;
 - `RenderingThroughTheIr_ShouldNotMutateThePackedShape` — рендер не переписывает identity-поток.
 
-**Границы среза.** Sorting, window, CTE/union, paging, eager loading, DML и provider-specific
-клаузы пока читают поля команды — это 4b.4+. `ValidateGroupingId` читает поля команды как
-валидация, не как render-вход.
+**Границы среза.** В 4b.3 sorting, window, CTE/union, paging, eager loading, DML и provider-specific
+клаузы ещё читали поля команды; 4b.4 перевёл sorting/window/union/CTE на view (см. §10).
+`ValidateGroupingId` читает поля команды как валидация, не как render-вход.
+
+## 10. 4b.4. SQL из IR: sorting, windows, union, CTE
+
+**Модель.** View расширен корнями `Sorting` (`Sorting[]?`), `Windows`
+(`IReadOnlyList<WindowDefinition>?`), `UnionQuery` (`QueryCommand?`) и `UnionType`, а также
+`Ctes` (`IReadOnlyList<CteDefinition>?`). Set-operation операнд и CTE-тела — вложенные
+prepared-команды: их SQL рендерится через собственный `MakeSelect`, который захватывает
+собственный view; внешний view отвечает только за то, какой узел и какой тип операции рендерится.
+
+**Рендер.** `SqlBuilder.MakeSelectCore` читает `WITH`, `WINDOW`, `UNION`/`INTERSECT`/`EXCEPT`
+(включая тип операции) и `ORDER BY` из view; per-parent rank expression берёт sorting из
+`ir.Sorting`. `PreparedShapeIdentity.WriteCommand` пишет те же `ir.Sorting`/`ir.Windows`/
+`ir.UnionQuery`/`ir.UnionType`/`ir.Ctes`.
+
+**Differential.** `IrSortingWindowUnionCteDifferentialTests` (4/4):
+
+- `SortingWindowUnionCteCorpus_ShouldRenderByteIdenticallyFromIrAndCommand` — multi-key sorting,
+  explicit NULL placement, named window, union и CTE; byte-identical SQL и parameter layout;
+- `DetachedIr_ShouldDriveSortingWindowsUnionAndCteAfterCommandMutation` — после `SetSorting(null)`,
+  `SetWindows(null)`, `ClearUnion()` и замены `Ctes` на same-name список захваченный view
+  продолжает рендерить исходный IR, свежий захват видит замену;
+- `RepeatedCapture_ShouldBeReadOnceThroughTheSortingIrPath` — контракт phase 4a для captured члена
+  в sort key;
+- `RenderingThroughTheIr_ShouldNotMutateThePackedShape` — рендер не переписывает identity-поток.
+
+**Границы среза.** Paging, eager loading, DML и provider-specific клаузы пока читают поля команды —
+это 4b.5+. `ValidateGroupingId` читает поля команды как валидация, не как render-вход.

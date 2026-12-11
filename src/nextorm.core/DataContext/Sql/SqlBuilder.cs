@@ -106,7 +106,7 @@ internal readonly struct SqlBuilder
         var from = ir.From;
         // A command whose declarations were hoisted into the enclosing statement's top-level WITH must
         // not emit a WITH of its own (see CteHoister); only the root of the render emits it.
-        var ctes = _ctx.SuppressCtes ? null : cmd.Ctes;
+        var ctes = _ctx.SuppressCtes ? null : ir.Ctes;
 
         // Unsupported ClickHouse ON null predicates are refused here, at the earliest point of the
         // render that sees this command's join tree and before the first SQL character is written.
@@ -475,7 +475,7 @@ internal readonly struct SqlBuilder
                     SqlSourceRenderer.MakeWhere(in _ctx, sqlBuilder, entityType, effUnchangedHaving, 0, dontNeedAlias, root);
                 }
 
-                var windows = cmd.Windows;
+                var windows = ir.Windows;
                 if (windows is { Count: > 0 })
                 {
                     if (!_ctx.Dialect.SupportsNamedWindows)
@@ -496,14 +496,14 @@ internal readonly struct SqlBuilder
                         sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" window ")).Append(string.Join(", ", renderedWindows!));
                 }
 
-                if (cmd.UnionQuery is not null)
+                if (ir.UnionQuery is not null)
                 {
-                    if (cmd.UnionType is UnionType.IntersectAll or UnionType.ExceptAll && !_ctx.Dialect.SupportsIntersectExceptAll)
-                        throw new NotSupportedException($"The {cmd.UnionType} set operation is not supported by this SQL dialect");
+                    if (ir.UnionType is UnionType.IntersectAll or UnionType.ExceptAll && !_ctx.Dialect.SupportsIntersectExceptAll)
+                        throw new NotSupportedException($"The {ir.UnionType} set operation is not supported by this SQL dialect");
 
                     if (!_ctx.ParamMode)
                     {
-                        sqlBuilder!.Append(SqlText.NewLine).Append(cmd.UnionType switch
+                        sqlBuilder!.Append(SqlText.NewLine).Append(ir.UnionType switch
                         {
                             UnionType.Distinct => Kw(" union "),
                             UnionType.All => Kw(" union all "),
@@ -511,16 +511,16 @@ internal readonly struct SqlBuilder
                             UnionType.IntersectAll => Kw(" intersect all "),
                             UnionType.Except => Kw(" except "),
                             UnionType.ExceptAll => Kw(" except all "),
-                            _ => throw new NotSupportedException(cmd.UnionType.ToString("G"))
+                            _ => throw new NotSupportedException(ir.UnionType.ToString("G"))
                         }).Append(SqlText.NewLine);
                     }
 
                     var builder = new SqlBuilder(_ctx with { AliasProvider = new DefaultAliasProvider() });
-                    var sql = builder.MakeSelect(cmd.UnionQuery);
+                    var sql = builder.MakeSelect(ir.UnionQuery);
                     if (!_ctx.ParamMode) sqlBuilder!.Append(sql);
                 }
 
-                var sortingList = cmd.Sorting;
+                var sortingList = ir.Sorting;
                 if (sortingList is not null)
                 {
                     EnsureNullPlacementIsRenderable(cmd, sortingList);
@@ -987,7 +987,7 @@ internal readonly struct SqlBuilder
     private string MakePerParentRankExpression(QueryCommand cmd, in QueryIrCommand ir, Type entityType, string rankColumn)
     {
         var partition = cmd.PerParentPartitionColumns ?? [];
-        var sorting = cmd.Sorting ?? [];
+        var sorting = ir.Sorting ?? [];
 
         // Shape validation is mode-independent, so it runs before and regardless of whether a SQL string
         // is being built (it must also hold in the parameter pass). A partition key is mandatory: without
