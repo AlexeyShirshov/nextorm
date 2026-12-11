@@ -143,6 +143,47 @@ public sealed class ShardQuery<TEntity>
     public TEntity[] Single() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
         static query => query.Single(), static (context, query) => context.PrepareTerminal(query.ToParentCommand(), CancellationToken.None, null),
         static (context, plan, grant) => context.ReadAuthorizedSingle(plan, grant));
+
+    /// <summary>Prepares this fan-out for repeated buffered execution through compatible contexts.</summary>
+    /// <returns>
+    /// A prepared fan-out over the same fixed ordered bucket set. Preparation freezes the query shape
+    /// and the bucket sequence, not the preparing context: each execution resolves current routing
+    /// through the context it is handed, binds its own positional values
+    /// (<c>SqlFunctions.Parameter(index)</c> placeholders) to every bucket, and chooses the terminal
+    /// (list, array, count, existence, streaming, first or single) at execution; the count, existence,
+    /// first and single plans are built at their first use through the handle; the stored templates are
+    /// detached from the preparing context.
+    /// </returns>
+    public PreparedShardQuery<TEntity> PrepareBuffered()
+    {
+        var context = (DataContext)_source.DataProvider;
+        var templates = new QueryCommand<TEntity>[_buckets.Count];
+        var countTemplates = new QueryCommand<int>[_buckets.Count];
+        var anyTemplates = new QueryCommand[_buckets.Count];
+        var firstTemplates = new QueryCommand<TEntity>[_buckets.Count];
+        var singleTemplates = new QueryCommand<TEntity>[_buckets.Count];
+        for (var i = 0; i < templates.Length; i++)
+        {
+            var scoped = ShardQueryExecution.Scoped(_source, _buckets[i]);
+            templates[i] = scoped.ToParentCommand();
+            templates[i].DataContext = null;
+            countTemplates[i] = ShardQueryExecution.DetachCountTemplate(scoped);
+            anyTemplates[i] = ShardQueryExecution.DetachAnyTemplate(scoped);
+            firstTemplates[i] = ShardQueryExecution.DetachFirstTemplate(scoped);
+            singleTemplates[i] = ShardQueryExecution.DetachSingleTemplate(scoped);
+        }
+
+        return new PreparedShardQuery<TEntity>(new PreparedShardQueryCore<TEntity, TEntity>(
+            templates,
+            countTemplates,
+            anyTemplates,
+            [.. _buckets],
+            _parallelism,
+            PlanDialectIdentity.For(context),
+            PreparedShardQueryCore<TEntity, TEntity>.MappingFingerprint(context),
+            firstTemplates,
+            singleTemplates));
+    }
 }
 
 /// <summary>
@@ -253,4 +294,38 @@ public sealed class ShardQuery<TEntity, TResult>
     public bool[] Any() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
         static query => query.Any(), static (_, query) => EntityBuilderExtensions.PrepareAnyInvocation(query, [], CancellationToken.None),
         static (context, plan, grant) => context.ReadAuthorizedScalar(plan, grant));
+
+    /// <summary>Prepares this fan-out for repeated buffered execution through compatible contexts.</summary>
+    /// <returns>
+    /// A prepared fan-out over the same fixed ordered bucket set. Preparation freezes the query shape
+    /// and the bucket sequence, not the preparing context: each execution resolves current routing
+    /// through the context it is handed, binds its own positional values
+    /// (<c>SqlFunctions.Parameter(index)</c> placeholders) to every bucket, and chooses the terminal
+    /// (list, array, count, existence or streaming) at execution; the count and existence plans are built at
+    /// their first use through the handle; the stored templates are detached from the preparing context.
+    /// </returns>
+    public PreparedShardQuery<TEntity, TResult> PrepareBuffered()
+    {
+        var context = (DataContext)_source.DataProvider;
+        var templates = new QueryCommand<TResult>[_buckets.Count];
+        var countTemplates = new QueryCommand<int>[_buckets.Count];
+        var anyTemplates = new QueryCommand[_buckets.Count];
+        for (var i = 0; i < templates.Length; i++)
+        {
+            var scoped = ShardQueryExecution.Scoped(_source, _buckets[i]);
+            templates[i] = scoped.Select(_selector);
+            templates[i].DataContext = null;
+            countTemplates[i] = ShardQueryExecution.DetachCountTemplate(scoped);
+            anyTemplates[i] = ShardQueryExecution.DetachAnyTemplate(scoped);
+        }
+
+        return new PreparedShardQuery<TEntity, TResult>(new PreparedShardQueryCore<TEntity, TResult>(
+            templates,
+            countTemplates,
+            anyTemplates,
+            [.. _buckets],
+            _parallelism,
+            PlanDialectIdentity.For(context),
+            PreparedShardQueryCore<TEntity, TResult>.MappingFingerprint(context)));
+    }
 }

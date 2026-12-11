@@ -413,6 +413,80 @@ Order[] first = context.From<Order>().AcrossBuckets().OrderBy(order => order.Id)
 result one vector at a time in bucket order, sequentially, so a large fan-out does not have to
 materialize every bucket at once.
 
+### Prepare the fan-out once and reuse it
+
+`PrepareBuffered()` freezes the query shape and the ordered bucket set of a buffered fan-out. The
+prepared handle does not keep the context that created it: execute it through any context with a
+compatible provider/dialect and an equivalent mapping for the entity, with fresh positional values
+on every call:
+
+```csharp
+var prepared = context.From<Order>()
+    .AcrossBuckets()
+    .Where(order => order.Total > SqlFunctions.Parameter<decimal>(0))
+    .Select(order => order.Total)
+    .PrepareBuffered();
+
+context.Dispose();
+
+List<decimal>[] rows = prepared.ToList(otherContext, 100m);          // one value set for every bucket
+List<decimal>[] more = await prepared.ToListAsync(otherContext, cancellationToken, 200m);
+decimal[][] arrays = prepared.ToArray(otherContext, 100m);            // the same rows, one array per bucket
+decimal[][] moreArrays = await prepared.ToArrayAsync(otherContext, cancellationToken, 200m);
+int[] counts = prepared.Count(otherContext, 100m);                    // one server-side count per bucket
+int[] moreCounts = await prepared.CountAsync(otherContext, cancellationToken, 200m);
+bool[] any = prepared.Any(otherContext, 100m);                        // one server-side existence per bucket
+bool[] moreAny = await prepared.AnyAsync(otherContext, cancellationToken, 300m);
+await foreach (var vector in prepared.AsAsyncEnumerable(otherContext, cancellationToken, 100m))
+{
+    // vector holds one bucket's rows (empty for an empty bucket), in fixed bucket order
+}
+```
+
+The entity facade (without `Select`) also exposes the cardinality terminals `First` and `Single`,
+selected at execution on the same handle — one row per bucket, bounded on the server exactly like
+the ordinary terminals:
+
+```csharp
+var preparedEntities = context.From<Order>()
+    .AcrossBuckets()
+    .Where(order => order.Total > SqlFunctions.Parameter<decimal>(0))
+    .PrepareBuffered();
+
+Order[] firsts = preparedEntities.First(otherContext, 100m);    // the first matching row of every bucket
+Order[] singles = preparedEntities.Single(otherContext, 200m);  // the only matching row of every bucket
+```
+
+A bucket with no matching row fails `First`, and a bucket with zero or more than one matching row
+fails `Single`; the whole call throws, just as the immediate `ShardQuery<TEntity>` terminals do —
+there is no partial result.
+
+Results keep the supplied bucket order, including empty buckets, and the ordinary batching
+applies: on a batch-eligible shape each participating shard connection receives one send per
+invocation. A context whose provider/dialect differs, or whose effective mapping for the entity
+cannot be established as equivalent, is refused with `InvalidOperationException` before any SQL
+reaches a shard.
+
+The terminal is chosen at execution, on the same handle: `Count → ToList → Count` returns the
+count of the second call for its own values, not a stale result of the first. `ToArray`/`ToArrayAsync`
+are the array form of the buffered list (empty buckets stay empty arrays), and `Any`/`AnyAsync`
+return one server-side existence result per bucket — `false` for an empty bucket — without
+materializing the rows. `AsAsyncEnumerable` streams the rows the same way the ordinary terminal
+does: one vector per bucket, sequentially in the fixed bucket order including empty vectors,
+never one flattened stream of rows. Streaming is not batched: like ordinary `AsAsyncEnumerable`,
+it executes one bucket at a time on that bucket's current connection and yields its vector
+before moving to the next bucket, so stopping an enumeration early does not run the buckets it
+never reached. The count, existence, first and single shapes are built at their first use through
+the handle and reused while they stay compatible — preparing the fan-out does not build shapes for
+terminals that are never called. Ownership is re-resolved on every invocation, so when a bucket's
+owner changes between runs the same handle regroups the buckets by their current connections
+without re-preparing. Concurrent calls through separate compatible contexts may overlap; each
+call applies its own values, routing and access checks. The prepared surface currently exposes
+the buffered list (`ToList`/`ToListAsync`), its array form (`ToArray`/`ToArrayAsync`), count
+(`Count`/`CountAsync`), existence (`Any`/`AnyAsync`) and streaming (`AsAsyncEnumerable`)
+terminals on both facades, plus `First` and `Single` on the entity facade; the other terminals
+stay on the immediate `ShardQuery` API.
+
 ### Read selected buckets or run a manual variant batch
 
 Use a SQLite context for these calls. If buckets 3 and 5 resolve to one connection, select just

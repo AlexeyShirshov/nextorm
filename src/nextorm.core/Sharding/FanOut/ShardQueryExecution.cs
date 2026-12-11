@@ -81,6 +81,55 @@ internal static class ShardQueryExecution
         return results;
     }
 
+    // Builds the per-bucket count command shape for a prepared handle and detaches it from the
+    // preparing context before the handle retains it: the stored template must not reference the
+    // origin context (the executing context is bound by the per-invocation clone).
+    internal static QueryCommand<int> DetachCountTemplate<TEntity>(EntityBuilder<TEntity> scoped)
+    {
+        var command = scoped.SelectParent(static _ => SqlFunctions.Sql.count());
+        command.SingleRow = true;
+        command.DataContext = null;
+        return command;
+    }
+
+    // Builds the per-bucket EXISTS subquery shape for a prepared handle and detaches it from the
+    // preparing context before the handle retains it, mirroring DetachCountTemplate. Only the
+    // inner subquery command is stored: the EXISTS outer command is built fresh on the executing
+    // context per invocation (exactly like the ordinary scoped Any builds it per call), because
+    // preparation of the inner subquery requires a bound context while the stored template must
+    // not retain the preparing one.
+    internal static QueryCommand DetachAnyTemplate<TEntity>(EntityBuilder<TEntity> scoped)
+    {
+        var cmd = scoped.ToParentCommand();
+        cmd.IgnoreColumns = true;
+        cmd.DataContext = null;
+        return cmd;
+    }
+
+    // Builds the per-bucket First command shape for a prepared handle and detaches it from the
+    // preparing context before the handle retains it, mirroring the ordinary cardinality
+    // preparation of QueryCommand.First (at most one row requested).
+    internal static QueryCommand<TEntity> DetachFirstTemplate<TEntity>(EntityBuilder<TEntity> scoped)
+    {
+        var command = scoped.ToParentCommand();
+        command.Paging.Limit = command.Paging.Limit > 0 ? Math.Min(command.Paging.Limit, 1) : 1;
+        command.SingleRow = true;
+        command.DataContext = null;
+        return command;
+    }
+
+    // Builds the per-bucket Single command shape for a prepared handle and detaches it from the
+    // preparing context before the handle retains it, mirroring the ordinary cardinality
+    // preparation of QueryCommand.Single (at most two rows requested, enough to tell zero, one
+    // and more than one apart at execution time).
+    internal static QueryCommand<TEntity> DetachSingleTemplate<TEntity>(EntityBuilder<TEntity> scoped)
+    {
+        var command = scoped.ToParentCommand();
+        command.Paging.Limit = command.Paging.Limit > 0 ? Math.Min(command.Paging.Limit, 2) : 2;
+        command.DataContext = null;
+        return command;
+    }
+
     internal static IPreparedQueryCommand<int> PrepareCount<TEntity>(DataContext context, EntityBuilder<TEntity> builder)
     {
         var command = builder.SelectParent(static _ => SqlFunctions.Sql.count());
@@ -271,7 +320,7 @@ internal static class ShardQueryExecution
     internal static int DegreeOfParallelism(int? parallelism, int shardCount)
         => Math.Clamp(parallelism ?? shardCount, 1, Math.Max(1, shardCount));
 
-    private static List<List<(int Bucket, int Position)>> BucketsByShard(
+    internal static List<List<(int Bucket, int Position)>> BucketsByShard(
         IReadOnlyList<int> buckets,
         IReadOnlyDictionary<int, string> bucketOwners)
     {
