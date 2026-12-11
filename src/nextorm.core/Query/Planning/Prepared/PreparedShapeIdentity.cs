@@ -225,11 +225,6 @@ public partial class QueryCommand
 
         private static bool WriteCommand(ShapeTokenWriter writer, QueryCommand cmd, bool includeCtes, int depth)
         {
-            // Guards a pathological nested graph; the legacy comparer has no depth limit, so a deeper
-            // graph simply keeps the legacy route.
-            if (depth > 8)
-                return false;
-
             writer.AddType(cmd.EntityType);
             writer.AddType(cmd.RouteEntityType);
             writer.AddText(cmd.MappingVariant.Key);
@@ -410,10 +405,13 @@ public partial class QueryCommand
 
         private static bool WriteDouble(ShapeTokenWriter writer, double value)
         {
-            // The legacy comparison uses == / !=, so NaN never matches itself. The stream cannot express
-            // that, so such a graph falls back to the legacy route.
+            // The legacy comparison uses == / !=, so NaN never matches itself. The token stream encodes
+            // that with a never-equal marker instead of falling back to the legacy route.
             if (double.IsNaN(value))
-                return false;
+            {
+                writer.AddNeverEqual();
+                return true;
+            }
 
             writer.AddDouble(value);
             return true;

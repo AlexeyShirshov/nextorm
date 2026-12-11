@@ -371,9 +371,6 @@ public partial class QueryCommand
 
         static void Clear(QueryCommand command, int depth)
         {
-            if (depth > 8)
-                return;
-
             // Opaque prepared descriptors are not IR-representable; such a key never reaches here.
             if (command.Prep?.PreparedComponents is { Count: > 0 })
                 return;
@@ -442,8 +439,6 @@ public partial class QueryCommand
         static void ClearNested(QueryCommand command, int depth)
         {
             Clear(command, depth);
-            if (depth > 8)
-                return;
 
             // A nested body is part of the top-level key only through the IR stream; its metadata is not
             // part of the public key surface of the root command, so it can be released entirely.

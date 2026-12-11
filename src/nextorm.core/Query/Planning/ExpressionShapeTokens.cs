@@ -32,6 +32,11 @@ internal enum RawShapeTokenKind : byte
     Scalar64,
     /// <summary>A <see cref="double"/> compared with <c>==</c> semantics (canonical zero; no NaN).</summary>
     Double,
+    /// <summary>
+    /// A <see cref="double"/> value that never equals any other token, including itself. Encodes the
+    /// legacy <c>==</c> comparison of NaN fields without falling back to the legacy plan comparer.
+    /// </summary>
+    NeverEqual,
     /// <summary>A string, compared by value.</summary>
     Text,
     /// <summary>A CLR <see cref="Type"/>, compared by identity.</summary>
@@ -82,6 +87,11 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
     public bool Equals(RawShapeToken other)
     {
         if (Kind != other.Kind)
+            return false;
+
+        // NaN fields compare with == in the legacy comparer, so they never match. The token keeps that
+        // semantic without sending the whole graph to the legacy fallback.
+        if (Kind == RawShapeTokenKind.NeverEqual)
             return false;
 
         return Kind switch
@@ -597,6 +607,9 @@ internal sealed class ShapeTokenWriter
     public void AddDouble(double value)
         => Add(RawShapeTokenKind.Double, null,
             value == 0d ? 0 : BitConverter.DoubleToInt64Bits(value));
+
+    /// <summary>Adds the "never equal" marker for a NaN <see cref="double"/> field.</summary>
+    public void AddNeverEqual() => Add(RawShapeTokenKind.NeverEqual);
 
     public void AddNullableDouble(double? value)
     {

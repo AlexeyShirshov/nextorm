@@ -8,7 +8,7 @@ phase 3–4 утверждены пользователем и зафиксир�
 строго ≤ базы `fb61fea0`, native time ratio ≤ 1.05). Phase 3 (normal route → IR) завершён: срезы 3a
 (prepared-command IR + test-only differential), 3b (packed IR-ключ + skeleton) и 3c (binding из
 слотов на normal-маршруте) реализованы. Phase 4 идёт: срез 4a (значения захватов на miss читаются
-один раз за исполнение) реализован. Evidence — в §10.
+один раз за исполнение) и 4b.0 (инвентарь единого IR, NaN/глубина) реализованы. Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -290,13 +290,19 @@ bind-hits/rejects обоих маршрутов.
 **Порядок:** 3a → (решение 3b) → 3b → 3c → 3d. Каждый срез обязан пройти gates §7 до следующего;
 3a test-only и на production-гейты не влияет, 3b — первый production-срез.
 
-### Phase 4 — SQL из IR
+### Phase 4 — единый IR и SQL из него
 
-- `SqlBuilder`/`QueryPreparer` рендерера потребляют IR, а не `LambdaExpression`.
-- Miss не извлекает параметры повторно: значения из анализа передаются в layout/rendering.
+IR один: канонический prepared-command граф. Он же — ключ равенства (hash + structural equality),
+он же — вход SQL-рендера; `PackedShapeTokens` — его сериализация, а не второй IR. Грамматика IR
+выводится из рендерера: всё, что читает `SqlBuilder`/`SqlSourceRenderer`, обязано быть в IR.
+Инвентарь expression-форм, трансляторов, command-level форм и реестр fallback'ов —
+в [issue-459-ir-grammar.md](issue-459-ir-grammar.md).
+
+- Miss рендерит из того же графа; значения захватов приходят из слотов, а не из повторного чтения closure.
 - Миграция по формам: projection, join, correlated subquery, group/having, window, CTE, union,
   paging, eager loading, DML, provider-specific functions.
-- После полной миграции удаляются `ExtractParams`, `ParamRefreshRecipe`, старые ветви сравнения.
+- После полной миграции удаляются `ExtractParams`, `ParamRefreshRecipe`, `QueryPlanEqualityComparer`
+  и старый expression-рендер; 3d становится завершением 4c.
 
 **4a. Значения захватов на miss — реализован.** Рендер cacheable normal-запроса получает
 render-local `CapturedValueCache`; первое появление захваченного scalar-члена вычисляет его один раз,
@@ -312,6 +318,19 @@ render-local `CapturedValueCache`; первое появление захвач�
 и чтения вне `MemberTranslator`-пути параметров кэшем не покрыты. SQL-текст на этом срезе ещё
 рендерится из prepared-выражений; 4a закрывает только value-половину phase 4, SQL-миграция форм —
 4b+.
+
+**4b.0. Инвентарь и схема — реализован.** Единый IR зафиксирован как канонический prepared-command
+граф; `PackedShapeTokens` — его сериализация. Добавлен машинный инвентарь форм рендерера:
+reflection-guard `IrRendererInventoryTests` перечисляет все overrides `BaseExpressionVisitor`
+(`VisitBinary`, `VisitConditional`, `VisitConstant`, `VisitIndex`, `VisitLambda`, `VisitMember`,
+`VisitMethodCall`, `VisitNew`, `VisitParameter`, `VisitSwitch`, `VisitTypeBinary`, `VisitUnary`) и
+все entry-трансляторы method/member-цепочек; новый override или транслятор без записи в инвентаре
+валит тест. Инвентарь и реестр fallback'ов — в [issue-459-ir-grammar.md](issue-459-ir-grammar.md).
+Первые срезы тотализации: NaN `double`-поля кодируются токеном `NeverEqual` (семантика `==`, как в
+legacy; hit никогда не происходит) вместо fallback'а на legacy comparer, лимит глубины вложенных
+команд `> 8` снят и в кодеке, и в skeletonization. Тесты: `NanDoubleField_ShouldBeKeyableAndNeverMatch`,
+`DeepNestedCommand_ShouldBeKeyable`, `IrRendererInventoryTests` 4/4. Остаются fallback'и captured
+`QueryCommand`, non-immutable `ConstantExpression` и opaque `PreparedComponents` — 4b.1.
 
 ### Phase 5 — консолидация
 
@@ -404,7 +423,7 @@ Phase 1 закрывает только native-часть AC; тикет ост�
    seam.
 4. ~~Решение по `QueryPlan.QueryCommand` в 3b.~~ Принято: packed IR + metadata skeleton, §5.
 
-## 10. Evidence phase 1–4a
+## 10. Evidence phase 1–4b.0
 
 Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
 Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`,
@@ -579,3 +598,29 @@ phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase
 - **Phase 4a — raw warm path:** `--issue319-prep-probe` S1/S2/S5 точно совпадают с 3c:
   Cte 9 256 / 9 256 / 12 008, RecursiveCte 10 904 / 10 904 / 14 088, Except 4 440 / 4 440 / 5 984
   B/query; raw-маршрут 4a не затрагивает.
+- **Phase 4b.0 — единый IR и инвентарь:** `docs/specs/design/issue-459-ir-grammar.md` фиксирует
+  один IR (канонический prepared-command граф; packed-поток — сериализация), инвентарь 12
+  expression-overrides, method/member-трансляторов и command-level форм. `IrRendererInventoryTests`
+  4/4: reflection-guard по overrides `BaseExpressionVisitor`, по `TryTranslate(BaseExpressionVisitor,
+  MethodCallExpression)` и по `TryTranslate(BaseExpressionVisitor, MemberExpression)`, плюс
+  writer-тест на каждый поддерживаемый node kind. Новый override/транслятор без записи в инвентаре
+  валит тест.
+- **Phase 4b.0 — NaN:** `WriteDouble` больше не возвращает `not keyable`; NaN кодируется токеном
+  `RawShapeTokenKind.NeverEqual`, `RawShapeToken.Equals` для него всегда `false` (семантика `==`
+  legacy comparer'а). `NanDoubleField_ShouldBeKeyableAndNeverMatch`: `Capture` возвращает shape,
+  `Matches` двух NaN-форм — `false`. Поведение кэша сохранено: NaN-план, как и раньше, не переиспользуется.
+- **Phase 4b.0 — глубина:** лимит `depth > 8` снят в `PreparedShapeIdentity.WriteCommand` и в
+  `SkeletonizeForPreparedKey` (skeleton очищает вложенные тела на любую глубину).
+  `DeepNestedCommand_ShouldBeKeyable`: цепочка из 9 вложенных subquery-источников даёт непустой
+  shape. Остальные fallback'и (captured `QueryCommand`, non-immutable constants, opaque
+  `PreparedComponents`) зафиксированы в реестре §5 grammar-документа и закрываются в 4b.1.
+- **Phase 4b.0 — warm allocations (Release, `--issue319-targets`, median):** `A3_plan_hit` 3 288 =
+  база 3 288; `W2_plan_hit` 4 088 < 4 408; `G1_plan_hit` 5 320 < 5 640; `P1_plan_hit` 6 464 < 6 672.
+  Hit-путь 4b.0 не меняет.
+- **Phase 4b.0 — cache memory (Release, `--issue459-cache-memory`):** stored IR key 258 376 B
+  (2 583.8 B/plan) и 264 392 B (2 643.9 B/plan) против базы 276 576 B (2 765.8 B/plan) — ниже
+  базы; 4a дал 256 168 B. Разброс — GC/шум измерения, strict-гейт ≤ базы выполнен.
+- **Phase 4b.0 — native warm-hit (`SqliteBenchmarkAny.Nextorm_Cached`):** аллокации 175.81/175.82 KB
+  идентичны 4a; временные прогоны 8.934/5.962 ms сняты при внешней нагрузке (параллельные
+  `csc`/MSBuild/`du`), поэтому для time-гейта требуется повтор в спокойном окне. Код-путь 4b.0
+  native warm-hit не меняет (`NeverEqual`/depth не срабатывают на обычной форме).

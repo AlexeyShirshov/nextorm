@@ -160,4 +160,41 @@ public sealed class PreparedShapeDifferentialTests
                 .GroupBy(x => x.Id % 2)
                 .Select(x => new { x.Id, Count = SqlFunctions.Sql.count() }));
     }
+
+    // --- totalization slices --------------------------------------------------------------------
+
+    [Fact]
+    public void NanDoubleField_ShouldBeKeyableAndNeverMatch()
+    {
+        using var ctx = CreateSqlServerContext();
+        var left = ctx.From<SimpleEntity>().Select(x => x.Id);
+        left.SampleRatio = double.NaN;
+        var right = ctx.From<SimpleEntity>().Select(x => x.Id);
+        right.SampleRatio = double.NaN;
+
+        left.PrepareCommand(false, TestContext.Current.CancellationToken);
+        right.PrepareCommand(false, TestContext.Current.CancellationToken);
+
+        var leftShape = QueryCommand.PreparedShape.Capture(left);
+        var rightShape = QueryCommand.PreparedShape.Capture(right);
+
+        leftShape.Should().NotBeNull("NaN is encoded by the never-equal token instead of the legacy fallback");
+        rightShape.Should().NotBeNull();
+        leftShape!.Matches(rightShape).Should().BeFalse(
+            "the legacy comparer compares NaN fields with ==, so two NaN shapes never match");
+    }
+
+    [Fact]
+    public void DeepNestedCommand_ShouldBeKeyable()
+    {
+        using var ctx = CreateSqlServerContext();
+        QueryCommand<int> command = ctx.From<SimpleEntity>().Select(x => x.Id);
+        for (var i = 0; i < 9; i++)
+            command = ctx.From(command).Select(x => x + 1);
+
+        command.PrepareCommand(false, TestContext.Current.CancellationToken);
+
+        var shape = QueryCommand.PreparedShape.Capture(command);
+        shape.Should().NotBeNull("the IR has no depth limit; the legacy comparer has none either");
+    }
 }
