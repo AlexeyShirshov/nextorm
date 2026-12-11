@@ -5,9 +5,10 @@
 коммитом `6841baeb`; phase 2c (значения и invocation-слоты raw-маршрута) — коммитом `ba5521de`;
 phase 2d (удаление legacy-oracle) — коммитом `fb61fea0`. Phase 2 завершён; числовые пороги
 phase 3–4 утверждены пользователем и зафиксированы в §7 (warm allocations, cold miss и cache memory —
-строго ≤ базы `fb61fea0`, native time ratio ≤ 1.05). Phase 3 (normal route → IR) идёт: срезы 3a
+строго ≤ базы `fb61fea0`, native time ratio ≤ 1.05). Phase 3 (normal route → IR) завершён: срезы 3a
 (prepared-command IR + test-only differential), 3b (packed IR-ключ + skeleton) и 3c (binding из
-слотов на normal-маршруте) реализованы. Evidence — в §10.
+слотов на normal-маршруте) реализованы. Phase 4 идёт: срез 4a (значения захватов на miss читаются
+один раз за исполнение) реализован. Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -297,6 +298,21 @@ bind-hits/rejects обоих маршрутов.
   paging, eager loading, DML, provider-specific functions.
 - После полной миграции удаляются `ExtractParams`, `ParamRefreshRecipe`, старые ветви сравнения.
 
+**4a. Значения захватов на miss — реализован.** Рендер cacheable normal-запроса получает
+render-local `CapturedValueCache`; первое появление захваченного scalar-члена вычисляет его один раз,
+повторные появления того же члена (тот же live closure instance + тот же member path) переиспользуют
+значение. Раньше SQL уже дедуплицировал placeholder по `ExpressionKey`, но саму closure читал на
+каждое появление: `Where(x => x.Id > probe.Threshold && x.Id < probe.Threshold)` давал `Reads=2` при
+одном параметре. Теперь miss исполняет контракт hit-пути «не более одного чтения на исполнение».
+Кэш живёт только внутри одного preparation: thread-static scope входит в `MakeSelect` и
+восстанавливает предыдущий кэш на выходе, поэтому nested render (getter, исполняющий запрос) не
+наследует чужой кэш; в план/команду/`DataContextCache` кэш не попадает. Границы fallback явные:
+`storeInCache:false`, `ExtractParams`, raw-override и non-cacheable команды кэш не создают и
+сохраняют прежнее вычисление на каждое появление; compound/folded-выражения, static/ambient-чтения
+и чтения вне `MemberTranslator`-пути параметров кэшем не покрыты. SQL-текст на этом срезе ещё
+рендерится из prepared-выражений; 4a закрывает только value-половину phase 4, SQL-миграция форм —
+4b+.
+
 ### Phase 5 — консолидация
 
 - Один анализатор и один контракт binding для native/raw/normalized.
@@ -388,11 +404,12 @@ Phase 1 закрывает только native-часть AC; тикет ост�
    seam.
 4. ~~Решение по `QueryPlan.QueryCommand` в 3b.~~ Принято: packed IR + metadata skeleton, §5.
 
-## 10. Evidence phase 1–3c
+## 10. Evidence phase 1–4a
 
 Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
-Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`, phase 3a — в рабочем дереве, phase 3b — в рабочем дереве, phase 3c — в рабочем
-дереве. Тикет #459 остаётся открытым.
+Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`,
+phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase 4a — в рабочем дереве.
+Тикет #459 остаётся открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
@@ -528,3 +545,37 @@ Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — 
 - **Phase 3c — ownership:** буфер probe очищается в `finally` каждого preparation (включая
   in-memory и artifact-пути), generation глобально уникален, поэтому чужой поток/более поздний
   probe/release не могут прочитать чужой closure; кэш и план не удерживают closure.
+- **Phase 4a — correctness:** `CapturedValueCache` (`Visitors/Core/CapturedValueCache.cs`) —
+  render-local кэш захваченных scalar-членов; ключ — live closure instance + member path, значение
+  читается на первом появлении и переиспользуется. Thread-static scope входит в `MakeSelect` и
+  восстанавливает предыдущий кэш на выходе, поэтому nested render не наследует чужой кэш; в
+  план/команду кэш не попадает. Новые тесты `CachedPathCharacterizationTests` 4/4:
+  `RepeatedCapturedMember_OnCachedMiss_ShouldBeEvaluatedExactlyOnce` (было `Reads=2`, стало 1),
+  `RepeatedCapturedMember_InProjection_OnCachedMiss_ShouldBeEvaluatedExactlyOnce` (select-list
+  visitor видит тот же кэш), `DistinctCapturedMembers_OnCachedMiss_ShouldEachBeEvaluatedExactlyOnce`
+  (два разных closure-члена в одной closure дают `Reads=1/1` и значения `[1, 2]`),
+  `RepeatedCapturedMember_OnNoCacheRender_ShouldKeepTheExistingEvaluation` (явная граница fallback:
+  `storeInCache:false` сохраняет прежние `Reads=2`); `CapturedValueCacheScopeTests` 1/1
+  (nested opt-out не наследует внешний кэш, внешний scope восстанавливается). Полные прогоны:
+  core 4487/0/0, sqlite 2414/0/1 (env skip), live SQLite 88/88.
+- **Phase 4a — warm allocations (Release, `--issue319-targets`, median 15 батчей × 10):**
+  `A3_plan_hit` 3 288 = база 3 288; `W2_plan_hit` 4 088 < 4 408; `G1_plan_hit` 5 320 < 5 640;
+  `P1_plan_hit` 6 352 < 6 672. Hit-путь 4a не меняет (кэш создаётся только на cacheable miss).
+- **Phase 4a — cache memory (Release, `--issue459-cache-memory`):** stored IR key 256 168 B
+  (2 561.7 B/plan) против базы 276 576 B (2 765.8 B/plan) — **−7.4 %**, идентично 3c; единичные
+  прогоны дали 258 680/259 224 B (GC-шум), повторные — точное 256 168 B. Кэш 4a render-local и в
+  плане не удерживается.
+- **Phase 4a — cold miss (Release, `Issue319ConstructionDecomposition`,
+  `NEXTORM_BENCH_FULL=1`, interleaved A/A против worktree `issue-459-4a-base` = `5d413a27`):**
+  gated-армы вызывают `Prepare(..., storeInCache:false)`, поэтому кэш 4a в них не создаётся, а
+  scope вырождается в default no-op. Кандидат: Except 23.14 us / 12.76 KB, Intersect 23.77 / 12.76,
+  RecursiveCte 50.09 / 22.85, Cte 76.27 / 23.90; база в том же окне: 22.84 / 12.76, 23.50 / 12.76,
+  49.64 / 22.85, 74.23 / 23.79. Время — в наблюдённом A/A-разбросе (окно с параллельной нагрузкой,
+  база в других прогонах давала 61–82 us на Cte); аллокации Cte 23.79–23.91 у кандидата против
+  23.79–23.87 у базы, т.е. в пределах разброса округления/GC.
+- **Phase 4a — native warm-hit time (`SqliteBenchmarkAny.Nextorm_Cached`, `NEXTORM_BENCH_FULL=1`):**
+  2.746 и 2.725 ms, 175.81 KB; отношение к базе 3c (3.109/3.116 ms) — **0.88/0.87** ≤ 1.05.
+  Native-маршрут 4a не затрагивает.
+- **Phase 4a — raw warm path:** `--issue319-prep-probe` S1/S2/S5 точно совпадают с 3c:
+  Cte 9 256 / 9 256 / 12 008, RecursiveCte 10 904 / 10 904 / 14 088, Except 4 440 / 4 440 / 5 984
+  B/query; raw-маршрут 4a не затрагивает.

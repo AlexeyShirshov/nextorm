@@ -692,7 +692,7 @@ internal static class MemberTranslator
                     && !capturedOwner.GetType().IsValueType)
                 {
                     var parameterName = visitor.Options.ParameterNamePrefix + node.Member.Name;
-                    var value = ValueExpressionAccessor.Evaluate(node, visitor.QueryProvider, visitor.Logger);
+                    var value = visitor.EvaluateCaptured(node);
                     var captured = visitor.TryAddCapturedParameter(parameterName, value, node);
                     visitor.EmitParameter(captured);
 

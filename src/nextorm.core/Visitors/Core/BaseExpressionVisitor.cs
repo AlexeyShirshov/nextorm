@@ -280,6 +280,17 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
         => TypeFacts.UnwrapConvert(operand) is ConditionalExpression or SwitchExpression;
 
     /// <summary>
+    /// Evaluates a captured member through this render's <see cref="CapturedValueCache"/>, so every
+    /// distinct captured member is read at most once per execution. Without a cache (parameter
+    /// extraction, a raw override or a no-cache render) the existing accessor runs unchanged.
+    /// </summary>
+    /// <param name="node">The captured member access to evaluate.</param>
+    internal object? EvaluateCaptured(MemberExpression node)
+        => CapturedValueCache.Current is { } cache
+            ? cache.GetOrEvaluate(node, _queryProvider, _logger)
+            : ValueExpressionAccessor.Evaluate(node, _queryProvider, _logger);
+
+    /// <summary>
     /// Registers a captured local (a closure member access) as a query parameter exactly once per
     /// rendered statement. A repeat occurrence of the same expression does not append a second
     /// <see cref="Parameter"/> (which would emit two identically named placeholders and leave one of

@@ -894,13 +894,22 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         SqlParameterTemplateCapture? capture = null,
         PreparationMetrics? metrics = null,
         bool deferBulkBodyMaterialization = false,
-        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null)
+        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null,
+        CapturedValueCache? capturedValues = null)
     {
         // The single render funnel for cold, warm-miss and prepared-miss renders (including the cached-hit
         // parameter refresh through ExtractParams). A previously prepared command skips re-preparation, so
         // the per-resolution guard cannot see that the bridge metadata was dropped; refuse to render the
         // unfiltered statement instead. A context with no imported-filter expectations is untouched.
         QueryFilterExpectations.EnsureExpectedFiltersPresent(_context);
+
+        // The render-local captured-value cache (or null for a path that keeps the existing evaluation).
+        // Enter/restore makes the scope correct under a nested render triggered by a captured getter.
+        // A plain no-cache render with no active outer cache takes the default no-op scope, so the cold
+        // path pays only a null check.
+        using var capturedScope = capturedValues is not null || CapturedValueCache.Current is not null
+            ? CapturedValueCache.Enter(capturedValues)
+            : default;
 
         using var activity = paramMode ? null : QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
         using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.SqlRender);
@@ -1511,7 +1520,13 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             var @params = new List<Parameter>();
             var aliasProvider = new DefaultAliasProvider();
             var capture = new SqlParameterTemplateCapture();
-            var sql = MakeSelect(queryCommand, false, @params, queryCommand, aliasProvider, sequentialAccess, suppressLobLocator, capture, metrics, deferBulkBodyMaterialization, bulkCteSnapshots);
+            // One cache per render, shared by every clause and nested statement of this render. Only
+            // the cacheable normal route opts in: parameter extraction, a raw override and a no-cache
+            // render keep their existing per-occurrence evaluation.
+            var renderCapturedValues = ext is null && storeInCache && queryCommand.Cache
+                ? new CapturedValueCache()
+                : null;
+            var sql = MakeSelect(queryCommand, false, @params, queryCommand, aliasProvider, sequentialAccess, suppressLobLocator, capture, metrics, deferBulkBodyMaterialization, bulkCteSnapshots, renderCapturedValues);
             return (sql, @params, capture);
         }
     }

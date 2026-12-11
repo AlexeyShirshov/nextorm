@@ -359,6 +359,86 @@ public class CachedPathCharacterizationTests
         probe.Reads.Should().Be(1, "a captured parameter refresh must evaluate the captured member exactly once");
     }
 
+    // Phase 4a: the miss-time render folds each distinct captured member into one value. The SQL already
+    // emitted a single placeholder for a repeated occurrence, but the renderer used to evaluate the
+    // closure once per occurrence before the dedup. The render-local cache makes the evaluation match
+    // the one-value/one-placeholder contract the hit binder already follows.
+    [Fact]
+    public void RepeatedCapturedMember_OnCachedMiss_ShouldBeEvaluatedExactlyOnce()
+    {
+        using var ctx = SqliteTestContext.Create();
+        ctx.PurgeQueryCache();
+        var e = ctx.From<IComplexEntity>();
+        var probe = new CountingProbe { Value = 5 };
+
+        var prepared = Prepare(ctx,
+            e.Where(x => x.Id > probe.Threshold && x.Id < probe.Threshold).Select(x => x.Id),
+            out var values, cache: true);
+
+        probe.Reads.Should().Be(1, "both occurrences of the same captured member belong to one invocation slot");
+        prepared.DbCommand.Parameters.Count.Should().Be(1);
+        values.Should().Equal([5]);
+    }
+
+    // The cache identity is the live closure instance plus the member path, not the member name alone.
+    // Two captures that live in one compiler closure under different fields stay distinct slots.
+    [Fact]
+    public void DistinctCapturedMembers_OnCachedMiss_ShouldEachBeEvaluatedExactlyOnce()
+    {
+        using var ctx = SqliteTestContext.Create();
+        ctx.PurgeQueryCache();
+        var e = ctx.From<IComplexEntity>();
+        var a = new CountingProbe { Value = 1 };
+        var b = new CountingProbe { Value = 2 };
+
+        var prepared = Prepare(ctx,
+            e.Where(x => x.Id > a.Threshold && x.Id < b.Threshold).Select(x => x.Id),
+            out var values, cache: true);
+
+        a.Reads.Should().Be(1);
+        b.Reads.Should().Be(1);
+        prepared.DbCommand.Parameters.Count.Should().Be(2);
+        values.Should().Equal([1, 2]);
+    }
+
+    // The select list is rendered by a different visitor than WHERE; both receive the same render-local
+    // cache, so a capture repeated across projection columns is still one slot.
+    [Fact]
+    public void RepeatedCapturedMember_InProjection_OnCachedMiss_ShouldBeEvaluatedExactlyOnce()
+    {
+        using var ctx = SqliteTestContext.Create();
+        ctx.PurgeQueryCache();
+        var e = ctx.From<IComplexEntity>();
+        var probe = new CountingProbe { Value = 5 };
+
+        var prepared = Prepare(ctx,
+            e.Select(x => new { x.Id, A = probe.Threshold, B = probe.Threshold }),
+            out var values, cache: true);
+
+        probe.Reads.Should().Be(1);
+        prepared.DbCommand.Parameters.Count.Should().Be(1);
+        values.Should().Equal([5]);
+    }
+
+    // The explicit fallback boundary: a no-cache render has no plan analysis and no render-local slot
+    // cache, so it keeps the historical per-occurrence evaluation. The placeholder is still deduped.
+    [Fact]
+    public void RepeatedCapturedMember_OnNoCacheRender_ShouldKeepTheExistingEvaluation()
+    {
+        using var ctx = SqliteTestContext.Create();
+        ctx.PurgeQueryCache();
+        var e = ctx.From<IComplexEntity>();
+        var probe = new CountingProbe { Value = 5 };
+
+        var prepared = Prepare(ctx,
+            e.Where(x => x.Id > probe.Threshold && x.Id < probe.Threshold).Select(x => x.Id),
+            cache: false);
+
+        probe.Reads.Should().Be(2, "a no-cache render does not run the plan analysis");
+        prepared.DbCommand.Parameters.Count.Should().Be(1);
+        prepared.DbCommand.Parameters[0].Value.Should().Be(5);
+    }
+
     // Same source site, two different probe instances: the closure type and the member chain are part of
     // the plan key while the captured value is not, so the second Prepare is a cache hit with a fresh
     // closure.
