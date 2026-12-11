@@ -431,15 +431,26 @@ context.Dispose();
 
 List<decimal>[] rows = prepared.ToList(otherContext, 100m);          // one value set for every bucket
 List<decimal>[] more = await prepared.ToListAsync(otherContext, cancellationToken, 200m);
+int[] counts = prepared.Count(otherContext, 100m);                    // one server-side count per bucket
+int[] moreCounts = await prepared.CountAsync(otherContext, cancellationToken, 200m);
 ```
 
 Results keep the supplied bucket order, including empty buckets, and the ordinary batching
 applies: on a batch-eligible shape each participating shard connection receives one send per
 invocation. A context whose provider/dialect differs, or whose effective mapping for the entity
 cannot be established as equivalent, is refused with `InvalidOperationException` before any SQL
-reaches a shard. This prepared surface currently exposes the buffered list terminal
-(`ToList`/`ToListAsync`) on both facades; the other terminals stay on the immediate `ShardQuery`
-API.
+reaches a shard.
+
+The terminal is chosen at execution, on the same handle: `Count → ToList → Count` returns the
+count of the second call for its own values, not a stale result of the first. The count shape is
+built at its first use through the handle and reused while it stays compatible — preparing the
+fan-out does not build shapes for terminals that are never called. Ownership is re-resolved on
+every invocation, so when a bucket's owner changes between runs the same handle regroups the
+buckets by their current connections without re-preparing. Concurrent calls through separate
+compatible contexts may overlap; each call applies its own values, routing and access checks.
+The prepared surface currently exposes the buffered list (`ToList`/`ToListAsync`) and count
+(`Count`/`CountAsync`) terminals on both facades; the other terminals stay on the immediate
+`ShardQuery` API.
 
 ### Read selected buckets or run a manual variant batch
 

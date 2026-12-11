@@ -22,8 +22,12 @@ namespace NextORM.Core;
 /// preparing context is refused before any SQL reaches a shard.
 /// </para>
 /// <para>
-/// This slice exposes the buffered list terminal only. The remaining terminals of
-/// <see cref="ShardQuery{TEntity}"/> are not part of this prepared surface yet.
+/// The terminal is chosen at execution: <see cref="ToList"/>/<see cref="ToListAsync"/> materialize
+/// the rows and <see cref="Count"/>/<see cref="CountAsync"/> return one server-side count per
+/// bucket. The count plan is built at its first use through this handle and then reused while it
+/// stays compatible; preparation does not build plans for terminals that are never called, and the
+/// stored templates are detached from the preparing context. The
+/// remaining terminals of <see cref="ShardQuery{TEntity}"/> are not part of this prepared surface yet.
 /// </para>
 /// </remarks>
 /// <typeparam name="TEntity">The mapped entity selected from every bucket.</typeparam>
@@ -58,6 +62,29 @@ public sealed class PreparedShardQuery<TEntity>
     /// </exception>
     public Task<List<TEntity>[]> ToListAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
         => _core.ToListAsync(dataContext, cancellationToken, @params);
+
+    /// <summary>Counts the matching rows of every bucket through <paramref name="dataContext"/>.</summary>
+    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
+    /// <returns>One server-side count per bucket, in <see cref="Buckets"/> order.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
+    /// </exception>
+    public int[] Count(IDataContext dataContext, params object?[] @params)
+        => _core.Count(dataContext, @params);
+
+    /// <summary>Counts the matching rows of every bucket through <paramref name="dataContext"/>.</summary>
+    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <param name="cancellationToken">Cancels the fan-out.</param>
+    /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
+    /// <returns>One server-side count per bucket, in <see cref="Buckets"/> order.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
+    /// </exception>
+    public Task<int[]> CountAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.CountAsync(dataContext, cancellationToken, @params);
 }
 
 /// <summary>
@@ -73,7 +100,11 @@ public sealed class PreparedShardQuery<TEntity>
 /// <c>SqlFunctions.Parameter(index)</c> placeholders and apply to every bucket of one invocation.
 /// An execution context whose provider/dialect or query-relevant entity mapping cannot be
 /// established as equivalent to the preparing context is refused before any SQL reaches a shard.
-/// This slice exposes the buffered list terminal only.
+/// The terminal is chosen at execution: <see cref="ToList"/>/<see cref="ToListAsync"/> materialize
+/// the projected rows and <see cref="Count"/>/<see cref="CountAsync"/> return one server-side count
+/// per bucket. The count plan is built at its first use through this handle and then reused while
+/// it stays compatible; preparation does not build plans for terminals that are never called,
+/// and the stored templates are detached from the preparing context.
 /// </remarks>
 /// <typeparam name="TEntity">The mapped entity selected from every bucket.</typeparam>
 /// <typeparam name="TResult">The projected row type.</typeparam>
@@ -108,6 +139,29 @@ public sealed class PreparedShardQuery<TEntity, TResult>
     /// </exception>
     public Task<List<TResult>[]> ToListAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
         => _core.ToListAsync(dataContext, cancellationToken, @params);
+
+    /// <summary>Counts the matching rows of every bucket through <paramref name="dataContext"/>.</summary>
+    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
+    /// <returns>One server-side count per bucket, in <see cref="Buckets"/> order.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
+    /// </exception>
+    public int[] Count(IDataContext dataContext, params object?[] @params)
+        => _core.Count(dataContext, @params);
+
+    /// <summary>Counts the matching rows of every bucket through <paramref name="dataContext"/>.</summary>
+    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <param name="cancellationToken">Cancels the fan-out.</param>
+    /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
+    /// <returns>One server-side count per bucket, in <see cref="Buckets"/> order.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
+    /// </exception>
+    public Task<int[]> CountAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.CountAsync(dataContext, cancellationToken, @params);
 }
 
 /// <summary>
@@ -118,6 +172,7 @@ public sealed class PreparedShardQuery<TEntity, TResult>
 internal sealed class PreparedShardQueryCore<TEntity, TResult>
 {
     private readonly QueryCommand<TResult>[] _templates;
+    private readonly Lazy<QueryCommand<int>[]> _countTemplates;
     private readonly int[] _buckets;
     private readonly int? _parallelism;
     private readonly object? _dialectToken;
@@ -125,12 +180,19 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
 
     internal PreparedShardQueryCore(
         QueryCommand<TResult>[] templates,
+        QueryCommand<int>[] countTemplates,
         int[] buckets,
         int? parallelism,
         object? dialectToken,
         string mappingFingerprint)
     {
         _templates = templates;
+        // The count templates arrive detached from the preparing context (null DataContext; see
+        // ShardQueryExecution.DetachCountTemplate) and are published at the first count through
+        // this handle, then reused by every later count. Lazy's publication lock guards only that
+        // one-time publication (no SQL runs inside it); execution stays lock-free per call. No
+        // retained field references the preparing context or its transaction.
+        _countTemplates = new Lazy<QueryCommand<int>[]>(() => countTemplates, LazyThreadSafetyMode.ExecutionAndPublication);
         _buckets = buckets;
         _parallelism = parallelism;
         _dialectToken = dialectToken;
@@ -182,6 +244,73 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         }).ConfigureAwait(false);
         return results;
     }
+
+    internal int[] Count(IDataContext dataContext, object?[] parameters)
+    {
+        var (context, groups) = ResolveExecution(dataContext);
+        var plans = PrepareCountPlans(context, CancellationToken.None);
+        if (context.HasEntityAccessPolicy)
+            context.PreflightPrepared(plans);
+
+        var results = new int[_buckets.Length];
+        Parallel.ForEach(groups, new ParallelOptions
+        {
+            MaxDegreeOfParallelism = ShardQueryExecution.DegreeOfParallelism(_parallelism, groups.Count)
+        }, group =>
+        {
+            foreach (var (_, position) in group)
+                results[position] = ExecuteCount(context, plans[position], parameters);
+        });
+        return results;
+    }
+
+    internal async Task<int[]> CountAsync(IDataContext dataContext, CancellationToken cancellationToken, object?[] parameters)
+    {
+        var (context, groups) = ResolveExecution(dataContext);
+        var plans = PrepareCountPlans(context, cancellationToken);
+        if (context.HasEntityAccessPolicy)
+            context.PreflightPrepared(plans);
+
+        var results = new int[_buckets.Length];
+        await Parallel.ForEachAsync(groups, new ParallelOptions
+        {
+            MaxDegreeOfParallelism = ShardQueryExecution.DegreeOfParallelism(_parallelism, groups.Count),
+            CancellationToken = cancellationToken
+        }, async (group, token) =>
+        {
+            foreach (var (_, position) in group)
+                results[position] = await ExecuteCountAsync(context, plans[position], parameters, token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return results;
+    }
+
+    // One count plan per bucket position, prepared on the executing context exactly like the
+    // ordinary authorized count prepares its terminal plans per invocation: the current
+    // invocation's policies are demanded by PreflightPrepared (above) before any bucket runs,
+    // and the context's plan cache reuses the rendered shape while it stays compatible.
+    private IPreparedQueryCommand<int>[] PrepareCountPlans(DataContext context, CancellationToken cancellationToken)
+    {
+        var templates = _countTemplates.Value;
+        var plans = new IPreparedQueryCommand<int>[templates.Length];
+        for (var i = 0; i < plans.Length; i++)
+        {
+            var clone = new QueryCommand<int>(context, templates[i], forCache: false)
+            {
+                SingleRow = true
+            };
+            plans[i] = context.PrepareTerminal(clone, cancellationToken, null);
+        }
+
+        return plans;
+    }
+
+    private static int ExecuteCount(DataContext context, IPreparedQueryCommand<int> plan, object?[] parameters)
+        => context.ExecuteScalar<int>(plan, parameters, throwIfNull: true);
+
+    private static async Task<int> ExecuteCountAsync(
+        DataContext context, IPreparedQueryCommand<int> plan, object?[] parameters, CancellationToken cancellationToken)
+        => await context.ExecuteScalar<int>(
+            plan, parameters.Select(static value => (object)value!).ToArray(), throwIfNull: true, cancellationToken).ConfigureAwait(false);
 
     // Compatibility is established before any grouping or rendering, so a refusal can never
     // partially execute: nothing below this gate runs SQL on any shard.

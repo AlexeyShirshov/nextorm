@@ -129,10 +129,14 @@ static NextORM.Core.RepositoryExtensions.OrderBy<TEntity>(this NextORM.Core.IRep
 static NextORM.Core.RepositoryExtensions.OrderByDescending<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! key, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.PreparedShardQuery<TEntity>
 NextORM.Core.PreparedShardQuery<TEntity>.Buckets.get -> System.Collections.Generic.IReadOnlyList<int>!
+NextORM.Core.PreparedShardQuery<TEntity>.Count(NextORM.Core.IDataContext! dataContext, params object?[]! params) -> int[]!
+NextORM.Core.PreparedShardQuery<TEntity>.CountAsync(NextORM.Core.IDataContext! dataContext, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken), params object?[]! params) -> System.Threading.Tasks.Task<int[]!>!
 NextORM.Core.PreparedShardQuery<TEntity>.ToList(NextORM.Core.IDataContext! dataContext, params object?[]! params) -> System.Collections.Generic.List<TEntity>![]!
 NextORM.Core.PreparedShardQuery<TEntity>.ToListAsync(NextORM.Core.IDataContext! dataContext, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken), params object?[]! params) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TEntity>![]!>!
 NextORM.Core.PreparedShardQuery<TEntity, TResult>
 NextORM.Core.PreparedShardQuery<TEntity, TResult>.Buckets.get -> System.Collections.Generic.IReadOnlyList<int>!
+NextORM.Core.PreparedShardQuery<TEntity, TResult>.Count(NextORM.Core.IDataContext! dataContext, params object?[]! params) -> int[]!
+NextORM.Core.PreparedShardQuery<TEntity, TResult>.CountAsync(NextORM.Core.IDataContext! dataContext, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken), params object?[]! params) -> System.Threading.Tasks.Task<int[]!>!
 NextORM.Core.PreparedShardQuery<TEntity, TResult>.ToList(NextORM.Core.IDataContext! dataContext, params object?[]! params) -> System.Collections.Generic.List<TResult>![]!
 NextORM.Core.PreparedShardQuery<TEntity, TResult>.ToListAsync(NextORM.Core.IDataContext! dataContext, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken), params object?[]! params) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>![]!>!
 NextORM.Core.ShardQuery<TEntity>.PrepareBuffered() -> NextORM.Core.PreparedShardQuery<TEntity>!

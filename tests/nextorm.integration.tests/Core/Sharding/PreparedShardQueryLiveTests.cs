@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
 using System.Reflection;
+using System.Text;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using NextORM.Core;
@@ -160,6 +161,400 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
         governed.Calls.Should().BeEmpty("a denial after a prior allow sends nothing on any shard");
     }
 
+    [Fact]
+    public async Task PreparedFanOut_CountMatchesOrdinaryAcrossContextsAndMixedTerminals()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        PreparedShardQuery<PreparedSeed> preparedEntities;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+            preparedEntities = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .PrepareBuffered();
+        }
+
+        // Both preparing contexts are disposed here; the same handles must run through an
+        // independent compatible context, choosing list or count at execution.
+        using var independent = CreateContext();
+
+        independent.Calls.Clear();
+        var ordinaryCounts = independent.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > 100).Select(row => row.Name).Count();
+        ordinaryCounts.Should().Equal(Enumerable.Repeat(2, BucketCount));
+        AssertCountSends(independent, "ordinary count threshold=100");
+
+        independent.Calls.Clear();
+        (await prepared.CountAsync(independent, cancellationToken, 100)).Should().Equal(ordinaryCounts,
+            "the prepared async count matches the matched ordinary count");
+        AssertCountSends(independent, "prepared count async threshold=100");
+
+        independent.Calls.Clear();
+        prepared.Count(independent, 200).Should().Equal(Enumerable.Repeat(1, BucketCount));
+        AssertCountSends(independent, "prepared count threshold=200");
+
+        independent.Calls.Clear();
+        AssertNames(prepared.ToList(independent, 200), 200);
+        AssertSends(independent, "mixed list after count threshold=200");
+
+        independent.Calls.Clear();
+        (await prepared.CountAsync(independent, cancellationToken, 300)).Should().Equal(Enumerable.Repeat(0, BucketCount),
+            "empty buckets count as zero, in bucket order");
+        AssertCountSends(independent, "prepared count threshold=300 (empty)");
+
+        independent.Calls.Clear();
+        preparedEntities.Count(independent, 100).Should().Equal(Enumerable.Repeat(2, BucketCount),
+            "the entity facade counts through the same prepared shape kind");
+        AssertCountSends(independent, "prepared entity count threshold=100");
+
+        (await preparedEntities.CountAsync(independent, cancellationToken, 200))
+            .Should().Equal(Enumerable.Repeat(1, BucketCount));
+
+        var entityRows = preparedEntities.ToList(independent, 100);
+        entityRows.Should().OnlyContain(vector => vector.Count == 2,
+            "the entity list terminal still follows the count calls on the same handle");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_CountShapeIsLazyAndReusedAcrossListCalls()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        var countTemplates = CountTemplatesLazy(prepared);
+        countTemplates.IsValueCreated.Should().BeFalse(
+            "preparation must not build the count shape eagerly");
+
+        using var independent = CreateContext();
+        AssertNames(prepared.ToList(independent, 100), 100);
+        countTemplates.IsValueCreated.Should().BeFalse(
+            "a list-only use must not build the count shape");
+
+        prepared.Count(independent, 100).Should().Equal(Enumerable.Repeat(2, BucketCount));
+        countTemplates.IsValueCreated.Should().BeTrue("the first count builds the count shape");
+        var built = countTemplates.Value;
+        built.Should().HaveCount(BucketCount);
+
+        AssertNames(prepared.ToList(independent, 200), 200);
+        (await prepared.CountAsync(independent, cancellationToken, 200)).Should().Equal(Enumerable.Repeat(1, BucketCount),
+            "the returned count applies the new values, not the first call's");
+        countTemplates.Value.Should().BeSameAs(built,
+            "Count -> ToList -> Count reuses the count shape built at the first count");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_ConcurrentMixedCallsAcrossContexts_NoCrossTalk()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        var thresholds = new[] { 100, 200, 300, 100, 200, 300, 100, 200 };
+        var runs = thresholds.Select(threshold => Task.Run(async () =>
+        {
+            using var context = CreateContext();
+            var counts = await prepared.CountAsync(context, cancellationToken, threshold);
+            var rows = await prepared.ToListAsync(context, cancellationToken, threshold);
+            var countsAgain = prepared.Count(context, threshold);
+            return (threshold, counts, rows, countsAgain, context);
+        }, cancellationToken)).ToArray();
+
+        var results = await Task.WhenAll(runs);
+        foreach (var (threshold, counts, rows, countsAgain, context) in results)
+        {
+            var expected = threshold == 100 ? 2 : threshold == 200 ? 1 : 0;
+            counts.Should().Equal(Enumerable.Repeat(expected, BucketCount),
+                $"concurrent count at threshold {threshold} must not observe another call's values");
+            countsAgain.Should().Equal(Enumerable.Repeat(expected, BucketCount));
+            AssertNames(rows, threshold);
+            context.Calls.Should().HaveCount(18,
+                "each context serves exactly its own count (8) + list batch (2) + count (8) sends");
+        }
+    }
+
+    [Fact]
+    public void PreparedFanOut_OwnerChangeBetweenRuns_ReroutesWithoutReprepare()
+    {
+        ReseedAllBucketsInBothShardFiles();
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        using (var before = CreateContext())
+        {
+            before.Calls.Clear();
+            prepared.Count(before, 100).Should().Equal(Enumerable.Repeat(2, BucketCount));
+            before.Calls.Where(call => call.Sql.Contains("PreparedSeed_0", StringComparison.Ordinal))
+                .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-a.db", StringComparison.Ordinal),
+                    "bucket 0 starts on the shard-a file");
+        }
+
+        // The shard ids keep their ring assignment, but the topology now maps them to the other
+        // shard files: every bucket's owning connection changes between runs.
+        var swapped = new ShardTopology(BucketCount, BucketPlacementMode.TableSuffix);
+        swapped.AddShard("shard-a", ConnectionString("shard-b"));
+        swapped.AddShard("shard-b", ConnectionString("shard-a"));
+        using var after = CreateContext(topology: swapped);
+
+        after.Calls.Clear();
+        prepared.Count(after, 100).Should().Equal(Enumerable.Repeat(2, BucketCount),
+            "the same handle follows the current owners without re-preparing");
+        var calls = after.Calls.ToArray();
+        calls.Where(call => call.Sql.Contains("PreparedSeed_0", StringComparison.Ordinal))
+            .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-b.db", StringComparison.Ordinal),
+                "bucket 0 is rerouted to its new owner file");
+        calls.Where(call => call.Sql.Contains("PreparedSeed_1", StringComparison.Ordinal))
+            .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-a.db", StringComparison.Ordinal),
+                "bucket 1 is rerouted to its new owner file");
+        calls.Count(call => call.ConnectionString?.Contains("shard-b.db", StringComparison.Ordinal) == true)
+            .Should().Be(6, "the six buckets of shard-a now send to the shard-b file");
+        calls.Count(call => call.ConnectionString?.Contains("shard-a.db", StringComparison.Ordinal) == true)
+            .Should().Be(2, "the two buckets of shard-b now send to the shard-a file");
+
+        after.Calls.Clear();
+        AssertNames(prepared.ToList(after, 100), 100);
+        AssertSends(after, "owner-changed list threshold=100");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_CountGuards_RefuseBeforeSqlAndRespectPolicy()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        using (var incompatible = CreateContext(new RenamedTableMetadataProvider(new DefaultEntityMetadataProvider())))
+        {
+            incompatible.Calls.Clear();
+            FluentActions.Invoking(() => prepared.Count(incompatible, 100))
+                .Should().Throw<InvalidOperationException>()
+                .WithMessage("*incompatible*the effective mapping for entity*differs*");
+            incompatible.Calls.Should().BeEmpty("the count refusal happens before any SQL reaches a shard");
+
+            Func<Task> act = async () => await prepared.CountAsync(incompatible, cancellationToken, 100);
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*incompatible*the effective mapping for entity*differs*");
+            incompatible.Calls.Should().BeEmpty("the async count refusal also sends nothing");
+        }
+
+        var policy = new PolicyOnlyAccessPolicy { Allowed = true };
+        using var governed = CreateContext(accessPolicy: policy);
+
+        governed.Calls.Clear();
+        prepared.Count(governed, 100).Should().Equal(Enumerable.Repeat(2, BucketCount));
+        governed.Calls.Should().HaveCount(BucketCount,
+            "a policy-governed count executes per bucket like the ordinary authorized path");
+
+        policy.Allowed = false;
+        governed.Calls.Clear();
+        FluentActions.Invoking(() => prepared.Count(governed, 100))
+            .Should().Throw<UnauthorizedAccessException>()
+            .WithMessage("*Entity access denied: Select on '*PreparedSeed'*");
+        governed.Calls.Should().BeEmpty("a denial after a prior allow sends nothing on any shard");
+
+        Func<Task> asyncAct = async () => await prepared.CountAsync(governed, cancellationToken, 100);
+        await asyncAct.Should().ThrowAsync<UnauthorizedAccessException>()
+            .WithMessage("*Entity access denied: Select on '*PreparedSeed'*");
+        governed.Calls.Should().BeEmpty("the async denial also sends nothing");
+
+        policy.Allowed = true;
+        prepared.Count(governed, 200).Should().Equal(Enumerable.Repeat(1, BucketCount),
+            "the handle is not poisoned by the denial and applies fresh values after it");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_TwoConcurrentCountsOverlap_WithoutHandleSerialization()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        // The barrier holds the first command of each call until a command from the other
+        // call's context arrives: if the handle serialized calls behind one lock, the first
+        // call could never reach execution while the second waits, and the barrier times out.
+        using var barrier = new CrossContextOverlapBarrier();
+        var first = Task.Run(async () =>
+        {
+            using var context = CreateContext(interceptor: barrier);
+            return await prepared.CountAsync(context, cancellationToken, 100);
+        }, cancellationToken);
+        var second = Task.Run(async () =>
+        {
+            using var context = CreateContext(interceptor: barrier);
+            return await prepared.CountAsync(context, cancellationToken, 200);
+        }, cancellationToken);
+
+        (await first).Should().Equal(Enumerable.Repeat(2, BucketCount));
+        (await second).Should().Equal(Enumerable.Repeat(1, BucketCount));
+        barrier.DistinctContexts.Should().Be(2, "both calls reached SQL execution");
+        barrier.TimedOut.Should().BeFalse(
+            "the two calls overlapped inside execution instead of running one after another");
+    }
+
+    [Fact]
+    public void PreparedFanOut_DoesNotRetainOriginContext_ColdAndInitialized()
+    {
+        // Regression oracle for 513-S3-ORIGIN-CONTEXT-RETENTION (original #513 §2 / 513-C2):
+        // the handle must not transitively reference the originating context — through buffered
+        // templates, lazy count sources, or initialized count templates — on either facade,
+        // whether the count shape has been materialized or not.
+        var origin = CreateContext();
+        var proj = origin.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+            .Select(row => row.Name)
+            .PrepareBuffered();
+        var ent = origin.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+            .PrepareBuffered();
+
+        AssertNoOriginReference(proj, origin, "cold projection handle");
+        AssertNoOriginReference(ent, origin, "cold entity handle");
+
+        using var independent = CreateContext();
+        proj.Count(independent, 100).Should().Equal(Enumerable.Repeat(2, BucketCount));
+        ent.Count(independent, 100).Should().Equal(Enumerable.Repeat(2, BucketCount));
+
+        AssertNoOriginReference(proj, origin, "initialized projection handle");
+        AssertNoOriginReference(ent, origin, "initialized entity handle");
+
+        origin.Dispose();
+        proj.Count(independent, 200).Should().Equal(Enumerable.Repeat(1, BucketCount),
+            "the handle executes through the independent context after the origin is disposed");
+    }
+
+    private static void AssertNoOriginReference(object handle, object origin, string because)
+    {
+        var (found, path, visited, transactions) = OriginWalk(handle, origin);
+        found.Should().BeFalse(
+            $"{because} must not retain the originating context (walk visited={visited}, path={path}, transactions_reachable={transactions})");
+    }
+
+    // Bounded field-only transitive walk (no property getters); stops expanding at any
+    // DataContext boundary after the identity check, mirroring the step-3 probe walker.
+    private static (bool Found, string? Path, int Visited, int Transactions) OriginWalk(object root, object origin)
+    {
+        var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var queue = new Queue<(object Obj, string Path, int Depth)>();
+        queue.Enqueue((root, "handle", 0));
+        string? foundPath = null;
+        var transactions = 0;
+        while (queue.Count > 0 && visited.Count < 60000)
+        {
+            var (obj, path, depth) = queue.Dequeue();
+            if (obj is null) continue;
+            var type = obj.GetType();
+            if (type.IsPrimitive || type.IsEnum || obj is string || obj is Type || obj is MemberInfo || obj is decimal || type.IsValueType) continue;
+            if (!visited.Add(obj)) continue;
+            if (ReferenceEquals(obj, origin)) { foundPath ??= path; continue; }
+            if (obj is DataContext) continue;
+            if (obj is DbTransaction) { transactions++; continue; }
+            if (obj is DbConnection) continue;
+            if (depth > 14) continue;
+            if (obj is System.Collections.IEnumerable items)
+            {
+                var i = 0;
+                foreach (var item in items)
+                {
+                    if (item is not null) queue.Enqueue((item, $"{path}[{i}]", depth + 1));
+                    if (++i > 2000) break;
+                }
+                continue;
+            }
+            foreach (var field in AllInstanceFields(type))
+            {
+                object? value;
+                try { value = field.GetValue(obj); } catch { continue; }
+                if (value is not null) queue.Enqueue((value, $"{path}.{field.Name}", depth + 1));
+            }
+        }
+        return (foundPath is not null, foundPath, visited.Count, transactions);
+    }
+
+    private static IEnumerable<FieldInfo> AllInstanceFields(Type type)
+    {
+        for (var c = type; c is not null && c != typeof(object); c = c.BaseType)
+            foreach (var field in c.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                yield return field;
+    }
+
+    private static Lazy<QueryCommand<int>[]> CountTemplatesLazy(object prepared)
+    {
+        var coreField = prepared.GetType().GetField("_core", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("Prepared facade core field not found.");
+        var core = coreField.GetValue(prepared)
+            ?? throw new InvalidOperationException("Prepared facade core is null.");
+        var lazyField = core.GetType().GetField("_countTemplates", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("Count template lazy field not found.");
+        return (Lazy<QueryCommand<int>[]>)lazyField.GetValue(core)!;
+    }
+
+    private static void AssertCountSends(ObservedContext context, string because)
+    {
+        var calls = context.Calls.ToArray();
+        calls.Should().HaveCount(BucketCount, because + ": one count send per bucket, matching the ordinary count");
+        calls.Count(call => call.ConnectionString?.Contains("shard-a", StringComparison.Ordinal) == true)
+            .Should().Be(6, because + ": the six shard-a buckets send to shard-a");
+        calls.Count(call => call.ConnectionString?.Contains("shard-b", StringComparison.Ordinal) == true)
+            .Should().Be(2, because + ": the two shard-b buckets send to shard-b");
+        calls.Select(call => call.Sql)
+            .Should().OnlyContain(sql => sql.Contains("PreparedSeed_", StringComparison.Ordinal)
+                && sql.Contains("count(", StringComparison.OrdinalIgnoreCase), because);
+    }
+
+    private void ReseedAllBucketsInBothShardFiles()
+    {
+        foreach (var shardId in new[] { "shard-a", "shard-b" })
+        {
+            var sql = new StringBuilder();
+            for (var bucket = 0; bucket < BucketCount; bucket++)
+            {
+                sql.Append($"DROP TABLE IF EXISTS PreparedSeed_{bucket}; ")
+                    .Append($"CREATE TABLE PreparedSeed_{bucket} (Id INTEGER, Tenant TEXT, Name TEXT); ")
+                    .Append($"INSERT INTO PreparedSeed_{bucket} VALUES (150, 't{bucket}', 'b{bucket}-150'), (250, 't{bucket}', 'b{bucket}-250'); ");
+            }
+
+            using var connection = new SqliteConnection(ConnectionString(shardId));
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql.ToString();
+            command.ExecuteNonQuery();
+        }
+    }
+
     public void Dispose()
     {
         try
@@ -206,15 +601,17 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
         return topology;
     }
 
-    private ObservedContext CreateContext(IEntityMetadataProvider? metadataProvider = null, IEntityAccessPolicy? accessPolicy = null)
+    private ObservedContext CreateContext(IEntityMetadataProvider? metadataProvider = null, IEntityAccessPolicy? accessPolicy = null, ShardTopology? topology = null, IQueryInterceptor? interceptor = null)
     {
         var builder = new DataContextBuilder();
         if (metadataProvider is not null)
             builder.UseEntityMetadataProvider(metadataProvider);
         if (accessPolicy is not null)
             builder.AddEntityAccessPolicy(accessPolicy);
+        if (interceptor is not null)
+            builder.AddInterceptor(interceptor);
         builder
-            .UseSharding(CreateTopology())
+            .UseSharding(topology ?? CreateTopology())
             .UseDataRouting(routing => routing.UseDefaultTopology("main", "Data Source=:memory:"));
         var context = new ObservedContext(builder);
         context.EnsureConnectionOpen();
@@ -323,6 +720,36 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
 
             public IReadOnlyList<IRelationshipMetadata> Relationships => inner.Relationships;
         }
+    }
+
+    /// <summary>
+    /// Holds execution until commands from two distinct contexts have both arrived, proving the
+    /// calls overlapped instead of serializing. A timeout is recorded, never an exception, so a
+    /// serialized handle fails the assertion rather than hanging the suite.
+    /// </summary>
+    private sealed class CrossContextOverlapBarrier : IQueryInterceptor, IDisposable
+    {
+        private readonly ConcurrentDictionary<IDataContext, byte> _contexts = [];
+        private readonly ManualResetEventSlim _bothContexts = new(false);
+        private int _timedOut;
+
+        internal int DistinctContexts => _contexts.Count;
+
+        internal bool TimedOut => Volatile.Read(ref _timedOut) != 0;
+
+        public void CommandInitialized(CommandEventData eventData, DbCommand command) => Rendezvous(eventData);
+
+        public void CommandExecuting(CommandEventData eventData, DbCommand command) => Rendezvous(eventData);
+
+        private void Rendezvous(CommandEventData eventData)
+        {
+            if (_contexts.TryAdd(eventData.DataContext, 0) && _contexts.Count == 2)
+                _bothContexts.Set();
+            if (!_bothContexts.Wait(TimeSpan.FromSeconds(20)))
+                Interlocked.Exchange(ref _timedOut, 1);
+        }
+
+        public void Dispose() => _bothContexts.Dispose();
     }
 
     /// <summary>Access policy with no query interceptor registered alongside it.</summary>

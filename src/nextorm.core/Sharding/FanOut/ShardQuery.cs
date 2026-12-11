@@ -148,18 +148,27 @@ public sealed class ShardQuery<TEntity>
     /// <returns>
     /// A prepared fan-out over the same fixed ordered bucket set. Preparation freezes the query shape
     /// and the bucket sequence, not the preparing context: each execution resolves current routing
-    /// through the context it is handed and binds its own positional values
-    /// (<c>SqlFunctions.Parameter(index)</c> placeholders) to every bucket.
+    /// through the context it is handed, binds its own positional values
+    /// (<c>SqlFunctions.Parameter(index)</c> placeholders) to every bucket, and chooses the terminal
+    /// (list or count) at execution; the count plan is built at its first use through the handle; the stored templates
+    /// are detached from the preparing context.
     /// </returns>
     public PreparedShardQuery<TEntity> PrepareBuffered()
     {
         var context = (DataContext)_source.DataProvider;
         var templates = new QueryCommand<TEntity>[_buckets.Count];
+        var countTemplates = new QueryCommand<int>[_buckets.Count];
         for (var i = 0; i < templates.Length; i++)
-            templates[i] = ShardQueryExecution.Scoped(_source, _buckets[i]).ToParentCommand();
+        {
+            var scoped = ShardQueryExecution.Scoped(_source, _buckets[i]);
+            templates[i] = scoped.ToParentCommand();
+            templates[i].DataContext = null;
+            countTemplates[i] = ShardQueryExecution.DetachCountTemplate(scoped);
+        }
 
         return new PreparedShardQuery<TEntity>(new PreparedShardQueryCore<TEntity, TEntity>(
             templates,
+            countTemplates,
             [.. _buckets],
             _parallelism,
             PlanDialectIdentity.For(context),
@@ -280,18 +289,27 @@ public sealed class ShardQuery<TEntity, TResult>
     /// <returns>
     /// A prepared fan-out over the same fixed ordered bucket set. Preparation freezes the query shape
     /// and the bucket sequence, not the preparing context: each execution resolves current routing
-    /// through the context it is handed and binds its own positional values
-    /// (<c>SqlFunctions.Parameter(index)</c> placeholders) to every bucket.
+    /// through the context it is handed, binds its own positional values
+    /// (<c>SqlFunctions.Parameter(index)</c> placeholders) to every bucket, and chooses the terminal
+    /// (list or count) at execution; the count plan is built at its first use through the handle; the stored templates
+    /// are detached from the preparing context.
     /// </returns>
     public PreparedShardQuery<TEntity, TResult> PrepareBuffered()
     {
         var context = (DataContext)_source.DataProvider;
         var templates = new QueryCommand<TResult>[_buckets.Count];
+        var countTemplates = new QueryCommand<int>[_buckets.Count];
         for (var i = 0; i < templates.Length; i++)
-            templates[i] = ShardQueryExecution.Scoped(_source, _buckets[i]).Select(_selector);
+        {
+            var scoped = ShardQueryExecution.Scoped(_source, _buckets[i]);
+            templates[i] = scoped.Select(_selector);
+            templates[i].DataContext = null;
+            countTemplates[i] = ShardQueryExecution.DetachCountTemplate(scoped);
+        }
 
         return new PreparedShardQuery<TEntity, TResult>(new PreparedShardQueryCore<TEntity, TResult>(
             templates,
+            countTemplates,
             [.. _buckets],
             _parallelism,
             PlanDialectIdentity.For(context),

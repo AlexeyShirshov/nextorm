@@ -81,6 +81,17 @@ internal static class ShardQueryExecution
         return results;
     }
 
+    // Builds the per-bucket count command shape for a prepared handle and detaches it from the
+    // preparing context before the handle retains it: the stored template must not reference the
+    // origin context (the executing context is bound by the per-invocation clone).
+    internal static QueryCommand<int> DetachCountTemplate<TEntity>(EntityBuilder<TEntity> scoped)
+    {
+        var command = scoped.SelectParent(static _ => SqlFunctions.Sql.count());
+        command.SingleRow = true;
+        command.DataContext = null;
+        return command;
+    }
+
     internal static IPreparedQueryCommand<int> PrepareCount<TEntity>(DataContext context, EntityBuilder<TEntity> builder)
     {
         var command = builder.SelectParent(static _ => SqlFunctions.Sql.count());
