@@ -42,7 +42,8 @@ internal abstract class SourceDataContext(DataContextBuilder options) : DataCont
             || (!SupportsGrouping && (command.GroupBy is not null || command.Having is not null))
             || command.IsDistinct || command.GroupByWithTotals || command.GroupingSets is not null
             || command.GroupingType != GroupingType.None || command.DistinctOn is not null || command.LimitBy is not null
-            || command.Paging.HasWithTies || command.ArrayJoinExpressions is { Count: > 0 } || command.Windows is { Count: > 0 }
+            || command.Paging.HasWithTies || command.ArrayJoins is { Length: > 0 }
+            || command.ArrayJoinExpressions is { Count: > 0 } || command.Windows is { Count: > 0 }
             || command.ForJsonClause is not null || command.ForXmlClause is not null || command.DocumentMode
             || !command.EagerLoadShape.IsEmpty || command.EagerLoadMode is not null
             || command.Ctes is { Count: > 0 } || command.Components is { Count: > 0 }

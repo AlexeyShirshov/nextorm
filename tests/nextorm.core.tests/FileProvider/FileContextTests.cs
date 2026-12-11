@@ -266,6 +266,26 @@ public sealed class FileContextTests(ITestOutputHelper output)
         indexHint.Should().Throw<NotSupportedException>();
     }
 
+    /// <summary>
+    /// An <c>ARRAY JOIN</c> form (plain or <c>LEFT</c>) on an otherwise supported query is
+    /// refused at execution with the read-only provider's unsupported-shape error, returning
+    /// no rows, instead of executing silently without array expansion (#512).
+    /// </summary>
+    [Fact]
+    public void ValidateSourceRejectsArrayJoinFormBeforeOpeningFile()
+    {
+        using var context = CsvDataContext();
+        var source = context.From<Entry>();
+
+        var arrayJoin = () => source.ArrayJoin(r => new[] { r.Amount }).Select(r => r.Amount).ToList();
+        var leftArrayJoin = () => source.LeftArrayJoin(r => new[] { r.Amount }).Select(r => r.Amount).ToList();
+
+        arrayJoin.Should().Throw<NotSupportedException>()
+            .WithMessage("This read-only provider does not support the requested query shape*");
+        leftArrayJoin.Should().Throw<NotSupportedException>()
+            .WithMessage("This read-only provider does not support the requested query shape*");
+    }
+
     private sealed class RejectedComponent : IQueryComponent
     {
         public Type Slot => typeof(RejectedComponent);
