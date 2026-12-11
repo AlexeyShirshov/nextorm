@@ -1853,6 +1853,20 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         if (_referencedQueries is null) throw new InvalidOperationException("Referenced queries must be initialized");
 
         _referencedQueries[idx] = cmd;
+
+        // #501: the renderer resolves every outer-reference marker against this (root) command's
+        // lists, so they must describe the replacement, not the subquery this shared command was
+        // created with. A replacement prepared standalone registered its references (and its
+        // #324 occurrence bindings) on itself; adopt that exact state — by reference, so a cached
+        // clone of the previous replacement keeps its own lists — and re-root the replacement
+        // under this registry, exactly as the factory path does when the wrapper first prepares
+        // its subquery. Without this a repeat Any re-rendered the previous subquery's bindings
+        // (slot/owner mismatch) or, after a plain first query, dereferenced a null list.
+        var registryOwner = cmd.RootRegistry as QueryCommand;
+        _outerRefs = registryOwner is not null ? registryOwner._outerRefs : cmd._outerRefs;
+        _outerRefBindings = registryOwner is not null ? registryOwner._outerRefBindings : cmd._outerRefBindings;
+        cmd.OuterRegistry = this;
+
         // The replacement can change which invocation values affect rendering.
         // Recompute cache eligibility for the current referenced graph.
         HasUnkeyedSqlShape = QueryPreparer.ScanUnkeyedSqlShape(this);
