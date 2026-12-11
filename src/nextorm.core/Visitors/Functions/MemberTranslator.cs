@@ -469,6 +469,15 @@ internal static class MemberTranslator
                 if (!visitor.IsParamMode && TryRenderBoundSlotValue(visitor, node))
                     return node;
 
+                // #504: a bare scalar projection item whose slot exposes no single derived output
+                // column cannot be bound. Refuse at SQL build instead of emitting the unfinished
+                // `ItemN.` fragment, which the server would reject as a syntax error. A
+                // non-scalar bare item keeps the legacy path above: whole-object slots are
+                // expanded by preparation and never reach this branch as a scalar value.
+                if (!visitor.IsParamMode && RawMapperFactory.IsScalarType(node.Type))
+                    throw new BuildSqlCommandException(
+                        $"Cannot bind bare projection item '{node.Member.Name}' to a derived source column: the addressed slot does not expose a single output column. Project the slot's member or select the derived source's column explicitly.");
+
                 if (!visitor.IsParamMode)
                     visitor.Builder!.Append(node.Member.Name).Append('.');
 
