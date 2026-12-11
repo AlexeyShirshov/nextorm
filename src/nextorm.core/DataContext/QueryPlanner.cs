@@ -896,6 +896,25 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         bool deferBulkBodyMaterialization = false,
         IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null,
         CapturedValueCache? capturedValues = null)
+        => MakeSelect(
+            queryCommand, paramMode, @params, queryProvider, aliasProvider, sequentialAccess,
+            suppressLobLocator, capture, metrics, deferBulkBodyMaterialization, bulkCteSnapshots,
+            capturedValues, QueryIrCommand.Capture(queryCommand));
+
+    private string? MakeSelect(
+        QueryCommand queryCommand,
+        bool paramMode,
+        List<Parameter> @params,
+        IQueryRegistry queryProvider,
+        IAliasProvider? aliasProvider,
+        bool sequentialAccess,
+        bool suppressLobLocator,
+        SqlParameterTemplateCapture? capture,
+        PreparationMetrics? metrics,
+        bool deferBulkBodyMaterialization,
+        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots,
+        CapturedValueCache? capturedValues,
+        in QueryIrCommand ir)
     {
         // The single render funnel for cold, warm-miss and prepared-miss renders (including the cached-hit
         // parameter refresh through ExtractParams). A previously prepared command skips re-preparation, so
@@ -945,7 +964,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             ParameterNamePrefix = queryCommand.MappingVariant.ParameterPrefix,
         };
         var sqlBuilder = new SqlBuilder(in ctx);
-        return sqlBuilder.MakeSelect(queryCommand);
+        return sqlBuilder.MakeSelect(queryCommand, in ir);
     }
 
     public IPreparedQueryCommand<TResult> GetPreparedQueryCommand<TResult>(QueryCommand<TResult> queryCommand, bool createEnumerator, bool storeInCache, CancellationToken cancellationToken)
@@ -1140,6 +1159,12 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         if (!queryCommand.IsPrepared) queryCommand.PrepareCommand(!storeInCache, cancellationToken);
         else queryCommand.RefreshInValuesShape();
+
+        // The canonical projection/WHERE roots are captured once, before the cache lookup. The miss
+        // render and the parameter pass consume this same view, so the SQL pipeline never re-reads
+        // the command's clause fields for the migrated forms (issue #459, phase 4b.2).
+        var ir = QueryIrCommand.Capture(queryCommand);
+
         // CTE preparation establishes the declaration order that is actually rendered.
         var usesRawSql = queryCommand.ContainsRawSql(includeUnmappedSqlSources: true);
 
@@ -1202,7 +1227,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 // cache the resulting plan without putting invocation parameters into its key or factory.
                 if (ext is null && queryCommand.HasUnkeyedSqlShape)
                 {
-                    var (sql, parameters, capture) = MakeSelectInternal();
+                    var (sql, parameters, capture) = MakeSelectInternal(in ir);
                     renderedParameters = parameters;
                     var factory = new PreparedCommandFactory(sql!, queryCommand.ResolvedCommandTimeout,
                         parameters, requiresInvocationValues: parameters.Count > 0);
@@ -1306,7 +1331,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             var (sql, @params, capture) = renderedShape is not null
                 ? (renderedShape.Factory.CommandText, renderedParameters, null)
                 : ext is null
-                ? MakeSelectInternal()
+                ? MakeSelectInternal(in ir)
                 : (ext.ManualSql, ext.MakeParams(), null);
 
             // A streaming row projection needs a compiled mapper (it materializes the row, including
@@ -1515,7 +1540,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             metrics?.Record(QueryPreparationEvents.CacheProbe, found ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, started);
             return found;
         }
-        (string?, List<Parameter>, SqlParameterTemplateCapture?) MakeSelectInternal()
+        (string?, List<Parameter>, SqlParameterTemplateCapture?) MakeSelectInternal(in QueryIrCommand ir)
         {
             var @params = new List<Parameter>();
             var aliasProvider = new DefaultAliasProvider();
@@ -1526,7 +1551,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             var renderCapturedValues = ext is null && storeInCache && queryCommand.Cache
                 ? new CapturedValueCache()
                 : null;
-            var sql = MakeSelect(queryCommand, false, @params, queryCommand, aliasProvider, sequentialAccess, suppressLobLocator, capture, metrics, deferBulkBodyMaterialization, bulkCteSnapshots, renderCapturedValues);
+            var sql = MakeSelect(queryCommand, false, @params, queryCommand, aliasProvider, sequentialAccess, suppressLobLocator, capture, metrics, deferBulkBodyMaterialization, bulkCteSnapshots, renderCapturedValues, in ir);
             return (sql, @params, capture);
         }
     }

@@ -229,6 +229,10 @@ public partial class QueryCommand
 
         internal static bool WriteCommand(ShapeTokenWriter writer, QueryCommand cmd, bool includeCtes, int depth)
         {
+            // The same canonical root view the SQL renderer consumes: identity and render cannot read
+            // different projection/WHERE nodes (issue #459, phase 4b.2).
+            var ir = QueryIrCommand.Capture(cmd);
+
             writer.AddType(cmd.EntityType);
             writer.AddType(cmd.RouteEntityType);
             writer.AddText(cmd.MappingVariant.Key);
@@ -292,8 +296,8 @@ public partial class QueryCommand
             writer.AddEnum(cmd.UnionType);
 
             if (!WriteFrom(writer, cmd.From, depth)
-                || !WriteSelectList(writer, cmd.SelectList)
-                || !writer.WriteExpressionRoot(cmd.PreparedCondition))
+                || !WriteSelectList(writer, ir.Projection)
+                || !writer.WriteExpressionRoot(ir.Where))
                 return false;
 
             writer.AddInt(cmd.InValuesShapeHash);

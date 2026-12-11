@@ -1,7 +1,7 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
-**Статус:** 4b.1 (тотальный кодек) — реализован. Следующий срез — 4b.2 (SQL из IR:
-projection + WHERE).
+**Статус:** 4b.2 (SQL из IR: projection + WHERE) — реализован. Следующий срез — 4b.3
+(join, subquery, group/having).
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -170,7 +170,9 @@ IR пишет эту структуру в поток: member-symbol + owner typ
    captured subquery, captured command member (рекурсивный поток), non-immutable array constant и
    prepared descriptor (включая same-hash/different-`StructurallyEquals`).
 3. **SQL differential** (4b.2+): для каждой формы SQL и параметры из IR byte-identical текущему
-   рендереру; корпус — все существующие SQL-generation тесты плюс targeted.
+   рендереру; корпус — все существующие SQL-generation тесты плюс targeted. 4b.2 добавил
+   `IrProjectionWhereDifferentialTests`: 12 projection/WHERE-форм, detached-view после замены полей
+   команды, однократное чтение захвата через IR-путь и неизменность packed-потока после рендера.
 4. **Финальное состояние:** после удаления legacy-рендера форма физически не может отрендериться
    без IR. Это архитектурная гарантия, а не договорённость.
 
@@ -180,6 +182,44 @@ IR пишет эту структуру в поток: member-symbol + owner typ
 |---|---|---|
 | 4b.0 | инвентарь, схема, guard-тесты, NaN/глубина | реализован |
 | 4b.1 | тотальный кодек: captured command, non-immutable constants, components; расширение differential-корпуса | реализован |
-| 4b.2 | SQL из IR: projection + WHERE, byte-identical differential | следующий |
-| 4b.3+ | join, subquery, group/having, window, CTE, union, paging, eager loading, DML, provider-specific | — |
+| 4b.2 | SQL из IR: projection + WHERE, byte-identical differential | реализован |
+| 4b.3+ | join, subquery, group/having, window, CTE, union, paging, eager loading, DML, provider-specific | следующий |
 | 4c | удаление legacy comparer/recipe/ExtractParams и старого expression-рендера; закрытие 3d | — |
+
+## 8. 4b.2. SQL из IR: projection + WHERE
+
+**Модель.** IR остаётся один — канонический prepared-граф. `QueryIrCommand` — его command-level
+view: `Projection` (`SelectExpression[]?`), `IgnoreColumns`, `ProjectionExpression` (только для
+диагностики пустого списка) и `Where` (`Expression?`). Это value snapshot: захват копирует ссылки
+на корни и не аллоцирует; узлы — те же prepared-выражения, а не второй render-дерево.
+`PackedShapeTokens` по-прежнему сериализация этого графа, не отдельный IR.
+
+**Один захват на исполнение.** `QueryPlanner.GetPreparedQueryCommandCore` захватывает view один раз
+после подготовки и до cache lookup; miss-render и его parameter-pass получают его через
+`QueryPlanner.MakeSelect(..., in QueryIrCommand)`, а отдельный `ExtractParams`-refresh захватывает
+те же prepared-корни через делегирующий overload. Вложенные statement'ы (CTE, union, derived
+source, per-parent paging child) захватывают собственный view своего prepared-графа.
+
+**Рендер.** `SqlBuilder.MakeSelectCore` читает projection и WHERE только из view: выбор ветки
+wildcard/`IgnoreColumns`, диагностика пустого списка, select-list, `WHERE` (включая
+`pre-group HAVING`-ветку) и `WHERE` per-parent paging inner. `PreparedShapeIdentity.WriteCommand`
+пишет те же `ir.Projection`/`ir.Where`, поэтому identity и render не могут разойтись в том, какие
+узлы они читают.
+
+**Differential.** `IrProjectionWhereDifferentialTests` (4/4):
+
+- `ProjectionWhereCorpus_ShouldRenderByteIdenticallyFromIrAndCommand` — 12 форм (простая колонка,
+  captured threshold, два captured значения, повторный захват, `??`, conditional, method call,
+  `IN`-список, member-init DTO, conversion, captured `exists`-subquery) рендерятся из view и из
+  команды в byte-identical SQL и parameter layout;
+- `DetachedIr_ShouldDriveProjectionAndWhereAfterCommandMutation` — после замены
+  `PreparedCondition` и `SetSelectList(null)` захваченный view продолжает рендерить исходный IR,
+  а свежий захват видит замену; доказывает, что рендер читает view, а не поля команды;
+- `RepeatedCapture_ShouldBeReadOnceThroughTheIrPath` — IR-путь сохраняет контракт phase 4a
+  (одно чтение захваченного члена за render);
+- `RenderingThroughTheIr_ShouldNotMutateThePackedShape` — рендер не переписывает identity-поток.
+
+**Границы среза.** `HAVING`, `PREWHERE`, join/from, sorting, window, CTE/union, paging и eager
+loading пока читают поля команды — это следующие срезы. `ValidateGroupingId` читает
+`PreparedCondition ?? Condition` как валидация, не как render-вход; `ResolveSortKeyExpression`
+читает `SelectList` только для `ORDER BY <ordinal>` (4b.3).

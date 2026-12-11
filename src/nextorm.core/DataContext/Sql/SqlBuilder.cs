@@ -33,12 +33,27 @@ internal readonly struct SqlBuilder
     public ILogger? Logger => _ctx.Logger;
 
     public string? MakeSelect(QueryCommand cmd, string? selectInto = null)
-        => MakeSelectCore(cmd, selectInto, null);
+        => MakeSelectCore(cmd, QueryIrCommand.Capture(cmd), selectInto, null);
+
+    /// <summary>
+    /// Renders a prepared command from an already captured IR root view. The planner uses the plain
+    /// overload; tests use this one to prove the render reads the view rather than the command fields.
+    /// </summary>
+    /// <param name="cmd">The prepared command being rendered.</param>
+    /// <param name="ir">The canonical projection/WHERE roots captured from <paramref name="cmd"/>.</param>
+    /// <param name="selectInto">The <c>SELECT ... INTO</c> target, or <see langword="null"/>.</param>
+    /// <returns>The rendered SQL, or <see langword="null"/> in parameter mode.</returns>
+    internal string? MakeSelect(QueryCommand cmd, in QueryIrCommand ir, string? selectInto = null)
+        => MakeSelectCore(cmd, in ir, selectInto, null);
 
     internal string? MakeKeySelection(QueryCommand cmd, string keyProjection)
-        => MakeSelectCore(cmd, null, keyProjection);
+        => MakeSelectCore(cmd, QueryIrCommand.Capture(cmd), null, keyProjection);
 
-    private string? MakeSelectCore(QueryCommand cmd, string? selectInto, string? keyProjection)
+    private string? MakeSelectCore(
+        QueryCommand cmd,
+        in QueryIrCommand ir,
+        string? selectInto,
+        string? keyProjection)
     {
         if (cmd.Components is { Count: > 0 } components)
         {
@@ -55,7 +70,7 @@ internal readonly struct SqlBuilder
                 return new SqlBuilder(_ctx).MakeSelect(builtShape, selectInto);
 
             var rebuilt = cmd.Clone();
-            rebuilt.IgnoreColumns = cmd.IgnoreColumns;
+            rebuilt.IgnoreColumns = ir.IgnoreColumns;
             rebuilt.Components = null;
             rebuilt.PreparedComponents = cmd.PreparedComponents;
             foreach (var component in components)
@@ -85,9 +100,9 @@ internal readonly struct SqlBuilder
         // A per-parent eager top-N child is lowered to a ranked derived table whose page bounds apply
         // inside each partition of the eager load's child key, instead of the global paging below.
         if (cmd.PerParentPaging)
-            return MakePerParentPagingSelect(cmd, selectInto);
+            return MakePerParentPagingSelect(cmd, in ir, selectInto);
 
-        var selectList = cmd.SelectList;
+        var selectList = ir.Projection;
         var from = cmd.From;
         // A command whose declarations were hoisted into the enclosing statement's top-level WITH must
         // not emit a WITH of its own (see CteHoister); only the root of the render emits it.
@@ -161,7 +176,7 @@ internal readonly struct SqlBuilder
                 {
                     pageApplied = false;
                 }
-                else if (cmd.IgnoreColumns || selectList is null)
+                else if (ir.IgnoreColumns || selectList is null)
                 {
                     throw new InvalidOperationException("SQL Server approximate VECTOR_SEARCH requires a projected result.");
                 }
@@ -173,7 +188,7 @@ internal readonly struct SqlBuilder
             }
             else
             {
-                pageApplied = !_ctx.ParamMode && !(cmd.IgnoreColumns || selectList is null) && cmd.Paging.IsTop && _ctx.Dialect.MakeTop(cmd.Paging.Limit, cmd.Paging.HasWithTies, out topStmt, _ctx.KeywordCase);
+                pageApplied = !_ctx.ParamMode && !(ir.IgnoreColumns || selectList is null) && cmd.Paging.IsTop && _ctx.Dialect.MakeTop(cmd.Paging.Limit, cmd.Paging.HasWithTies, out topStmt, _ctx.KeywordCase);
             }
 
             var joins = cmd.Joins;
@@ -181,7 +196,7 @@ internal readonly struct SqlBuilder
             // A dynamic-columns store projection appends an unqualified "*" after the mapped columns. On
             // MySQL/MariaDB that is a syntax error unless the star is qualified with the source alias, so
             // such a dialect needs the source aliased even without joins (see RequiresQualifiedSelectStar).
-            var hasDynamicStore = !cmd.IgnoreColumns && selectList is not null
+            var hasDynamicStore = !ir.IgnoreColumns && selectList is not null
                 && Array.Exists(selectList, static item => item.IsDynamicColumnsStore);
             var needAlias = hasJoins || _ctx.QueryProvider.OuterReferences?.Count > 0
                 || (hasDynamicStore && _ctx.Dialect.RequiresQualifiedSelectStar)
@@ -329,17 +344,17 @@ internal readonly struct SqlBuilder
                     ? (cmd.EffectiveHaving ?? cmd.PreparedHaving ?? cmd.Having)
                     : null;
 
-                if (cmd.PreparedCondition is not null)
+                if (ir.Where is not null)
                 {
                     if (!_ctx.ParamMode) sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" where "));
 
                     if (preGroupHaving is null)
                     {
-                        SqlSourceRenderer.MakeWhere(in _ctx, sqlBuilder, entityType, cmd.PreparedCondition, 0, dontNeedAlias, root);
+                        SqlSourceRenderer.MakeWhere(in _ctx, sqlBuilder, entityType, ir.Where, 0, dontNeedAlias, root);
                     }
                     else
                     {
-                        AppendParenthesisedCondition(sqlBuilder, entityType, cmd.PreparedCondition, dontNeedAlias, root);
+                        AppendParenthesisedCondition(sqlBuilder, entityType, ir.Where, dontNeedAlias, root);
                         if (!_ctx.ParamMode) sqlBuilder!.Append(Kw(" and "));
                         AppendParenthesisedCondition(sqlBuilder, entityType, preGroupHaving, dontNeedAlias, root);
                     }
@@ -689,7 +704,7 @@ internal readonly struct SqlBuilder
                     selectBuilder!.Append(topStmt).Append(' ');
                 selectBuilder!.Append(keyProjection).Append(", ");
             }
-            else if (cmd.IgnoreColumns || selectList is null)
+            else if (ir.IgnoreColumns || selectList is null)
             {
                 if (!_ctx.ParamMode) selectBuilder!.Append("*, ");
             }
@@ -790,9 +805,9 @@ internal readonly struct SqlBuilder
                 // projection that does declare output: the row mapper or the JSON projection validation
                 // owns that diagnostic and this check must not pre-empt it. A null list means
                 // "wildcard" (the arm above); IgnoreColumns keeps its wildcard too.
-                if (!cmd.IgnoreColumns
+                if (!ir.IgnoreColumns
                     && selectList is { Length: 0 }
-                    && IsColumnlessProjection(cmd.ProjectionExpression))
+                    && IsColumnlessProjection(ir.ProjectionExpression))
                     throw new BuildSqlCommandException(
                         "The prepared select list is empty: the projection resolved no columns to render. Use a mapped source or specify an explicit Select with named columns.");
 
@@ -903,7 +918,7 @@ internal readonly struct SqlBuilder
     /// ) t1 where t1.rn &gt; &lt;offset&gt; and t1.rn &lt;= &lt;offset + limit&gt;
     /// </code>
     /// </summary>
-    private string? MakePerParentPagingSelect(QueryCommand cmd, string? selectInto)
+    private string? MakePerParentPagingSelect(QueryCommand cmd, in QueryIrCommand ir, string? selectInto)
     {
         if (selectInto is not null)
             throw new BuildSqlCommandException("A per-parent eager top-N child cannot be rendered as a SELECT ... INTO source.");
@@ -914,7 +929,7 @@ internal readonly struct SqlBuilder
         var entityType = cmd.EntityType!;
         var from = cmd.From!;
         var rankColumn = MakePerParentRankName(entityType);
-        var innerSql = MakePerParentPagingInner(cmd, entityType, from, rankColumn);
+        var innerSql = MakePerParentPagingInner(cmd, in ir, entityType, from, rankColumn);
         return MakePerParentPagingOuter(cmd, entityType, innerSql, rankColumn);
     }
 
@@ -922,7 +937,7 @@ internal readonly struct SqlBuilder
     /// Builds the inner derived table of the per-parent paging lowering: the filtered child rows plus
     /// the synthetic <c>row_number()</c> partition rank.
     /// </summary>
-    private string? MakePerParentPagingInner(QueryCommand cmd, Type entityType, FromExpression from, string rankColumn)
+    private string? MakePerParentPagingInner(QueryCommand cmd, in QueryIrCommand ir, Type entityType, FromExpression from, string rankColumn)
     {
         string? innerSql = null;
         _ctx.ColumnsProvider.PushSourceScope();
@@ -937,7 +952,7 @@ internal readonly struct SqlBuilder
                 if (!_ctx.ParamMode)
                     inner!.Append(Kw("select ")).Append('*').Append(", ").Append(rankSql).Append(SqlText.NewLine).Append(Kw(" from ")).Append(fromSql);
 
-                if (cmd.PreparedCondition is { } condition)
+                if (ir.Where is { } condition)
                 {
                     if (!_ctx.ParamMode)
                         inner!.Append(SqlText.NewLine).Append(Kw(" where "));
