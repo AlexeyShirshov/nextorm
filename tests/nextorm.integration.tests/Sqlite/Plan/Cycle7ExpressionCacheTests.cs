@@ -13,7 +13,7 @@ namespace NextORM.Integration.Tests;
 /// that differ in exactly one expression component, prepares both through the cached path, asserts the
 /// live rows of each side, and asserts the expression/plan-key outcome through the public
 /// <see cref="QueryCommand.GetExpressionPlanEqualityComparer"/> and
-/// <see cref="QueryCommand.GetQueryPlanEqualityComparer"/> accessors.
+/// <see cref="QueryCommand.GetPreparedPlanComparer"/> accessors.
 ///
 /// <para>
 /// Targeted arms of <c>src/nextorm.core/Query/Planning/ExpressionPlanEqualityComparer.cs</c>:
@@ -112,7 +112,7 @@ public sealed class Cycle7ExpressionCacheTests : ProviderTestSuite
         Rows(Prepare(rightCommand)).Should().Equal(rightRows, "the right predicate runs against the live ex7_item rows");
 
         leftCommand.GetExpressionPlanEqualityComparer().Equals(left, right).Should().BeFalse(because);
-        leftCommand.GetQueryPlanEqualityComparer().Equals(leftCommand, rightCommand).Should().BeFalse(because);
+        leftCommand.GetPreparedPlanComparer().Equals(leftCommand, rightCommand).Should().BeFalse(because);
     }
 
     /// <summary>
@@ -135,7 +135,7 @@ public sealed class Cycle7ExpressionCacheTests : ProviderTestSuite
         Prepare(rightCommand).Should().BeSameAs(prepared, because);
 
         leftCommand.GetExpressionPlanEqualityComparer().Equals(left, right).Should().BeTrue(because);
-        leftCommand.GetQueryPlanEqualityComparer().Equals(leftCommand, rightCommand).Should().BeTrue(because);
+        leftCommand.GetPreparedPlanComparer().Equals(leftCommand, rightCommand).Should().BeTrue(because);
     }
 
     /// <summary>Asserts equality and equal hashes for two publicly constructed expression trees.</summary>

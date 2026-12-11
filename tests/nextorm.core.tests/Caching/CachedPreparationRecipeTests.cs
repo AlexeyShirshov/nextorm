@@ -587,7 +587,7 @@ public sealed class CachedPreparationRecipeTests
     }
 
     /// <summary>
-    /// The negative case for <see cref="QueryPlanEqualityComparer"/>: it compares only the prepared
+    /// The negative case for <see cref="PreparedPlanComparer"/>: it compares only the prepared
     /// projection/condition/grouping forms, so prepared-form equality can never substitute for raw
     /// verification. Here the raw descriptor decides, and the recipe must not reuse across a raw
     /// difference even though the two commands differ only in a raw lambda.

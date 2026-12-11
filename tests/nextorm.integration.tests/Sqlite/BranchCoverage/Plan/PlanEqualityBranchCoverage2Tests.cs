@@ -8,15 +8,15 @@ namespace NextORM.Integration.Tests;
 /// Expression/plan equality coverage executed against a live SQLite database. Every fact builds real
 /// expression shapes over the inherited <see cref="ProviderTestSuite"/> repository, drives
 /// <see cref="QueryCommand.GetExpressionPlanEqualityComparer"/> and
-/// <see cref="QueryCommand.GetQueryPlanEqualityComparer"/> in <b>both</b> directions (equal and unequal)
+/// <see cref="QueryCommand.GetPreparedPlanComparer"/> in <b>both</b> directions (equal and unequal)
 /// and then executes the same shapes as live queries, asserting the returned rows.
 ///
 /// <para>
 /// Targeted branches of <c>src/nextorm.core/Query/Planning/ExpressionPlanEqualityComparer.cs</c>: the type switch
 /// of <c>Compare2</c> (310-343), <c>CompareConstant</c> (362-368), <c>CompareMember</c> (444-447),
 /// <c>CompareUnary</c> (490-494), <c>VisitConstant</c> (778-796) and <c>VisitMember</c> (863-906); and of
-/// <c>src/nextorm.core/Query/Planning/QueryPlanEqualityComparer.cs</c> through
-/// <see cref="QueryCommand.GetQueryPlanEqualityComparer"/>.
+/// <c>src/nextorm.core/Query/Planning/PreparedPlanComparer.cs</c> through
+/// <see cref="QueryCommand.GetPreparedPlanComparer"/>.
 /// </para>
 ///
 /// <para>
@@ -468,7 +468,7 @@ public sealed class PlanEqualityBranchCoverage2Tests : ProviderTestSuite
         var closureOnePrepared = Prepare(closureOne);
         Rows(closureOnePrepared).Should().Equal(2L, 3L);
 
-        var planComparer = literal.GetQueryPlanEqualityComparer();
+        var planComparer = literal.GetPreparedPlanComparer();
         planComparer.Equals(literal, closureOne).Should()
             .BeFalse("a literal condition and a parameterised condition are different plans");
         planComparer.GetHashCode(literal).Should().NotBe(planComparer.GetHashCode(closureOne));
@@ -507,7 +507,7 @@ public sealed class PlanEqualityBranchCoverage2Tests : ProviderTestSuite
         var memberAgainPrepared = Prepare(memberAgain);
         memberAgainPrepared.PlanOf().Should().BeSameAs(memberPrepared.PlanOf(), "the identical member shape keeps one plan");
 
-        var planComparer = converted.GetQueryPlanEqualityComparer();
+        var planComparer = converted.GetPreparedPlanComparer();
         planComparer.Equals(converted, member).Should().BeFalse("a convert condition and a member condition differ");
         planComparer.Equals(member, memberAgain).Should().BeTrue("identical member conditions share one plan");
         planComparer.GetHashCode(member).Should().Be(planComparer.GetHashCode(memberAgain));

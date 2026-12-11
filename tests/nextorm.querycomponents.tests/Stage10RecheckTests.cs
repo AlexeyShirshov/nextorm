@@ -172,7 +172,7 @@ public class Stage10RecheckTests
         a.PreparedComponents = Array.Empty<IQueryComponentDescriptor>();
         b.PreparedComponents = Array.Empty<IQueryComponentDescriptor>();
 
-        var comparer = a.GetQueryPlanEqualityComparer();
+        var comparer = a.GetPreparedPlanComparer();
         comparer.Equals(a, b).Should().BeFalse(
             "different raw components are not equal just because both prepared lists are empty");
         comparer.GetHashCode(a).Should().NotBe(comparer.GetHashCode(b));
@@ -213,7 +213,7 @@ public class Stage10RecheckTests
         var a = (QueryCommand<Entity>)ctx.From<Entity>().WithComponent(component);
         var b = (QueryCommand<Entity>)ctx.From<Entity>().WithComponent(component);
 
-        var comparer = a.GetQueryPlanEqualityComparer();
+        var comparer = a.GetPreparedPlanComparer();
         comparer.Equals(a, b).Should().BeTrue();
         comparer.GetHashCode(a).Should().Be(comparer.GetHashCode(b));
     }

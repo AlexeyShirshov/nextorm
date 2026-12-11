@@ -22,7 +22,7 @@ class QueryProvider : IQueryRegistry
 
     public JoinExpressionPlanEqualityComparer GetJoinExpressionPlanEqualityComparer() => new(this);
 
-    public QueryPlanEqualityComparer GetQueryPlanEqualityComparer() => new(this);
+    public PreparedPlanComparer GetPreparedPlanComparer() => PreparedPlanComparer.Instance;
 
     public SelectExpressionPlanEqualityComparer GetSelectExpressionPlanEqualityComparer() => new(this);
 

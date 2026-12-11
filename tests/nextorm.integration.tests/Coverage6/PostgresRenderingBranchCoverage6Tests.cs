@@ -302,7 +302,7 @@ public sealed class PostgresRenderingBranchCoverage6Tests : ProviderTestSuite
     // Plan key: GroupingSetsEqual (D1b)
     // ---------------------------------------------------------------------------------------------
     /// <summary>
-    /// Distinguishing arm: <c>QueryPlanEqualityComparer.GroupingSetsEqual</c> matching control. Two
+    /// Distinguishing arm: <c>PreparedPlanComparer.GroupingSetsEqual</c> matching control. Two
     /// independently built commands with the same two-set list resolve and compare TRUE, and both read
     /// the live grouping-set rows: one count per grouping column plus no grand total.
     /// </summary>
@@ -321,7 +321,7 @@ public sealed class PostgresRenderingBranchCoverage6Tests : ProviderTestSuite
         Resolve(equalA);
         Resolve(equalB);
 
-        var comparer = equalA.GetQueryPlanEqualityComparer();
+        var comparer = equalA.GetPreparedPlanComparer();
         comparer.Equals(equalA, equalB).Should().BeTrue("identical grouping-set lists are the same plan key");
         comparer.GetHashCode(equalA).Should().Be(comparer.GetHashCode(equalB));
 
@@ -352,7 +352,7 @@ public sealed class PostgresRenderingBranchCoverage6Tests : ProviderTestSuite
         var swapped = Counts([1], [0]);
 
         Resolve(byCount);
-        var comparer = byCount.GetQueryPlanEqualityComparer();
+        var comparer = byCount.GetPreparedPlanComparer();
 
         Run(byCount).Should().BeEquivalentTo(new[] { 2, 2, 2, 2 }, "two single-column sets over four rows");
         Run(oneSet).Should().BeEquivalentTo(new[] { 2, 2 }, "one set yields one row per group");

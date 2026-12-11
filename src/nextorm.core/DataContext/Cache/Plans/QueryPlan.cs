@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
 
@@ -27,10 +28,12 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
     private readonly object? _dialect;
     // Phase 3b: the prepared-command IR key. A probe plan carries no IR object (null); the stored cache
     // version carries the packed token stream, which then replaces the structural command comparison.
-    // Plans without a representable IR keep the legacy comparer. One reference field holds all three
-    // states, so the probe object does not grow.
+    // A plan whose probe shape is not representable has HasPreparedKey=false and is never cached.
+    // One reference field holds the probe and stored states, so the probe object does not grow.
     private object? _keyState;
-    private QueryPlanEqualityComparer? LegacyComparer => _keyState as QueryPlanEqualityComparer;
+    // Whether the probe walk produced a prepared IR shape. A false plan has no identity stream: it
+    // compares by reference only and QueryPlanner refuses to store it.
+    private readonly bool _hasPreparedKey;
     // The process-wide unique probe generation this plan's constructor published. The thread-static
     // probe buffer still belongs to that probe only while the current thread's generation matches; a
     // later probe or another thread keeps the guarded refresh recipe instead of binding stale values.
@@ -70,13 +73,14 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         _rawParameterNames = rawParameterNames;
         _renderedShape = renderedShape;
         var hasShape = QueryCommand.PreparedShape.TryCaptureProbe(cmd, out var fingerprint, out _probeGeneration);
-        _keyState = hasShape ? null : cmd.GetQueryPlanEqualityComparer();
+        _keyState = null;
+        _hasPreparedKey = hasShape;
         _mapping = cmd.PlanMapping;
         _dialect = cmd.PlanDialect;
         _eagerLoadMode = cmd.ResolvedEagerLoadMode;
         _eagerLoadShape = cmd.EagerLoadShape;
         _collectionSlotShape = cmd.CollectionSlotShape;
-        _hashPlan = ComputeHash(cmd, sql, LegacyComparer, hasShape, fingerprint);
+        _hashPlan = ComputeHash(cmd, sql, hasShape, fingerprint);
     }
 
     /// <summary>
@@ -95,18 +99,19 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         QueryCommand = cmd;
         _sql = sql;
         var hasShape = QueryCommand.PreparedShape.TryComputeProbeFingerprint(cmd, out var fingerprint);
-        _keyState = hasShape ? null : cmd.GetQueryPlanEqualityComparer();
+        _keyState = null;
+        _hasPreparedKey = hasShape;
         _mapping = cmd.PlanMapping;
         _dialect = cmd.PlanDialect;
         _forcedHash = forcedHash;
         _eagerLoadMode = cmd.ResolvedEagerLoadMode;
         _eagerLoadShape = cmd.EagerLoadShape;
         _collectionSlotShape = cmd.CollectionSlotShape;
-        _hashPlan = ComputeHash(cmd, sql, LegacyComparer, hasShape, fingerprint);
+        _hashPlan = ComputeHash(cmd, sql, hasShape, fingerprint);
     }
 
     private int ComputeHash(
-        QueryCommand cmd, string? sql, QueryPlanEqualityComparer? comparer, bool hasShape, int fingerprint)
+        QueryCommand cmd, string? sql, bool hasShape, int fingerprint)
     {
         // The test-only forced hash is part of the hash semantics, not a bypass: routing it through
         // ComputeHash keeps _hashPlan == ComputeHash(...) true so GetCacheVersion's invariant assert
@@ -121,14 +126,14 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
             unchecked
             {
                 var hash = new XxHash32();
-                // The prepared IR fingerprint replaces the structural comparer hash when the command is
-                // representable; otherwise the legacy hash keeps the key unchanged.
+                // The prepared IR fingerprint is the only structural identity: a non-representable
+                // command hashes by reference and never matches another plan.
                 if (_keyState is PackedShapeTokens packed)
                     hash.Add(packed.Fingerprint);
                 else if (hasShape)
                     hash.Add(fingerprint);
                 else
-                    hash.Add(cmd, comparer!);
+                    hash.Add(RuntimeHelpers.GetHashCode(cmd));
                 // The eager strategy/shape are hashed explicitly as well as through the comparer, so the
                 // captured plan identity is self-consistent even if a command is later re-cloned.
                 hash.Add((int)_eagerLoadMode);
@@ -158,7 +163,7 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         }
         return _keyState is PackedShapeTokens packedState
             ? packedState.Fingerprint
-            : hasShape ? fingerprint : comparer!.GetHashCode(cmd);
+            : hasShape ? fingerprint : RuntimeHelpers.GetHashCode(cmd);
     }
 
     /// <summary>
@@ -203,12 +208,21 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
     }
 
     /// <summary>
-    /// Compares the two plan commands. Stored IR streams compare directly; a probe plan streams its live
-    /// command against the stored stream. When neither side carries a stored stream the legacy comparer
-    /// remains the exact oracle.
+    /// Whether the probe walk produced a prepared IR shape. A plan without one is never cached: the
+    /// planner refuses to store it rather than falling back to a structural comparison.
+    /// </summary>
+    internal bool HasPreparedKey => _hasPreparedKey;
+
+    /// <summary>
+    /// Compares the two plan commands by the prepared IR stream. Stored streams compare directly; a
+    /// probe plan streams its live command against the stored stream; two probe plans stream one side
+    /// into a temporary packed shape. A plan without a prepared key never matches another plan.
     /// </summary>
     private bool CommandEquals(QueryPlan other)
     {
+        if (!_hasPreparedKey || !other._hasPreparedKey)
+            return ReferenceEquals(this, other);
+
         if (_keyState is PackedShapeTokens left && other._keyState is PackedShapeTokens right)
             return left.Matches(right);
         if (_keyState is PackedShapeTokens stored)
@@ -216,9 +230,11 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         if (other._keyState is PackedShapeTokens otherStored)
             return QueryCommand.PreparedShape.MatchesCommand(otherStored, QueryCommand);
 
-        // Two probe plans (or plans with no IR) use the exact legacy oracle.
-        var comparer = LegacyComparer ?? QueryCommand.GetQueryPlanEqualityComparer();
-        return comparer.Equals(QueryCommand, other.QueryCommand);
+        // Two probe plans: materialise one side, then stream the other against it. This path is hit by
+        // direct plan comparisons and by a store hash collision, never by the normal warm lookup.
+        var shape = QueryCommand.PreparedShape.Capture(QueryCommand);
+        return shape?.Packed is { } packed
+            && QueryCommand.PreparedShape.MatchesCommand(packed, other.QueryCommand);
     }
 
     internal bool HasRawParameterNames(ReadOnlyMemory<string> names)
@@ -277,10 +293,9 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         }
 
         // Promote the probe fingerprint to the stored packed stream, then release the expression graphs
-        // the stream now describes. When promotion is not provable the full clone and the legacy
-        // comparer stay in place, so equality is never approximated.
-        var wasLegacy = LegacyComparer is not null;
-        if (!wasLegacy && _keyState is null && newCmd.IsPrepared)
+        // the stream now describes. When promotion is not provable the full clone stays in place; the
+        // plan is non-cacheable and QueryPlanner never stores it.
+        if (_keyState is null && newCmd.IsPrepared && _hasPreparedKey)
         {
             var hasProbe = QueryCommand.PreparedShape.TryComputeProbeFingerprint(QueryCommand, out var probeFingerprint);
             var stored = hasProbe ? QueryCommand.PreparedShape.Capture(newCmd, captureSlots) : null;
@@ -298,26 +313,12 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         {
             // Stored IR stream: the frozen hash was computed from the probe fingerprint.
         }
-        else
+        else if (_hasPreparedKey)
         {
-            var legacy = LegacyComparer;
-            var comparer = newCmd.GetQueryPlanEqualityComparer();
-            _keyState = comparer;
-            if (legacy is not null)
-            {
-                // Plan identity is behavioural: identical frozen hash and structural command equality,
-                // not comparer instance sharing. The original comparer resolves its registry through the
-                // live command, exactly like the frozen hash was computed.
-                Debug.Assert(_hashPlan == ComputeHash(newCmd, _sql, legacy, false, 0), "Hash must be equals, if not see QueryCommand.CopyTo function");
-                Debug.Assert(legacy.Equals(newCmd, QueryCommand), "QueryCommands must be equals, if not see QueryCommand.CopyTo function");
-            }
-            else
-            {
-                Debug.Assert(
-                    QueryCommand.PreparedShape.TryComputeProbeFingerprint(newCmd, out var probeHash)
-                    && _hashPlan == ComputeHash(newCmd, _sql, comparer, true, probeHash),
-                    "The detached clone must preserve the prepared IR fingerprint");
-            }
+            Debug.Assert(
+                QueryCommand.PreparedShape.TryComputeProbeFingerprint(newCmd, out var probeHash)
+                && _hashPlan == ComputeHash(newCmd, _sql, true, probeHash),
+                "The detached clone must preserve the prepared IR fingerprint");
         }
 
         QueryCommand = newCmd;

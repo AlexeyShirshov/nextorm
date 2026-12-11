@@ -303,7 +303,7 @@ public class Iteration14NavigationCountTests
 
         public int AddOuterReference(Expression node) => throw new NotSupportedException();
 
-        public QueryPlanEqualityComparer GetQueryPlanEqualityComparer() => throw new NotSupportedException();
+        public PreparedPlanComparer GetPreparedPlanComparer() => throw new NotSupportedException();
 
         public ExpressionPlanEqualityComparer GetExpressionPlanEqualityComparer() => throw new NotSupportedException();
 

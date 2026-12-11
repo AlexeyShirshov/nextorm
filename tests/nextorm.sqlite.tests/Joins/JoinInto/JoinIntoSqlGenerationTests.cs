@@ -128,7 +128,7 @@ public class JoinIntoSqlGenerationTests
         var first = Command(ctx, parent, useAs: true);
         var second = Command(ctx, parent, useAs: false);
         var repeat = Command(ctx, parent, useAs: true);
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
 
         comparer.Equals(first, second).Should().BeFalse();
         comparer.Equals(second, repeat).Should().BeFalse("a distinct declaration must not equal the repeated one either");

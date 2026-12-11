@@ -294,7 +294,7 @@ internal static class T245AttributionProbe
                 Expression<Func<SimpleEntity, int>> projection = s => s.Id;
                 var definition = new QueryDefinition { Exp = projection, SrcType = sourceType };
                 var cmd = new QueryCommand<int>(context, definition, ownJoins: true);
-                var comparer = cmd.GetQueryPlanEqualityComparer();
+                var comparer = cmd.GetPreparedPlanComparer();
                 GC.KeepAlive(comparer);
                 return Task.CompletedTask;
             }));
@@ -319,7 +319,7 @@ internal static class T245AttributionProbe
                     Expression<Func<SimpleEntity, int>> projection = s => s.Id;
                     var definition = new QueryDefinition { Exp = projection, SrcType = sourceType };
                     var cmd = new QueryCommand<int>(context, definition, ownJoins: true);
-                    var comparer = cmd.GetQueryPlanEqualityComparer();
+                    var comparer = cmd.GetPreparedPlanComparer();
                     GC.KeepAlive(comparer);
                 }
 
@@ -555,7 +555,7 @@ internal static class T245AttributionProbe
         "V4n_right_nullable_int" => "G1: right entity with a nullable-int member and no conversion — same entity as V4g, no long",
         "V8_definition_record_only" => "G2: QueryDefinition record only, projection expression hoisted outside the loop — the attributable 'definition -> struct' pool",
         "V9_expressions_only" => "G2: both per-call expression trees, no record — compiler-emitted workload bytes (hoisting them would change the workload)",
-        "V10_comparer_init" => "G3: one shell + cmd.GetQueryPlanEqualityComparer() (the lazy-init call QueryPlan's ctor makes)",
+        "V10_comparer_init" => "G3: one shell + cmd.GetPreparedPlanComparer() (the lazy-init call QueryPlan's ctor makes)",
         "V10b_plan_key" => "G3: one shell + internal GetOrCreatePlanKey(null) — the actual forced plan-key path (comparers + QueryPlan + hash walk)",
         "V10c_comparer_init_three" => "G3: three fresh shells, each comparer-initialized — per-command multiplicative check (number is for three commands)",
         "V5_definition" => "QueryDefinition record + inline projection expression tree; includes the per-call expression tree exactly as the fluent call does",

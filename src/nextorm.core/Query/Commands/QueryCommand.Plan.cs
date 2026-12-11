@@ -98,9 +98,9 @@ public partial class QueryCommand
         ComponentRenderShape = null;
     }
 
-    /// <summary>Returns the comparer used to key whole query plans, creating it on first use.</summary>
-    /// <returns>The query-plan comparer.</returns>
-    public QueryPlanEqualityComparer GetQueryPlanEqualityComparer() => _queryPlanComparer ??= new QueryPlanEqualityComparer(this);
+    /// <summary>Returns the comparer used to key whole query plans by the prepared IR.</summary>
+    /// <returns>The prepared-plan comparer.</returns>
+    public PreparedPlanComparer GetPreparedPlanComparer() => PreparedPlanComparer.Instance;
     /// <summary>Returns the comparer used to compare expression plans, creating it on first use.</summary>
     /// <returns>The expression-plan comparer.</returns>
     public ExpressionPlanEqualityComparer GetExpressionPlanEqualityComparer() => _expressionPlanComparer ??= new ExpressionPlanEqualityComparer(this);

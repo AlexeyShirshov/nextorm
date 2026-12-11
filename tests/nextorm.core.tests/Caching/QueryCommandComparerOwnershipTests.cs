@@ -5,14 +5,11 @@ using FluentAssertions;
 namespace NextORM.Core.Tests;
 
 /// <summary>
-/// DEF-T327-05 regression: the six lazily-created plan comparers are bound to the command that owns
+/// DEF-T327-05 regression: the lazily-created expression comparers are bound to the command that owns
 /// them — each resolves <see cref="QueryCommand.ReferencedQueries"/> through the registry it was
 /// constructed with — so <c>QueryCommand.CopyTo</c> must never share them between command instances.
-/// Before the fix a cloned command adopted the source command's comparers; after the recipe fast path
-/// was discarded (apply + discard keeps the copied comparers while <c>ResetPreparation</c> nulls the
-/// destination's referenced queries) the destination hashed a sort expression through the foreign
-/// registry and <c>ExpressionPlanEqualityComparer.VisitIndex</c> threw
-/// <see cref="NullReferenceException"/>.
+/// The prepared-plan comparer is stateless (it reads the IR directly), so it is not part of this
+/// ownership contract.
 /// </summary>
 public class QueryCommandComparerOwnershipTests
 {
@@ -21,7 +18,6 @@ public class QueryCommandComparerOwnershipTests
     /// <summary>Comparer names in <see cref="CreateComparers"/> order, for assertion messages.</summary>
     private static readonly string[] ComparerNames =
     [
-        "QueryPlanEqualityComparer",
         "FromExpressionPlanEqualityComparer",
         "ExpressionPlanEqualityComparer",
         "SelectExpressionPlanEqualityComparer",
@@ -152,7 +148,6 @@ public class QueryCommandComparerOwnershipTests
 
     private static object[] CreateComparers(QueryCommand command) =>
     [
-        command.GetQueryPlanEqualityComparer(),
         command.GetFromExpressionPlanEqualityComparer(),
         command.GetExpressionPlanEqualityComparer(),
         command.GetSelectExpressionPlanEqualityComparer(),
@@ -176,9 +171,8 @@ public class QueryCommandComparerOwnershipTests
         }
     }
 
-    // QueryPlanEqualityComparer and FromExpressionPlanEqualityComparer no longer hold the registry
-    // directly; the other four keep it in a private field. The field, when present, must be the
-    // destination command.
+    // FromExpressionPlanEqualityComparer no longer holds the registry directly; the other four keep it
+    // in a private field. The field, when present, must be the destination command.
     private static object? TryGetProvider(object comparer)
         => comparer.GetType().GetField("_queryProvider", InstanceFields)?.GetValue(comparer);
 }

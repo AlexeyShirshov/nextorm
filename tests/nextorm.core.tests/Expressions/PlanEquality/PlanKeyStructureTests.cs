@@ -305,7 +305,7 @@ public class PlanKeyStructureTests
         cmdB.PrepareCommand(CancellationToken.None);
 
         cmdA.Should().NotBeSameAs(cmdA2);
-        cmdA.GetQueryPlanEqualityComparer().Equals(cmdA, cmdA2)
+        cmdA.GetPreparedPlanComparer().Equals(cmdA, cmdA2)
             .Should().BeTrue("the second command is the same query shape and must be structurally equal");
 
         // Drop any plan the prepares above may have memoized on this thread, then drive the store

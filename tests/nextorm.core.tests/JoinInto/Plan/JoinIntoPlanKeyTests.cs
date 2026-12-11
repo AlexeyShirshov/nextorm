@@ -44,7 +44,7 @@ public class JoinIntoPlanKeyTests
         var second = Command(ctx, useAs: false);
         var repeat = Command(ctx, useAs: true);
 
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
         comparer.Equals(first, second).Should().BeFalse("different collections must not share a cached plan");
         comparer.Equals(repeat, second).Should().BeFalse("a distinct declaration must not equal the repeated one either");
         comparer.Equals(first, repeat).Should().BeTrue("the same declaration must compare equal");
@@ -77,7 +77,7 @@ public class JoinIntoPlanKeyTests
         var first = Command(ctx, useAs: true);
         var second = Command(ctx, useAs: true);
 
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
         comparer.Equals(first, second).Should().BeTrue("a repeated declaration must reuse the cached plan");
         comparer.GetHashCode(first).Should().Be(comparer.GetHashCode(second));
     }
@@ -103,7 +103,7 @@ public class JoinIntoPlanKeyTests
         var first = Command(ctx, primary: true);
         var second = Command(ctx, primary: false);
         var repeat = Command(ctx, primary: true);
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
 
         comparer.Equals(first, second).Should().BeFalse("different one-to-one navigations must not share a cached plan");
         comparer.Equals(first, repeat).Should().BeTrue("the same one-to-one declaration must reuse the cached plan");
@@ -119,7 +119,7 @@ public class JoinIntoPlanKeyTests
         var second = M2MCommand(ctx, p => p.Bs);
         var repeat = M2MCommand(ctx, p => p.As);
 
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
         comparer.Equals(first, second).Should().BeFalse("different junctions must not share a cached plan");
         comparer.Equals(first, repeat).Should().BeTrue("the same many-to-many declaration must reuse the cached plan");
         comparer.GetHashCode(first).Should().Be(comparer.GetHashCode(repeat));
@@ -135,7 +135,7 @@ public class JoinIntoPlanKeyTests
         var first = M2MCommand(ctx, p => p.Cs);
         var second = M2MCommand(ctx, p => p.Ds);
 
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
         comparer.Equals(first, second).Should().BeFalse("different junction foreign-key mappings must not share a cached plan");
     }
 
@@ -149,7 +149,7 @@ public class JoinIntoPlanKeyTests
         var first = M2MCommand(ctx, p => p.As);
         var second = M2MCommand(ctx, p => p.As);
 
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
         comparer.Equals(first, second).Should().BeTrue("structurally identical many-to-many declarations must reuse the cached plan");
         comparer.GetHashCode(first).Should().Be(comparer.GetHashCode(second));
     }
@@ -167,7 +167,7 @@ public class JoinIntoPlanKeyTests
         var byParent = M2MCommandWithOccurrenceKey(ctx, l => l.ParentId);
         var byAltParent = M2MCommandWithOccurrenceKey(ctx, l => l.AltParentId);
 
-        var comparer = byParent.GetQueryPlanEqualityComparer();
+        var comparer = byParent.GetPreparedPlanComparer();
         comparer.Equals(byParent, byAltParent).Should().BeFalse(
             "a different occurrence partition scope must not share a cached plan");
     }
@@ -180,7 +180,7 @@ public class JoinIntoPlanKeyTests
         var first = M2MCommand(ctx, p => p.As, JoinType.Left);
         var second = M2MCommand(ctx, p => p.As, JoinType.Inner);
 
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
         comparer.Equals(first, second).Should().BeFalse("a many-to-many LEFT and INNER declaration must not share a cached plan");
     }
 

@@ -553,7 +553,7 @@ public sealed class EagerModeBranchCoverage2Tests : ProviderTestSuite
             .LoadWith(p => p.Children, c => c.From<EagerChild>(), p => p.Name ?? "", c => c.Name ?? "")
             .ToCommand();
 
-        var comparer = byId.GetQueryPlanEqualityComparer();
+        var comparer = byId.GetPreparedPlanComparer();
 
         comparer.Equals(byId, byIdAgain).Should().BeTrue("an identical eager graph keeps one plan key");
         comparer.Equals(byId, byName).Should()

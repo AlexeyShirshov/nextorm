@@ -12,7 +12,8 @@ phase 3–4 утверждены пользователем и зафиксир�
 command, non-immutable constants, prepared descriptors), 4b.2 (SQL из IR: projection + WHERE),
 4b.3 (SQL из IR: source/joins, grouping, HAVING, PREWHERE), 4b.4 (SQL из IR: sorting, windows,
 union, CTE), 4b.5 (SQL из IR: paging, per-parent roots, provider-specific expression roots) и 4b.6
-(SQL из IR: встроенные query-корни DML) реализованы. Evidence — в §10.
+(SQL из IR: встроенные query-корни DML) реализованы; 4c.1 (IR-backed `PreparedPlanComparer`, 3d)
+закрыт. Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -24,7 +25,7 @@ union, CTE), 4b.5 (SQL из IR: paging, per-parent roots, provider-specific expr
 
 | Маршрут | Структурный ключ | Сравнение | Значения на hit | SQL на miss |
 |---|---|---|---|---|
-| Normalized | `QueryCommand` plan hashes: `PreWhereShapeHash`, `InValuesShapeHash`, part hashes (`src/nextorm.core/Query/Commands/QueryCommand.QueryPreparer.cs:361,373,403,413,3822,3848`) | `QueryPlan` (`src/nextorm.core/DataContext/Cache/Plans/QueryPlan.cs:8`) + `QueryPlanEqualityComparer` (`src/nextorm.core/Query/Planning/QueryPlanEqualityComparer.cs:66`) | `ParamRefreshRecipe` (`src/nextorm.core/DataContext/Cache/Preparation/ParamRefreshRecipe.cs:107`) либо `ExtractParams` (`src/nextorm.core/DataContext/QueryPlanner.cs:109`) | повторный обход выражений в `QueryPreparer`/`SqlBuilder` |
+| Normalized | `QueryCommand` plan hashes: `PreWhereShapeHash`, `InValuesShapeHash`, part hashes (`src/nextorm.core/Query/Commands/QueryCommand.QueryPreparer.cs:361,373,403,413,3822,3848`) | `QueryPlan` (`src/nextorm.core/DataContext/Cache/Plans/QueryPlan.cs:8`) + `PreparedPlanComparer` (`src/nextorm.core/Query/Planning/PreparedPlanComparer.cs:17`) | `ParamRefreshRecipe` (`src/nextorm.core/DataContext/Cache/Preparation/ParamRefreshRecipe.cs:107`) либо `ExtractParams` (`src/nextorm.core/DataContext/QueryPlanner.cs:109`) | повторный обход выражений в `QueryPreparer`/`SqlBuilder` |
 | Raw | `RawShape` fingerprint (`QueryCommand.QueryPreparer.cs:4123,4647,5264`) | `RawShape.Matches` (`QueryCommand.QueryPreparer.cs:4415`) + `QueryPlanStore.TryGetRaw` (`src/nextorm.core/DataContext/Cache/Plans/QueryPlanStore.cs:355`) | `ApplyPreparationFrom` / `CloneForRawRecipe` (`QueryCommand.QueryPreparer.cs:5562`, `QueryCommand.Clone.cs:320`) | отдельная предварительная форма |
 | Native | `ShapeKey` / `ShapeToken[]` (`src/nextorm.core/Query/Raw/ShapeIdentity.cs:157`) | `TryHash` (`:343`) отдельным обходом, затем `Matches` (`:384`) вторым обходом | `TryBind` (`:553`) третьим обходом через `NativeBinder.Write` (`:264`) | повторный обход выражений |
 
@@ -118,7 +119,7 @@ QueryAnalysis
 (`ShapeIdentity.cs:39-85`). Для phase 1 формат не расширяется: токены уже различают node kind, CLR
 тип, symbol (member/method/ctor/indexer/operator), literal bit pattern, closure type и путь захвата.
 Этого достаточно для native-маршрута; нормализованный IR phase 3 добавляет измерения, которые сейчас
-проверяет `QueryPlanEqualityComparer` (mapping variant, result type, terminal flags, DML и т. д.).
+проверяет `PreparedPlanComparer` (mapping variant, result type, terminal flags, DML и т. д.).
 
 ### 4.2 Граница «структура ↔ значение»
 
@@ -235,7 +236,7 @@ production-пути удалён; его последний потребител
 
 - `QueryPreparer` строит IR один раз; `QueryPlan` key становится IR-равенством.
 - `QueryPlanStore.TryGet` сравнивает IR; hit связывает значения из слотов.
-- `QueryPlanEqualityComparer` и его expression-компараторы удаляются после миграции всех форм.
+- `QueryPlanEqualityComparer` и его expression-компараторы удалены в 4c.1.
 - `ParamRefreshRecipe` остаётся fallback только на формах, ещё не переведённых на IR; покрытие
   fallback фиксируется в статусе фазы.
 
@@ -288,8 +289,10 @@ probe. Владение буфером доказывает process-wide probe g
 `QueryPlanner.PreparedSlotBinds`/`PreparedSlotRejects`; `InvocationSlotBinder` дополнительно считает
 bind-hits/rejects обоих маршрутов.
 
-**3d. Удаление.** После миграции всех форм удаляются `QueryPlanEqualityComparer` и expression-
-компараторы; `QueryPlan.QueryCommand` больше не участвует в равенстве/hash.
+**3d. Удаление — закрыт в 4c.1.** `QueryPlanEqualityComparer` удалён (BC разрешён): публичный
+`PreparedPlanComparer` — тонкая IR-обёртка, `QueryPlan` больше не держит legacy comparer и не
+кеширует непредставимую форму. `QueryPlan.QueryCommand` участвует в равенстве только через
+packed IR-поток; part-hash'и `QueryPreparer` остаются как IR-подхеши до 4c.4.
 
 **Порядок:** 3a → (решение 3b) → 3b → 3c → 3d. Каждый срез обязан пройти gates §7 до следующего;
 3a test-only и на production-гейты не влияет, 3b — первый production-срез.
@@ -307,8 +310,8 @@ IR один: канонический prepared-command граф. Он же — �
   paging, eager loading, provider-specific functions и встроенные query-корни DML (4b.6).
   Mutation-модели (assignments, keys, returning, output-into, VALUES) не входят в query-identity:
   у мутаций нет plan-кэша, поэтому они остаются command-состоянием.
-- После полной миграции удаляются `ExtractParams`, `ParamRefreshRecipe`, `QueryPlanEqualityComparer`
-  и старый expression-рендер; 3d становится завершением 4c.
+- `QueryPlanEqualityComparer` и старый expression-рендер удалены в 4c.1; после полной миграции
+  удаляются `ExtractParams` и `ParamRefreshRecipe` (4c.2–4c.3).
 
 **4a. Значения захватов на miss — реализован.** Рендер cacheable normal-запроса получает
 render-local `CapturedValueCache`; первое появление захваченного scalar-члена вычисляет его один раз,
@@ -454,8 +457,8 @@ Phase 1 закрывает только native-часть AC; тикет ост�
 Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`,
 phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase 4a — `9610e950`,
 phase 4b.0 — `4d72b61c`, phase 4b.1 — `c828f187`, phase 4b.2 — `8cb6b13c`, phase 4b.3 — `0a817915`,
-phase 4b.4 — `3847ac36`, phase 4b.5 — `18b24cca`, phase 4b.6 — текущий коммит. Тикет #459 остаётся
-открытым.
+phase 4b.4 — `3847ac36`, phase 4b.5 — `18b24cca`, phase 4b.6 — `62271d3f`, phase 4c.1 — текущий
+коммит. Тикет #459 остаётся открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
@@ -851,3 +854,16 @@ phase 4b.4 — `3847ac36`, phase 4b.5 — `18b24cca`, phase 4b.6 — текущ�
 - **Phase 4b.6 — native warm-hit:** native-маршрут не вызывает DML-рендереры
   (`RenderPredicate`/`RenderSource`/`MakeUpdateJoin`/`MakeDeleteJoin`), поэтому A/B time-гейт не
   перемерялся; warm-аллокации и cache memory подтверждают отсутствие изменения горячего пути.
+- **Phase 4c.1 — IR-backed `PreparedPlanComparer`, 3d закрыт:** legacy-тип
+  `QueryPlanEqualityComparer` удалён (BC разрешён), его место занимает публичный stateless
+  `PreparedPlanComparer`; `IQueryRegistry`/`QueryCommand` получили `GetPreparedPlanComparer()`.
+  `PreparedShapeIdentity` получил `includeCtes`-перегрузки, `QueryPlan` больше не держит legacy
+  comparer: probe shape `null`, stored — `PackedShapeTokens`; непредставимая форма не кешируется
+  (`HasPreparedKey=false`, `storeInCache=false`). `PreparedShapeDifferentialTests` проверяет IR
+  напрямую. Суиты: core 4521/0/0; sqlite 2414/0/1; sqlserver 2096/0/0 (8 not run), postgres
+  2019/0/0, mysql 1220/0/0, clickhouse 1444/0/0, mariadb 1031/0/0; live SQLite
+  shared-plan/value-list/raw/DML 126/126; extensions 160/0/1; live SQLite extensions 28/28.
+  Warm allocations: A3 3 152 (было 3 288), W2 4 080, G1 5 312, P1 6 320 — удаление per-command
+  comparer'а дало −136 B на A3. Cache memory: 254 992 B (2 549.9 B/plan) против 256 168 B.
+  Cold miss: Except/Intersect 12.74 KB, RecursiveCte 22.93, Cte 23.89 — в baseline-диапазонах.
+  Native-маршрут comparer не использует, A/B не перемерялся.

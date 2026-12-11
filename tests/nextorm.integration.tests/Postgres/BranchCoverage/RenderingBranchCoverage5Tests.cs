@@ -213,9 +213,9 @@ public sealed class PostgresRenderingBranchCoverage5Tests : ProviderTestSuite
             joinedAgain.PrepareCommand(dontCalculateHash: false, CancellationToken.None);
             single.PrepareCommand(dontCalculateHash: false, CancellationToken.None);
 
-            joined.GetQueryPlanEqualityComparer().Equals(joined, joinedAgain).Should()
+            joined.GetPreparedPlanComparer().Equals(joined, joinedAgain).Should()
                 .BeTrue("two identical locked joined commands are the same plan");
-            joined.GetQueryPlanEqualityComparer().Equals(joined, single).Should()
+            joined.GetPreparedPlanComparer().Equals(joined, single).Should()
                 .BeFalse("a joined source lock and a single-source lock are different plans");
 
             joined.ToList().Should().Equal(new[] { 1, 1, 2 }, "the joined lock keeps the line multiplicity");

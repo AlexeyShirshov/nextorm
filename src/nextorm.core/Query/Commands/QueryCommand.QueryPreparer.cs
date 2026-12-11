@@ -301,7 +301,7 @@ public partial class QueryCommand
                     // parameterless GetHashCode() resolved to object.GetHashCode(), i.e. the comparer's
                     // identity, so a freshly built command chain produced a different hash than the
                     // cached plan and every set operation missed the plan cache.
-                    h = h * 13 + cmd.GetQueryPlanEqualityComparer().GetHashCode(cmd._union);
+                    h = h * 13 + PreparedPlanComparer.Instance.GetHashCode(cmd._union);
                     cmd.UnionPlanHash = h;
                 }
             }
@@ -310,7 +310,7 @@ public partial class QueryCommand
             {
                 if (cmd._referencedQueries?.Count == 1)
                 {
-                    cmd.ReferencedQueriesPlanHash = cmd.GetQueryPlanEqualityComparer().GetHashCode(cmd._referencedQueries[0]);
+                    cmd.ReferencedQueriesPlanHash = PreparedPlanComparer.Instance.GetHashCode(cmd._referencedQueries[0]);
                 }
                 else if (cmd._referencedQueries?.Count > 1)
                 {
@@ -320,7 +320,7 @@ public partial class QueryCommand
                         for (var (i, cnt) = (0, cmd._referencedQueries.Count); i < cnt; i++)
                         {
                             var item = cmd._referencedQueries[i];
-                            hash.Add(item, cmd.GetQueryPlanEqualityComparer());
+                            hash.Add(item, PreparedPlanComparer.Instance);
                         }
                         cmd.ReferencedQueriesPlanHash = hash.ToHashCode();
                     }
@@ -606,7 +606,7 @@ public partial class QueryCommand
                     // already represented as separate top-level entries, and the equivalent flat
                     // With(...).With(...) chain carries no nested list on the body. Including them here
                     // would double-count and give the nested and flat forms different plan keys.
-                    hash.Add(cmd.GetQueryPlanEqualityComparer().GetCteBodyHashCode(cte.Query));
+                    hash.Add(PreparedPlanComparer.Instance.GetCteBodyHashCode(cte.Query));
                 }
                 cmd.CtesPlanHash = hash.ToHashCode();
             }
@@ -4053,7 +4053,7 @@ public partial class QueryCommand
 
                 if (!cmd._dontCache && !noHash) unchecked
                     {
-                        // Hash the raw HAVING lambda, matching QueryPlanEqualityComparer.Equals which
+                        // Hash the raw HAVING lambda, matching PreparedPlanComparer.Equals which
                         // compares <c>Having</c>; the prepared form is a deterministic function of it and
                         // of the outer references that the plan key already covers.
                         groupingPlanHash = groupingPlanHash * 13 + cmd.GetExpressionPlanEqualityComparer().GetHashCode(cmd._having);
@@ -4110,7 +4110,7 @@ public partial class QueryCommand
     //
     // The descriptor is captured BEFORE ordinary preparation mutates the command and covers the
     // complete SQL-affecting raw graph. Verification is a raw structural differential: it must
-    // never be replaced by prepared-form equality, because QueryPlanEqualityComparer compares only
+    // never be replaced by prepared-form equality, because PreparedPlanComparer compares only
     // the prepared projection/condition/grouping forms.
     // =============================================================================================
 

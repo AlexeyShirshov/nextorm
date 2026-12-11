@@ -19,8 +19,8 @@ public interface IQueryRegistry
     /// <summary>The outer expressions captured by the current query, or <c>null</c> when there are none.</summary>
     IReadOnlyList<Expression>? OuterReferences { get; }
 
-    /// <summary>Returns the comparer used to key whole query plans in the plan cache.</summary>
-    QueryPlanEqualityComparer GetQueryPlanEqualityComparer();
+    /// <summary>Returns the comparer used to key whole query plans by the prepared IR.</summary>
+    PreparedPlanComparer GetPreparedPlanComparer();
     /// <summary>Returns the comparer used to compare expression plans.</summary>
     ExpressionPlanEqualityComparer GetExpressionPlanEqualityComparer();
     /// <summary>Returns the comparer used to compare select-list plans.</summary>

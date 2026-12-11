@@ -49,7 +49,7 @@ Use it when you want:
 
 - unit tests for application code that depends on [`IDataContext`](xref:NextORM.Core.IDataContext);
 - fast tests of query shape, projection and join behaviour without a container or file;
-- tests of the implicit plan cache ([`QueryPlanEqualityComparer`](xref:NextORM.Core.QueryPlanEqualityComparer), [`GetCacheVersion`](xref:NextORM.Core.QueryPlan.GetCacheVersion)).
+- tests of the implicit plan cache ([`PreparedPlanComparer`](xref:NextORM.Core.PreparedPlanComparer), [`GetCacheVersion`](xref:NextORM.Core.QueryPlan.GetCacheVersion)).
 
 It is not a SQL engine: it does not validate that a query would run on a real provider, and several
 features are deliberately unsupported (see below).

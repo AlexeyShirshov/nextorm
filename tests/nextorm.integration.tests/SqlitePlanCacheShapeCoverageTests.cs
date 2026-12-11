@@ -10,7 +10,7 @@ namespace NextORM.Integration.Tests;
 /// and asserts the returned rows, so a plan-cache key that aliases two differently shaped queries would
 /// surface as wrong data (or a stale closure binding) rather than as a silent cache hit. Cache reuse is
 /// read from the planner itself: a hit returns the very same prepared-command instance that owns the
-/// stored plan. The structural comparers (<see cref="QueryCommand.GetQueryPlanEqualityComparer"/>,
+/// stored plan. The structural comparers (<see cref="QueryCommand.GetPreparedPlanComparer"/>,
 /// <see cref="QueryCommand.GetExpressionPlanEqualityComparer"/>) and the raw descriptor
 /// (<see cref="QueryCommand.RawShape"/>) are asserted next to the live results.
 /// </summary>
@@ -92,7 +92,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         preparedB.PlanOf().Should().NotBeSameAs(preparedA.PlanOf(),
             "each closure site owns a distinct display-class type in the key");
 
-        siteA.GetQueryPlanEqualityComparer().Equals(siteA, siteB).Should()
+        siteA.GetPreparedPlanComparer().Equals(siteA, siteB).Should()
             .BeFalse("distinct closure sites are distinct plans even when the shape is identical");
 
         Rows(preparedB).Should().Equal(2L, 3L);
@@ -421,7 +421,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         preparedSecond.PlanOf().Should().BeSameAs(preparedFirst.PlanOf());
         Rows(preparedSecond).Should().Equal(3L);
 
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
         comparer.Equals(first, second).Should().BeTrue("the captured value is excluded from the plan key");
         comparer.GetHashCode(first).Should().Be(comparer.GetHashCode(second), "equal plans must hash equally");
     }
@@ -441,7 +441,7 @@ public sealed class SqlitePlanCacheShapeCoverageTests : ProviderTestSuite
         preparedAnonymous.PlanOf().Should().NotBeSameAs(preparedScalar.PlanOf());
         Rows(preparedAnonymous).Should().HaveCount(3);
 
-        anonymous.GetQueryPlanEqualityComparer().Equals(anonymous, scalar).Should()
+        anonymous.GetPreparedPlanComparer().Equals(anonymous, scalar).Should()
             .BeFalse("a changed projection shape is a different plan");
     }
 

@@ -9,14 +9,14 @@ namespace NextORM.Integration.Tests;
 /// <summary>
 /// Plan-key branch coverage (cycle 5, cluster C1/D1) executed against a live SQLite database. Every
 /// fact builds two DISTINCT commands over the class-owned <c>pk5_*</c> tables, prepares both through the
-/// cached path (the prepared state is what <c>QueryPlanEqualityComparer.EqualsCore</c> reads), compares
-/// them with the public <see cref="QueryCommand.GetQueryPlanEqualityComparer"/>, and executes the same
+/// cached path (the prepared state is what <c>PreparedPlanComparer.EqualsCore</c> reads), compares
+/// them with the public <see cref="QueryCommand.GetPreparedPlanComparer"/>, and executes the same
 /// shapes so a wrong cache reuse would surface as a wrong row set. No <see cref="InMemoryDataContext"/>,
 /// no reflection, no global seed rows.
 ///
 /// <para>
-/// Targeted arms: <c>QueryPlanEqualityComparer.EqualsCore</c>
-/// (<c>src/nextorm.core/Query/Planning/QueryPlanEqualityComparer.cs:67-232</c>) reached field by field on the
+/// Targeted arms: <c>PreparedPlanComparer.EqualsCore</c>
+/// (<c>src/nextorm.core/Query/Planning/PreparedPlanComparer.cs:67-232</c>) reached field by field on the
 /// equal path, then with exactly one differing component per pair (ResultType, IsDistinct,
 /// Paging.Limit/Offset, SingleRow, UnionType, From, SelectList, PreparedCondition,
 /// InValuesShapeHash, Joins, Sorting, GroupingList, Having, Tag, ResolvedQuoteIdentifiers,
@@ -123,7 +123,7 @@ public sealed class SqlitePlanKeyBranchCoverage5Tests : ProviderTestSuite
         Rows(Prepare(equalA)).Should().Equal(1, 2, 3, 4);
         Prepare(equalB).Should().BeSameAs(Prepare(equalA), "an identical shape reuses one cached plan");
 
-        var comparer = equalA.GetQueryPlanEqualityComparer();
+        var comparer = equalA.GetPreparedPlanComparer();
         equalA.Should().NotBeSameAs(equalB, "the equality below is structural, not a reference match");
         comparer.Equals(equalA, equalB).Should().BeTrue("every compared field of the equal prefix matches");
         comparer.GetHashCode(equalA).Should().Be(comparer.GetHashCode(equalB));
@@ -173,7 +173,7 @@ public sealed class SqlitePlanKeyBranchCoverage5Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetQueryPlanEqualityComparer();
+        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetPreparedPlanComparer();
 
         QueryCommand<long> Left() => Context.From<Pk5Marker>().Where(x => x.Id <= 2).Select(x => x.Id);
         QueryCommand<long> Lines() => Context.From<Pk5Line>().Where(l => l.Qty > 2).Select(l => l.Id);
@@ -205,7 +205,7 @@ public sealed class SqlitePlanKeyBranchCoverage5Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetQueryPlanEqualityComparer();
+        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetPreparedPlanComparer();
 
         var names = Context.From<Pk5Marker>().OrderBy(x => x.Id).Select(x => x.Name);
         var codes = Context.From<Pk5Marker>().OrderBy(x => x.Id).Select(x => x.Code);
@@ -256,7 +256,7 @@ public sealed class SqlitePlanKeyBranchCoverage5Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetQueryPlanEqualityComparer();
+        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetPreparedPlanComparer();
 
         var inner = Context.From<Pk5Marker>()
             .Join(Context.From<Pk5Line>(), (m, l) => m.Id == l.MarkerId)
@@ -306,7 +306,7 @@ public sealed class SqlitePlanKeyBranchCoverage5Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetQueryPlanEqualityComparer();
+        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetPreparedPlanComparer();
 
         var tagA = Context.From<Pk5Marker>().OrderBy(x => x.Id).Select(x => x.Id).WithTag("pk5-a");
         var tagB = Context.From<Pk5Marker>().OrderBy(x => x.Id).Select(x => x.Id).WithTag("pk5-b");
@@ -349,7 +349,7 @@ public sealed class SqlitePlanKeyBranchCoverage5Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetQueryPlanEqualityComparer();
+        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetPreparedPlanComparer();
 
         var rowsRunningFrame = WindowFrame.Rows(WindowFrameBound.UnboundedPreceding, WindowFrameBound.CurrentRow);
 
@@ -466,7 +466,7 @@ public sealed class SqlitePlanKeyBranchCoverage5Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetQueryPlanEqualityComparer();
+        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetPreparedPlanComparer();
 
         // count_over is 0 (never NULL) on an empty frame, so the exclusion rows stay readable as an int.
         var noOthers = Context.From<Pk5Marker>()
@@ -565,7 +565,7 @@ public sealed class SqlitePlanKeyBranchCoverage5Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetQueryPlanEqualityComparer();
+        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetPreparedPlanComparer();
 
         var runningFrame = WindowFrame.Rows(WindowFrameBound.UnboundedPreceding, WindowFrameBound.CurrentRow);
 
@@ -707,7 +707,7 @@ public sealed class SqlitePlanKeyBranchCoverage5Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetQueryPlanEqualityComparer();
+        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetPreparedPlanComparer();
 
         QueryCommand<Pk5CorrelatedRow> ById() => Context.From<Pk5Marker>()
             .OrderBy(x => x.Id)
@@ -762,7 +762,7 @@ public sealed class SqlitePlanKeyBranchCoverage5Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetQueryPlanEqualityComparer();
+        var comparer = Context.From<Pk5Marker>().Select(x => x.Id).GetPreparedPlanComparer();
 
         QueryCommand<Pk5CorrelatedRow> FirstRow() => Context.From<Pk5Marker>()
             .Where(x => x.Id <= 3)

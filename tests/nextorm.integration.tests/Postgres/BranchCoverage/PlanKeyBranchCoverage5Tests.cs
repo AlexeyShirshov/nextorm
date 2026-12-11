@@ -11,11 +11,11 @@ namespace NextORM.Integration.Tests;
 /// server. Every fact builds two DISTINCT commands over class-owned <c>pg5_marker</c>/<c>pg5_line</c>
 /// rows, prepares both in place (<c>PrepareCommand(dontCalculateHash: false)</c>) so the plan key reads
 /// the resolved state, asserts the two key instances are distinct, compares them with the public
-/// <see cref="QueryCommand.GetQueryPlanEqualityComparer"/> and executes both sides live.
+/// <see cref="QueryCommand.GetPreparedPlanComparer"/> and executes both sides live.
 ///
 /// <para>
-/// Targeted components of <c>QueryPlanEqualityComparer.EqualsCore</c>
-/// (<c>src/nextorm.core/Query/Planning/QueryPlanEqualityComparer.cs:66-232</c>): <c>RowLock</c> :121 (the
+/// Targeted components of <c>PreparedPlanComparer.EqualsCore</c>
+/// (<c>src/nextorm.core/Query/Planning/PreparedPlanComparer.cs:66-232</c>): <c>RowLock</c> :121 (the
 /// <c>LockMode</c>/<c>LockWaitMode</c> pair) on a plain statement and on a joined derived statement,
 /// and <c>DistinctOn</c> :89-96 through the expression comparer.
 /// </para>
@@ -83,7 +83,7 @@ public sealed class PostgresPlanKeyBranchCoverage5Tests : ProviderTestSuite
             "each freshly built command owns its own plan-key instance");
         first.Should().NotBeSameAs(second, "the comparison below is structural, not a reference match");
 
-        first.GetQueryPlanEqualityComparer().Equals(first, second).Should().BeTrue(because);
+        first.GetPreparedPlanComparer().Equals(first, second).Should().BeTrue(because);
 
         Run(first).Should().Equal(expectedRows, because);
         Run(second).Should().Equal(expectedRows, "an equal plan reads the same live rows");
@@ -103,7 +103,7 @@ public sealed class PostgresPlanKeyBranchCoverage5Tests : ProviderTestSuite
             "each freshly built command owns its own plan-key instance");
         first.Should().NotBeSameAs(second, "the comparison below is structural, not a reference match");
 
-        first.GetQueryPlanEqualityComparer().Equals(first, second).Should().BeFalse(because);
+        first.GetPreparedPlanComparer().Equals(first, second).Should().BeFalse(because);
 
         Run(first).Should().Equal(firstRows, because);
         Run(second).Should().Equal(secondRows, because);

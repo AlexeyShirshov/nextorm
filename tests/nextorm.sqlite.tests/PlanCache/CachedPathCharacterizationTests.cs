@@ -259,7 +259,7 @@ public class CachedPathCharacterizationTests
         withSetting.PrepareCommand(false, TestContext.Current.CancellationToken);
         withPreWhere.PrepareCommand(false, TestContext.Current.CancellationToken);
 
-        var comparer = plain.GetQueryPlanEqualityComparer();
+        var comparer = plain.GetPreparedPlanComparer();
         comparer.Equals(plain, withSetting).Should().BeFalse("a setting is part of the plan identity");
         comparer.Equals(plain, withPreWhere).Should().BeFalse("a PREWHERE is part of the plan identity");
     }

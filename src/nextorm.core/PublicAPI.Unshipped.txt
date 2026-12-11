@@ -68,3 +68,14 @@
 *REMOVED*static NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type! type) -> System.Reflection.ConstructorInfo!
 *REMOVED*virtual NextORM.Core.SqlDialectBase.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
+*REMOVED*NextORM.Core.IQueryRegistry.GetQueryPlanEqualityComparer() -> NextORM.Core.QueryPlanEqualityComparer!
+*REMOVED*NextORM.Core.QueryCommand.GetQueryPlanEqualityComparer() -> NextORM.Core.QueryPlanEqualityComparer!
+*REMOVED*NextORM.Core.QueryPlanEqualityComparer
+*REMOVED*NextORM.Core.QueryPlanEqualityComparer.Equals(NextORM.Core.QueryCommand? x, NextORM.Core.QueryCommand? y) -> bool
+*REMOVED*NextORM.Core.QueryPlanEqualityComparer.GetHashCode(NextORM.Core.QueryCommand? obj) -> int
+*REMOVED*NextORM.Core.QueryPlanEqualityComparer.QueryPlanEqualityComparer(NextORM.Core.IQueryRegistry! queryProvider) -> void
+NextORM.Core.PreparedPlanComparer
+NextORM.Core.PreparedPlanComparer.Equals(NextORM.Core.QueryCommand? x, NextORM.Core.QueryCommand? y) -> bool
+NextORM.Core.PreparedPlanComparer.GetHashCode(NextORM.Core.QueryCommand? obj) -> int
+NextORM.Core.IQueryRegistry.GetPreparedPlanComparer() -> NextORM.Core.PreparedPlanComparer!
+NextORM.Core.QueryCommand.GetPreparedPlanComparer() -> NextORM.Core.PreparedPlanComparer!

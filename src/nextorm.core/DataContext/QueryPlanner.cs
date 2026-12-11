@@ -1257,21 +1257,30 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
                 var planSql = renderedShape?.Factory.CommandText ?? ext?.ManualSql;
                 queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape, metrics);
-                var probeStarted = metrics?.Start(QueryPreparationEvents.CacheProbe);
-                var cacheHit = QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out var storedPlan);
-                if (planCache is DbPreparedQueryCommand<TRow> existing
-                    && existing.UsesRawSql != usesRawSql)
+                if (!queryPlan.HasPreparedKey)
                 {
-                    cacheHit = false;
-                    planCache = null;
+                    // An unrepresentable prepared shape (an opaque extension the renderer rejects) has no
+                    // IR identity. Refuse to cache it instead of falling back to a structural comparison.
                     storeInCache = false;
                 }
-                metrics?.Record(QueryPreparationEvents.CacheProbe, cacheHit ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, probeStarted);
-                if (cacheHit)
+                else
                 {
-                    // Remember the cached instance so the next lookup of this command can match it by
-                    // reference rather than re-comparing the whole expression tree.
-                    queryCommand.CacheStoredPlanKey(storedPlan!, planSql);
+                    var probeStarted = metrics?.Start(QueryPreparationEvents.CacheProbe);
+                    var cacheHit = QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out var storedPlan);
+                    if (planCache is DbPreparedQueryCommand<TRow> existing
+                        && existing.UsesRawSql != usesRawSql)
+                    {
+                        cacheHit = false;
+                        planCache = null;
+                        storeInCache = false;
+                    }
+                    metrics?.Record(QueryPreparationEvents.CacheProbe, cacheHit ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, probeStarted);
+                    if (cacheHit)
+                    {
+                        // Remember the cached instance so the next lookup of this command can match it by
+                        // reference rather than re-comparing the whole expression tree.
+                        queryCommand.CacheStoredPlanKey(storedPlan!, planSql);
+                    }
                 }
             }
 

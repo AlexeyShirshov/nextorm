@@ -10,7 +10,7 @@ namespace NextORM.Sqlite.Tests;
 
 /// <summary>
 /// The plan cache is keyed by <see cref="QueryPlan"/> (a <see cref="QueryCommand"/> compared with
-/// <see cref="QueryPlanEqualityComparer"/>). If two logically different queries ever produce the same
+/// <see cref="PreparedPlanComparer"/>). If two logically different queries ever produce the same
 /// key, a cached plan built for one is reused for the other and the wrong SQL/materializer is served -
 /// a bug that only shows up on repeated calls and is very hard to reproduce.
 ///
@@ -264,7 +264,7 @@ public class PlanKeyUniquenessTests
         var prepared = PrepareAll(ctx);
 
         var names = prepared.Keys.ToArray();
-        var comparer = prepared[names[0]].GetQueryPlanEqualityComparer();
+        var comparer = prepared[names[0]].GetPreparedPlanComparer();
 
         for (var i = 0; i < names.Length; i++)
         {
@@ -302,7 +302,7 @@ public class PlanKeyUniquenessTests
             var second = build(ctx);
             second.PrepareCommand(false, CancellationToken.None);
 
-            var comparer = first.GetQueryPlanEqualityComparer();
+            var comparer = first.GetPreparedPlanComparer();
             comparer.Equals(first, second).Should().BeTrue("a structurally identical rebuild must reuse the cached plan");
             comparer.GetHashCode(first).Should().Be(comparer.GetHashCode(second), "Equal plans must have equal hashes");
         }
@@ -333,7 +333,7 @@ public class PlanKeyUniquenessTests
         normalized.PrepareCommand(false, CancellationToken.None);
         other.PrepareCommand(false, CancellationToken.None);
 
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
         comparer.Equals(first, normalized).Should().BeTrue("a blank-only call keeps the previous hint, so the plan key is unchanged");
         comparer.GetHashCode(first).Should().Be(comparer.GetHashCode(normalized));
         comparer.Equals(first, other).Should().BeFalse("different join table hints must not share a plan key");
@@ -356,7 +356,7 @@ public class PlanKeyUniquenessTests
         abAgain.PrepareCommand(false, CancellationToken.None);
         ba.PrepareCommand(false, CancellationToken.None);
 
-        var comparer = ab.GetQueryPlanEqualityComparer();
+        var comparer = ab.GetPreparedPlanComparer();
         comparer.Equals(ab, abAgain).Should().BeTrue("the same hint order must reuse the plan key");
         comparer.GetHashCode(ab).Should().Be(comparer.GetHashCode(abAgain));
         comparer.Equals(ab, ba).Should().BeFalse("hint order is significant and must not share a plan key");
@@ -394,7 +394,7 @@ public class PlanKeyUniquenessTests
             cmd.PrepareCommand(false, CancellationToken.None);
 
             var clone = cmd.CloneForCache();
-            var comparer = cmd.GetQueryPlanEqualityComparer();
+            var comparer = cmd.GetPreparedPlanComparer();
 
             // This is exactly the invariant QueryPlan.GetCacheVersion asserts in Debug: the stored clone
             // must compare equal to the original and hash identically, or the cached key cannot be found.
@@ -412,7 +412,7 @@ public class PlanKeyUniquenessTests
 
         for (var i = 0; i < names.Length; i++)
         {
-            var comparer = prepared[names[i]].GetQueryPlanEqualityComparer();
+            var comparer = prepared[names[i]].GetPreparedPlanComparer();
 
             for (var j = i + 1; j < names.Length; j++)
             {
@@ -494,7 +494,7 @@ public class PlanKeyUniquenessTests
         {
             var cmd = build(ctx);
             cmd.PrepareCommand(false, CancellationToken.None);
-            var comparer = cmd.GetQueryPlanEqualityComparer();
+            var comparer = cmd.GetPreparedPlanComparer();
 
             comparer.GetHashCode(cmd).Should().Be(comparer.GetHashCode(cmd));
         }
@@ -792,7 +792,7 @@ public class PlanKeyUniquenessTests
         selector.PrepareCommand(false, CancellationToken.None);
         explicitForm.PrepareCommand(false, CancellationToken.None);
 
-        var comparer = selector.GetQueryPlanEqualityComparer();
+        var comparer = selector.GetPreparedPlanComparer();
         comparer.Equals(selector, explicitForm).Should().BeTrue("selector and explicit forms must share a plan key");
         comparer.GetHashCode(selector).Should().Be(comparer.GetHashCode(explicitForm));
     }

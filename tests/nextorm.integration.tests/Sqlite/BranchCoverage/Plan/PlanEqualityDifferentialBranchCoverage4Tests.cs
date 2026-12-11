@@ -12,15 +12,15 @@ namespace NextORM.Integration.Tests;
 /// <summary>
 /// Plan-equality differential branch coverage (cycle 4, cluster D2) executed against a live SQLite
 /// database. Every fact compares <b>two commands that have both been prepared through the cached path</b>
-/// (the prepared state is what <c>QueryPlanEqualityComparer.EqualsCore</c> reads), then executes the same
+/// (the prepared state is what <c>PreparedPlanComparer.EqualsCore</c> reads), then executes the same
 /// shapes and asserts the live rows, so a wrong cache reuse would surface as a wrong row set. The marker
 /// rows belong to this class (<c>pd4_marker</c>/<c>pd4_line</c>, dropped, created and seeded from this
 /// class's own DDL in the constructor) - no global seed-table writes, no global counts and no
 /// <see cref="InMemoryDataContext"/>.
 ///
 /// <para>
-/// Targeted arms (each fact names a DIFFERENT one): <c>QueryPlanEqualityComparer.EqualsCore</c>
-/// (<c>src/nextorm.core/Query/Planning/QueryPlanEqualityComparer.cs:66</c>) reached field by field on the equal
+/// Targeted arms (each fact names a DIFFERENT one): <c>PreparedPlanComparer.EqualsCore</c>
+/// (<c>src/nextorm.core/Query/Planning/PreparedPlanComparer.cs:66</c>) reached field by field on the equal
 /// path; <c>StringListsEqual</c> :234 (null arm :237, length :238, element :240-242) through the plan key's
 /// index-hint list (SQLite renders <c>INDEXED BY</c>/<c>NOT INDEXED</c>; its table-level hint lists are
 /// rejected at preparation); <c>WindowsEqual</c> :248 with the six-way FRAME cluster :274-280 (unit, start
@@ -191,7 +191,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
         var capturedCommand = ByCaptured();
         Prepare(literalCommand);
         Prepare(capturedCommand);
-        var planComparer = literalCommand.GetQueryPlanEqualityComparer();
+        var planComparer = literalCommand.GetPreparedPlanComparer();
         planComparer.Equals(literalCommand, capturedCommand).Should()
             .BeFalse("a literal condition and a parameterised condition are different plans");
         planComparer.GetHashCode(literalCommand).Should().NotBe(planComparer.GetHashCode(capturedCommand));
@@ -288,7 +288,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
     // 4. Plan-key string lists (index hints): null, length and element arms
     // ---------------------------------------------------------------------------------------------
     /// <summary>
-    /// Distinguishing arm: <c>QueryPlanEqualityComparer.StringListsEqual</c> on the plan key over the
+    /// Distinguishing arm: <c>PreparedPlanComparer.StringListsEqual</c> on the plan key over the
     /// index-hint list (the neighbours only drive the raw-shape helper, and the table/tables-in-scope hint
     /// lists are rejected by SQLite at preparation). The null arm compares a plain source with a hinted
     /// one, the length arm compares one hinted name with <c>NOT INDEXED</c> (an empty list), and the element
@@ -315,7 +315,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
 
         Rows(Prepare(hinted)).Should().Equal(1, 2, 3);
 
-        var planComparer = hinted.GetQueryPlanEqualityComparer();
+        var planComparer = hinted.GetPreparedPlanComparer();
 
         var hintedAgainPrepared = Prepare(hintedAgain);
         planComparer.Equals(hinted, hintedAgain).Should().BeTrue("an identical index-hint list is the same plan");
@@ -336,7 +336,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
     // 5. Plan-key grouping sets: set count, arity and member index
     // ---------------------------------------------------------------------------------------------
     /// <summary>
-    /// Distinguishing arm: <c>QueryPlanEqualityComparer.GroupingSetsEqual</c> on the plan key. SQLite
+    /// Distinguishing arm: <c>PreparedPlanComparer.GroupingSetsEqual</c> on the plan key. SQLite
     /// renders the ANSI grouping-sets clause, so both commands prepare; the live counterpart of the same
     /// grouping family is the plain <c>GroupBy</c> (recorded, not fabricated: the grouping-set rows are not
     /// asserted on this dialect).
@@ -359,7 +359,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
         Prepare(oneSet);
         Prepare(oneSetAgain);
 
-        var planComparer = oneSet.GetQueryPlanEqualityComparer();
+        var planComparer = oneSet.GetPreparedPlanComparer();
 
         planComparer.Equals(oneSet, oneSetAgain).Should().BeTrue("an identical grouping-set list is the same plan");
         planComparer.GetHashCode(oneSet).Should().Be(planComparer.GetHashCode(oneSetAgain));
@@ -413,7 +413,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
 
         Rows(Prepare(unbounded)).Should().Equal(new[] { 1, 2, 1, 2 }, "a row number per Grp partition");
 
-        var planComparer = unbounded.GetQueryPlanEqualityComparer();
+        var planComparer = unbounded.GetPreparedPlanComparer();
 
         Prepare(unboundedAgain);
         planComparer.Equals(unbounded, unboundedAgain).Should().BeTrue("an identical frame is the same plan");
@@ -470,7 +470,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
         var twoLevelsCommand = Context.From<Pd4Marker>().Where(twoLevels).Select(x => x.Id);
         Prepare(oneLevelCommand);
         Prepare(twoLevelsCommand);
-        oneLevelCommand.GetQueryPlanEqualityComparer().Equals(oneLevelCommand, twoLevelsCommand).Should()
+        oneLevelCommand.GetPreparedPlanComparer().Equals(oneLevelCommand, twoLevelsCommand).Should()
             .BeFalse("the nesting depth is part of the plan key");
     }
 
@@ -559,7 +559,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
         Prepare(same);
         Prepare(other);
 
-        var planComparer = command.GetQueryPlanEqualityComparer();
+        var planComparer = command.GetPreparedPlanComparer();
         planComparer.Equals(command, same).Should().BeTrue("identical predicates are one plan");
         planComparer.GetHashCode(command).Should().Be(planComparer.GetHashCode(same));
         planComparer.Equals(command, other).Should().BeFalse("a changed predicate is a different plan");
@@ -600,7 +600,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
         Resolve(plainCounts);
         Resolve(totals);
 
-        var comparer = plainCounts.GetQueryPlanEqualityComparer();
+        var comparer = plainCounts.GetPreparedPlanComparer();
         comparer.Equals(plainCounts, totals).Should().BeFalse("GROUP BY ... WITH TOTALS is part of the plan key");
         comparer.GetHashCode(plainCounts).Should().NotBe(comparer.GetHashCode(totals));
         Rows(Prepare(plainCounts)).Should().Equal(new[] { 2, 2 }, "the plain grouping shape executes live");
@@ -676,7 +676,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
         Resolve(finalAgain);
         Resolve(document);
 
-        var comparer = plain.GetQueryPlanEqualityComparer();
+        var comparer = plain.GetPreparedPlanComparer();
 
         comparer.Equals(plain, sampleTen).Should().BeFalse(
             "a TABLESAMPLE clause present on one side only is a different plan key");
@@ -738,7 +738,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
         Resolve(splitChild);
         Resolve(embeddedChild);
 
-        var comparer = plainChild.GetQueryPlanEqualityComparer();
+        var comparer = plainChild.GetPreparedPlanComparer();
 
         comparer.Equals(plainChild, splitChild).Should().BeFalse(
             "a per-parent paging child present on one side only is a different plan key");
@@ -785,7 +785,7 @@ public sealed class PlanEqualityDifferentialBranchCoverage4Tests : ProviderTestS
         Resolve(withoutSets);
         Resolve(withSets);
 
-        var comparer = withoutSets.GetQueryPlanEqualityComparer();
+        var comparer = withoutSets.GetPreparedPlanComparer();
         comparer.Equals(withoutSets, withSets).Should().BeFalse(
             "a grouping-set list present on one side only is a different plan key");
         comparer.GetHashCode(withoutSets).Should().NotBe(comparer.GetHashCode(withSets));

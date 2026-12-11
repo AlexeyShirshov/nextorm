@@ -356,7 +356,7 @@ public abstract partial class CommonTestSuite
         correct.PrepareCommand(CancellationToken.None);
         swapped.PrepareCommand(CancellationToken.None);
 
-        correct.GetQueryPlanEqualityComparer().Equals(correct, swapped)
+        correct.GetPreparedPlanComparer().Equals(correct, swapped)
             .Should().BeFalse("a different principal component order is a different mapping and plan");
 
         var correctRows = ctx.From<T251DeclaredManyParent>()

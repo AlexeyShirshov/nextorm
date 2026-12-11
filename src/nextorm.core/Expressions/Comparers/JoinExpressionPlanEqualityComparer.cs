@@ -12,7 +12,7 @@ public sealed class JoinExpressionPlanEqualityComparer : IEqualityComparer<JoinE
     private readonly IQueryRegistry _queryProvider;
     //private readonly ILogger? _logger;
     //private ExpressionPlanEqualityComparer? _expComparer;
-    //private QueryPlanEqualityComparer? _cmdComparer;
+    //private PreparedPlanComparer? _cmdComparer;
 
     // public PreciseExpressionEqualityComparer()
     //     : this(new ExpressionCache<Delegate>())
@@ -62,7 +62,7 @@ public sealed class JoinExpressionPlanEqualityComparer : IEqualityComparer<JoinE
         // during preparation, so joins with structurally different sources must not share a plan.
         if (!_queryProvider.GetExpressionPlanEqualityComparer().Equals(x.ApplySource, y.ApplySource)) return false;
 
-        //_cmdComparer ??= new QueryPlanEqualityComparer(_cache, _queryProvider);
+        //_cmdComparer ??= new PreparedPlanComparer(_cache, _queryProvider);
         if (!_queryProvider.GetFromExpressionPlanEqualityComparer().Equals(x.From, y.From)) return false;
 
         return true;

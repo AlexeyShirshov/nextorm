@@ -94,7 +94,7 @@ public partial class QueryCommand
         // transferred either, so a clone must keep the pre-existing refresh path instead of skipping it.
         dst.ResultPlanHash = ResultPlanHash;
         dst.GroupingPlanHash = GroupingPlanHash;
-        // From/Union/ReferencedQueries hashes must travel with the clone too: QueryPlanEqualityComparer
+        // From/Union/ReferencedQueries hashes must travel with the clone too: PreparedPlanComparer
         // .GetHashCode() reads them, and QueryPlan.Equals() considers the cloned members equal, so the
         // Equals => same-hash contract would otherwise be violated and a cached plan key could not be
         // found by a freshly built, logically equal plan.
@@ -114,27 +114,27 @@ public partial class QueryCommand
         dst.ResolvedKeywordCase = ResolvedKeywordCase;
         dst.CommandTimeout = CommandTimeout;
         dst.ResolvedCommandTimeout = ResolvedCommandTimeout;
-        // The eager-load strategy and shape participate in the plan key (QueryPlanEqualityComparer), so
+        // The eager-load strategy and shape participate in the plan key (PreparedPlanComparer), so
         // the cached clone must carry them; otherwise the hash captured at construction would not match
         // the recomputed hash in QueryPlan.GetCacheVersion and the Debug.Assert would fail.
         dst.EagerLoadMode = EagerLoadMode;
         dst.ResolvedEagerLoadMode = ResolvedEagerLoadMode;
         dst.EagerLoadShape = EagerLoadShape;
-        // The collection-slot graph shape participates in the plan key too (QueryPlanEqualityComparer), so the
+        // The collection-slot graph shape participates in the plan key too (PreparedPlanComparer), so the
         // cached clone must carry it or GetCacheVersion's recomputed hash would differ from the frozen one.
         dst.CollectionSlotShape = CollectionSlotShape;
         dst.HasPerParentEagerTopN = HasPerParentEagerTopN;
-        // Outer references participate in the plan key (QueryPlanEqualityComparer), so the cached
+        // Outer references participate in the plan key (PreparedPlanComparer), so the cached
         // clone must carry them; otherwise the hash captured at construction would not match the
         // recomputed hash in QueryPlan.GetCacheVersion and the Debug.Assert would fail.
         // The occurrence bindings travel with the outer references so a cached clone keeps the metadata
         // needed to render its markers. They are runtime metadata only: neither is part of the plan key
-        // (QueryPlanEqualityComparer reads OuterReferences, never the binding side table).
+        // (PreparedPlanComparer reads OuterReferences, never the binding side table).
         dst.OuterRegistry = OuterRegistry;
 
         dst.ResultType = ResultType;
         dst.Paging = Paging;
-        // The terminal flags participate in the plan key (QueryPlanEqualityComparer), so the cached
+        // The terminal flags participate in the plan key (PreparedPlanComparer), so the cached
         // clone must carry them like the outer references; otherwise GetCacheVersion's Debug.Assert
         // fails and a stale plan's materializer could be reused.
         dst.DefaultOnEmpty = DefaultOnEmpty;

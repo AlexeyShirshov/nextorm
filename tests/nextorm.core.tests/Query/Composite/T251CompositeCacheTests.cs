@@ -210,7 +210,7 @@ public class T251CompositeCacheTests
             .ToCommand();
         preparedCommand.PrepareCommand(TestContext.Current.CancellationToken);
 
-        var comparer = coldCommand.GetQueryPlanEqualityComparer();
+        var comparer = coldCommand.GetPreparedPlanComparer();
         comparer.Equals(coldCommand, preparedCommand).Should().BeTrue(
             "the same composite declaration must key one plan whether it was built cold or explicitly prepared");
 
@@ -241,7 +241,7 @@ public class T251CompositeCacheTests
         using var byAltParentId = new InMemoryDataContext();
         var byAltParentIdCommand = DirectCommand(byAltParentId, b => b.Posts);
 
-        var comparer = byParentIdCommand.GetQueryPlanEqualityComparer();
+        var comparer = byParentIdCommand.GetPreparedPlanComparer();
         comparer.Equals(byParentIdCommand, byAltParentIdCommand).Should().BeFalse(
             "the trailing key component is part of the composite plan identity, even though the rendered predicate is the same");
     }
@@ -258,7 +258,7 @@ public class T251CompositeCacheTests
         using var byCode = new InMemoryDataContext();
         var byCodeCommand = DirectCommand(byCode, b => b.Posts);
 
-        var comparer = byIdCommand.GetQueryPlanEqualityComparer();
+        var comparer = byIdCommand.GetPreparedPlanComparer();
         comparer.Equals(byIdCommand, byCodeCommand).Should().BeFalse(
             "an explicit non-key principal override is a different mapping and must not share the primary-key plan");
     }
@@ -272,7 +272,7 @@ public class T251CompositeCacheTests
         var byBlogId = ManyToManyCommand(ctx, l => l.BlogId);
         var byBlogTenantId = ManyToManyCommand(ctx, l => l.BlogTenantId);
 
-        var comparer = byBlogId.GetQueryPlanEqualityComparer();
+        var comparer = byBlogId.GetPreparedPlanComparer();
         comparer.Equals(byBlogId, byBlogTenantId).Should().BeFalse(
             "the junction parent foreign-key mapping is part of the plan identity");
 
@@ -293,7 +293,7 @@ public class T251CompositeCacheTests
         using var swapped = new InMemoryDataContext();
         var swappedCommand = DeclaredManyToManyCommand(swapped);
 
-        var comparer = normalCommand.GetQueryPlanEqualityComparer();
+        var comparer = normalCommand.GetPreparedPlanComparer();
         comparer.Equals(normalCommand, swappedCommand).Should().BeFalse(
             "the junction component order is part of the plan identity; a positional alias would route rows to the wrong parent");
     }
@@ -312,7 +312,7 @@ public class T251CompositeCacheTests
         using var second = new InMemoryDataContext();
         var secondCommand = DirectCommand(second, b => b.Posts);
 
-        var comparer = firstCommand.GetQueryPlanEqualityComparer();
+        var comparer = firstCommand.GetPreparedPlanComparer();
         comparer.Equals(firstCommand, secondCommand).Should().BeTrue(
             "the same composite mapping re-registered must still key one plan");
     }
@@ -327,7 +327,7 @@ public class T251CompositeCacheTests
         var secondaryPosts = DirectCommand(ctx, b => b.SecondaryPosts);
         var repeat = DirectCommand(ctx, b => b.Posts);
 
-        var comparer = posts.GetQueryPlanEqualityComparer();
+        var comparer = posts.GetPreparedPlanComparer();
         comparer.Equals(posts, secondaryPosts).Should().BeFalse(
             "two navigation occurrences of the same mapping must not share a cached plan");
         comparer.Equals(posts, repeat).Should().BeTrue(

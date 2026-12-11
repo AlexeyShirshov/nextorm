@@ -207,7 +207,7 @@ public sealed class ClickHouseRenderingBranchCoverage5Tests : ProviderTestSuite
             offset.PrepareCommand(dontCalculateHash: false, CancellationToken.None);
             otherKey.PrepareCommand(dontCalculateHash: false, CancellationToken.None);
 
-            var comparer = first.GetQueryPlanEqualityComparer();
+            var comparer = first.GetPreparedPlanComparer();
             comparer.Equals(first, firstAgain).Should().BeTrue("identical LIMIT BY clauses are the same plan");
             comparer.Equals(first, offset).Should().BeFalse("the offset is part of the plan identity");
             comparer.Equals(first, otherKey).Should().BeFalse("the key expression is part of the plan identity");

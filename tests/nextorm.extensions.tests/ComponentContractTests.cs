@@ -188,7 +188,7 @@ public class ComponentContractTests
         c1.PrepareCommand(CancellationToken.None);
         c2.PrepareCommand(CancellationToken.None);
 
-        var comparer = c1.GetQueryPlanEqualityComparer();
+        var comparer = c1.GetPreparedPlanComparer();
         comparer.GetHashCode(c1).Should().Be(comparer.GetHashCode(c2));
         comparer.Equals(c1, c2).Should().BeFalse();
         Prepare(ctx, c1).Should().NotBeSameAs(Prepare(ctx, c2));
@@ -206,7 +206,7 @@ public class ComponentContractTests
         c1.PrepareCommand(CancellationToken.None);
         c2.PrepareCommand(CancellationToken.None);
 
-        var comparer = c1.GetQueryPlanEqualityComparer();
+        var comparer = c1.GetPreparedPlanComparer();
         comparer.Equals(c1, c2).Should().BeTrue();
         Prepare(ctx, c1).Should().BeSameAs(Prepare(ctx, c2));
     }

@@ -9,14 +9,14 @@ namespace NextORM.Integration.Tests;
 /// <summary>
 /// Plan-key branch coverage (cycle 6, cluster D1) executed against a live SQLite database. Every fact
 /// builds two DISTINCT commands over the class-owned <c>pk6_item</c> table, prepares both through the
-/// cached path (the prepared state is what <c>QueryPlanEqualityComparer.EqualsCore</c> reads), compares
-/// them with the public <see cref="QueryCommand.GetQueryPlanEqualityComparer"/>, and executes both
+/// cached path (the prepared state is what <c>PreparedPlanComparer.EqualsCore</c> reads), compares
+/// them with the public <see cref="QueryCommand.GetPreparedPlanComparer"/>, and executes both
 /// shapes so a wrong cache reuse would surface as a wrong row set. No <see cref="InMemoryDataContext"/>,
 /// no reflection, no global seed rows.
 ///
 /// <para>
-/// Targeted arms: <c>QueryPlanEqualityComparer.WindowsEqual</c>
-/// (<c>src/nextorm.core/Query/Planning/QueryPlanEqualityComparer.cs:248</c>) through NAMED windows declared with
+/// Targeted arms: <c>PreparedPlanComparer.WindowsEqual</c>
+/// (<c>src/nextorm.core/Query/Planning/PreparedPlanComparer.cs:248</c>) through NAMED windows declared with
 /// the public <c>EntityBuilder.Window(name, partitionBy, orderBy, frame)</c> and referenced with
 /// <c>Over(name)</c>: the six-way frame cluster :274 (unit, start kind, start offset, end kind, end
 /// offset, exclusion), frame presence, window name, window count, partition count and expression, order
@@ -207,7 +207,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
         Rows(preparedA).Should().Equal(new long[] { 1, 3, 6, 4, 9, 15 },
             "the running sum restarts at each Grp partition");
 
-        var comparer = equalA.GetQueryPlanEqualityComparer();
+        var comparer = equalA.GetPreparedPlanComparer();
         equalA.Should().NotBeSameAs(equalB, "the equality below is structural, not a reference match");
         comparer.Equals(equalA, equalB).Should().BeTrue(
             "name, partition, order and all six frame components match, so the whole WindowsEqual body is the equal path");
@@ -222,7 +222,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = RunningSum().GetQueryPlanEqualityComparer();
+        var comparer = RunningSum().GetPreparedPlanComparer();
 
         var rows = RunningSum("pk6_w", WindowFrame.Rows(WindowFrameBound.UnboundedPreceding, WindowFrameBound.CurrentRow));
         var groups = RunningSum("pk6_w", WindowFrame.Groups(WindowFrameBound.UnboundedPreceding, WindowFrameBound.CurrentRow));
@@ -257,7 +257,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = RunningSum().GetQueryPlanEqualityComparer();
+        var comparer = RunningSum().GetPreparedPlanComparer();
 
         var currentEnd = RunningSum("pk6_w", WindowFrame.Rows(WindowFrameBound.UnboundedPreceding, WindowFrameBound.CurrentRow));
         var followingEnd = RunningSum("pk6_w", WindowFrame.Rows(WindowFrameBound.UnboundedPreceding, WindowFrameBound.Following(1)));
@@ -302,7 +302,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = RunningSum().GetQueryPlanEqualityComparer();
+        var comparer = RunningSum().GetPreparedPlanComparer();
 
         var frameAbsent = RunningSum("pk6_w", frame: null, partitions: 1);
         var framePresent = RunningSum("pk6_w", RowsRunning(), partitions: 1);
@@ -337,7 +337,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = RunningSum().GetQueryPlanEqualityComparer();
+        var comparer = RunningSum().GetPreparedPlanComparer();
 
         var oneOrder = RunningSum("pk6_w", RowsRunning(), partitions: 1, orders: 0);
         var twoOrders = RunningSum("pk6_w", RowsRunning(), partitions: 1, orders: 2);
@@ -411,7 +411,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
         Rows(Prepare(ignored)).Should().Equal(new long[] { 1, 2, 3, 4, 5, 6 },
             "NOT INDEXED keeps the same result set");
 
-        var comparer = plain.GetQueryPlanEqualityComparer();
+        var comparer = plain.GetPreparedPlanComparer();
         comparer.Equals(plain, forced).Should()
             .BeFalse("an index-hint list present on one side only (and a different index-hint kind) is a different plan key");
         comparer.Equals(forced, ignored).Should().BeFalse("a different index-hint kind is a different plan key");
@@ -463,7 +463,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
         Prepare(equalB).Should().BeSameAs(prepared, "an identical CTE declaration reuses one cached plan");
         Rows(prepared).Should().Equal(new[] { 1, 2, 3 });
 
-        var comparer = equalA.GetQueryPlanEqualityComparer();
+        var comparer = equalA.GetPreparedPlanComparer();
         comparer.Equals(equalA, equalB).Should().BeTrue("name, flag, recursion limit and body all match");
 
         QueryCommand<int> OneCteByTag()
@@ -517,7 +517,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = Context.From<Pk6Item>().Select(x => x.Id).GetQueryPlanEqualityComparer();
+        var comparer = Context.From<Pk6Item>().Select(x => x.Id).GetPreparedPlanComparer();
 
         var equalA = Context.From<Pk6Item>()
             .OrderBy(x => x.Id)
@@ -571,7 +571,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
     {
         ResetPlanCache();
 
-        var comparer = Context.From<Pk6Item>().Select(x => x.Id).GetQueryPlanEqualityComparer();
+        var comparer = Context.From<Pk6Item>().Select(x => x.Id).GetPreparedPlanComparer();
 
         QueryCommand<long> Items() => Context.From<Pk6Item>()
             .Where(x => x.Grp == 1)
@@ -627,7 +627,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
         Prepare(equalB).Should().BeSameAs(prepared, "an identical declaration name reuses one cached plan");
         Rows(prepared).Should().Equal(new[] { 1, 2, 3 });
 
-        var comparer = equalA.GetQueryPlanEqualityComparer();
+        var comparer = equalA.GetPreparedPlanComparer();
         comparer.Equals(equalA, equalB).Should().BeTrue("the body, flags, recursion limit and name all match");
 
         Rows(Prepare(otherName)).Should().Equal(new[] { 1, 2, 3 },
@@ -666,7 +666,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
         Rows(Prepare(unionA)).Should().BeEquivalentTo(new long[] { 1, 2, 3, 5 });
         Prepare(unionA2).Should().BeSameAs(Prepare(unionA), "the same UNION operands reuse one cached plan");
 
-        var comparer = unionA.GetQueryPlanEqualityComparer();
+        var comparer = unionA.GetPreparedPlanComparer();
         comparer.Equals(unionA, unionA2).Should().BeTrue("both UNIONs have the same type and operand commands");
 
         Rows(Prepare(unionB)).Should().BeEquivalentTo(new long[] { 1, 2, 3, 4, 6 },
@@ -705,7 +705,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
         Prepare(equalA);
         Prepare(equalB).Should().BeSameAs(Prepare(equalA), "an identical eager graph reuses one cached plan");
 
-        var comparer = equalA.GetQueryPlanEqualityComparer();
+        var comparer = equalA.GetPreparedPlanComparer();
         comparer.Equals(equalA, equalB).Should().BeTrue("both commands carry the same eager-load identity list");
 
         var plainParents = Plain().ToList();
@@ -757,7 +757,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
         Prepare(singleA);
         Prepare(singleB).Should().BeSameAs(Prepare(singleA), "the same resolved mode reuses one cached plan");
 
-        var comparer = singleA.GetQueryPlanEqualityComparer();
+        var comparer = singleA.GetPreparedPlanComparer();
         comparer.Equals(singleA, singleB).Should().BeTrue("identical strategy, graph and shape");
 
         Prepare(split);
@@ -802,13 +802,13 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
             new[] { "alpha", "beta", "gamma", "delta", "epsilon", "zeta" },
             "the non-numeric projection is not guarded, so both sides read the same live rows");
 
-        plain.GetQueryPlanEqualityComparer().Equals(plain, scalar).Should()
+        plain.GetPreparedPlanComparer().Equals(plain, scalar).Should()
             .BeFalse("the SingleScalar terminal flag is part of the plan key even when the SQL is identical");
 
         var equalA = Context.From<Pk6Item>().OrderBy(x => x.Id).Select(x => x.Name);
         var equalB = Context.From<Pk6Item>().OrderBy(x => x.Id).Select(x => x.Name);
         Prepare(equalB).Should().BeSameAs(Prepare(equalA), "two plain scalar projections share one cached plan");
-        equalA.GetQueryPlanEqualityComparer().Equals(equalA, equalB).Should().BeTrue("two equal plain shapes match");
+        equalA.GetPreparedPlanComparer().Equals(equalA, equalB).Should().BeTrue("two equal plain shapes match");
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -952,7 +952,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
         var body = Context.From<Pk6Item>().Where(x => x.Grp == 1).Select(x => new { x.Id });
         Prepare(body);
 
-        var comparer = body.GetQueryPlanEqualityComparer();
+        var comparer = body.GetPreparedPlanComparer();
 
         comparer.CteBodiesEqual(body, body).Should().BeTrue("the same body instance is equal by reference");
         comparer.CteBodiesEqual(body, null).Should().BeFalse("a missing right-hand body is never equal");
@@ -1005,7 +1005,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
         Rows(Prepare(plain)).Should().Equal(new long[] { 1, 2, 3, 4, 5, 6 },
             "the declaration-free counterpart executes live on the same context");
 
-        var comparer = withCteA.GetQueryPlanEqualityComparer();
+        var comparer = withCteA.GetPreparedPlanComparer();
         comparer.Equals(withCteA, withCteB).Should().BeTrue("equal name, flags and structurally equal bodies");
         comparer.GetHashCode(withCteA).Should().Be(comparer.GetHashCode(withCteB));
         comparer.Equals(withCteA, plain).Should()
@@ -1040,7 +1040,7 @@ public sealed class PlanKeyBranchCoverage6Tests : ProviderTestSuite
         mutB.PrepareCommand(dontCalculateHash: false, CancellationToken.None);
         mutC.PrepareCommand(dontCalculateHash: false, CancellationToken.None);
 
-        var mutationComparer = mutA.GetQueryPlanEqualityComparer();
+        var mutationComparer = mutA.GetPreparedPlanComparer();
         mutationComparer.Equals(mutA, mutB).Should()
             .BeTrue("a data-modifying declaration with the same mutation instance compares equal");
         mutationComparer.GetHashCode(mutA).Should().Be(mutationComparer.GetHashCode(mutB));

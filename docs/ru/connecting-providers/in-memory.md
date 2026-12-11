@@ -49,7 +49,7 @@ var ids = ctx.From<SimpleEntity>()
 
 - модульные тесты для кода приложения, который зависит от [`IDataContext`](xref:NextORM.Core.IDataContext);
 - быстрые тесты формы запросов, проекции и поведения соединений без контейнера или файла;
-- тесты неявного кэша планов ([`QueryPlanEqualityComparer`](xref:NextORM.Core.QueryPlanEqualityComparer), [`GetCacheVersion`](xref:NextORM.Core.QueryPlan.GetCacheVersion)).
+- тесты неявного кэша планов ([`PreparedPlanComparer`](xref:NextORM.Core.PreparedPlanComparer), [`GetCacheVersion`](xref:NextORM.Core.QueryPlan.GetCacheVersion)).
 
 Это не SQL-движок: он не проверяет, что запрос выполнился бы на реальном провайдере, и несколько
 возможностей намеренно не поддерживаются (см. ниже).

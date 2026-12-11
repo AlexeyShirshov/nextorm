@@ -81,8 +81,8 @@ public sealed class PropertyIdentityPlanCacheTests
         @base.PrepareCommand(CancellationToken.None);
         equivalent.PrepareCommand(CancellationToken.None);
 
-        hidden.GetQueryPlanEqualityComparer().Equals(hidden, equivalent).Should().BeTrue("identical shapes are equal");
-        hidden.GetQueryPlanEqualityComparer().Equals(hidden, @base).Should().BeFalse("a hidden declaration is a distinct member");
+        hidden.GetPreparedPlanComparer().Equals(hidden, equivalent).Should().BeTrue("identical shapes are equal");
+        hidden.GetPreparedPlanComparer().Equals(hidden, @base).Should().BeFalse("a hidden declaration is a distinct member");
     }
 
     [Fact]
@@ -96,8 +96,8 @@ public sealed class PropertyIdentityPlanCacheTests
         implementation.PrepareCommand(CancellationToken.None);
         equivalent.PrepareCommand(CancellationToken.None);
 
-        iface.GetQueryPlanEqualityComparer().Equals(iface, equivalent).Should().BeTrue("identical shapes are equal");
-        iface.GetQueryPlanEqualityComparer().Equals(iface, implementation).Should().BeFalse("interface and class declarations are distinct members");
+        iface.GetPreparedPlanComparer().Equals(iface, equivalent).Should().BeTrue("identical shapes are equal");
+        iface.GetPreparedPlanComparer().Equals(iface, implementation).Should().BeFalse("interface and class declarations are distinct members");
     }
 
     private sealed class CacheEntity

@@ -367,7 +367,6 @@ internal sealed class RawQueryRegistry : IQueryRegistry
     private readonly FromExpressionPlanEqualityComparer _from;
     private readonly JoinExpressionPlanEqualityComparer _join;
     private readonly SortingExpressionPlanEqualityComparer _sorting;
-    private readonly QueryPlanEqualityComparer _query;
 
     public RawQueryRegistry()
     {
@@ -376,7 +375,6 @@ internal sealed class RawQueryRegistry : IQueryRegistry
         _from = new FromExpressionPlanEqualityComparer(this);
         _join = new JoinExpressionPlanEqualityComparer(this);
         _sorting = new SortingExpressionPlanEqualityComparer(this);
-        _query = new QueryPlanEqualityComparer(this);
     }
 
     /// <inheritdoc />
@@ -390,7 +388,7 @@ internal sealed class RawQueryRegistry : IQueryRegistry
     public IReadOnlyList<Expression>? OuterReferences => null;
 
     /// <inheritdoc />
-    public QueryPlanEqualityComparer GetQueryPlanEqualityComparer() => _query;
+    public PreparedPlanComparer GetPreparedPlanComparer() => PreparedPlanComparer.Instance;
 
     /// <inheritdoc />
     public ExpressionPlanEqualityComparer GetExpressionPlanEqualityComparer() => _expression;

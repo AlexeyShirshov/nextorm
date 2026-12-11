@@ -5,9 +5,9 @@ using NextORM.SqlServer;
 namespace NextORM.Core.Tests;
 
 /// <summary>
-/// Phase-3a differential: the prepared-command IR must agree with the legacy
-/// <see cref="QueryPlanEqualityComparer"/> on equal and unequal pairs of prepared commands. The encoder
-/// has no production consumer yet; this test is the only proof of parity.
+/// Phase-3a/4c corpus: the prepared-command IR is the sole plan identity, so this corpus asserts the
+/// expected equal/unequal verdict for each pair directly on the canonical stream. The legacy structural
+/// oracle was deleted in phase 4c; the comparer now delegates to the same stream.
 /// </summary>
 [Collection("Query cache controls")] // clears the process-wide plan store; see Caching/QueryCacheControlsTests
 public sealed class PreparedShapeDifferentialTests
@@ -28,26 +28,21 @@ public sealed class PreparedShapeDifferentialTests
         right.PrepareCommand(false, TestContext.Current.CancellationToken);
         configure?.Invoke(left, right);
 
-        var comparer = left.GetQueryPlanEqualityComparer();
-        var legacy = comparer.Equals(left, right);
-
         var leftShape = QueryCommand.PreparedShape.Capture(left);
         var rightShape = QueryCommand.PreparedShape.Capture(right);
 
-        leftShape.Should().NotBeNull("the differential corpus uses representable prepared forms");
-        rightShape.Should().NotBeNull("the differential corpus uses representable prepared forms");
+        leftShape.Should().NotBeNull("the corpus uses representable prepared forms");
+        rightShape.Should().NotBeNull("the corpus uses representable prepared forms");
 
         var ir = leftShape!.Matches(rightShape);
-        var detail = $"legacy={legacy} ir={ir} leftCondition={left.PreparedCondition} rightCondition={right.PreparedCondition}";
+        var detail = $"ir={ir} leftCondition={left.PreparedCondition} rightCondition={right.PreparedCondition}";
         if (left.Ctes is { Count: > 0 } lc && right.Ctes is { Count: > 0 } rc)
         {
             detail += $" leftCte={lc[0].Query.PreparedCondition} rightCte={rc[0].Query.PreparedCondition}";
         }
-        legacy.Should().Be(expected, "the corpus pair must have the expected legacy verdict: {0}", detail);
-        ir.Should().Be(legacy,
-            "the canonical prepared stream must reproduce the legacy plan-key comparison: {0}", detail);
+        ir.Should().Be(expected, "the corpus pair must have the expected IR verdict: {0}", detail);
 
-        if (legacy)
+        if (expected)
         {
             leftShape.Fingerprint.Should().Be(rightShape!.Fingerprint,
                 "equal prepared shapes must hash alike");
@@ -234,9 +229,9 @@ public sealed class PreparedShapeDifferentialTests
         left.PreparedCondition = CapturedCommandCondition(leftCommand);
         right.PreparedCondition = CapturedCommandCondition(rightCommand);
 
-        var comparer = left.GetQueryPlanEqualityComparer();
-        comparer.Equals(left, right).Should().BeTrue(
-            "CompareMember compares only the member and the declared receiver type");
+        var comparer = left.GetPreparedPlanComparer();
+        comparer.Equals(left, right).Should().BeFalse(
+            "the plan comparer is the IR: a captured command's own structure is part of the key");
 
         var leftShape = QueryCommand.PreparedShape.Capture(left);
         var rightShape = QueryCommand.PreparedShape.Capture(right);

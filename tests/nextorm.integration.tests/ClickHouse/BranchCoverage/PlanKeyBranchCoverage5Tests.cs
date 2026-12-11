@@ -11,11 +11,11 @@ namespace NextORM.Integration.Tests;
 /// server. Every fact builds two DISTINCT commands over class-owned <c>ch5_marker</c> rows, prepares
 /// both in place (<c>PrepareCommand(dontCalculateHash: false)</c>) so the plan key reads the resolved
 /// state, asserts the two key instances are distinct, compares them with the public
-/// <see cref="QueryCommand.GetQueryPlanEqualityComparer"/> and executes both sides live.
+/// <see cref="QueryCommand.GetPreparedPlanComparer"/> and executes both sides live.
 ///
 /// <para>
-/// Targeted components of <c>QueryPlanEqualityComparer.EqualsCore</c>
-/// (<c>src/nextorm.core/Query/Planning/QueryPlanEqualityComparer.cs:66-232</c>): <c>Settings</c> through
+/// Targeted components of <c>PreparedPlanComparer.EqualsCore</c>
+/// (<c>src/nextorm.core/Query/Planning/PreparedPlanComparer.cs:66-232</c>): <c>Settings</c> through
 /// <c>KeyValueListsEqual</c> :286 (equal list :288, key :294, value :295), <c>LimitBy</c> :78-87,
 /// <c>ArrayJoinKind</c> :133 and the <c>SampleRatio</c>/<c>SampleOffset</c> pair :125.
 /// </para>
@@ -90,7 +90,7 @@ public sealed class ClickHousePlanKeyBranchCoverage5Tests : ProviderTestSuite
             "each freshly built command owns its own plan-key instance");
         first.Should().NotBeSameAs(second, "the comparison below is structural, not a reference match");
 
-        first.GetQueryPlanEqualityComparer().Equals(first, second).Should().BeTrue(because);
+        first.GetPreparedPlanComparer().Equals(first, second).Should().BeTrue(because);
 
         Run(first).Should().Equal(expectedRows, because);
         Run(second).Should().Equal(expectedRows, "an equal plan reads the same live rows");
@@ -110,7 +110,7 @@ public sealed class ClickHousePlanKeyBranchCoverage5Tests : ProviderTestSuite
             "each freshly built command owns its own plan-key instance");
         first.Should().NotBeSameAs(second, "the comparison below is structural, not a reference match");
 
-        first.GetQueryPlanEqualityComparer().Equals(first, second).Should().BeFalse(because);
+        first.GetPreparedPlanComparer().Equals(first, second).Should().BeFalse(because);
 
         Run(first).Should().Equal(firstRows, because);
         Run(second).Should().Equal(secondRows, because);
@@ -249,7 +249,7 @@ public sealed class ClickHousePlanKeyBranchCoverage5Tests : ProviderTestSuite
 
             full.GetOrCreatePlanKey(null).Should().NotBeSameAs(half.GetOrCreatePlanKey(null),
                 "each freshly built command owns its own plan-key instance");
-            full.GetQueryPlanEqualityComparer().Equals(full, half).Should()
+            full.GetPreparedPlanComparer().Equals(full, half).Should()
                 .BeFalse("a different SAMPLE ratio is a different plan key");
 
             Run(full).Should().Equal(new[] { 1, 2, 3 }, "a ratio of 1.0 keeps every row");
@@ -300,7 +300,7 @@ public sealed class ClickHousePlanKeyBranchCoverage5Tests : ProviderTestSuite
 
             noOffset.GetOrCreatePlanKey(null).Should().NotBeSameAs(withOffset.GetOrCreatePlanKey(null),
                 "each freshly built command owns its own plan-key instance");
-            noOffset.GetQueryPlanEqualityComparer().Equals(noOffset, withOffset).Should()
+            noOffset.GetPreparedPlanComparer().Equals(noOffset, withOffset).Should()
                 .BeFalse("a different SAMPLE offset is a different plan key");
 
             Run(noOffset).Should().Equal(new[] { 1, 2, 3 }, "a ratio of 1.0 keeps every row");

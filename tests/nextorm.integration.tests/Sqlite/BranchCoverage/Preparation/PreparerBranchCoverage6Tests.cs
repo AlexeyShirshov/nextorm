@@ -1010,7 +1010,7 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
         var prepared = Prepare(equalA);
         Prepare(equalB).Should().BeSameAs(prepared, "the equal raw shape reuses the cached plan holder");
 
-        equalA.GetQueryPlanEqualityComparer().Equals(equalA, equalB).Should()
+        equalA.GetPreparedPlanComparer().Equals(equalA, equalB).Should()
             .BeTrue("the prepared plan keys agree for the equal capture");
 
         Rows(prepared).Select(r => (r.Marker, r.Line, r.Qty)).Should()
@@ -1025,7 +1025,7 @@ public sealed class PreparerBranchCoverage6Tests : ProviderTestSuite
     /// Distinguishing arm: the same eligible plain-table where+join+order graph with only the WHERE
     /// predicate changed captures a different descriptor (<c>RawShape.Matches</c> FALSE), so the
     /// specialized reuse refuses the cached plan holder and each side reads its own live rows. The
-    /// prepared-form <c>QueryPlanEqualityComparer</c> is deliberately not asserted here: it compares
+    /// prepared-form <c>PreparedPlanComparer</c> is deliberately not asserted here: it compares
     /// prepared expressions only (see the descriptor comment above <c>RawShape</c>), and both prepared
     /// forms are structurally identical because the differing literal is a parameter.
     /// </summary>

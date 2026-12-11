@@ -543,7 +543,7 @@ public class EagerLoadingModeTests
         var auto = PlannedCommand(context, EagerLoadMode.Auto, children: true);
         var split = PlannedCommand(context, EagerLoadMode.SplitQuery, children: true);
 
-        var comparer = auto.GetQueryPlanEqualityComparer();
+        var comparer = auto.GetPreparedPlanComparer();
         comparer.Equals(auto, split).Should().BeTrue("Auto and explicit Split resolve to the same executable shape");
         comparer.GetHashCode(auto).Should().Be(comparer.GetHashCode(split));
     }
@@ -557,7 +557,7 @@ public class EagerLoadingModeTests
         var notesSplit = PlannedCommand(context, EagerLoadMode.SplitQuery, children: false);
         var childrenSingle = PlannedCommand(context, EagerLoadMode.SingleQuery, children: true);
 
-        var comparer = childrenSplit.GetQueryPlanEqualityComparer();
+        var comparer = childrenSplit.GetPreparedPlanComparer();
         comparer.Equals(childrenSplit, notesSplit).Should().BeFalse("a different load path/collection must not share a plan");
         comparer.Equals(childrenSplit, childrenSingle).Should().BeFalse("a different resolved strategy must not share a plan");
         comparer.Equals(childrenSplit, PlannedCommand(context, EagerLoadMode.SplitQuery, children: true))
@@ -642,7 +642,9 @@ public class EagerLoadingModeTests
             .LoadWith(p => p.Children, c => c.From<ModeChild>(), p => p.Id, c => c.ParentId)
             .ToCommand();
 
-        var comparer = childrenFirst.GetQueryPlanEqualityComparer();
+        var comparer = childrenFirst.GetPreparedPlanComparer();
+        childrenFirst.PrepareCommand(false, TestContext.Current.CancellationToken);
+        notesFirst.PrepareCommand(false, TestContext.Current.CancellationToken);
         comparer.Equals(childrenFirst, notesFirst).Should().BeFalse("a different eager-load order is a different shape");
         comparer.Equals(childrenFirst, childrenFirst.CloneForCache()).Should().BeTrue("the same graph must round-trip through the cache clone");
         comparer.GetHashCode(childrenFirst).Should().Be(comparer.GetHashCode(childrenFirst.CloneForCache()));
@@ -907,7 +909,7 @@ public class EagerLoadingModeTests
         var valueTwo = SingleQueryCommand(context, excludedId: 11, extraFilter: false);
         var differentStructure = SingleQueryCommand(context, excludedId: 10, extraFilter: true);
 
-        var comparer = valueOne.GetQueryPlanEqualityComparer();
+        var comparer = valueOne.GetPreparedPlanComparer();
         comparer.Equals(valueOne, valueTwo).Should().BeTrue(
             "a changed captured parameter value alone does not change the executed command's plan shape");
         comparer.GetHashCode(valueOne).Should().Be(comparer.GetHashCode(valueTwo));

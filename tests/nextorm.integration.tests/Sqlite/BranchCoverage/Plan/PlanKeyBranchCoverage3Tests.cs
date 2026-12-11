@@ -7,7 +7,7 @@ namespace NextORM.Integration.Tests;
 /// <summary>
 /// Plan-key branch coverage (cycle 3, D8) executed against a live SQLite database. Every fact drives the
 /// remaining node types of <c>ExpressionPlanEqualityComparer</c> and the issue axes of
-/// <c>QueryPlanEqualityComparer.EqualsCore</c>/<c>GetHashCodeCore</c> through real prepared commands, and
+/// <c>PreparedPlanComparer.EqualsCore</c>/<c>GetHashCodeCore</c> through real prepared commands, and
 /// executes the same shapes live. The marker rows come from the shared SQLite seed (this class asserts
 /// concrete row values, never global seed-table counts) and the eager-shape axis seeds its own
 /// <c>eager_parent</c>/<c>eager_child</c> rows with a unique id range and deletes them in a <c>finally</c>.
@@ -69,7 +69,7 @@ public sealed class PlanKeyBranchCoverage3Tests : ProviderTestSuite
         var listInitAgainRows = Rows(Prepare(listInitAgain));
         listInitAgainRows.Select(r => r.Match).Should().Equal(new[] { true, false, true });
 
-        var planComparer = listInit.GetQueryPlanEqualityComparer();
+        var planComparer = listInit.GetPreparedPlanComparer();
         planComparer.Equals(listInit, listInitAgain).Should().BeTrue("an identical projection keys the same plan");
         planComparer.GetHashCode(listInit).Should().Be(planComparer.GetHashCode(listInitAgain));
 

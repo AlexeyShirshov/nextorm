@@ -3750,7 +3750,7 @@ public class SqlGenerationTests
         var explicitCmd = left.Union(ctx.From<IComplexEntity>().Select(it => (int)it.Id));
         selectorCmd.PrepareCommand(false, CancellationToken.None);
         explicitCmd.PrepareCommand(false, CancellationToken.None);
-        var comparer = selectorCmd.GetQueryPlanEqualityComparer();
+        var comparer = selectorCmd.GetPreparedPlanComparer();
         comparer.Equals(selectorCmd, explicitCmd).Should().BeTrue();
         comparer.GetHashCode(selectorCmd).Should().Be(comparer.GetHashCode(explicitCmd));
     }

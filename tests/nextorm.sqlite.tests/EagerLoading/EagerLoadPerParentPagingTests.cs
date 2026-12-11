@@ -410,7 +410,11 @@ public sealed class EagerLoadPerParentPagingTests
         var unpaged = Child(ctx, x => x.ParentId, paged: false, embedded: false);
         var control = Child(ctx, x => x.ParentId, paged: true, embedded: true);
 
-        var comparer = pagedEmbedded.GetQueryPlanEqualityComparer();
+        // The IR comparer requires prepared state; the legacy comparer hashed the unprepared fields.
+        foreach (var cmd in new[] { pagedEmbedded, pagedSplit, pagedOtherPartition, unpaged, control })
+            cmd.PrepareCommand(false, TestContext.Current.CancellationToken);
+
+        var comparer = pagedEmbedded.GetPreparedPlanComparer();
 
         // REQ-05: the per-parent plan-key separations must not alias a cached plan.
         comparer.Equals(pagedEmbedded, unpaged).Should().BeFalse("a paged child must not reuse an unpaged plan");

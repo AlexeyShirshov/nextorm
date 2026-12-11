@@ -293,7 +293,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         get => Prep?.HasUnkeyedSqlShape ?? false;
         set => Prepared.HasUnkeyedSqlShape = value;
     }
-    private QueryPlanEqualityComparer? _queryPlanComparer;
     private ExpressionPlanEqualityComparer? _expressionPlanComparer;
     private SelectExpressionPlanEqualityComparer? _selectExpressionPlanComparer;
     private FromExpressionPlanEqualityComparer? _fromExpressionPlanComparer;

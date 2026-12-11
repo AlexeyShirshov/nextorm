@@ -9,7 +9,7 @@ public sealed class FromExpressionPlanEqualityComparer : IEqualityComparer<FromE
 {
     //private readonly IDictionary<ExpressionKey, Delegate> _cache;
     // private readonly IQueryRegistry _queryProvider;
-    private readonly Lazy<QueryPlanEqualityComparer> _equalityComparer;
+    private readonly PreparedPlanComparer _equalityComparer = PreparedPlanComparer.Instance;
     // Table-function calls are compared/hashed structurally, with the same closure-aware comparer the
     // WHERE/SELECT expressions use, so two equivalent calls built from different closure instances
     // still share a cached plan while different arguments produce different plans.
@@ -17,7 +17,7 @@ public sealed class FromExpressionPlanEqualityComparer : IEqualityComparer<FromE
 
     //private readonly ILogger? _logger;
     //private readonly ExpressionPlanEqualityComparer _expComparer;
-    //private QueryPlanEqualityComparer? _cmdComparer;
+    //private PreparedPlanComparer? _cmdComparer;
 
     // public PreciseExpressionEqualityComparer()
     //     : this(new ExpressionCache<Delegate>())
@@ -29,7 +29,6 @@ public sealed class FromExpressionPlanEqualityComparer : IEqualityComparer<FromE
     //        : this(cache, queryProvider, null)
     {
         //_cache = cache ?? new ExpressionCache<Delegate>();
-        _equalityComparer = new Lazy<QueryPlanEqualityComparer>(queryProvider.GetQueryPlanEqualityComparer);
         _expComparer = queryProvider.GetExpressionPlanEqualityComparer();
     }
     // public FromExpressionPlanEqualityComparer(IDictionary<ExpressionKey, Delegate>? cache, IQueryRegistry queryProvider, ILogger? logger)
@@ -125,7 +124,7 @@ public sealed class FromExpressionPlanEqualityComparer : IEqualityComparer<FromE
                 && _expComparer.Equals(x.XmlNodes.Operand, y.XmlNodes.Operand);
         }
 
-        return _equalityComparer.Value.Equals(x.SubQuery, y.SubQuery);
+        return _equalityComparer.Equals(x.SubQuery, y.SubQuery);
     }
 
     /// <summary>
@@ -410,7 +409,7 @@ public sealed class FromExpressionPlanEqualityComparer : IEqualityComparer<FromE
         }
         else
         {
-            var subQueryHash = _equalityComparer.Value.GetHashCode(obj.SubQuery!);
+            var subQueryHash = _equalityComparer.GetHashCode(obj.SubQuery!);
 
             // A type-only source (the APPLY right-hand shape) must hash its CLR source type: two
             // different types never compare equal, so they must not share the type-only hash bucket.

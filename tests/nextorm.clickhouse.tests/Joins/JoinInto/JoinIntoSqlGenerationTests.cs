@@ -120,7 +120,7 @@ public class JoinIntoSqlGenerationTests
             .JoinInto(ctx.From<ChJoinChild>(), (p, c) => p.Id == c.ParentId, p => p.Children, j => j.Global())
             .CreateJoinIntoPairCommand();
 
-        var comparer = plain.GetQueryPlanEqualityComparer();
+        var comparer = plain.GetPreparedPlanComparer();
         comparer.Equals(plain, global).Should().BeFalse("the GLOBAL modifier is part of the join plan identity");
     }
 
@@ -147,7 +147,7 @@ public class JoinIntoSqlGenerationTests
             .JoinInto(ctx.From<ChJoinChild>(), (p, c) => p.Id == c.ParentId, p => p.Children, j => j.WithStrictness(JoinStrictness.Any))
             .CreateJoinIntoPairCommand();
 
-        var comparer = plain.GetQueryPlanEqualityComparer();
+        var comparer = plain.GetPreparedPlanComparer();
         comparer.Equals(plain, strict).Should().BeFalse("the strictness modifier is part of the join plan identity");
     }
 

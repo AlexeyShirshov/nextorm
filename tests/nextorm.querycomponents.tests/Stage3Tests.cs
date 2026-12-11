@@ -128,7 +128,7 @@ public class Stage3Tests
         c1.PrepareCommand(CancellationToken.None);
         c2.PrepareCommand(CancellationToken.None);
 
-        var comparer = c1.GetQueryPlanEqualityComparer();
+        var comparer = c1.GetPreparedPlanComparer();
         comparer.GetHashCode(c1).Should().Be(comparer.GetHashCode(c2));
         comparer.Equals(c1, c2).Should().BeFalse();
     }
@@ -145,7 +145,7 @@ public class Stage3Tests
         c1.PrepareCommand(CancellationToken.None);
         c2.PrepareCommand(CancellationToken.None);
 
-        var comparer = c1.GetQueryPlanEqualityComparer();
+        var comparer = c1.GetPreparedPlanComparer();
         comparer.Equals(c1, c2).Should().BeTrue();
     }
 

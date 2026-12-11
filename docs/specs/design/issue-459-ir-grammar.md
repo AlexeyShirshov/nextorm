@@ -1,8 +1,7 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
-**Статус:** 4b.6 (DML-рендер встроенных query-корней из view) — реализован.
-Следующий срез — 4c (удаление legacy comparer/recipe/ExtractParams и старого expression-рендера);
-скалярные модификаторы и mutation-модели остаются общими полями identity/render.
+**Статус:** 4c.1 (IR-backed `PreparedPlanComparer`, удаление legacy-фолбэка `QueryPlan`) — реализован.
+Следующий срез — 4c.2 (тотальный prepared-binder); 3d закрыт.
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -195,7 +194,10 @@ IR пишет эту структуру в поток: member-symbol + owner typ
 | 4b.4 | SQL из IR: sorting, windows, union, CTE, byte-identical differential | реализован |
 | 4b.5 | SQL из IR: paging, per-parent roots, LIMIT BY / DISTINCT ON / ARRAY JOIN | реализован |
 | 4b.6 | SQL из IR: встроенные query-корни DML (predicate, joined update/delete, insert-select source) | реализован |
-| 4c | удаление legacy comparer/recipe/ExtractParams и старого expression-рендера; закрытие 3d | следующий |
+| 4c.1 | IR-backed `PreparedPlanComparer`; удаление legacy-фолбэка `QueryPlan` (3d) | реализован |
+| 4c.2 | тотальный prepared-binder: stable/runtime/duplicate/converter параметры | следующий |
+| 4c.3 | удаление `ParamRefreshRecipe`/`ExtractParams` и fallback-счётчиков | — |
+| 4c.4 | удаление `QueryPreparer` part-hash'ей и старого `MakeSelect(command)`-overload | — |
 
 ## 8. 4b.2. SQL из IR: projection + WHERE
 
@@ -343,17 +345,81 @@ MERGE source) читает `ir.Ctes`. `RenderDeleteJoinCore`/`RenderUpdateJoinCo
 metadata (`Hints`, `TablesInScopeHints`, `EntityType`) остаётся на команде — это общие поля
 identity/render.
 
-**Differential.** `IrDmlDifferentialTests`:
+**Differential.** `IrDmlDifferentialTests` (6/6):
 
-- `DmlCorpus_ShouldRenderByteIdenticallyFromIrAndCommand` — insert values, insert-select, update
-  (constant/column/expression/keys), delete (predicate/keys/all), update-join, delete-join, returning
-  и output-into; byte-identical SQL и parameter layout;
-- `DetachedIr_ShouldDrivePredicateAndJoinedRootsAfterCommandMutation` — после замены
-  `PreparedCondition`/`Joins`/`From` захваченный view продолжает рендерить исходный IR, свежий
-  захват видит замену;
+- `Predicate_ShouldRenderByteIdenticallyFromIrAndCommand` — предикат update/delete;
+- `JoinedUpdate_ShouldRenderByteIdenticallyFromIrAndCommand` — joined update (SQLite) против
+  production `ToSql()`;
+- `JoinedDelete_ShouldRenderByteIdenticallyFromIrAndCommand` — joined delete (PostgreSQL) против
+  production `ToSql()`;
+- `DetachedIr_ShouldDrivePredicateAfterCommandMutation` — после удаления `PreparedCondition`
+  захваченный view продолжает рендерить исходный предикат, свежий захват видит замену;
+- `DetachedIr_ShouldDriveJoinedRootsAfterCommandMutation` — то же для joined update;
 - `RenderingThroughTheIr_ShouldNotMutateThePackedShape` — DML-рендер не переписывает identity-поток
   встроенной query-команды.
 
 **Границы среза.** DML-рендер не входит в plan-cache identity: мутации не кешируются и не
 сериализуются в `PackedShapeTokens`. 4c удаляет legacy comparer/recipe/ExtractParams и старый
 expression-рендер; после него единственный render-вход — view.
+
+## 13. 4c. План удаления legacy-пути
+
+**Публичный API.** BC по `QueryPlanEqualityComparer` разрешён: legacy-тип удалён, его место занимает
+публичный stateless `PreparedPlanComparer` (IR-backed), а `IQueryRegistry`/`QueryCommand` получили
+`GetPreparedPlanComparer()`. Старые записи `QueryPlanEqualityComparer` и
+`GetQueryPlanEqualityComparer()` внесены в `PublicAPI.Unshipped.txt` как `*REMOVED*`.
+
+**4c.1. IR-backed comparer и удаление legacy-фолбэка `QueryPlan` (3d).**
+- `PreparedShapeIdentity` получает `includeCtes`-перегрузки `Capture`/`TryComputeProbeFingerprint`/
+  `TryCaptureProbe`/`MatchesCommand`; `CteBodiesEqual`/`GetCteBodyHashCode` используют
+  `includeCtes: false`, остальные — `true`.
+- `PreparedPlanComparer` — тонкая IR-обёртка (`Instance`, `Equals`, `GetHashCode`,
+  `CteBodiesEqual`, `GetCteBodyHashCode`); 600-строчный структурный `QueryPlanEqualityComparer`
+  удалён вместе с `EqualsCore`, `WindowsEqual`, `SettingsEqual`, `GroupingSetsEqual` и expression-
+  компараторами плана. `QueryPreparer` продолжает звать `GetHashCode`/`GetCteBodyHashCode`,
+  но это уже IR-walk без аллокаций.
+- `QueryPlan` больше не держит legacy comparer: `_keyState` — `null` (probe) или `PackedShapeTokens`
+  (stored). Если probe не представим, `HasPreparedKey=false`, `Equals` возвращает `false`, а
+  `QueryPlanner` ставит `storeInCache=false` до lookup — непредставимая форма не кешируется вместо
+  fallback'а на структурный comparer.
+- `PreparedShapeDifferentialTests` перестаёт быть differential'ом IR против legacy: корпус
+  сохраняется с явными expected-вердиктами и проверяет IR напрямую.
+
+**4c.1 evidence.** `nextorm.core.tests` 4521/0/0; `nextorm.sqlite.tests` 2414/0/1; sqlserver
+2096/0/0 (8 not run), postgres 2019/0/0, mysql 1220/0/0, clickhouse 1444/0/0, mariadb 1031/0/0;
+live SQLite shared-plan/value-list/raw/DML 126/126; `nextorm.extensions.tests` 160/0/1; live SQLite
+extensions 28/28. Warm allocations: A3 3 152 (было 3 288), W2 4 080 (4 088), G1 5 312 (5 320),
+P1 6 320 (6 352) — удаление per-command `_queryPlanComparer` дало −136 B на A3. Cache memory:
+254 992 B (2 549.9 B/plan) против 256 168 B. Cold miss: Except/Intersect 12.74 KB, RecursiveCte 22.93,
+Cte 23.89 — в baseline-диапазонах. Native-маршрут comparer не использует; A/B не перемерялся.
+BC: `QueryPlanEqualityComparer`/`GetQueryPlanEqualityComparer()` удалены, `*REMOVED*` внесены в
+`PublicAPI.Unshipped.txt`; новый `PreparedPlanComparer`/`GetPreparedPlanComparer()` добавлены.
+
+**4c.2. Тотальный prepared-binder.** `InvocationSlotBinder.AreProvable` расширяется на:
+- `Stable` — значение фиксировано формой; binder пишет сохранённое miss-time значение, не читая
+  closure (стабильные параметры не входят в `DbCommandParams`-refresh, но должны остаться
+  согласованными);
+- runtime placeholder (`NormParam.IsName`) — значение приходит из invocation, binder его не трогает;
+- duplicate names — сопоставление по позиции occurrence, а не по имени;
+- `HasConversion` — capture-slot получает compiled normalization (`converter`/`DurationStorage`),
+  записанный на miss; binder применяет её к прочитанному closure-значению.
+- unkeyed value list — capture-slot хранит фабрику N значений из одного captured-массива; binder
+  раскрывает её в N позиций.
+После расширения `PreparedSlotRejects`/`FallbackRefreshes` на normal/raw hit-корпусе должны быть
+нулевыми; memoized-key без свежего probe либо получает probe при lookup, либо отвергается.
+
+**4c.3. Удаление recipe/ExtractParams.** Удаляются `ParamRefreshRecipe`, `ExtractParams`,
+`DbPreparedQueryCommand.ParamRecipe`/`SetParamRecipe`, счётчики `_fallbackRefreshes`/
+`_recipePublishes`/`_recipeReuses`/`_recipeRejections`/`_recipeApplyMismatches` и их тесты; hit
+связывает значения только из слотов. `ParamRefreshRecipe.FastBindHits` переезжает в
+`InvocationSlotBinder.BindHits`.
+
+**4c.4. Удаление старого expression-рендера.** `QueryPlanner.MakeSelect(queryCommand, ...)`-overload,
+который сам захватывает view, удаляется: единственный вход — `MakeSelect(..., in QueryIrCommand)`.
+`QueryPreparer` part-hash'и (`UnionPlanHash`, `ReferencedQueriesPlanHash`, `CtesPlanHash`,
+`ColumnsPlanHash`/`JoinPlanHash`/`SortingPlanHash`/`WherePlanHash`/`GroupingPlanHash`/`FromPlanHash`),
+которые читал только legacy comparer, удаляются вместе с полями клона.
+
+**Гейты.** Каждый под-срез проходит полные suite'ы, live SQLite, warm allocations, cache memory,
+cold miss и native A/B по §7. 4c.1 не меняет warm-hit путь; 4c.2 расширяет binder только на
+параметрах, которые сегодня падают в fallback, и обязан удержать warm allocations ≤ baseline.

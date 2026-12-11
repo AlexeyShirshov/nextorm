@@ -11,7 +11,7 @@ public sealed class SelectExpressionPlanEqualityComparer : IEqualityComparer<Sel
     private readonly IQueryRegistry _queryProvider;
     //private readonly ILogger? _logger;
     //private ExpressionPlanEqualityComparer? _expComparer;
-    //private QueryPlanEqualityComparer? _cmdComparer;
+    //private PreparedPlanComparer? _cmdComparer;
 
     // public PreciseExpressionEqualityComparer()
     //     : this(new ExpressionCache<Delegate>())

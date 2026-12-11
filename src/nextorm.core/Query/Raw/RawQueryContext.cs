@@ -6,7 +6,7 @@ namespace NextORM.Core;
 /// canonical key on top of the raw description, never read back from a prepared plan.
 /// </summary>
 /// <remarks>
-/// The dimensions mirror what <see cref="QueryPlanEqualityComparer"/> compares on a prepared command
+/// The dimensions mirror what <see cref="PreparedPlanComparer"/> compares on a prepared command
 /// (quoting, naming convention, keyword case, command timeout) plus the provider that renders the
 /// dialect and the generations that partition cache entries when the context's filters or the
 /// converter/mapping configuration change.

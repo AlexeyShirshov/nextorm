@@ -308,7 +308,7 @@ public class WindowFunctionMarkerTests
         otherName.PrepareCommand(CancellationToken.None);
         otherFrame.PrepareCommand(CancellationToken.None);
 
-        var comparer = a.GetQueryPlanEqualityComparer();
+        var comparer = a.GetPreparedPlanComparer();
 
         comparer.Equals(a, same).Should().BeTrue();
         comparer.Equals(a, otherName).Should().BeFalse();

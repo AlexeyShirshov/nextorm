@@ -5,24 +5,22 @@ namespace NextORM.Core;
 public partial class QueryCommand
 {
     /// <summary>
-    /// Canonical prepared-command IR: one token stream for the dimensions
-    /// <see cref="QueryPlanEqualityComparer"/> compares on the normal SQL route, stored as the packed
-    /// plan key since phase 3b.
+    /// Canonical prepared-command IR: one token stream for the dimensions the plan key compares on the
+    /// normal SQL route, stored as the packed plan key since phase 3b.
     /// </summary>
     /// <remarks>
-    /// The encoder mirrors <see cref="QueryPlanEqualityComparer.EqualsCore"/> dimension by dimension and
-    /// reuses <see cref="ShapeTokenWriter"/> for every expression field. A captured
+    /// The encoder is the sole plan identity (issue #459, phase 4c): <see cref="PreparedPlanComparer"/>
+    /// is a thin wrapper over this walk, so there is no second structural comparison to mirror. It reuses
+    /// <see cref="ShapeTokenWriter"/> for every expression field. A captured
     /// <see cref="QueryCommand"/> is serialised recursively through the same walk, a non-immutable
     /// constant keeps the legacy constant equality, and a prepared component carries its descriptor
     /// contract as one token. The only shape the encoder cannot prove is an opaque
     /// <see cref="System.Linq.Expressions.ExpressionType.Extension"/> node (which the renderer itself
-    /// rejects); such a shape returns <see langword="false"/> and keeps the legacy comparer instead of
-    /// risking a false equality.
+    /// rejects); such a shape returns <see langword="false"/> and the plan is not cached.
     /// <para>
-    /// <see cref="QueryCommand.RouteEntityType"/> is emitted even though <c>EqualsCore</c> does not compare
-    /// it directly: the legacy hash includes it, so two commands that differ only in the routed type land
-    /// in different buckets and never reach the structural comparison. The IR folds that effective
-    /// partition into equality so its own hash stays consistent with it.
+    /// <see cref="QueryCommand.RouteEntityType"/> is emitted because the routed type selects the host that
+    /// executes the statement: two types mapped to the same table must not share a cached plan. The IR
+    /// folds that partition into equality so its own hash stays consistent with it.
     /// </para>
     /// </remarks>
     internal sealed partial class PreparedShape
@@ -59,9 +57,13 @@ public partial class QueryCommand
         /// Whether the same packed-stream walk records the publication capture slots for the hit binder.
         /// </param>
         internal static PreparedShape? Capture(QueryCommand cmd, bool recordCaptures = false)
+            => Capture(cmd, includeCtes: true, recordCaptures);
+
+        /// <summary>Captures the prepared shape, optionally ignoring the command's own CTE declarations.</summary>
+        internal static PreparedShape? Capture(QueryCommand cmd, bool includeCtes, bool recordCaptures)
         {
             var writer = ShapeTokenWriter.CreatePackedBuild(recordCaptures);
-            if (!WriteCommand(writer, cmd, includeCtes: true, depth: 0)
+            if (!WriteCommand(writer, cmd, includeCtes, depth: 0)
                 || (writer.ScanFlags & RejectedGates) != 0)
                 return null;
 
@@ -81,6 +83,10 @@ public partial class QueryCommand
 
         /// <summary>Computes the probe fingerprint without allocating a shape.</summary>
         internal static bool TryComputeProbeFingerprint(QueryCommand cmd, out int fingerprint)
+            => TryComputeProbeFingerprint(cmd, includeCtes: true, out fingerprint);
+
+        /// <summary>Computes the probe fingerprint, optionally ignoring the command's own CTE declarations.</summary>
+        internal static bool TryComputeProbeFingerprint(QueryCommand cmd, bool includeCtes, out int fingerprint)
         {
             fingerprint = 0;
             if (!cmd.IsPrepared)
@@ -89,7 +95,7 @@ public partial class QueryCommand
             var writer = ShapeTokenWriter.RentPreparedHash();
             try
             {
-                if (!WriteCommand(writer, cmd, includeCtes: true, depth: 0)
+                if (!WriteCommand(writer, cmd, includeCtes, depth: 0)
                     || (writer.ScanFlags & RejectedGates) != 0)
                     return false;
 
@@ -113,6 +119,11 @@ public partial class QueryCommand
         /// <returns><see langword="true"/> when the command is representable.</returns>
         internal static bool TryCaptureProbe(
             QueryCommand cmd, out int fingerprint, out int handleGeneration)
+            => TryCaptureProbe(cmd, includeCtes: true, out fingerprint, out handleGeneration);
+
+        /// <summary>Probe capture with an explicit CTE-inclusion flag.</summary>
+        internal static bool TryCaptureProbe(
+            QueryCommand cmd, bool includeCtes, out int fingerprint, out int handleGeneration)
         {
             fingerprint = 0;
             handleGeneration = 0;
@@ -123,7 +134,7 @@ public partial class QueryCommand
             var captured = false;
             try
             {
-                if (!WriteCommand(writer, cmd, includeCtes: true, depth: 0)
+                if (!WriteCommand(writer, cmd, includeCtes, depth: 0)
                     || (writer.ScanFlags & RejectedGates) != 0)
                     return false;
 
@@ -215,11 +226,15 @@ public partial class QueryCommand
 
         /// <summary>Streams <paramref name="cmd"/> against a stored packed stream.</summary>
         internal static bool MatchesCommand(PackedShapeTokens packed, QueryCommand cmd)
+            => MatchesCommand(packed, cmd, includeCtes: true);
+
+        /// <summary>Streams <paramref name="cmd"/> against a stored packed stream with an explicit CTE-inclusion flag.</summary>
+        internal static bool MatchesCommand(PackedShapeTokens packed, QueryCommand cmd, bool includeCtes)
         {
             var writer = ShapeTokenWriter.RentCompare(packed);
             try
             {
-                return WriteCommand(writer, cmd, includeCtes: true, depth: 0) && writer.Matches;
+                return WriteCommand(writer, cmd, includeCtes, depth: 0) && writer.Matches;
             }
             finally
             {

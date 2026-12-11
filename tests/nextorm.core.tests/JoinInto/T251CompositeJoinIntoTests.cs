@@ -262,7 +262,7 @@ public class T251CompositeJoinIntoTests
         correctCommand.PrepareCommand(TestContext.Current.CancellationToken);
         swappedCommand.PrepareCommand(TestContext.Current.CancellationToken);
 
-        correctCommand.GetQueryPlanEqualityComparer().Equals(correctCommand, swappedCommand)
+        correctCommand.GetPreparedPlanComparer().Equals(correctCommand, swappedCommand)
             .Should().BeFalse("the swapped mapping must not share the cached plan of the correct one");
     }
 

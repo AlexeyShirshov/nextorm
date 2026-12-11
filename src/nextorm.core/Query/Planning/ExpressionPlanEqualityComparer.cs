@@ -811,7 +811,7 @@ public class ExpressionPlanEqualityComparer : IEqualityComparer<Expression?>
                 // command's projection must be resolved there (matching the renderer).
                 var registry = (_queryProvider as QueryCommand)?.RootRegistry ?? _queryProvider!;
                 var cmd = registry.ReferencedQueries[idx];
-                _hash.Add(cmd, registry.GetQueryPlanEqualityComparer());
+                _hash.Add(cmd, PreparedPlanComparer.Instance);
             }
             else
             {
@@ -879,7 +879,7 @@ public class ExpressionPlanEqualityComparer : IEqualityComparer<Expression?>
                         else if (_logger?.IsEnabled(LogLevel.Debug) ?? false) _logger.LogDebug("Expression cache miss on gethashcode");
                     }
 
-                    _hash.Add(cmd, _queryProvider!.GetQueryPlanEqualityComparer());
+                    _hash.Add(cmd, PreparedPlanComparer.Instance);
                 }
             }
             else

@@ -24,8 +24,8 @@ namespace NextORM.Integration.Tests;
 /// </para>
 ///
 /// <para>
-/// Targeted components of <c>QueryPlanEqualityComparer.EqualsCore</c>
-/// (<c>src/nextorm.core/Query/Planning/QueryPlanEqualityComparer.cs:66-232</c>) in the requested order:
+/// Targeted components of <c>PreparedPlanComparer.EqualsCore</c>
+/// (<c>src/nextorm.core/Query/Planning/PreparedPlanComparer.cs:66-232</c>) in the requested order:
 /// (a) the whole all-equal shape with a join, an order and a grouping; (b) <c>From</c> - a bound
 /// entity source against a DERIVED source and a raw <c>FromSql</c> source; (c) <c>Joins</c> - join
 /// type and the on-condition operand; (d) <c>Sorting</c> - direction, key and key count;
@@ -39,7 +39,7 @@ namespace NextORM.Integration.Tests;
 /// <para>
 /// Overlap avoided (read and deliberately not repeated): <c>Sqlite/PlanKeyBranchCoverage5Tests.cs</c>
 /// owns the scalar shape flags, union/paging/single-row, the window frame cluster and the same
-/// rendering overrides through <c>GetQueryPlanEqualityComparer</c>; this class never repeats a window
+/// rendering overrides through <c>GetPreparedPlanComparer</c>; this class never repeats a window
 /// arm and drives the plan keys themselves; <c>Sqlite/PlanEqualityDifferentialBranchCoverage4Tests.cs</c>
 /// owns the expression comparer, the index-hint string list, the grouping-set list and the frame
 /// cluster.
@@ -196,7 +196,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         firstKey.Should().NotBeSameAs(secondKey, "each freshly built command owns its own plan-key instance");
         first.Should().NotBeSameAs(second, "the comparison below is structural, not a reference match");
 
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
         comparer.Equals(first, second).Should().BeTrue(because);
         comparer.GetHashCode(first).Should().Be(comparer.GetHashCode(second), "equal plans must hash equally");
         firstKey.Equals(secondKey).Should().BeTrue(because);
@@ -231,7 +231,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         firstKey.Should().NotBeSameAs(secondKey, "each freshly built command owns its own plan-key instance");
         first.Should().NotBeSameAs(second, "the comparison below is structural, not a reference match");
 
-        var comparer = first.GetQueryPlanEqualityComparer();
+        var comparer = first.GetPreparedPlanComparer();
         comparer.Equals(first, second).Should().BeFalse(because);
         firstKey.Equals(secondKey).Should().BeFalse(because);
 
@@ -257,7 +257,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         var secondKey = second.GetOrCreatePlanKey(null);
 
         firstKey.Should().NotBeSameAs(secondKey, "each freshly built command owns its own plan-key instance");
-        first.GetQueryPlanEqualityComparer().Equals(first, second).Should().BeFalse(because);
+        first.GetPreparedPlanComparer().Equals(first, second).Should().BeFalse(because);
         firstKey.Equals(secondKey).Should().BeFalse(because);
     }
 
@@ -571,7 +571,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         var twoKey = twoValues.GetOrCreatePlanKey(null);
 
         oneKey.Should().NotBeSameAs(twoKey, "each command owns its own plan-key instance");
-        oneValue.GetQueryPlanEqualityComparer().Equals(oneValue, twoValues).Should().BeFalse(
+        oneValue.GetPreparedPlanComparer().Equals(oneValue, twoValues).Should().BeFalse(
             "the evaluated value-list length is part of the plan key even though the closure access is shape independent");
         oneKey.Equals(twoKey).Should().BeFalse(
             "the evaluated value-list length is part of the plan key even though the closure access is shape independent");
@@ -946,7 +946,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         Resolve(unionAgain);
         union.GetOrCreatePlanKey(null).Should().NotBeSameAs(unionAgain.GetOrCreatePlanKey(null),
             "each command owns its own plan-key instance");
-        union.GetQueryPlanEqualityComparer().Equals(union, unionAgain).Should().BeTrue(
+        union.GetPreparedPlanComparer().Equals(union, unionAgain).Should().BeTrue(
             "two set operations with the same type and operands are one plan");
         union.GetOrCreatePlanKey(null).Equals(unionAgain.GetOrCreatePlanKey(null)).Should().BeTrue(
             "equal set operations compare equal through the plan key");
@@ -1009,7 +1009,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         var rollupCommand = Rollup();
         Resolve(plainGroupCommand);
         Resolve(rollupCommand);
-        plainGroupCommand.GetQueryPlanEqualityComparer().Equals(plainGroupCommand, rollupCommand).Should().BeFalse(
+        plainGroupCommand.GetPreparedPlanComparer().Equals(plainGroupCommand, rollupCommand).Should().BeFalse(
             "a plain GROUP BY and a ROLLUP over the same grouping list are different plan keys");
         Rows(PrepareUncached(plainGroupCommand)).Should().Equal(new[] { 2, 2 });
 
@@ -1070,7 +1070,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         Resolve(two);
         Resolve(otherElement);
 
-        var comparer = plain.GetQueryPlanEqualityComparer();
+        var comparer = plain.GetPreparedPlanComparer();
 
         comparer.Equals(one, oneAgain).Should().BeTrue("an identical hint list is one plan");
         comparer.GetHashCode(one).Should().Be(comparer.GetHashCode(oneAgain));
@@ -1115,7 +1115,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         Resolve(windowed);
         Resolve(windowedAgain);
 
-        var comparer = plain.GetQueryPlanEqualityComparer();
+        var comparer = plain.GetPreparedPlanComparer();
 
         comparer.Equals(plain, windowed).Should().BeFalse(
             "a window list present on one side only is a different plan key");
@@ -1157,7 +1157,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         Resolve(otherKey);
         Resolve(two);
 
-        var comparer = plain.GetQueryPlanEqualityComparer();
+        var comparer = plain.GetPreparedPlanComparer();
 
         comparer.Equals(one, oneAgain).Should().BeTrue("an identical SETTINGS list is one plan");
         comparer.GetHashCode(one).Should().Be(comparer.GetHashCode(oneAgain));
@@ -1206,7 +1206,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         Resolve(joinedAgain);
         Resolve(otherJoined);
 
-        var comparer = plain.GetQueryPlanEqualityComparer();
+        var comparer = plain.GetPreparedPlanComparer();
 
         comparer.Equals(plain, joined).Should().BeFalse(
             "an array-join expression list present on one side only is a different plan key");
@@ -1247,7 +1247,7 @@ public sealed class StructuralPlanBranchCoverage5Tests : ProviderTestSuite
         Resolve(correlated);
         Resolve(correlatedAgain);
 
-        var comparer = correlated.GetQueryPlanEqualityComparer();
+        var comparer = correlated.GetPreparedPlanComparer();
         comparer.Equals(correlated, correlatedAgain).Should().BeTrue(
             "two identical correlated shapes share an equal outer-reference list");
         comparer.GetHashCode(correlated).Should().Be(comparer.GetHashCode(correlatedAgain));
