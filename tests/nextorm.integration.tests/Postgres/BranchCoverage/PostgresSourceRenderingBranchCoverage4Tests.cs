@@ -132,6 +132,43 @@ public sealed class PostgresSourceRenderingBranchCoverage4Tests : ProviderTestSu
         }
     }
 
+    /// <summary>
+    /// Issue #504: a bare projection of a single-column correlated derived APPLY
+    /// (<c>p.Item2</c> over <c>Select(x =&gt; x.Id)</c>) returns the derived source's output
+    /// values per outer row; the member projection (<c>p.Item2.Id</c>) returns the same values.
+    /// </summary>
+    [Fact]
+    public void CrossApply_BareSingleColumnProjection_ShouldReturnDerivedValuesPerRow()
+    {
+        CreateMarker();
+        try
+        {
+            var bare = Context.From<Pg4rMarker>()
+                .Where(m => m.Grp == 1)
+                .CrossApply(m => Context.From<Pg4rMarker>()
+                    .Where(x => x.Num == m.Num && x.Id > m.Id)
+                    .Select(x => x.Id))
+                .Select(p => new { V = p.Item2 })
+                .ToList();
+
+            bare.Should().HaveCount(1, "of the two group-1 rows only id 1 has a later row with the same num");
+            bare[0].V.Should().Be(2);
+
+            var member = Context.From<Pg4rMarker>()
+                .Where(m => m.Grp == 1)
+                .CrossApply(m => Context.From<Pg4rMarker>().Where(x => x.Num == m.Num && x.Id > m.Id))
+                .Select(p => new { V = p.Item2.Id })
+                .ToList();
+
+            member.Should().HaveCount(1);
+            member[0].V.Should().Be(2);
+        }
+        finally
+        {
+            DropMarker();
+        }
+    }
+
     /// <summary>Marker row of the class-owned <c>pg4r_marker</c> table.</summary>
     [SqlTable("pg4r_marker")]
     public sealed class Pg4rMarker
