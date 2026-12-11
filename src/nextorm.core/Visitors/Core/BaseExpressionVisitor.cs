@@ -968,6 +968,20 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     /// <exception cref="NotSupportedException">Always: a type-test expression cannot be translated to SQL.</exception>
     protected override Expression VisitTypeBinary(TypeBinaryExpression node)
         => throw new NotSupportedException("SQL translation of type-test expressions (TypeIs/TypeEqual) is not supported. Use explicit mapped-column predicates instead.");
+    /// <summary>
+    /// Renders an invocation expression (a captured delegate such as <c>parity(x.Id)</c>).
+    /// </summary>
+    /// <remarks>
+    /// A captured delegate has no SQL form: the default <see cref="ExpressionVisitor"/> walk would
+    /// visit the delegate member and each argument in sequence, concatenating the delegate's captured
+    /// parameter placeholder with the rendered argument into one unbound placeholder (for example
+    /// <c>$parityId</c>) that only fails in the driver at execution. Refusing during preparation keeps
+    /// the failure early and names the unsupported shape; inline the delegate's logic in the query
+    /// expression instead.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">Always: a delegate invocation cannot be translated to SQL.</exception>
+    protected override Expression VisitInvocation(InvocationExpression node)
+        => throw new NotSupportedException("Captured delegate invocation is not supported in a SQL projection: a captured delegate cannot be translated to SQL; inline its logic in the query expression instead.");
     /// <summary>Returns the SQL emitted into this visitor's builder.</summary>
     /// <returns>The rendered SQL text.</returns>
     public override string ToString()
