@@ -8,7 +8,8 @@ phase 3–4 утверждены пользователем и зафиксир�
 строго ≤ базы `fb61fea0`, native time ratio ≤ 1.05). Phase 3 (normal route → IR) завершён: срезы 3a
 (prepared-command IR + test-only differential), 3b (packed IR-ключ + skeleton) и 3c (binding из
 слотов на normal-маршруте) реализованы. Phase 4 идёт: срез 4a (значения захватов на miss читаются
-один раз за исполнение) и 4b.0 (инвентарь единого IR, NaN/глубина) реализованы. Evidence — в §10.
+один раз за исполнение), 4b.0 (инвентарь единого IR, NaN/глубина) и 4b.1 (тотальный кодек: captured
+command, non-immutable constants, prepared descriptors) реализованы. Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -332,6 +333,25 @@ legacy; hit никогда не происходит) вместо fallback'а �
 `DeepNestedCommand_ShouldBeKeyable`, `IrRendererInventoryTests` 4/4. Остаются fallback'и captured
 `QueryCommand`, non-immutable `ConstantExpression` и opaque `PreparedComponents` — 4b.1.
 
+**4b.1. Тотальный кодек — реализован.** Закрыты три оставшихся prepared-fallback'а. Captured
+`QueryCommand` рекурсивно пишется тем же `WriteCommand` через общий compiled-delegate кэш
+`ExpressionPlanEqualityComparer.ResolveCapturedCommand`: legacy hash уже партиционировал планы по
+структуре захваченной команды, а IR теперь пишет эту структуру в поток, поэтому equality не зависит
+от коллизии hash; raw-рецепт сохраняет собственный gate, потому что публикует authored-граф до
+preparation. Non-immutable `ConstantExpression` больше не гейтится в prepared-потоке: токен
+`Constant` сравнивает значение ровно как `ExpressionPlanEqualityComparer.CompareConstant`
+(`object.Equals`, затем structural equality для `IStructuralEquatable`), поэтому массивы и
+reference-равные объекты сохраняют legacy-семантику; raw-рецепт по-прежнему не владеет mutable
+payload. Opaque `PreparedComponents` кодируются одним токеном `Descriptor`: `StructuralHash` идёт в
+fingerprint, `StructurallyEquals` — в точное сравнение; marker `hasAny`/`isPrepared` повторяет
+ветвление `ComponentsEqual`, а `SkeletonizeForPreparedKey` больше не пропускает такие команды.
+Единственный prepared-fallback — opaque `ExpressionType.Extension`, который рендерер отвергает и
+который не является render-возможностью. Тесты: `CapturedCommandMember_ShouldBeSerializedRecursively`,
+`PreparedComponents_ShouldFollowTheDescriptorContract`,
+`NonImmutableConstants_ShouldKeepTheLegacyStructuralEquality`,
+`IrWriter_ShouldEncodeNonImmutableConstantsStructurally`,
+`StoredKey_ShouldPromoteACommandWithPreparedComponents`.
+
 ### Phase 5 — консолидация
 
 - Один анализатор и один контракт binding для native/raw/normalized.
@@ -423,7 +443,7 @@ Phase 1 закрывает только native-часть AC; тикет ост�
    seam.
 4. ~~Решение по `QueryPlan.QueryCommand` в 3b.~~ Принято: packed IR + metadata skeleton, §5.
 
-## 10. Evidence phase 1–4b.0
+## 10. Evidence phase 1–4b.1
 
 Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
 Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`,
@@ -633,3 +653,38 @@ phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase
   создаёт plan key, снятый depth-check — один branch), поэтому детерминированный сигнал —
   идентичные аллокации; time-гейт в этом окне не доказан и переносится на следующий прогон в
   спокойном окне.
+- **Phase 4b.1 — тотальный кодек:** три prepared-fallback'а закрыты. Captured `QueryCommand`:
+  общий `ExpressionPlanEqualityComparer.ResolveCapturedCommand` (compiled-delegate кэш по
+  `(receiver type, member)`) резолвит команду, `WriteCommand` пишет её рекурсивно в тот же поток;
+  raw-рецепт сохраняет `CapturedCommand`-gate. Non-immutable `ConstantExpression`: prepared-гейт
+  снят, токен `Constant` сравнивает значение как `CompareConstant` (`object.Equals`, затем
+  structural equality); raw-рецепт сохраняет `UnsupportedConstant`-gate. `PreparedComponents`:
+  токен `Descriptor` (`StructuralHash` в fingerprint, `StructurallyEquals` в равенстве), marker
+  `hasAny`/`isPrepared` повторяет `ComponentsEqual`, `SkeletonizeForPreparedKey` больше не
+  пропускает такие команды. Единственный prepared-fallback — `OpaqueExtension`
+  (`ExpressionType.Extension`, который рендерер отвергает). Тесты: `PreparedShapeDifferentialTests`
+  7/7 (captured subquery, captured command member, non-immutable array constants, prepared
+  descriptor same-hash/different-equality), `PreparedKeyStorageTests` 6/6 (promotion со
+  скелетонизацией), `IrRendererInventoryTests` 5/5.
+- **Phase 4b.1 — suites:** `nextorm.core.tests` 4499/0/0; `nextorm.sqlite.tests` 2414/0/1
+  (env skip); live SQLite shared-plan/value-list/raw 88/88; `nextorm.extensions.tests` 160/0/1;
+  live SQLite extensions (SelectGroup/ExtremeRow) 28/28; solution Debug build succeeded.
+  `Capture_CapturedQueryCommand_IsIneligibleForRawRecipe` дополнительно фиксирует, что raw-рецепт
+  по-прежнему гейтит captured command.
+- **Phase 4b.1 — warm allocations (Release, `--issue319-targets`, median):** `A3_plan_hit` 3 288 =
+  4b.0; `W2_plan_hit` 4 088 = 4b.0; `G1_plan_hit` 5 320 = 4b.0; `P1_plan_hit` 6 352 < 4b.0 6 464.
+  Все ≤ утверждённой базы.
+- **Phase 4b.1 — cache memory (Release, `--issue459-cache-memory`):** stored IR key 256 256 B
+  (2 562.6 B/plan) против базы 276 576 B и 4b.0 258 376–264 392 B; токенов 18 090 — столько же,
+  сколько в 4b.0, т.е. layout команд без компонентов не изменился.
+- **Phase 4b.1 — cold miss (`Issue319ConstructionDecomposition`, `NEXTORM_BENCH_FULL=1`):**
+  аллокации идентичны 4b.0: Except/Intersect 12.76 KB, RecursiveCte 22.85, Cte 23.79. Времена
+  31.56/33.83/63.04/101.65 us (4b.0 в другом окне: 58.91/38.20/148.23/111.89) — не хуже, но окно
+  с внешней нагрузкой (load average 12), поэтому time-гейт опирается на идентичные аллокации.
+- **Phase 4b.1 — native warm-hit (`SqliteBenchmarkAny.Nextorm_Cached`):** аллокации 175.81 KB
+  идентичны во всех прогонах. Interleaved-пары кандидат/база `2f029026`: 7.018/5.323,
+  4.305/3.384, 3.816/7.197, 6.114/3.639, 4.212/3.417 ms. Окно шумное (load average 2–16,
+  параллельные `csc`/MSBuild/`du`), поэтому отдельные отношения 0.53–1.68. Контроль на
+  `SqliteBenchmarkAny.Nextorm_Prepared` (путь, который 4b.1 не меняет) дал 1.19 и 1.07 в том же
+  окне — шумовая граница сопоставима. Детерминированные гейты (аллокации, cache memory) выполнены;
+  time-гейт требует повторного прогона в спокойном окне.

@@ -61,6 +61,13 @@ internal enum RawShapeTokenKind : byte
     /// attached after preparation, whose legacy column hash is already frozen).
     /// </summary>
     EqualityReference,
+    /// <summary>
+    /// A prepared query-component descriptor, compared with
+    /// <see cref="IQueryComponentDescriptor.StructurallyEquals"/> and hashed by
+    /// <see cref="IQueryComponentDescriptor.StructuralHash"/>. This is exactly the legacy
+    /// <c>ComponentsEqual</c>/<c>GetHashCodeCore</c> contract for prepared descriptors.
+    /// </summary>
+    Descriptor,
 }
 
 /// <summary>
@@ -101,6 +108,10 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
             // Closure/receiver identities are exact instances, never value-equal lookalikes.
             RawShapeTokenKind.Reference or RawShapeTokenKind.EqualityReference
                 => ReferenceEquals(Payload, other.Payload),
+            // The prepared descriptor contract: StructurallyEquals is the exact legacy comparison.
+            RawShapeTokenKind.Descriptor => Payload is IQueryComponentDescriptor left
+                && other.Payload is IQueryComponentDescriptor right
+                && left.StructurallyEquals(right),
             RawShapeTokenKind.TextIgnoreCase => string.Equals(
                 (string?)Payload, (string?)other.Payload, StringComparison.OrdinalIgnoreCase),
             _ => Bits == other.Bits && Equals(Payload, other.Payload),
@@ -120,6 +131,10 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
                 RawShapeTokenKind.Reference => Payload is null ? 0 : RuntimeHelpers.GetHashCode(Payload),
                 // Equality-only identity: keep it out of the bucket fingerprint on purpose.
                 RawShapeTokenKind.EqualityReference => 0,
+                // The legacy prepared-component hash: one structural hash per descriptor.
+                RawShapeTokenKind.Descriptor => Payload is IQueryComponentDescriptor descriptor
+                    ? descriptor.StructuralHash
+                    : 0,
                 RawShapeTokenKind.TextIgnoreCase => Payload is string text
                     ? StringComparer.OrdinalIgnoreCase.GetHashCode(text)
                     : 0,
@@ -183,6 +198,12 @@ internal enum RawScanFlags
     UnpublishableValueList = 4,
     /// <summary>A node whose SQL meaning is not keyed by the comparator (an unkeyed function/shape).</summary>
     UnkeyedSqlShape = 8,
+    /// <summary>
+    /// An opaque <see cref="System.Linq.Expressions.ExpressionType.Extension"/> node. The renderer has no
+    /// SQL form for it, so the prepared IR keeps the legacy route instead of retaining an arbitrary
+    /// extension payload in the stored key.
+    /// </summary>
+    OpaqueExtension = 16,
 }
 
 /// <summary>
@@ -238,6 +259,9 @@ internal sealed class ShapeTokenWriter
     // closure-identity tokens are neither needed nor collected.
     private bool _recordHandles;
     private bool _scanOnly;
+    // Prepared-command streams (packed build, prepared hash, packed compare) encode a captured
+    // QueryCommand recursively instead of gating it; the raw recipe streams keep the gate.
+    private bool _preparedStream;
     private RawExpressionField _field;
     private RawScanFlags _scanFlags;
 
@@ -281,6 +305,7 @@ internal sealed class ShapeTokenWriter
     {
         var writer = _hashWriter ??= new ShapeTokenWriter(materialize: false);
         writer.Begin(expected: null, collect: false, recordCaptures: false, recordHandles);
+        writer._preparedStream = true;
         writer._gateScan = true;
         return writer;
     }
@@ -303,6 +328,7 @@ internal sealed class ShapeTokenWriter
             _packedPayloadIndex = new Dictionary<object, int>(ReferenceEqualityComparer.Instance),
         };
         writer.Begin(expected: null, collect: false, recordCaptures, recordHandles: false);
+        writer._preparedStream = true;
         writer._gateScan = true;
         return writer;
     }
@@ -320,6 +346,7 @@ internal sealed class ShapeTokenWriter
     {
         var writer = _compareWriter ??= new ShapeTokenWriter(materialize: false);
         writer.Begin(expected: null, collect: false, recordCaptures: false);
+        writer._preparedStream = true;
         writer._packedExpected = expected;
         return writer;
     }
@@ -359,6 +386,7 @@ internal sealed class ShapeTokenWriter
         _recordCaptures = recordCaptures;
         _recordHandles = recordHandles;
         _scanOnly = false;
+        _preparedStream = false;
         _field = RawExpressionField.Other;
         _scanFlags = RawScanFlags.None;
     }
@@ -384,6 +412,7 @@ internal sealed class ShapeTokenWriter
         _recordCaptures = false;
         _recordHandles = false;
         _scanOnly = false;
+        _preparedStream = false;
     }
 
     /// <summary>The publishability gates observed by this walk.</summary>
@@ -632,6 +661,9 @@ internal sealed class ShapeTokenWriter
     /// <summary>Adds a reference compared by identity but excluded from the fingerprint.</summary>
     public void AddEqualityReference(object? value) => Add(RawShapeTokenKind.EqualityReference, value);
 
+    /// <summary>Adds a prepared descriptor, compared and hashed by its structural contract.</summary>
+    public void AddDescriptor(IQueryComponentDescriptor value) => Add(RawShapeTokenKind.Descriptor, value);
+
     public void AddSymbolOrNull(object? symbol)
     {
         if (symbol is null)
@@ -711,7 +743,10 @@ internal sealed class ShapeTokenWriter
                     && WriteExpression(conditional.IfFalse);
 
             case ConstantExpression constant:
-                if ((_collect || _gateScan) && !QueryCommand.IsImmutableSqlConstant(constant.Value))
+                // The raw recipe cannot own a mutable payload. The prepared IR compares a constant
+                // exactly like ExpressionPlanEqualityComparer.CompareConstant (object equality, then
+                // structural equality for arrays), so a non-immutable value is representable there.
+                if (_collect && !QueryCommand.IsImmutableSqlConstant(constant.Value))
                     _scanFlags |= RawScanFlags.UnsupportedConstant;
                 Add(RawShapeTokenKind.Constant, constant.Value);
                 return true;
@@ -752,9 +787,10 @@ internal sealed class ShapeTokenWriter
                 return WriteExpression(loop.Body);
 
             case MemberExpression member:
-                // A captured command is a nested plan of its own: its graph can change while this shape
-                // stays identical, so the capture gates the whole graph out.
-                if ((_collect || _gateScan) && typeof(QueryCommand).IsAssignableFrom(member.Type))
+                // The raw recipe cannot describe a captured command that changes the statement by
+                // itself; the prepared IR serialises the command instead (see the constant-receiver
+                // branch below).
+                if (_collect && typeof(QueryCommand).IsAssignableFrom(member.Type))
                     _scanFlags |= RawScanFlags.CapturedCommand;
 
                 AddSymbolOrNull(member.Member);
@@ -764,6 +800,18 @@ internal sealed class ShapeTokenWriter
                 if (member.Expression is ConstantExpression receiver)
                 {
                     AddOwnerType(receiver.Type);
+
+                    // The legacy hash resolves a captured command member and folds its plan hash into
+                    // the bucket, so the effective partition is the command's own structure. The IR
+                    // writes that structure into the stream: the stored key no longer retains the
+                    // closure, and equality no longer depends on a hash collision.
+                    if (_preparedStream && typeof(QueryCommand).IsAssignableFrom(member.Type))
+                    {
+                        var captured = ExpressionPlanEqualityComparer.ResolveCapturedCommand(
+                            receiver.Type, member.Member, receiver.Value, out _);
+                        return QueryCommand.PreparedShape.WriteCommand(this, captured, includeCtes: true, depth: 0);
+                    }
+
                     if (_collect || _recordCaptures || _recordHandles)
                         RecordCapture(receiver, member);
                     return true;
@@ -836,9 +884,11 @@ internal sealed class ShapeTokenWriter
                 if (node.NodeType == ExpressionType.Extension)
                 {
                     // The comparer falls back to the extension's own Equals; a published recipe must
-                    // not own an arbitrary extension payload.
-                    if (_collect || _gateScan)
+                    // not own an arbitrary extension payload, and the renderer has no SQL form for it.
+                    if (_collect)
                         _scanFlags |= RawScanFlags.UnsupportedConstant;
+                    else if (_gateScan)
+                        _scanFlags |= RawScanFlags.OpaqueExtension;
                     AddObject(node);
                     return true;
                 }

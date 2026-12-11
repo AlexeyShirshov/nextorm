@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using FluentAssertions;
 using NextORM.SqlServer;
 
@@ -17,10 +18,15 @@ public sealed class PreparedShapeDifferentialTests
     private static SqlServerDataContext CreateSqlServerContext()
         => new(SqlServerPlaceholder, new DataContextBuilder());
 
-    private static void AssertParity(QueryCommand left, QueryCommand right, bool expected)
+    private static void AssertParity(
+        QueryCommand left,
+        QueryCommand right,
+        bool expected,
+        Action<QueryCommand, QueryCommand>? configure = null)
     {
         left.PrepareCommand(false, TestContext.Current.CancellationToken);
         right.PrepareCommand(false, TestContext.Current.CancellationToken);
+        configure?.Invoke(left, right);
 
         var comparer = left.GetQueryPlanEqualityComparer();
         var legacy = comparer.Equals(left, right);
@@ -113,6 +119,19 @@ public sealed class PreparedShapeDifferentialTests
     private static QueryCommand<int> TagShape(IDataContext ctx, string tag)
         => ctx.From<SimpleEntity>().WithTag(tag).Select(x => x.Id);
 
+    private static QueryCommand<int> CapturedSubqueryShape(IDataContext ctx, int threshold)
+    {
+        var subquery = ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id);
+
+        // The renderer prepares the nested command before the outer statement is rendered; the
+        // differential corpus never renders SQL, so it prepares the nested command explicitly.
+        subquery.PrepareCommand(false, TestContext.Current.CancellationToken);
+
+        return ctx.From<SimpleEntity>()
+            .Where(x => SqlFunctions.Sql.exists(subquery))
+            .Select(x => x.Id);
+    }
+
     // --- equal pairs -----------------------------------------------------------------------------
 
     [Fact]
@@ -129,6 +148,7 @@ public sealed class PreparedShapeDifferentialTests
         AssertEqual(SubquerySourceShape(ctx), SubquerySourceShape(ctx));
         AssertEqual(JoinShape(ctx), JoinShape(ctx));
         AssertEqual(GroupShape(ctx), GroupShape(ctx));
+        AssertEqual(CapturedSubqueryShape(ctx, 10), CapturedSubqueryShape(ctx, 11));
     }
 
     // --- unequal pairs ---------------------------------------------------------------------------
@@ -196,5 +216,85 @@ public sealed class PreparedShapeDifferentialTests
 
         var shape = QueryCommand.PreparedShape.Capture(command);
         shape.Should().NotBeNull("the IR has no depth limit; the legacy comparer has none either");
+    }
+
+    [Fact]
+    public void CapturedCommandMember_ShouldBeSerializedRecursively()
+    {
+        using var ctx = CreateSqlServerContext();
+        var leftCommand = ctx.From<SimpleEntity>().Where(x => x.Id > 10).Select(x => x.Id);
+        var rightCommand = ctx.From<SimpleEntity>().Where(x => x.Id > 20).Select(x => x.Id);
+        leftCommand.PrepareCommand(false, TestContext.Current.CancellationToken);
+        rightCommand.PrepareCommand(false, TestContext.Current.CancellationToken);
+
+        var left = SimpleShape(ctx);
+        var right = SimpleShape(ctx);
+        left.PrepareCommand(false, TestContext.Current.CancellationToken);
+        right.PrepareCommand(false, TestContext.Current.CancellationToken);
+        left.PreparedCondition = CapturedCommandCondition(leftCommand);
+        right.PreparedCondition = CapturedCommandCondition(rightCommand);
+
+        var comparer = left.GetQueryPlanEqualityComparer();
+        comparer.Equals(left, right).Should().BeTrue(
+            "CompareMember compares only the member and the declared receiver type");
+
+        var leftShape = QueryCommand.PreparedShape.Capture(left);
+        var rightShape = QueryCommand.PreparedShape.Capture(right);
+        leftShape.Should().NotBeNull("the captured command is serialised into the token stream");
+        rightShape.Should().NotBeNull();
+        leftShape!.Matches(rightShape).Should().BeFalse(
+            "the IR folds the captured command's own structure into the key");
+    }
+
+    private static Expression CapturedCommandCondition(QueryCommand<int> command)
+    {
+        var holder = new CommandHolder { Command = command };
+        return Expression.Call(
+            Expression.Constant(null, typeof(CommonFunctions)),
+            typeof(CommonFunctions).GetMethod(nameof(CommonFunctions.exists))!,
+            Expression.Field(Expression.Constant(holder), nameof(CommandHolder.Command)));
+    }
+
+    private sealed class CommandHolder
+    {
+        public QueryCommand<int>? Command;
+    }
+
+    [Fact]
+    public void PreparedComponents_ShouldFollowTheDescriptorContract()
+    {
+        using var ctx = CreateSqlServerContext();
+
+        AssertParity(SimpleShape(ctx), SimpleShape(ctx), expected: true, (left, right) =>
+        {
+            left.PreparedComponents = [new TestQueryComponentDescriptor("same", 7)];
+            right.PreparedComponents = [new TestQueryComponentDescriptor("same", 7)];
+        });
+
+        // Same StructuralHash, different StructurallyEquals: the bucket is shared, the exact
+        // comparison must still reject the pair (the descriptor token carries both dimensions).
+        AssertParity(SimpleShape(ctx), SimpleShape(ctx), expected: false, (left, right) =>
+        {
+            left.PreparedComponents = [new TestQueryComponentDescriptor("same", 7)];
+            right.PreparedComponents = [new TestQueryComponentDescriptor("different", 7)];
+        });
+    }
+
+    [Fact]
+    public void NonImmutableConstants_ShouldKeepTheLegacyStructuralEquality()
+    {
+        using var ctx = CreateSqlServerContext();
+
+        AssertParity(SimpleShape(ctx), SimpleShape(ctx), expected: true, (left, right) =>
+        {
+            left.PreparedCondition = Expression.Constant(new[] { 1, 2, 3 });
+            right.PreparedCondition = Expression.Constant(new[] { 1, 2, 3 });
+        });
+
+        AssertParity(SimpleShape(ctx), SimpleShape(ctx), expected: false, (left, right) =>
+        {
+            left.PreparedCondition = Expression.Constant(new[] { 1, 2, 3 });
+            right.PreparedCondition = Expression.Constant(new[] { 1, 2, 4 });
+        });
     }
 }

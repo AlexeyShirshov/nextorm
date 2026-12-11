@@ -511,6 +511,18 @@ public sealed class CachedPreparationRecipeTests
             .Should().NotBeNull("an inline scalar list in the projection is keyed and remains publishable");
     }
 
+    [Fact]
+    public void Capture_CapturedQueryCommand_IsIneligibleForRawRecipe()
+    {
+        using var ctx = CreateSqlServerContext();
+        var subquery = ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id);
+        subquery.PrepareCommand(false, TestContext.Current.CancellationToken);
+
+        QueryCommand.CaptureRawShape(
+                ctx.From<SimpleEntity>().Where(x => SqlFunctions.Sql.exists(subquery)).Select(x => x.Id))
+            .Should().BeNull("the raw recipe cannot describe a captured command that changes the statement");
+    }
+
     /// <summary>Probe entity with two sortable columns (the shared test entity has only <c>Id</c>).</summary>
     private sealed class SortProbeEntity
     {

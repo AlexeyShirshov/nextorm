@@ -131,4 +131,27 @@ public sealed class PreparedKeyStorageTests
         plan.QueryCommand.Ctes[0].Query.PreparedCondition.Should().BeNull(
             "the CTE body expression graph is carried by the IR stream");
     }
+
+    [Fact]
+    public void StoredKey_ShouldPromoteACommandWithPreparedComponents()
+    {
+        using var ctx = CreateSqlServerContext();
+        var command = Prepare(SimpleShape(ctx));
+        command.PreparedComponents = [new TestQueryComponentDescriptor("group", 11)];
+
+        var plan = new QueryPlan(command, null);
+        var hash = plan.GetHashCode();
+        plan.GetCacheVersion();
+
+        plan.QueryCommand.PreparedCondition.Should().BeNull(
+            "the packed IR stream carries the predicate identity");
+        plan.QueryCommand.PreparedComponents.Should().ContainSingle(
+            "descriptors stay as immutable metadata on the skeleton");
+        plan.GetHashCode().Should().Be(hash, "plan identity must survive the cache-version swap");
+
+        var equal = Prepare(SimpleShape(ctx));
+        equal.PreparedComponents = [new TestQueryComponentDescriptor("group", 11)];
+        plan.Equals(new QueryPlan(equal, null)).Should().BeTrue(
+            "the descriptor token reproduces the legacy component contract");
+    }
 }

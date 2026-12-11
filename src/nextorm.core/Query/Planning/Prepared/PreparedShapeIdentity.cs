@@ -11,9 +11,13 @@ public partial class QueryCommand
     /// </summary>
     /// <remarks>
     /// The encoder mirrors <see cref="QueryPlanEqualityComparer.EqualsCore"/> dimension by dimension and
-    /// reuses <see cref="ShapeTokenWriter"/> for every expression field. A shape the encoder cannot prove
-    /// returns <see langword="false"/> (the caller keeps the legacy comparer) instead of risking a false
-    /// equality.
+    /// reuses <see cref="ShapeTokenWriter"/> for every expression field. A captured
+    /// <see cref="QueryCommand"/> is serialised recursively through the same walk, a non-immutable
+    /// constant keeps the legacy constant equality, and a prepared component carries its descriptor
+    /// contract as one token. The only shape the encoder cannot prove is an opaque
+    /// <see cref="System.Linq.Expressions.ExpressionType.Extension"/> node (which the renderer itself
+    /// rejects); such a shape returns <see langword="false"/> and keeps the legacy comparer instead of
+    /// risking a false equality.
     /// <para>
     /// <see cref="QueryCommand.RouteEntityType"/> is emitted even though <c>EqualsCore</c> does not compare
     /// it directly: the legacy hash includes it, so two commands that differ only in the routed type land
@@ -36,7 +40,7 @@ public partial class QueryCommand
         /// </summary>
         internal ShapeCapture[]? Captures;
 
-        private const RawScanFlags RejectedGates = RawScanFlags.UnsupportedConstant | RawScanFlags.CapturedCommand;
+        private const RawScanFlags RejectedGates = RawScanFlags.OpaqueExtension;
 
         // The live receivers of the last prepared probe on this thread, in occurrence order. They are
         // copied out of the rented writer before its walk ends, so the invocation binder can read the
@@ -223,7 +227,7 @@ public partial class QueryCommand
             }
         }
 
-        private static bool WriteCommand(ShapeTokenWriter writer, QueryCommand cmd, bool includeCtes, int depth)
+        internal static bool WriteCommand(ShapeTokenWriter writer, QueryCommand cmd, bool includeCtes, int depth)
         {
             writer.AddType(cmd.EntityType);
             writer.AddType(cmd.RouteEntityType);
@@ -832,18 +836,37 @@ public partial class QueryCommand
 
         private static bool WriteComponents(ShapeTokenWriter writer, QueryCommand cmd)
         {
-            // Opaque prepared descriptors are not tokenizable yet: the comparer delegates to
-            // StructurallyEquals, which the stream cannot reproduce, so such a command keeps the
-            // legacy route until the descriptor contract carries tokens.
-            if (cmd.PreparedComponents is { Count: > 0 })
-                return false;
-
+            // ComponentsEqual prefers the prepared descriptors whenever either side has them: the raw
+            // component list is then ignored entirely. The first marker keeps the no-component stream
+            // byte-identical to the pre-4b.1 layout; the second marker distinguishes prepared from raw
+            // only when components exist, so a prepared command and a raw-only command can never
+            // compare equal.
+            var prepared = cmd.PreparedComponents;
             var components = cmd.Components;
-            writer.AddBool(components is not null);
-            if (components is null)
+            var hasPrepared = prepared is { Count: > 0 };
+            writer.AddBool(hasPrepared || components is not null);
+            if (!hasPrepared && components is null)
                 return true;
 
-            writer.AddCount(components.Count);
+            writer.AddBool(hasPrepared);
+            if (hasPrepared)
+            {
+                writer.AddCount(prepared!.Count);
+                for (var i = 0; i < prepared.Count; i++)
+                {
+                    var descriptor = prepared[i];
+                    if (descriptor is null)
+                        return false;
+
+                    // The descriptor contract carries both dimensions: StructuralHash for the bucket
+                    // and StructurallyEquals for the exact comparison, exactly as the legacy key does.
+                    writer.AddDescriptor(descriptor);
+                }
+
+                return true;
+            }
+
+            writer.AddCount(components!.Count);
             for (var i = 0; i < components.Count; i++)
             {
                 var component = components[i];

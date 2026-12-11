@@ -16,6 +16,35 @@ public class ExpressionPlanEqualityComparer : IEqualityComparer<Expression?>
 {
     private readonly static ConcurrentDictionary<(Type ReceiverType, MemberInfo Member), Func<object?, QueryCommand>> _cmdCache = new();
 
+    /// <summary>
+    /// Resolves a captured <see cref="QueryCommand"/>-valued member from its closure receiver. The
+    /// compiled accessor is cached per (receiver type, member), so the prepared IR walk and the legacy
+    /// plan hash share one delegate and one evaluation per walk.
+    /// </summary>
+    /// <param name="receiverType">The declared type of the constant receiver.</param>
+    /// <param name="member">The captured member.</param>
+    /// <param name="receiver">The live receiver value.</param>
+    /// <param name="created">Whether this call compiled the accessor.</param>
+    /// <returns>The command currently stored in the captured member.</returns>
+    internal static QueryCommand ResolveCapturedCommand(
+        Type receiverType, MemberInfo member, object? receiver, out bool created)
+    {
+        if (!_cmdCache.TryGetValue((receiverType, member), out var accessor))
+        {
+            var parameter = Expression.Parameter(typeof(object));
+            var body = Expression.MakeMemberAccess(Expression.Convert(parameter, receiverType), member);
+            accessor = Expression.Lambda<Func<object?, QueryCommand>>(body, parameter).Compile();
+            _cmdCache[(receiverType, member)] = accessor;
+            created = true;
+        }
+        else
+        {
+            created = false;
+        }
+
+        return accessor(receiver);
+    }
+
     // Reuse scratch storage on this thread, not the last registry that used it. A registry can be a
     // live QueryCommand and must not stay rooted while the worker thread is idle.
     [ThreadStatic] private static Visitor? _tlsVisitor;
@@ -839,29 +868,18 @@ public class ExpressionPlanEqualityComparer : IEqualityComparer<Expression?>
                 _hash.Add(node.Member);
                 if (typeof(QueryCommand).IsAssignableFrom(node.Type))
                 {
-                    var key = (ce.Type, node.Member);
-                    if (!_cmdCache.TryGetValue(key, out var del))
+                    var cmd = ResolveCapturedCommand(ce.Type, node.Member, ce.Value, out var created);
+                    if (created)
                     {
-                        var p = Expression.Parameter(typeof(object));
-                        var replace = new ReplaceConstantExpressionVisitor(Expression.Convert(p, ce!.Type));
-                        var body = replace.Visit(node);
-                        del = Expression.Lambda<Func<object?, QueryCommand>>(body, p).Compile();
-                        //value = 1;
-                        _cmdCache[key] = del;
-
+                        var key = (ce.Type, node.Member);
                         if (_logger?.IsEnabled(LogLevel.Trace) ?? false)
                         {
-                            _logger.LogTrace("Expression cache miss on gethashcode. hashcode: {hash}, value: {value}", key.GetHashCode(), del(ce.Value));
+                            _logger.LogTrace("Expression cache miss on gethashcode. hashcode: {hash}, value: {value}", key.GetHashCode(), cmd);
                         }
                         else if (_logger?.IsEnabled(LogLevel.Debug) ?? false) _logger.LogDebug("Expression cache miss on gethashcode");
                     }
 
-                    var cmd = del(ce!.Value);
-
                     _hash.Add(cmd, _queryProvider!.GetQueryPlanEqualityComparer());
-
-                    // var cmd = Expression.Lambda<Func<QueryCommand>>(memberExpression).Compile()();
-                    // hash.Add(cmd, new QueryPlanEqualityComparer(_cache));
                 }
             }
             else

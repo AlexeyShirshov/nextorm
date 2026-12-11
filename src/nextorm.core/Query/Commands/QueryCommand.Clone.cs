@@ -371,10 +371,6 @@ public partial class QueryCommand
 
         static void Clear(QueryCommand command, int depth)
         {
-            // Opaque prepared descriptors are not IR-representable; such a key never reaches here.
-            if (command.Prep?.PreparedComponents is { Count: > 0 })
-                return;
-
             command.PreparedCondition = null;
             command.PreparedHaving = null;
             command.PreparedPreWhere = null;

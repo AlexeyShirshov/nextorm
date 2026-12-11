@@ -58,7 +58,8 @@ internal sealed class PackedShapeTokens
         => kind is RawShapeTokenKind.Node or RawShapeTokenKind.Constant or RawShapeTokenKind.OwnerType
             or RawShapeTokenKind.Symbol or RawShapeTokenKind.Parameter or RawShapeTokenKind.Text
             or RawShapeTokenKind.TextIgnoreCase or RawShapeTokenKind.Type or RawShapeTokenKind.Object
-            or RawShapeTokenKind.Reference or RawShapeTokenKind.EqualityReference;
+            or RawShapeTokenKind.Reference or RawShapeTokenKind.EqualityReference
+            or RawShapeTokenKind.Descriptor;
 
     /// <summary>
     /// Reads the token at <paramref name="index"/>, advancing the per-stream cursors. The caller passes

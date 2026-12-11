@@ -1,6 +1,7 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
-**Статус:** 4b.0 (инвентарь и схема) — реализован. Следующий срез — 4b.1 (тотальный кодек).
+**Статус:** 4b.1 (тотальный кодек) — реализован. Следующий срез — 4b.2 (SQL из IR:
+projection + WHERE).
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -115,21 +116,59 @@ Fallback — это не «форма вне IR», а явно учтённая 
 |---|---|---|
 | NaN `double`-поля | `PreparedShapeIdentity.WriteDouble` | **устранён 4b.0:** токен `NeverEqual` (семантика `==`, хит никогда не происходит, как и в legacy) |
 | Глубина вложенных команд > 8 | `WriteCommand`, `SkeletonizeForPreparedKey` | **устранён 4b.0:** лимит снят; skeleton очищает вложенные тела на любую глубину |
-| Captured `QueryCommand` | `RawScanFlags.CapturedCommand` | 4b.1: рекурсивно сериализовать команду через тот же `WriteCommand` (кэш compiled-делегата, как в `ExpressionPlanEqualityComparer`) |
-| Non-immutable `ConstantExpression` | `RawScanFlags.UnsupportedConstant` | 4b.1: структурная сериализация массива/списка/объекта или слот без удержания значения |
-| Opaque `PreparedComponents` | `PreparedShapeIdentity.WriteComponents` | 4b.1: контракт канонического описания дескриптора (без публичного API) |
-| Binding recipe | `ParamRefreshRecipe`/`ExtractParams` | value-side, не identity: слоты покрывают converter/stable/unkeyed value list/runtime placeholder по мере 4b |
+| Captured `QueryCommand` | `RawScanFlags.CapturedCommand` (только raw-рецепт) | **устранён 4b.1:** prepared-поток рекурсивно пишет команду тем же `WriteCommand` через общий compiled-delegate кэш `ExpressionPlanEqualityComparer.ResolveCapturedCommand`; raw-рецепт сохраняет свой gate, потому что публикует authored-граф до preparation |
+| Non-immutable `ConstantExpression` | `RawScanFlags.UnsupportedConstant` (только raw-рецепт) | **устранён 4b.1:** prepared-токен `Constant` сравнивает значение ровно как `ExpressionPlanEqualityComparer.CompareConstant` (`object.Equals`, затем structural equality для `IStructuralEquatable`); raw-рецепт сохраняет gate, потому что не владеет mutable payload |
+| Opaque `PreparedComponents` | `PreparedShapeIdentity.WriteComponents` | **устранён 4b.1:** токен `Descriptor`: `StructuralHash` в fingerprint, `StructurallyEquals` в точном сравнении; marker различает prepared/raw ровно как `ComponentsEqual` |
+| Opaque extension expression | `RawScanFlags.OpaqueExtension` | остаётся: `ExpressionType.Extension` не имеет SQL-формы и отвергается рендерером; prepared-поток сохраняет legacy-маршрут, не удерживая произвольный payload |
 
 Fallback не считается выполнением требования «один IR»: пока он есть, форма идёт через legacy
-comparer. Поэтому 3d (удаление `QueryPlanEqualityComparer`) остаётся заблокированным до закрытия
-таблицы.
+comparer. После 4b.1 единственный prepared-fallback — opaque extension expression, который не
+является render-возможностью. 3d (удаление `QueryPlanEqualityComparer`) остаётся завершением 4c:
+identity-кодек тотален, но legacy comparer ещё обслуживает raw-рецепт и legacy-маршрут до
+SQL-миграции.
+
+Binding recipe (`ParamRefreshRecipe`/`ExtractParams`) — value-side, не identity: слоты покрывают
+converter/stable/unkeyed value list/runtime placeholder по мере 4b; удаляется в 4c вместе со старым
+expression-рендером.
+
+### 5.1. Контракт descriptor-токена
+
+`IQueryComponentDescriptor` уже задаёт ровно те два измерения, которые нужны план-ключу:
+`StructuralHash` (bucket) и `StructurallyEquals` (точное сравнение). IR кодирует дескриптор одним
+токеном `Descriptor` с payload = сам descriptor:
+
+- `RawShapeToken.GetHashCode` → `descriptor.StructuralHash`;
+- `RawShapeToken.Equals` → `left.StructurallyEquals(right)` (stored-сторона первая, как в
+  `Dictionary`/`PackedShapeTokens.Matches`);
+- `PackedShapeTokens.KindHasPayload` включает `Descriptor`, поэтому дескриптор живёт в
+  dedup-списке payload'ов как immutable reference.
+
+Поток компонентов: `[hasAny]`, затем при наличии `[isPrepared]` и `[count, ...]`. Команда без
+компонентов даёт один `False`-токен — байт-в-байт прежний layout, поэтому cache memory не растёт.
+`hasAny` + `isPrepared` воспроизводят ветвление `ComponentsEqual`: prepared-список вытесняет raw,
+а prepared-команда никогда не сравнивается с raw-only командой.
+
+### 5.2. Captured `QueryCommand`
+
+Legacy `ExpressionPlanEqualityComparer` для `MemberExpression` с constant-receiver и типом
+`QueryCommand` резолвит команду compiled-делегатом и добавляет её plan-hash в bucket; само
+`CompareMember` тело команды не сравнивает. Effective partition — структура захваченной команды.
+IR пишет эту структуру в поток: member-symbol + owner type + рекурсивный `WriteCommand`. Это
+уточняет legacy equality в сторону безопасного отказа от переиспользования (разные команды не
+матчатся даже при коллизии hash), а fingerprint совпадает с legacy-партицией. Raw-рецепт
+по-прежнему гейтит captured command: он публикует authored-граф до preparation.
+
+Захваченные scalar-члены вложенной команды при этом попадают в общий capture-slot список, потому
+что её SQL рендерится в тот же statement и её параметры входят в parameter layout внешней команды.
 
 ## 6. Guard'ы полноты
 
 1. **Reflection-инвентарь** (`IrRendererInventoryTests`): новый override/транслятор без записи в
    инвентаре валит тест.
 2. **Differential-корпус** (`PreparedShapeDifferentialTests`): IR-равенство против legacy comparer
-   на equal/unequal-парах; новые формы добавляются в корпус вместе с реализацией.
+   на equal/unequal-парах; новые формы добавляются в корпус вместе с реализацией. 4b.1 добавил
+   captured subquery, captured command member (рекурсивный поток), non-immutable array constant и
+   prepared descriptor (включая same-hash/different-`StructurallyEquals`).
 3. **SQL differential** (4b.2+): для каждой формы SQL и параметры из IR byte-identical текущему
    рендереру; корпус — все существующие SQL-generation тесты плюс targeted.
 4. **Финальное состояние:** после удаления legacy-рендера форма физически не может отрендериться
@@ -140,7 +179,7 @@ comparer. Поэтому 3d (удаление `QueryPlanEqualityComparer`) ос�
 | Срез | Содержание | Статус |
 |---|---|---|
 | 4b.0 | инвентарь, схема, guard-тесты, NaN/глубина | реализован |
-| 4b.1 | тотальный кодек: captured command, non-immutable constants, components; расширение differential-корпуса | следующий |
-| 4b.2 | SQL из IR: projection + WHERE, byte-identical differential | — |
+| 4b.1 | тотальный кодек: captured command, non-immutable constants, components; расширение differential-корпуса | реализован |
+| 4b.2 | SQL из IR: projection + WHERE, byte-identical differential | следующий |
 | 4b.3+ | join, subquery, group/having, window, CTE, union, paging, eager loading, DML, provider-specific | — |
 | 4c | удаление legacy comparer/recipe/ExtractParams и старого expression-рендера; закрытие 3d | — |

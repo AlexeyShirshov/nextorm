@@ -186,6 +186,27 @@ public sealed class IrRendererInventoryTests
         }
     }
 
+    [Fact]
+    public void IrWriter_ShouldEncodeNonImmutableConstantsStructurally()
+    {
+        var equal = WritePacked(Expression.Constant(new[] { 1, 2, 3 }));
+        var equalAgain = WritePacked(Expression.Constant(new[] { 1, 2, 3 }));
+        var different = WritePacked(Expression.Constant(new[] { 1, 2, 4 }));
+
+        equal.Matches(equalAgain).Should().BeTrue(
+            "arrays keep the legacy structural constant equality");
+        equal.Matches(different).Should().BeFalse();
+
+        static PackedShapeTokens WritePacked(Expression node)
+        {
+            var writer = ShapeTokenWriter.CreatePackedBuild();
+            writer.WriteExpressionRoot(node).Should().BeTrue();
+            writer.ScanFlags.Should().NotHaveFlag(RawScanFlags.UnsupportedConstant,
+                "the prepared IR no longer gates a non-immutable constant");
+            return writer.ToPacked();
+        }
+    }
+
     private static Expression Lambda()
     {
         var parameter = Expression.Parameter(typeof(int), "x");
