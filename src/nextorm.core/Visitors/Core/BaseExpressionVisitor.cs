@@ -817,6 +817,43 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
             return node;
         }
 
+        // A row-dependent new DateTime(year, month, day) (for example new DateTime(2024, 1, x.Id % 2 + 1))
+        // translates to the dialect's date-from-parts expression. Falling through to base.VisitNew would
+        // render the type name and its arguments as SQL ("DateTime(...)"), which no provider accepts, so
+        // any other row-dependent DateTime constructor shape is refused here instead.
+        if (node.Type == typeof(DateTime) && node.Has<ParameterExpression>())
+        {
+            if (node.Arguments is [var yearArg, var monthArg, var dayArg]
+                && node.Constructor?.GetParameters() is
+                    [{ ParameterType: var yearType }, { ParameterType: var monthType }, { ParameterType: var dayType }]
+                && yearType == typeof(int) && monthType == typeof(int) && dayType == typeof(int))
+            {
+                if (!_dialect.SupportsDateArithmetic)
+                    throw new NotSupportedException(
+                        "A row-dependent new DateTime(year, month, day) constructor is not supported by this provider: " +
+                        "the dialect has no date-from-parts translation.");
+
+                if (_paramMode)
+                {
+                    Visit(yearArg);
+                    Visit(monthArg);
+                    Visit(dayArg);
+                    return node;
+                }
+
+                _needAliasForColumn = true;
+                _builder!.Append(_dialect.MakeDateFromParts(
+                    VisitToString(yearArg),
+                    VisitToString(monthArg),
+                    VisitToString(dayArg)));
+                return node;
+            }
+
+            throw new NotSupportedException(
+                "A row-dependent DateTime constructor is supported only in the new DateTime(year, month, day) form; " +
+                "this constructor shape has no SQL translation.");
+        }
+
         return base.VisitNew(node);
     }
 
