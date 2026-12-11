@@ -130,6 +130,7 @@ public sealed class EntityMetadataDescriptor
                 DecimalPrecision = property.DecimalPrecision,
                 DecimalScale = property.DecimalScale,
                 Collation = property.Collation,
+                DefaultExpression = property.DefaultExpression,
                 Converter = property.Converter,
                 RangeColumns = property.RangeColumns,
             });
@@ -307,6 +308,9 @@ public sealed class EntityPropertyDescriptor
 
     /// <summary>The declared provider-native collation, or <see langword="null"/> for the database default.</summary>
     public string? Collation { get; init; }
+
+    /// <summary>The declared SQL <c>DEFAULT</c> expression text, exactly as supplied, or <see langword="null"/> when no default is declared.</summary>
+    public string? DefaultExpression { get; init; }
 
     /// <summary>The storage unit of a <see cref="System.TimeSpan"/> property, or <see langword="null"/> for the provider's native duration type.</summary>
     public DurationUnit? DurationUnit { get; init; }

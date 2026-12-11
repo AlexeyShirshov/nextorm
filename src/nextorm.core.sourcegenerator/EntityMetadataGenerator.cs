@@ -42,6 +42,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
     private const string TimestampAttribute = "System.ComponentModel.DataAnnotations.TimestampAttribute";
     private const string DecimalPrecisionAttribute = CoreNamespace + ".DecimalPrecisionAttribute";
     private const string CollationAttribute = CoreNamespace + ".CollationAttribute";
+    private const string ColumnDefaultAttribute = CoreNamespace + ".ColumnDefaultAttribute";
     private const string DurationAttribute = CoreNamespace + ".DurationAttribute";
     private const string RangeColumnsAttribute = CoreNamespace + ".RangeColumnsAttribute";
     private const string QueryFilterAttribute = CoreNamespace + ".QueryFilterAttribute";
@@ -183,6 +184,8 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
                 source.Append("                        DecimalScale = ").Append(scale).AppendLine(",");
             if (property.Collation is not null)
                 source.Append("                        Collation = ").Append(Literal(property.Collation)).AppendLine(",");
+            if (property.DefaultExpression is not null)
+                source.Append("                        DefaultExpression = ").Append(Literal(property.DefaultExpression)).AppendLine(",");
             if (property.DurationUnit is { } durationUnit)
                 source.Append("                        DurationUnit = (global::NextORM.Core.DurationUnit)").Append(durationUnit).AppendLine(",");
             if (property.DurationPrecision != 0)
@@ -526,6 +529,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
                 DecimalPrecision: declared.DecimalPrecision,
                 DecimalScale: declared.DecimalScale,
                 Collation: declared.Collation,
+                DefaultExpression: declared.DefaultExpression,
                 DurationUnit: declared.DurationUnit,
                 DurationPrecision: declared.DurationPrecision,
                 Range: declared.Range,
@@ -675,6 +679,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         int? decimalPrecision = null;
         int? decimalScale = null;
         string? collation = null;
+        string? defaultExpression = null;
         int? durationUnit = null;
         var durationPrecision = 0;
         RangeDescriptor? range = null;
@@ -713,6 +718,12 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             {
                 collation = StringArgument(attribute, 0, "Name");
                 if (string.IsNullOrEmpty(collation))
+                    return null;
+            }
+            else if (name == ColumnDefaultAttribute)
+            {
+                defaultExpression = StringArgument(attribute, 0, "Expression");
+                if (string.IsNullOrWhiteSpace(defaultExpression))
                     return null;
             }
             else if (name == DurationAttribute)
@@ -768,6 +779,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             decimalPrecision,
             decimalScale,
             collation,
+            defaultExpression,
             durationUnit,
             durationPrecision,
             range,
@@ -1057,14 +1069,14 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
     /// <summary>
     /// Whether an attribute makes the mapping unreproducible. Every <c>NextORM.Core</c> mapping attribute
     /// other than <see cref="SqlTableAttribute"/> is excluded: relationships, query filters, value and JSON
-    /// converters, range pairs, durations, collations, decimal precision, dynamic-columns stores and shard
-    /// keys all change the resulting metadata in ways this generator does not model yet.
+    /// converters, range pairs, durations, collations, column defaults, decimal precision, dynamic-columns
+    /// stores and shard keys all change the resulting metadata in ways this generator does not model yet.
     /// </summary>
     private static bool IsUnreproducible(string attributeFullName)
     {
         if (attributeFullName is SqlTableAttribute or DecimalPrecisionAttribute or CollationAttribute
-            or DurationAttribute or RangeColumnsAttribute or QueryFilterAttribute or ValueConverterAttribute
-            or JsonColumnAttribute)
+            or ColumnDefaultAttribute or DurationAttribute or RangeColumnsAttribute or QueryFilterAttribute
+            or ValueConverterAttribute or JsonColumnAttribute)
             return false;
 
         var namespaceEnd = attributeFullName.LastIndexOf('.');
@@ -1280,6 +1292,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         int? DecimalPrecision,
         int? DecimalScale,
         string? Collation,
+        string? DefaultExpression,
         int? DurationUnit,
         int DurationPrecision,
         RangeDescriptor? Range,
@@ -1294,6 +1307,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         int? DecimalPrecision,
         int? DecimalScale,
         string? Collation,
+        string? DefaultExpression,
         int? DurationUnit,
         int DurationPrecision,
         RangeDescriptor? Range,

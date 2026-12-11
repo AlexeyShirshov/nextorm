@@ -289,6 +289,16 @@ SQLite; `() VALUES ()` on MySQL/MariaDB). Writing `DEFAULT` as a value is not ex
 throw `NotSupportedException`. `SqlDefault.Value` also works as a mapped member in a
 `Values(source, mapping)` projection.
 
+Declaring what a column's default _is_ is separate from using it at insert time. `[ColumnDefault("7")]`
+(or the fluent `.ColumnDefault("7")`) records the declared SQL `DEFAULT` expression as mapping data,
+readable as [`IPropertyMetadata.DefaultExpression`](xref:NextORM.Core.IPropertyMetadata.DefaultExpression):
+`null` when nothing is declared, and the supplied text (`"7"`, `"NULL"`, `"CURRENT_TIMESTAMP"`) when
+it is - so an explicit `DEFAULT NULL` stays distinguishable from absence. nextorm generates no DDL
+and never evaluates or renders that text, and the declaration does not change the insert behavior
+above: the database default is still applied by omitting the column, or by the `SqlDefault.Value`
+marker where the provider renders it. Generated/scaffolded code can emit the attribute when the
+catalog declares a default, and emits nothing when it does not.
+
 ## Sharded entities
 
 A sharded entity is written into the bucket its shard key hashes to: the bucket is read from the entity
