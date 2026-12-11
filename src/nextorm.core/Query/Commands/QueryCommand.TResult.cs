@@ -61,7 +61,11 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         base.PrepareCommand(dontCalculateHash, cancellationToken);
         if (!dontCalculateHash)
         {
-            ResultPlanHash = typeof(TResult).GetHashCode();
+            // A type selection changes materialization (source rows converted to TResult) without
+            // necessarily changing the SQL text, so its identity folds into the result hash.
+            ResultPlanHash = TypeSelectionKind == TypeSelectionKind.None
+                ? typeof(TResult).GetHashCode()
+                : HashCode.Combine(typeof(TResult).GetHashCode(), TypeSelectionKind, TypeSelectionSourceType);
         }
         ResultType = typeof(TResult);
     }
@@ -565,6 +569,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns><c>true</c> if at least one row exists; otherwise <c>false</c>.</returns>
     public bool Any(params ReadOnlySpan<object?> @params)
     {
+        if (IncompatibleCastFailure() is { } failure)
+            throw failure;
+
         if (_dataContext is SourceDataContext source)
             return source.ExecuteScalar(source.PrepareSource<bool>(this, false, CancellationToken.None, exists: true), @params, true);
 
@@ -595,6 +602,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing <c>true</c> if at least one row exists; otherwise <c>false</c>.</returns>
     public async Task<bool> AnyAsync(CancellationToken cancellationToken, params object[] @params)
     {
+        if (IncompatibleCastFailure() is { } failure)
+            throw failure;
+
         if (_dataContext is SourceDataContext source)
             return await source.ExecuteScalar(source.PrepareSource<bool>(this, false, cancellationToken, exists: true),
                 @params, true, cancellationToken).ConfigureAwait(false);
@@ -1320,6 +1330,128 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         cmd.ResetPreparationPreservingFrom();
         cmd.IsDistinct = true;
         return cmd;
+    }
+    /// <summary>
+    /// Returns a new command that keeps exactly the non-NULL elements assignable to
+    /// <typeparamref name="TSelect"/> (<c>Enumerable.OfType</c> semantics), executing through this
+    /// command's SQL shape. Statically decidable filtering is folded into the SQL: a scalar selection
+    /// adds the element <c>IS NOT NULL</c> filter over a derived source, and a statically incompatible
+    /// target selects no rows. A narrowing target (a derived type of this command's element type) is
+    /// refused: the mapping carries no discriminator or subtype-union metadata identifying such rows.
+    /// </summary>
+    /// <typeparam name="TSelect">The type an element must be assignable to in order to be kept.</typeparam>
+    /// <returns>A new command producing <typeparamref name="TSelect"/> rows.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The target is a narrowing selection the current mapping cannot express, the command already
+    /// carries a type selection, or the command is not bound to a SQL provider.
+    /// </exception>
+    public QueryCommand<TSelect> OfType<TSelect>() => TypeSelect<TSelect>(TypeSelectionKind.OfType);
+    /// <summary>
+    /// Returns a new command that converts every element to <typeparamref name="TSelect"/>
+    /// (<c>Enumerable.Cast</c> semantics), executing through this command's SQL shape. A compatible
+    /// element is retained (a NULL element stays NULL when the target accepts it); an incompatible
+    /// element, or a NULL the target cannot represent, fails the enumeration with the CLR cast failure
+    /// instead of being dropped or coerced. A narrowing target (a derived type of this command's
+    /// element type) is refused: the mapping carries no discriminator or subtype-union metadata
+    /// identifying such rows.
+    /// </summary>
+    /// <typeparam name="TSelect">The type every element is converted to.</typeparam>
+    /// <returns>A new command producing <typeparamref name="TSelect"/> rows.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The target is a narrowing selection the current mapping cannot express, the command already
+    /// carries a type selection, or the command is not bound to a SQL provider.
+    /// </exception>
+    /// <exception cref="InvalidCastException">An element cannot be cast to <typeparamref name="TSelect"/>.</exception>
+    public QueryCommand<TSelect> Cast<TSelect>() => TypeSelect<TSelect>(TypeSelectionKind.Cast);
+
+    private QueryCommand<TSelect> TypeSelect<TSelect>(TypeSelectionKind kind)
+    {
+        var sourceType = typeof(TResult);
+        var targetType = typeof(TSelect);
+        var operation = kind == TypeSelectionKind.OfType ? "OfType" : "Cast";
+
+        if (_dataContext is not global::NextORM.Core.DataContext)
+        {
+            throw new NotSupportedException(
+                $"NextORM {operation} type selection from '{sourceType}' to '{targetType}' is backed by SQL providers only: " +
+                "this command is not bound to a SQL data context, so no SQL translation of the selection exists.");
+        }
+
+        if (TypeSelectionKind != TypeSelectionKind.None)
+        {
+            throw new NotSupportedException(
+                $"NextORM {operation} type selection from '{sourceType}' to '{targetType}' cannot be chained onto an existing " +
+                $"type selection ('{TypeSelectionKind}' from '{TypeSelectionSourceType}'): apply a single type selection to the source command.");
+        }
+
+        if (kind == TypeSelectionKind.OfType && sourceType == typeof(object))
+        {
+            // An object-typed element has no column-level null test in the SQL shape (the derived
+            // `element != null` predicate over an object parameter does not render), so the skip-NULL
+            // half of OfType cannot be expressed until the caller projects a concrete element type.
+            throw new NotSupportedException(
+                $"NextORM OfType type selection from '{sourceType}' to '{targetType}' is not backed over object-typed elements: " +
+                "the SQL shape carries no element-level null test for runtime-typed elements. Project the element in its concrete type first (for example Select(p => p.Name)), then apply OfType.");
+        }
+
+        var wideningOrSame = targetType.IsAssignableFrom(sourceType);
+        var narrowing = !wideningOrSame && sourceType.IsAssignableFrom(targetType);
+
+        // A scalar Cast narrowing (int? -> int, object -> string) needs no mapping fact: the source
+        // rows materialize in the source type and the per-element CLR conversion decides each row.
+        // A narrowing that involves a mapped entity type stays refused below — the mapping cannot
+        // identify derived rows. OfType narrowing stays refused for every pair: skipping elements
+        // needs an SQL-side filter the shape cannot express for a narrowing target.
+        var scalarCastNarrowing = kind == TypeSelectionKind.Cast && narrowing
+            && !IsMappedEntityType(sourceType) && !IsMappedEntityType(targetType);
+
+        if (narrowing && !scalarCastNarrowing)
+        {
+            throw new NotSupportedException(
+                $"NextORM {operation} type selection from '{sourceType}' to '{targetType}' is not expressible over the current mapping: " +
+                $"the mapping for '{sourceType}' carries no discriminator or subtype-union metadata identifying rows of type '{targetType}'. " +
+                $"Query '{targetType}' through its own mapped source, or add discriminator metadata to the mapping.");
+        }
+
+        var incompatible = !wideningOrSame && !scalarCastNarrowing;
+        var shapeSource = this;
+
+        // OfType filtering that is decidable before materialization is folded into SQL over a derived
+        // source: a scalar selection keeps only non-NULL elements, and a statically incompatible target
+        // keeps none. Entity rows are never NULL elements of a mapped source, so a same/widening entity
+        // selection needs no filter; the materializer conversion alone carries its semantics.
+        if (kind == TypeSelectionKind.OfType && (incompatible || CanCarryNullElements(sourceType)))
+        {
+            var derived = _dataContext.From(this);
+            shapeSource = incompatible
+                ? derived.Where(static _ => false).ToCommand()
+                : derived.Where(static (TResult element) => element != null).ToCommand();
+        }
+
+        var cmd = new QueryCommand<TSelect>(_dataContext, shapeSource, forCache: false);
+        shapeSource.CopyTo(cmd, copyAll: true);
+        cmd.ResetPreparationPreservingFrom();
+        cmd.ResultType = targetType;
+        cmd.TypeSelectionKind = kind;
+        cmd.TypeSelectionSourceType = sourceType;
+
+        // A derived wrap moves an upstream ORDER BY inside the subquery, where its order is not
+        // guaranteed; reapply the source ordering on the selection result.
+        if (!ReferenceEquals(shapeSource, this) && Sorting is { Length: > 0 } sorting)
+            cmd.SetSorting(sorting);
+
+        return cmd;
+    }
+
+    private static bool IsMappedEntityType(Type type)
+        => DataContextCache.Metadata.TryGetValue(type, out _);
+
+    private static bool CanCarryNullElements(Type elementType)
+    {
+        if (Nullable.GetUnderlyingType(elementType) is not null)
+            return true;
+
+        return !elementType.IsValueType && RawMapperFactory.IsScalarType(elementType);
     }
     /// <summary>
     /// Returns a new command carrying statement-level query hints, for example SQL Server

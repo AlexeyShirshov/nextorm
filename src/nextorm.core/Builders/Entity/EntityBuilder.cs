@@ -728,6 +728,37 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         return SelectCore(exp);
     }
     /// <summary>
+    /// Builds the command for this builder and applies the engine <c>OfType</c> type selection:
+    /// exactly the non-NULL elements assignable to <typeparamref name="TSelect"/> are kept. See
+    /// <see cref="QueryCommand{TResult}.OfType{TSelect}"/> for the expressible shapes and the typed
+    /// refusal a narrowing derived target receives.
+    /// </summary>
+    /// <typeparam name="TSelect">The type an element must be assignable to in order to be kept.</typeparam>
+    /// <returns>The command producing <typeparamref name="TSelect"/> rows.</returns>
+    public QueryCommand<TSelect> OfType<TSelect>()
+    {
+        EnsureNoJoinIntos(nameof(OfType));
+        EnsureNoEagerLoadState(nameof(OfType));
+
+        return ToCommand().OfType<TSelect>();
+    }
+    /// <summary>
+    /// Builds the command for this builder and applies the engine <c>Cast</c> type selection: every
+    /// element is converted to <typeparamref name="TSelect"/>, and an incompatible element (or a NULL
+    /// the target cannot represent) fails the enumeration. See
+    /// <see cref="QueryCommand{TResult}.Cast{TSelect}"/> for the expressible shapes and the typed
+    /// refusal a narrowing derived target receives.
+    /// </summary>
+    /// <typeparam name="TSelect">The type every element is converted to.</typeparam>
+    /// <returns>The command producing <typeparamref name="TSelect"/> rows.</returns>
+    public QueryCommand<TSelect> Cast<TSelect>()
+    {
+        EnsureNoJoinIntos(nameof(Cast));
+        EnsureNoEagerLoadState(nameof(Cast));
+
+        return ToCommand().Cast<TSelect>();
+    }
+    /// <summary>
     /// Builds the projection command without the public composition guards.
     /// </summary>
     /// <typeparam name="TResult">The projection type.</typeparam>

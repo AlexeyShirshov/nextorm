@@ -384,8 +384,53 @@ internal static class RowMapperFactory
         if (!queryCommand.IsPrepared)
             throw new InvalidOperationException("Command not prepared");
 #endif
+        // A type selection materializes the SOURCE element type (so a widened row keeps its source
+        // runtime type and columns) and converts each row with CLR cast semantics. Statically
+        // decidable OfType filtering is already folded into the SQL shape, so conversion here is a
+        // plain per-element cast: an incompatible Cast element fails instead of being dropped.
+        if (queryCommand.TypeSelectionKind != TypeSelectionKind.None
+            && queryCommand.TypeSelectionSourceType is { } sourceType
+            && sourceType != typeof(TResult))
+        {
+            var sourceMapper = BuildRowsMapperMI.MakeGenericMethod(sourceType).Invoke(
+                null, [queryCommand.SelectList!, queryCommand.OneColumn, logger, mapColumn, streaming]);
+            var convert = CompileSelectionConvertMI.MakeGenericMethod(typeof(TResult)).Invoke(null, null);
+            var wrap = WrapSelectionMI.MakeGenericMethod(sourceType, typeof(TResult));
+            return (Func<IDataRecord, TResult>)wrap.Invoke(null, [sourceMapper, convert])!;
+        }
+
         return Build<TResult>(queryCommand.SelectList!, queryCommand.OneColumn, logger, mapColumn, streaming);
     }
+
+    private static readonly MethodInfo BuildRowsMapperMI = typeof(RowMapperFactory).GetMethod(
+        nameof(Build), BindingFlags.NonPublic | BindingFlags.Static, null,
+        [typeof(SelectExpression[]), typeof(bool), typeof(ILogger), typeof(Func<SelectExpression, Expression, Expression>), typeof(bool)], null)!;
+
+    private static readonly MethodInfo CompileSelectionConvertMI =
+        typeof(RowMapperFactory).GetMethod(nameof(CompileSelectionConvert), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    private static readonly MethodInfo WrapSelectionMI =
+        typeof(RowMapperFactory).GetMethod(nameof(WrapSelection), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    private static Func<object?, TTarget> CompileSelectionConvert<TTarget>()
+    {
+        var param = Expression.Parameter(typeof(object), "value");
+        var lambda = Expression.Lambda<Func<object?, TTarget>>(Expression.Convert(param, typeof(TTarget)), param);
+        return CompileMaterializer(lambda);
+    }
+
+    private static readonly MethodInfo CompileSelectionConvertBoxedMI =
+        typeof(RowMapperFactory).GetMethod(nameof(CompileSelectionConvertBoxed), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    private static Func<object?, object?> CompileSelectionConvertBoxed<TTarget>()
+    {
+        var convert = CompileSelectionConvert<TTarget>();
+        return value => convert(value);
+    }
+
+    private static Func<IDataRecord, TTarget> WrapSelection<TSource, TTarget>(
+        Func<IDataRecord, TSource> sourceMapper, Func<object?, TTarget> convert)
+        => record => convert(sourceMapper(record));
 
     /// <summary>
     /// Whether the row-materializer expression tree must be interpreted instead of compiled.
@@ -423,6 +468,18 @@ internal static class RowMapperFactory
         if (!queryCommand.IsPrepared)
             throw new InvalidOperationException("Command not prepared");
 #endif
+        // Mirror the typed Build: materialize the selection's source type, then convert. The inner
+        // call passes the source type as its result type, so it takes the ordinary path below.
+        if (queryCommand.TypeSelectionKind != TypeSelectionKind.None
+            && queryCommand.TypeSelectionSourceType is { } selectionSource
+            && selectionSource != resultType)
+        {
+            var inner = BuildBoxed(queryCommand, selectionSource, logger, mapColumn, streaming);
+            var convert = (Func<object?, object?>)CompileSelectionConvertBoxedMI.MakeGenericMethod(resultType)
+                .Invoke(null, null)!;
+            return record => convert(inner(record));
+        }
+
         var selectList = queryCommand.SelectList!;
         var param = Expression.Parameter(typeof(IDataRecord));
 
@@ -568,7 +625,8 @@ internal static class RowMapperFactory
     private static MapperCacheKey BuildKey(QueryCommand queryCommand, Type resultType, string? sql, Type providerType, bool streaming, bool boxed = false)
     {
         return new MapperCacheKey(providerType, resultType, sql ?? string.Empty, MapperColumnShape.Create(queryCommand.SelectList),
-            queryCommand.OneColumn, streaming, boxed, queryCommand.EntityType, queryCommand.PlanDialect, queryCommand.PlanMapping);
+            queryCommand.OneColumn, streaming, boxed, queryCommand.EntityType, queryCommand.PlanDialect, queryCommand.PlanMapping,
+            queryCommand.TypeSelectionKey);
     }
 
     /// <summary>

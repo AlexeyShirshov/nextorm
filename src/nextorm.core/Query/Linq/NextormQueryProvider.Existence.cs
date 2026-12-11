@@ -89,6 +89,11 @@ internal sealed partial class NextormQueryProvider<TEntity>
         if (isEmpty)
             return all;
 
+        // Like Count, an existence check materializes no rows; a statically incompatible Cast must
+        // still fail instead of reporting the uncast rows' existence.
+        if (command.IncompatibleCastFailure() is { } failure)
+            throw failure;
+
         var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
         var source = context.From(WithoutPresentationOrder(command));
         if (call.Arguments.Count == 1)

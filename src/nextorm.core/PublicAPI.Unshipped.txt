@@ -127,3 +127,7 @@ NextORM.Core.Sorting.Sorting(int columnIdx, NextORM.Core.NullsPosition nullsPosi
 static NextORM.Core.RepositoryExtensions.OrderBy<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! key, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.Core.RepositoryExtensions.OrderBy<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
 static NextORM.Core.RepositoryExtensions.OrderByDescending<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! key, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.Cast<TSelect>() -> NextORM.Core.QueryCommand<TSelect>!
+NextORM.Core.EntityBuilder<TEntity>.OfType<TSelect>() -> NextORM.Core.QueryCommand<TSelect>!
+NextORM.Core.QueryCommand<TResult>.Cast<TSelect>() -> NextORM.Core.QueryCommand<TSelect>!
+NextORM.Core.QueryCommand<TResult>.OfType<TSelect>() -> NextORM.Core.QueryCommand<TSelect>!
