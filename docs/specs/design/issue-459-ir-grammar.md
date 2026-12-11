@@ -1,7 +1,8 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
-**Статус:** 4b.4 (SQL из IR: sorting, windows, union, CTE) — реализован. Следующий срез — 4b.5
-(paging, eager loading, DML, provider-specific).
+**Статус:** 4b.5 (paging, per-parent roots, provider-specific expression roots) — реализован.
+Следующий срез — 4c (удаление legacy comparer/recipe/ExtractParams и старого expression-рендера);
+скалярные модификаторы остаются общими полями identity/render.
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -176,7 +177,8 @@ IR пишет эту структуру в поток: member-symbol + owner typ
    4b.3 добавил `IrJoinGroupHavingDifferentialTests`: join/left join/derived source, group/having,
    PREWHERE, detached-view для from/joins/grouping/having и packed-поток. 4b.4 добавил
    `IrSortingWindowUnionCteDifferentialTests`: sorting/window/union/CTE, detached-view для каждого
-   корня и packed-поток.
+   корня и packed-поток. 4b.5 добавил `IrPagingAdvancedDifferentialTests`: paging, per-parent roots,
+   `LIMIT BY`, `DISTINCT ON`, `ARRAY JOIN` и detached-view для каждого корня.
 4. **Финальное состояние:** после удаления legacy-рендера форма физически не может отрендериться
    без IR. Это архитектурная гарантия, а не договорённость.
 
@@ -189,8 +191,8 @@ IR пишет эту структуру в поток: member-symbol + owner typ
 | 4b.2 | SQL из IR: projection + WHERE, byte-identical differential | реализован |
 | 4b.3 | SQL из IR: source/joins, grouping, HAVING, PREWHERE, byte-identical differential | реализован |
 | 4b.4 | SQL из IR: sorting, windows, union, CTE, byte-identical differential | реализован |
-| 4b.5+ | paging, eager loading, DML, provider-specific | следующий |
-| 4c | удаление legacy comparer/recipe/ExtractParams и старого expression-рендера; закрытие 3d | — |
+| 4b.5 | SQL из IR: paging, per-parent roots, LIMIT BY / DISTINCT ON / ARRAY JOIN | реализован |
+| 4c | удаление legacy comparer/recipe/ExtractParams и старого expression-рендера; закрытие 3d | следующий |
 
 ## 8. 4b.2. SQL из IR: projection + WHERE
 
@@ -287,5 +289,35 @@ prepared-команды: их SQL рендерится через собстве
   в sort key;
 - `RenderingThroughTheIr_ShouldNotMutateThePackedShape` — рендер не переписывает identity-поток.
 
-**Границы среза.** Paging, eager loading, DML и provider-specific клаузы пока читают поля команды —
-это 4b.5+. `ValidateGroupingId` читает поля команды как валидация, не как render-вход.
+**Границы среза.** В 4b.4 paging и provider-specific expression roots ещё читали поля команды; 4b.5
+перевёл их на view (см. §11). `ValidateGroupingId` читает поля команды как валидация, не как
+render-вход.
+
+## 11. 4b.5. SQL из IR: paging, per-parent roots, provider-specific expression roots
+
+**Модель.** View расширен `Paging`, `PerParentPaging`, `PerParentPagingEmbedded`,
+`PerParentPartition` (авторский lambda), `PerParentPartitionColumns`, `LimitBy`, `LimitByColumns`,
+`DistinctOn`, `DistinctOnColumns`, `IsDistinct`, `EffectiveRequireDistinct`,
+`ArrayJoinExpressions`, `ArrayJoinKind` и `BindArrayJoinElement`. Это те же prepared-узлы и
+command-состояние; новый render-граф не создаётся.
+
+**Рендер.** `SqlBuilder.MakeSelectCore` читает paging, per-parent флаги и provider-specific roots из
+view; `MakePerParentPagingOuter`/`AppendPerParentRankFilter` принимают view, `AppendOrderBy` и
+`WalkOrderByParameters` — `in QueryIrCommand`, `EnsureNullPlacementIsRenderable` проверяет
+`ir.IsDistinct`/`ir.DistinctOn`/`ir.LimitBy`. `PreparedShapeIdentity.WriteCommand` пишет те же
+`ir.Paging`/`ir.PerParentPaging`/`ir.PerParentPartition`/`ir.LimitBy`/`ir.DistinctOn`/
+`ir.ArrayJoinExpressions`/`ir.ArrayJoinKind`/`ir.BindArrayJoinElement`/`ir.IsDistinct`.
+
+**Differential.** `IrPagingAdvancedDifferentialTests` (3/3):
+
+- `PagingAdvancedCorpus_ShouldRenderByteIdenticallyFromIrAndCommand` — limit/offset, `LIMIT BY`,
+  `ARRAY JOIN`, `DISTINCT ON` и per-parent top-N; byte-identical SQL и parameter layout;
+- `DetachedIr_ShouldDrivePagingAndProviderRootsAfterCommandMutation` — после `LimitBy = null`,
+  `SetArrayJoinExpressions(null)`, `DistinctOn = null` и `PerParentPaging = false` захваченный view
+  продолжает рендерить исходный IR, свежий захват видит замену;
+- `RenderingThroughTheIr_ShouldNotMutateThePackedShape` — рендер не переписывает identity-поток.
+
+**Границы среза.** Скалярные модификаторы (grouping type/sets/totals, hints, table sample, settings,
+FOR JSON/XML, tag) и DML-рендер остаются command-состоянием; их читают и identity, и render из
+одного поля, поэтому расхождения нет. 4c удаляет legacy comparer/recipe/ExtractParams и старый
+expression-рендер.

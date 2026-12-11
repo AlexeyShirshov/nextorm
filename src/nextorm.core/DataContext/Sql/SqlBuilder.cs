@@ -99,7 +99,7 @@ internal readonly struct SqlBuilder
 
         // A per-parent eager top-N child is lowered to a ranked derived table whose page bounds apply
         // inside each partition of the eager load's child key, instead of the global paging below.
-        if (cmd.PerParentPaging)
+        if (ir.PerParentPaging)
             return MakePerParentPagingSelect(cmd, in ir, selectInto);
 
         var selectList = ir.Projection;
@@ -155,20 +155,20 @@ internal readonly struct SqlBuilder
             if (ctes is { Count: > 0 })
                 withClause = SqlSourceRenderer.MakeWithClause(in _ctx, ctes, out maxRecursionStmt);
 
-            if (cmd.Paging.HasWithTies && !_ctx.Dialect.SupportsWithTies)
+            if (ir.Paging.HasWithTies && !_ctx.Dialect.SupportsWithTies)
                 throw new NotSupportedException("The WITH TIES page modifier is not supported by this SQL dialect");
 
-            if (cmd.Paging.HasWithTies && cmd.Paging.Limit <= 0)
+            if (ir.Paging.HasWithTies && ir.Paging.Limit <= 0)
                 throw new BuildSqlCommandException("WITH TIES requires a positive page limit.");
 
-            if (cmd.Paging.HasWithTies && (cmd.IsDistinct || cmd.DistinctOn is not null))
+            if (ir.Paging.HasWithTies && (ir.IsDistinct || ir.DistinctOn is not null))
                 throw new BuildSqlCommandException("WITH TIES cannot be combined with DISTINCT or DISTINCT ON.");
 
             var approximateTopK = from?.TableFunction?.ApproximateTopK;
             bool pageApplied;
             if (approximateTopK is not null)
             {
-                if (cmd.Paging.Limit <= 0 || cmd.Paging.Offset != 0 || cmd.Paging.HasWithTies)
+                if (ir.Paging.Limit <= 0 || ir.Paging.Offset != 0 || ir.Paging.HasWithTies)
                     throw new InvalidOperationException("SQL Server approximate VECTOR_SEARCH requires a positive TOP limit without OFFSET or WITH TIES.");
 
                 var topValue = SqlSourceRenderer.MakeApproximateTopValue(in _ctx, entityType, approximateTopK);
@@ -188,7 +188,7 @@ internal readonly struct SqlBuilder
             }
             else
             {
-                pageApplied = !_ctx.ParamMode && !(ir.IgnoreColumns || selectList is null) && cmd.Paging.IsTop && _ctx.Dialect.MakeTop(cmd.Paging.Limit, cmd.Paging.HasWithTies, out topStmt, _ctx.KeywordCase);
+                pageApplied = !_ctx.ParamMode && !(ir.IgnoreColumns || selectList is null) && ir.Paging.IsTop && _ctx.Dialect.MakeTop(ir.Paging.Limit, ir.Paging.HasWithTies, out topStmt, _ctx.KeywordCase);
             }
 
             var joins = ir.Joins;
@@ -306,7 +306,7 @@ internal readonly struct SqlBuilder
                     }
                 }
 
-                if (cmd.ArrayJoinExpressions is { Count: > 0 } arrayJoinExpressions)
+                if (ir.ArrayJoinExpressions is { Count: > 0 } arrayJoinExpressions)
                 {
                     if (_ctx.Dialect.ArrayJoinClause is not { } arrayJoinClause)
                         throw new NotSupportedException("The ARRAY JOIN clause is not supported by this SQL dialect");
@@ -320,14 +320,14 @@ internal readonly struct SqlBuilder
                         {
                             // The bound element is referenced by the projection (p.Element), so the
                             // last expression of the clause carries the alias the translator emits.
-                            renderedArrayJoins![i] = cmd.BindArrayJoinElement && i == arrayJoinExpressions.Count - 1
+                            renderedArrayJoins![i] = ir.BindArrayJoinElement && i == arrayJoinExpressions.Count - 1
                                 ? expressionSql + Kw(" as ") + ArrayJoinNames.ElementAlias
                                 : expressionSql;
                         }
                     }
 
                     if (!_ctx.ParamMode)
-                        sqlBuilder!.Append(SqlText.NewLine).Append(arrayJoinClause.Render(cmd.ArrayJoinKind, renderedArrayJoins!, _ctx.KeywordCase));
+                        sqlBuilder!.Append(SqlText.NewLine).Append(arrayJoinClause.Render(ir.ArrayJoinKind, renderedArrayJoins!, _ctx.KeywordCase));
                 }
 
                 if (ir.PreWhere is not null)
@@ -523,7 +523,7 @@ internal readonly struct SqlBuilder
                 var sortingList = ir.Sorting;
                 if (sortingList is not null)
                 {
-                    EnsureNullPlacementIsRenderable(cmd, sortingList);
+                    EnsureNullPlacementIsRenderable(in ir, sortingList);
 
                     if (!_ctx.ParamMode) sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" order by "));
 
@@ -598,12 +598,12 @@ internal readonly struct SqlBuilder
                     sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" order by ")).Append(pagingOrderBy);
                 }
 
-                if (cmd.LimitBy is { } limitBy)
+                if (ir.LimitBy is { } limitBy)
                 {
                     if (_ctx.Dialect.LimitBy is not { } limitByRenderer)
                         throw new NotSupportedException("The LIMIT BY clause is not supported by this SQL dialect");
 
-                    var limitByColumns = cmd.LimitByColumns;
+                    var limitByColumns = ir.LimitByColumns;
                     var renderedLimitBy = _ctx.ParamMode ? null : new string[limitByColumns?.Length ?? 0];
 
                     if (limitByColumns is not null)
@@ -624,10 +624,10 @@ internal readonly struct SqlBuilder
                     }
                 }
 
-                if (!pageApplied && !_ctx.ParamMode && !cmd.Paging.IsEmpty)
+                if (!pageApplied && !_ctx.ParamMode && !ir.Paging.IsEmpty)
                 {
                     sqlBuilder!.Append(SqlText.NewLine);
-                    _ctx.Dialect.MakePage(cmd.Paging, sqlBuilder, _ctx.KeywordCase);
+                    _ctx.Dialect.MakePage(ir.Paging, sqlBuilder, _ctx.KeywordCase);
                 }
 
                 if (cmd.Settings is { Count: > 0 } settings)
@@ -673,12 +673,12 @@ internal readonly struct SqlBuilder
                 if (cmd.Tag is { Length: > 0 } tag)
                     selectBuilder.Append(MakeTagComment(tag)).Append(' ');
 
-                if (cmd.DistinctOn is not null)
+                if (ir.DistinctOn is not null)
                 {
                     if (_ctx.Dialect.DistinctOn is not { } distinctOn)
                         throw new NotSupportedException("The DISTINCT ON clause is not supported by this SQL dialect");
 
-                    var distinctOnColumns = cmd.DistinctOnColumns;
+                    var distinctOnColumns = ir.DistinctOnColumns;
                     var renderedDistinctOn = new string[distinctOnColumns?.Length ?? 0];
 
                     if (distinctOnColumns is not null)
@@ -697,7 +697,7 @@ internal readonly struct SqlBuilder
                 // ("select distinct top(n) ..."), so the flag is emitted before the select-list branch.
                 // A key-less constant projection is rendered through DISTINCT without mutating the
                 // command's own IsDistinct (which is source state and part of the plan key).
-                else if (cmd.IsDistinct || IsConstantProjection(in ir) || cmd.EffectiveRequireDistinct)
+                else if (ir.IsDistinct || IsConstantProjection(in ir) || ir.EffectiveRequireDistinct)
                     selectBuilder.Append(Kw("distinct "));
             }
             if (keyProjection is not null)
@@ -931,15 +931,15 @@ internal readonly struct SqlBuilder
         var entityType = cmd.EntityType!;
         var from = ir.From!;
         var rankColumn = MakePerParentRankName(entityType);
-        var innerSql = MakePerParentPagingInner(cmd, in ir, entityType, from, rankColumn);
-        return MakePerParentPagingOuter(cmd, entityType, innerSql, rankColumn);
+        var innerSql = MakePerParentPagingInner(in ir, entityType, from, rankColumn);
+        return MakePerParentPagingOuter(cmd, in ir, entityType, innerSql, rankColumn);
     }
 
     /// <summary>
     /// Builds the inner derived table of the per-parent paging lowering: the filtered child rows plus
     /// the synthetic <c>row_number()</c> partition rank.
     /// </summary>
-    private string? MakePerParentPagingInner(QueryCommand cmd, in QueryIrCommand ir, Type entityType, FromExpression from, string rankColumn)
+    private string? MakePerParentPagingInner(in QueryIrCommand ir, Type entityType, FromExpression from, string rankColumn)
     {
         string? innerSql = null;
         _ctx.ColumnsProvider.PushSourceScope();
@@ -949,7 +949,7 @@ internal readonly struct SqlBuilder
             try
             {
                 var fromSql = SqlSourceRenderer.MakeFrom(in _ctx, from, new FromRenderOptions(false, entityType, false));
-                var rankSql = MakePerParentRankExpression(cmd, in ir, entityType, rankColumn);
+                var rankSql = MakePerParentRankExpression(in ir, entityType, rankColumn);
 
                 if (!_ctx.ParamMode)
                     inner!.Append(Kw("select ")).Append('*').Append(", ").Append(rankSql).Append(SqlText.NewLine).Append(Kw(" from ")).Append(fromSql);
@@ -984,9 +984,9 @@ internal readonly struct SqlBuilder
     /// SQL Server), and a per-parent page without a partition key is rejected too. Parameter mode visits
     /// the partition and sort expressions but emits nothing.
     /// </summary>
-    private string MakePerParentRankExpression(QueryCommand cmd, in QueryIrCommand ir, Type entityType, string rankColumn)
+    private string MakePerParentRankExpression(in QueryIrCommand ir, Type entityType, string rankColumn)
     {
-        var partition = cmd.PerParentPartitionColumns ?? [];
+        var partition = ir.PerParentPartitionColumns ?? [];
         var sorting = ir.Sorting ?? [];
 
         // Shape validation is mode-independent, so it runs before and regardless of whether a SQL string
@@ -1088,7 +1088,7 @@ internal readonly struct SqlBuilder
     /// Wraps the ranked inner source in the outer statement: the entity projection (dropping the
     /// synthetic rank column), the per-partition page-bound filter and the child's output ordering.
     /// </summary>
-    private string? MakePerParentPagingOuter(QueryCommand cmd, Type entityType, string? innerSql, string rankColumn)
+    private string? MakePerParentPagingOuter(QueryCommand cmd, in QueryIrCommand ir, Type entityType, string? innerSql, string rankColumn)
     {
         string? result = null;
         _ctx.ColumnsProvider.PushSourceScope();
@@ -1129,14 +1129,14 @@ internal readonly struct SqlBuilder
                     outer.Append(SqlText.NewLine).Append(Kw(" from ")).Append('(').Append(innerSql).Append(')')
                         .Append(_ctx.Dialect.MakeTableAlias(alias!, _ctx.KeywordCase));
 
-                    AppendPerParentRankFilter(cmd, outer, alias!, rankColumn);
+                    AppendPerParentRankFilter(in ir, outer, alias!, rankColumn);
                     // A nested derived source (the embedded single-query join) cannot carry a
                     // statement-level ORDER BY: SQL Server rejects one inside a derived table, and the
                     // order is instead applied on the outer pair command, which resolves the child keys
                     // against this source's join alias. A top-level split child statement keeps it so the
                     // loaded children preserve the child query's order.
-                    if (!cmd.PerParentPagingEmbedded)
-                        AppendOrderBy(cmd, entityType, outer);
+                    if (!ir.PerParentPagingEmbedded)
+                        AppendOrderBy(in ir, entityType, outer);
                 }
                 else
                 {
@@ -1144,8 +1144,8 @@ internal readonly struct SqlBuilder
                     for (var i = 0; i < entityColumns.Length; i++)
                         SqlSourceRenderer.MakeColumn(in _ctx, entityColumns[i], entityType, dontNeedAlias: false, renameAware: true);
 
-                    if (!cmd.PerParentPagingEmbedded && cmd.Sorting is { Length: > 0 } sorting)
-                        WalkOrderByParameters(cmd, entityType, sorting);
+                    if (!ir.PerParentPagingEmbedded && ir.Sorting is { Length: > 0 } sorting)
+                        WalkOrderByParameters(in ir, entityType, sorting);
                 }
 
                 result = outer?.ToString();
@@ -1169,10 +1169,10 @@ internal readonly struct SqlBuilder
     /// <see cref="long"/> arithmetic so a near-<see cref="int.MaxValue"/> offset plus limit cannot
     /// overflow into a wrong window.
     /// </summary>
-    private void AppendPerParentRankFilter(QueryCommand cmd, StringBuilder outer, string alias, string rankColumn)
+    private void AppendPerParentRankFilter(in QueryIrCommand ir, StringBuilder outer, string alias, string rankColumn)
     {
-        var offset = cmd.Paging.Offset;
-        var limit = cmd.Paging.Limit;
+        var offset = ir.Paging.Offset;
+        var limit = ir.Paging.Limit;
         var hasLower = offset > 0;
         var hasUpper = limit > 0;
 
@@ -1246,10 +1246,10 @@ internal readonly struct SqlBuilder
     /// so an unsupported shape is rejected before anything is executed. A dialect with native
     /// <c>NULLS FIRST</c>/<c>NULLS LAST</c> never repeats the key and is not restricted.
     /// </summary>
-    /// <param name="cmd">The command whose ordering is about to be rendered.</param>
+    /// <param name="ir">The canonical command view whose ordering is about to be rendered.</param>
     /// <param name="sortingList">Its sort keys.</param>
     /// <exception cref="BuildSqlCommandException">An explicit placement meets a DISTINCT or LIMIT BY shape that cannot carry the emulation.</exception>
-    private void EnsureNullPlacementIsRenderable(QueryCommand cmd, Sorting[] sortingList)
+    private void EnsureNullPlacementIsRenderable(in QueryIrCommand ir, Sorting[] sortingList)
     {
         var hasExplicitPlacement = false;
         for (var i = 0; i < sortingList.Length; i++)
@@ -1266,13 +1266,13 @@ internal readonly struct SqlBuilder
         // DISTINCT query requires every ORDER BY expression to be in the select list, which the CASE
         // prefix is not (SQL Server and PostgreSQL both reject it), and LIMIT BY evaluates its own
         // ordering keys. Both would change semantics or fail at execution, so they fail closed instead.
-        if (cmd.IsDistinct || cmd.DistinctOn is not null)
+        if (ir.IsDistinct || ir.DistinctOn is not null)
             throw new BuildSqlCommandException(
                 "Explicit NULL placement cannot be emulated on a DISTINCT query: the emulation repeats the ordering " +
                 "key inside a CASE expression, which DISTINCT does not permit. Use the provider default or a provider " +
                 "with native NULLS FIRST/NULLS LAST support.");
 
-        if (cmd.LimitBy is not null)
+        if (ir.LimitBy is not null)
             throw new BuildSqlCommandException(
                 "Explicit NULL placement cannot be emulated together with LIMIT BY: the emulation repeats the ordering " +
                 "key, which LIMIT BY does not permit. Use the provider default or a provider with native NULLS " +
@@ -1323,16 +1323,16 @@ internal readonly struct SqlBuilder
     /// expression is walked twice; native placement and the default path walk it once. The plain ordinal
     /// path contributes no parameters.
     /// </summary>
-    /// <param name="cmd">The command whose select list resolves an ordinal key.</param>
+    /// <param name="ir">The canonical command view whose projection resolves an ordinal key.</param>
     /// <param name="entityType">The entity type the column visitor renders against.</param>
     /// <param name="sorting">The sort keys being rendered.</param>
-    private void WalkOrderByParameters(QueryCommand cmd, Type entityType, Sorting[] sorting)
+    private void WalkOrderByParameters(in QueryIrCommand ir, Type entityType, Sorting[] sorting)
     {
         for (var i = 0; i < sorting.Length; i++)
         {
             if (sorting[i].NullsPosition != NullsPosition.Default)
             {
-                var key = ResolveSortKeyExpression(cmd.SelectList, entityType, in sorting[i]);
+                var key = ResolveSortKeyExpression(ir.Projection, entityType, in sorting[i]);
                 var occurrences = _ctx.Dialect.SupportsNullsOrdering ? 1 : 2;
                 for (var n = 0; n < occurrences; n++)
                     SqlSourceRenderer.MakeSort(in _ctx, entityType, key, 0);
@@ -1351,9 +1351,9 @@ internal readonly struct SqlBuilder
     /// placement routes through the dialect renderer (native or CASE emulation); the default placement
     /// keeps the plain direction-only rendering byte-for-byte.
     /// </summary>
-    private void AppendOrderBy(QueryCommand cmd, Type entityType, StringBuilder target)
+    private void AppendOrderBy(in QueryIrCommand ir, Type entityType, StringBuilder target)
     {
-        if (cmd.Sorting is not { Length: > 0 } sorting)
+        if (ir.Sorting is not { Length: > 0 } sorting)
             return;
 
         target.Append(SqlText.NewLine).Append(Kw("order by "));
@@ -1363,7 +1363,7 @@ internal readonly struct SqlBuilder
 
             if (sorting[i].NullsPosition != NullsPosition.Default)
             {
-                var key = ResolveSortKeyExpression(cmd.SelectList, entityType, in sorting[i]);
+                var key = ResolveSortKeyExpression(ir.Projection, entityType, in sorting[i]);
                 var keySql = SqlSourceRenderer.MakeSort(in _ctx, entityType, key, 0);
                 target.Append(_ctx.Dialect.RenderOrderBy(keySql, sorting[i].Direction, sorting[i].NullsPosition));
                 continue;

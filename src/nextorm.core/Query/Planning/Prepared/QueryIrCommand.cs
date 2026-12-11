@@ -35,7 +35,21 @@ internal readonly struct QueryIrCommand
         IReadOnlyList<WindowDefinition>? windows,
         QueryCommand? unionQuery,
         UnionType unionType,
-        IReadOnlyList<CteDefinition>? ctes)
+        IReadOnlyList<CteDefinition>? ctes,
+        Paging paging,
+        bool perParentPaging,
+        bool perParentPagingEmbedded,
+        LambdaExpression? perParentPartition,
+        SelectExpression[]? perParentPartitionColumns,
+        LimitByClause? limitBy,
+        SelectExpression[]? limitByColumns,
+        DistinctOnClause? distinctOn,
+        SelectExpression[]? distinctOnColumns,
+        bool isDistinct,
+        bool effectiveRequireDistinct,
+        IReadOnlyList<Expression>? arrayJoinExpressions,
+        ArrayJoinKind arrayJoinKind,
+        bool bindArrayJoinElement)
     {
         From = from;
         Joins = joins;
@@ -55,6 +69,20 @@ internal readonly struct QueryIrCommand
         UnionQuery = unionQuery;
         UnionType = unionType;
         Ctes = ctes;
+        Paging = paging;
+        PerParentPaging = perParentPaging;
+        PerParentPagingEmbedded = perParentPagingEmbedded;
+        PerParentPartition = perParentPartition;
+        PerParentPartitionColumns = perParentPartitionColumns;
+        LimitBy = limitBy;
+        LimitByColumns = limitByColumns;
+        DistinctOn = distinctOn;
+        DistinctOnColumns = distinctOnColumns;
+        IsDistinct = isDistinct;
+        EffectiveRequireDistinct = effectiveRequireDistinct;
+        ArrayJoinExpressions = arrayJoinExpressions;
+        ArrayJoinKind = arrayJoinKind;
+        BindArrayJoinElement = bindArrayJoinElement;
     }
 
     /// <summary>The prepared <c>FROM</c> source, including its derived/raw/table-function forms.</summary>
@@ -117,6 +145,48 @@ internal readonly struct QueryIrCommand
     /// <summary>The common table expressions declared by the command, or <see langword="null"/>.</summary>
     internal IReadOnlyList<CteDefinition>? Ctes { get; }
 
+    /// <summary>The page request applied to the statement.</summary>
+    internal Paging Paging { get; }
+
+    /// <summary>Whether the child statement is lowered to a per-parent ranked derived table.</summary>
+    internal bool PerParentPaging { get; }
+
+    /// <summary>Whether the per-parent child is embedded into the parent statement's derived source.</summary>
+    internal bool PerParentPagingEmbedded { get; }
+
+    /// <summary>The authored per-parent partition lambda, or <see langword="null"/>.</summary>
+    internal LambdaExpression? PerParentPartition { get; }
+
+    /// <summary>The prepared per-parent partition columns, or <see langword="null"/>.</summary>
+    internal SelectExpression[]? PerParentPartitionColumns { get; }
+
+    /// <summary>The <c>LIMIT BY</c> clause, or <see langword="null"/> when absent.</summary>
+    internal LimitByClause? LimitBy { get; }
+
+    /// <summary>The prepared <c>LIMIT BY</c> columns, or <see langword="null"/>.</summary>
+    internal SelectExpression[]? LimitByColumns { get; }
+
+    /// <summary>The <c>DISTINCT ON</c> clause, or <see langword="null"/> when absent.</summary>
+    internal DistinctOnClause? DistinctOn { get; }
+
+    /// <summary>The prepared <c>DISTINCT ON</c> columns, or <see langword="null"/>.</summary>
+    internal SelectExpression[]? DistinctOnColumns { get; }
+
+    /// <summary>Whether the projection is rendered as <c>SELECT DISTINCT</c>.</summary>
+    internal bool IsDistinct { get; }
+
+    /// <summary>Whether a preparation contribution requires <c>DISTINCT</c>.</summary>
+    internal bool EffectiveRequireDistinct { get; }
+
+    /// <summary>The prepared <c>ARRAY JOIN</c> expressions, or <see langword="null"/> when absent.</summary>
+    internal IReadOnlyList<Expression>? ArrayJoinExpressions { get; }
+
+    /// <summary>The <c>ARRAY JOIN</c> kind (plain or <c>LEFT</c>).</summary>
+    internal ArrayJoinKind ArrayJoinKind { get; }
+
+    /// <summary>Whether the last <c>ARRAY JOIN</c> expression is aliased as the bound element.</summary>
+    internal bool BindArrayJoinElement { get; }
+
     /// <summary>Captures the canonical roots of <paramref name="command"/> without allocating.</summary>
     /// <param name="command">The prepared command whose roots are captured.</param>
     /// <returns>The value snapshot the identity writer and the renderer both consume.</returns>
@@ -139,5 +209,19 @@ internal readonly struct QueryIrCommand
             command.Windows,
             command.UnionQuery,
             command.UnionType,
-            command.Ctes);
+            command.Ctes,
+            command.Paging,
+            command.PerParentPaging,
+            command.PerParentPagingEmbedded,
+            command.PerParentPartition,
+            command.PerParentPartitionColumns,
+            command.LimitBy,
+            command.LimitByColumns,
+            command.DistinctOn,
+            command.DistinctOnColumns,
+            command.IsDistinct,
+            command.EffectiveRequireDistinct,
+            command.ArrayJoinExpressions,
+            command.ArrayJoinKind,
+            command.BindArrayJoinElement);
 }

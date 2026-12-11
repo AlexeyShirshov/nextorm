@@ -238,11 +238,11 @@ public partial class QueryCommand
             writer.AddText(cmd.MappingVariant.Key);
             writer.AddType(cmd.ResultType);
             writer.AddBool(cmd.SingleRow);
-            writer.AddBool(cmd.IsDistinct);
+            writer.AddBool(ir.IsDistinct);
             writer.AddBool(cmd.GroupByWithTotals);
 
-            if (!WriteLimitBy(writer, cmd.LimitBy)
-                || !WriteDistinctOn(writer, cmd.DistinctOn)
+            if (!WriteLimitBy(writer, ir.LimitBy)
+                || !WriteDistinctOn(writer, ir.DistinctOn)
                 || !WriteWindows(writer, ir.Windows))
                 return false;
 
@@ -261,10 +261,10 @@ public partial class QueryCommand
 
             writer.AddInt(cmd.PreWhereShapeHash);
             writer.AddObject(cmd.Prep?.PreWhereValueListShape);
-            writer.AddEnum(cmd.ArrayJoinKind);
-            writer.AddBool(cmd.BindArrayJoinElement);
+            writer.AddEnum(ir.ArrayJoinKind);
+            writer.AddBool(ir.BindArrayJoinElement);
 
-            if (!WriteExpressionList(writer, cmd.ArrayJoinExpressions))
+            if (!WriteExpressionList(writer, ir.ArrayJoinExpressions))
                 return false;
 
             writer.AddEnum(cmd.GroupingType);
@@ -282,14 +282,14 @@ public partial class QueryCommand
             WriteForXml(writer, cmd.ForXmlClause);
             writer.AddBool(cmd.DocumentMode);
 
-            writer.AddInt(cmd.Paging.Limit);
-            writer.AddInt(cmd.Paging.Offset);
-            writer.AddBool(cmd.Paging.HasWithTies);
-            writer.AddBool(cmd.PerParentPaging);
-            if (cmd.PerParentPaging && !writer.WriteExpressionRoot(cmd.PerParentPartition))
+            writer.AddInt(ir.Paging.Limit);
+            writer.AddInt(ir.Paging.Offset);
+            writer.AddBool(ir.Paging.HasWithTies);
+            writer.AddBool(ir.PerParentPaging);
+            if (ir.PerParentPaging && !writer.WriteExpressionRoot(ir.PerParentPartition))
                 return false;
-            if (cmd.PerParentPaging)
-                writer.AddBool(cmd.PerParentPagingEmbedded);
+            if (ir.PerParentPaging)
+                writer.AddBool(ir.PerParentPagingEmbedded);
 
             writer.AddBool(cmd.DefaultOnEmpty);
             writer.AddBool(cmd.SingleScalar);

@@ -1775,6 +1775,30 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     internal void SetWindows(IReadOnlyList<WindowDefinition>? value) => _windows = value;
 
     /// <summary>
+    /// Sets the prepared <c>LIMIT BY</c> columns. Used only by internal lowering paths that build
+    /// detached command variants; never mutates the original command.
+    /// </summary>
+    internal void SetLimitByColumns(SelectExpression[]? value) => Prepared.LimitByColumns = value;
+
+    /// <summary>
+    /// Sets the prepared <c>DISTINCT ON</c> columns. Used only by internal lowering paths that build
+    /// detached command variants; never mutates the original command.
+    /// </summary>
+    internal void SetDistinctOnColumns(SelectExpression[]? value) => Prepared.DistinctOnColumns = value;
+
+    /// <summary>
+    /// Sets the prepared per-parent partition columns. Used only by internal lowering paths that build
+    /// detached command variants; never mutates the original command.
+    /// </summary>
+    internal void SetPerParentPartitionColumns(SelectExpression[]? value) => Prepared.PerParentPartitionColumns = value;
+
+    /// <summary>
+    /// Sets the prepared <c>ARRAY JOIN</c> expressions. Used only by internal lowering paths that build
+    /// detached command variants; never mutates the original command.
+    /// </summary>
+    internal void SetArrayJoinExpressions(Expression[]? value) => Prepared.PreparedArrayJoin = value;
+
+    /// <summary>
     /// Discards every prepared piece (from, columns, grouping, conditions, array joins and hashes) so the
     /// command is prepared again on its next execution. Called after a clone is mutated.
     /// </summary>
