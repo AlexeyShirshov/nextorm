@@ -1241,6 +1241,368 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
             proj.AsAsyncEnumerable(independent, cancellationToken, 200)), 200);
     }
 
+    [Fact]
+    public void PreparedEntityFanOut_FirstAndSingleMatchOrdinaryAcrossDisposal()
+    {
+        PreparedShardQuery<PreparedSeed> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .OrderBy(row => row.Id)
+                .PrepareBuffered();
+        }
+
+        // The preparing context is disposed; ordinary and prepared cardinality terminals must
+        // agree per bucket through an independent context, with fresh positional values.
+        using var independent = CreateContext();
+
+        independent.Calls.Clear();
+        var ordinaryFirst100 = independent.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > 100).OrderBy(row => row.Id).First();
+        AssertFirstNames(ordinaryFirst100, 100);
+        AssertCardinalitySends(independent, "ordinary first threshold=100", "limit 1");
+
+        independent.Calls.Clear();
+        var preparedFirst100 = prepared.First(independent, 100);
+        AssertFirstNames(preparedFirst100, 100);
+        preparedFirst100.Select(row => row.Name).Should().Equal(ordinaryFirst100.Select(row => row.Name),
+            "the prepared first row matches the ordinary first row of every bucket");
+        AssertCardinalitySends(independent, "prepared first threshold=100 matches ordinary per-connection sends", "limit 1");
+
+        independent.Calls.Clear();
+        AssertFirstNames(prepared.First(independent, 200), 200);
+        AssertCardinalitySends(independent, "prepared first threshold=200 with fresh values", "limit 1");
+
+        independent.Calls.Clear();
+        var ordinarySingle200 = independent.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > 200).Single();
+        AssertSingleNames(ordinarySingle200);
+        AssertCardinalitySends(independent, "ordinary single threshold=200", "limit 2");
+
+        independent.Calls.Clear();
+        var preparedSingle200 = prepared.Single(independent, 200);
+        AssertSingleNames(preparedSingle200);
+        preparedSingle200.Select(row => row.Name).Should().Equal(ordinarySingle200.Select(row => row.Name),
+            "the prepared single row matches the ordinary single row of every bucket");
+        AssertCardinalitySends(independent, "prepared single threshold=200 matches ordinary per-connection sends", "limit 2");
+    }
+
+    [Fact]
+    public void PreparedFanOut_FirstAndSingleCardinalityFailuresMatchOrdinary()
+    {
+        PreparedShardQuery<PreparedSeed> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .OrderBy(row => row.Id)
+                .PrepareBuffered();
+        }
+
+        using var independent = CreateContext();
+
+        // Homogeneous failures: every bucket violates cardinality. The ordinary fan-out wraps the
+        // per-bucket executor failures; the prepared terminal must surface the same failure kind.
+        AssertCardinalityFailure(
+            () => independent.From<PreparedSeed>().AcrossBuckets().Where(row => row.Id > 100).Single(),
+            "ordinary single over two rows per bucket");
+        AssertCardinalityFailure(() => prepared.Single(independent, 100),
+            "prepared single over two rows per bucket matches the ordinary failure");
+        AssertCardinalityFailure(
+            () => independent.From<PreparedSeed>().AcrossBuckets().Where(row => row.Id > 300).First(),
+            "ordinary first over empty buckets");
+        AssertCardinalityFailure(() => prepared.First(independent, 300),
+            "prepared first over empty buckets matches the ordinary failure");
+        AssertCardinalityFailure(
+            () => independent.From<PreparedSeed>().AcrossBuckets().Where(row => row.Id > 300).Single(),
+            "ordinary single over empty buckets");
+        AssertCardinalityFailure(() => prepared.Single(independent, 300),
+            "prepared single over empty buckets matches the ordinary failure");
+
+        // Mixed outcomes: bucket 4 (shard-b) empty while every other bucket has rows.
+        using (var connection = new SqliteConnection(ConnectionString("shard-b")))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM PreparedSeed_4;";
+            command.ExecuteNonQuery();
+        }
+
+        AssertCardinalityFailure(
+            () => independent.From<PreparedSeed>().AcrossBuckets().Where(row => row.Id > 100).OrderBy(row => row.Id).First(),
+            "ordinary first with one empty bucket among nonempty buckets");
+        AssertCardinalityFailure(() => prepared.First(independent, 100),
+            "prepared first with one empty bucket matches the ordinary failure");
+        AssertCardinalityFailure(
+            () => independent.From<PreparedSeed>().AcrossBuckets().Where(row => row.Id > 200).Single(),
+            "ordinary single with one empty bucket among singletons");
+        AssertCardinalityFailure(() => prepared.Single(independent, 200),
+            "prepared single with one empty bucket matches the ordinary failure");
+
+        // Mixed outcomes: bucket 4 has two rows over the threshold while every other bucket has one.
+        ReseedAllBucketsInBothShardFiles();
+        using (var connection = new SqliteConnection(ConnectionString("shard-b")))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO PreparedSeed_4 VALUES (260, 't4', 'b4-260');";
+            command.ExecuteNonQuery();
+        }
+
+        AssertCardinalityFailure(
+            () => independent.From<PreparedSeed>().AcrossBuckets().Where(row => row.Id > 200).Single(),
+            "ordinary single with one multi-row bucket among singletons");
+        AssertCardinalityFailure(() => prepared.Single(independent, 200),
+            "prepared single with one multi-row bucket matches the ordinary failure");
+
+        // The failures do not poison the handle: after reseeding it executes exactly again.
+        ReseedAllBucketsInBothShardFiles();
+        AssertFirstNames(prepared.First(independent, 200), 200);
+        AssertSingleNames(prepared.Single(independent, 200));
+    }
+
+    [Fact]
+    public void PreparedFanOut_FirstAndSingleGuardsRefuseBeforeSqlAndRespectPolicyAndTransaction()
+    {
+        PreparedShardQuery<PreparedSeed> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .OrderBy(row => row.Id)
+                .PrepareBuffered();
+        }
+
+        using (var incompatible = CreateContext(new RenamedTableMetadataProvider(new DefaultEntityMetadataProvider())))
+        {
+            incompatible.Calls.Clear();
+            FluentActions.Invoking(() => prepared.First(incompatible, 100))
+                .Should().Throw<InvalidOperationException>()
+                .WithMessage("*incompatible*the effective mapping for entity*differs*");
+            incompatible.Calls.Should().BeEmpty("the first refusal happens before any SQL reaches a shard");
+
+            incompatible.Calls.Clear();
+            FluentActions.Invoking(() => prepared.Single(incompatible, 200))
+                .Should().Throw<InvalidOperationException>()
+                .WithMessage("*incompatible*the effective mapping for entity*differs*");
+            incompatible.Calls.Should().BeEmpty("the single refusal happens before any SQL reaches a shard");
+        }
+
+        var policy = new PolicyOnlyAccessPolicy { Allowed = true };
+        using var governed = CreateContext(accessPolicy: policy);
+
+        governed.Calls.Clear();
+        var ordinaryFirst = governed.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > 100).OrderBy(row => row.Id).First();
+        AssertFirstNames(ordinaryFirst, 100);
+        // The ordinary authorized First shape sets SingleRow without a server LIMIT (the executor
+        // reads the first row), so its SQL carries no limit fragment; the prepared shape bounds
+        // the read on the server as well. Sends and results must still match per connection.
+        AssertCardinalitySends(governed, "ordinary first under policy threshold=100");
+
+        governed.Calls.Clear();
+        var preparedFirst = prepared.First(governed, 100);
+        AssertFirstNames(preparedFirst, 100);
+        preparedFirst.Select(row => row.Name).Should().Equal(ordinaryFirst.Select(row => row.Name));
+        AssertCardinalitySends(governed, "prepared first under policy matches ordinary per-connection sends", "limit 1");
+
+        governed.Calls.Clear();
+        AssertSingleNames(prepared.Single(governed, 200));
+        AssertCardinalitySends(governed, "prepared single under policy threshold=200", "limit 2");
+
+        policy.Allowed = false;
+        governed.Calls.Clear();
+        FluentActions.Invoking(() => prepared.First(governed, 100))
+            .Should().Throw<UnauthorizedAccessException>()
+            .WithMessage("*Entity access denied: Select on '*PreparedSeed'*");
+        governed.Calls.Should().BeEmpty("a denial after a prior allow sends nothing on any shard");
+
+        FluentActions.Invoking(() => prepared.Single(governed, 200))
+            .Should().Throw<UnauthorizedAccessException>()
+            .WithMessage("*Entity access denied: Select on '*PreparedSeed'*");
+        governed.Calls.Should().BeEmpty("the single denial also sends nothing");
+
+        policy.Allowed = true;
+        AssertFirstNames(prepared.First(governed, 200), 200);
+
+        using (var txContext = CreateContext())
+        {
+            using var transaction = ((ITransactionManager)txContext).BeginTransaction();
+            txContext.Calls.Clear();
+            FluentActions.Invoking(() => prepared.First(txContext, 100))
+                .Should().Throw<AggregateException>()
+                .WithMessage("*transaction is open on the context connection*");
+            txContext.Calls.Should().BeEmpty(
+                "shard-routed fan-out is refused before SQL while a transaction is open on the executing context");
+        }
+
+        using (var afterTx = CreateContext())
+        {
+            afterTx.Calls.Clear();
+            AssertFirstNames(prepared.First(afterTx, 100), 100);
+            AssertCardinalitySends(afterTx, "prepared first after transaction threshold=100", "limit 1");
+        }
+    }
+
+    [Fact]
+    public void PreparedFanOut_FirstAndSingleOwnerChangeReroutesWithoutReprepare()
+    {
+        ReseedAllBucketsInBothShardFiles();
+        PreparedShardQuery<PreparedSeed> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .OrderBy(row => row.Id)
+                .PrepareBuffered();
+        }
+
+        using (var before = CreateContext())
+        {
+            before.Calls.Clear();
+            AssertFirstNames(prepared.First(before, 100), 100);
+            before.Calls.Where(call => call.Sql.Contains("PreparedSeed_0", StringComparison.Ordinal))
+                .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-a.db", StringComparison.Ordinal),
+                    "bucket 0 starts on the shard-a file");
+        }
+
+        var swapped = new ShardTopology(BucketCount, BucketPlacementMode.TableSuffix);
+        swapped.AddShard("shard-a", ConnectionString("shard-b"));
+        swapped.AddShard("shard-b", ConnectionString("shard-a"));
+        using var after = CreateContext(topology: swapped);
+
+        after.Calls.Clear();
+        AssertFirstNames(prepared.First(after, 100), 100);
+        var firstCalls = after.Calls.ToArray();
+        firstCalls.Where(call => call.Sql.Contains("PreparedSeed_0", StringComparison.Ordinal))
+            .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-b.db", StringComparison.Ordinal),
+                "bucket 0 is rerouted to its new owner file, never its stale route");
+        firstCalls.Count(call => call.ConnectionString?.Contains("shard-b.db", StringComparison.Ordinal) == true)
+            .Should().Be(6, "the six buckets of shard-a now send to the shard-b file");
+        firstCalls.Count(call => call.ConnectionString?.Contains("shard-a.db", StringComparison.Ordinal) == true)
+            .Should().Be(2, "the two buckets of shard-b now send to the shard-a file");
+
+        after.Calls.Clear();
+        AssertSingleNames(prepared.Single(after, 200));
+        after.Calls.Where(call => call.Sql.Contains("PreparedSeed_1", StringComparison.Ordinal))
+            .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-a.db", StringComparison.Ordinal),
+                "bucket 1 is rerouted to its new owner file for single as well");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_ConcurrentFirstAndSingleAcrossContextsNoCrossTalk()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .OrderBy(row => row.Id)
+                .PrepareBuffered();
+        }
+
+        var thresholds = new[] { 100, 200, 100, 200, 100, 200, 100, 200 };
+        var runs = thresholds.Select((threshold, index) => Task.Run(() =>
+        {
+            using var context = CreateContext();
+            return index % 2 == 0 ? prepared.First(context, threshold) : prepared.Single(context, threshold);
+        }, cancellationToken)).ToArray();
+
+        var results = await Task.WhenAll(runs);
+        for (var i = 0; i < results.Length; i++)
+        {
+            if (i % 2 == 0)
+                AssertFirstNames(results[i], thresholds[i]);
+            else
+                AssertSingleNames(results[i]);
+        }
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_TwoConcurrentFirstsOverlapWithoutHandleSerialization()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .OrderBy(row => row.Id)
+                .PrepareBuffered();
+        }
+
+        using var barrier = new CrossContextOverlapBarrier();
+        var first = Task.Run(() =>
+        {
+            using var context = CreateContext(interceptor: barrier);
+            return prepared.First(context, 100);
+        }, cancellationToken);
+        var second = Task.Run(() =>
+        {
+            using var context = CreateContext(interceptor: barrier);
+            return prepared.First(context, 200);
+        }, cancellationToken);
+
+        AssertFirstNames(await first, 100);
+        AssertFirstNames(await second, 200);
+        barrier.DistinctContexts.Should().Be(2, "both calls reached SQL execution");
+        barrier.TimedOut.Should().BeFalse(
+            "the two calls overlapped inside execution instead of running one after another");
+    }
+
+    [Fact]
+    public void PreparedFanOut_FirstSingleShapesAreLazyAndReusedAndHandleStaysDetached()
+    {
+        var originRecorder = new PlanInitRecorder();
+        var origin = CreateContext(interceptor: originRecorder);
+        var ent = origin.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+            .OrderBy(row => row.Id)
+            .PrepareBuffered();
+
+        originRecorder.Count.Should().Be(0,
+            "preparation builds no cardinality plan on the preparing context");
+        var firstTemplates = FirstTemplatesLazy(ent);
+        var singleTemplates = SingleTemplatesLazy(ent);
+        firstTemplates.IsValueCreated.Should().BeFalse("the first shape is not published at preparation");
+        singleTemplates.IsValueCreated.Should().BeFalse("the single shape is not published at preparation");
+        AssertNoOriginReference(ent, origin, "cold entity handle with cardinality templates");
+
+        var recorder = new PlanInitRecorder();
+        using var independent = CreateContext(interceptor: recorder);
+
+        recorder.Reset();
+        AssertFirstNames(ent.First(independent, 100), 100);
+        recorder.Count.Should().BeGreaterThan(0, "the first first builds its plan shape on the executing context");
+        firstTemplates.IsValueCreated.Should().BeTrue("the first use publishes the first shape");
+        singleTemplates.IsValueCreated.Should().BeFalse("a first must not build the single shape");
+
+        recorder.Reset();
+        AssertFirstNames(ent.First(independent, 200), 200);
+        recorder.Count.Should().Be(0, "a repeat first reuses the compatible shape and applies fresh values");
+
+        recorder.Reset();
+        ent.ToList(independent, 100);
+        recorder.Reset();
+        AssertFirstNames(ent.First(independent, 100), 100);
+        recorder.Count.Should().Be(0, "the first shape is still reused after an intervening list call");
+
+        recorder.Reset();
+        AssertSingleNames(ent.Single(independent, 200));
+        recorder.Count.Should().BeGreaterThan(0, "the first single builds its plan shape on the executing context");
+        singleTemplates.IsValueCreated.Should().BeTrue("the first single publishes the single shape");
+
+        recorder.Reset();
+        AssertSingleNames(ent.Single(independent, 200));
+        recorder.Count.Should().Be(0, "a repeat single reuses the compatible shape");
+
+        AssertNoOriginReference(ent, origin, "cardinality-initialized entity handle");
+        origin.Dispose();
+        AssertFirstNames(ent.First(independent, 100), 100);
+    }
+
     private static void AssertNoOriginReference(object handle, object origin, string because)
     {
         var (found, path, visited, transactions) = OriginWalk(handle, origin);
@@ -1307,6 +1669,23 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
         return (Lazy<QueryCommand<int>[]>)lazyField.GetValue(core)!;
     }
 
+    private static Lazy<QueryCommand<PreparedSeed>[]> FirstTemplatesLazy(object prepared)
+        => CardinalityTemplatesLazy(prepared, "_firstTemplates");
+
+    private static Lazy<QueryCommand<PreparedSeed>[]> SingleTemplatesLazy(object prepared)
+        => CardinalityTemplatesLazy(prepared, "_singleTemplates");
+
+    private static Lazy<QueryCommand<PreparedSeed>[]> CardinalityTemplatesLazy(object prepared, string fieldName)
+    {
+        var coreField = prepared.GetType().GetField("_core", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("Prepared facade core field not found.");
+        var core = coreField.GetValue(prepared)
+            ?? throw new InvalidOperationException("Prepared facade core is null.");
+        var lazyField = core.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException($"Cardinality template lazy field '{fieldName}' not found.");
+        return (Lazy<QueryCommand<PreparedSeed>[]>)lazyField.GetValue(core)!;
+    }
+
     private static Lazy<QueryCommand[]> AnyTemplatesLazy(object prepared)
     {
         var coreField = prepared.GetType().GetField("_core", BindingFlags.NonPublic | BindingFlags.Instance)
@@ -1361,6 +1740,48 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
             var expected = seededIds.Where(id => id > threshold).Select(id => $"b{bucket}-{id}").ToArray();
             rows[bucket].Should().BeEquivalentTo(expected, $"bucket {bucket} must hold exactly its own rows at threshold {threshold}");
         }
+    }
+
+    private static void AssertCardinalitySends(ObservedContext context, string because, string? limitFragment = null)
+    {
+        var calls = context.Calls.ToArray();
+        calls.Should().HaveCount(BucketCount, because + ": one cardinality send per bucket, matching the ordinary terminal");
+        calls.Count(call => call.ConnectionString?.Contains("shard-a", StringComparison.Ordinal) == true)
+            .Should().Be(6, because + ": the six shard-a buckets send to shard-a");
+        calls.Count(call => call.ConnectionString?.Contains("shard-b", StringComparison.Ordinal) == true)
+            .Should().Be(2, because + ": the two shard-b buckets send to shard-b");
+        if (limitFragment is not null)
+        {
+            calls.Select(call => call.Sql)
+                .Should().OnlyContain(sql => sql.Contains("PreparedSeed_", StringComparison.Ordinal)
+                    && sql.Contains(limitFragment, StringComparison.OrdinalIgnoreCase),
+                    because + ": cardinality is bounded on the server, not materialized in full on the client");
+        }
+    }
+
+    private static void AssertFirstNames(PreparedSeed[] rows, int threshold)
+    {
+        rows.Should().HaveCount(BucketCount);
+        var expectedId = threshold == 100 ? 150 : 250;
+        for (var bucket = 0; bucket < BucketCount; bucket++)
+            rows[bucket].Name.Should().Be($"b{bucket}-{expectedId}",
+                $"bucket {bucket} must hold its first row at threshold {threshold}");
+    }
+
+    private static void AssertSingleNames(PreparedSeed[] rows)
+    {
+        rows.Should().HaveCount(BucketCount);
+        for (var bucket = 0; bucket < BucketCount; bucket++)
+            rows[bucket].Name.Should().Be($"b{bucket}-250",
+                $"bucket {bucket} must hold its only row over the threshold");
+    }
+
+    private static void AssertCardinalityFailure(Action act, string because)
+    {
+        var aggregate = FluentActions.Invoking(act).Should().Throw<AggregateException>().Which;
+        aggregate.InnerExceptions.Should().NotBeEmpty(because);
+        aggregate.InnerExceptions.Should().OnlyContain(error => error is InvalidOperationException,
+            because + ": the per-bucket executor cardinality failure surfaces unchanged");
     }
 
     private static void AssertCountSends(ObservedContext context, string because)
@@ -1591,6 +2012,26 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
         }
 
         public void Dispose() => _bothContexts.Dispose();
+    }
+
+    /// <summary>Counts <c>CommandInitialized</c> events for commands over the prepared seed tables.</summary>
+    private sealed class PlanInitRecorder : IQueryInterceptor
+    {
+        private int _count;
+
+        public int Count => Volatile.Read(ref _count);
+
+        public void Reset() => Volatile.Write(ref _count, 0);
+
+        public void CommandInitialized(CommandEventData eventData, DbCommand command)
+        {
+            if (command.CommandText?.Contains("PreparedSeed_", StringComparison.Ordinal) == true)
+                Interlocked.Increment(ref _count);
+        }
+
+        public void CommandExecuting(CommandEventData eventData, DbCommand command)
+        {
+        }
     }
 
     /// <summary>Access policy with no query interceptor registered alongside it.</summary>

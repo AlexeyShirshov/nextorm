@@ -28,11 +28,13 @@ namespace NextORM.Core;
 /// <see cref="Count"/>/<see cref="CountAsync"/> return one server-side count per bucket, and
 /// <see cref="Any"/>/<see cref="AnyAsync"/> return one server-side existence result per bucket.
 /// <see cref="AsAsyncEnumerable"/> streams one vector per bucket, sequentially in bucket order,
-/// like the ordinary streaming terminal. The count and existence plans are built at their first
-/// use through this handle and then reused while they stay compatible; preparation does not
-/// build plans for terminals that are never called, and the stored templates are detached from
-/// the preparing context. The remaining terminals of <see cref="ShardQuery{TEntity}"/> are not
-/// part of this prepared surface yet.
+/// like the ordinary streaming terminal. <see cref="First"/>/<see cref="Single"/> return the
+/// first (or only) row of every bucket, mirroring the ordinary cardinality terminals: a bucket
+/// with no matching row fails <see cref="First"/>, and a bucket with zero or more than one
+/// matching row fails <see cref="Single"/>. The count, existence, first and single plans are
+/// built at their first use through this handle and then reused while they stay compatible;
+/// preparation does not build plans for terminals that are never called, and the stored
+/// templates are detached from the preparing context.
 /// </para>
 /// </remarks>
 /// <typeparam name="TEntity">The mapped entity selected from every bucket.</typeparam>
@@ -136,6 +138,34 @@ public sealed class PreparedShardQuery<TEntity>
     /// </exception>
     public Task<bool[]> AnyAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
         => _core.AnyAsync(dataContext, cancellationToken, @params);
+
+    /// <summary>Returns the first matching row of every bucket through <paramref name="dataContext"/>.</summary>
+    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
+    /// <returns>One row per bucket, in <see cref="Buckets"/> order.</returns>
+    /// <exception cref="AggregateException">
+    /// A bucket has no matching row, mirroring the ordinary <see cref="ShardQuery{TEntity}.First"/> failure.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
+    /// </exception>
+    public TEntity[] First(IDataContext dataContext, params object?[] @params)
+        => _core.First(dataContext, @params);
+
+    /// <summary>Returns the only matching row of every bucket through <paramref name="dataContext"/>.</summary>
+    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
+    /// <returns>One row per bucket, in <see cref="Buckets"/> order.</returns>
+    /// <exception cref="AggregateException">
+    /// A bucket has zero or more than one matching row, mirroring the ordinary <see cref="ShardQuery{TEntity}.Single"/> failure.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
+    /// </exception>
+    public TEntity[] Single(IDataContext dataContext, params object?[] @params)
+        => _core.Single(dataContext, @params);
 
     /// <summary>Streams the prepared fan-out through <paramref name="dataContext"/>, one vector per bucket.</summary>
     /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
@@ -305,6 +335,8 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
     private readonly QueryCommand<TResult>[] _templates;
     private readonly Lazy<QueryCommand<int>[]> _countTemplates;
     private readonly Lazy<QueryCommand[]> _anyTemplates;
+    private readonly Lazy<QueryCommand<TResult>[]> _firstTemplates;
+    private readonly Lazy<QueryCommand<TResult>[]> _singleTemplates;
     private readonly int[] _buckets;
     private readonly int? _parallelism;
     private readonly object? _dialectToken;
@@ -317,17 +349,22 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         int[] buckets,
         int? parallelism,
         object? dialectToken,
-        string mappingFingerprint)
+        string mappingFingerprint,
+        QueryCommand<TResult>[]? firstTemplates = null,
+        QueryCommand<TResult>[]? singleTemplates = null)
     {
         _templates = templates;
-        // The count and existence templates arrive detached from the preparing context (null
-        // DataContext; see ShardQueryExecution.DetachCountTemplate/DetachAnyTemplate) and are
-        // published at the first count/existence use through this handle, then reused by every
-        // later such call. Lazy's publication lock guards only that one-time publication (no SQL
-        // runs inside it); execution stays lock-free per call. No retained field references the
-        // preparing context or its transaction.
+        // The count, existence, first and single templates arrive detached from the preparing
+        // context (null DataContext; see the ShardQueryExecution.Detach* helpers) and are
+        // published at the first count/existence/first/single use through this handle, then
+        // reused by every later such call (null on the projected facade, which has no
+        // cardinality terminals). Lazy's publication lock guards only that one-time publication
+        // (no SQL runs inside it); execution stays lock-free per call. No retained field
+        // references the preparing context or its transaction.
         _countTemplates = new Lazy<QueryCommand<int>[]>(() => countTemplates, LazyThreadSafetyMode.ExecutionAndPublication);
         _anyTemplates = new Lazy<QueryCommand[]>(() => anyTemplates, LazyThreadSafetyMode.ExecutionAndPublication);
+        _firstTemplates = new Lazy<QueryCommand<TResult>[]>(() => firstTemplates ?? [], LazyThreadSafetyMode.ExecutionAndPublication);
+        _singleTemplates = new Lazy<QueryCommand<TResult>[]>(() => singleTemplates ?? [], LazyThreadSafetyMode.ExecutionAndPublication);
         _buckets = buckets;
         _parallelism = parallelism;
         _dialectToken = dialectToken;
@@ -478,6 +515,49 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
         return results;
     }
 
+    // First/Single mirror the ordinary cardinality terminals: one server-side bounded read per
+    // bucket (at most one row for First, at most two for Single) executed through the executing
+    // context's First/Single terminal dispatch, so zero-row and multi-row buckets fail with the
+    // same executor exceptions the ordinary per-bucket terminals produce. Buckets run grouped by
+    // current owner under the same parallelism policy as Count/Any.
+    internal TResult[] First(IDataContext dataContext, object?[] parameters)
+    {
+        var (context, groups) = ResolveExecution(dataContext);
+        var plans = PrepareCardinalityPlans(context, _firstTemplates.Value);
+        if (context.HasEntityAccessPolicy)
+            context.PreflightPrepared(plans);
+
+        var results = new TResult[_buckets.Length];
+        Parallel.ForEach(groups, new ParallelOptions
+        {
+            MaxDegreeOfParallelism = ShardQueryExecution.DegreeOfParallelism(_parallelism, groups.Count)
+        }, group =>
+        {
+            foreach (var (_, position) in group)
+                results[position] = context.First(plans[position], parameters);
+        });
+        return results;
+    }
+
+    internal TResult[] Single(IDataContext dataContext, object?[] parameters)
+    {
+        var (context, groups) = ResolveExecution(dataContext);
+        var plans = PrepareCardinalityPlans(context, _singleTemplates.Value);
+        if (context.HasEntityAccessPolicy)
+            context.PreflightPrepared(plans);
+
+        var results = new TResult[_buckets.Length];
+        Parallel.ForEach(groups, new ParallelOptions
+        {
+            MaxDegreeOfParallelism = ShardQueryExecution.DegreeOfParallelism(_parallelism, groups.Count)
+        }, group =>
+        {
+            foreach (var (_, position) in group)
+                results[position] = context.Single(plans[position], parameters);
+        });
+        return results;
+    }
+
     // Streaming mirrors the ordinary AsAsyncEnumerable terminals: buckets run sequentially in the
     // fixed order, one buffered execution per bucket, and each vector is yielded before the next
     // bucket runs — so a partial enumeration never executes buckets it did not reach, and the
@@ -551,6 +631,24 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
                 RouteEntityType = typeof(TEntity)
             };
             plans[i] = context.PrepareTerminal(outer, cancellationToken, null);
+        }
+
+        return plans;
+    }
+
+    // One cardinality plan per bucket position, prepared on the executing context exactly like the
+    // ordinary authorized First/Single dispatch prepares its terminal plans per invocation: the
+    // current invocation's policies are demanded by PreflightPrepared (above) before any bucket
+    // runs, and the context's plan cache reuses the rendered shape while it stays compatible.
+    private IPreparedQueryCommand<TResult>[] PrepareCardinalityPlans(DataContext context, QueryCommand<TResult>[] templates)
+    {
+        if (templates.Length != _buckets.Length)
+            throw new InvalidOperationException("First/Single are only available on the prepared entity facade.");
+        var plans = new IPreparedQueryCommand<TResult>[templates.Length];
+        for (var i = 0; i < plans.Length; i++)
+        {
+            var clone = new QueryCommand<TResult>(context, templates[i], forCache: false);
+            plans[i] = context.PrepareTerminal(clone, CancellationToken.None, null);
         }
 
         return plans;

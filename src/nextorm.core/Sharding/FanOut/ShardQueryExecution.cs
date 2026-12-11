@@ -106,6 +106,30 @@ internal static class ShardQueryExecution
         return cmd;
     }
 
+    // Builds the per-bucket First command shape for a prepared handle and detaches it from the
+    // preparing context before the handle retains it, mirroring the ordinary cardinality
+    // preparation of QueryCommand.First (at most one row requested).
+    internal static QueryCommand<TEntity> DetachFirstTemplate<TEntity>(EntityBuilder<TEntity> scoped)
+    {
+        var command = scoped.ToParentCommand();
+        command.Paging.Limit = command.Paging.Limit > 0 ? Math.Min(command.Paging.Limit, 1) : 1;
+        command.SingleRow = true;
+        command.DataContext = null;
+        return command;
+    }
+
+    // Builds the per-bucket Single command shape for a prepared handle and detaches it from the
+    // preparing context before the handle retains it, mirroring the ordinary cardinality
+    // preparation of QueryCommand.Single (at most two rows requested, enough to tell zero, one
+    // and more than one apart at execution time).
+    internal static QueryCommand<TEntity> DetachSingleTemplate<TEntity>(EntityBuilder<TEntity> scoped)
+    {
+        var command = scoped.ToParentCommand();
+        command.Paging.Limit = command.Paging.Limit > 0 ? Math.Min(command.Paging.Limit, 2) : 2;
+        command.DataContext = null;
+        return command;
+    }
+
     internal static IPreparedQueryCommand<int> PrepareCount<TEntity>(DataContext context, EntityBuilder<TEntity> builder)
     {
         var command = builder.SelectParent(static _ => SqlFunctions.Sql.count());

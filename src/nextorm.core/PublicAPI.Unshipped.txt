@@ -134,6 +134,8 @@ NextORM.Core.PreparedShardQuery<TEntity>.AsAsyncEnumerable(NextORM.Core.IDataCon
 NextORM.Core.PreparedShardQuery<TEntity>.Buckets.get -> System.Collections.Generic.IReadOnlyList<int>!
 NextORM.Core.PreparedShardQuery<TEntity>.Count(NextORM.Core.IDataContext! dataContext, params object?[]! params) -> int[]!
 NextORM.Core.PreparedShardQuery<TEntity>.CountAsync(NextORM.Core.IDataContext! dataContext, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken), params object?[]! params) -> System.Threading.Tasks.Task<int[]!>!
+NextORM.Core.PreparedShardQuery<TEntity>.First(NextORM.Core.IDataContext! dataContext, params object?[]! params) -> TEntity[]!
+NextORM.Core.PreparedShardQuery<TEntity>.Single(NextORM.Core.IDataContext! dataContext, params object?[]! params) -> TEntity[]!
 NextORM.Core.PreparedShardQuery<TEntity>.ToArray(NextORM.Core.IDataContext! dataContext, params object?[]! params) -> TEntity[]![]!
 NextORM.Core.PreparedShardQuery<TEntity>.ToArrayAsync(NextORM.Core.IDataContext! dataContext, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken), params object?[]! params) -> System.Threading.Tasks.Task<TEntity[]![]!>!
 NextORM.Core.PreparedShardQuery<TEntity>.ToList(NextORM.Core.IDataContext! dataContext, params object?[]! params) -> System.Collections.Generic.List<TEntity>![]!

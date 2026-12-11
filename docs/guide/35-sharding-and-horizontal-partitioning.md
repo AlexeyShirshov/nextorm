@@ -443,6 +443,24 @@ await foreach (var vector in prepared.AsAsyncEnumerable(otherContext, cancellati
 }
 ```
 
+The entity facade (without `Select`) also exposes the cardinality terminals `First` and `Single`,
+selected at execution on the same handle — one row per bucket, bounded on the server exactly like
+the ordinary terminals:
+
+```csharp
+var preparedEntities = context.From<Order>()
+    .AcrossBuckets()
+    .Where(order => order.Total > SqlFunctions.Parameter<decimal>(0))
+    .PrepareBuffered();
+
+Order[] firsts = preparedEntities.First(otherContext, 100m);    // the first matching row of every bucket
+Order[] singles = preparedEntities.Single(otherContext, 200m);  // the only matching row of every bucket
+```
+
+A bucket with no matching row fails `First`, and a bucket with zero or more than one matching row
+fails `Single`; the whole call throws, just as the immediate `ShardQuery<TEntity>` terminals do —
+there is no partial result.
+
 Results keep the supplied bucket order, including empty buckets, and the ordinary batching
 applies: on a batch-eligible shape each participating shard connection receives one send per
 invocation. A context whose provider/dialect differs, or whose effective mapping for the entity
@@ -458,15 +476,16 @@ does: one vector per bucket, sequentially in the fixed bucket order including em
 never one flattened stream of rows. Streaming is not batched: like ordinary `AsAsyncEnumerable`,
 it executes one bucket at a time on that bucket's current connection and yields its vector
 before moving to the next bucket, so stopping an enumeration early does not run the buckets it
-never reached. The count and existence shapes are built at their first use through the
-handle and reused while they stay compatible — preparing the fan-out does not build shapes for
+never reached. The count, existence, first and single shapes are built at their first use through
+the handle and reused while they stay compatible — preparing the fan-out does not build shapes for
 terminals that are never called. Ownership is re-resolved on every invocation, so when a bucket's
 owner changes between runs the same handle regroups the buckets by their current connections
 without re-preparing. Concurrent calls through separate compatible contexts may overlap; each
 call applies its own values, routing and access checks. The prepared surface currently exposes
 the buffered list (`ToList`/`ToListAsync`), its array form (`ToArray`/`ToArrayAsync`), count
 (`Count`/`CountAsync`), existence (`Any`/`AnyAsync`) and streaming (`AsAsyncEnumerable`)
-terminals on both facades; the other terminals stay on the immediate `ShardQuery` API.
+terminals on both facades, plus `First` and `Single` on the entity facade; the other terminals
+stay on the immediate `ShardQuery` API.
 
 ### Read selected buckets or run a manual variant batch
 
