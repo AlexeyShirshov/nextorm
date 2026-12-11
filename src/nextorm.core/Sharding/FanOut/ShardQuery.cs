@@ -143,6 +143,28 @@ public sealed class ShardQuery<TEntity>
     public TEntity[] Single() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
         static query => query.Single(), static (context, query) => context.PrepareTerminal(query.ToParentCommand(), CancellationToken.None, null),
         static (context, plan, grant) => context.ReadAuthorizedSingle(plan, grant));
+
+    /// <summary>Prepares this fan-out for repeated buffered execution through compatible contexts.</summary>
+    /// <returns>
+    /// A prepared fan-out over the same fixed ordered bucket set. Preparation freezes the query shape
+    /// and the bucket sequence, not the preparing context: each execution resolves current routing
+    /// through the context it is handed and binds its own positional values
+    /// (<c>SqlFunctions.Parameter(index)</c> placeholders) to every bucket.
+    /// </returns>
+    public PreparedShardQuery<TEntity> PrepareBuffered()
+    {
+        var context = (DataContext)_source.DataProvider;
+        var templates = new QueryCommand<TEntity>[_buckets.Count];
+        for (var i = 0; i < templates.Length; i++)
+            templates[i] = ShardQueryExecution.Scoped(_source, _buckets[i]).ToParentCommand();
+
+        return new PreparedShardQuery<TEntity>(new PreparedShardQueryCore<TEntity, TEntity>(
+            templates,
+            [.. _buckets],
+            _parallelism,
+            PlanDialectIdentity.For(context),
+            PreparedShardQueryCore<TEntity, TEntity>.MappingFingerprint(context)));
+    }
 }
 
 /// <summary>
@@ -253,4 +275,26 @@ public sealed class ShardQuery<TEntity, TResult>
     public bool[] Any() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
         static query => query.Any(), static (_, query) => EntityBuilderExtensions.PrepareAnyInvocation(query, [], CancellationToken.None),
         static (context, plan, grant) => context.ReadAuthorizedScalar(plan, grant));
+
+    /// <summary>Prepares this fan-out for repeated buffered execution through compatible contexts.</summary>
+    /// <returns>
+    /// A prepared fan-out over the same fixed ordered bucket set. Preparation freezes the query shape
+    /// and the bucket sequence, not the preparing context: each execution resolves current routing
+    /// through the context it is handed and binds its own positional values
+    /// (<c>SqlFunctions.Parameter(index)</c> placeholders) to every bucket.
+    /// </returns>
+    public PreparedShardQuery<TEntity, TResult> PrepareBuffered()
+    {
+        var context = (DataContext)_source.DataProvider;
+        var templates = new QueryCommand<TResult>[_buckets.Count];
+        for (var i = 0; i < templates.Length; i++)
+            templates[i] = ShardQueryExecution.Scoped(_source, _buckets[i]).Select(_selector);
+
+        return new PreparedShardQuery<TEntity, TResult>(new PreparedShardQueryCore<TEntity, TResult>(
+            templates,
+            [.. _buckets],
+            _parallelism,
+            PlanDialectIdentity.For(context),
+            PreparedShardQueryCore<TEntity, TResult>.MappingFingerprint(context)));
+    }
 }

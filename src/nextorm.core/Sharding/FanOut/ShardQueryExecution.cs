@@ -271,7 +271,7 @@ internal static class ShardQueryExecution
     internal static int DegreeOfParallelism(int? parallelism, int shardCount)
         => Math.Clamp(parallelism ?? shardCount, 1, Math.Max(1, shardCount));
 
-    private static List<List<(int Bucket, int Position)>> BucketsByShard(
+    internal static List<List<(int Bucket, int Position)>> BucketsByShard(
         IReadOnlyList<int> buckets,
         IReadOnlyDictionary<int, string> bucketOwners)
     {

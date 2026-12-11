@@ -413,6 +413,34 @@ Order[] first = context.From<Order>().AcrossBuckets().OrderBy(order => order.Id)
 result one vector at a time in bucket order, sequentially, so a large fan-out does not have to
 materialize every bucket at once.
 
+### Prepare the fan-out once and reuse it
+
+`PrepareBuffered()` freezes the query shape and the ordered bucket set of a buffered fan-out. The
+prepared handle does not keep the context that created it: execute it through any context with a
+compatible provider/dialect and an equivalent mapping for the entity, with fresh positional values
+on every call:
+
+```csharp
+var prepared = context.From<Order>()
+    .AcrossBuckets()
+    .Where(order => order.Total > SqlFunctions.Parameter<decimal>(0))
+    .Select(order => order.Total)
+    .PrepareBuffered();
+
+context.Dispose();
+
+List<decimal>[] rows = prepared.ToList(otherContext, 100m);          // one value set for every bucket
+List<decimal>[] more = await prepared.ToListAsync(otherContext, cancellationToken, 200m);
+```
+
+Results keep the supplied bucket order, including empty buckets, and the ordinary batching
+applies: on a batch-eligible shape each participating shard connection receives one send per
+invocation. A context whose provider/dialect differs, or whose effective mapping for the entity
+cannot be established as equivalent, is refused with `InvalidOperationException` before any SQL
+reaches a shard. This prepared surface currently exposes the buffered list terminal
+(`ToList`/`ToListAsync`) on both facades; the other terminals stay on the immediate `ShardQuery`
+API.
+
 ### Read selected buckets or run a manual variant batch
 
 Use a SQLite context for these calls. If buckets 3 and 5 resolve to one connection, select just
