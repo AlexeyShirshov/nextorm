@@ -133,6 +133,10 @@ public partial class QueryCommand
         dst.OuterRegistry = OuterRegistry;
 
         dst.ResultType = ResultType;
+        // The type selection is shape: a clone that dropped it would materialize the source type under
+        // the target result type and silently lose the cast/skip semantics.
+        dst.TypeSelectionKind = TypeSelectionKind;
+        dst.TypeSelectionSourceType = TypeSelectionSourceType;
         dst.Paging = Paging;
         // The terminal flags participate in the plan key (QueryPlanEqualityComparer), so the cached
         // clone must carry them like the outer references; otherwise GetCacheVersion's Debug.Assert

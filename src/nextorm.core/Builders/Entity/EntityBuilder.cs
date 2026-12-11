@@ -728,6 +728,37 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         return SelectCore(exp);
     }
     /// <summary>
+    /// Builds the command for this builder and applies the engine <c>OfType</c> type selection:
+    /// exactly the non-NULL elements assignable to <typeparamref name="TSelect"/> are kept. See
+    /// <see cref="QueryCommand{TResult}.OfType{TSelect}"/> for the expressible shapes and the typed
+    /// refusal a narrowing derived target receives.
+    /// </summary>
+    /// <typeparam name="TSelect">The type an element must be assignable to in order to be kept.</typeparam>
+    /// <returns>The command producing <typeparamref name="TSelect"/> rows.</returns>
+    public QueryCommand<TSelect> OfType<TSelect>()
+    {
+        EnsureNoJoinIntos(nameof(OfType));
+        EnsureNoEagerLoadState(nameof(OfType));
+
+        return ToCommand().OfType<TSelect>();
+    }
+    /// <summary>
+    /// Builds the command for this builder and applies the engine <c>Cast</c> type selection: every
+    /// element is converted to <typeparamref name="TSelect"/>, and an incompatible element (or a NULL
+    /// the target cannot represent) fails the enumeration. See
+    /// <see cref="QueryCommand{TResult}.Cast{TSelect}"/> for the expressible shapes and the typed
+    /// refusal a narrowing derived target receives.
+    /// </summary>
+    /// <typeparam name="TSelect">The type every element is converted to.</typeparam>
+    /// <returns>The command producing <typeparamref name="TSelect"/> rows.</returns>
+    public QueryCommand<TSelect> Cast<TSelect>()
+    {
+        EnsureNoJoinIntos(nameof(Cast));
+        EnsureNoEagerLoadState(nameof(Cast));
+
+        return ToCommand().Cast<TSelect>();
+    }
+    /// <summary>
     /// Builds the projection command without the public composition guards.
     /// </summary>
     /// <typeparam name="TResult">The projection type.</typeparam>
@@ -940,6 +971,16 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
 
         cmd.From = ResolveSource();
 
+        // Composing over a derived source that carries a type selection keeps that selection: the
+        // produced command materializes the selection's source rows and converts them, so a Where (or
+        // other builder composition) over Cast<int>() still fails exactly where the plain cast does.
+        if (_query is { TypeSelectionKind: not TypeSelectionKind.None } selection
+            && selection.ResultType == typeof(TEntity))
+        {
+            cmd.TypeSelectionKind = selection.TypeSelectionKind;
+            cmd.TypeSelectionSourceType = selection.TypeSelectionSourceType;
+        }
+
         if (Ctes is not null)
             cmd.Ctes = Ctes;
 
@@ -956,6 +997,28 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
 
     // }
 
+    private static Expression<Func<TEntity, bool>> WithCastNullPassThrough(Expression<Func<TEntity, bool>> condition)
+    {
+        var parameter = condition.Parameters[0];
+        Expression nullTest;
+        if (typeof(TEntity).IsValueType)
+        {
+            if (Nullable.GetUnderlyingType(typeof(TEntity)) is not null)
+                return condition;
+
+            var nullableType = typeof(Nullable<>).MakeGenericType(typeof(TEntity));
+            nullTest = Expression.Equal(
+                Expression.Convert(parameter, nullableType),
+                Expression.Constant(null, nullableType));
+        }
+        else
+        {
+            nullTest = Expression.Equal(parameter, Expression.Constant(null, typeof(TEntity)));
+        }
+
+        return Expression.Lambda<Func<TEntity, bool>>(Expression.OrElse(condition.Body, nullTest), parameter);
+    }
+
     /// <summary>
     /// Adds <paramref name="condition"/> to the WHERE clause. A repeated call combines the predicates
     /// with <c>and</c>. Returns a new builder; the current one is unchanged.
@@ -965,6 +1028,12 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     public EntityBuilder<TEntity> Where(Expression<Func<TEntity, bool>> condition)
     {
         var b = Clone();
+        // A predicate over a Cast selection that fails on NULL elements must not discard those rows in
+        // SQL: the row passes through (predicate OR element IS NULL) so the cast failure still surfaces
+        // from the materializer, exactly as it does without the predicate.
+        if (_query is { } derived && derived.CastCanFailOnNullElements && condition is not null)
+            condition = WithCastNullPassThrough(condition);
+
         if (_condition is not null && condition is not null)
         {
             var replVisitor = new ReplaceParameterExpressionVisitor(_condition.Parameters[0]);

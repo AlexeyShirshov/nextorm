@@ -48,6 +48,12 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
     private static readonly MethodInfo LongCountPredicateDefinition =
         ((MethodCallExpression)((Expression<Func<IQueryable<TEntity>, long>>)
             (rows => Queryable.LongCount(rows, row => true))).Body).Method.GetGenericMethodDefinition();
+    private static readonly MethodInfo OfTypeDefinition =
+        ((MethodCallExpression)((Expression<Func<IQueryable<TEntity>, IQueryable<TEntity>>>)
+            (rows => Queryable.OfType<TEntity>(rows))).Body).Method.GetGenericMethodDefinition();
+    private static readonly MethodInfo CastDefinition =
+        ((MethodCallExpression)((Expression<Func<IQueryable<TEntity>, IQueryable<TEntity>>>)
+            (rows => Queryable.Cast<TEntity>(rows))).Body).Method.GetGenericMethodDefinition();
 
     private readonly EntityBuilder<TEntity> _source;
     private readonly QueryCommand<TEntity>? _rootCommand;
@@ -212,6 +218,11 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
     private static TScalar CountCommand<TResult, TScalar>(
         QueryCommand<TResult> command, Expression<Func<TResult, bool>>? predicate = null)
     {
+        // A count does not materialize rows, so a statically incompatible Cast would otherwise be
+        // counted instead of failing; surface the cast failure the materializer would throw.
+        if (command.IncompatibleCastFailure() is { } failure)
+            throw failure;
+
         var context = command.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
         var source = context.From(WithoutPresentationOrder(command));
         if (predicate is not null)
@@ -243,7 +254,8 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             + "or after non-indexed Queryable.Where operators on that root, optionally followed by Distinct, ordering, or paging.");
 
     private static bool IsCommand(MethodCallExpression call) =>
-        IsOperator(call, SelectDefinition) || IsOperator(call, DistinctDefinition) || IsCountBy(call) || IsDistinctBy(call) || IsOrdering(call)
+        IsOperator(call, SelectDefinition) || IsOperator(call, OfTypeDefinition) || IsOperator(call, CastDefinition)
+        || IsOperator(call, DistinctDefinition) || IsCountBy(call) || IsDistinctBy(call) || IsOrdering(call)
         || IsOperator(call, SkipDefinition) || IsOperator(call, TakeDefinition) || IsOperator(call, TakeRangeDefinition)
         || IsOperator(call, WhereDefinition)
         || IsJoin(call) || IsGroupResult(call)
@@ -271,7 +283,24 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         if (IsOperator(call, SelectManyResultDefinition))
             return types[2];
 
+        // Queryable.OfType/Cast take a non-generic IQueryable and a single generic argument: the
+        // selection target. The source element type rides on the input expression's type.
+        if (IsOperator(call, OfTypeDefinition) || IsOperator(call, CastDefinition))
+            return types[0];
+
         return types[IsOperator(call, SelectDefinition) || IsOperator(call, SelectManyDefinition) ? 1 : 0];
+    }
+
+    private static Type GetQueryableElementType(Type queryableType)
+    {
+        if (queryableType.IsGenericType)
+        {
+            var definition = queryableType.GetGenericTypeDefinition();
+            if (definition == typeof(IQueryable<>) || definition == typeof(IOrderedQueryable<>))
+                return queryableType.GetGenericArguments()[0];
+        }
+
+        throw UnsupportedShape();
     }
 
     private static bool IsOperator(MethodCallExpression call, MethodInfo definition) =>
@@ -324,6 +353,9 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             isEmpty = false;
             return TranslateCollection<TResult>(groupJoin);
         }
+
+        if (IsOperator(call, OfTypeDefinition) || IsOperator(call, CastDefinition))
+            return TranslateTypeSelection<TResult>(call, out isEmpty);
 
         if (IsOperator(call, WhereDefinition))
             return TranslateProjectedFilter<TResult>(call, out isEmpty);
@@ -457,6 +489,57 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         }
 
         return command.ToEnumerable().GetEnumerator();
+    }
+
+    // Native Queryable.OfType/Cast map onto the engine type selection once the engine backs the shape;
+    // inexpressible shapes (a narrowing derived target) surface the engine's typed refusal, never a
+    // provider-side identity rewrite. The operators take a non-generic IQueryable with a single generic
+    // argument (the target, == TResult); the source element type is the input expression's element
+    // type, and the source command is translated in that type.
+    private QueryCommand<TResult> TranslateTypeSelection<TResult>(MethodCallExpression call, out bool isEmpty)
+    {
+        var types = call.Method.GetGenericArguments();
+        if (types.Length != 1 || types[0] != typeof(TResult))
+            throw UnsupportedShape();
+
+        var sourceType = GetQueryableElementType(call.Arguments[0].Type);
+        var ofType = IsOperator(call, OfTypeDefinition);
+        var translate = TranslateTypeSelectionFromSourceMethod.MakeGenericMethod(sourceType, typeof(TResult));
+        var args = new object?[] { call, ofType, false };
+        try
+        {
+            var result = (QueryCommand<TResult>)translate.Invoke(this, args)!;
+            isEmpty = (bool)args[2]!;
+            return result;
+        }
+        catch (TargetInvocationException invocation) when (invocation.InnerException is not null)
+        {
+            // The engine's typed refusal must reach the caller as itself, not reflection-wrapped.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(invocation.InnerException).Throw();
+            throw;
+        }
+    }
+
+    private static readonly MethodInfo TranslateTypeSelectionFromSourceMethod =
+        typeof(NextormQueryProvider<TEntity>).GetMethod(nameof(TranslateTypeSelectionFromSource),
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    private QueryCommand<TResult> TranslateTypeSelectionFromSource<TSource, TResult>(
+        MethodCallExpression call, bool ofType, out bool isEmpty)
+    {
+        var source = TranslateCommandSource<TSource>(call.Arguments[0], out isEmpty);
+        if (isEmpty)
+        {
+            // The source is known to produce no rows; the selection over it is empty-valued (an
+            // incompatible Cast over zero rows does not fail), so materialize the emptiness into the
+            // shape instead of carrying the provider-only flag onto the selection command.
+            var context = source.DataContext ?? throw new InvalidOperationException("The NextORM query has no data context.");
+            var empty = context.From(source).Where(static _ => false).ToCommand();
+            isEmpty = false;
+            return ofType ? empty.OfType<TResult>() : empty.Cast<TResult>();
+        }
+
+        return ofType ? source.OfType<TResult>() : source.Cast<TResult>();
     }
 
     private QueryCommand<TResult> TranslateProjectedFilter<TResult>(MethodCallExpression call, out bool isEmpty)

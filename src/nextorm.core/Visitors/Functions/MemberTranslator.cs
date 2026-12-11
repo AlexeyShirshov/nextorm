@@ -1126,6 +1126,17 @@ internal static class MemberTranslator
     /// the parameter would emit no SQL and produce a malformed expression (<c>( + 1)</c>). A multi-column
     /// or non-projection source is left to the default parameter handling.
     /// </summary>
+    private static bool IsScalarSourceColumnTypeMatch(Type columnType, Type nodeType)
+    {
+        if (columnType == nodeType)
+            return true;
+
+        var columnUnderlying = Nullable.GetUnderlyingType(columnType) ?? columnType;
+        var nodeUnderlying = Nullable.GetUnderlyingType(nodeType) ?? nodeType;
+        return columnUnderlying == nodeUnderlying
+            && (Nullable.GetUnderlyingType(columnType) is not null || Nullable.GetUnderlyingType(nodeType) is not null);
+    }
+
     /// <returns><see langword="true"/> when the parameter was rendered as the scalar source's column.</returns>
     internal static bool TryVisitScalarSourceParameter(BaseExpressionVisitor visitor, ParameterExpression node)
     {
@@ -1136,9 +1147,12 @@ internal static class MemberTranslator
                 ?? visitor.ColumnsProvider.FindQueryCommand(node.Type, visitor.IncludeNestedSources);
 
         // Only a projection source (a command registered as a column shape) with exactly one readable
-        // column whose type is the row type itself can stand for the bare parameter.
+        // column whose type is the row type itself can stand for the bare parameter. A scalar cast
+        // selection (int? -> int) registers the command under its target type while the column keeps
+        // the source type, so a nullable/non-nullable pair over the same underlying scalar type also
+        // matches; every other type pair keeps the exact-match rule.
         if (source is not { Index: var index, Command: { SelectList: [var column] } shape }
-            || column.PropertyType != node.Type)
+            || !IsScalarSourceColumnTypeMatch(column.PropertyType, node.Type))
             return false;
 
         var name = column.PropertyName ?? column.OutputName;

@@ -22,7 +22,11 @@ public partial class QueryCommand
         // a discriminator so a boxed prepared command (DbPreparedQueryCommand<object>) can never be
         // retrieved by the typed path (which keys with the bare typeof(TResult) hash) or vice versa.
         if (!dontCalculateHash && ResultType is { } resultType)
-            ResultPlanHash = HashCode.Combine(resultType.GetHashCode(), BoxedResultPlanSalt);
+        {
+            ResultPlanHash = TypeSelectionKind == TypeSelectionKind.None
+                ? HashCode.Combine(resultType.GetHashCode(), BoxedResultPlanSalt)
+                : HashCode.Combine(resultType.GetHashCode(), BoxedResultPlanSalt, TypeSelectionKind, TypeSelectionSourceType);
+        }
     }
 
     private const int BoxedResultPlanSalt = 0x2E8BA5F3;

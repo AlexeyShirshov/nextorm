@@ -7,6 +7,22 @@ using System.Runtime.CompilerServices;
 namespace NextORM.Core;
 
 /// <summary>
+/// The engine type-selection operator carried by a <see cref="QueryCommand"/>: the
+/// <c>OfType</c>/<c>Cast</c> selection applied through
+/// <see cref="QueryCommand{TResult}.OfType{TSelect}"/> /
+/// <see cref="QueryCommand{TResult}.Cast{TSelect}"/> (and the native LINQ operators mapped onto them).
+/// </summary>
+internal enum TypeSelectionKind
+{
+    /// <summary>No type selection; the command materializes its declared result type.</summary>
+    None = 0,
+    /// <summary><c>OfType</c> semantics: keep exactly the non-NULL elements assignable to the target.</summary>
+    OfType = 1,
+    /// <summary><c>Cast</c> semantics: every element is converted; an incompatible element fails.</summary>
+    Cast = 2,
+}
+
+/// <summary>
 /// A stack-only carrier for the projection-shape fields a fluent builder transfers into a new
 /// <see cref="QueryCommand"/>. It exists so the builder-to-command hot path does not materialise a
 /// <see cref="QueryDefinition"/> record (a heap allocation) just for the constructor to copy it out
@@ -168,6 +184,71 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// </summary>
     internal int WindowsPlanHash;
     internal Type? ResultType;
+    /// <summary>
+    /// The engine type-selection operator applied to this command by
+    /// <see cref="QueryCommand{TResult}.OfType{TSelect}"/> or
+    /// <see cref="QueryCommand{TResult}.Cast{TSelect}"/>, or <see cref="TypeSelectionKind.None"/> for an
+    /// ordinary command. The selection target is <see cref="ResultType"/>; the SQL shape stays the source
+    /// shape (statically decidable filtering is folded into the shape at selection time), and the row
+    /// materializer builds <see cref="TypeSelectionSourceType"/> rows and converts each one, so a widened
+    /// row keeps its source runtime type.
+    /// </summary>
+    internal TypeSelectionKind TypeSelectionKind;
+    /// <summary>
+    /// The element type rows are materialized as before the type selection converts them, or
+    /// <c>null</c> when <see cref="TypeSelectionKind"/> is <see cref="TypeSelectionKind.None"/>.
+    /// </summary>
+    internal Type? TypeSelectionSourceType;
+    /// <summary>
+    /// The cache-key discriminator for the type selection: <c>OfType|SourceFullName</c> or
+    /// <c>Cast|SourceFullName</c>, or <c>null</c> for an ordinary command. Folded into the plan and
+    /// row-mapper keys so a selection never reuses a plain command's cached plan or mapper.
+    /// </summary>
+    internal string? TypeSelectionKey => TypeSelectionKind switch
+    {
+        TypeSelectionKind.OfType => $"OfType|{TypeSelectionSourceType?.AssemblyQualifiedName}",
+        TypeSelectionKind.Cast => $"Cast|{TypeSelectionSourceType?.AssemblyQualifiedName}",
+        _ => null,
+    };
+    /// <summary>
+    /// Returns the cast failure a non-widening
+    /// <see cref="TypeSelectionKind.Cast"/> selection must surface from scalar terminals, or
+    /// <c>null</c> when this command's selection converts every source element by construction
+    /// (same-type or widening). Scalar terminals (count/existence) do not run the row materializer,
+    /// so they surface the failure through this check instead of silently counting rows the cast
+    /// would reject.
+    /// </summary>
+    internal Exception? IncompatibleCastFailure()
+    {
+        if (TypeSelectionKind != TypeSelectionKind.Cast || TypeSelectionSourceType is not { } source || ResultType is not { } target)
+            return null;
+
+        if (target.IsAssignableFrom(source))
+            return null;
+
+        // A cast that can fail on a NULL element surfaces that NULL failure (a NullReferenceException,
+        // as the materializer's conversion does); a statically incompatible cast surfaces the
+        // InvalidCastException instead.
+        return CastCanFailOnNullElements
+            ? new NullReferenceException(
+                $"Cannot cast a null element of type '{source}' to the non-nullable type '{target}'.")
+            : new InvalidCastException(
+                $"Cannot cast elements of type '{source}' to type '{target}': the source element type is incompatible with the cast target.");
+    }
+    /// <summary>
+    /// True when this command's <c>Cast</c> selection fails on a NULL source element: the target is a
+    /// non-nullable value type and the source element type can carry NULLs. A downstream SQL predicate
+    /// must let such rows reach the materializer (an <c>OR element IS NULL</c> pass-through) instead of
+    /// discarding them in SQL, so the CLR cast failure surfaces exactly as it does without the predicate.
+    /// </summary>
+    internal bool CastCanFailOnNullElements =>
+        TypeSelectionKind == TypeSelectionKind.Cast
+        && TypeSelectionSourceType is { } sourceType
+        && ResultType is { } targetType
+        && targetType.IsValueType
+        && Nullable.GetUnderlyingType(targetType) is null
+        && (Nullable.GetUnderlyingType(sourceType) is not null
+            || (!sourceType.IsValueType && RawMapperFactory.IsScalarType(sourceType)));
     /// <summary>
     /// The real projection type carried by a boxed wrapper command. A non-generic command is executed
     /// through a <see cref="QueryCommand{TResult}"/> wrapper closed over <see cref="object"/>; that wrapper's
@@ -414,6 +495,8 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         _joins = forCache ? CloneForCache(source._joins) : CloneJoinArray(source._joins);
         Paging = source.Paging;
         _sorting = forCache ? CloneJoinArray(source._sorting) : source._sorting;
+        TypeSelectionKind = source.TypeSelectionKind;
+        TypeSelectionSourceType = source.TypeSelectionSourceType;
         _groupExp = forCache ? null : source._groupExp;
         _having = source._having;
         Logger = forCache ? null : source.Logger;

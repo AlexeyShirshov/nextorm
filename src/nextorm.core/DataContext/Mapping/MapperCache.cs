@@ -9,7 +9,8 @@ namespace NextORM.Core;
 /// </summary>
 internal readonly record struct MapperCacheKey(
     Type ProviderType, Type ResultType, string Sql, MapperColumnShape Columns, bool OneColumn, bool Streaming,
-    bool Boxed = false, Type? EntityType = null, object? Dialect = null, PlanMappingIdentity Mapping = default);
+    bool Boxed = false, Type? EntityType = null, object? Dialect = null, PlanMappingIdentity Mapping = default,
+    string? TypeSelection = null);
 
 /// <summary>
 /// The record/composite shape a raw mapper was built for. <see cref="None"/> is every ordinary

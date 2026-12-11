@@ -18,7 +18,9 @@ for free: a base class can hold shared columns, and each concrete type maps to i
 What the engine does **not** do is interpret the hierarchy:
 
 * it has no discriminator column and no base/derived registration;
-* it never switches the materialised CLR type at runtime;
+* it never switches the materialised CLR type from row data — there is no discriminator-driven
+  runtime switch, so a narrowing selection to a derived type is refused (see
+  [Type selection](#reading-a-mixed-list));
 * it never unions the tables of concrete types for a base-typed query;
 * it does not create tables, views, foreign keys or check constraints.
 
@@ -182,8 +184,10 @@ Use these rules when mapping each concrete type:
   or use `virtual`/`override` if you really need to change its behavior.
 * Only public **writable** properties are columns. A computed getter on the base is ordinary C# and is
   not mapped; declare columns as properties with a setter.
-* Reading is per type. There is no `OfType<T>()` and no base-typed query that returns a mix of
-  `StandardOrder` and `ExpressOrder` — see [Reading a mixed list](#reading-a-mixed-list).
+* Reading is per type. `OfType<T>()`/`Cast<T>()` exist as static type selection over the declared
+  source type (same type, widening to a base type, or a statically incompatible target), but there
+  is no base-typed query that returns a mix of `StandardOrder` and `ExpressOrder` — see
+  [Reading a mixed list](#reading-a-mixed-list).
 * Schema evolution is manual: adding a base column means altering every concrete table.
 
 ## A shared base table (TPT by hand)
@@ -302,6 +306,46 @@ keys: use it for storage and projection, not for SQL predicates.
 
 There is no automatic polymorphic read: a base-typed query does not return runtime subtypes. Choose one
 of the following.
+
+### Select with `OfType`/`Cast` where the source type is already known
+
+`OfType<TResult>()` and `Cast<TResult>()` are engine operations on the builder and on
+`QueryCommand<TResult>`, and native LINQ `Queryable.OfType`/`Queryable.Cast` map onto them. They
+reinterpret the **statically declared** source element type; they never read a discriminator from a
+row:
+
+* a same-type or widening selection (for example `Employee` → `Person`, or `Person` → `object`)
+  executes through the source query — a widened row keeps its source runtime type and columns;
+* `OfType` keeps exactly the non-NULL elements assignable to the target, so a scalar selection adds
+  an element `IS NOT NULL` filter in SQL, and a statically incompatible target (`Person` → `string`)
+  yields no rows;
+* `Cast` retains every compatible element (NULL stays NULL when the target accepts it) and fails the
+  enumeration with the CLR cast failure on an incompatible element or a NULL the target cannot
+  represent — it never filters or coerces;
+* a narrowing selection to a derived type (`Person` → `Employee`) is refused with
+  `NotSupportedException` naming the missing discriminator/subtype-union mapping, because the
+  `Person` mapping cannot identify which rows are employees. Query the derived type's own table
+  instead;
+* projecting the element as `object` over one concrete column type
+  (`Select(p => (object)p.Name)`) still supports `OfType`: the selection runs over the concrete
+  projected type. An element whose concrete type the projection does not determine (for example a
+  conditional `object` projection over branches of different types) is refused, because an
+  object-typed conditional projection does not translate to a SQL column today — even the plain
+  projection renders invalid SQL — so neither its null test nor its per-row assignability can be
+  folded into the derived source. A homogeneous conditional projected in its concrete type
+  (`Select(p => p.Name != null ? p.Name : p.OtherName)`) works like any concrete projection;
+* selections chain where the fold preserves semantics: a second selection to the same type is the
+  identity (`OfType<Person>().Cast<Person>()` keeps every row), `OfType` followed by `Cast` keeps
+  the `OfType` filter, a widening `Cast` sequence folds into one, and a widening `Cast` followed
+  by `OfType` executes over the source rows' runtime types (no rows for an incompatible target).
+  A chain that would skip elements or convert again after a cast failure has already been decided
+  is refused with that ordering limitation named;
+* a `Where` after a scalar `Cast` that can fail on NULL (for example `Cast<int>()` over a nullable
+  score) does not hide the failure: NULL rows pass through the SQL predicate to the materializer,
+  so enumeration fails with the CLR cast failure unless NULLs were excluded upstream.
+
+Type selection composes with `Where`, `OrderBy` and `Select` before and after it. It is backed by
+SQL providers only; the in-memory provider refuses it.
 
 ### Query each type and merge in memory
 
