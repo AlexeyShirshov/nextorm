@@ -132,3 +132,10 @@ NextORM.Core.EntityBuilder<TEntity>.Cast<TSelect>() -> NextORM.Core.QueryCommand
 NextORM.Core.EntityBuilder<TEntity>.OfType<TSelect>() -> NextORM.Core.QueryCommand<TSelect>!
 NextORM.Core.QueryCommand<TResult>.Cast<TSelect>() -> NextORM.Core.QueryCommand<TSelect>!
 NextORM.Core.QueryCommand<TResult>.OfType<TSelect>() -> NextORM.Core.QueryCommand<TSelect>!
+NextORM.Core.ColumnDefaultAttribute
+NextORM.Core.ColumnDefaultAttribute.ColumnDefaultAttribute(string! expression) -> void
+NextORM.Core.ColumnDefaultAttribute.Expression.get -> string!
+NextORM.Core.EntityPropertyBuilder<T>.ColumnDefault(string! expression) -> NextORM.Core.EntityPropertyBuilder<T>!
+NextORM.Core.EntityPropertyDescriptor.DefaultExpression.get -> string?
+NextORM.Core.EntityPropertyDescriptor.DefaultExpression.init -> void
+NextORM.Core.IPropertyMetadata.DefaultExpression.get -> string?

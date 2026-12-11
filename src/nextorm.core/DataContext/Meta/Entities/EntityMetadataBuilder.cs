@@ -380,6 +380,7 @@ public class EntityMetadataBuilder<T>
             var generatedAttr = prop.GetCustomAttribute<DatabaseGeneratedAttribute>(true) ?? intProp?.GetCustomAttribute<DatabaseGeneratedAttribute>(true);
             var durationAttr = prop.GetCustomAttribute<DurationAttribute>(true) ?? intProp?.GetCustomAttribute<DurationAttribute>(true);
             var collationAttr = prop.GetCustomAttribute<CollationAttribute>(true) ?? intProp?.GetCustomAttribute<CollationAttribute>(true);
+            var columnDefaultAttr = prop.GetCustomAttribute<ColumnDefaultAttribute>(true) ?? intProp?.GetCustomAttribute<ColumnDefaultAttribute>(true);
             var decimalPrecisionAttr = prop.GetCustomAttribute<DecimalPrecisionAttribute>(true) ?? intProp?.GetCustomAttribute<DecimalPrecisionAttribute>(true);
             var valueConverterAttr = prop.GetCustomAttribute<ValueConverterAttribute>(true) ?? intProp?.GetCustomAttribute<ValueConverterAttribute>(true);
             var jsonColumnAttr = prop.GetCustomAttribute<JsonColumnAttribute>(true) ?? intProp?.GetCustomAttribute<JsonColumnAttribute>(true);
@@ -427,6 +428,7 @@ public class EntityMetadataBuilder<T>
                 DecimalPrecision = decimalPrecisionAttr?.Precision,
                 DecimalScale = decimalPrecisionAttr?.Scale,
                 Collation = collationAttr?.Name,
+                DefaultExpression = columnDefaultAttr?.Expression,
                 Converter = converter,
                 RangeColumns = rangeColumnsAttr?.ToMetadata(),
             });
