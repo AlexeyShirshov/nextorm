@@ -350,7 +350,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             // Reapply the input's value ordering so composition can bind the sort key
             // across another derived source without exposing the row number.
             Expression<Func<RangeRow<TResult>, object?>> value = row => row.Value;
-            result.SetSorting([new Sorting(value, sorting[0].NullsPosition) { Direction = sorting[0].Direction }]);
+            result.SetSorting([new Sorting(value, sorting[0].NullsPosition, sorting[0].Comparison) { Direction = sorting[0].Direction }]);
         }
         else
         {

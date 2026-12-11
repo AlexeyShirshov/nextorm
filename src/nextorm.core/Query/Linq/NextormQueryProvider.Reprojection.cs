@@ -31,7 +31,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             if (key is null)
                 return null;
 
-            rebound[i] = new Sorting(key, sorting[i].NullsPosition) { Direction = sorting[i].Direction };
+            rebound[i] = new Sorting(key, sorting[i].NullsPosition, sorting[i].Comparison) { Direction = sorting[i].Direction };
         }
 
         return rebound;

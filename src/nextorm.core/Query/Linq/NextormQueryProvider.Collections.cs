@@ -99,7 +99,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             {
                 var key = (LambdaExpression)sort.SortExpression!;
                 var body = JoinIntoSpecHelpers.ReplaceParameter(key.Body, key.Parameters[0], projection.Body);
-                return new Sorting(Expression.Lambda(body, projection.Parameters), sort.NullsPosition)
+                return new Sorting(Expression.Lambda(body, projection.Parameters), sort.NullsPosition, sort.Comparison)
                     { Direction = sort.Direction };
             }).ToArray());
         }
@@ -1037,7 +1037,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
             if (!SemanticExpressionEqualityComparer.Instance.Equals(BindCollectionSortKey(sort, projection.Parameters[0]), projection.Body))
                 return null;
 
-            rebound[i] = new Sorting(scalar, sort.NullsPosition) { Direction = sort.Direction };
+            rebound[i] = new Sorting(scalar, sort.NullsPosition, sort.Comparison) { Direction = sort.Direction };
         }
 
         return rebound;
@@ -1135,7 +1135,7 @@ internal sealed partial class NextormQueryProvider<TEntity>
     {
         var key = (LambdaExpression)sort.SortExpression!;
         return new Sorting(Expression.Lambda(
-            JoinIntoSpecHelpers.ReplaceParameter(key.Body, key.Parameters[0], item), pair), sort.NullsPosition)
+            JoinIntoSpecHelpers.ReplaceParameter(key.Body, key.Parameters[0], item), pair), sort.NullsPosition, sort.Comparison)
             { Direction = sort.Direction };
     }
 

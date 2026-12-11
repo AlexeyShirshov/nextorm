@@ -101,6 +101,9 @@ public class PlanKeyUniquenessTests
         yield return ("orderby-int", ctx => Row(E(ctx).OrderBy(x => x.Int)));
         yield return ("orderby-col0", ctx => Row(E(ctx).OrderBy(1)));
         yield return ("orderby-col1", ctx => Row(E(ctx).OrderBy(2)));
+        yield return ("orderby-string", ctx => Row(E(ctx).OrderBy(x => x.String)));
+        yield return ("orderby-string-ordinal", ctx => Row(E(ctx).OrderBy(x => x.String, SortComparison.Ordinal)));
+        yield return ("orderby-string-ordinal-ignore-case", ctx => Row(E(ctx).OrderBy(x => x.String, SortComparison.OrdinalIgnoreCase)));
 
         // Paging
         yield return ("limit", ctx => Row(E(ctx).Limit(3)));
@@ -121,6 +124,8 @@ public class PlanKeyUniquenessTests
         yield return ("window-other", ctx => Row(E(ctx).Window("v", orderBy: [E(ctx).Asc(x => x.Id)])));
         yield return ("window-desc", ctx => Row(E(ctx).Window("w", orderBy: [E(ctx).Desc(x => x.Id)])));
         yield return ("window-frame", ctx => Row(E(ctx).Window("w", orderBy: [E(ctx).Asc(x => x.Id)], frame: WindowFrame.Groups(1, 1))));
+        yield return ("window-string", ctx => Row(E(ctx).Window("w", orderBy: [E(ctx).Asc(x => x.String)])));
+        yield return ("window-string-ordinal", ctx => Row(E(ctx).Window("w", orderBy: [E(ctx).Asc(x => x.String, SortComparison.Ordinal)])));
 
         // JOINs
         yield return ("join-inner", ctx => E(ctx).Join(ctx.From<ISimpleEntity>(), (a, b) => a.Id == b.Id)
@@ -528,6 +533,8 @@ public class PlanKeyUniquenessTests
         yield return ("cte", ctx => ctx.With("c", E(ctx).Select(x => new PKRow { Id = x.Id, Int = x.Int }))
             .From("c").Select(t => new PKRow { Id = t.GetNullableInt64("Id"), Int = t.GetNullableInt32("Int") }));
         yield return ("window", ctx => Row(E(ctx).Window("w", orderBy: [E(ctx).Asc(x => x.Id)])));
+        yield return ("orderby-string-ordinal", ctx => Row(E(ctx).OrderBy(x => x.String, SortComparison.Ordinal)));
+        yield return ("window-string-ordinal", ctx => Row(E(ctx).Window("w", orderBy: [E(ctx).Asc(x => x.String, SortComparison.Ordinal)])));
         yield return ("tvf", ctx => ctx.From(() => PkTvf.Rows()).Select(r => new PKRow { Id = r.Id, Int = r.Int }));
     }
 

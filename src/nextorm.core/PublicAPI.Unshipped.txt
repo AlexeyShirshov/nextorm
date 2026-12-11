@@ -78,3 +78,52 @@ NextORM.Core.NextormQueryableExtensions
 static NextORM.Core.NextormQueryableExtensions.AsQueryable<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! source) -> System.Linq.IQueryable<TEntity>!
 static NextORM.Core.NextormQueryableExtensions.AsQueryable<TResult>(this NextORM.Core.QueryCommand<TResult>! command) -> System.Linq.IQueryable<TResult>!
 static NextORM.Core.NextormQueryableExtensions.ToQueryCommand<TResult>(this System.Linq.IQueryable<TResult>! query) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.DeleteBuilder<TEntity>.OrderBy(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! key, NextORM.Core.SortComparison comparison) -> NextORM.Core.DeleteBuilder<TEntity>!
+NextORM.Core.DeleteBuilder<TEntity>.OrderByDescending(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! key, NextORM.Core.SortComparison comparison) -> NextORM.Core.DeleteBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.Asc(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! expression, NextORM.Core.SortComparison comparison) -> NextORM.Core.NamedWindowOrderKey!
+NextORM.Core.EntityBuilder<TEntity>.Desc(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! expression, NextORM.Core.SortComparison comparison) -> NextORM.Core.NamedWindowOrderKey!
+NextORM.Core.EntityBuilder<TEntity>.OrderBy(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.OrderBy(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp, NextORM.Core.OrderDirection direction, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.OrderBy(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.OrderBy(int columnIdx, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.OrderBy(int columnIdx, NextORM.Core.OrderDirection direction, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.OrderBy(int columnIdx, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.OrderByDescending(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.OrderByDescending(int columnIdx, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.ThenBy(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.ThenBy(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp, NextORM.Core.OrderDirection direction, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.ThenBy(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.ThenBy(int columnIdx, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.ThenBy(int columnIdx, NextORM.Core.OrderDirection direction, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.ThenBy(int columnIdx, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.ThenByDescending(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.ThenByDescending(int columnIdx, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.NamedWindowOrderKey.Comparison.get -> NextORM.Core.SortComparison
+NextORM.Core.QueryCommand<TResult>.OrderBy(System.Linq.Expressions.Expression<System.Func<TResult, object?>!>! orderExp, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.OrderBy(System.Linq.Expressions.Expression<System.Func<TResult, object?>!>! orderExp, NextORM.Core.OrderDirection direction, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.OrderBy(System.Linq.Expressions.Expression<System.Func<TResult, object?>!>! orderExp, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.OrderBy(int columnIndex, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.OrderBy(int columnIndex, NextORM.Core.OrderDirection direction, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.OrderBy(int columnIndex, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.OrderByDescending(System.Linq.Expressions.Expression<System.Func<TResult, object?>!>! orderExp, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.OrderByDescending(int columnIndex, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.ThenBy(System.Linq.Expressions.Expression<System.Func<TResult, object?>!>! orderExp, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.ThenBy(System.Linq.Expressions.Expression<System.Func<TResult, object?>!>! orderExp, NextORM.Core.OrderDirection direction, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.ThenBy(System.Linq.Expressions.Expression<System.Func<TResult, object?>!>! orderExp, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.ThenBy(int columnIndex, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.ThenBy(int columnIndex, NextORM.Core.OrderDirection direction, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.ThenBy(int columnIndex, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.ThenByDescending(System.Linq.Expressions.Expression<System.Func<TResult, object?>!>! orderExp, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.ThenByDescending(int columnIndex, NextORM.Core.SortComparison comparison) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.RepositoryExtensions.extension<TEntity>(NextORM.Core.IRepository<TEntity>!).OrderBy(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.SortComparison
+NextORM.Core.SortComparison.Default = 0 -> NextORM.Core.SortComparison
+NextORM.Core.SortComparison.Ordinal = 1 -> NextORM.Core.SortComparison
+NextORM.Core.SortComparison.OrdinalIgnoreCase = 2 -> NextORM.Core.SortComparison
+NextORM.Core.Sorting.Comparison.get -> NextORM.Core.SortComparison
+NextORM.Core.Sorting.Comparison.set -> void
+NextORM.Core.Sorting.Sorting(System.Linq.Expressions.Expression! expression, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> void
+NextORM.Core.Sorting.Sorting(int columnIdx, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> void
+static NextORM.Core.RepositoryExtensions.OrderBy<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! key, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+static NextORM.Core.RepositoryExtensions.OrderBy<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!
+static NextORM.Core.RepositoryExtensions.OrderByDescending<TEntity>(this NextORM.Core.IRepository<TEntity>! repository, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! key, NextORM.Core.SortComparison comparison) -> NextORM.Core.EntityBuilder<TEntity>!

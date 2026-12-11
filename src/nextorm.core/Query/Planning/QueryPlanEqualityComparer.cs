@@ -304,6 +304,7 @@ public sealed class QueryPlanEqualityComparer : IEqualityComparer<QueryCommand?>
             for (var o = 0; o < a.OrderBy.Count; o++)
             {
                 if (a.OrderBy[o].Direction != b.OrderBy[o].Direction) return false;
+                if (a.OrderBy[o].Comparison != b.OrderBy[o].Comparison) return false;
                 if (!_expComparer.Equals(a.OrderBy[o].Expression, b.OrderBy[o].Expression)) return false;
             }
 

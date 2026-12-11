@@ -29,6 +29,14 @@ public static partial class RepositoryExtensions
     public static EntityBuilder<TEntity> OrderByDescending<TEntity>(this IRepository<TEntity> repository, Expression<Func<TEntity, object?>> key) =>
         repository.Query().OrderByDescending(key);
 
+    /// <summary>Starts a query in ascending sort order with the given string comparison.</summary>
+    public static EntityBuilder<TEntity> OrderBy<TEntity>(this IRepository<TEntity> repository, Expression<Func<TEntity, object?>> key, SortComparison comparison) =>
+        repository.Query().OrderBy(key, comparison);
+
+    /// <summary>Starts a query in descending sort order with the given string comparison.</summary>
+    public static EntityBuilder<TEntity> OrderByDescending<TEntity>(this IRepository<TEntity> repository, Expression<Func<TEntity, object?>> key, SortComparison comparison) =>
+        repository.Query().OrderByDescending(key, comparison);
+
     /// <summary>Starts a query with a row limit.</summary>
     public static EntityBuilder<TEntity> Limit<TEntity>(this IRepository<TEntity> repository, int count) =>
         repository.Query().Limit(count);

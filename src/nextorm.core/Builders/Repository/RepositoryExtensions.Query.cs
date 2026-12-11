@@ -49,6 +49,11 @@ public static partial class RepositoryExtensions
             Expression<Func<TEntity, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition) =>
             repository.Query().OrderBy(orderExp, direction, nullsPosition);
 
+        /// <summary>Starts a query ordered by the given key, direction, null placement, and string comparison.</summary>
+        public EntityBuilder<TEntity> OrderBy(
+            Expression<Func<TEntity, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison) =>
+            repository.Query().OrderBy(orderExp, direction, nullsPosition, comparison);
+
         /// <summary>Starts a query ordered by a 1-based result column index.</summary>
         public EntityBuilder<TEntity> OrderBy(int columnIdx) => repository.Query().OrderBy(columnIdx);
 

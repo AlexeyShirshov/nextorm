@@ -3420,6 +3420,7 @@ public partial class QueryCommand
                             {
 
                                 sortingPlanHash = sortingPlanHash * 13 + sort.ColumnIndex.Value;
+                                sortingPlanHash = sortingPlanHash * 13 + (int)sort.Comparison;
                             }
                     }
                     else
@@ -4242,6 +4243,7 @@ public partial class QueryCommand
                     {
                         var key = window.OrderBy[o];
                         hash.Add((int)key.Direction);
+                        hash.Add((int)key.Comparison);
                         hash.Add(key.Expression, comparer);
                     }
 
@@ -4789,6 +4791,7 @@ public partial class QueryCommand
                 ref readonly var right = ref b[i];
                 if (left.Direction != right.Direction
                     || left.NullsPosition != right.NullsPosition
+                    || left.Comparison != right.Comparison
                     || left.ColumnIndex != right.ColumnIndex
                     || !exp.Equals(left.SortExpression, right.SortExpression))
                     return false;
@@ -4868,6 +4871,7 @@ public partial class QueryCommand
                 for (var o = 0; o < x.OrderBy.Count; o++)
                 {
                     if (x.OrderBy[o].Direction != y.OrderBy[o].Direction) return false;
+                    if (x.OrderBy[o].Comparison != y.OrderBy[o].Comparison) return false;
                     if (!exp.Equals(x.OrderBy[o].Expression, y.OrderBy[o].Expression)) return false;
                 }
 

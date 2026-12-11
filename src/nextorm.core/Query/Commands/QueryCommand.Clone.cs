@@ -563,7 +563,7 @@ public partial class QueryCommand
             for (var o = 0; o < orders.Length; o++)
             {
                 var key = window.OrderBy[o];
-                orders[o] = new NamedWindowOrderKey((LambdaExpression?)rewriter?.Visit(key.Expression) ?? key.Expression, key.Direction);
+                orders[o] = new NamedWindowOrderKey((LambdaExpression?)rewriter?.Visit(key.Expression) ?? key.Expression, key.Direction, key.Comparison);
             }
 
             result[i] = new WindowDefinition(window.Name, partitions, orders, window.Frame);

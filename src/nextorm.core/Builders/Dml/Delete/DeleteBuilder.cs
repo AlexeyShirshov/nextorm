@@ -37,6 +37,24 @@ public sealed class DeleteBuilder<TEntity>
         return this;
     }
 
+    /// <summary>Orders the rows considered for a bounded delete with the given string comparison.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public DeleteBuilder<TEntity> OrderBy(Expression<Func<TEntity, object?>> key, SortComparison comparison)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        _filter = FilterForOrdering().OrderBy(key, comparison);
+        return this;
+    }
+
+    /// <summary>Orders the rows considered for a bounded delete in descending order with the given string comparison.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public DeleteBuilder<TEntity> OrderByDescending(Expression<Func<TEntity, object?>> key, SortComparison comparison)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        _filter = FilterForOrdering().OrderByDescending(key, comparison);
+        return this;
+    }
+
     /// <summary>Sets the maximum number of rows eligible for deletion.</summary>
     public DeleteBuilder<TEntity> Limit(int limit)
     {

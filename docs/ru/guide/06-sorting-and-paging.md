@@ -312,6 +312,37 @@ Server.
 результата ячейка в ячейку. Он сравнивает компаратором CLR по умолчанию, поэтому строки подчиняются
 сравнению CLR (`Comparer<string>.Default`), а **не** коллации базы данных.
 
+## Сравнение строк для ключей сортировки
+
+Каждый ключ сортировки принимает явное сравнение строк через [`SortComparison`](xref:NextORM.Core.SortComparison) независимо от коллации замапленной колонки:
+
+| Член | Значение | Смысл |
+|---|---|---|
+| [`Default`](xref:NextORM.Core.SortComparison.Default) | `0` | сохранить умолчание провайдера/колонки и ничего дополнительно не генерировать (значение любого вызова без сравнения) |
+| [`Ordinal`](xref:NextORM.Core.SortComparison.Ordinal) | `1` | бинарное (по кодовым точкам) упорядочивание строк независимо от коллации колонки |
+| [`OrdinalIgnoreCase`](xref:NextORM.Core.SortComparison.OrdinalIgnoreCase) | `2` | бинарное упорядочивание строк со сворачиванием регистра независимо от коллации колонки |
+
+Сравнение задаётся на каждый ключ: ключи без явного сравнения сохраняют прежнее поведение по коллации, в том числе в смеси с явными ключами. Оно сочетается с `OrderDirection` и `NullsPosition`, а составной селектор применяет его к каждому развёрнутому ключу:
+
+```csharp
+var rows = await dataContext.From<SqliteSchema>()
+    .Where(row => row.Column4 != null)
+    .OrderBy(row => row.Column0, SortComparison.Ordinal)
+    .ThenBy(row => row.Column1, SortComparison.Ordinal)
+    .ToListAsync();
+```
+
+```sql
+-- SQLite
+order by type collate binary, name collate binary
+```
+
+Ключ отрисовывается через ординарную машинерию диалекта ([`MakeOrdinal`](xref:NextORM.Core.ISqlDialect.MakeOrdinal)): в SQLite `Ordinal` генерирует `k collate binary`, а `OrdinalIgnoreCase` — `lower(k) collate binary`; остальные провайдеры отрисовывают свою бинарную форму. Позиционный индекс выходной колонки (счёт с 1) сначала разрешается в выражение выбранной колонки, потому что позиционный ключ не может нести коллацию. Реверс в `Last()` сохраняет сравнение, а план-кэш разделяет умолчание, ordinal и ignore-case сортировки.
+
+Перегрузки со сравнением есть у [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1) (`OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending` по выражению или по индексу колонки, при необходимости с направлением и размещением null), у [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1) после `Select`, в стартовых методах репозитория, у билдера ограниченного удаления и у билдеров ключей `Asc`/`Desc` именованных окон. Неопределённое значение сравнения отклоняется с `ArgumentOutOfRangeException` (`comparison`).
+
+Правила fail-closed: провайдер, чей диалект не поддерживает сравнение ordinal ([`SupportsOrdinalComparison`](xref:NextORM.Core.ISqlDialect.SupportsOrdinalComparison) равен `false`), отклоняет явный ключ `Ordinal`/`OrdinalIgnoreCase` с `NotSupportedException`, а не отбрасывает его молча. Провайдер in-memory сравнивает строковые ключи по кодовым точкам (со сворачиванием регистра для `OrdinalIgnoreCase`) и отклоняет явное сравнение на нестроковом ключе с `NotSupportedException`.
+
 ## Limit By (ClickHouse)
 
 `LimitBy(limit, expr)` генерирует ClickHouse [`LIMIT n BY expr`](xref:NextORM.Core.ISqlDialect.LimitBy):

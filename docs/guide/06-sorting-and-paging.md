@@ -308,6 +308,37 @@ The in-memory provider honours the same explicit placement with the same semanti
 result oracle cell by cell. It compares with the CLR default comparer, so strings follow the CLR comparison
 (`Comparer<string>.Default`), **not** the database collation.
 
+## String comparison for ordering keys
+
+Every ordering key accepts an explicit string comparison through [`SortComparison`](xref:NextORM.Core.SortComparison), independent of the mapped column's collation:
+
+| Member | Value | Meaning |
+|---|---|---|
+| [`Default`](xref:NextORM.Core.SortComparison.Default) | `0` | keep the provider/column default ordering and emit nothing extra (the value of every call that passes no comparison) |
+| [`Ordinal`](xref:NextORM.Core.SortComparison.Ordinal) | `1` | binary (code-point) string ordering, regardless of the column collation |
+| [`OrdinalIgnoreCase`](xref:NextORM.Core.SortComparison.OrdinalIgnoreCase) | `2` | case-folded binary string ordering, regardless of the column collation |
+
+The comparison is per key: keys without an explicit comparison keep their existing collation behaviour, including when mixed with explicit keys. It combines with `OrderDirection` and `NullsPosition`, and a composite selector applies it to every expanded key:
+
+```csharp
+var rows = await dataContext.From<SqliteSchema>()
+    .Where(row => row.Column4 != null)
+    .OrderBy(row => row.Column0, SortComparison.Ordinal)
+    .ThenBy(row => row.Column1, SortComparison.Ordinal)
+    .ToListAsync();
+```
+
+```sql
+-- SQLite
+order by type collate binary, name collate binary
+```
+
+The key is rendered through the dialect's ordinal machinery ([`MakeOrdinal`](xref:NextORM.Core.ISqlDialect.MakeOrdinal)): on SQLite `Ordinal` emits `k collate binary` and `OrdinalIgnoreCase` emits `lower(k) collate binary`; other providers render their own binary form. A 1-based output-column index resolves to the selected column's expression first, because a positional key cannot carry a collation. `Last()` reversal preserves the comparison, and the plan cache separates default, ordinal and ignore-case sorts.
+
+The comparison overloads exist on [`EntityBuilder<TEntity>`](xref:NextORM.Core.EntityBuilder`1) (`OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending`, by expression or by column index, optionally with direction and null placement), on [`QueryCommand<TResult>`](xref:NextORM.Core.QueryCommand`1) after `Select`, as repository starters, on the bounded-delete builder, and on the named-window `Asc`/`Desc` key builders. An undefined comparison value is rejected with `ArgumentOutOfRangeException` (`comparison`).
+
+Fail-closed rules: a provider whose dialect does not support ordinal comparison ([`SupportsOrdinalComparison`](xref:NextORM.Core.ISqlDialect.SupportsOrdinalComparison) is `false`) rejects an explicit `Ordinal`/`OrdinalIgnoreCase` key with `NotSupportedException` instead of silently ignoring it. The in-memory provider compares string keys by code point (case-folded for `OrdinalIgnoreCase`) and refuses an explicit comparison on a non-string key with `NotSupportedException`.
+
 ## Limit By (ClickHouse)
 
 `LimitBy(limit, expr)` renders ClickHouse [`LIMIT n BY expr`](xref:NextORM.Core.ISqlDialect.LimitBy):

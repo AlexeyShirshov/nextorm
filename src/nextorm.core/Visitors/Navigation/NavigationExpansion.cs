@@ -287,7 +287,7 @@ internal static class NavigationExpansion
                 continue;
 
             result ??= (Sorting[])sorting.Clone();
-            var replacement = new Sorting(rewritten) { Direction = sort.Direction };
+            var replacement = new Sorting(in sort, rewritten, null);
             result[i] = replacement;
         }
 

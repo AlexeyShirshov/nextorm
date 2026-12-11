@@ -780,8 +780,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         {
             var sorting = _sorting[i];
             var flipped = sorting.ColumnIndex is int columnIndex
-                ? new Sorting(columnIndex, sorting.NullsPosition)
-                : new Sorting(sorting.SortExpression!, sorting.NullsPosition);
+                ? new Sorting(columnIndex, sorting.NullsPosition, sorting.Comparison)
+                : new Sorting(sorting.SortExpression!, sorting.NullsPosition, sorting.Comparison);
             flipped.Direction = sorting.Direction == OrderDirection.Asc ? OrderDirection.Desc : OrderDirection.Asc;
             // The reversed order must stay logically equivalent: flipping the direction flips which end
             // the NULL group occupies, so an explicit placement swaps too. Default stays Default (the
@@ -912,7 +912,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A new command carrying the added sort.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
     public QueryCommand<TResult> OrderBy(Expression<Func<TResult, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition)
-        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, nullsPosition);
+        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, nullsPosition, SortComparison.Default);
     /// <summary>
     /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
     /// descending direction and the requested NULL placement.
@@ -947,7 +947,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     {
         if (columnIndex < 1) throw new ArgumentException("Column index must be greater than zero", nameof(columnIndex));
 
-        return AppendOrdering(expression: null, columnIndex, direction, nullsPosition);
+        return AppendOrdering(expression: null, columnIndex, direction, nullsPosition, SortComparison.Default);
     }
     /// <summary>
     /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
@@ -1074,15 +1074,197 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> ThenByDescending(int columnIndex, NullsPosition nullsPosition)
         => OrderByDescending(columnIndex, nullsPosition);
     /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// ascending direction and the requested string comparison.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(Expression<Func<TResult, object?>> orderExp, SortComparison comparison)
+        => OrderBy(orderExp, OrderDirection.Asc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// given direction and the requested string comparison.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(Expression<Func<TResult, object?>> orderExp, OrderDirection direction, SortComparison comparison)
+        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// given direction, the requested NULL placement and the requested string comparison.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(Expression<Func<TResult, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+        => AppendOrdering(orderExp ?? throw new ArgumentNullException(nameof(orderExp)), null, direction, nullsPosition, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// descending direction and the requested string comparison.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public QueryCommand<TResult> OrderByDescending(Expression<Func<TResult, object?>> orderExp, SortComparison comparison)
+        => OrderBy(orderExp, OrderDirection.Desc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// ascending direction and the requested string comparison.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(int columnIndex, SortComparison comparison)
+        => OrderBy(columnIndex, OrderDirection.Asc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// given direction and the requested string comparison.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(int columnIndex, OrderDirection direction, SortComparison comparison)
+    {
+        if (columnIndex < 1) throw new ArgumentException("Column index must be greater than zero", nameof(columnIndex));
+
+        return AppendOrdering(expression: null, columnIndex, direction, NullsPosition.Default, comparison);
+    }
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// given direction, the requested NULL placement and the requested string comparison.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public QueryCommand<TResult> OrderBy(int columnIndex, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+    {
+        if (columnIndex < 1) throw new ArgumentException("Column index must be greater than zero", nameof(columnIndex));
+
+        return AppendOrdering(expression: null, columnIndex, direction, nullsPosition, comparison);
+    }
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// descending direction and the requested string comparison.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public QueryCommand<TResult> OrderByDescending(int columnIndex, SortComparison comparison)
+        => OrderBy(columnIndex, OrderDirection.Desc, NullsPosition.Default, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// ascending direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(Expression<Func<TResult, object?>> orderExp, SortComparison comparison)
+        => OrderBy(orderExp, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// given direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(Expression<Func<TResult, object?>> orderExp, OrderDirection direction, SortComparison comparison)
+        => OrderBy(orderExp, direction, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// given direction, the requested NULL placement and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(Expression<Func<TResult, object?>> orderExp, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+        => OrderBy(orderExp, direction, nullsPosition, comparison);
+    /// <summary>
+    /// Returns a clone of this command with <paramref name="orderExp"/> appended to its sort order in the
+    /// descending direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="orderExp">The key selector over the projected result.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public QueryCommand<TResult> ThenByDescending(Expression<Func<TResult, object?>> orderExp, SortComparison comparison)
+        => OrderByDescending(orderExp, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// ascending direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(int columnIndex, SortComparison comparison) => OrderBy(columnIndex, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// given direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(int columnIndex, OrderDirection direction, SortComparison comparison) => OrderBy(columnIndex, direction, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// given direction, the requested NULL placement and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="direction">The sort direction.</param>
+    /// <param name="nullsPosition">Where SQL <c>NULL</c> values are placed for this key.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member, or <paramref name="nullsPosition"/> is not a defined <see cref="NullsPosition"/> member.</exception>
+    public QueryCommand<TResult> ThenBy(int columnIndex, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
+        => OrderBy(columnIndex, direction, nullsPosition, comparison);
+    /// <summary>
+    /// Returns a clone of this command with the 1-based projected column appended to its sort order in the
+    /// descending direction and the requested string comparison. The key is appended after every existing key.
+    /// </summary>
+    /// <param name="columnIndex">The 1-based index of the projected column to sort by; must be greater than zero.</param>
+    /// <param name="comparison">The string comparison this key sorts by; <see cref="SortComparison.Default"/> keeps the provider default.</param>
+    /// <returns>A new command carrying the added sort.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="comparison"/> is not a defined <see cref="SortComparison"/> member.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public QueryCommand<TResult> ThenByDescending(int columnIndex, SortComparison comparison)
+        => OrderByDescending(columnIndex, comparison);
+    /// <summary>
     /// Appends one sort key to this command's ordering and returns the prepared clone. Shared by the
     /// additive placement overloads and the <c>ThenBy</c> family; the existing <c>OrderBy</c> overloads
     /// keep their own bodies so their behavior is unchanged.
     /// </summary>
-    private QueryCommand<TResult> AppendOrdering(Expression? expression, int? columnIndex, OrderDirection direction, NullsPosition nullsPosition)
+    private QueryCommand<TResult> AppendOrdering(Expression? expression, int? columnIndex, OrderDirection direction, NullsPosition nullsPosition, SortComparison comparison)
     {
         var sorting = expression is not null
-            ? new Sorting(expression, nullsPosition) { Direction = direction }
-            : new Sorting(columnIndex!.Value, nullsPosition) { Direction = direction };
+            ? new Sorting(expression, nullsPosition, comparison) { Direction = direction }
+            : new Sorting(columnIndex!.Value, nullsPosition, comparison) { Direction = direction };
         var cmd = new QueryCommand<TResult>(_dataContext, this, forCache: false);
         cmd._sorting = _sorting is null ? [sorting] : [.. _sorting, sorting];
         CopyTo(cmd, true);

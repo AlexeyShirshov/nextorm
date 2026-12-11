@@ -519,6 +519,7 @@ internal readonly struct SqlBuilder
                 if (sortingList is not null)
                 {
                     EnsureNullPlacementIsRenderable(cmd, sortingList);
+                    EnsureSortComparisonSupported(sortingList);
 
                     if (!_ctx.ParamMode) sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" order by "));
 
@@ -529,7 +530,7 @@ internal readonly struct SqlBuilder
                         {
                             if (!_ctx.ParamMode)
                             {
-                                var sortingSql = SqlSourceRenderer.MakeSort(in _ctx, entityType, sorting.PreparedExpression, 0, dontNeedAlias);
+                                var sortingSql = ApplySortComparison(in _ctx, SqlSourceRenderer.MakeSort(in _ctx, entityType, sorting.PreparedExpression, 0, dontNeedAlias), sorting.Comparison);
                                 if (sorting.NullsPosition == NullsPosition.Default)
                                 {
                                     sqlBuilder!.Append(sortingSql);
@@ -558,7 +559,7 @@ internal readonly struct SqlBuilder
                         {
                             if (!_ctx.ParamMode)
                             {
-                                if (sorting.NullsPosition == NullsPosition.Default)
+                                if (sorting.NullsPosition == NullsPosition.Default && sorting.Comparison == SortComparison.Default)
                                 {
                                     sqlBuilder!.Append(sorting.ColumnIndex);
                                     if (sorting.Direction == OrderDirection.Desc)
@@ -566,11 +567,20 @@ internal readonly struct SqlBuilder
                                 }
                                 else
                                 {
-                                    // An ordinal cannot carry a CASE (that would test the literal ordinal), so
-                                    // the actual selected key expression is resolved first.
+                                    // An ordinal cannot carry a CASE (that would test the literal ordinal) or a
+                                    // COLLATE, so the actual selected key expression is resolved first.
                                     var sortKey = ResolveSortKeyExpression(cmd, entityType, in sorting);
-                                    var sortingSql = SqlSourceRenderer.MakeSort(in _ctx, entityType, sortKey, 0, dontNeedAlias);
-                                    sqlBuilder!.Append(_ctx.Dialect.RenderOrderBy(sortingSql, sorting.Direction, sorting.NullsPosition));
+                                    var sortingSql = ApplySortComparison(in _ctx, SqlSourceRenderer.MakeSort(in _ctx, entityType, sortKey, 0, dontNeedAlias), sorting.Comparison);
+                                    if (sorting.NullsPosition == NullsPosition.Default)
+                                    {
+                                        sqlBuilder!.Append(sortingSql);
+                                        if (sorting.Direction == OrderDirection.Desc)
+                                            sqlBuilder.Append(Kw(" desc"));
+                                    }
+                                    else
+                                    {
+                                        sqlBuilder!.Append(_ctx.Dialect.RenderOrderBy(sortingSql, sorting.Direction, sorting.NullsPosition));
+                                    }
                                 }
 
                                 sqlBuilder.Append(", ");
@@ -581,6 +591,13 @@ internal readonly struct SqlBuilder
                                 // it twice (the plain ordinal path visits nothing).
                                 var sortKey = ResolveSortKeyExpression(cmd, entityType, in sorting);
                                 SqlSourceRenderer.MakeSort(in _ctx, entityType, sortKey, 0, dontNeedAlias);
+                                SqlSourceRenderer.MakeSort(in _ctx, entityType, sortKey, 0, dontNeedAlias);
+                            }
+                            else if (sorting.Comparison != SortComparison.Default)
+                            {
+                                // The SQL pass renders the resolved key once (wrapped for ordinal
+                                // comparison), so the parameter walk visits it once.
+                                var sortKey = ResolveSortKeyExpression(cmd, entityType, in sorting);
                                 SqlSourceRenderer.MakeSort(in _ctx, entityType, sortKey, 0, dontNeedAlias);
                             }
                         }
@@ -1001,6 +1018,8 @@ internal readonly struct SqlBuilder
                 "A per-parent eager top-N child requires a window ordering: a row_number() window with no " +
                 "ORDER BY is invalid on providers such as SQL Server.");
 
+        EnsureSortComparisonSupported(sorting);
+
         var builder = _ctx.ParamMode ? null : StringBuilderPool.Shared.Get();
         try
         {
@@ -1035,7 +1054,7 @@ internal readonly struct SqlBuilder
                         else
                             builder.Append(", ");
 
-                        var sort = SqlSourceRenderer.MakeSort(in _ctx, entityType, sortKey, 0);
+                        var sort = ApplySortComparison(in _ctx, SqlSourceRenderer.MakeSort(in _ctx, entityType, sortKey, 0), sorting[i].Comparison);
                         builder.Append(_ctx.Dialect.RenderOrderBy(sort, sorting[i].Direction, nullsPosition));
                     }
                     else
@@ -1061,7 +1080,14 @@ internal readonly struct SqlBuilder
                 if (sorting[i].PreparedExpression is { } prepared)
                 {
                     var sort = SqlSourceRenderer.MakeSort(in _ctx, entityType, prepared, 0);
-                    if (builder is not null) builder.Append(sort);
+                    if (builder is not null) builder.Append(ApplySortComparison(in _ctx, sort, sorting[i].Comparison));
+                }
+                else if (sorting[i].Comparison != SortComparison.Default)
+                {
+                    // A positional key cannot carry COLLATE; resolve the selected expression first.
+                    var sortKey = ResolveSortKeyExpression(cmd, entityType, in sorting[i]);
+                    var sort = SqlSourceRenderer.MakeSort(in _ctx, entityType, sortKey, 0);
+                    if (builder is not null) builder.Append(ApplySortComparison(in _ctx, sort, sorting[i].Comparison));
                 }
                 else if (builder is not null)
                 {
@@ -1240,6 +1266,52 @@ internal readonly struct SqlBuilder
     }
 
     /// <summary>
+    /// Validates the requested sort comparisons and fails closed when a provider without ordinal
+    /// comparison support is asked for an explicit ordinal key, instead of silently ignoring it.
+    /// Called from both the SQL and the parameter pass so the refusal precedes execution.
+    /// </summary>
+    /// <param name="sortingList">The sort keys being rendered.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A key carries an undefined <see cref="SortComparison"/> member.</exception>
+    /// <exception cref="NotSupportedException">An explicit ordinal comparison meets a dialect without ordinal support.</exception>
+    private void EnsureSortComparisonSupported(Sorting[] sortingList)
+    {
+        for (var i = 0; i < sortingList.Length; i++)
+        {
+            var comparison = Sorting.ValidateComparison(sortingList[i].Comparison);
+            if (comparison != SortComparison.Default && !_ctx.Dialect.SupportsOrdinalComparison)
+                throw UnsupportedSortComparison(_ctx.Dialect);
+        }
+    }
+
+    /// <summary>Builds the fail-closed refusal for an ordinal sort comparison on a dialect without support.</summary>
+    private static NotSupportedException UnsupportedSortComparison(ISqlDialect dialect)
+        => new($"Ordinal sort comparison is not supported by this SQL dialect ({dialect.GetType().Name}).");
+
+    /// <summary>
+    /// Wraps an already-rendered sort key for an explicit ordinal comparison through the dialect's
+    /// <see cref="ISqlDialect.MakeOrdinal"/>. <see cref="SortComparison.Default"/> returns the key
+    /// unchanged, so default ordering SQL stays byte-identical.
+    /// </summary>
+    /// <param name="ctx">The active build context.</param>
+    /// <param name="keySql">The rendered key SQL.</param>
+    /// <param name="comparison">The comparison requested for this key.</param>
+    /// <returns>The ordinal-wrapped key SQL, or <paramref name="keySql"/> for the default comparison.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not a defined <see cref="SortComparison"/> member.</exception>
+    /// <exception cref="NotSupportedException">The dialect lacks ordinal comparison support.</exception>
+    private static string ApplySortComparison(in SqlBuildContext ctx, string keySql, SortComparison comparison)
+    {
+        if (comparison == SortComparison.Default)
+            return keySql;
+
+        Sorting.ValidateComparison(comparison);
+
+        if (!ctx.Dialect.SupportsOrdinalComparison)
+            throw UnsupportedSortComparison(ctx.Dialect);
+
+        return ctx.Dialect.MakeOrdinal(keySql, comparison == SortComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Validates the requested NULL placements and fails closed on shapes where the portable <c>CASE</c>
     /// emulation would repeat an ordering key illegally. Called from both the SQL and the parameter pass,
     /// so an unsupported shape is rejected before anything is executed. A dialect with native
@@ -1328,6 +1400,8 @@ internal readonly struct SqlBuilder
     /// <param name="sorting">The sort keys being rendered.</param>
     private void WalkOrderByParameters(QueryCommand cmd, Type entityType, Sorting[] sorting)
     {
+        EnsureSortComparisonSupported(sorting);
+
         for (var i = 0; i < sorting.Length; i++)
         {
             if (sorting[i].NullsPosition != NullsPosition.Default)
@@ -1340,6 +1414,13 @@ internal readonly struct SqlBuilder
             else if (sorting[i].PreparedExpression is { } prepared)
             {
                 SqlSourceRenderer.MakeSort(in _ctx, entityType, prepared, 0);
+            }
+            else if (sorting[i].Comparison != SortComparison.Default)
+            {
+                // The SQL pass renders the resolved positional key once (wrapped for ordinal
+                // comparison), so the parameter walk visits it once.
+                var key = ResolveSortKeyExpression(cmd, entityType, in sorting[i]);
+                SqlSourceRenderer.MakeSort(in _ctx, entityType, key, 0);
             }
         }
     }
@@ -1356,6 +1437,8 @@ internal readonly struct SqlBuilder
         if (cmd.Sorting is not { Length: > 0 } sorting)
             return;
 
+        EnsureSortComparisonSupported(sorting);
+
         target.Append(SqlText.NewLine).Append(Kw("order by "));
         for (var i = 0; i < sorting.Length; i++)
         {
@@ -1364,13 +1447,19 @@ internal readonly struct SqlBuilder
             if (sorting[i].NullsPosition != NullsPosition.Default)
             {
                 var key = ResolveSortKeyExpression(cmd, entityType, in sorting[i]);
-                var keySql = SqlSourceRenderer.MakeSort(in _ctx, entityType, key, 0);
+                var keySql = ApplySortComparison(in _ctx, SqlSourceRenderer.MakeSort(in _ctx, entityType, key, 0), sorting[i].Comparison);
                 target.Append(_ctx.Dialect.RenderOrderBy(keySql, sorting[i].Direction, sorting[i].NullsPosition));
                 continue;
             }
 
             if (sorting[i].PreparedExpression is { } prepared)
-                target.Append(SqlSourceRenderer.MakeSort(in _ctx, entityType, prepared, 0));
+                target.Append(ApplySortComparison(in _ctx, SqlSourceRenderer.MakeSort(in _ctx, entityType, prepared, 0), sorting[i].Comparison));
+            else if (sorting[i].Comparison != SortComparison.Default)
+            {
+                // A positional key cannot carry COLLATE; resolve the selected expression first.
+                var key = ResolveSortKeyExpression(cmd, entityType, in sorting[i]);
+                target.Append(ApplySortComparison(in _ctx, SqlSourceRenderer.MakeSort(in _ctx, entityType, key, 0), sorting[i].Comparison));
+            }
             else
                 target.Append(sorting[i].ColumnIndex);
 
@@ -2054,6 +2143,15 @@ internal readonly struct SqlBuilder
     /// </summary>
     private static string MakeNamedWindow(in SqlBuildContext ctx, Type entityType, WindowDefinition window)
     {
+        // Fail closed in both passes: an explicit ordinal comparison on a dialect without
+        // ordinal support is refused instead of silently rendering the default ordering.
+        for (var i = 0; i < window.OrderBy.Count; i++)
+        {
+            var comparison = Sorting.ValidateComparison(window.OrderBy[i].Comparison);
+            if (comparison != SortComparison.Default && !ctx.Dialect.SupportsOrdinalComparison)
+                throw UnsupportedSortComparison(ctx.Dialect);
+        }
+
         var spec = StringBuilderPool.Shared.Get();
 
         try
@@ -2100,7 +2198,7 @@ internal readonly struct SqlBuilder
 
                 if (!ctx.ParamMode)
                 {
-                    spec.Append(column);
+                    spec.Append(ApplySortComparison(in ctx, column, key.Comparison));
 
                     if (key.Direction == OrderDirection.Desc)
                         spec.Append(SqlKeywords.Of(ctx.KeywordCase, " desc"));
