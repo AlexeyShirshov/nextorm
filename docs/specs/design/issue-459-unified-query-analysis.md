@@ -11,8 +11,8 @@ phase 3–4 утверждены пользователем и зафиксир�
 один раз за исполнение), 4b.0 (инвентарь единого IR, NaN/глубина), 4b.1 (тотальный кодек: captured
 command, non-immutable constants, prepared descriptors), 4b.2 (SQL из IR: projection + WHERE),
 4b.3 (SQL из IR: source/joins, grouping, HAVING, PREWHERE), 4b.4 (SQL из IR: sorting, windows,
-union, CTE) и 4b.5 (SQL из IR: paging, per-parent roots, provider-specific expression roots)
-реализованы. Evidence — в §10.
+union, CTE), 4b.5 (SQL из IR: paging, per-parent roots, provider-specific expression roots) и 4b.6
+(SQL из IR: встроенные query-корни DML) реализованы. Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -304,7 +304,9 @@ IR один: канонический prepared-command граф. Он же — �
 
 - Miss рендерит из того же графа; значения захватов приходят из слотов, а не из повторного чтения closure.
 - Миграция по формам: projection, join, correlated subquery, group/having, window, CTE, union,
-  paging, eager loading, DML, provider-specific functions.
+  paging, eager loading, provider-specific functions и встроенные query-корни DML (4b.6).
+  Mutation-модели (assignments, keys, returning, output-into, VALUES) не входят в query-identity:
+  у мутаций нет plan-кэша, поэтому они остаются command-состоянием.
 - После полной миграции удаляются `ExtractParams`, `ParamRefreshRecipe`, `QueryPlanEqualityComparer`
   и старый expression-рендер; 3d становится завершением 4c.
 
@@ -446,13 +448,14 @@ Phase 1 закрывает только native-часть AC; тикет ост�
    seam.
 4. ~~Решение по `QueryPlan.QueryCommand` в 3b.~~ Принято: packed IR + metadata skeleton, §5.
 
-## 10. Evidence phase 1–4b.5
+## 10. Evidence phase 1–4b.6
 
 Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
 Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`,
 phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase 4a — `9610e950`,
 phase 4b.0 — `4d72b61c`, phase 4b.1 — `c828f187`, phase 4b.2 — `8cb6b13c`, phase 4b.3 — `0a817915`,
-phase 4b.4 — `3847ac36`, phase 4b.5 — текущий коммит. Тикет #459 остаётся открытым.
+phase 4b.4 — `3847ac36`, phase 4b.5 — `18b24cca`, phase 4b.6 — текущий коммит. Тикет #459 остаётся
+открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
@@ -815,3 +818,36 @@ phase 4b.4 — `3847ac36`, phase 4b.5 — текущий коммит. Тике�
   Аллокации 175.81 KB идентичны во всех 12 прогонах. База сама различалась в 1.8×
   (2.753–4.955 ms), поэтому гейт оценивается по медиане (≤ 1.05); два парных выброса попали в
   шумное окно load average 2.6–9.8.
+- **Phase 4b.6 — SQL из IR: встроенные query-корни DML:** мутации не имеют plan-identity
+  (`QueryPlan` строится только для `QueryCommand`), поэтому срез переводит на view именно встроенные
+  query-команды: `RenderPredicate` читает `ir.Where`/`ir.From` (batch table variable),
+  `RenderSource` — `ir.Ctes`, `RenderDeleteJoinCore`/`RenderUpdateJoinCore` захватывают view один
+  раз и передают `in QueryIrCommand` в `SqlBuilder.MakeDeleteJoin`/`MakeUpdateJoin`, которые читают
+  `ir.From`/`ir.Joins`/`ir.Where`. Mutation-модели (assignments, keys, returning, output-into,
+  VALUES) и scalar hints остаются command-состоянием: это не узлы query-дерева, identity-читателя у
+  них нет. `IrDmlDifferentialTests` 6/6: предикат update/delete, joined update (SQLite) и joined
+  delete (PostgreSQL) byte-identical с production-путём, detached-view после удаления
+  `PreparedCondition`, неизменность packed-потока.
+- **Phase 4b.6 — suites:** `nextorm.core.tests` 4521/0/0; `nextorm.sqlite.tests` 2414/0/1
+  (env skip); `nextorm.sqlserver.tests` 2096/0/0 (8 not run), `nextorm.postgres.tests` 2019/0/0,
+  `nextorm.mysql.tests` 1220/0/0, `nextorm.clickhouse.tests` 1444/0/0, `nextorm.mariadb.tests`
+  1031/0/0; live SQLite DML (`SqliteStep4InsertMutationTests`, `SqliteStep4MutationStateTests`,
+  `SqliteRenderingBranchCoverage6Tests`) 38/38; live MySQL joined DML (`Cycle7JoinedDmlTests`) не
+  выполнен: локальный контейнер MySQL 8.4 отвечает `Access denied` на стандартные test-credentials,
+  `wslc.exe` в этом окне вернул vsock-ошибку; MySQL SQL-generation suite 1220/0/0 зелёный.
+  `nextorm.extensions.tests` 160/0/1; live SQLite extensions (SelectGroup/ExtremeRow) 28/28;
+  solution Debug build succeeded.
+- **Phase 4b.6 — warm allocations (Release, `--issue319-targets`, median):** `A3_plan_hit` 3 288,
+  `W2_plan_hit` 4 088, `G1_plan_hit` 5 320, `P1_plan_hit` 6 352 — идентичны 4b.2–4b.5 и ниже
+  baseline §7.
+- **Phase 4b.6 — cache memory (Release, `--issue459-cache-memory`):** stored IR key 256 168 B
+  (2 561.7 B/plan) против 4b.5 256 168 B и baseline 276 576 B; токенов 18 090 — layout не изменился.
+  Первый прогон после `--issue319-targets` показал 256 888 B; повторный чистый прогон — 256 168 B,
+  разница — шум измерения.
+- **Phase 4b.6 — cold miss (`Issue319ConstructionDecomposition`, `NEXTORM_BENCH_FULL=1`):**
+  аллокации `Except`/`Intersect` 12.76 KB, `RecursiveCte` 22.96, `Cte` 23.79 — в baseline-диапазонах;
+  первый прогон дал 12.87/22.99/23.94 в шумном окне load average 5.3–9.3, повторный — в диапазоне.
+  Срез не меняет preparation-код, поэтому cold miss структурно не затронут.
+- **Phase 4b.6 — native warm-hit:** native-маршрут не вызывает DML-рендереры
+  (`RenderPredicate`/`RenderSource`/`MakeUpdateJoin`/`MakeDeleteJoin`), поэтому A/B time-гейт не
+  перемерялся; warm-аллокации и cache memory подтверждают отсутствие изменения горячего пути.

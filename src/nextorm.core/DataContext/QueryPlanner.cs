@@ -186,6 +186,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!source.IsPrepared)
             source.PrepareCommand(false, CancellationToken.None);
 
+        // The statement source renders the same canonical CTE root the identity writer serialises.
+        var ir = QueryIrCommand.Capture(source);
+
         if (DataContext.DisallowRawSql && _context is DataContext context && source.ContainsRawSql(includeUnmappedSqlSources: true))
             context.CheckRawSqlAllowed();
 
@@ -223,7 +226,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         string? withSql = null;
         string? maxRecursionStmt = null;
         var body = source;
-        if (source.Ctes is { Count: > 0 } ctes)
+        if (ir.Ctes is { Count: > 0 } ctes)
         {
             withSql = SqlSourceRenderer.MakeWithClause(in ctx, ctes, out maxRecursionStmt);
 
@@ -389,8 +392,18 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!command.IsPrepared)
             command.PrepareCommand(false, CancellationToken.None);
 
+        // The DML predicate renders the same canonical WHERE root the query identity writer serialises:
+        // the view is captured after preparation and consumed by the core below (issue #459, phase 4b.6).
+        return RenderPredicateCore(command, parameterProvider, parameters, parameterNamePrefix, lowering,
+            paramMode, capture, qualifyTarget, QueryIrCommand.Capture(command));
+    }
+
+    internal (string Sql, List<Parameter> Parameters) RenderPredicateCore(QueryCommand command, IParameterProvider? parameterProvider,
+        List<Parameter>? parameters, string parameterNamePrefix, MutationParameterLowering? lowering,
+        bool paramMode, SqlParameterTemplateCapture? capture, bool qualifyTarget, in QueryIrCommand ir)
+    {
         var @params = parameters ?? new List<Parameter>();
-        if (command.PreparedCondition is null)
+        if (ir.Where is null)
             return (string.Empty, @params);
 
         if (DataContext.DisallowRawSql && _context is DataContext context && command.ContainsRawSql())
@@ -415,7 +428,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             MutationLowering = lowering,
             Capture = capture,
         };
-        if (command.From is { BatchTableVariableOwner: not null, ColumnShape: { } shape })
+        if (ir.From is { BatchTableVariableOwner: not null, ColumnShape: { } shape })
             ctx.ColumnsProvider.Add(shape, false);
         else
             ctx.ColumnsProvider.Add(command.EntityType!, false);
@@ -424,7 +437,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (qualifyTarget)
             ctx.AliasProvider.GetNextAlias(command);
         var recorder = capture?.CreateFragment();
-        SqlSourceRenderer.MakeWhere(in ctx, builder, command.EntityType!, command.PreparedCondition, 0, dontNeedAlias: !qualifyTarget, recorder);
+        SqlSourceRenderer.MakeWhere(in ctx, builder, command.EntityType!, ir.Where, 0, dontNeedAlias: !qualifyTarget, recorder);
         var sql = builder?.ToString() ?? string.Empty;
         return (recorder is null ? sql : capture!.RegisterFragment(sql, recorder), @params);
     }
@@ -796,6 +809,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!source.IsPrepared)
             source.PrepareCommand(false, CancellationToken.None);
 
+        // The joined mutation renders the same canonical source/join/WHERE roots the identity writer
+        // serialises: one capture feeds both the WITH clause and the joined statement body.
+        var ir = QueryIrCommand.Capture(source);
+
         var ctx = new SqlBuildContext
         {
             Dialect = _dialect(),
@@ -816,10 +833,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         string? withSql = null;
         string? maxRecursionStmt = null;
-        if (!suppressCtes && source.Ctes is { Count: > 0 } ctes)
+        if (!suppressCtes && ir.Ctes is { Count: > 0 } ctes)
             withSql = SqlSourceRenderer.MakeWithClause(in ctx, ctes, out maxRecursionStmt);
 
-        var (sql, renderedParams) = new SqlBuilder(in ctx).MakeDeleteJoin(command, captureInto);
+        var (sql, renderedParams) = new SqlBuilder(in ctx).MakeDeleteJoin(command, in ir, captureInto);
         if (withSql is not null)
             sql = withSql + sql;
         if (maxRecursionStmt is not null)
@@ -852,6 +869,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!source.IsPrepared)
             source.PrepareCommand(false, CancellationToken.None);
 
+        // The joined mutation renders the same canonical source/join/WHERE roots the identity writer
+        // serialises: one capture feeds both the WITH clause and the joined statement body.
+        var ir = QueryIrCommand.Capture(source);
+
         var ctx = new SqlBuildContext
         {
             Dialect = _dialect(),
@@ -872,10 +893,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         string? withSql = null;
         string? maxRecursionStmt = null;
-        if (!suppressCtes && source.Ctes is { Count: > 0 } ctes)
+        if (!suppressCtes && ir.Ctes is { Count: > 0 } ctes)
             withSql = SqlSourceRenderer.MakeWithClause(in ctx, ctes, out maxRecursionStmt);
 
-        var (sql, renderedParams) = new SqlBuilder(in ctx).MakeUpdateJoin(command, captureInto);
+        var (sql, renderedParams) = new SqlBuilder(in ctx).MakeUpdateJoin(command, in ir, captureInto);
         if (withSql is not null)
             sql = withSql + sql;
         if (maxRecursionStmt is not null)

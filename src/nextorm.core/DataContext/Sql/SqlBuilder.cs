@@ -1491,6 +1491,12 @@ internal readonly struct SqlBuilder
     /// <param name="cmd">The joined delete command.</param>
     /// <param name="captureInto">A same-batch output target, or null for standalone rendering.</param>
     internal (string Sql, List<Parameter> Parameters) MakeDeleteJoin(DeleteJoinCommand cmd, OutputIntoClause? captureInto = null)
+        => MakeDeleteJoin(cmd, QueryIrCommand.Capture(cmd.Source), captureInto);
+
+    /// <param name="cmd">The joined delete command.</param>
+    /// <param name="ir">The captured canonical view of <c>cmd.Source</c>; the renderer reads its roots from it.</param>
+    /// <param name="captureInto">A same-batch output target, or null for standalone rendering.</param>
+    internal (string Sql, List<Parameter> Parameters) MakeDeleteJoin(DeleteJoinCommand cmd, in QueryIrCommand ir, OutputIntoClause? captureInto = null)
     {
         if (!_ctx.Dialect.SupportsDeleteJoin)
             throw new NotSupportedException($"{_ctx.Dialect.GetType().Name} cannot render a multi-table DELETE.");
@@ -1500,10 +1506,10 @@ internal readonly struct SqlBuilder
         if (source.EntityType is not { } entityType)
             throw new BuildSqlCommandException("A multi-table DELETE command is missing its source entity type.");
 
-        if (source.Joins is not { Length: > 0 } joins)
+        if (ir.Joins is not { Length: > 0 } joins)
             throw new BuildSqlCommandException("A multi-table DELETE needs at least one join.");
 
-        if (source.From is not { } targetFrom)
+        if (ir.From is not { } targetFrom)
             throw new BuildSqlCommandException("A multi-table DELETE is missing its target source.");
 
         // Scope hints are structural on SQL Server (a WITH(...) on every physical table) and part of the
@@ -1516,7 +1522,7 @@ internal readonly struct SqlBuilder
             throw new NotSupportedException("Tables-in-scope hints are not supported by this SQL dialect");
 
         var inlineHints = _ctx.Dialect.SupportsInlineHints
-            ? MergeHints(source.Hints, CollectInlineHints(source.From, source.Joins, source.TablesInScopeHints))
+            ? MergeHints(source.Hints, CollectInlineHints(ir.From, ir.Joins, source.TablesInScopeHints))
             : null;
         if (inlineHints is { Count: > 0 } && !_ctx.Dialect.SupportsQueryHints)
             throw new NotSupportedException("Query hints are not supported by this SQL dialect");
@@ -1564,7 +1570,7 @@ internal readonly struct SqlBuilder
                         fromAndJoins.Append(SqlSourceRenderer.MakeJoin(in _ctx, joins[i], entityType, scopeHints));
                 }
 
-                if (source.PreparedCondition is { } condition)
+                if (ir.Where is { } condition)
                     SqlSourceRenderer.MakeWhere(in _ctx, whereSql, entityType, condition, 0);
 
                 if (captureInto is not null)
@@ -1612,6 +1618,12 @@ internal readonly struct SqlBuilder
     /// <param name="cmd">The joined update command.</param>
     /// <param name="captureInto">A same-batch output target, or null for standalone rendering.</param>
     internal (string Sql, List<Parameter> Parameters) MakeUpdateJoin(UpdateJoinCommand cmd, OutputIntoClause? captureInto = null)
+        => MakeUpdateJoin(cmd, QueryIrCommand.Capture(cmd.Source), captureInto);
+
+    /// <param name="cmd">The joined update command.</param>
+    /// <param name="ir">The captured canonical view of <c>cmd.Source</c>; the renderer reads its roots from it.</param>
+    /// <param name="captureInto">A same-batch output target, or null for standalone rendering.</param>
+    internal (string Sql, List<Parameter> Parameters) MakeUpdateJoin(UpdateJoinCommand cmd, in QueryIrCommand ir, OutputIntoClause? captureInto = null)
     {
         if (!_ctx.Dialect.SupportsUpdateJoin)
             throw new NotSupportedException($"{_ctx.Dialect.GetType().Name} cannot render a multi-table UPDATE.");
@@ -1621,10 +1633,10 @@ internal readonly struct SqlBuilder
         if (source.EntityType is not { } entityType)
             throw new BuildSqlCommandException("A multi-table UPDATE command is missing its source entity type.");
 
-        if (source.Joins is not { Length: > 0 } joins)
+        if (ir.Joins is not { Length: > 0 } joins)
             throw new BuildSqlCommandException("A multi-table UPDATE needs at least one join.");
 
-        if (source.From is not { } targetFrom)
+        if (ir.From is not { } targetFrom)
             throw new BuildSqlCommandException("A multi-table UPDATE is missing its target source.");
 
         // Scope hints are structural on SQL Server (a WITH(...) on every physical table) and part of the
@@ -1637,7 +1649,7 @@ internal readonly struct SqlBuilder
             throw new NotSupportedException("Tables-in-scope hints are not supported by this SQL dialect");
 
         var inlineHints = _ctx.Dialect.SupportsInlineHints
-            ? MergeHints(source.Hints, CollectInlineHints(source.From, source.Joins, source.TablesInScopeHints))
+            ? MergeHints(source.Hints, CollectInlineHints(ir.From, ir.Joins, source.TablesInScopeHints))
             : null;
         if (inlineHints is { Count: > 0 } && !_ctx.Dialect.SupportsQueryHints)
             throw new NotSupportedException("Query hints are not supported by this SQL dialect");
@@ -1691,7 +1703,7 @@ internal readonly struct SqlBuilder
                 var assignments = SqlSourceRenderer.MakeUpdateAssignments(in _ctx, entityType, cmd.Assignments,
                     qualifyTarget: captureInto is null && !_ctx.Dialect.UpdateJoinRequiresFrom);
 
-                if (source.PreparedCondition is { } condition)
+                if (ir.Where is { } condition)
                     SqlSourceRenderer.MakeWhere(in _ctx, whereSql, entityType, condition, 0);
 
                 if (captureInto is not null)

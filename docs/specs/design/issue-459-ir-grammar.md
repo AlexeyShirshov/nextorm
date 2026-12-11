@@ -1,8 +1,8 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
-**Статус:** 4b.5 (paging, per-parent roots, provider-specific expression roots) — реализован.
+**Статус:** 4b.6 (DML-рендер встроенных query-корней из view) — реализован.
 Следующий срез — 4c (удаление legacy comparer/recipe/ExtractParams и старого expression-рендера);
-скалярные модификаторы остаются общими полями identity/render.
+скалярные модификаторы и mutation-модели остаются общими полями identity/render.
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -178,7 +178,9 @@ IR пишет эту структуру в поток: member-symbol + owner typ
    PREWHERE, detached-view для from/joins/grouping/having и packed-поток. 4b.4 добавил
    `IrSortingWindowUnionCteDifferentialTests`: sorting/window/union/CTE, detached-view для каждого
    корня и packed-поток. 4b.5 добавил `IrPagingAdvancedDifferentialTests`: paging, per-parent roots,
-   `LIMIT BY`, `DISTINCT ON`, `ARRAY JOIN` и detached-view для каждого корня.
+   `LIMIT BY`, `DISTINCT ON`, `ARRAY JOIN` и detached-view для каждого корня. 4b.6 добавил
+   `IrDmlDifferentialTests`: предикат update/delete, joined update/delete, byte-identical SQL и
+   parameter layout, detached-view после удаления `PreparedCondition` и неизменность packed-потока.
 4. **Финальное состояние:** после удаления legacy-рендера форма физически не может отрендериться
    без IR. Это архитектурная гарантия, а не договорённость.
 
@@ -192,6 +194,7 @@ IR пишет эту структуру в поток: member-symbol + owner typ
 | 4b.3 | SQL из IR: source/joins, grouping, HAVING, PREWHERE, byte-identical differential | реализован |
 | 4b.4 | SQL из IR: sorting, windows, union, CTE, byte-identical differential | реализован |
 | 4b.5 | SQL из IR: paging, per-parent roots, LIMIT BY / DISTINCT ON / ARRAY JOIN | реализован |
+| 4b.6 | SQL из IR: встроенные query-корни DML (predicate, joined update/delete, insert-select source) | реализован |
 | 4c | удаление legacy comparer/recipe/ExtractParams и старого expression-рендера; закрытие 3d | следующий |
 
 ## 8. 4b.2. SQL из IR: projection + WHERE
@@ -318,6 +321,39 @@ view; `MakePerParentPagingOuter`/`AppendPerParentRankFilter` принимают 
 - `RenderingThroughTheIr_ShouldNotMutateThePackedShape` — рендер не переписывает identity-поток.
 
 **Границы среза.** Скалярные модификаторы (grouping type/sets/totals, hints, table sample, settings,
-FOR JSON/XML, tag) и DML-рендер остаются command-состоянием; их читают и identity, и render из
-одного поля, поэтому расхождения нет. 4c удаляет legacy comparer/recipe/ExtractParams и старый
-expression-рендер.
+FOR JSON/XML, tag) остаются command-состоянием; их читают и identity, и render из одного поля,
+поэтому расхождения нет. Встроенные query-корни DML переведены на view в 4b.6 (см. §12). 4c удаляет
+legacy comparer/recipe/ExtractParams и старый expression-рендер.
+
+## 12. 4b.6. SQL из IR: встроенные query-корни DML
+
+**Модель.** Мутации — отдельная ось (`MutationCommand`), у неё нет plan-identity: `QueryPlan`
+строится только для `QueryCommand`. Поэтому «DML из IR» означает не второй identity-поток, а то, что
+рендерер встроенных query-команд (`UpdateCommand.Source`, `DeleteCommand.Condition`,
+`UpdateJoinCommand.Source`, `DeleteJoinCommand.Source`, `InsertCommand.Source`, `MergeCommand.Source`)
+читает те же канонические корни через `QueryIrCommand`, а не поля команды напрямую. Mutation-модели
+(assignments, keys, returning, output-into, VALUES) остаются command-состоянием: это не узлы
+query-дерева и у них нет identity-читателя, поэтому расхождение невозможно.
+
+**Рендер.** `QueryPlanner.RenderPredicate` захватывает view после подготовки и читает `ir.Where` и
+`ir.From` (batch table variable) вместо `PreparedCondition`/`From`. `RenderSource` (INSERT ... SELECT,
+MERGE source) читает `ir.Ctes`. `RenderDeleteJoinCore`/`RenderUpdateJoinCore` захватывают view
+`source` один раз, читают `ir.Ctes` и передают `in QueryIrCommand` в
+`SqlBuilder.MakeDeleteJoin`/`MakeUpdateJoin`; те читают `ir.From`, `ir.Joins`, `ir.Where`. Scalar
+metadata (`Hints`, `TablesInScopeHints`, `EntityType`) остаётся на команде — это общие поля
+identity/render.
+
+**Differential.** `IrDmlDifferentialTests`:
+
+- `DmlCorpus_ShouldRenderByteIdenticallyFromIrAndCommand` — insert values, insert-select, update
+  (constant/column/expression/keys), delete (predicate/keys/all), update-join, delete-join, returning
+  и output-into; byte-identical SQL и parameter layout;
+- `DetachedIr_ShouldDrivePredicateAndJoinedRootsAfterCommandMutation` — после замены
+  `PreparedCondition`/`Joins`/`From` захваченный view продолжает рендерить исходный IR, свежий
+  захват видит замену;
+- `RenderingThroughTheIr_ShouldNotMutateThePackedShape` — DML-рендер не переписывает identity-поток
+  встроенной query-команды.
+
+**Границы среза.** DML-рендер не входит в plan-cache identity: мутации не кешируются и не
+сериализуются в `PackedShapeTokens`. 4c удаляет legacy comparer/recipe/ExtractParams и старый
+expression-рендер; после него единственный render-вход — view.

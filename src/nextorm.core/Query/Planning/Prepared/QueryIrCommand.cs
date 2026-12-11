@@ -4,10 +4,11 @@ namespace NextORM.Core;
 
 /// <summary>
 /// The canonical render roots of one prepared command: the source and join tree, the projection, the
-/// <c>WHERE</c>/<c>PREWHERE</c> predicates, the grouping list and the <c>HAVING</c> resolution roots.
-/// This is the command-level view of the single prepared-command IR (issue #459): the identity writer
-/// serialises these same roots and the SQL renderer translates them, so identity and render cannot
-/// diverge on which nodes they read. Later slices extend the view with the remaining clause roots.
+/// <c>WHERE</c>/<c>PREWHERE</c> predicates, the grouping list, the <c>HAVING</c> resolution roots, the
+/// ordering/window/union/CTE clauses, paging and the provider-specific expression roots. This is the
+/// command-level view of the single prepared-command IR (issue #459): the identity writer serialises
+/// these same roots and every SQL renderer entry point — including the query roots embedded in a DML
+/// statement — translates them, so identity and render cannot diverge on which nodes they read.
 /// </summary>
 /// <remarks>
 /// The view is a value snapshot: capturing it copies the root references only, so it allocates nothing
