@@ -211,23 +211,44 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         _ => null,
     };
     /// <summary>
-    /// Returns the <see cref="InvalidCastException"/> a non-widening
+    /// Returns the cast failure a non-widening
     /// <see cref="TypeSelectionKind.Cast"/> selection must surface from scalar terminals, or
     /// <c>null</c> when this command's selection converts every source element by construction
     /// (same-type or widening). Scalar terminals (count/existence) do not run the row materializer,
     /// so they surface the failure through this check instead of silently counting rows the cast
     /// would reject.
     /// </summary>
-    internal InvalidCastException? IncompatibleCastFailure()
+    internal Exception? IncompatibleCastFailure()
     {
         if (TypeSelectionKind != TypeSelectionKind.Cast || TypeSelectionSourceType is not { } source || ResultType is not { } target)
             return null;
 
-        return target.IsAssignableFrom(source)
-            ? null
+        if (target.IsAssignableFrom(source))
+            return null;
+
+        // A cast that can fail on a NULL element surfaces that NULL failure (a NullReferenceException,
+        // as the materializer's conversion does); a statically incompatible cast surfaces the
+        // InvalidCastException instead.
+        return CastCanFailOnNullElements
+            ? new NullReferenceException(
+                $"Cannot cast a null element of type '{source}' to the non-nullable type '{target}'.")
             : new InvalidCastException(
                 $"Cannot cast elements of type '{source}' to type '{target}': the source element type is incompatible with the cast target.");
     }
+    /// <summary>
+    /// True when this command's <c>Cast</c> selection fails on a NULL source element: the target is a
+    /// non-nullable value type and the source element type can carry NULLs. A downstream SQL predicate
+    /// must let such rows reach the materializer (an <c>OR element IS NULL</c> pass-through) instead of
+    /// discarding them in SQL, so the CLR cast failure surfaces exactly as it does without the predicate.
+    /// </summary>
+    internal bool CastCanFailOnNullElements =>
+        TypeSelectionKind == TypeSelectionKind.Cast
+        && TypeSelectionSourceType is { } sourceType
+        && ResultType is { } targetType
+        && targetType.IsValueType
+        && Nullable.GetUnderlyingType(targetType) is null
+        && (Nullable.GetUnderlyingType(sourceType) is not null
+            || (!sourceType.IsValueType && RawMapperFactory.IsScalarType(sourceType)));
     /// <summary>
     /// The real projection type carried by a boxed wrapper command. A non-generic command is executed
     /// through a <see cref="QueryCommand{TResult}"/> wrapper closed over <see cref="object"/>; that wrapper's

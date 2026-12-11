@@ -971,6 +971,16 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
 
         cmd.From = ResolveSource();
 
+        // Composing over a derived source that carries a type selection keeps that selection: the
+        // produced command materializes the selection's source rows and converts them, so a Where (or
+        // other builder composition) over Cast<int>() still fails exactly where the plain cast does.
+        if (_query is { TypeSelectionKind: not TypeSelectionKind.None } selection
+            && selection.ResultType == typeof(TEntity))
+        {
+            cmd.TypeSelectionKind = selection.TypeSelectionKind;
+            cmd.TypeSelectionSourceType = selection.TypeSelectionSourceType;
+        }
+
         if (Ctes is not null)
             cmd.Ctes = Ctes;
 
@@ -987,6 +997,28 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
 
     // }
 
+    private static Expression<Func<TEntity, bool>> WithCastNullPassThrough(Expression<Func<TEntity, bool>> condition)
+    {
+        var parameter = condition.Parameters[0];
+        Expression nullTest;
+        if (typeof(TEntity).IsValueType)
+        {
+            if (Nullable.GetUnderlyingType(typeof(TEntity)) is not null)
+                return condition;
+
+            var nullableType = typeof(Nullable<>).MakeGenericType(typeof(TEntity));
+            nullTest = Expression.Equal(
+                Expression.Convert(parameter, nullableType),
+                Expression.Constant(null, nullableType));
+        }
+        else
+        {
+            nullTest = Expression.Equal(parameter, Expression.Constant(null, typeof(TEntity)));
+        }
+
+        return Expression.Lambda<Func<TEntity, bool>>(Expression.OrElse(condition.Body, nullTest), parameter);
+    }
+
     /// <summary>
     /// Adds <paramref name="condition"/> to the WHERE clause. A repeated call combines the predicates
     /// with <c>and</c>. Returns a new builder; the current one is unchanged.
@@ -996,6 +1028,12 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     public EntityBuilder<TEntity> Where(Expression<Func<TEntity, bool>> condition)
     {
         var b = Clone();
+        // A predicate over a Cast selection that fails on NULL elements must not discard those rows in
+        // SQL: the row passes through (predicate OR element IS NULL) so the cast failure still surfaces
+        // from the materializer, exactly as it does without the predicate.
+        if (_query is { } derived && derived.CastCanFailOnNullElements && condition is not null)
+            condition = WithCastNullPassThrough(condition);
+
         if (_condition is not null && condition is not null)
         {
             var replVisitor = new ReplaceParameterExpressionVisitor(_condition.Parameters[0]);

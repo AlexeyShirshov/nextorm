@@ -66,6 +66,70 @@ public sealed class TypeSelectionPostgresLiveTests
             .Should().Throw<NotSupportedException>().WithMessage("*discriminator*subtype-union*");
     }
 
+    /// <summary>
+    /// Step-3 server null semantics on PostgreSQL: boxed-string <c>OfType</c> skipping and the
+    /// downstream NULL-cast failure (with the upstream-exclusion control) through the shared
+    /// engine paths, engine and native LINQ alike.
+    /// </summary>
+    [Fact]
+    public void Step3ServerNullSemantics_BoxedStringSkipAndDownstreamNullCastFailure()
+    {
+        Assert.SkipUnless(PostgresContainer.IsAvailable, "PostgreSQL is unavailable.");
+        using var connection = new NpgsqlConnection(PostgresContainer.ConnectionString);
+        connection.Open();
+        SeedStep3(connection);
+        using var ctx = new PgTypeSelectionContext(connection);
+
+        // Boxed-string projection selection skips NULL elements (engine and LINQ).
+        ctx.From<Ts514PgS3Person>().Select(p => (object)p.Name!).OfType<object>().ToList()
+            .Should().Equal("Alice", "Bob");
+        ctx.From<Ts514PgS3Person>().Select(p => (object)p.Name!).OfType<string>().ToList()
+            .Should().Equal("Alice", "Bob");
+        ctx.From<Ts514PgS3Person>().AsQueryable().Select(p => (object)p.Name!).OfType<object>().ToList()
+            .Should().Equal("Alice", "Bob");
+
+        // The exact identity chain executes on the server provider too.
+        ctx.From<Ts514PgS3Person>().OfType<Ts514PgS3Person>().Cast<Ts514PgS3Person>().ToList()
+            .Select(p => p.Id)
+            .Should().Equal(1, 2, 3);
+
+        // A downstream predicate must not hide the NULL cast failure (engine and LINQ).
+        var cast = ctx.From<Ts514PgS3Person>().Select(p => p.Score).Cast<int>();
+        FluentActions.Invoking(() => ctx.From<int>(cast).Where(x => x > 15).ToList())
+            .Should().Throw<NullReferenceException>();
+        FluentActions.Invoking(() => ctx.From<Ts514PgS3Person>().AsQueryable()
+                .Select(p => p.Score).Cast<int>().Where(x => x > 15).ToList())
+            .Should().Throw<NullReferenceException>();
+
+        // With explicit upstream NULL exclusion both return the expected values.
+        var excluded = ctx.From<Ts514PgS3Person>().Where(p => p.Score != null).Select(p => p.Score).Cast<int>();
+        ctx.From<int>(excluded).Where(x => x > 15).ToList().Should().Equal(30);
+        ctx.From<Ts514PgS3Person>().AsQueryable()
+            .Where(p => p.Score != null).Select(p => p.Score).Cast<int>().Where(x => x > 15).ToList()
+            .Should().Equal(30);
+
+        // Round-2 correction: a widening Cast followed by OfType executes on the server provider.
+        ctx.From<Ts514PgS3Person>().Cast<object>().OfType<string>().ToList().Should().BeEmpty();
+        ctx.From<Ts514PgS3Person>().AsQueryable().Cast<object>().OfType<string>().ToList().Should().BeEmpty();
+        ctx.From<Ts514PgS3Person>().Select(p => p.Name).Cast<object>().OfType<string>().ToList()
+            .Should().Equal("Alice", "Bob");
+
+        // Heterogeneous object conditional projection: refusal bound to the translation limitation.
+        FluentActions.Invoking(() => ctx.From<Ts514PgS3Person>().Select(p => (object)(p.Name != null ? (object)p.Name! : (object)p.Score!)).OfType<object>())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*does not translate to a derived-source column*assignability*");
+    }
+
+    private static void SeedStep3(NpgsqlConnection connection)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText =
+            "drop table if exists ts514_pg_s3_person;"
+            + "create table ts514_pg_s3_person (id integer primary key, name text, score integer);"
+            + "insert into ts514_pg_s3_person values (1,'Alice',10),(2,null,null),(3,'Bob',30);";
+        cmd.ExecuteNonQuery();
+    }
+
     private static void Seed(NpgsqlConnection connection)
     {
         using var cmd = connection.CreateCommand();
@@ -92,5 +156,13 @@ public sealed class TypeSelectionPostgresLiveTests
     public class Ts514PgEmployee : Ts514PgPerson
     {
         [Column("salary")] public int Salary { get; set; }
+    }
+
+    [SqlTable("ts514_pg_s3_person")]
+    public class Ts514PgS3Person
+    {
+        [Key][Column("id")] public int Id { get; set; }
+        [Column("name")] public string? Name { get; set; }
+        [Column("score")] public int? Score { get; set; }
     }
 }

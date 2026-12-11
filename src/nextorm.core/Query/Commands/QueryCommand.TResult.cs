@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using System.Linq.Expressions;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
@@ -1342,8 +1343,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <typeparam name="TSelect">The type an element must be assignable to in order to be kept.</typeparam>
     /// <returns>A new command producing <typeparamref name="TSelect"/> rows.</returns>
     /// <exception cref="NotSupportedException">
-    /// The target is a narrowing selection the current mapping cannot express, the command already
-    /// carries a type selection, or the command is not bound to a SQL provider.
+    /// The target is a narrowing selection the current mapping cannot express, the command is not
+    /// bound to a SQL provider, or this selection cannot be folded onto the selection the command
+    /// already carries without hiding a cast failure.
     /// </exception>
     public QueryCommand<TSelect> OfType<TSelect>() => TypeSelect<TSelect>(TypeSelectionKind.OfType);
     /// <summary>
@@ -1358,8 +1360,9 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <typeparam name="TSelect">The type every element is converted to.</typeparam>
     /// <returns>A new command producing <typeparamref name="TSelect"/> rows.</returns>
     /// <exception cref="NotSupportedException">
-    /// The target is a narrowing selection the current mapping cannot express, the command already
-    /// carries a type selection, or the command is not bound to a SQL provider.
+    /// The target is a narrowing selection the current mapping cannot express, the command is not
+    /// bound to a SQL provider, or this selection cannot be folded onto the selection the command
+    /// already carries without hiding the first cast's failure.
     /// </exception>
     /// <exception cref="InvalidCastException">An element cannot be cast to <typeparamref name="TSelect"/>.</exception>
     public QueryCommand<TSelect> Cast<TSelect>() => TypeSelect<TSelect>(TypeSelectionKind.Cast);
@@ -1378,20 +1381,32 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         }
 
         if (TypeSelectionKind != TypeSelectionKind.None)
-        {
-            throw new NotSupportedException(
-                $"NextORM {operation} type selection from '{sourceType}' to '{targetType}' cannot be chained onto an existing " +
-                $"type selection ('{TypeSelectionKind}' from '{TypeSelectionSourceType}'): apply a single type selection to the source command.");
-        }
+            return TypeSelectChained<TSelect>(kind, operation);
 
         if (kind == TypeSelectionKind.OfType && sourceType == typeof(object))
         {
-            // An object-typed element has no column-level null test in the SQL shape (the derived
-            // `element != null` predicate over an object parameter does not render), so the skip-NULL
-            // half of OfType cannot be expressed until the caller projects a concrete element type.
+            // An object-typed element has no derived-source null test of its own (the `element != null`
+            // predicate over an object parameter does not render), but a projection that boxes one
+            // concrete element type — Select(p => (object)p.Name) — materializes rows of that concrete
+            // type, so the selection runs over a command retyped to it. A projection whose element type
+            // the shape cannot determine stays refused: an object-typed conditional/computed projection
+            // does not translate to a derived-source column today (a plain object conditional projection
+            // renders invalid SQL), so neither its element null test nor its per-row assignability can
+            // be folded into the derived source.
+            if (TryGetConcreteProjectionType() is { } concreteType)
+            {
+                var retyped = (QueryCommand)RetypeCommandAsMI.MakeGenericMethod(concreteType).Invoke(this, null)!;
+                return (QueryCommand<TSelect>)OfTypeViaConcreteMI.MakeGenericMethod(concreteType, targetType)
+                    .Invoke(this, [retyped])!;
+            }
+
             throw new NotSupportedException(
-                $"NextORM OfType type selection from '{sourceType}' to '{targetType}' is not backed over object-typed elements: " +
-                "the SQL shape carries no element-level null test for runtime-typed elements. Project the element in its concrete type first (for example Select(p => p.Name)), then apply OfType.");
+                $"NextORM OfType type selection from '{sourceType}' to '{targetType}' is not backed over object-typed elements " +
+                "whose concrete projected type the SQL shape does not determine: the shape carries no single concrete element " +
+                "type, and an object-typed conditional projection does not translate to a derived-source column today, " +
+                "so neither the element null test nor per-row assignability can be folded into the derived source. " +
+                "Project the element in its concrete type first (for example Select(p => p.Name), or a homogeneous " +
+                "conditional in its concrete type), then apply OfType.");
         }
 
         var wideningOrSame = targetType.IsAssignableFrom(sourceType);
@@ -1442,6 +1457,147 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
         return cmd;
     }
+
+    // A second type selection folds onto the first only where the folded single selection keeps the
+    // sequential semantics exactly: the SQL filter (if any) was fixed by the first selection, and the
+    // materializer converts source rows straight to the final target. Same-target selections are the
+    // identity; OfType -> Cast keeps the OfType filter and converts each surviving element; OfType ->
+    // OfType keeps the first filter (an incompatible final target selects no rows); Cast -> Cast folds
+    // only when the first cast is widening, so no failure of the first cast can be hidden by the
+    // direct conversion; Cast -> OfType folds likewise only when the first cast is widening (it
+    // cannot fail, so there is no decided failure for the skip to hide), keeping the first filter
+    // shape and selecting no rows for a target the source type is not assignable to. Everything else
+    // is refused with the ordering limitation named, because a single-selection shape cannot express
+    // a skip (or a second conversion) that must run after a cast failure has already been decided.
+    private QueryCommand<TSelect> TypeSelectChained<TSelect>(TypeSelectionKind kind, string operation)
+    {
+        var targetType = typeof(TSelect);
+        var currentType = typeof(TResult);
+        var existingKind = TypeSelectionKind;
+        var existingSource = TypeSelectionSourceType!;
+
+        if (targetType == currentType)
+            return FoldSelection<TSelect>(existingKind, existingSource, this);
+
+        if (existingKind == TypeSelectionKind.OfType && kind == TypeSelectionKind.Cast)
+        {
+            EnsureSelectionExpressible(kind, currentType, targetType, operation);
+            return FoldSelection<TSelect>(TypeSelectionKind.OfType, existingSource, this);
+        }
+
+        if (existingKind == TypeSelectionKind.OfType && kind == TypeSelectionKind.OfType)
+        {
+            EnsureSelectionExpressible(kind, existingSource, targetType, operation);
+            var shapeSource = targetType.IsAssignableFrom(existingSource)
+                ? this
+                : _dataContext!.From(this).Where(static _ => false).ToCommand();
+            return FoldSelection<TSelect>(TypeSelectionKind.OfType, existingSource, shapeSource);
+        }
+
+        if (existingKind == TypeSelectionKind.Cast && kind == TypeSelectionKind.Cast
+            && currentType.IsAssignableFrom(existingSource))
+        {
+            EnsureSelectionExpressible(kind, currentType, targetType, operation);
+            return FoldSelection<TSelect>(TypeSelectionKind.Cast, existingSource, this);
+        }
+
+        if (existingKind == TypeSelectionKind.Cast && kind == TypeSelectionKind.OfType
+            && currentType.IsAssignableFrom(existingSource))
+        {
+            // The first cast is widening, so it cannot fail: there is no decided cast failure for
+            // the OfType skip to hide, and the elements keep their source runtime types. The fold
+            // is therefore an OfType from the original source type (no rows for a target the source
+            // type is not assignable to; a mapped narrowing target keeps its discriminator refusal).
+            EnsureSelectionExpressible(kind, existingSource, targetType, operation);
+            // Run the selection over the original source type (the widening cast is the identity
+            // on runtime values), so the normal OfType shape decides the rows: the SQL NULL filter
+            // for a null-carrying source, and no rows for an incompatible target.
+            var retyped = (QueryCommand)RetypeCommandAsMI.MakeGenericMethod(existingSource).Invoke(this, null)!;
+            return (QueryCommand<TSelect>)OfTypeViaConcreteMI.MakeGenericMethod(existingSource, targetType)
+                .Invoke(this, [retyped])!;
+        }
+
+        if (existingKind == TypeSelectionKind.Cast && kind == TypeSelectionKind.OfType)
+        {
+            throw new NotSupportedException(
+                $"NextORM OfType type selection from '{currentType}' to '{targetType}' cannot be chained onto a Cast selection " +
+                $"('Cast' from '{existingSource}'): an OfType after Cast would have to skip elements the cast already failed on, " +
+                "which the SQL shape cannot express without hiding the cast failure. Apply OfType to the source command, or a single type selection.");
+        }
+
+        throw new NotSupportedException(
+            $"NextORM Cast type selection from '{currentType}' to '{targetType}' cannot be chained onto a narrowing Cast selection " +
+            $"('Cast' from '{existingSource}'): the first cast's failure, including a NULL the target cannot represent, must surface " +
+            "before any second conversion, which a single-selection shape cannot order. Apply a single Cast to the source command.");
+    }
+
+    private void EnsureSelectionExpressible(TypeSelectionKind kind, Type fromType, Type toType, string operation)
+    {
+        var wideningOrSame = toType.IsAssignableFrom(fromType);
+        var narrowing = !wideningOrSame && fromType.IsAssignableFrom(toType);
+        var scalarCastNarrowing = kind == TypeSelectionKind.Cast && narrowing
+            && !IsMappedEntityType(fromType) && !IsMappedEntityType(toType);
+
+        if (narrowing && !scalarCastNarrowing)
+        {
+            throw new NotSupportedException(
+                $"NextORM {operation} type selection from '{fromType}' to '{toType}' is not expressible over the current mapping: " +
+                $"the mapping for '{fromType}' carries no discriminator or subtype-union metadata identifying rows of type '{toType}'. " +
+                $"Query '{toType}' through its own mapped source, or add discriminator metadata to the mapping.");
+        }
+    }
+
+    private QueryCommand<TSelect> FoldSelection<TSelect>(
+        TypeSelectionKind foldedKind, Type foldedSource, QueryCommand<TResult> shapeSource)
+    {
+        var cmd = new QueryCommand<TSelect>(_dataContext, shapeSource, forCache: false);
+        shapeSource.CopyTo(cmd, copyAll: true);
+        cmd.ResetPreparationPreservingFrom();
+        cmd.ResultType = typeof(TSelect);
+        cmd.TypeSelectionKind = foldedKind;
+        cmd.TypeSelectionSourceType = foldedSource;
+
+        if (!ReferenceEquals(shapeSource, this) && Sorting is { Length: > 0 } sorting)
+            cmd.SetSorting(sorting);
+
+        return cmd;
+    }
+
+    /// <summary>
+    /// The concrete element type an object-typed projection boxes, from the projection expression with
+    /// boxing conversions stripped, or <see langword="null"/> when the shape determines no single
+    /// concrete element type.
+    /// </summary>
+    private Type? TryGetConcreteProjectionType()
+    {
+        Expression? body = ProjectionExpression?.Body;
+        while (body is UnaryExpression { NodeType: ExpressionType.Convert } convert)
+            body = convert.Operand;
+
+        return body is not null && body.Type != typeof(object) ? body.Type : null;
+    }
+
+    private QueryCommand<TConcrete> RetypeCommandAs<TConcrete>()
+    {
+        var cmd = new QueryCommand<TConcrete>(_dataContext, this, forCache: false);
+        CopyTo(cmd, copyAll: true);
+        cmd.ResetPreparationPreservingFrom();
+        cmd.ResultType = typeof(TConcrete);
+        cmd.TypeSelectionKind = TypeSelectionKind.None;
+        cmd.TypeSelectionSourceType = null;
+        return cmd;
+    }
+
+    private QueryCommand<TSelect> OfTypeViaConcrete<TConcrete, TSelect>(QueryCommand<TConcrete> source)
+        => source.OfType<TSelect>();
+
+    // Looked up on the closed QueryCommand<object> instantiation: the open-generic MetadataHandle
+    // methods carry generic parameters and cannot be invoked late-bound.
+    private static readonly MethodInfo RetypeCommandAsMI = typeof(QueryCommand<object>)
+        .GetMethod(nameof(RetypeCommandAs), BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    private static readonly MethodInfo OfTypeViaConcreteMI = typeof(QueryCommand<object>)
+        .GetMethod(nameof(OfTypeViaConcrete), BindingFlags.NonPublic | BindingFlags.Instance)!;
 
     private static bool IsMappedEntityType(Type type)
         => DataContextCache.Metadata.TryGetValue(type, out _);

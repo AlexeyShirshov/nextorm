@@ -1258,7 +1258,7 @@ public partial class QueryCommand
                             }
 
                             cmd.OneColumn = true;
-                            var scalarPassThrough = DerivedPassThroughColumn(scalarDerivedColumn);
+                            var scalarPassThrough = DerivedPassThroughColumn(scalarDerivedColumn, cmd.NamingConvention);
                             // The identifier the inner projection actually emits decides the consumer's
                             // reference. A pure, unconverted column reference is emitted bare, so the
                             // derived table exposes the member's physical column name — which may differ
@@ -1350,7 +1350,7 @@ public partial class QueryCommand
                                         // A single scalar column stands for the whole row, mirroring the
                                         // scalar reuse branch.
                                         cmd.OneColumn = true;
-                                        selectList = [DerivedPassThroughColumn(reusableShape[0])];
+                                        selectList = [DerivedPassThroughColumn(reusableShape[0], cmd.NamingConvention)];
                                     }
                                     else
                                     {
@@ -1360,7 +1360,7 @@ public partial class QueryCommand
                                         // instead of re-rendering the inner defining expression (which would
                                         // re-alias the underlying source column the derived table no longer
                                         // exposes).
-                                        selectList = Array.ConvertAll(reusableShape, DerivedPassThroughColumn);
+                                        selectList = Array.ConvertAll(reusableShape, c => DerivedPassThroughColumn(c, cmd.NamingConvention));
                                     }
 
                                     if (!cmd._dontCache && !noHash) unchecked
@@ -1986,8 +1986,9 @@ public partial class QueryCommand
         /// the identifier the derived table actually emits.
         /// </summary>
         /// <param name="src">The derived subquery's projection column to pass through.</param>
+        /// <param name="convention">The naming convention resolving a bare member reference to its physical column name.</param>
         /// <returns>A consumer-side column referencing the derived source's output identifier.</returns>
-        private static SelectExpression DerivedPassThroughColumn(SelectExpression src)
+        private static SelectExpression DerivedPassThroughColumn(SelectExpression src, INamingConvention? convention = null)
         {
             // Mirror the select-list alias rule the derived boundary actually rendered
             // (SqlBuildContext.RequireDerivedScalarOutputName, read where SqlBuilder appends the alias).
@@ -2002,6 +2003,21 @@ public partial class QueryCommand
                     ? columnIdentifier
                     : propertyName
                 : src.OutputName;
+
+            // A bare (or boxing) column reference is emitted under its physical column name, which
+            // may differ from the member name only by case; quoted identifiers are case-sensitive on
+            // PostgreSQL/ClickHouse, so the pass-through must use the physical spelling on every
+            // derived-consumption branch, not only the scalar-derived one.
+            if (src.PropertyName is { } memberName
+                && string.Equals(outputName, memberName, StringComparison.Ordinal)
+                && TryGetUnconvertedColumnMember(src, out var member))
+            {
+                var physicalName = member.GetPropertyColumnName(convention);
+                if (physicalName.Length > 0
+                    && !string.Equals(physicalName, memberName, StringComparison.Ordinal)
+                    && string.Equals(physicalName, memberName, StringComparison.OrdinalIgnoreCase))
+                    outputName = physicalName;
+            }
 
             return new SelectExpression(src.PropertyType)
             {
@@ -2096,6 +2112,13 @@ public partial class QueryCommand
 
         private static bool TryGetUnconvertedMember(Expression expression, out MemberInfo member)
         {
+            // Boxing to object (Select(p => (object)p.Name)) emits no SQL cast: the boundary renders
+            // the bare physical column, exactly like the unconverted member, so it takes the same
+            // physical-name path. Other conversions keep the aliased-to-member-name behavior.
+            while (expression is UnaryExpression { NodeType: ExpressionType.Convert, Type: { } convertType } convert
+                && convertType == typeof(object))
+                expression = convert.Operand;
+
             if (expression is MemberExpression memberExpression)
             {
                 member = memberExpression.Member;

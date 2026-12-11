@@ -325,7 +325,24 @@ row:
 * a narrowing selection to a derived type (`Person` → `Employee`) is refused with
   `NotSupportedException` naming the missing discriminator/subtype-union mapping, because the
   `Person` mapping cannot identify which rows are employees. Query the derived type's own table
-  instead.
+  instead;
+* projecting the element as `object` over one concrete column type
+  (`Select(p => (object)p.Name)`) still supports `OfType`: the selection runs over the concrete
+  projected type. An element whose concrete type the projection does not determine (for example a
+  conditional `object` projection over branches of different types) is refused, because an
+  object-typed conditional projection does not translate to a SQL column today — even the plain
+  projection renders invalid SQL — so neither its null test nor its per-row assignability can be
+  folded into the derived source. A homogeneous conditional projected in its concrete type
+  (`Select(p => p.Name != null ? p.Name : p.OtherName)`) works like any concrete projection;
+* selections chain where the fold preserves semantics: a second selection to the same type is the
+  identity (`OfType<Person>().Cast<Person>()` keeps every row), `OfType` followed by `Cast` keeps
+  the `OfType` filter, a widening `Cast` sequence folds into one, and a widening `Cast` followed
+  by `OfType` executes over the source rows' runtime types (no rows for an incompatible target).
+  A chain that would skip elements or convert again after a cast failure has already been decided
+  is refused with that ordering limitation named;
+* a `Where` after a scalar `Cast` that can fail on NULL (for example `Cast<int>()` over a nullable
+  score) does not hide the failure: NULL rows pass through the SQL predicate to the materializer,
+  so enumeration fails with the CLR cast failure unless NULLs were excluded upstream.
 
 Type selection composes with `Where`, `OrderBy` and `Select` before and after it. It is backed by
 SQL providers only; the in-memory provider refuses it.

@@ -260,6 +260,115 @@ public sealed class TypeSelectionLiveTests : IDisposable
             .WithMessage("*discriminator*subtype-union*");
     }
 
+    // ------------------------------------------------------------------ step 3: refusal eligibility + downstream NULL cast
+
+    [Fact]
+    public void Engine_ObjectSelectOfType_SkipsNullElements()
+    {
+        _ctx.From<Ts514Person>().Select(p => (object)p.Name!).OfType<object>().ToList()
+            .Should().Equal("Alice", "Bob");
+        _ctx.From<Ts514Person>().Select(p => (object)p.Name!).OfType<string>().ToList()
+            .Should().Equal("Alice", "Bob");
+    }
+
+    [Fact]
+    public void Linq_ObjectSelectOfType_SkipsNullElements()
+    {
+        _ctx.From<Ts514Person>().AsQueryable().Select(p => (object)p.Name!).OfType<object>().ToList()
+            .Should().Equal("Alice", "Bob");
+        _ctx.From<Ts514Person>().AsQueryable().Select(p => (object)p.Name!).OfType<string>().ToList()
+            .Should().Equal("Alice", "Bob");
+    }
+
+    [Fact]
+    public void Engine_OfTypeThenCastSameType_KeepsEveryRow()
+    {
+        _ctx.From<Ts514Person>().OfType<Ts514Person>().Cast<Ts514Person>().ToList()
+            .Select(p => p.Id).Should().Equal(1, 2, 3);
+        _ctx.From<Ts514Person>().Cast<Ts514Person>().OfType<Ts514Person>().ToList()
+            .Select(p => p.Id).Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public void Linq_OfTypeThenCastSameType_KeepsEveryRow()
+    {
+        _ctx.From<Ts514Person>().AsQueryable().OfType<Ts514Person>().Cast<Ts514Person>()
+                .Select(p => p.Id).ToList()
+            .Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public void Engine_CastIntThenWhere_ExposesNullFailure()
+    {
+        var cast = _ctx.From<Ts514Person>().Select(p => p.Score).Cast<int>();
+
+        FluentActions.Invoking(() => _ctx.From<int>(cast).Where(x => x > 15).ToList())
+            .Should().Throw<NullReferenceException>();
+    }
+
+    [Fact]
+    public void Linq_CastIntThenWhere_ExposesNullFailure()
+    {
+        FluentActions.Invoking(() => _ctx.From<Ts514Person>().AsQueryable()
+                .Select(p => p.Score).Cast<int>().Where(x => x > 15).ToList())
+            .Should().Throw<NullReferenceException>();
+    }
+
+    [Fact]
+    public void Engine_CastIntThenWhere_WithUpstreamExclusion_ReturnsValues()
+    {
+        var cast = _ctx.From<Ts514Person>().Where(p => p.Score != null).Select(p => p.Score).Cast<int>();
+
+        _ctx.From<int>(cast).Where(x => x > 15).ToList().Should().Equal(30);
+    }
+
+    [Fact]
+    public void Linq_CastIntThenWhere_WithUpstreamExclusion_ReturnsValues()
+    {
+        _ctx.From<Ts514Person>().AsQueryable()
+            .Where(p => p.Score != null).Select(p => p.Score).Cast<int>().Where(x => x > 15).ToList()
+            .Should().Equal(30);
+    }
+
+    // ---- step 3 correction (round 2): widening Cast -> OfType executes ----
+
+    [Fact]
+    public void Engine_CastObjectThenOfTypeString_YieldsNoRows()
+    {
+        _ctx.From<Ts514Person>().Cast<object>().OfType<string>().ToList().Should().BeEmpty();
+        _ctx.From<Ts514Person>().Cast<object>().OfType<Ts514Person>().ToList()
+            .Select(p => p.Id).Should().Equal(1, 2, 3);
+        _ctx.From<Ts514Person>().Select(p => p.Name).Cast<object>().OfType<string>().ToList()
+            .Should().Equal("Alice", "Bob");
+    }
+
+    [Fact]
+    public void Linq_CastObjectThenOfTypeString_YieldsNoRows()
+    {
+        _ctx.From<Ts514Person>().AsQueryable().Cast<object>().OfType<string>().ToList().Should().BeEmpty();
+        _ctx.From<Ts514Person>().AsQueryable().Cast<object>().OfType<Ts514Person>().Select(p => p.Id).ToList()
+            .Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public void CastIntThenOfType_RefusesWithCastOrderingReason()
+    {
+        FluentActions.Invoking(() => _ctx.From<Ts514Person>().Select(p => p.Score).Cast<int>().OfType<long>())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*cannot be chained onto a Cast selection*skip elements the cast already failed on*");
+        FluentActions.Invoking(() => _ctx.From<Ts514Person>().AsQueryable().Select(p => p.Score).Cast<int>().OfType<long>())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*cannot be chained onto a Cast selection*");
+    }
+
+    [Fact]
+    public void ObjectConditionalOfType_RefusesWithTranslationReason()
+    {
+        FluentActions.Invoking(() => _ctx.From<Ts514Person>().Select(p => (object)(p.Name != null ? (object)p.Name! : (object)p.Score!)).OfType<object>())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*does not translate to a derived-source column*assignability*");
+    }
+
     [SqlTable("ts514_person")]
     public class Ts514Person
     {

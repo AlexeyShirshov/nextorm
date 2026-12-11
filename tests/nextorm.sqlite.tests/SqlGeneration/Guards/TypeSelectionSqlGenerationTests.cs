@@ -114,23 +114,100 @@ public class TypeSelectionSqlGenerationTests
     }
 
     [Fact]
-    public void ObjectSourceOfType_RefusesWithConcreteProjectionReason()
+    public void ObjectSourceOfType_UsesConcreteProjectedTypeFilter()
     {
         using var ctx = SqliteTestContext.Create();
 
-        FluentActions.Invoking(() => ctx.From<TypeSelectionPerson>().Select(p => (object)p.Name!).OfType<object>())
-            .Should().Throw<NotSupportedException>()
-            .WithMessage("*object-typed*");
+        var sql = SqlOf(ctx, ctx.From<TypeSelectionPerson>().Select(p => (object)p.Name!).OfType<object>());
+
+        sql.Should().ContainEquivalentOf("is not null");
     }
 
     [Fact]
-    public void ChainedTypeSelection_Refuses()
+    public void ObjectSourceOfTypeString_UsesConcreteProjectedTypeFilter()
     {
         using var ctx = SqliteTestContext.Create();
 
-        FluentActions.Invoking(() => ctx.From<TypeSelectionPerson>().OfType<TypeSelectionPerson>().Cast<TypeSelectionPerson>())
+        var sql = SqlOf(ctx, ctx.From<TypeSelectionPerson>().Select(p => (object)p.Name!).OfType<string>());
+
+        sql.Should().ContainEquivalentOf("is not null");
+    }
+
+    [Fact]
+    public void ChainedSameTypeSelection_MatchesSingleSelectionSql()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        var single = SqlOf(ctx, ctx.From<TypeSelectionPerson>().OfType<TypeSelectionPerson>());
+        var chained = SqlOf(ctx, ctx.From<TypeSelectionPerson>().OfType<TypeSelectionPerson>().Cast<TypeSelectionPerson>());
+
+        chained.Should().Be(single);
+    }
+
+    [Fact]
+    public void CastIntThenWhere_PassesNullRowsThroughToTheCast()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        var cast = ctx.From<TypeSelectionPerson>().Select(p => p.Score).Cast<int>();
+        QueryCommand<int> filtered = ctx.From<int>(cast).Where(x => x > 15);
+        var sql = SqlOf(ctx, filtered);
+
+        sql.Should().ContainEquivalentOf("is null");
+        sql.Should().ContainEquivalentOf("> 15");
+        sql.Should().NotContainEquivalentOf("( >");
+    }
+
+    [Fact]
+    public void ObjectUndeterminedOfType_RefusesWithConcreteTypeReason()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        FluentActions.Invoking(() => ctx.From<TypeSelectionPerson>().Select(p => (object)(p.Name != null ? p.Name : (object)p.Id)).OfType<object>())
             .Should().Throw<NotSupportedException>()
-            .WithMessage("*single type selection*");
+            .WithMessage("*concrete projected type the SQL shape does not determine*does not translate to a derived-source column*assignability*");
+
+        // Matched supported control: one concrete boxed element type executes over the same source.
+        var sql = SqlOf(ctx, ctx.From<TypeSelectionPerson>().Select(p => (object)p.Name!).OfType<object>());
+        sql.Should().ContainEquivalentOf("is not null");
+    }
+
+    [Fact]
+    public void CastObjectThenOfTypeString_SelectsNoRows()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        // The first cast is widening (cannot fail), so the chain executes: no Person row is a string.
+        var sql = SqlOf(ctx, ctx.From<TypeSelectionPerson>().Cast<object>().OfType<string>());
+
+        sql.Should().ContainEquivalentOf("where 0");
+    }
+
+    [Fact]
+    public void CastIntThenOfTypeLong_RefusesWithCastOrderingReason()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        // The first cast (int? -> int) really can fail on a NULL element, so the ordering refusal stays.
+        FluentActions.Invoking(() => ctx.From<TypeSelectionPerson>().Select(p => p.Score).Cast<int>().OfType<long>())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*cannot be chained onto a Cast selection*skip elements the cast already failed on*");
+
+        // Matched supported control: the single first cast on the same source executes (SQL kept).
+        SqlOf(ctx, ctx.From<TypeSelectionPerson>().Select(p => p.Score).Cast<int>()).Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void NarrowingCastChain_RefusesWithFirstFailureOrderingReason()
+    {
+        using var ctx = SqliteTestContext.Create();
+
+        FluentActions.Invoking(() => ctx.From<TypeSelectionPerson>().Select(p => p.Score).Cast<int>().Cast<long>())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*cannot be chained onto a narrowing Cast selection*must surface*");
+
+        // Matched supported control: the single first cast on the same source executes (SQL kept).
+        SqlOf(ctx, ctx.From<TypeSelectionPerson>().Select(p => p.Score).Cast<int>()).Should().NotBeEmpty();
     }
 
     [SqlTable("type_selection_person")]
@@ -138,6 +215,7 @@ public class TypeSelectionSqlGenerationTests
     {
         [Key] public int Id { get; set; }
         public string? Name { get; set; }
+        public int? Score { get; set; }
     }
 
     [SqlTable("type_selection_employee")]
