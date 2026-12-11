@@ -230,7 +230,7 @@ public partial class QueryCommand
         internal static bool WriteCommand(ShapeTokenWriter writer, QueryCommand cmd, bool includeCtes, int depth)
         {
             // The same canonical root view the SQL renderer consumes: identity and render cannot read
-            // different projection/WHERE nodes (issue #459, phase 4b.2).
+            // different source/join/projection/WHERE/grouping/HAVING nodes (issue #459, phases 4b.2–4b.3).
             var ir = QueryIrCommand.Capture(cmd);
 
             writer.AddType(cmd.EntityType);
@@ -256,7 +256,7 @@ public partial class QueryCommand
                 return false;
 
             if (!WriteSettings(writer, cmd.Settings)
-                || !writer.WriteExpressionRoot(cmd.PreparedPreWhere))
+                || !writer.WriteExpressionRoot(ir.PreWhere))
                 return false;
 
             writer.AddInt(cmd.PreWhereShapeHash);
@@ -295,7 +295,7 @@ public partial class QueryCommand
             writer.AddBool(cmd.SingleScalar);
             writer.AddEnum(cmd.UnionType);
 
-            if (!WriteFrom(writer, cmd.From, depth)
+            if (!WriteFrom(writer, ir.From, depth)
                 || !WriteSelectList(writer, ir.Projection)
                 || !writer.WriteExpressionRoot(ir.Where))
                 return false;
@@ -303,10 +303,10 @@ public partial class QueryCommand
             writer.AddInt(cmd.InValuesShapeHash);
             writer.AddObject(cmd.Prep?.WhereValueListShape);
 
-            if (!WriteJoins(writer, cmd.Joins, depth)
+            if (!WriteJoins(writer, ir.Joins, depth)
                 || !WriteSorting(writer, cmd.Sorting)
-                || !WriteSelectList(writer, cmd.GroupingList)
-                || !writer.WriteExpressionRoot(cmd.Having))
+                || !WriteSelectList(writer, ir.GroupingList)
+                || !writer.WriteExpressionRoot(ir.Having))
                 return false;
 
             // The set-operation operand is a full plan key of its own: the legacy comparison calls

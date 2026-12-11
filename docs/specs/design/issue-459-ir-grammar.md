@@ -1,7 +1,7 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
-**Статус:** 4b.2 (SQL из IR: projection + WHERE) — реализован. Следующий срез — 4b.3
-(join, subquery, group/having).
+**Статус:** 4b.3 (SQL из IR: source/joins, grouping, HAVING, PREWHERE) — реализован. Следующий
+срез — 4b.4 (window, CTE, union, sorting, paging, eager loading).
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -173,6 +173,8 @@ IR пишет эту структуру в поток: member-symbol + owner typ
    рендереру; корпус — все существующие SQL-generation тесты плюс targeted. 4b.2 добавил
    `IrProjectionWhereDifferentialTests`: 12 projection/WHERE-форм, detached-view после замены полей
    команды, однократное чтение захвата через IR-путь и неизменность packed-потока после рендера.
+   4b.3 добавил `IrJoinGroupHavingDifferentialTests`: join/left join/derived source, group/having,
+   PREWHERE, detached-view для from/joins/grouping/having и packed-поток.
 4. **Финальное состояние:** после удаления legacy-рендера форма физически не может отрендериться
    без IR. Это архитектурная гарантия, а не договорённость.
 
@@ -183,7 +185,8 @@ IR пишет эту структуру в поток: member-symbol + owner typ
 | 4b.0 | инвентарь, схема, guard-тесты, NaN/глубина | реализован |
 | 4b.1 | тотальный кодек: captured command, non-immutable constants, components; расширение differential-корпуса | реализован |
 | 4b.2 | SQL из IR: projection + WHERE, byte-identical differential | реализован |
-| 4b.3+ | join, subquery, group/having, window, CTE, union, paging, eager loading, DML, provider-specific | следующий |
+| 4b.3 | SQL из IR: source/joins, grouping, HAVING, PREWHERE, byte-identical differential | реализован |
+| 4b.4+ | window, CTE, union, sorting, paging, eager loading, DML, provider-specific | следующий |
 | 4c | удаление legacy comparer/recipe/ExtractParams и старого expression-рендера; закрытие 3d | — |
 
 ## 8. 4b.2. SQL из IR: projection + WHERE
@@ -219,7 +222,40 @@ wildcard/`IgnoreColumns`, диагностика пустого списка, se
   (одно чтение захваченного члена за render);
 - `RenderingThroughTheIr_ShouldNotMutateThePackedShape` — рендер не переписывает identity-поток.
 
-**Границы среза.** `HAVING`, `PREWHERE`, join/from, sorting, window, CTE/union, paging и eager
-loading пока читают поля команды — это следующие срезы. `ValidateGroupingId` читает
-`PreparedCondition ?? Condition` как валидация, не как render-вход; `ResolveSortKeyExpression`
-читает `SelectList` только для `ORDER BY <ordinal>` (4b.3).
+**Границы среза.** В 4b.2 остальные клаузы читали поля команды; 4b.3 перевёл source/joins,
+grouping, HAVING и PREWHERE на view (см. §9). `ValidateGroupingId` читает поля команды как
+валидация, не как render-вход.
+
+## 9. 4b.3. SQL из IR: source/joins, grouping, HAVING, PREWHERE
+
+**Модель.** View расширен корнями командного графа: `From` (`FromExpression?`, включая
+derived/raw/table-function формы), `Joins` (`JoinExpression[]?`), `GroupingList`, `PreWhere`
+(prepared), `Having` (авторский корень, который пишет identity), `PreparedHaving`,
+`EffectiveHaving`, `EffectiveHavingMode`, `EffectiveGroupingKeys` (вклад descriptor'а). Это те же
+prepared-узлы; новый render-граф не создаётся, layout packed-потока не меняется.
+
+**Рендер.** `SqlBuilder.MakeSelectCore` читает source/join tree, `PREWHERE`, grouping list и все
+ветки HAVING из view: `WHERE` + pre-group HAVING, `GROUP BY`, `HAVING` (включая
+Replace/global-aggregation ветки), inline hints (`CollectInlineHints(from, joins, hints)`),
+per-parent paging source и `ResolveSortKeyExpression` (ordinal) — из `ir.Projection`.
+`ValidateClickHouseJoinOnPredicates` получает `ir.Joins`. `PreparedShapeIdentity.WriteCommand`
+пишет те же `ir.From`/`ir.Joins`/`ir.GroupingList`/`ir.Having`/`ir.PreWhere`, поэтому identity и
+render не могут разойтись в том, какие узлы они читают.
+
+**Differential.** `IrJoinGroupHavingDifferentialTests` (5/5):
+
+- `JoinGroupHavingCorpus_ShouldRenderByteIdenticallyFromIrAndCommand` — inner/left join с captured
+  ON-предикатом, derived source, group+having с captured threshold, multi-key group+having,
+  grouping over joined source; byte-identical SQL и parameter layout;
+- `DetachedIr_ShouldDriveSourceJoinsGroupingAndHavingAfterCommandMutation` — после `SetJoins(null)`,
+  `SetSelectList`, `SetGroupingList(null)` и очистки `PreparedHaving` захваченный view продолжает
+  рендерить исходный IR, свежий захват видит замену;
+- `RepeatedCapture_ShouldBeReadOnceThroughTheJoinIrPath` — контракт phase 4a для captured члена в
+  join ON;
+- `PreWhere_ShouldRenderByteIdenticallyFromIrAndCommand` — ClickHouse PREWHERE из view, включая
+  detached-view после очистки `PreparedPreWhere`;
+- `RenderingThroughTheIr_ShouldNotMutateThePackedShape` — рендер не переписывает identity-поток.
+
+**Границы среза.** Sorting, window, CTE/union, paging, eager loading, DML и provider-specific
+клаузы пока читают поля команды — это 4b.4+. `ValidateGroupingId` читает поля команды как
+валидация, не как render-вход.

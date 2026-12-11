@@ -9,8 +9,8 @@ phase 3–4 утверждены пользователем и зафиксир�
 (prepared-command IR + test-only differential), 3b (packed IR-ключ + skeleton) и 3c (binding из
 слотов на normal-маршруте) реализованы. Phase 4 идёт: срез 4a (значения захватов на miss читаются
 один раз за исполнение), 4b.0 (инвентарь единого IR, NaN/глубина), 4b.1 (тотальный кодек: captured
-command, non-immutable constants, prepared descriptors) и 4b.2 (SQL из IR: projection + WHERE)
-реализованы. Evidence — в §10.
+command, non-immutable constants, prepared descriptors), 4b.2 (SQL из IR: projection + WHERE) и
+4b.3 (SQL из IR: source/joins, grouping, HAVING, PREWHERE) реализованы. Evidence — в §10.
 
 **Задача:** [#459](https://github.com/AlexeyShirshov/nextorm/issues/459), milestone `1.1.6`.
 
@@ -444,12 +444,13 @@ Phase 1 закрывает только native-часть AC; тикет ост�
    seam.
 4. ~~Решение по `QueryPlan.QueryCommand` в 3b.~~ Принято: packed IR + metadata skeleton, §5.
 
-## 10. Evidence phase 1–4b.1
+## 10. Evidence phase 1–4b.3
 
 Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
 Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`,
-phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase 4a — в рабочем дереве.
-Тикет #459 остаётся открытым.
+phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase 4a — `9610e950`,
+phase 4b.0 — `4d72b61c`, phase 4b.1 — `c828f187`, phase 4b.2 — `8cb6b13c`, phase 4b.3 — текущий
+коммит. Тикет #459 остаётся открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
@@ -718,4 +719,35 @@ phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase
 - **Phase 4b.2 — native warm-hit (`SqliteBenchmarkAny.Nextorm_Cached`):** native-маршрут не вызывает
   `SqlBuilder.MakeSelect`, поэтому код-путь не меняется; аллокации 175.81 KB совпадают с 4b.1.
   Время 4.052 ms в шумном окне (load average 4.5–10); time-гейт ≤ 1.05 остаётся за повторным
-  прогоном в спокойном окне.
+  прогоном в спокойном окне (закрыт interleaved A/B в 4b.3, см. ниже).
+- **Phase 4b.3 — SQL из IR: source/joins, grouping, HAVING, PREWHERE:** `QueryIrCommand` расширен
+  корнями `From`, `Joins`, `GroupingList`, `PreWhere`, `Having`, `PreparedHaving`, `EffectiveHaving`,
+  `EffectiveHavingMode`, `EffectiveGroupingKeys`; это те же prepared-узлы, второй render-граф не
+  создаётся. `SqlBuilder.MakeSelectCore` читает source/join tree, PREWHERE, grouping list и все
+  ветки HAVING из view; `CollectInlineHints` получает `ir.From`/`ir.Joins`,
+  `ValidateClickHouseJoinOnPredicates` — `ir.Joins`, `ResolveSortKeyExpression` — `ir.Projection`.
+  `PreparedShapeIdentity.WriteCommand` пишет те же `ir.From`/`ir.Joins`/`ir.GroupingList`/`ir.Having`/
+  `ir.PreWhere`. Тесты `IrJoinGroupHavingDifferentialTests` 5/5: inner/left join с captured
+  ON-предикатом, derived source, group+having, multi-key group+having, grouping over joined source
+  (byte-identical SQL + parameters), detached-view после `SetJoins(null)`/`SetSelectList`/
+  `SetGroupingList(null)`/очистки `PreparedHaving`, однократное чтение captured члена в join ON,
+  ClickHouse PREWHERE из view (включая detached-view) и неизменность packed-потока после рендера.
+- **Phase 4b.3 — suites:** `nextorm.core.tests` 4508/0/0; `nextorm.sqlite.tests` 2414/0/1
+  (env skip); `nextorm.sqlserver.tests` 2096/0/0 (8 not run), `nextorm.postgres.tests` 2019/0/0,
+  `nextorm.mysql.tests` 1220/0/0, `nextorm.clickhouse.tests` 1444/0/0, `nextorm.mariadb.tests`
+  1031/0/0; live SQLite shared-plan/value-list/raw 88/88; `nextorm.extensions.tests` 160/0/1;
+  live SQLite extensions (SelectGroup/ExtremeRow) 28/28; solution Debug build succeeded.
+- **Phase 4b.3 — warm allocations (Release, `--issue319-targets`, median):** `A3_plan_hit` 3 288,
+  `W2_plan_hit` 4 088, `G1_plan_hit` 5 320, `P1_plan_hit` 6 352 — идентичны 4b.2 и ниже baseline
+  §7 (3 288 / 4 408 / 5 640 / 6 672).
+- **Phase 4b.3 — cache memory (Release, `--issue459-cache-memory`):** stored IR key 256 168 B
+  (2 561.7 B/plan) против 4b.2 256 800 B и baseline 276 576 B; токенов 18 090 — layout не изменился.
+- **Phase 4b.3 — cold miss (`Issue319ConstructionDecomposition`, `NEXTORM_BENCH_FULL=1`, два
+  прогона):** аллокации `Except`/`Intersect` 12.76 KB, `RecursiveCte` 22.85–22.96, `Cte` 23.76–23.90
+  — в наблюдённых baseline-диапазонах (12.73–12.89 / 22.78–23.04 / 23.74–23.93); первый прогон дал
+  Cte 23.90, повтор — 23.76. Времена в шумном окне (load average 8.7–12.9), поэтому cold-time
+  опирается на аллокации и baseline-диапазон.
+- **Phase 4b.3 — native warm-hit (`SqliteBenchmarkAny.Nextorm_Cached`, interleaved A/B против
+  `c828f187`):** пара 1 — база 3.697 ms, кандидат 3.268 ms (0.884); пара 2 — база 3.419 ms,
+  кандидат 3.330 ms (0.974). Аллокации 175.81 KB идентичны во всех четырёх прогонах. Отношение
+  ≤ 1.05 выполнено; это закрывает native time-гейт, отложенный в 4b.2.

@@ -103,7 +103,7 @@ internal readonly struct SqlBuilder
             return MakePerParentPagingSelect(cmd, in ir, selectInto);
 
         var selectList = ir.Projection;
-        var from = cmd.From;
+        var from = ir.From;
         // A command whose declarations were hoisted into the enclosing statement's top-level WITH must
         // not emit a WITH of its own (see CteHoister); only the root of the render emits it.
         var ctes = _ctx.SuppressCtes ? null : cmd.Ctes;
@@ -114,7 +114,7 @@ internal readonly struct SqlBuilder
         // already in `sqlBuilder`, so the guard would fire after a partial statement was assembled.
         // Every nested statement (a CTE body, a UNION branch, a derived source, a correlated subquery)
         // reaches this same entry point and is therefore validated on its own join tree.
-        SqlSourceRenderer.ValidateClickHouseJoinOnPredicates(in _ctx, cmd);
+        SqlSourceRenderer.ValidateClickHouseJoinOnPredicates(in _ctx, ir.Joins);
 
         var sqlBuilder = _ctx.ParamMode ? null : StringBuilderPool.Shared.Get();
         var selectBuilder = _ctx.ParamMode ? null : StringBuilderPool.Shared.Get();
@@ -191,7 +191,7 @@ internal readonly struct SqlBuilder
                 pageApplied = !_ctx.ParamMode && !(ir.IgnoreColumns || selectList is null) && cmd.Paging.IsTop && _ctx.Dialect.MakeTop(cmd.Paging.Limit, cmd.Paging.HasWithTies, out topStmt, _ctx.KeywordCase);
             }
 
-            var joins = cmd.Joins;
+            var joins = ir.Joins;
             var hasJoins = joins?.Length > 0;
             // A dynamic-columns store projection appends an unqualified "*" after the mapped columns. On
             // MySQL/MariaDB that is a syntax error unless the star is qualified with the source alias, so
@@ -245,7 +245,9 @@ internal readonly struct SqlBuilder
 
             // Join/subquery/tables-in-scope hints on an inline-comment dialect are folded into one
             // statement-level /*+ ... */ comment rather than rendered structurally.
-            var inlineHints = _ctx.Dialect.SupportsInlineHints ? CollectInlineHints(cmd) : null;
+            var inlineHints = _ctx.Dialect.SupportsInlineHints
+                ? CollectInlineHints(ir.From, ir.Joins, cmd.TablesInScopeHints)
+                : null;
 
             // The alias assigned to the FROM source (null for non-aliased or non-physical sources); the
             // dynamic-columns star uses it to qualify the appended "*" on dialects that require it.
@@ -328,20 +330,20 @@ internal readonly struct SqlBuilder
                         sqlBuilder!.Append(SqlText.NewLine).Append(arrayJoinClause.Render(cmd.ArrayJoinKind, renderedArrayJoins!, _ctx.KeywordCase));
                 }
 
-                if (cmd.PreparedPreWhere is not null)
+                if (ir.PreWhere is not null)
                 {
                     if (!_ctx.Dialect.SupportsPreWhere)
                         throw new NotSupportedException("The PREWHERE clause is not supported by this SQL dialect");
 
                     if (!_ctx.ParamMode) sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" prewhere "));
-                    SqlSourceRenderer.MakeWhere(in _ctx, sqlBuilder, entityType, cmd.PreparedPreWhere, 0, dontNeedAlias, root);
+                    SqlSourceRenderer.MakeWhere(in _ctx, sqlBuilder, entityType, ir.PreWhere, 0, dontNeedAlias, root);
                 }
 
                 // A key-less constant projection has no group, so a validated row-independent HAVING is a
                 // pre-group filter and belongs in the WHERE position of that statement. Every other mode
                 // (including the legacy ungrouped HAVING, which stays dropped) keeps its WHERE rendering.
-                var preGroupHaving = IsConstantProjection(cmd)
-                    ? (cmd.EffectiveHaving ?? cmd.PreparedHaving ?? cmd.Having)
+                var preGroupHaving = IsConstantProjection(in ir)
+                    ? (ir.EffectiveHaving ?? ir.PreparedHaving ?? ir.Having)
                     : null;
 
                 if (ir.Where is not null)
@@ -370,7 +372,7 @@ internal readonly struct SqlBuilder
                 // The server reports Msg 8161, but the library refuses before execution.
                 ValidateGroupingId(cmd);
 
-                var grouping = cmd.GroupingList;
+                var grouping = ir.GroupingList;
                 if (grouping?.Length > 0)
                 {
                     if (cmd.GroupingType == GroupingType.Rollup && !_ctx.Dialect.SupportsRollup)
@@ -446,28 +448,28 @@ internal readonly struct SqlBuilder
                         sqlBuilder.Append(groupingSql);
                     }
 
-                    var having = cmd.EffectiveHavingMode == QueryPreparationHavingMode.Replace && cmd.EffectiveHaving is not null
-                        ? cmd.EffectiveHaving
-                        : (cmd.PreparedHaving ?? cmd.Having);
+                    var having = ir.EffectiveHavingMode == QueryPreparationHavingMode.Replace && ir.EffectiveHaving is not null
+                        ? ir.EffectiveHaving
+                        : (ir.PreparedHaving ?? ir.Having);
                     if (having is not null)
                     {
                         if (!_ctx.ParamMode) sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" having "));
                         SqlSourceRenderer.MakeWhere(in _ctx, sqlBuilder, entityType, having, 0, dontNeedAlias, root);
                     }
                 }
-                else if (cmd.EffectiveGroupingKeys is not null
-                    && cmd.EffectiveGroupingKeys.Count == 0
-                    && cmd.EffectiveHavingMode != QueryPreparationHavingMode.Clear
-                    && cmd.EffectiveHavingMode != QueryPreparationHavingMode.Unchanged
-                    && cmd.EffectiveHaving is { } effGlobalHaving)
+                else if (ir.EffectiveGroupingKeys is not null
+                    && ir.EffectiveGroupingKeys.Count == 0
+                    && ir.EffectiveHavingMode != QueryPreparationHavingMode.Clear
+                    && ir.EffectiveHavingMode != QueryPreparationHavingMode.Unchanged
+                    && ir.EffectiveHaving is { } effGlobalHaving)
                 {
                     if (!_ctx.ParamMode) sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" having "));
                     SqlSourceRenderer.MakeWhere(in _ctx, sqlBuilder, entityType, effGlobalHaving, 0, dontNeedAlias, root);
                 }
-                else if (cmd.EffectiveGroupingKeys is not null
-                    && cmd.EffectiveGroupingKeys.Count == 0
-                    && cmd.EffectiveHavingMode == QueryPreparationHavingMode.Unchanged
-                    && (cmd.PreparedHaving ?? cmd.Having) is { } effUnchangedHaving)
+                else if (ir.EffectiveGroupingKeys is not null
+                    && ir.EffectiveGroupingKeys.Count == 0
+                    && ir.EffectiveHavingMode == QueryPreparationHavingMode.Unchanged
+                    && (ir.PreparedHaving ?? ir.Having) is { } effUnchangedHaving)
                 {
                     if (!_ctx.ParamMode) sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" having "));
                     SqlSourceRenderer.MakeWhere(in _ctx, sqlBuilder, entityType, effUnchangedHaving, 0, dontNeedAlias, root);
@@ -571,7 +573,7 @@ internal readonly struct SqlBuilder
                                 {
                                     // An ordinal cannot carry a CASE (that would test the literal ordinal), so
                                     // the actual selected key expression is resolved first.
-                                    var sortKey = ResolveSortKeyExpression(cmd, entityType, in sorting);
+                                    var sortKey = ResolveSortKeyExpression(ir.Projection, entityType, in sorting);
                                     var sortingSql = SqlSourceRenderer.MakeSort(in _ctx, entityType, sortKey, 0, dontNeedAlias);
                                     sqlBuilder!.Append(_ctx.Dialect.RenderOrderBy(sortingSql, sorting.Direction, sorting.NullsPosition));
                                 }
@@ -582,7 +584,7 @@ internal readonly struct SqlBuilder
                             {
                                 // The CASE emulation repeats the resolved key, so the parameter walk visits
                                 // it twice (the plain ordinal path visits nothing).
-                                var sortKey = ResolveSortKeyExpression(cmd, entityType, in sorting);
+                                var sortKey = ResolveSortKeyExpression(ir.Projection, entityType, in sorting);
                                 SqlSourceRenderer.MakeSort(in _ctx, entityType, sortKey, 0, dontNeedAlias);
                                 SqlSourceRenderer.MakeSort(in _ctx, entityType, sortKey, 0, dontNeedAlias);
                             }
@@ -695,7 +697,7 @@ internal readonly struct SqlBuilder
                 // ("select distinct top(n) ..."), so the flag is emitted before the select-list branch.
                 // A key-less constant projection is rendered through DISTINCT without mutating the
                 // command's own IsDistinct (which is source state and part of the plan key).
-                else if (cmd.IsDistinct || IsConstantProjection(cmd) || cmd.EffectiveRequireDistinct)
+                else if (cmd.IsDistinct || IsConstantProjection(in ir) || cmd.EffectiveRequireDistinct)
                     selectBuilder.Append(Kw("distinct "));
             }
             if (keyProjection is not null)
@@ -886,7 +888,7 @@ internal readonly struct SqlBuilder
                     capture.RegisterFragment(r, root);
             }
 
-            if (!_ctx.ParamMode && cmd.From?.RawSqlSource is not null)
+            if (!_ctx.ParamMode && ir.From?.RawSqlSource is not null)
                 EnsureUniqueParameterNames(_ctx.Params);
 
 #if DEBUG
@@ -923,11 +925,11 @@ internal readonly struct SqlBuilder
         if (selectInto is not null)
             throw new BuildSqlCommandException("A per-parent eager top-N child cannot be rendered as a SELECT ... INTO source.");
 
-        if (cmd.From is null || cmd.From.SubQuery is not null)
+        if (ir.From is null || ir.From.SubQuery is not null)
             throw new BuildSqlCommandException("A per-parent eager top-N child requires a single physical-table source.");
 
         var entityType = cmd.EntityType!;
-        var from = cmd.From!;
+        var from = ir.From!;
         var rankColumn = MakePerParentRankName(entityType);
         var innerSql = MakePerParentPagingInner(cmd, in ir, entityType, from, rankColumn);
         return MakePerParentPagingOuter(cmd, entityType, innerSql, rankColumn);
@@ -947,7 +949,7 @@ internal readonly struct SqlBuilder
             try
             {
                 var fromSql = SqlSourceRenderer.MakeFrom(in _ctx, from, new FromRenderOptions(false, entityType, false));
-                var rankSql = MakePerParentRankExpression(cmd, entityType, rankColumn);
+                var rankSql = MakePerParentRankExpression(cmd, in ir, entityType, rankColumn);
 
                 if (!_ctx.ParamMode)
                     inner!.Append(Kw("select ")).Append('*').Append(", ").Append(rankSql).Append(SqlText.NewLine).Append(Kw(" from ")).Append(fromSql);
@@ -982,7 +984,7 @@ internal readonly struct SqlBuilder
     /// SQL Server), and a per-parent page without a partition key is rejected too. Parameter mode visits
     /// the partition and sort expressions but emits nothing.
     /// </summary>
-    private string MakePerParentRankExpression(QueryCommand cmd, Type entityType, string rankColumn)
+    private string MakePerParentRankExpression(QueryCommand cmd, in QueryIrCommand ir, Type entityType, string rankColumn)
     {
         var partition = cmd.PerParentPartitionColumns ?? [];
         var sorting = cmd.Sorting ?? [];
@@ -1026,7 +1028,7 @@ internal readonly struct SqlBuilder
 
                 if (nullsPosition != NullsPosition.Default)
                 {
-                    var sortKey = ResolveSortKeyExpression(cmd, entityType, in sorting[i]);
+                    var sortKey = ResolveSortKeyExpression(ir.Projection, entityType, in sorting[i]);
                     if (builder is not null)
                     {
                         if (i == 0)
@@ -1283,19 +1285,18 @@ internal readonly struct SqlBuilder
     /// wrapped in a CASE, which would test the literal ordinal). An unresolvable index fails closed rather
     /// than silently dropping the requested placement.
     /// </summary>
-    /// <param name="cmd">The command whose select list resolves an ordinal key.</param>
+    /// <param name="selectList">The prepared projection an ordinal key resolves against.</param>
     /// <param name="entityType">The entity type the column visitor renders against.</param>
     /// <param name="sorting">The sort entry.</param>
     /// <returns>The key expression to render.</returns>
     /// <exception cref="BuildSqlCommandException">The entry has neither a prepared expression nor a resolvable selected column.</exception>
-    private Expression ResolveSortKeyExpression(QueryCommand cmd, Type entityType, in Sorting sorting)
+    private Expression ResolveSortKeyExpression(SelectExpression[]? selectList, Type entityType, in Sorting sorting)
     {
         if (sorting.PreparedExpression is { } prepared)
             return prepared;
 
         if (sorting.ColumnIndex is int columnIndex)
         {
-            var selectList = cmd.SelectList;
             if (selectList is null || columnIndex < 1 || columnIndex > selectList.Length)
                 throw new BuildSqlCommandException(
                     $"The ORDER BY column index {columnIndex} does not resolve to a selected column, so an explicit " +
@@ -1331,7 +1332,7 @@ internal readonly struct SqlBuilder
         {
             if (sorting[i].NullsPosition != NullsPosition.Default)
             {
-                var key = ResolveSortKeyExpression(cmd, entityType, in sorting[i]);
+                var key = ResolveSortKeyExpression(cmd.SelectList, entityType, in sorting[i]);
                 var occurrences = _ctx.Dialect.SupportsNullsOrdering ? 1 : 2;
                 for (var n = 0; n < occurrences; n++)
                     SqlSourceRenderer.MakeSort(in _ctx, entityType, key, 0);
@@ -1362,7 +1363,7 @@ internal readonly struct SqlBuilder
 
             if (sorting[i].NullsPosition != NullsPosition.Default)
             {
-                var key = ResolveSortKeyExpression(cmd, entityType, in sorting[i]);
+                var key = ResolveSortKeyExpression(cmd.SelectList, entityType, in sorting[i]);
                 var keySql = SqlSourceRenderer.MakeSort(in _ctx, entityType, key, 0);
                 target.Append(_ctx.Dialect.RenderOrderBy(keySql, sorting[i].Direction, sorting[i].NullsPosition));
                 continue;
@@ -1395,10 +1396,10 @@ internal readonly struct SqlBuilder
     /// Whether the command is a key-less constant projection: no inferred grouping key and no aggregate,
     /// so every output is row-independent and the statement renders as <c>select distinct ...</c>.
     /// </summary>
-    private static bool IsConstantProjection(QueryCommand cmd)
-        => cmd.EffectiveGroupingKeys is not null
-            && cmd.EffectiveGroupingKeys.Count == 0
-            && cmd.EffectiveHavingMode == QueryPreparationHavingMode.Clear;
+    private static bool IsConstantProjection(in QueryIrCommand ir)
+        => ir.EffectiveGroupingKeys is not null
+            && ir.EffectiveGroupingKeys.Count == 0
+            && ir.EffectiveHavingMode == QueryPreparationHavingMode.Clear;
 
     /// <summary>
     /// Renders one predicate of a composed <c>WHERE</c> clause inside parentheses. Used only by the
@@ -1514,7 +1515,9 @@ internal readonly struct SqlBuilder
             && !_ctx.Dialect.SupportsTablesInScopeHints)
             throw new NotSupportedException("Tables-in-scope hints are not supported by this SQL dialect");
 
-        var inlineHints = _ctx.Dialect.SupportsInlineHints ? MergeHints(source.Hints, CollectInlineHints(source)) : null;
+        var inlineHints = _ctx.Dialect.SupportsInlineHints
+            ? MergeHints(source.Hints, CollectInlineHints(source.From, source.Joins, source.TablesInScopeHints))
+            : null;
         if (inlineHints is { Count: > 0 } && !_ctx.Dialect.SupportsQueryHints)
             throw new NotSupportedException("Query hints are not supported by this SQL dialect");
 
@@ -1633,7 +1636,9 @@ internal readonly struct SqlBuilder
             && !_ctx.Dialect.SupportsTablesInScopeHints)
             throw new NotSupportedException("Tables-in-scope hints are not supported by this SQL dialect");
 
-        var inlineHints = _ctx.Dialect.SupportsInlineHints ? MergeHints(source.Hints, CollectInlineHints(source)) : null;
+        var inlineHints = _ctx.Dialect.SupportsInlineHints
+            ? MergeHints(source.Hints, CollectInlineHints(source.From, source.Joins, source.TablesInScopeHints))
+            : null;
         if (inlineHints is { Count: > 0 } && !_ctx.Dialect.SupportsQueryHints)
             throw new NotSupportedException("Query hints are not supported by this SQL dialect");
 
@@ -1983,14 +1988,17 @@ internal readonly struct SqlBuilder
     /// single hint list an inline-comment dialect renders as one <c>/*+ ... */</c> comment. Returns
     /// <c>null</c> when the command carries none of them.
     /// </summary>
-    private static IReadOnlyList<string>? CollectInlineHints(QueryCommand cmd)
+    private static IReadOnlyList<string>? CollectInlineHints(
+        FromExpression? from,
+        JoinExpression[]? joins,
+        IReadOnlyList<string>? tablesInScopeHints)
     {
         List<string>? list = null;
 
-        if (cmd.TablesInScopeHints is { Count: > 0 } scope)
+        if (tablesInScopeHints is { Count: > 0 } scope)
             list = [.. scope];
 
-        if (cmd.Joins is { Length: > 0 } joins)
+        if (joins is { Length: > 0 })
         {
             for (var i = 0; i < joins.Length; i++)
             {
@@ -2004,7 +2012,7 @@ internal readonly struct SqlBuilder
             }
         }
 
-        if (cmd.From?.SubQueryHint is { } subQueryHint)
+        if (from?.SubQueryHint is { } subQueryHint)
             (list ??= []).Add(subQueryHint);
 
         return list;

@@ -388,12 +388,11 @@ internal static class SqlSourceRenderer
     /// keep their existing rendering.
     /// </para>
     /// </summary>
-    internal static void ValidateClickHouseJoinOnPredicates(in SqlBuildContext ctx, QueryCommand cmd)
+    internal static void ValidateClickHouseJoinOnPredicates(in SqlBuildContext ctx, JoinExpression[]? joins)
     {
         if (!IsClickHouseDialect(ctx.Dialect))
             return;
 
-        var joins = cmd.Joins;
         if (joins is not { Length: > 0 })
             return;
 

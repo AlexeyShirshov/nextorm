@@ -3,7 +3,8 @@ using System.Linq.Expressions;
 namespace NextORM.Core;
 
 /// <summary>
-/// The canonical render roots of one prepared command: the projection and the <c>WHERE</c> predicate.
+/// The canonical render roots of one prepared command: the source and join tree, the projection, the
+/// <c>WHERE</c>/<c>PREWHERE</c> predicates, the grouping list and the <c>HAVING</c> resolution roots.
 /// This is the command-level view of the single prepared-command IR (issue #459): the identity writer
 /// serialises these same roots and the SQL renderer translates them, so identity and render cannot
 /// diverge on which nodes they read. Later slices extend the view with the remaining clause roots.
@@ -11,22 +12,46 @@ namespace NextORM.Core;
 /// <remarks>
 /// The view is a value snapshot: capturing it copies the root references only, so it allocates nothing
 /// and the renderer keeps rendering after the command's own fields are replaced (the detached-view
-/// differential test relies on this). The nodes themselves are the canonical prepared expression graph,
+/// differential tests rely on this). The nodes themselves are the canonical prepared expression graph,
 /// not a second render tree; <c>PackedShapeTokens</c> is that graph's compact serialization.
 /// </remarks>
 internal readonly struct QueryIrCommand
 {
     private QueryIrCommand(
+        FromExpression? from,
+        JoinExpression[]? joins,
         SelectExpression[]? projection,
         bool ignoreColumns,
         LambdaExpression? projectionExpression,
-        Expression? where)
+        Expression? where,
+        Expression? preWhere,
+        SelectExpression[]? groupingList,
+        Expression? having,
+        Expression? preparedHaving,
+        LambdaExpression? effectiveHaving,
+        QueryPreparationHavingMode effectiveHavingMode,
+        IReadOnlyList<LambdaExpression>? effectiveGroupingKeys)
     {
+        From = from;
+        Joins = joins;
         Projection = projection;
         IgnoreColumns = ignoreColumns;
         ProjectionExpression = projectionExpression;
         Where = where;
+        PreWhere = preWhere;
+        GroupingList = groupingList;
+        Having = having;
+        PreparedHaving = preparedHaving;
+        EffectiveHaving = effectiveHaving;
+        EffectiveHavingMode = effectiveHavingMode;
+        EffectiveGroupingKeys = effectiveGroupingKeys;
     }
+
+    /// <summary>The prepared <c>FROM</c> source, including its derived/raw/table-function forms.</summary>
+    internal FromExpression? From { get; }
+
+    /// <summary>The prepared join clauses, or <see langword="null"/> when the command has none.</summary>
+    internal JoinExpression[]? Joins { get; }
 
     /// <summary>The prepared select list, or <see langword="null"/> for the wildcard projection.</summary>
     internal SelectExpression[]? Projection { get; }
@@ -40,13 +65,49 @@ internal readonly struct QueryIrCommand
     /// <summary>The prepared <c>WHERE</c> predicate, or <see langword="null"/>.</summary>
     internal Expression? Where { get; }
 
+    /// <summary>The prepared <c>PREWHERE</c> predicate, or <see langword="null"/>.</summary>
+    internal Expression? PreWhere { get; }
+
+    /// <summary>The prepared <c>GROUP BY</c> columns, or <see langword="null"/> without grouping.</summary>
+    internal SelectExpression[]? GroupingList { get; }
+
+    /// <summary>
+    /// The authored <c>HAVING</c> lambda the identity writer serialises. The renderer prefers
+    /// <see cref="PreparedHaving"/> (its deterministic prepared form) exactly as it did before the view.
+    /// </summary>
+    internal Expression? Having { get; }
+
+    /// <summary>The prepared <c>HAVING</c> predicate, or <see langword="null"/>.</summary>
+    internal Expression? PreparedHaving { get; }
+
+    /// <summary>The replacement <c>HAVING</c> contributed by a preparation descriptor, or <see langword="null"/>.</summary>
+    internal LambdaExpression? EffectiveHaving { get; }
+
+    /// <summary>How the effective <c>HAVING</c> is handled by the grouping contribution.</summary>
+    internal QueryPreparationHavingMode EffectiveHavingMode { get; }
+
+    /// <summary>
+    /// The effective grouping keys contributed by a preparation descriptor. A non-null empty list is an
+    /// explicit global aggregation; <see langword="null"/> means no grouping contribution.
+    /// </summary>
+    internal IReadOnlyList<LambdaExpression>? EffectiveGroupingKeys { get; }
+
     /// <summary>Captures the canonical roots of <paramref name="command"/> without allocating.</summary>
     /// <param name="command">The prepared command whose roots are captured.</param>
     /// <returns>The value snapshot the identity writer and the renderer both consume.</returns>
     internal static QueryIrCommand Capture(QueryCommand command)
         => new(
+            command.From,
+            command.Joins,
             command.SelectList,
             command.IgnoreColumns,
             command.ProjectionExpression,
-            command.PreparedCondition);
+            command.PreparedCondition,
+            command.PreparedPreWhere,
+            command.GroupingList,
+            command.Having,
+            command.PreparedHaving,
+            command.EffectiveHaving,
+            command.EffectiveHavingMode,
+            command.EffectiveGroupingKeys);
 }
