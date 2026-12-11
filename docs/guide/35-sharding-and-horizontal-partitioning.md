@@ -431,8 +431,12 @@ context.Dispose();
 
 List<decimal>[] rows = prepared.ToList(otherContext, 100m);          // one value set for every bucket
 List<decimal>[] more = await prepared.ToListAsync(otherContext, cancellationToken, 200m);
+decimal[][] arrays = prepared.ToArray(otherContext, 100m);            // the same rows, one array per bucket
+decimal[][] moreArrays = await prepared.ToArrayAsync(otherContext, cancellationToken, 200m);
 int[] counts = prepared.Count(otherContext, 100m);                    // one server-side count per bucket
 int[] moreCounts = await prepared.CountAsync(otherContext, cancellationToken, 200m);
+bool[] any = prepared.Any(otherContext, 100m);                        // one server-side existence per bucket
+bool[] moreAny = await prepared.AnyAsync(otherContext, cancellationToken, 300m);
 ```
 
 Results keep the supplied bucket order, including empty buckets, and the ordinary batching
@@ -442,15 +446,18 @@ cannot be established as equivalent, is refused with `InvalidOperationException`
 reaches a shard.
 
 The terminal is chosen at execution, on the same handle: `Count → ToList → Count` returns the
-count of the second call for its own values, not a stale result of the first. The count shape is
-built at its first use through the handle and reused while it stays compatible — preparing the
-fan-out does not build shapes for terminals that are never called. Ownership is re-resolved on
-every invocation, so when a bucket's owner changes between runs the same handle regroups the
-buckets by their current connections without re-preparing. Concurrent calls through separate
-compatible contexts may overlap; each call applies its own values, routing and access checks.
-The prepared surface currently exposes the buffered list (`ToList`/`ToListAsync`) and count
-(`Count`/`CountAsync`) terminals on both facades; the other terminals stay on the immediate
-`ShardQuery` API.
+count of the second call for its own values, not a stale result of the first. `ToArray`/`ToArrayAsync`
+are the array form of the buffered list (empty buckets stay empty arrays), and `Any`/`AnyAsync`
+return one server-side existence result per bucket — `false` for an empty bucket — without
+materializing the rows. The count and existence shapes are built at their first use through the
+handle and reused while they stay compatible — preparing the fan-out does not build shapes for
+terminals that are never called. Ownership is re-resolved on every invocation, so when a bucket's
+owner changes between runs the same handle regroups the buckets by their current connections
+without re-preparing. Concurrent calls through separate compatible contexts may overlap; each
+call applies its own values, routing and access checks. The prepared surface currently exposes
+the buffered list (`ToList`/`ToListAsync`), its array form (`ToArray`/`ToArrayAsync`), count
+(`Count`/`CountAsync`) and existence (`Any`/`AnyAsync`) terminals on both facades; the other
+terminals stay on the immediate `ShardQuery` API.
 
 ### Read selected buckets or run a manual variant batch
 

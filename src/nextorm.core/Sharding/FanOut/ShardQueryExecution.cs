@@ -92,6 +92,20 @@ internal static class ShardQueryExecution
         return command;
     }
 
+    // Builds the per-bucket EXISTS subquery shape for a prepared handle and detaches it from the
+    // preparing context before the handle retains it, mirroring DetachCountTemplate. Only the
+    // inner subquery command is stored: the EXISTS outer command is built fresh on the executing
+    // context per invocation (exactly like the ordinary scoped Any builds it per call), because
+    // preparation of the inner subquery requires a bound context while the stored template must
+    // not retain the preparing one.
+    internal static QueryCommand DetachAnyTemplate<TEntity>(EntityBuilder<TEntity> scoped)
+    {
+        var cmd = scoped.ToParentCommand();
+        cmd.IgnoreColumns = true;
+        cmd.DataContext = null;
+        return cmd;
+    }
+
     internal static IPreparedQueryCommand<int> PrepareCount<TEntity>(DataContext context, EntityBuilder<TEntity> builder)
     {
         var command = builder.SelectParent(static _ => SqlFunctions.Sql.count());

@@ -456,6 +456,373 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
             "the handle executes through the independent context after the origin is disposed");
     }
 
+    [Fact]
+    public async Task PreparedFanOut_ToArrayAndAnyMatchOrdinary_BothFacadesAcrossDisposal()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        PreparedShardQuery<PreparedSeed> preparedEntities;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+            preparedEntities = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .PrepareBuffered();
+        }
+
+        // Both preparing contexts are disposed here; the same handles must run through an
+        // independent compatible context, choosing array or existence at execution.
+        using var independent = CreateContext();
+
+        independent.Calls.Clear();
+        var ordinaryArrays = independent.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > 100).Select(row => row.Name).ToArray();
+        AssertArrayNames(ordinaryArrays, 100);
+        AssertSends(independent, "ordinary array threshold=100");
+
+        independent.Calls.Clear();
+        var preparedArrays = prepared.ToArray(independent, 100);
+        preparedArrays.Should().BeEquivalentTo(ordinaryArrays,
+            "the prepared array matches the matched ordinary array per bucket, in order");
+        AssertArrayNames(preparedArrays, 100);
+        AssertSends(independent, "prepared array threshold=100");
+
+        independent.Calls.Clear();
+        AssertArrayNames(await prepared.ToArrayAsync(independent, cancellationToken, 200), 200);
+        AssertSends(independent, "prepared array async threshold=200");
+
+        independent.Calls.Clear();
+        var emptyArrays = prepared.ToArray(independent, 300);
+        emptyArrays.Should().HaveCount(BucketCount);
+        emptyArrays.Should().OnlyContain(vector => vector.Length == 0,
+            "empty buckets stay empty arrays, in bucket order");
+        AssertSends(independent, "prepared array threshold=300 (empty)");
+
+        independent.Calls.Clear();
+        var ordinaryAny = independent.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > 100).Select(row => row.Name).Any();
+        ordinaryAny.Should().Equal(Enumerable.Repeat(true, BucketCount));
+        AssertAnySends(independent, "ordinary any threshold=100");
+
+        independent.Calls.Clear();
+        prepared.Any(independent, 100).Should().Equal(ordinaryAny,
+            "the prepared existence matches the matched ordinary Any per bucket");
+        AssertAnySends(independent, "prepared any threshold=100");
+
+        independent.Calls.Clear();
+        (await prepared.AnyAsync(independent, cancellationToken, 200))
+            .Should().Equal(Enumerable.Repeat(true, BucketCount));
+        AssertAnySends(independent, "prepared any async threshold=200");
+
+        independent.Calls.Clear();
+        prepared.Any(independent, 300).Should().Equal(Enumerable.Repeat(false, BucketCount),
+            "existence is false for an empty bucket, per bucket in order");
+        AssertAnySends(independent, "prepared any threshold=300 (empty)");
+
+        independent.Calls.Clear();
+        var entityArrays = preparedEntities.ToArray(independent, 200);
+        entityArrays.Should().HaveCount(BucketCount);
+        for (var bucket = 0; bucket < BucketCount; bucket++)
+            entityArrays[bucket].Select(row => row.Name).Should().BeEquivalentTo([$"b{bucket}-250"],
+                $"entity bucket {bucket} must hold exactly its own rows at threshold 200");
+        AssertSends(independent, "prepared entity array threshold=200");
+
+        preparedEntities.Any(independent, 100).Should().Equal(Enumerable.Repeat(true, BucketCount),
+            "the entity facade answers existence through the same prepared shape kind");
+        (await preparedEntities.AnyAsync(independent, cancellationToken, 300))
+            .Should().Equal(Enumerable.Repeat(false, BucketCount));
+        (await preparedEntities.ToArrayAsync(independent, cancellationToken, 100))
+            .Should().OnlyContain(vector => vector.Length == 2,
+                "the entity array terminal still follows the existence calls on the same handle");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_AnyShapeIsLazyAndReusedAcrossMixedTerminals()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        var anyTemplates = AnyTemplatesLazy(prepared);
+        anyTemplates.IsValueCreated.Should().BeFalse(
+            "preparation must not build the existence shape eagerly");
+
+        using var independent = CreateContext();
+        AssertArrayNames(prepared.ToArray(independent, 100), 100);
+        prepared.Count(independent, 100).Should().Equal(Enumerable.Repeat(2, BucketCount));
+        anyTemplates.IsValueCreated.Should().BeFalse(
+            "array/count-only use must not build the existence shape");
+
+        prepared.Any(independent, 100).Should().Equal(Enumerable.Repeat(true, BucketCount));
+        anyTemplates.IsValueCreated.Should().BeTrue("the first existence call builds the existence shape");
+        var built = anyTemplates.Value;
+        built.Should().HaveCount(BucketCount);
+
+        AssertNames(prepared.ToList(independent, 200), 200);
+        (await prepared.CountAsync(independent, cancellationToken, 200)).Should().Equal(Enumerable.Repeat(1, BucketCount));
+        (await prepared.AnyAsync(independent, cancellationToken, 200))
+            .Should().Equal(Enumerable.Repeat(true, BucketCount),
+                "the returned existence applies the new values, not the first call's");
+        prepared.Any(independent, 300).Should().Equal(Enumerable.Repeat(false, BucketCount));
+        anyTemplates.Value.Should().BeSameAs(built,
+            "Any -> ToList/Count -> Any reuses the existence shape built at the first Any");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_AnyAndToArrayGuards_RefuseBeforeSqlAndRespectPolicyCancellationTransaction()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        using (var incompatible = CreateContext(new RenamedTableMetadataProvider(new DefaultEntityMetadataProvider())))
+        {
+            incompatible.Calls.Clear();
+            FluentActions.Invoking(() => prepared.ToArray(incompatible, 100))
+                .Should().Throw<InvalidOperationException>()
+                .WithMessage("*incompatible*the effective mapping for entity*differs*");
+            incompatible.Calls.Should().BeEmpty("the array refusal happens before any SQL reaches a shard");
+
+            incompatible.Calls.Clear();
+            FluentActions.Invoking(() => prepared.Any(incompatible, 100))
+                .Should().Throw<InvalidOperationException>()
+                .WithMessage("*incompatible*the effective mapping for entity*differs*");
+            incompatible.Calls.Should().BeEmpty("the existence refusal happens before any SQL reaches a shard");
+
+            Func<Task> arrayAct = async () => await prepared.ToArrayAsync(incompatible, cancellationToken, 100);
+            await arrayAct.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*incompatible*the effective mapping for entity*differs*");
+            incompatible.Calls.Should().BeEmpty("the async array refusal also sends nothing");
+
+            Func<Task> anyAct = async () => await prepared.AnyAsync(incompatible, cancellationToken, 100);
+            await anyAct.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*incompatible*the effective mapping for entity*differs*");
+            incompatible.Calls.Should().BeEmpty("the async existence refusal also sends nothing");
+        }
+
+        var policy = new PolicyOnlyAccessPolicy { Allowed = true };
+        using var governed = CreateContext(accessPolicy: policy);
+
+        governed.Calls.Clear();
+        var ordinaryAny = governed.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > 100).Select(row => row.Name).Any();
+        ordinaryAny.Should().Equal(Enumerable.Repeat(true, BucketCount));
+        AssertAnySends(governed, "ordinary any under policy threshold=100");
+
+        governed.Calls.Clear();
+        prepared.Any(governed, 100).Should().Equal(ordinaryAny);
+        AssertAnySends(governed, "prepared any under policy threshold=100 matches ordinary per-connection sends");
+
+        governed.Calls.Clear();
+        AssertArrayNames(prepared.ToArray(governed, 100), 100);
+        governed.Calls.Should().HaveCount(BucketCount,
+            "a policy-governed array executes per bucket like the ordinary authorized path");
+
+        policy.Allowed = false;
+        governed.Calls.Clear();
+        FluentActions.Invoking(() => prepared.Any(governed, 100))
+            .Should().Throw<UnauthorizedAccessException>()
+            .WithMessage("*Entity access denied: Select on '*PreparedSeed'*");
+        governed.Calls.Should().BeEmpty("a denial after a prior allow sends nothing on any shard");
+
+        Func<Task> asyncAct = async () => await prepared.AnyAsync(governed, cancellationToken, 100);
+        await asyncAct.Should().ThrowAsync<UnauthorizedAccessException>()
+            .WithMessage("*Entity access denied: Select on '*PreparedSeed'*");
+        governed.Calls.Should().BeEmpty("the async denial also sends nothing");
+
+        policy.Allowed = true;
+        prepared.Any(governed, 200).Should().Equal(Enumerable.Repeat(true, BucketCount),
+            "the handle is not poisoned by the denial and applies fresh values after it");
+
+        using (var independent = CreateContext())
+        {
+            independent.Calls.Clear();
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            Func<Task> cancelAct = async () => await prepared.AnyAsync(independent, cancelled.Token, 100);
+            await cancelAct.Should().ThrowAsync<OperationCanceledException>();
+            independent.Calls.Should().BeEmpty("a pre-cancelled existence call sends nothing");
+        }
+
+        using (var txContext = CreateContext())
+        {
+            using var transaction = ((ITransactionManager)txContext).BeginTransaction();
+            txContext.Calls.Clear();
+            FluentActions.Invoking(() => prepared.Any(txContext, 100))
+                .Should().Throw<AggregateException>()
+                .WithMessage("*transaction is open on the context connection*");
+            txContext.Calls.Should().BeEmpty(
+                "shard-routed fan-out is refused before SQL while a transaction is open on the executing context");
+        }
+
+        using (var afterTx = CreateContext())
+        {
+            afterTx.Calls.Clear();
+            prepared.Any(afterTx, 100).Should().Equal(Enumerable.Repeat(true, BucketCount),
+                "the same handle executes exactly once no transaction is forced onto the executing context");
+            AssertAnySends(afterTx, "prepared any after transaction threshold=100");
+        }
+    }
+
+    [Fact]
+    public void PreparedFanOut_AnyAndToArrayOwnerChange_ReroutesWithoutReprepare()
+    {
+        ReseedAllBucketsInBothShardFiles();
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        using (var before = CreateContext())
+        {
+            before.Calls.Clear();
+            prepared.Any(before, 100).Should().Equal(Enumerable.Repeat(true, BucketCount));
+            before.Calls.Where(call => call.Sql.Contains("PreparedSeed_0", StringComparison.Ordinal))
+                .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-a.db", StringComparison.Ordinal),
+                    "bucket 0 starts on the shard-a file");
+        }
+
+        var swapped = new ShardTopology(BucketCount, BucketPlacementMode.TableSuffix);
+        swapped.AddShard("shard-a", ConnectionString("shard-b"));
+        swapped.AddShard("shard-b", ConnectionString("shard-a"));
+        using var after = CreateContext(topology: swapped);
+
+        after.Calls.Clear();
+        prepared.Any(after, 100).Should().Equal(Enumerable.Repeat(true, BucketCount),
+            "the same handle follows the current owners without re-preparing");
+        var calls = after.Calls.ToArray();
+        calls.Where(call => call.Sql.Contains("PreparedSeed_0", StringComparison.Ordinal))
+            .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-b.db", StringComparison.Ordinal),
+                "bucket 0 is rerouted to its new owner file, never its stale route");
+        calls.Where(call => call.Sql.Contains("PreparedSeed_1", StringComparison.Ordinal))
+            .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-a.db", StringComparison.Ordinal),
+                "bucket 1 is rerouted to its new owner file");
+        calls.Count(call => call.ConnectionString?.Contains("shard-b.db", StringComparison.Ordinal) == true)
+            .Should().Be(6, "the six buckets of shard-a now send to the shard-b file");
+        calls.Count(call => call.ConnectionString?.Contains("shard-a.db", StringComparison.Ordinal) == true)
+            .Should().Be(2, "the two buckets of shard-b now send to the shard-a file");
+
+        after.Calls.Clear();
+        AssertArrayNames(prepared.ToArray(after, 100), 100);
+        AssertSends(after, "owner-changed array threshold=100");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_ConcurrentAnyAndArrayAcrossContexts_NoCrossTalk()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        var thresholds = new[] { 100, 200, 300, 100, 200, 300, 100, 200 };
+        var runs = thresholds.Select(threshold => Task.Run(async () =>
+        {
+            using var context = CreateContext();
+            var any = await prepared.AnyAsync(context, cancellationToken, threshold);
+            var arrays = await prepared.ToArrayAsync(context, cancellationToken, threshold);
+            var anyAgain = prepared.Any(context, threshold);
+            return (threshold, any, arrays, anyAgain, context);
+        }, cancellationToken)).ToArray();
+
+        var results = await Task.WhenAll(runs);
+        foreach (var (threshold, any, arrays, anyAgain, context) in results)
+        {
+            var exists = threshold == 300 ? false : true;
+            any.Should().Equal(Enumerable.Repeat(exists, BucketCount),
+                $"concurrent existence at threshold {threshold} must not observe another call's values");
+            anyAgain.Should().Equal(Enumerable.Repeat(exists, BucketCount));
+            AssertArrayNames(arrays, threshold);
+            context.Calls.Should().HaveCount(18,
+                "each context serves exactly its own any (8) + array batch (2) + any (8) sends");
+        }
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_TwoConcurrentAnysOverlap_WithoutHandleSerialization()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        using var barrier = new CrossContextOverlapBarrier();
+        var first = Task.Run(async () =>
+        {
+            using var context = CreateContext(interceptor: barrier);
+            return await prepared.AnyAsync(context, cancellationToken, 100);
+        }, cancellationToken);
+        var second = Task.Run(async () =>
+        {
+            using var context = CreateContext(interceptor: barrier);
+            return await prepared.AnyAsync(context, cancellationToken, 300);
+        }, cancellationToken);
+
+        (await first).Should().Equal(Enumerable.Repeat(true, BucketCount));
+        (await second).Should().Equal(Enumerable.Repeat(false, BucketCount),
+            "the concurrent peer observes its own values, not the first call's");
+        barrier.DistinctContexts.Should().Be(2, "both calls reached SQL execution");
+        barrier.TimedOut.Should().BeFalse(
+            "the two calls overlapped inside execution instead of running one after another");
+    }
+
+    [Fact]
+    public void PreparedFanOut_DoesNotRetainOriginContext_AfterAnyInitialization()
+    {
+        var origin = CreateContext();
+        var proj = origin.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+            .Select(row => row.Name)
+            .PrepareBuffered();
+        var ent = origin.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+            .PrepareBuffered();
+
+        AssertNoOriginReference(proj, origin, "cold projection handle with existence templates");
+        AssertNoOriginReference(ent, origin, "cold entity handle with existence templates");
+
+        using var independent = CreateContext();
+        proj.Any(independent, 100).Should().Equal(Enumerable.Repeat(true, BucketCount));
+        ent.Any(independent, 200).Should().Equal(Enumerable.Repeat(true, BucketCount));
+        AssertArrayNames(proj.ToArray(independent, 100), 100);
+
+        AssertNoOriginReference(proj, origin, "existence-initialized projection handle");
+        AssertNoOriginReference(ent, origin, "existence-initialized entity handle");
+
+        origin.Dispose();
+        proj.Any(independent, 300).Should().Equal(Enumerable.Repeat(false, BucketCount),
+            "the handle executes existence through the independent context after the origin is disposed");
+    }
+
     private static void AssertNoOriginReference(object handle, object origin, string because)
     {
         var (found, path, visited, transactions) = OriginWalk(handle, origin);
@@ -520,6 +887,41 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
         var lazyField = core.GetType().GetField("_countTemplates", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("Count template lazy field not found.");
         return (Lazy<QueryCommand<int>[]>)lazyField.GetValue(core)!;
+    }
+
+    private static Lazy<QueryCommand[]> AnyTemplatesLazy(object prepared)
+    {
+        var coreField = prepared.GetType().GetField("_core", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("Prepared facade core field not found.");
+        var core = coreField.GetValue(prepared)
+            ?? throw new InvalidOperationException("Prepared facade core is null.");
+        var lazyField = core.GetType().GetField("_anyTemplates", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("Any template lazy field not found.");
+        return (Lazy<QueryCommand[]>)lazyField.GetValue(core)!;
+    }
+
+    private static void AssertAnySends(ObservedContext context, string because)
+    {
+        var calls = context.Calls.ToArray();
+        calls.Should().HaveCount(BucketCount, because + ": one existence send per bucket, matching the ordinary Any");
+        calls.Count(call => call.ConnectionString?.Contains("shard-a", StringComparison.Ordinal) == true)
+            .Should().Be(6, because + ": the six shard-a buckets send to shard-a");
+        calls.Count(call => call.ConnectionString?.Contains("shard-b", StringComparison.Ordinal) == true)
+            .Should().Be(2, because + ": the two shard-b buckets send to shard-b");
+        calls.Select(call => call.Sql)
+            .Should().OnlyContain(sql => sql.Contains("PreparedSeed_", StringComparison.Ordinal)
+                && sql.Contains("exists", StringComparison.OrdinalIgnoreCase), because);
+    }
+
+    private static void AssertArrayNames(string[][] rows, int threshold)
+    {
+        rows.Should().HaveCount(BucketCount);
+        var seededIds = new[] { 150, 250 };
+        for (var bucket = 0; bucket < BucketCount; bucket++)
+        {
+            var expected = seededIds.Where(id => id > threshold).Select(id => $"b{bucket}-{id}").ToArray();
+            rows[bucket].Should().BeEquivalentTo(expected, $"bucket {bucket} must hold exactly its own rows at threshold {threshold}");
+        }
     }
 
     private static void AssertCountSends(ObservedContext context, string because)
