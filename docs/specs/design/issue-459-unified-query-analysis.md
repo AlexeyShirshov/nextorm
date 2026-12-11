@@ -620,7 +620,16 @@ phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase
 - **Phase 4b.0 — cache memory (Release, `--issue459-cache-memory`):** stored IR key 258 376 B
   (2 583.8 B/plan) и 264 392 B (2 643.9 B/plan) против базы 276 576 B (2 765.8 B/plan) — ниже
   базы; 4a дал 256 168 B. Разброс — GC/шум измерения, strict-гейт ≤ базы выполнен.
-- **Phase 4b.0 — native warm-hit (`SqliteBenchmarkAny.Nextorm_Cached`):** аллокации 175.81/175.82 KB
-  идентичны 4a; временные прогоны 8.934/5.962 ms сняты при внешней нагрузке (параллельные
-  `csc`/MSBuild/`du`), поэтому для time-гейта требуется повтор в спокойном окне. Код-путь 4b.0
-  native warm-hit не меняет (`NeverEqual`/depth не срабатывают на обычной форме).
+- **Phase 4b.0 — native warm-hit (`SqliteBenchmarkAny.Nextorm_Cached`, interleaved A/A против
+  `9610e950` = 4a):** аллокации 175.81 KB идентичны во всех прогонах. Пары кандидат/база:
+  3.850/3.322 (1.16), 2.951/3.987 (0.74), 3.048/3.590 (0.85) ms; среднее отношение **0.92** ≤ 1.05.
+  Окно шумное (параллельные `csc`/MSBuild/`du`, load average 4–23), поэтому отдельные пары выходят
+  за 1.05; код-путь 4b.0 native warm-hit не меняет (`NeverEqual`/depth не срабатывают на обычной
+  форме).
+- **Phase 4b.0 — cold miss (`Issue319ConstructionDecomposition`, `NEXTORM_BENCH_FULL=1`):**
+  аллокации кандидата и базы `9610e950` идентичны: Except/Intersect 12.76 KB, RecursiveCte 22.85,
+  Cte 23.79. Времена в шумном окне (load average 9–23): кандидат 58.91/38.20/148.23/111.89 us,
+  база 43.55/35.06/78.86/111.74 us. Код-путь 4b.0 cold miss не меняет (`storeInCache:false` не
+  создаёт plan key, снятый depth-check — один branch), поэтому детерминированный сигнал —
+  идентичные аллокации; time-гейт в этом окне не доказан и переносится на следующий прогон в
+  спокойном окне.
