@@ -823,6 +823,424 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
             "the handle executes existence through the independent context after the origin is disposed");
     }
 
+    [Fact]
+    public async Task PreparedFanOut_AsAsyncEnumerableMatchesOrdinary_BothFacadesAcrossDisposal()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        PreparedShardQuery<PreparedSeed> preparedEntities;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+            preparedEntities = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .PrepareBuffered();
+        }
+
+        // Both preparing contexts are disposed here; the same handles must stream through an
+        // independent compatible context, one vector per bucket in the fixed bucket order.
+        using var independent = CreateContext();
+
+        independent.Calls.Clear();
+        var ordinaryVectors = await CollectStreamAsync(independent.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > 100).Select(row => row.Name)
+            .AsAsyncEnumerable(cancellationToken));
+        AssertArrayNames(ordinaryVectors, 100);
+        AssertStreamSends(independent, "ordinary stream threshold=100");
+
+        independent.Calls.Clear();
+        var preparedVectors = await CollectStreamAsync(
+            prepared.AsAsyncEnumerable(independent, cancellationToken, 100));
+        AssertArrayNames(preparedVectors, 100);
+        for (var bucket = 0; bucket < BucketCount; bucket++)
+            preparedVectors[bucket].Should().Equal(ordinaryVectors[bucket],
+                $"bucket {bucket} streams exactly the ordinary vector, in fixed bucket order, neither flattened nor duplicated");
+        AssertStreamSends(independent, "prepared stream threshold=100");
+
+        independent.Calls.Clear();
+        AssertArrayNames(await CollectStreamAsync(
+            prepared.AsAsyncEnumerable(independent, cancellationToken, 200)), 200);
+        AssertStreamSends(independent, "prepared stream threshold=200");
+
+        independent.Calls.Clear();
+        var emptyVectors = await CollectStreamAsync(
+            prepared.AsAsyncEnumerable(independent, cancellationToken, 300));
+        emptyVectors.Should().HaveCount(BucketCount,
+            "empty buckets are streamed, not omitted");
+        emptyVectors.Should().OnlyContain(vector => vector.Length == 0,
+            "empty buckets stay empty vectors, in bucket order");
+        AssertStreamSends(independent, "prepared stream threshold=300 (empty)");
+
+        independent.Calls.Clear();
+        var entityVectors = await CollectStreamAsync(
+            preparedEntities.AsAsyncEnumerable(independent, cancellationToken, 200));
+        entityVectors.Should().HaveCount(BucketCount);
+        for (var bucket = 0; bucket < BucketCount; bucket++)
+            entityVectors[bucket].Select(row => row.Name).Should().BeEquivalentTo([$"b{bucket}-250"],
+                $"entity bucket {bucket} must hold exactly its own rows at threshold 200");
+        AssertStreamSends(independent, "prepared entity stream threshold=200");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_AsAsyncEnumerable_PreservesBucketLocalOrderingWhereDefined()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        PreparedShardQuery<PreparedSeed> preparedEntities;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .OrderBy(row => row.Id)
+                .Select(row => row.Name)
+                .PrepareBuffered();
+            preparedEntities = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .OrderBy(row => row.Id)
+                .PrepareBuffered();
+        }
+
+        using var independent = CreateContext();
+        var vectors = await CollectStreamAsync(prepared.AsAsyncEnumerable(independent, cancellationToken, 100));
+        for (var bucket = 0; bucket < BucketCount; bucket++)
+            vectors[bucket].Should().Equal(new[] { $"b{bucket}-150", $"b{bucket}-250" },
+                $"bucket {bucket} keeps its defined row order inside the streamed vector");
+
+        var entityVectors = await CollectStreamAsync(
+            preparedEntities.AsAsyncEnumerable(independent, cancellationToken, 100));
+        for (var bucket = 0; bucket < BucketCount; bucket++)
+            entityVectors[bucket].Select(row => row.Name).Should().Equal(new[] { $"b{bucket}-150", $"b{bucket}-250" },
+                $"entity bucket {bucket} keeps its defined row order inside the streamed vector");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_AsAsyncEnumerable_PartialEnumerationIsSequentialAndCancellationIsTokenBound()
+    {
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        using var independent = CreateContext();
+        using var cts = new CancellationTokenSource();
+        independent.Calls.Clear();
+        Func<Task> cancelAct = async () =>
+        {
+            await foreach (var vector in prepared.AsAsyncEnumerable(independent, cts.Token, 100))
+            {
+                vector.Should().Equal(new[] { "b0-150", "b0-250" },
+                    "the first bucket streams first");
+                independent.Calls.ToArray().Should().ContainSingle(
+                    call => call.Sql.Contains("PreparedSeed_0", StringComparison.Ordinal)
+                        && call.ConnectionString!.Contains("shard-a", StringComparison.Ordinal),
+                    "a partial enumeration executes only the bucket it reached, sequentially");
+                cts.Cancel();
+            }
+        };
+        var cancelEx = (await cancelAct.Should().ThrowAsync<OperationCanceledException>()).Which;
+        cancelEx.CancellationToken.Should().Be(cts.Token,
+            "cancellation binds to the enumeration token, not the exception type alone");
+        independent.Calls.Should().HaveCount(1,
+            "cancellation before the next bucket sends nothing more");
+
+        using var preCancelled = new CancellationTokenSource();
+        preCancelled.Cancel();
+        independent.Calls.Clear();
+        Func<Task> preAct = async () => await CollectStreamAsync(
+            prepared.AsAsyncEnumerable(independent, preCancelled.Token, 100));
+        var preEx = (await preAct.Should().ThrowAsync<OperationCanceledException>()).Which;
+        preEx.CancellationToken.Should().Be(preCancelled.Token);
+        independent.Calls.Should().BeEmpty("a pre-cancelled stream sends nothing on any shard");
+
+        independent.Calls.Clear();
+        Func<Task> withAct = async () =>
+        {
+            await foreach (var _ in prepared.AsAsyncEnumerable(independent, CancellationToken.None, 100)
+                               .WithCancellation(preCancelled.Token))
+            {
+            }
+        };
+        var withEx = (await withAct.Should().ThrowAsync<OperationCanceledException>()).Which;
+        withEx.CancellationToken.Should().Be(preCancelled.Token,
+            "a WithCancellation token binds exactly like the method token");
+        independent.Calls.Should().BeEmpty("a WithCancellation-cancelled stream sends nothing on any shard");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_AsAsyncEnumerableGuards_RefuseBeforeSqlAndRespectPolicyAndTransaction()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        using (var incompatible = CreateContext(new RenamedTableMetadataProvider(new DefaultEntityMetadataProvider())))
+        {
+            incompatible.Calls.Clear();
+            Func<Task> act = async () => await CollectStreamAsync(
+                prepared.AsAsyncEnumerable(incompatible, cancellationToken, 100));
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*incompatible*the effective mapping for entity*differs*");
+            incompatible.Calls.Should().BeEmpty("the streaming refusal happens before any SQL reaches a shard");
+        }
+
+        using (var compatible = CreateContext())
+        {
+            compatible.Calls.Clear();
+            AssertArrayNames(await CollectStreamAsync(
+                prepared.AsAsyncEnumerable(compatible, cancellationToken, 100)), 100);
+            AssertStreamSends(compatible, "compatible stream after refusal threshold=100");
+        }
+
+        var policy = new PolicyOnlyAccessPolicy { Allowed = true };
+        using var governed = CreateContext(accessPolicy: policy);
+
+        governed.Calls.Clear();
+        var ordinaryVectors = await CollectStreamAsync(governed.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > 100).Select(row => row.Name)
+            .AsAsyncEnumerable(cancellationToken));
+        AssertArrayNames(ordinaryVectors, 100);
+        AssertStreamSends(governed, "ordinary stream under policy threshold=100");
+
+        governed.Calls.Clear();
+        AssertArrayNames(await CollectStreamAsync(
+            prepared.AsAsyncEnumerable(governed, cancellationToken, 100)), 100);
+        AssertStreamSends(governed, "prepared stream under policy threshold=100 matches ordinary per-connection sends");
+
+        policy.Allowed = false;
+        governed.Calls.Clear();
+        Func<Task> denyAct = async () => await CollectStreamAsync(
+            prepared.AsAsyncEnumerable(governed, cancellationToken, 100));
+        await denyAct.Should().ThrowAsync<UnauthorizedAccessException>()
+            .WithMessage("*Entity access denied: Select on '*PreparedSeed'*");
+        governed.Calls.Should().BeEmpty("a denial after a prior allow streams nothing and sends nothing on any shard");
+
+        policy.Allowed = true;
+        AssertArrayNames(await CollectStreamAsync(
+            prepared.AsAsyncEnumerable(governed, cancellationToken, 200)), 200);
+
+        using (var txContext = CreateContext())
+        {
+            using var transaction = ((ITransactionManager)txContext).BeginTransaction();
+            txContext.Calls.Clear();
+            Func<Task> txAct = async () => await CollectStreamAsync(
+                prepared.AsAsyncEnumerable(txContext, cancellationToken, 100));
+            await txAct.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*transaction is open on the context connection*");
+            txContext.Calls.Should().BeEmpty(
+                "shard-routed streaming is refused before SQL while a transaction is open on the executing context");
+        }
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_AsAsyncEnumerableOwnerChange_ReroutesWithoutReprepare()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        ReseedAllBucketsInBothShardFiles();
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        using (var before = CreateContext())
+        {
+            before.Calls.Clear();
+            AssertArrayNames(await CollectStreamAsync(
+                prepared.AsAsyncEnumerable(before, cancellationToken, 100)), 100);
+            before.Calls.Where(call => call.Sql.Contains("PreparedSeed_0", StringComparison.Ordinal))
+                .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-a.db", StringComparison.Ordinal),
+                    "bucket 0 starts on the shard-a file");
+        }
+
+        // The shard ids keep their ring assignment, but the topology now maps them to the other
+        // shard files: every bucket's owning connection changes between runs.
+        var swapped = new ShardTopology(BucketCount, BucketPlacementMode.TableSuffix);
+        swapped.AddShard("shard-a", ConnectionString("shard-b"));
+        swapped.AddShard("shard-b", ConnectionString("shard-a"));
+        using var after = CreateContext(topology: swapped);
+
+        after.Calls.Clear();
+        AssertArrayNames(await CollectStreamAsync(
+            prepared.AsAsyncEnumerable(after, cancellationToken, 100)), 100);
+        var calls = after.Calls.ToArray();
+        calls.Where(call => call.Sql.Contains("PreparedSeed_0", StringComparison.Ordinal))
+            .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-b.db", StringComparison.Ordinal),
+                "bucket 0 is rerouted to its new owner file, never its stale route");
+        calls.Where(call => call.Sql.Contains("PreparedSeed_1", StringComparison.Ordinal))
+            .Should().ContainSingle(call => call.ConnectionString!.Contains("shard-a.db", StringComparison.Ordinal),
+                "bucket 1 is rerouted to its new owner file");
+        calls.Count(call => call.ConnectionString?.Contains("shard-b.db", StringComparison.Ordinal) == true)
+            .Should().Be(6, "the six buckets of shard-a now send to the shard-b file");
+        calls.Count(call => call.ConnectionString?.Contains("shard-a.db", StringComparison.Ordinal) == true)
+            .Should().Be(2, "the two buckets of shard-b now send to the shard-a file");
+
+        after.Calls.Clear();
+        AssertArrayNames(await CollectStreamAsync(after.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > 100).Select(row => row.Name)
+            .AsAsyncEnumerable(cancellationToken)), 100);
+        var ordinaryCalls = after.Calls.ToArray();
+        ordinaryCalls.Count(call => call.ConnectionString?.Contains("shard-b.db", StringComparison.Ordinal) == true)
+            .Should().Be(6, "the ordinary streaming control under the moved placement sends the same per-connection counts");
+        ordinaryCalls.Count(call => call.ConnectionString?.Contains("shard-a.db", StringComparison.Ordinal) == true)
+            .Should().Be(2, "the ordinary streaming control under the moved placement sends the same per-connection counts");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_ConcurrentStreamsAcrossContexts_NoCrossTalk()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        var thresholds = new[] { 100, 200, 300, 100, 200, 300, 100, 200 };
+        var runs = thresholds.Select(threshold => Task.Run(async () =>
+        {
+            using var context = CreateContext();
+            var vectors = await CollectStreamAsync(
+                prepared.AsAsyncEnumerable(context, cancellationToken, threshold));
+            var rows = await prepared.ToListAsync(context, cancellationToken, threshold);
+            return (threshold, vectors, rows, context);
+        }, cancellationToken)).ToArray();
+
+        var results = await Task.WhenAll(runs);
+        foreach (var (threshold, vectors, rows, context) in results)
+        {
+            AssertArrayNames(vectors, threshold);
+            AssertNames(rows, threshold);
+            context.Calls.Should().HaveCount(10,
+                "each context serves exactly its own stream (8 per-bucket sends) + list batch (2) sends");
+        }
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_TwoConcurrentStreamsOverlap_WithoutHandleSerialization()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        // The barrier holds the first command of each enumeration until a command from the other
+        // enumeration's context arrives: a handle-wide lock would serialize the calls and time out.
+        using var barrier = new CrossContextOverlapBarrier();
+        var first = Task.Run(async () =>
+        {
+            using var context = CreateContext(interceptor: barrier);
+            return await CollectStreamAsync(prepared.AsAsyncEnumerable(context, cancellationToken, 100));
+        }, cancellationToken);
+        var second = Task.Run(async () =>
+        {
+            using var context = CreateContext(interceptor: barrier);
+            return await CollectStreamAsync(prepared.AsAsyncEnumerable(context, cancellationToken, 300));
+        }, cancellationToken);
+
+        var firstVectors = await first;
+        AssertArrayNames(firstVectors, 100);
+        var secondVectors = await second;
+        secondVectors.Should().HaveCount(BucketCount);
+        secondVectors.Should().OnlyContain(vector => vector.Length == 0,
+            "the concurrent peer observes its own values, not the first call's");
+        barrier.DistinctContexts.Should().Be(2, "both enumerations reached SQL execution");
+        barrier.TimedOut.Should().BeFalse(
+            "the two enumerations overlapped inside execution instead of running one after another");
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_AsAsyncEnumerable_DoesNotBuildCountOrAnyShapesAndMixedTerminalsReuseHandle()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        PreparedShardQuery<PreparedSeed, string> prepared;
+        using (var context = CreateContext())
+        {
+            prepared = context.From<PreparedSeed>().AcrossBuckets()
+                .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+                .Select(row => row.Name)
+                .PrepareBuffered();
+        }
+
+        var countTemplates = CountTemplatesLazy(prepared);
+        var anyTemplates = AnyTemplatesLazy(prepared);
+
+        using var independent = CreateContext();
+        AssertArrayNames(await CollectStreamAsync(
+            prepared.AsAsyncEnumerable(independent, cancellationToken, 100)), 100);
+        countTemplates.IsValueCreated.Should().BeFalse(
+            "streaming uses the buffered shape and must not build the count shape");
+        anyTemplates.IsValueCreated.Should().BeFalse(
+            "streaming uses the buffered shape and must not build the existence shape");
+
+        prepared.Count(independent, 100).Should().Equal(Enumerable.Repeat(2, BucketCount));
+        countTemplates.IsValueCreated.Should().BeTrue("the first count builds the count shape");
+        anyTemplates.IsValueCreated.Should().BeFalse(
+            "a count after streaming still must not build the existence shape");
+
+        prepared.Any(independent, 100).Should().Equal(Enumerable.Repeat(true, BucketCount));
+        anyTemplates.IsValueCreated.Should().BeTrue("the first existence call builds the existence shape");
+
+        AssertArrayNames(await CollectStreamAsync(
+            prepared.AsAsyncEnumerable(independent, cancellationToken, 200)), 200);
+        AssertNames(prepared.ToList(independent, 100), 100);
+    }
+
+    [Fact]
+    public async Task PreparedFanOut_DoesNotRetainOriginContext_AfterStreaming()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var origin = CreateContext();
+        var proj = origin.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+            .Select(row => row.Name)
+            .PrepareBuffered();
+        var ent = origin.From<PreparedSeed>().AcrossBuckets()
+            .Where(row => row.Id > SqlFunctions.Parameter<int>(0))
+            .PrepareBuffered();
+
+        AssertNoOriginReference(proj, origin, "cold projection handle before streaming");
+        AssertNoOriginReference(ent, origin, "cold entity handle before streaming");
+
+        using var independent = CreateContext();
+        AssertArrayNames(await CollectStreamAsync(
+            proj.AsAsyncEnumerable(independent, cancellationToken, 100)), 100);
+        var entityVectors = await CollectStreamAsync(
+            ent.AsAsyncEnumerable(independent, cancellationToken, 200));
+        for (var bucket = 0; bucket < BucketCount; bucket++)
+            entityVectors[bucket].Select(row => row.Name).Should().BeEquivalentTo([$"b{bucket}-250"]);
+
+        AssertNoOriginReference(proj, origin, "streamed projection handle");
+        AssertNoOriginReference(ent, origin, "streamed entity handle");
+
+        origin.Dispose();
+        AssertArrayNames(await CollectStreamAsync(
+            proj.AsAsyncEnumerable(independent, cancellationToken, 200)), 200);
+    }
+
     private static void AssertNoOriginReference(object handle, object origin, string because)
     {
         var (found, path, visited, transactions) = OriginWalk(handle, origin);
@@ -898,6 +1316,27 @@ public sealed class PreparedShardQueryLiveTests : IDisposable
         var lazyField = core.GetType().GetField("_anyTemplates", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("Any template lazy field not found.");
         return (Lazy<QueryCommand[]>)lazyField.GetValue(core)!;
+    }
+
+    private static async Task<TResult[][]> CollectStreamAsync<TResult>(IAsyncEnumerable<TResult[]> stream)
+    {
+        var vectors = new List<TResult[]>();
+        await foreach (var vector in stream.ConfigureAwait(false))
+            vectors.Add(vector);
+        return [.. vectors];
+    }
+
+    private static void AssertStreamSends(ObservedContext context, string because)
+    {
+        var calls = context.Calls.ToArray();
+        calls.Should().HaveCount(BucketCount, because + ": one streaming send per bucket, matching the ordinary AsAsyncEnumerable");
+        calls.Count(call => call.ConnectionString?.Contains("shard-a", StringComparison.Ordinal) == true)
+            .Should().Be(6, because + ": the six shard-a buckets send to shard-a");
+        calls.Count(call => call.ConnectionString?.Contains("shard-b", StringComparison.Ordinal) == true)
+            .Should().Be(2, because + ": the two shard-b buckets send to shard-b");
+        calls.Select(call => call.Sql)
+            .Should().OnlyContain(sql => sql.Contains("PreparedSeed_", StringComparison.Ordinal)
+                && sql.Contains("select", StringComparison.OrdinalIgnoreCase), because);
     }
 
     private static void AssertAnySends(ObservedContext context, string because)

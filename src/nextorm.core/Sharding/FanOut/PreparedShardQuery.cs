@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace NextORM.Core;
@@ -26,10 +27,12 @@ namespace NextORM.Core;
 /// <see cref="ToArray"/>/<see cref="ToArrayAsync"/> array form) materialize the rows,
 /// <see cref="Count"/>/<see cref="CountAsync"/> return one server-side count per bucket, and
 /// <see cref="Any"/>/<see cref="AnyAsync"/> return one server-side existence result per bucket.
-/// The count and existence plans are built at their first use through this handle and then reused
-/// while they stay compatible; preparation does not build plans for terminals that are never
-/// called, and the stored templates are detached from the preparing context. The
-/// remaining terminals of <see cref="ShardQuery{TEntity}"/> are not part of this prepared surface yet.
+/// <see cref="AsAsyncEnumerable"/> streams one vector per bucket, sequentially in bucket order,
+/// like the ordinary streaming terminal. The count and existence plans are built at their first
+/// use through this handle and then reused while they stay compatible; preparation does not
+/// build plans for terminals that are never called, and the stored templates are detached from
+/// the preparing context. The remaining terminals of <see cref="ShardQuery{TEntity}"/> are not
+/// part of this prepared surface yet.
 /// </para>
 /// </remarks>
 /// <typeparam name="TEntity">The mapped entity selected from every bucket.</typeparam>
@@ -133,6 +136,21 @@ public sealed class PreparedShardQuery<TEntity>
     /// </exception>
     public Task<bool[]> AnyAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
         => _core.AnyAsync(dataContext, cancellationToken, @params);
+
+    /// <summary>Streams the prepared fan-out through <paramref name="dataContext"/>, one vector per bucket.</summary>
+    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <param name="cancellationToken">Cancels the fan-out.</param>
+    /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
+    /// <returns>
+    /// One asynchronous sequence of per-bucket vectors, in <see cref="Buckets"/> order; each vector
+    /// holds that bucket's rows or is empty. Buckets run sequentially, like the ordinary streaming terminal.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
+    /// </exception>
+    public IAsyncEnumerable<TEntity[]> AsAsyncEnumerable(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.AsAsyncEnumerable(dataContext, cancellationToken, @params);
 }
 
 /// <summary>
@@ -152,9 +170,11 @@ public sealed class PreparedShardQuery<TEntity>
 /// <see cref="ToArray"/>/<see cref="ToArrayAsync"/> array form) materialize the projected rows,
 /// <see cref="Count"/>/<see cref="CountAsync"/> return one server-side count per bucket, and
 /// <see cref="Any"/>/<see cref="AnyAsync"/> return one server-side existence result per bucket.
-/// The count and existence plans are built at their first use through this handle and then reused
-/// while they stay compatible; preparation does not build plans for terminals that are never
-/// called, and the stored templates are detached from the preparing context.
+/// <see cref="AsAsyncEnumerable"/> streams one vector per bucket, sequentially in bucket order,
+/// like the ordinary streaming terminal. The count and existence plans are built at their first
+/// use through this handle and then reused while they stay compatible; preparation does not
+/// build plans for terminals that are never called, and the stored templates are detached from
+/// the preparing context.
 /// </remarks>
 /// <typeparam name="TEntity">The mapped entity selected from every bucket.</typeparam>
 /// <typeparam name="TResult">The projected row type.</typeparam>
@@ -258,6 +278,21 @@ public sealed class PreparedShardQuery<TEntity, TResult>
     /// </exception>
     public Task<bool[]> AnyAsync(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
         => _core.AnyAsync(dataContext, cancellationToken, @params);
+
+    /// <summary>Streams the prepared fan-out through <paramref name="dataContext"/>, one vector per bucket.</summary>
+    /// <param name="dataContext">The compatible context that supplies routing, connections and the current access checks.</param>
+    /// <param name="cancellationToken">Cancels the fan-out.</param>
+    /// <param name="params">Positional values for the query's <c>SqlFunctions.Parameter</c> placeholders, applied to every bucket.</param>
+    /// <returns>
+    /// One asynchronous sequence of per-bucket vectors, in <see cref="Buckets"/> order; each vector
+    /// holds that bucket's projected rows or is empty. Buckets run sequentially, like the ordinary streaming terminal.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="dataContext"/> is not a shard-capable database context, its provider/dialect
+    /// differs from the preparing context, or its mapping for the entity cannot be established as equivalent.
+    /// </exception>
+    public IAsyncEnumerable<TResult[]> AsAsyncEnumerable(IDataContext dataContext, CancellationToken cancellationToken = default, params object?[] @params)
+        => _core.AsAsyncEnumerable(dataContext, cancellationToken, @params);
 }
 
 /// <summary>
@@ -441,6 +476,25 @@ internal sealed class PreparedShardQueryCore<TEntity, TResult>
                 results[position] = await ExecuteAnyAsync(context, plans[position], parameters, token).ConfigureAwait(false);
         }).ConfigureAwait(false);
         return results;
+    }
+
+    // Streaming mirrors the ordinary AsAsyncEnumerable terminals: buckets run sequentially in the
+    // fixed order, one buffered execution per bucket, and each vector is yielded before the next
+    // bucket runs — so a partial enumeration never executes buckets it did not reach, and the
+    // send budget is the ordinary streaming budget (one send per bucket on its current connection,
+    // including the policy fallback). Compatibility and current routing are resolved once, at the
+    // first MoveNext, before any SQL; nothing about the preparing context is retained or reused.
+    internal async IAsyncEnumerable<TResult[]> AsAsyncEnumerable(
+        IDataContext dataContext, [EnumeratorCancellation] CancellationToken cancellationToken, object?[] parameters)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var (context, _) = ResolveExecution(dataContext);
+        for (var position = 0; position < _buckets.Length; position++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var rows = await ExecuteBucketAsync(context, position, parameters, cancellationToken).ConfigureAwait(false);
+            yield return [.. rows];
+        }
     }
 
     // One count plan per bucket position, prepared on the executing context exactly like the

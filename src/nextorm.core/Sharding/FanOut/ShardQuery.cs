@@ -150,7 +150,7 @@ public sealed class ShardQuery<TEntity>
     /// and the bucket sequence, not the preparing context: each execution resolves current routing
     /// through the context it is handed, binds its own positional values
     /// (<c>SqlFunctions.Parameter(index)</c> placeholders) to every bucket, and chooses the terminal
-    /// (list, array, count or existence) at execution; the count and existence plans are built at
+    /// (list, array, count, existence or streaming) at execution; the count and existence plans are built at
     /// their first use through the handle; the stored templates are detached from the preparing context.
     /// </returns>
     public PreparedShardQuery<TEntity> PrepareBuffered()
@@ -294,7 +294,7 @@ public sealed class ShardQuery<TEntity, TResult>
     /// and the bucket sequence, not the preparing context: each execution resolves current routing
     /// through the context it is handed, binds its own positional values
     /// (<c>SqlFunctions.Parameter(index)</c> placeholders) to every bucket, and chooses the terminal
-    /// (list, array, count or existence) at execution; the count and existence plans are built at
+    /// (list, array, count, existence or streaming) at execution; the count and existence plans are built at
     /// their first use through the handle; the stored templates are detached from the preparing context.
     /// </returns>
     public PreparedShardQuery<TEntity, TResult> PrepareBuffered()

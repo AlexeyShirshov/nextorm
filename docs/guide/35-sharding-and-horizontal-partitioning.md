@@ -437,6 +437,10 @@ int[] counts = prepared.Count(otherContext, 100m);                    // one ser
 int[] moreCounts = await prepared.CountAsync(otherContext, cancellationToken, 200m);
 bool[] any = prepared.Any(otherContext, 100m);                        // one server-side existence per bucket
 bool[] moreAny = await prepared.AnyAsync(otherContext, cancellationToken, 300m);
+await foreach (var vector in prepared.AsAsyncEnumerable(otherContext, cancellationToken, 100m))
+{
+    // vector holds one bucket's rows (empty for an empty bucket), in fixed bucket order
+}
 ```
 
 Results keep the supplied bucket order, including empty buckets, and the ordinary batching
@@ -449,15 +453,20 @@ The terminal is chosen at execution, on the same handle: `Count → ToList → C
 count of the second call for its own values, not a stale result of the first. `ToArray`/`ToArrayAsync`
 are the array form of the buffered list (empty buckets stay empty arrays), and `Any`/`AnyAsync`
 return one server-side existence result per bucket — `false` for an empty bucket — without
-materializing the rows. The count and existence shapes are built at their first use through the
+materializing the rows. `AsAsyncEnumerable` streams the rows the same way the ordinary terminal
+does: one vector per bucket, sequentially in the fixed bucket order including empty vectors,
+never one flattened stream of rows. Streaming is not batched: like ordinary `AsAsyncEnumerable`,
+it executes one bucket at a time on that bucket's current connection and yields its vector
+before moving to the next bucket, so stopping an enumeration early does not run the buckets it
+never reached. The count and existence shapes are built at their first use through the
 handle and reused while they stay compatible — preparing the fan-out does not build shapes for
 terminals that are never called. Ownership is re-resolved on every invocation, so when a bucket's
 owner changes between runs the same handle regroups the buckets by their current connections
 without re-preparing. Concurrent calls through separate compatible contexts may overlap; each
 call applies its own values, routing and access checks. The prepared surface currently exposes
 the buffered list (`ToList`/`ToListAsync`), its array form (`ToArray`/`ToArrayAsync`), count
-(`Count`/`CountAsync`) and existence (`Any`/`AnyAsync`) terminals on both facades; the other
-terminals stay on the immediate `ShardQuery` API.
+(`Count`/`CountAsync`), existence (`Any`/`AnyAsync`) and streaming (`AsAsyncEnumerable`)
+terminals on both facades; the other terminals stay on the immediate `ShardQuery` API.
 
 ### Read selected buckets or run a manual variant batch
 
