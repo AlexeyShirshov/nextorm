@@ -897,3 +897,19 @@ phase 4c.2a — `0e915582`, phase 4c.2b — `bc29ab62`, phase 4c.2c — теку
   extensions 28/28. Warm allocations: A3 3 152, W2 4 080, G1 5 312, P1 6 320; cache memory 254 992 B
   (2 549.9 B/plan), tokens 18 090; cold miss 12.76 / 22.84 / 23.80 — в baseline. `T296b` correlated
   EXISTS и shared-plan value-list стримы теперь биндятся слотами (`FallbackRefreshes=0`).
+- **Phase 4c.2c follow-up — binder totality:** repeated occurrences of one capture fold into one
+  group with multiple live handles; `Parameter.CaptureName` separates the capture leaf name from a
+  renamed placeholder (mapping variant/sharding prefix); an unexplained capture slot no longer rejects
+  the binder (it is simply not read); a shape-stable converted scalar list whose provider value is not
+  shareable stores its elements and rebuilds the value on every hit; a `TimeSpan` literal is stable.
+  Diagnostic run (`NEXTORM_BINDER_DEBUG`, removed afterwards) over all unit suites and live SQLite:
+  the binder now covers the whole former recipe corpus plus value lists. Residual unprovable sources:
+  captured values rendered by a query component, eager per-parent/temporary-table invocation lists,
+  query-filter-function values, duplicate leaf names from two closures, and arbitrary folded value
+  expressions (component/range/dict/`new byte[]{...}`). `ExtractParams` remains the correct fallback
+  for those; 4c.3 is therefore split into 4c.3a (delete the now-redundant `ParamRefreshRecipe`) and
+  4c.3b (retire `ExtractParams` only after the residual sources get a descriptor or such plans stop
+  being published). Suites: core 4526/0/0; sqlite 2415/0/1; postgres 2021/0/0 (one order-dependent
+  plan-store flake reproduced green in isolation and on rerun); sqlserver 2096/0/0 (8 not run), mysql
+  1220/0/0, clickhouse 1444/0/0, mariadb 1031/0/0; live SQLite 136/136; extensions 160/0/1; live
+  extensions 28/28. Warm allocations, cache memory and cold miss unchanged.

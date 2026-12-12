@@ -99,7 +99,9 @@ internal static class QueryFilterContextAccessor
                 ex);
         }
 
-        var captured = visitor.TryAddCapturedParameter(parameterName, value, node);
+        // The value is produced by a compiled owner accessor, not by the member chain itself (the chain
+        // may include an attribute-declared getter), so the chain is not a slot the binder may re-read.
+        var captured = visitor.TryAddCapturedParameter(parameterName, value, node, recordCaptureName: false);
         visitor.EmitParameter(captured);
 
         return true;

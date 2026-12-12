@@ -289,6 +289,42 @@ public class PreparedSlotBinderTests
     }
 
     [Fact]
+    public void PreparedIrHit_ShouldBindRepeatedCaptureOccurrencesFromOneGroup()
+    {
+        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        QueryPlanner.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
+        ParamRefreshRecipe.ResetCounters();
+
+        static Expression<Func<BinderEntity, bool>> Condition(CountingHolder holder)
+            => x => x.Id > holder.Value && x.Id != holder.Value;
+
+        static QueryCommand<int> Command(IDataContext context, CountingHolder holder)
+            => CapturedCommand(context, Condition(holder));
+
+        var firstHolder = new CountingHolder { Value = 1 };
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            Command(ctx, firstHolder), false, true, CancellationToken.None);
+        first.Values.Should().Equal([1], "a repeated occurrence reuses one parameter");
+
+        var secondHolder = new CountingHolder { Value = 2 };
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            Command(ctx, secondHolder), false, true, CancellationToken.None);
+
+        ReferenceEquals(BoundQueryInvocation<int>.GetPlan(first), BoundQueryInvocation<int>.GetPlan(second))
+            .Should().BeTrue();
+        second.Values.Should().Equal([2], "both live occurrences belong to one capture group");
+        secondHolder.Reads.Should().Be(1, "the group reads its closure once, not once per occurrence");
+        QueryPlanner.PreparedSlotBinds.Should().Be(1);
+        QueryPlanner.PreparedSlotRejects.Should().Be(0);
+        QueryPlanner.FallbackRefreshes.Should().Be(0);
+        InvocationSlotBinder.BindHits.Should().Be(1);
+    }
+
+    [Fact]
     public void MemoizedPreparedHit_ShouldReprobeAndBindFromTheFreshHandles()
     {
         using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();

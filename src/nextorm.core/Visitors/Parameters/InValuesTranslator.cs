@@ -77,6 +77,22 @@ internal static class InValuesTranslator
         var stableValues = InValues.IsStableValueExpression(valuesExp);
         var source = ValueListBinding.TryCreateCapture(valuesExp);
 
+        // A shape-stable inline list normally binds from fixed slots (its provider values are immutable
+        // seeds). A converter can produce a reference value (a blob) that must not be shared between
+        // executions; such a group rebuilds its provider values from the retained model elements.
+        object?[]? providerValues = null;
+        var requiresRebuild = false;
+        if (stableValues && !useArray)
+        {
+            providerValues = new object?[nonNull.Count];
+            for (var i = 0; i < nonNull.Count; i++)
+            {
+                providerValues[i] = BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i]);
+                if (!PreparedCommandFactory.IsShareableSeedValue(providerValues[i]))
+                    requiresRebuild = true;
+            }
+        }
+
         // The hit binder expands one captured collection back into the parameter positions. The capture
         // slot is the member chain the prepared-key walk records for the same source expression; a source
         // it cannot describe (a method call, a static read) leaves the group unprovable.
@@ -84,12 +100,14 @@ internal static class InValuesTranslator
             ? stableValues
                 ? ValueListBinding.ForStableArray(arrayElementType, [.. nonNull])
                 : source is null ? null : ValueListBinding.ForArray(source, arrayElementType, nonNull.Count)
-            : !stableValues && nonNull.Count > 0 && source is not null
-                ? ValueListBinding.ForScalar(source)
-                : null;
+            : stableValues
+                ? requiresRebuild ? ValueListBinding.ForStableScalar([.. nonNull]) : null
+                : nonNull.Count > 0 && source is not null ? ValueListBinding.ForScalar(source) : null;
         var normalization = converter is null
             ? null
             : new ParameterNormalization(converter, elementType, null);
+
+        object? ProviderValue(int index) => providerValues?[index] ?? BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[index]);
 
         if (visitor.IsParamMode)
         {
@@ -101,7 +119,7 @@ internal static class InValuesTranslator
             {
                 for (var i = 0; i < nonNull.Count; i++)
                 {
-                    visitor.Params.Add(new Parameter(visitor.ParameterProvider.GetParamName(), BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i]))
+                    visitor.Params.Add(new Parameter(visitor.ParameterProvider.GetParamName(), ProviderValue(i))
                     {
                         Stable = stableValues,
                         ValueList = binding,
@@ -144,7 +162,7 @@ internal static class InValuesTranslator
                 for (var i = 0; i < nonNull.Count; i++)
                 {
                     var paramName = visitor.ParameterProvider.GetParamName();
-                    var parameter = new Parameter(paramName, BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i]))
+                    var parameter = new Parameter(paramName, ProviderValue(i))
                     {
                         Stable = stableValues,
                         ValueList = binding,

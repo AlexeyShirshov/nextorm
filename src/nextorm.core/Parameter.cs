@@ -151,6 +151,13 @@ public class Parameter(string name, object? value)
     internal ValueListBinding? ValueList { get; init; }
 
     /// <summary>
+    /// The capture-slot leaf name this parameter reads, or <see langword="null"/> when the parameter
+    /// name is already the slot name. A mapping variant or a filter prefix can rename the placeholder
+    /// without changing the captured member, so the hit binder matches the slot by this name.
+    /// </summary>
+    internal string? CaptureName { get; init; }
+
+    /// <summary>
     /// The expression-derived provider type of this parameter, or <see langword="null"/> when the
     /// parameter keeps the provider's value-based inference. Set only for captured operands of the
     /// approved null-safe comparisons, so a cold captured <c>NULL</c> binds with the compared

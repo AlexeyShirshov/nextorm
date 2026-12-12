@@ -1,7 +1,8 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
 **Статус:** 4c.2c (prepared-binder: unkeyed value list) — реализован.
-Следующий срез — 4c.3 (удаление recipe/ExtractParams), затем 4c.4 (part-hash cleanup).
+Следующий срез — 4c.3a (удаление guarded recipe), затем 4c.3b (вывод `ExtractParams` из hit-пути)
+и 4c.4 (part-hash cleanup).
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -198,7 +199,8 @@ IR пишет эту структуру в поток: member-symbol + owner typ
 | 4c.2a | prepared-binder: stable + runtime-параметры | реализован |
 | 4c.2b | prepared-binder: converter-нормализация | реализован |
 | 4c.2c | prepared-binder: unkeyed value list | реализован |
-| 4c.3 | удаление `ParamRefreshRecipe`/`ExtractParams` и fallback-счётчиков | следующий |
+| 4c.3a | удаление `ParamRefreshRecipe` и его счётчиков | следующий |
+| 4c.3b | вывод `ExtractParams` из hit-пути (остаток: components/eager/folded/filter/duplicate names) | — |
 | 4c.4 | удаление part-hash'ей `QueryPreparer` и старого `MakeSelect(command)` | — |
 | 4c.4 | удаление `QueryPreparer` part-hash'ей и старого `MakeSelect(command)`-overload | — |
 
@@ -432,29 +434,51 @@ runtime-слот пишется как `DBNull` и перезаписывает�
 Converter-нормализация элемента переиспользует `ParameterNormalization` из 4c.2b. Memoized-key без
 свежего probe теперь **перепробует** неизменённую команду (`PreparedShape.TryCaptureProbe`) перед
 binder'ом: это заменяет прежний полный `ExtractParams` на memoized-hit'ах (scalar и value-list).
-`PreparedSlotBinderTests` покрывает scalar list, lookup и memoized re-probe; SQLite —
-tuple list; PostgreSQL — captured membership array и shape-stable inline array без capture.
-Characterization-тесты `CachedPathCharacterizationTests` по-прежнему отключают binder
-(`SetParamBinder(null)`) и проверяют recipe отдельно.
+Повторные вхождения одного captured member'а (одно имя, один путь) сворачиваются в одну группу с
+несколькими live-handle'ами; `Parameter.CaptureName` отделяет leaf-имя слота от placeholder'а,
+который переименовал mapping variant или префикс (`728_tenant` → слот `tenant`). Необъяснённый
+capture-slot больше не отвергает binder: probe пишет слоты в стабильном порядке, неиспользованный
+handle просто не читается. Shape-stable inline-список с converter'ом, дающим нешарящееся значение
+(blob), хранит элементы и пересобирает provider-значение на каждый hit; `TimeSpan`-литерал помечен
+stable.
 
-**4c.2c evidence.** `nextorm.core.tests` 4525/0/0 (новые scalar-list, lookup и memoized re-probe);
-`nextorm.sqlite.tests` 2415/0/1 (+ новый tuple list hit); `nextorm.postgres.tests` 2021/0/0
-(+ captured membership array и shape-stable inline array без capture); sqlserver 2096/0/0 (8 not
-run), mysql 1220/0/0, clickhouse 1444/0/0, mariadb 1031/0/0. Live SQLite shared-plan/value-list/
-T217/T296b/raw/DML 136/136; `nextorm.extensions.tests` 160/0/1; live SQLite extensions 28/28.
+`PreparedSlotBinderTests` покрывает scalar list, lookup, repeated captures и memoized re-probe;
+SQLite — tuple list и stable converted blob; PostgreSQL — captured membership array и shape-stable
+inline array без capture. Characterization-тесты `CachedPathCharacterizationTests` по-прежнему
+отключают binder (`SetParamBinder(null)`) и проверяют recipe отдельно.
+
+**4c.2c evidence.** `nextorm.core.tests` 4526/0/0 (новые scalar-list, lookup, repeated-capture и
+memoized re-probe); `nextorm.sqlite.tests` 2415/0/1 (+ tuple list hit); `nextorm.postgres.tests`
+2021/0/0 (+ captured membership array и shape-stable inline array); sqlserver 2096/0/0 (8 not run),
+mysql 1220/0/0, clickhouse 1444/0/0, mariadb 1031/0/0. Live SQLite shared-plan/value-list/T217/
+T296b/raw/DML 136/136; `nextorm.extensions.tests` 160/0/1; live SQLite extensions 28/28.
 Warm allocations: A3 3 152, W2 4 080, G1 5 312, P1 6 320 — без изменений. Cache memory 254 992 B
 (2 549.9 B/plan), tokens 18 090 — без изменений. Cold miss: Except/Intersect 12.76 KB,
 RecursiveCte 22.84, Cte 23.80 — в baseline. `T296b` correlated EXISTS hit теперь идёт через
 binder (`PreparedSlotBinds+2`, `FallbackRefreshes=0`).
 
-**4c.3. Удаление recipe/ExtractParams.** Удаляются `ParamRefreshRecipe`, `ExtractParams`,
-`DbPreparedQueryCommand.ParamRecipe`/`SetParamRecipe`, счётчики `_fallbackRefreshes`/
-`_recipePublishes`/`_recipeReuses`/`_recipeRejections`/`_recipeApplyMismatches` и их тесты; hit
-связывает значения только из слотов. `ParamRefreshRecipe.FastBindHits` переезжает в
-`InvocationSlotBinder.BindHits`. Перед удалением нужно закрыть оставшиеся непроверяемые источники
-параметров: folded value expressions (`EmitFoldedParameter`), captured `Range<T>` bounds,
-static-captured коллекции и `dict[const]`; иначе такие планы не должны публиковаться (hit без
-слота) — это решение принимается по измеренному fallback-корпусу, а не по предположению.
+**Измеренный остаток fallback'ов (диагностический прогон всех unit-наборов и live SQLite с
+`NEXTORM_BINDER_DEBUG`; код диагностики удалён).** Binder покрывает весь прежний recipe-корпус и
+value-list'ы. Непроверяемыми остаются: (1) captured-значения, отрендеренные **query component'ом**
+(`SelectGroupHaving`: `skip`/`floor`/`state`) — key-walk видит только дескриптор компонента, не его
+выражения; (2) invocation-списки eager per-parent/temporary-table (`p0..pN` без capture); (3)
+значения query-filter-функции (`qf_func_entity`); (4) два разных closure'а с одним leaf-именем
+(duplicate placeholder name); (5) произвольные folded value expressions (`EmitFoldedParameter`,
+`dict[const]`, captured `Range<T>` bounds, inline `byte[]{a,b,c}`). Для (1)–(5) сегодня работает
+`ExtractParams`; удалять его нельзя без нового source-дескриптора или отказа от публикации таких
+планов.
+
+**4c.3a. Удаление guarded recipe.** `ParamRefreshRecipe` полностью вытеснен binder'ом: все формы,
+которые он моделировал (captured scalar в WHERE/projection/referenced subquery), binder связывает
+через слоты, включая prefixed/repeated варианты. Удаляются `ParamRefreshRecipe`, `ParamRecipe`/
+`SetParamRecipe`, счётчики recipe'а и их тесты; `FastBindHits` переезжает в
+`InvocationSlotBinder.BindHits`. `ExtractParams` и `_fallbackRefreshes` пока остаются для
+измеренного остатка выше.
+
+**4c.3b. Вывод `ExtractParams` из hit-пути.** Требует закрыть (1)–(5): source-дескриптор для
+component/folded/range значений либо явный отказ публиковать такие планы (hit без слота
+невозможен). Решение принимается по отдельному corpus-прогону; до него `ExtractParams` — штатный
+резервный путь, а не мёртвый код.
 
 **4c.4. Удаление старого expression-рендера.** `QueryPlanner.MakeSelect(queryCommand, ...)`-overload,
 который сам захватывает view, удаляется: единственный вход — `MakeSelect(..., in QueryIrCommand)`.

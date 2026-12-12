@@ -200,6 +200,26 @@ internal sealed class InvocationSlotBinder
     }
 
     /// <summary>
+    /// Builds the per-parameter capture-slot names for a miss-time descriptor list, or
+    /// <see langword="null"/> when every parameter name is already its slot name.
+    /// </summary>
+    internal static string?[]? BuildCaptureNames(IReadOnlyList<Parameter> parameters)
+    {
+        string?[]? names = null;
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            var captureName = parameters[i].CaptureName;
+            if (captureName is null || string.Equals(captureName, parameters[i].Name, StringComparison.Ordinal))
+                continue;
+
+            names ??= new string?[parameters.Count];
+            names[i] = captureName;
+        }
+
+        return names;
+    }
+
+    /// <summary>
     /// Builds the value-list groups of a miss-time descriptor list, or <see langword="null"/> when the
     /// render produced no value list. The descriptors of one rendered list share one binding instance,
     /// so the groups are recovered by reference without storing any render state.
@@ -253,7 +273,8 @@ internal sealed class InvocationSlotBinder
             dbCommandParams,
             BuildFixedSlots(parameters),
             BuildNormalizers(parameters),
-            BuildValueLists(parameters));
+            BuildValueLists(parameters),
+            BuildCaptureNames(parameters));
     }
 
     /// <summary>
@@ -266,20 +287,24 @@ internal sealed class InvocationSlotBinder
         DbParameterCollection dbCommandParams,
         FixedSlot[]? fixedSlots,
         ParameterNormalization?[]? normalizers,
-        ValueListPlan[]? valueLists)
-        => TryBuild(captures, dbCommandParams, fixedSlots, normalizers, valueLists);
+        ValueListPlan[]? valueLists,
+        string?[]? captureNames)
+        => TryBuild(captures, dbCommandParams, fixedSlots, normalizers, valueLists, captureNames);
 
     private static InvocationSlotBinder? TryBuild(
         ShapeCapture[] captures,
         DbParameterCollection dbCommandParams,
         FixedSlot[]? fixedSlots,
         ParameterNormalization?[]? normalizers,
-        ValueListPlan[]? valueListPlans)
+        ValueListPlan[]? valueListPlans,
+        string?[]? captureNames)
     {
         var parameterCount = dbCommandParams.Count;
         if (fixedSlots is not null && fixedSlots.Length != parameterCount)
             return null;
         if (normalizers is not null && normalizers.Length != parameterCount)
+            return null;
+        if (captureNames is not null && captureNames.Length != parameterCount)
             return null;
 
         var parameterIndex = new Dictionary<string, int>(parameterCount, StringComparer.Ordinal);
@@ -289,10 +314,19 @@ internal sealed class InvocationSlotBinder
                 return null;
         }
 
+        // The slot a parameter reads is its capture leaf name when the placeholder was renamed by a
+        // mapping variant or a prefix; otherwise it is the placeholder name itself.
+        var captureIndex = new Dictionary<string, int>(parameterCount, StringComparer.Ordinal);
+        for (var i = 0; i < parameterCount; i++)
+        {
+            var slotName = captureNames?[i] ?? dbCommandParams[i].ParameterName;
+            if (!captureIndex.TryAdd(slotName, i))
+                return null;
+        }
+
         // Resolve every value-list group to the capture slots that read its source collection. A group
-        // with no source is a shape-stable inline array and needs no handle.
+        // with no source is a shape-stable inline list and needs no handle.
         ValueListGroup[] valueListGroups = [];
-        Dictionary<int, List<ValueListGroup>>? sourceUse = null;
         if (valueListPlans is { Length: > 0 } plans)
         {
             var built = new List<ValueListGroup>(plans.Length);
@@ -311,21 +345,13 @@ internal sealed class InvocationSlotBinder
                 var group = new ValueListGroup(plan.Binding, indices);
                 if (plan.Binding.Source is { } source)
                 {
-                    for (var captureIndex = 0; captureIndex < captures.Length; captureIndex++)
+                    for (var slotIndex = 0; slotIndex < captures.Length; slotIndex++)
                     {
-                        if (captures[captureIndex].ClosureType != source.ClosureType
-                            || !SamePath(captures[captureIndex].Path, source.Path))
+                        if (captures[slotIndex].ClosureType != source.ClosureType
+                            || !SamePath(captures[slotIndex].Path, source.Path))
                             continue;
 
-                        group.HandleIndices.Add(captureIndex);
-                        if (sourceUse is null || !sourceUse.TryGetValue(captureIndex, out var users))
-                        {
-                            sourceUse ??= new Dictionary<int, List<ValueListGroup>>();
-                            users = [];
-                            sourceUse[captureIndex] = users;
-                        }
-
-                        users.Add(group);
+                        group.HandleIndices.Add(slotIndex);
                     }
 
                     if (group.HandleIndices.Count == 0)
@@ -335,9 +361,10 @@ internal sealed class InvocationSlotBinder
                     if (group.Reader is null)
                         return null;
                 }
-                else if (plan.Binding is not { Kind: ValueListBindingKind.Array, StableElements: not null })
+                else if (plan.Binding is not { StableElements: not null }
+                    || plan.Binding.Kind is not (ValueListBindingKind.Array or ValueListBindingKind.Scalar))
                 {
-                    // Only a shape-stable inline array is bindable without a capture slot.
+                    // Only a shape-stable inline list is bindable without a capture slot.
                     return null;
                 }
 
@@ -364,35 +391,34 @@ internal sealed class InvocationSlotBinder
 
         var groups = new List<Group>(Math.Min(captures.Length, parameterCount));
         var byName = new Dictionary<string, int>(captures.Length, StringComparer.Ordinal);
-        for (var captureIndex = 0; captureIndex < captures.Length; captureIndex++)
+        for (var slot = 0; slot < captures.Length; slot++)
         {
-            var capture = captures[captureIndex];
-            var isSource = sourceUse is not null && sourceUse.ContainsKey(captureIndex);
-            if (parameterIndex.TryGetValue(capture.Name, out var index) && !explained[index])
+            var capture = captures[slot];
+            if (!captureIndex.TryGetValue(capture.Name, out var index))
+                continue;
+
+            if (explained[index])
             {
-                if (fixedSlots is not null && fixedSlots[index].IsFixed)
+                // A repeated occurrence of an already-grouped capture: it must read the same member
+                // path from the same closure type and only adds another live handle to the group.
+                if (!byName.TryGetValue(capture.Name, out var existingGroup))
                     return null;
 
-                explained[index] = true;
-                if (byName.TryGetValue(capture.Name, out var groupIndex))
-                {
-                    var group = groups[groupIndex];
-                    if (group.Capture.ClosureType != capture.ClosureType
-                        || !SamePath(group.Capture.Path, capture.Path))
-                        return null;
+                var existing = groups[existingGroup];
+                if (existing.Capture.ClosureType != capture.ClosureType
+                    || !SamePath(existing.Capture.Path, capture.Path))
+                    return null;
 
-                    group.HandleIndices.Add(captureIndex);
-                    continue;
-                }
-
-                byName.Add(capture.Name, groups.Count);
-                groups.Add(new Group(capture, captureIndex));
+                existing.HandleIndices.Add(slot);
                 continue;
             }
 
-            // A capture the parameter list does not use is only allowed when it supplies a value list.
-            if (!isSource)
+            if (fixedSlots is not null && fixedSlots[index].IsFixed)
                 return null;
+
+            explained[index] = true;
+            byName.Add(capture.Name, groups.Count);
+            groups.Add(new Group(capture, slot));
         }
 
         // Every remaining parameter must be a fixed slot (stable value or runtime placeholder).
@@ -408,7 +434,7 @@ internal sealed class InvocationSlotBinder
 
         foreach (var group in groups)
         {
-            var index = parameterIndex[group.Capture.Name];
+            var index = captureIndex[group.Capture.Name];
             group.ParameterIndex = index;
             group.Reader = CompileReader(group.Capture, normalizers?[index]);
             if (group.Reader is null)
@@ -518,7 +544,10 @@ internal sealed class InvocationSlotBinder
     private bool TryBindValueList(ValueListGroup group, object?[] values)
         => group.Binding.Kind switch
         {
-            ValueListBindingKind.Scalar => TryBindScalar(group, group.Reader!(values[group.ParameterIndices[0]]), values),
+            ValueListBindingKind.Scalar => TryBindScalar(
+                group,
+                group.Reader is null ? group.Binding.StableElements : group.Reader(values[group.ParameterIndices[0]]),
+                values),
             ValueListBindingKind.Tuple => TryBindTuple(group, group.Reader!(values[group.ParameterIndices[0]]), values),
             ValueListBindingKind.Array => TryBindArray(group, group.Reader is null ? null : group.Reader(values[group.ParameterIndices[0]]), values),
             ValueListBindingKind.Lookup => TryBindLookup(group, group.Reader!(values[group.ParameterIndices[0]]), values),

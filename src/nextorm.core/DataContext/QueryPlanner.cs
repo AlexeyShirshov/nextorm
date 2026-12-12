@@ -141,20 +141,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     private static bool CanRetainPlanSeed(Parameter parameter)
         => parameter.Stable && PreparedCommandFactory.IsShareableSeedValue(parameter.Value);
 
-    // Whether the rendered parameter list contains a value-list group (a captured in-list, a tuple list,
-    // a membership array or a captured-collection lookup). Such a plan publishes the hit binder even
-    // when it has no scalar capture slot of its own (a shape-stable inline membership array).
-    private static bool HasValueLists(List<Parameter> parameters)
-    {
-        for (var i = 0; i < parameters.Count; i++)
-        {
-            if (parameters[i].ValueList is not null)
-                return true;
-        }
-
-        return false;
-    }
-
     /// <summary>
     /// Whether a plan that needs parameter refresh may join the raw recipe store: only when the raw
     /// shape carries a captured-closure identity and every refreshed parameter is a captured member.
@@ -1492,7 +1478,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 // to rebuild its own provider array on every hit. The guarded refresh recipe remains the
                 // fallback.
                 if (ext is null && needsParamRefresh && renderedShape is null
-                    && (preparedCaptures is { Length: > 0 } || HasValueLists(@params!))
                     && InvocationSlotBinder.AreProvable(@params!, compiledQuery.DbCommandParams))
                 {
                     compiledQuery.SetPreparedCaptures(preparedCaptures ?? [], @params);

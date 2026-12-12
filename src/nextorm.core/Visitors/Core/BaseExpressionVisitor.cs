@@ -299,8 +299,12 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     /// <param name="name">The placeholder name the caller emits.</param>
     /// <param name="value">The evaluated value of the captured local.</param>
     /// <param name="source">The captured member-access expression.</param>
+    /// <param name="recordCaptureName">
+    /// Whether the parameter records the capture-slot leaf name. Disabled for a bridge adapter whose
+    /// value comes from a compiled owner accessor rather than from the member chain itself.
+    /// </param>
     /// <returns>The registered parameter, or the existing one a repeated occurrence reuses.</returns>
-    internal Parameter TryAddCapturedParameter(string name, object? value, Expression source)
+    internal Parameter TryAddCapturedParameter(string name, object? value, Expression source, bool recordCaptureName = true)
     {
         var key = new ExpressionKey(source, _queryProvider);
         for (var i = 0; i < _params.Count; i++)
@@ -322,6 +326,7 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
         var parameter = new Parameter(name, normalized)
         {
             CapturedKey = key,
+            CaptureName = recordCaptureName ? ValueListBinding.TryGetCaptureLeafName(source) : null,
             Normalization = normalization,
             DbType = typeInfo?.DbType,
             Precision = typeInfo?.Precision,
@@ -921,7 +926,9 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
             else
             {
                 var paramName = _parameterProvider.GetParamName();
-                var parameter = new Parameter(paramName, duration);
+                // A TimeSpan literal is part of the expression shape: it cannot change between two
+                // executions of a cached plan, so a hit may keep the miss-time value.
+                var parameter = new Parameter(paramName, duration) { Stable = true };
                 _params.Add(parameter);
                 EmitParameter(parameter);
             }

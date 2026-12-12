@@ -82,6 +82,10 @@ internal sealed class ValueListBinding
     internal static ValueListBinding ForStableArray(Type arrayElementType, object?[] elements)
         => new(ValueListBindingKind.Array, null, 0, null, arrayElementType, elements.Length, elements);
 
+    /// <summary>Creates the group of a shape-stable inline scalar list.</summary>
+    internal static ValueListBinding ForStableScalar(object?[] elements)
+        => new(ValueListBindingKind.Scalar, null, 0, null, null, elements.Length, elements);
+
     /// <summary>Creates a captured-collection lookup group.</summary>
     internal static ValueListBinding ForLookup(ShapeCapture source)
         => new(ValueListBindingKind.Lookup, source, 0, null, null, 0, null);
@@ -114,5 +118,23 @@ internal sealed class ValueListBinding
         var name = members[0].Name;
         members.Reverse();
         return new ShapeCapture(root.Type, expression.Type, [.. members], name);
+    }
+
+    /// <summary>
+    /// Returns the leaf member name of a closure-rooted member chain without allocating, or
+    /// <see langword="null"/> when the expression is not such a chain. This is the capture-slot name
+    /// the parameter must be matched against when its placeholder was renamed by a mapping variant or
+    /// a prefix.
+    /// </summary>
+    internal static string? TryGetCaptureLeafName(Expression expression)
+    {
+        if (expression is not MemberExpression outer)
+            return null;
+
+        Expression? current = expression;
+        while (current is MemberExpression member && member.Expression is not null)
+            current = member.Expression;
+
+        return current is ConstantExpression ? outer.Member.Name : null;
     }
 }

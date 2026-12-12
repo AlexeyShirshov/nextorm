@@ -53,10 +53,16 @@ public sealed partial class SqliteSharedPlanBindingTests
         SeedBlobs(secondConnection);
         using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
         using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
+        var slotBindsBefore = QueryPlanner.PreparedSlotBinds;
+        var fallbacksBefore = QueryPlanner.FallbackRefreshes;
         var firstPlan = Execute(first);
         var secondPlan = Execute(second);
 
         secondPlan.Should().BeSameAs(firstPlan);
+        QueryPlanner.PreparedSlotBinds.Should().Be(slotBindsBefore + 1,
+            "the second execution is a cache hit whose stable value-list group rebuilds the converted blob");
+        QueryPlanner.FallbackRefreshes.Should().Be(fallbacksBefore,
+            "a shape-stable converted list binds through its group, not the extraction path");
         firstTap.ParameterName.Should().Be("p0");
         secondTap.ParameterName.Should().Be("p0");
         firstTap.Value.Should().Equal((byte)1);
