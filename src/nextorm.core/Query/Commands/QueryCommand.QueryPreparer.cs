@@ -1999,10 +1999,12 @@ public partial class QueryCommand
             // that is exactly the identifier the consumer must reference. Predicting anything else here
             // would make the consumer address a column the derived table does not expose.
             var outputName = src.PropertyName is { } propertyName
-                ? TryGetColumnIdentifier(src.Expression, out var columnIdentifier)
-                    && string.Equals(columnIdentifier, propertyName, StringComparison.OrdinalIgnoreCase)
-                    ? columnIdentifier
-                    : propertyName
+                ? TryGetRawAccessorColumnIdentifier(src.Expression, out var rawIdentifier)
+                    ? rawIdentifier
+                    : TryGetColumnCallIdentifier(src.Expression, out var columnIdentifier)
+                        && string.Equals(columnIdentifier, propertyName, StringComparison.OrdinalIgnoreCase)
+                        ? columnIdentifier
+                        : propertyName
                 : src.OutputName;
 
             // A bare (or boxing) column reference is emitted under its physical column name, which
@@ -2049,7 +2051,7 @@ public partial class QueryCommand
         /// <param name="expression">The column defining expression.</param>
         /// <param name="columnIdentifier">The referenced source-column name when recognised.</param>
         /// <returns><see langword="true"/> when the expression is such a column reference.</returns>
-        private static bool TryGetColumnIdentifier(Expression? expression, out string columnIdentifier)
+        private static bool TryGetColumnCallIdentifier(Expression? expression, out string columnIdentifier)
         {
             columnIdentifier = string.Empty;
 
@@ -2065,9 +2067,17 @@ public partial class QueryCommand
                 return true;
             }
 
-            // A raw table column accessor (x["Id"].AsInt or x.GetInt32("Id")) is emitted by
-            // MakeColumn as the underlying column identifier, not as the CLR accessor member name.
-            // The derived-table consumer must reference that emitted identifier.
+            return false;
+        }
+
+        // A raw table column accessor (x["Id"].AsInt or x.GetInt32("Id")) is emitted by
+        // MakeColumn as the underlying column identifier, not as the CLR accessor member name
+        // (AsInt/AsString/...). The derived-table consumer must reference that emitted identifier
+        // unconditionally: the member name here is the accessor, never an output alias.
+        private static bool TryGetRawAccessorColumnIdentifier(Expression? expression, out string columnIdentifier)
+        {
+            columnIdentifier = string.Empty;
+
             if (expression is { } raw
                 && TypeFacts.UnwrapConvert(raw) is MemberExpression
                 {

@@ -7,10 +7,11 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// String overload sweep against SQLite: the comparison-aware overloads (<see cref="StringComparison"/>,
-/// <see cref="CultureInfo"/>), the search overloads and the mutators. The portable forms execute; the
-/// forms with no portable SQL shape (culture-sensitive comparison, case-sensitive ordinal
-/// <c>Contains</c>/<c>StartsWith</c>/<c>EndsWith</c>, <c>IndexOf</c>/<c>LastIndexOf</c> and character
-/// trimming) must be rejected during translation, which is pinned here as well.
+/// <see cref="CultureInfo"/>), the search overloads and the mutators. The portable forms execute —
+/// including the case-sensitive ordinal <c>Contains</c>/<c>StartsWith</c>/<c>EndsWith</c>, which render
+/// through <c>instr</c>/<c>substr</c> (#499); the forms with no portable SQL shape (culture-sensitive
+/// comparison, <c>IndexOf</c>/<c>LastIndexOf</c> and character trimming) must be rejected during
+/// translation, which is pinned here as well.
 /// </summary>
 [Collection("Sqlite")]
 public sealed class StringComparisonSweepTests : ProviderTestSuite
@@ -106,28 +107,35 @@ public sealed class StringComparisonSweepTests : ProviderTestSuite
     }
 
     [Fact]
-    public void CaseSensitiveOrdinalSearch_ShouldBeRejected()
+    public void CaseSensitiveOrdinalSearch_ShouldExecute()
     {
-        FluentActions
-            .Invoking(() => _sut.ComplexEntity
-                .Where(x => x.Id == 2)
-                .Select(x => x.String!.Contains("xx", StringComparison.Ordinal))
-                .ToList())
-            .Should().Throw<NotSupportedException>();
+        var matching = _sut.ComplexEntity
+            .Where(x => x.Id == 2)
+            .Select(x => new
+            {
+                Contains = x.String!.Contains("xx", StringComparison.Ordinal),
+                StartsWith = x.String!.StartsWith("xx", StringComparison.Ordinal),
+                EndsWith = x.String!.EndsWith("xx", StringComparison.Ordinal),
+            })
+            .First();
 
-        FluentActions
-            .Invoking(() => _sut.ComplexEntity
-                .Where(x => x.Id == 2)
-                .Select(x => x.String!.StartsWith("xx", StringComparison.Ordinal))
-                .ToList())
-            .Should().Throw<NotSupportedException>();
+        matching.Contains.Should().BeTrue();
+        matching.StartsWith.Should().BeTrue();
+        matching.EndsWith.Should().BeTrue();
 
-        FluentActions
-            .Invoking(() => _sut.ComplexEntity
-                .Where(x => x.Id == 2)
-                .Select(x => x.String!.EndsWith("xx", StringComparison.Ordinal))
-                .ToList())
-            .Should().Throw<NotSupportedException>();
+        var casing = _sut.ComplexEntity
+            .Where(x => x.Id == 2)
+            .Select(x => new
+            {
+                Contains = x.String!.Contains("XX", StringComparison.Ordinal),
+                StartsWith = x.String!.StartsWith("XX", StringComparison.Ordinal),
+                EndsWith = x.String!.EndsWith("XX", StringComparison.Ordinal),
+            })
+            .First();
+
+        casing.Contains.Should().BeFalse("the ordinal search is case-sensitive");
+        casing.StartsWith.Should().BeFalse("the ordinal search is case-sensitive");
+        casing.EndsWith.Should().BeFalse("the ordinal search is case-sensitive");
     }
 
     [Fact]

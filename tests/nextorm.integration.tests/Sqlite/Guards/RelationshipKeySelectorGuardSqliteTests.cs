@@ -23,6 +23,11 @@ public sealed class RelationshipKeySelectorGuardSqliteTests : IDisposable
 
     public RelationshipKeySelectorGuardSqliteTests()
     {
+        // The fluent mapping is applied only when the type is first mapped in the process-wide
+        // cache; without evicting this type's entry, another test's valid registration would
+        // silently swallow the invalid selectors below instead of running the builder callback.
+        // Evict only this type: a full Clear() would race parallel test classes sharing the cache.
+        DataContextCache.Metadata.Remove(typeof(SelectorRow));
         _file = Path.Combine(Path.GetTempPath(), $"nextorm-selector-guard-{Guid.NewGuid():N}.db");
         using (var setup = new SqliteConnection($"Data Source={_file};Pooling=False"))
         {

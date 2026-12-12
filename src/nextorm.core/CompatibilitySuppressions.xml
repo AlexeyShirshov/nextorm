@@ -4,6 +4,8 @@
   1.1.0 splits prepared queries into buffered and streaming APIs, moves mapping variant
   selection to builder creation, removes the built-in extreme-row operators and dialect
   hooks, and widens the PostgreSQL CRC return types. See CHANGELOG.md for migration.
+  Also corrects SqlServerFunctions.current_timezone_id() from int? to string? (T-SQL returns the
+  timezone name; the int form always failed materialization).
 -->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <Suppression>
@@ -282,6 +284,20 @@
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:NextORM.Core.SqlDialectBase.get_SupportsSelectWhereMinMax</Target>
+    <Left>lib/net11.0/nextorm.core.dll</Left>
+    <Right>lib/net11.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.SqlServerFunctions.current_timezone_id()</Target>
+    <Left>lib/net10.0/nextorm.core.dll</Left>
+    <Right>lib/net10.0/nextorm.core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:NextORM.Core.SqlServerFunctions.current_timezone_id()</Target>
     <Left>lib/net11.0/nextorm.core.dll</Left>
     <Right>lib/net11.0/nextorm.core.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>

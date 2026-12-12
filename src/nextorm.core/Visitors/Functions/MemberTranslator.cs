@@ -1193,10 +1193,12 @@ internal static class MemberTranslator
 
         // The statement renderer hoists the owner's declarations and renders the body through a
         // cache clone whose Ctes were stripped (QueryPlanner), so the declaration-set check below
-        // cannot see the typed definition. The consumer's own source still carries the producer as
-        // its ColumnShape by reference: a typed CTE read (From(Cte)) exposes the declaration's
-        // property names, so a shape reached through that slot is a typed producer.
-        if (visitor.QueryProvider is QueryCommand sourceOwner)
+        // cannot see the typed definition. A recursive typed CTE body (anchor UNION ALL step) is
+        // still reachable by reference as the consumer's ColumnShape, and the declaration exposes
+        // the anchor's property names. The UNION ALL shape is the discriminator: mutation RETURNING
+        // shapes and batch table-variable shapes also ride in ColumnShape slots but expose their
+        // physical column names, so they must not take this path.
+        if (innerQuery.UnionQuery is not null && visitor.QueryProvider is QueryCommand sourceOwner)
         {
             if (ReferenceEquals(sourceOwner.From?.ColumnShape, innerQuery))
                 return true;

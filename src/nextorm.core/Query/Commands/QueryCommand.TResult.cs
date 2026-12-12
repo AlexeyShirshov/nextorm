@@ -1599,8 +1599,14 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     private static readonly MethodInfo OfTypeViaConcreteMI = typeof(QueryCommand<object>)
         .GetMethod(nameof(OfTypeViaConcrete), BindingFlags.NonPublic | BindingFlags.Instance)!;
 
+    // Cache presence alone is not entity-ness: scalar types (int, string, ...) also land in the
+    // process-wide metadata cache when some earlier test read them as a scalar source, and
+    // treating them as mapped entities would refuse every scalar narrowing Cast depending on
+    // test order. A mapped entity is a non-scalar type with registered mapped properties.
     private static bool IsMappedEntityType(Type type)
-        => DataContextCache.Metadata.TryGetValue(type, out _);
+        => !RawMapperFactory.IsScalarType(type)
+           && DataContextCache.Metadata.TryGetValue(type, out var metadata)
+           && metadata.Properties.Count > 0;
 
     private static bool CanCarryNullElements(Type elementType)
     {
