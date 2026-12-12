@@ -59,12 +59,13 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     private ParameterNormalization?[]? _normalizers;
     private InvocationSlotBinder.ValueListPlan[]? _valueLists;
     private string?[]? _captureNames;
+    private ParameterSource?[]? _sources;
     private int _paramBinderBuilt;
 
     /// <summary>
     /// The plan's command-shaped diagnostic view: SQL text, timeout and connection-free parameter
-    /// descriptors. It is never executed and never attached to a connection; SQL-generation tests and
-    /// the ExtractParams fallback read it. Execution always runs a per-connection command.
+    /// descriptors. It is never executed and never attached to a connection; SQL-generation tests read
+    /// it. Execution always runs a per-connection command.
     /// </summary>
     internal DbCommand DbCommand => _diagnosticCommand ?? _planCommand;
 
@@ -116,8 +117,8 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     /// <summary>
     /// The immutable capture-slot binder for this plan's prepared IR key, or <see langword="null"/>
     /// when the publication did not record provable slots. A hit whose probe still owns the live
-    /// receivers binds through it instead of the ExtractParams fallback; that fallback remains the
-    /// last resort. The binder is built lazily on the first hit, so a cold miss never compiles readers.
+    /// receivers binds through it. The binder is built lazily on the first hit, so a cold miss never
+    /// compiles readers.
     /// </summary>
     internal InvocationSlotBinder? ParamBinder => Volatile.Read(ref _paramBinder);
 
@@ -265,11 +266,12 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
         _normalizers = parameters is null ? null : InvocationSlotBinder.BuildNormalizers(parameters);
         _valueLists = parameters is null ? null : InvocationSlotBinder.BuildValueLists(parameters);
         _captureNames = parameters is null ? null : InvocationSlotBinder.BuildCaptureNames(parameters);
+        _sources = parameters is null ? null : InvocationSlotBinder.BuildSources(parameters);
     }
 
     /// <summary>
     /// Returns this plan's slot binder, building it on the first hit. <see langword="false"/> means the
-    /// plan has no provable slots and the ExtractParams fallback must bind.
+    /// plan has no provable slots; a hit must not reuse it and runs an execution-local command instead.
     /// </summary>
     internal bool TryGetParamBinder(out InvocationSlotBinder? binder)
     {
@@ -280,7 +282,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
         if (Volatile.Read(ref _paramBinderBuilt) != 0)
             return false;
 
-        if (_preparedCaptures is not { Length: > 0 } && _fixedSlots is null && _valueLists is null)
+        if (_preparedCaptures is not { Length: > 0 } && _fixedSlots is null && _valueLists is null && _sources is null)
         {
             Volatile.Write(ref _paramBinderBuilt, 1);
             return false;
@@ -289,7 +291,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
         // A concurrent first hit may build an equivalent binder too; both are immutable and the last
         // published one serves every later hit.
         var built = InvocationSlotBinder.TryCreate(
-            _preparedCaptures ?? [], DbCommandParams, _fixedSlots, _normalizers, _valueLists, _captureNames);
+            _preparedCaptures ?? [], DbCommandParams, _fixedSlots, _normalizers, _valueLists, _captureNames, _sources);
         Volatile.Write(ref _paramBinder, built);
         Volatile.Write(ref _paramBinderBuilt, 1);
         binder = built;

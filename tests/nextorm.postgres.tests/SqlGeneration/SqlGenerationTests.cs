@@ -1282,7 +1282,6 @@ public class SqlGenerationTests
             .Which.Should().Equal([3L, 4L], "the hit rebuilds the membership array from the current list");
         QueryPlanner.PreparedSlotBinds.Should().Be(1);
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(0);
         InvocationSlotBinder.BindHits.Should().Be(1);
     }
 
@@ -1308,7 +1307,6 @@ public class SqlGenerationTests
         QueryPlanner.PreparedSlotBinds.Should().Be(1,
             "a shape-stable membership array binds without any captured closure");
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(0);
         InvocationSlotBinder.BindHits.Should().Be(1);
     }
 

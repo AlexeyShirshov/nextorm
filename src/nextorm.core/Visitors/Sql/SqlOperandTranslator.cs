@@ -81,7 +81,9 @@ internal static class SqlOperandTranslator
 
         var value = InValuesEvaluator.Evaluate(arrayExp, visitor.QueryProvider);
         var name = visitor.ParameterProvider.GetParamName();
-        var parameter = new Parameter(name, value);
+        // The operand can be a captured array or a static member; the hit binder re-evaluates its
+        // closure-free source instead of re-rendering the statement.
+        var parameter = new Parameter(name, value) { Source = ParameterSource.TryCreate(arrayExp) };
         visitor.Params.Add(parameter);
 
         // The single emission funnel: the placeholder text and its position are unchanged, and the

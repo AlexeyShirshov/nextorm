@@ -32,11 +32,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     private readonly ILogger? _queryFilterLogger;
     private readonly Func<CteMutation, SqlBuildContext, string> _renderMutationBody;
 
-    // Cached-path diagnostic counter for the plans that must fall back to the original extraction path
-    // (no recipe or a rejected one). Process-wide but updated with Interlocked and read with Volatile,
-    // so the increment path is lock-free and allocation-free.
-    private static int _fallbackRefreshes;
-
     // D201-3 recipe diagnostics: how many pre-preparation candidates were published after a successful
     // cacheable Set, how many fresh commands actually reused one (staged apply passed validation), and
     // how many eligible probes were rejected (ineligible graph or staged-key/owner mismatch).
@@ -46,13 +41,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     private static int _recipeApplyMismatches;
 
     // Prepared-IR slot binding coverage: hits whose current closures came from the probe handles, and
-    // hits that carried a binder but could not use the probe buffer (superseded probe, another thread)
-    // and therefore kept the ExtractParams path.
+    // hits that carried a binder but could not use the probe buffer (superseded probe, another thread).
+    // A rejected hit is not reused; the caller builds an execution-local command instead.
     private static int _preparedSlotBinds;
     private static int _preparedSlotRejects;
-
-    /// <summary>Number of cached-hit parameter refreshes that used the original <c>ExtractParams</c> path.</summary>
-    internal static int FallbackRefreshes => Volatile.Read(ref _fallbackRefreshes);
 
     /// <summary>Number of published pre-preparation recipe candidates. Diagnostic only.</summary>
     internal static int RecipePublishes => Volatile.Read(ref _recipePublishes);
@@ -71,14 +63,14 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
     /// <summary>
     /// Number of prepared-IR hits that carried a binder but could not read this thread's probe buffer
-    /// (a superseded probe or another thread) and kept the ExtractParams path. Diagnostic only.
+    /// (a superseded probe or another thread). The invocation then runs an execution-local command
+    /// instead of reusing the plan. Diagnostic only.
     /// </summary>
     internal static int PreparedSlotRejects => Volatile.Read(ref _preparedSlotRejects);
 
     /// <summary>Resets the planner's cached-path diagnostic counters to zero. Test seam.</summary>
     internal static void ResetCounters()
     {
-        Volatile.Write(ref _fallbackRefreshes, 0);
         Volatile.Write(ref _recipePublishes, 0);
         Volatile.Write(ref _recipeReuses, 0);
         Volatile.Write(ref _recipeRejections, 0);
@@ -120,14 +112,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         : this(context, dialect, contextType, hooks, logging,
             new DefaultEntityMetadataProvider(), new DefaultEntityVariantResolver())
     {
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private List<Parameter> ExtractParams(QueryCommand queryCommand)
-    {
-        var @params = new List<Parameter>();
-        MakeSelect(queryCommand, true, @params, queryCommand, null, false, false);
-        return @params;
     }
 
     // SqlFunctions.Parameter placeholders carry no value - the runtime values are applied by
@@ -912,24 +896,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         IAliasProvider? aliasProvider,
         bool sequentialAccess,
         bool suppressLobLocator,
-        SqlParameterTemplateCapture? capture = null,
-        PreparationMetrics? metrics = null,
-        bool deferBulkBodyMaterialization = false,
-        IReadOnlyDictionary<CteMutation, object>? bulkCteSnapshots = null,
-        CapturedValueCache? capturedValues = null)
-        => MakeSelect(
-            queryCommand, paramMode, @params, queryProvider, aliasProvider, sequentialAccess,
-            suppressLobLocator, capture, metrics, deferBulkBodyMaterialization, bulkCteSnapshots,
-            capturedValues, QueryIrCommand.Capture(queryCommand));
-
-    private string? MakeSelect(
-        QueryCommand queryCommand,
-        bool paramMode,
-        List<Parameter> @params,
-        IQueryRegistry queryProvider,
-        IAliasProvider? aliasProvider,
-        bool sequentialAccess,
-        bool suppressLobLocator,
         SqlParameterTemplateCapture? capture,
         PreparationMetrics? metrics,
         bool deferBulkBodyMaterialization,
@@ -937,8 +903,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         CapturedValueCache? capturedValues,
         in QueryIrCommand ir)
     {
-        // The single render funnel for cold, warm-miss and prepared-miss renders (including the cached-hit
-        // parameter refresh through ExtractParams). A previously prepared command skips re-preparation, so
+        // The single render funnel for cold, warm-miss and prepared-miss renders. A previously prepared
+        // command skips re-preparation, so
         // the per-resolution guard cannot see that the bridge metadata was dropped; refuse to render the
         // unfiltered statement instead. A context with no imported-filter expectations is untouched.
         QueryFilterExpectations.EnsureExpectedFiltersPresent(_context);
@@ -1465,18 +1431,31 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
             if (publish)
             {
-                var publishStarted = metrics?.Start(QueryPreparationEvents.Publication);
                 var cacheVersion = queryPlan!.GetSqlCacheVersion(out var preparedCaptures);
+                // A hit must be able to bind every refreshed value without rendering the statement
+                // again. A plan whose parameters are not provable, or whose capture-backed slots are
+                // missing from the prepared key, is not stored: this invocation keeps its own values
+                // and the next call takes an ordinary miss instead of reusing an unbindable plan.
+                var binderProvable = !needsParamRefresh
+                    || ext is not null
+                    || renderedShape is not null
+                    || (InvocationSlotBinder.AreProvable(@params!, compiledQuery.DbCommandParams)
+                        && (!InvocationSlotBinder.RequiresCaptures(@params!)
+                            || preparedCaptures is { Length: > 0 }));
+                if (!binderProvable)
+                {
+                    return Complete(
+                        BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper),
+                        QueryPreparationOutcome.Miss);
+                }
+
+                var publishStarted = metrics?.Start(QueryPreparationEvents.Publication);
                 // The prepared IR key carries the capture slots; the first hit builds the binder and
                 // reads the live values from the probe's handles, so a cold miss never compiles readers.
                 // A shape-stable inline membership array has no capture slot but still needs the binder
-                // to rebuild its own provider array on every hit. A shape the binder cannot prove keeps
-                // the ExtractParams refresh on every hit.
-                if (ext is null && needsParamRefresh && renderedShape is null
-                    && InvocationSlotBinder.AreProvable(@params!, compiledQuery.DbCommandParams))
-                {
+                // to rebuild its own provider array on every hit.
+                if (ext is null && needsParamRefresh && renderedShape is null)
                     compiledQuery.SetPreparedCaptures(preparedCaptures ?? [], @params);
-                }
 
                 var (storedKey, holder) = QueryPlanStore.Set(_contextType, cacheVersion, compiledQuery, out var published);
                 if (published)
@@ -1612,8 +1591,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         return false;
     }
 
-    // The statement's placeholder order is authoritative. As before, a same-count fallback is positional.
-    // A count mismatch rejects this candidate for the current invocation without changing the plan.
+    // The statement's placeholder order is authoritative. A count or binding mismatch rejects this
+    // candidate for the current invocation without changing the plan.
     private object?[]? ReadInvocationValues<TResult>(
         QueryCommand queryCommand,
         QueryPlan? queryPlan,
@@ -1627,11 +1606,11 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         // A verified raw hit binds from the analysis handles directly: the probe carries the live
         // closures in capture-slot order, so the values are read exactly once without walking the
-        // staged prepared expressions. Any mismatch keeps the established ExtractParams fallback.
+        // staged prepared expressions. Any mismatch falls through to the prepared binder.
         if (rawHit is { Binder: { } binder }
             && ReferenceEquals(rawHit.Holder, compiledQuery)
             && probeShape?.Handles is { } handles
-            && binder.TryBind(handles, values))
+            && binder.TryBind(handles, values, queryCommand))
         {
             return values;
         }
@@ -1639,13 +1618,14 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // The normal route's prepared IR key publishes the same capture slots. A hit reads the current
         // closures from the probe that proved the key: the fresh probe of a newly constructed key, or
         // the re-probe of a memoized key (which no longer carries live handles). A superseded probe
-        // (another query on this thread, another thread) rejects here and keeps the ExtractParams fallback.
+        // (another query on this thread, another thread) rejects here and the invocation runs an
+        // execution-local command instead of reusing the plan.
         if (compiledQuery.TryGetParamBinder(out var preparedBinder))
         {
             if (preparedBinder!.HandleCount == 0)
             {
                 // No capture slots: fixed values and shape-stable value lists need no probe.
-                if (preparedBinder.TryBind([], values))
+                if (preparedBinder.TryBind([], values, queryCommand))
                 {
                     Interlocked.Increment(ref _preparedSlotBinds);
                     return values;
@@ -1654,7 +1634,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             else if (probeGeneration != 0)
             {
                 if (QueryCommand.PreparedShape.TryReadProbeHandles(probeGeneration, preparedBinder.HandleCount, out var freshHandles)
-                    && preparedBinder.TryBind(freshHandles, values))
+                    && preparedBinder.TryBind(freshHandles, values, queryCommand))
                 {
                     Interlocked.Increment(ref _preparedSlotBinds);
                     return values;
@@ -1662,7 +1642,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             }
             else if (queryPlan is not null
                 && queryPlan.TryGetProbeHandles(preparedBinder.HandleCount, out var preparedHandles)
-                && preparedBinder.TryBind(preparedHandles, values))
+                && preparedBinder.TryBind(preparedHandles, values, queryCommand))
             {
                 Interlocked.Increment(ref _preparedSlotBinds);
                 return values;
@@ -1671,15 +1651,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             Interlocked.Increment(ref _preparedSlotRejects);
         }
 
-        Interlocked.Increment(ref _fallbackRefreshes);
-
-        var pp = ExtractParams(queryCommand);
-
-        if (pp.Count != dbCommandParams.Count)
-            return null;
-
-        CopyInvocationValues(pp, values);
-        return values;
+        // No binder, or the live probe could not satisfy it: this invocation must not reuse the plan
+        // with values it cannot prove. The caller builds an execution-local command instead.
+        return null;
     }
 
     private static void CopyInvocationValues(IReadOnlyList<Parameter> parameters, Span<object?> values)

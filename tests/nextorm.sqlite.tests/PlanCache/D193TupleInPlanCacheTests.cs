@@ -328,7 +328,6 @@ public class D193TupleInPlanCacheTests
                 "the hit re-reads the current rows and expands them back into the cell positions");
             QueryPlanner.PreparedSlotBinds.Should().Be(1);
             QueryPlanner.PreparedSlotRejects.Should().Be(0);
-            QueryPlanner.FallbackRefreshes.Should().Be(0);
             InvocationSlotBinder.BindHits.Should().Be(1);
         }
         finally

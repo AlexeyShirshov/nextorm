@@ -6,7 +6,7 @@ namespace NextORM.Integration.Tests;
 
 /// <summary>
 /// Serialises this class against every other integration collection: the cached-path diagnostic
-/// counters (<c>QueryPlanner.FallbackRefreshes</c>, <c>InvocationSlotBinder.BindHits</c>) are
+/// counters (<c>QueryPlanner.PreparedSlotRejects</c>, <c>InvocationSlotBinder.BindHits</c>) are
 /// process-wide, so the test can count cached bindings without a concurrent mutation.
 /// </summary>
 [CollectionDefinition("Cycle 8 grouping", DisableParallelization = true)]

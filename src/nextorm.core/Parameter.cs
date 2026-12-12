@@ -158,6 +158,14 @@ public class Parameter(string name, object? value)
     internal string? CaptureName { get; init; }
 
     /// <summary>
+    /// The closure-free source of a value that is not a plain captured member (a folded expression, a
+    /// static collection or a raw-source bag), or <see langword="null"/> for the ordinary captured
+    /// scalar and value-list paths. The hit binder evaluates it from the probe's live handles instead
+    /// of re-rendering the parameter list.
+    /// </summary>
+    internal ParameterSource? Source { get; init; }
+
+    /// <summary>
     /// The expression-derived provider type of this parameter, or <see langword="null"/> when the
     /// parameter keeps the provider's value-based inference. Set only for captured operands of the
     /// approved null-safe comparisons, so a cold captured <c>NULL</c> binds with the compared

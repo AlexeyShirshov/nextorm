@@ -235,6 +235,9 @@ public sealed class SelectGroupComponent<TEntity> : IQueryComponent, IQueryCompo
                 && ExpressionPlanEqualityComparer.AreEqual(_projection, rhs._projection)
                 && ExpressionPlanEqualityComparer.AreEqual(_condition, rhs._condition);
 
+        public IReadOnlyList<LambdaExpression> ShapeSelectors
+            => _condition is LambdaExpression condition ? [condition] : [];
+
         public IQueryComponentDescriptor ToSqlPlanKey(ExpressionVisitor rewriter)
             => new Descriptor(rewriter.Visit(_projection), rewriter.Visit(_condition), StructuralHash);
     }

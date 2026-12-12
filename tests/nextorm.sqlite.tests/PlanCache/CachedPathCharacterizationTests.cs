@@ -9,7 +9,7 @@ namespace NextORM.Sqlite.Tests;
 /// Stage A (iteration 15, task #183) characterization of the fresh-fluent cached path that the Stage B
 /// equality-scope (B1) and guarded parameter-refresh (B2) changes must preserve: closure-site identity,
 /// repeated-capture naming/dedup, null/converter parameters, IN/lookup shape changes, Any/Count shared
-/// command interleaving, and the unsupported-shape fallback. These tests build/prepare SQL through the
+/// command interleaving, and the unsupported-shape rejection. These tests build/prepare SQL through the
 /// placeholder context (they never open a connection) unless execution is explicitly required.
 /// </summary>
 /// <remarks>
@@ -28,12 +28,7 @@ public class CachedPathCharacterizationTests
     {
         var prepared = ctx.GetPreparedQueryCommand(cmd, false, cache, CancellationToken.None);
         values = (prepared as BoundQueryInvocation<T>)?.Values;
-        var plan = BoundQueryInvocation<T>.GetPlan(prepared)!;
-        // This suite characterizes the residual ExtractParams refresh path. The prepared-IR slot binder
-        // is the preferred hit path and has separate coverage (PreparedSlotBinderTests, InvocationSlotBinderTests);
-        // disabling it keeps these hits on the fallback contract.
-        plan.SetParamBinder(null);
-        return plan;
+        return BoundQueryInvocation<T>.GetPlan(prepared)!;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -170,7 +165,6 @@ public class CachedPathCharacterizationTests
         values.Should().Equal(["Active"], "the slot binder replays the converter's provider value");
         second.ParamBinder.Should().NotBeNull("the converted capture is inside the slot-binder subset");
         QueryPlanner.PreparedSlotBinds.Should().Be(1);
-        QueryPlanner.FallbackRefreshes.Should().Be(0);
         InvocationSlotBinder.BindHits.Should().Be(1);
     }
 
@@ -198,8 +192,7 @@ public class CachedPathCharacterizationTests
     }
 
     // Same cardinality but a changed value is the same shape: it must hit the cached plan and re-bind the
-    // fresh value (the value-list parameter is a runtime pN placeholder, so the recipe declines and the
-    // original extraction path refreshes it).
+    // fresh value from the captured collection's slot.
     [Fact]
     public void InCollection_SameLengthValueChange_ShouldReusePlanAndRebind()
     {
@@ -217,12 +210,11 @@ public class CachedPathCharacterizationTests
 
         ReferenceEquals(first, second).Should().BeTrue("an unchanged IN cardinality is the same shape");
         boundValues.Should().Equal([2L], "the second invocation binds the current value");
-        InvocationSlotBinder.BindHits.Should().Be(0, "this suite disables the binder to characterize the fallback");
-        QueryPlanner.FallbackRefreshes.Should().Be(1, "the value-list parameter refreshes through the extraction path");
+        InvocationSlotBinder.BindHits.Should().Be(1, "the value-list group rebinds from its capture slot");
     }
 
     // An empty IN is a constant `1 = 0` with no parameters: a rebuilt empty IN must reuse the same
-    // parameter-free plan without inventing a recipe or a fallback refresh.
+    // parameter-free plan without inventing a refresh path.
     [Fact]
     public void InCollection_Empty_ShouldReuseParameterFreePlan()
     {
@@ -240,7 +232,6 @@ public class CachedPathCharacterizationTests
 
         ReferenceEquals(first, second).Should().BeTrue("an empty IN is a stable, parameter-free shape");
         second.DbCommandParams.Cast<DbParameter>().Should().BeEmpty();
-        QueryPlanner.FallbackRefreshes.Should().Be(0, "a parameter-free plan never enters the refresh path");
     }
 
     [Fact]
@@ -296,7 +287,7 @@ public class CachedPathCharacterizationTests
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Row 8: fallback error path and evaluation-once on the refresh path.
+    // Row 8: unsupported-shape error path and evaluation-once on the refresh path.
     // ---------------------------------------------------------------------------------------------
 
     [Fact]
@@ -419,8 +410,8 @@ public class CachedPathCharacterizationTests
         values.Should().Equal([5]);
     }
 
-    // The explicit fallback boundary: a no-cache render has no plan analysis and no render-local slot
-    // cache, so it keeps the historical per-occurrence evaluation. The placeholder is still deduped.
+    // The no-cache boundary: a no-cache render has no plan analysis and no render-local slot cache, so
+    // it keeps the historical per-occurrence evaluation. The placeholder is still deduped.
     [Fact]
     public void RepeatedCapturedMember_OnNoCacheRender_ShouldKeepTheExistingEvaluation()
     {
@@ -467,9 +458,8 @@ public class CachedPathCharacterizationTests
         values.Should().Equal([2], "the second execution binds its own capture");
     }
 
-    // A null capture and the value/null transitions are reproducible scalars. This suite disables the
-    // slot binder, so these hits exercise the residual ExtractParams path; the binder path is covered
-    // by PreparedSlotBinderTests.
+    // A null capture and the value/null transitions are reproducible scalars. The hit binder replays
+    // them from the capture slot; PreparedSlotBinderTests covers the same contract in isolation.
     [Fact]
     public void CachedHit_NullCapture_ShouldBindCurrentValue()
     {
@@ -520,16 +510,15 @@ public class CachedPathCharacterizationTests
         var rawSecond = Prepare(ctx, RawSqlCommand(e, sql, new { id = 2 }), cache: true);
         ReferenceEquals(rawFirst, rawSecond).Should().BeTrue();
         InvocationSlotBinder.BindHits.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(0, "a raw-SQL override bypasses the generated extraction path entirely");
     }
 
     // ---------------------------------------------------------------------------------------------
     // Row: converter / raw SQL. The converter half is covered by
-    // ConvertedCapturedEnum_ShouldBindTheProviderValue above; this is the raw-SQL fallback baseline.
-    // A raw-SQL override (WithSql / PrepareFromSql) bypasses the generated-SQL and ExtractParams path
-    // (SqlStmt is null on the prepared command), and its plan identity is the injected SQL text:
-    // the generated expression shape and the parameter values are not part of the key. This is the
-    // documented fallback the B2 guarded refresh must keep (raw SQL is not a supported fastpath shape).
+    // ConvertedCapturedEnum_ShouldBindTheProviderValue above; this is the raw-SQL baseline.
+    // A raw-SQL override (WithSql / PrepareFromSql) bypasses the generated-SQL and generated parameter
+    // refresh path (SqlStmt is null on the prepared command), and its plan identity is the injected SQL
+    // text: the generated expression shape and the parameter values are not part of the key. The
+    // invocation reads its own bag on every execution.
     // ---------------------------------------------------------------------------------------------
 
     private static QueryCommand<long> RawSqlCommand(EntityBuilder<IComplexEntity> e, string sql, object? @params)
@@ -544,7 +533,7 @@ public class CachedPathCharacterizationTests
         const string sql = "select id from complex_entity where id = @id";
 
         var first = Prepare(ctx, RawSqlCommand(e, sql, new { id = 1 }), cache: true);
-        first.SqlStmt.Should().BeNull("a raw-SQL override bypasses the generated-SQL and ExtractParams path");
+        first.SqlStmt.Should().BeNull("a raw-SQL override bypasses the generated-SQL and generated refresh path");
 
         // Same SQL text, different parameter value: the value is not part of the raw-SQL plan key.
         var sameText = Prepare(ctx, RawSqlCommand(e, sql, new { id = 2 }), cache: true);

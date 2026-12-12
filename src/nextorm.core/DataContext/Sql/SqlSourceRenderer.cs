@@ -1089,7 +1089,12 @@ internal static class SqlSourceRenderer
             for (var (i, cnt) = (0, props.Length); i < cnt; i++)
             {
                 var prop = props[i];
-                ctx.Params.Add(new Parameter(prop.Name, prop.GetValue(raw.Parameters)));
+                // The plan is keyed by the raw SQL text, so a hit may carry a different parameter bag.
+                // The source finds the fresh bag on the executing command and reads the same property.
+                ctx.Params.Add(new Parameter(prop.Name, prop.GetValue(raw.Parameters))
+                {
+                    Source = ParameterSource.ForRawSourceParameter(raw.Sql, prop.Name),
+                });
             }
         }
 

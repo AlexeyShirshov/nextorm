@@ -103,6 +103,15 @@ public interface IQueryComponentDescriptor
 internal interface ISqlPlanComponentDescriptor
 {
     IQueryComponentDescriptor ToSqlPlanKey(ExpressionVisitor rewriter);
+
+    /// <summary>
+    /// The expressions this descriptor keeps opaque for its own identity but which still belong to the
+    /// canonical prepared graph (the grouping component's authored HAVING selector). The prepared-shape
+    /// walk serialises them, so their captured values become invocation slots instead of forcing a
+    /// parameter re-render on every cache hit. The list survives <see cref="ToSqlPlanKey"/> in its
+    /// detached form.
+    /// </summary>
+    IReadOnlyList<LambdaExpression> ShapeSelectors { get; }
 }
 
 // The grouping keys and mode have already been inferred. Bind only the current component's HAVING.

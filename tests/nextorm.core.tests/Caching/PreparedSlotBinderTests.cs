@@ -7,7 +7,7 @@ namespace NextORM.Core.Tests;
 /// <summary>
 /// Phase-3c coverage: the normal route's prepared IR key publishes the same capture slots the raw
 /// shape does, and a verified prepared hit binds the current closure values from the probe handles
-/// instead of the ExtractParams fallback.
+/// from the prepared IR slots.
 /// </summary>
 [Collection("Query cache controls")]
 public class PreparedSlotBinderTests
@@ -86,7 +86,6 @@ public class PreparedSlotBinderTests
         QueryPlanner.PreparedSlotBinds.Should().Be(1,
             "the prepared-IR hit binds from the probe handles");
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(0, "the hit did not fall back to ExtractParams");
         InvocationSlotBinder.BindHits.Should().Be(1);
         InvocationSlotBinder.BindHits.Should().Be(1,
             "the slot binder counts as the fast compiled-reader path");
@@ -122,7 +121,6 @@ public class PreparedSlotBinderTests
             "the captured slot refreshes while the stable folded value is written unchanged");
         QueryPlanner.PreparedSlotBinds.Should().Be(1);
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(0, "a stable parameter no longer forces the ExtractParams fallback");
         InvocationSlotBinder.BindHits.Should().Be(1);
     }
 
@@ -154,7 +152,6 @@ public class PreparedSlotBinderTests
         second.Values![1].Should().Be(DBNull.Value,
             "the runtime placeholder is bound by the invocation, not by the cached binder");
         QueryPlanner.PreparedSlotBinds.Should().Be(1);
-        QueryPlanner.FallbackRefreshes.Should().Be(0, "a runtime placeholder no longer forces the ExtractParams fallback");
     }
 
     [Fact]
@@ -221,7 +218,6 @@ public class PreparedSlotBinderTests
         secondHolder.Reads.Should().Be(1);
         QueryPlanner.PreparedSlotBinds.Should().Be(1,
             "the shared Any wrapper is outside the raw route and binds through the prepared key");
-        QueryPlanner.FallbackRefreshes.Should().Be(0);
     }
 
     [Fact]
@@ -251,7 +247,6 @@ public class PreparedSlotBinderTests
         second.Values.Should().Equal([3, 4], "the hit expands the current captured array into both positions");
         QueryPlanner.PreparedSlotBinds.Should().Be(1, "one collection capture explains the whole list");
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(0, "the value list no longer falls back to ExtractParams");
         InvocationSlotBinder.BindHits.Should().Be(1);
         InvocationSlotBinder.BindHits.Should().Be(1);
     }
@@ -284,7 +279,6 @@ public class PreparedSlotBinderTests
             "the hit re-reads the current dictionary and rebuilds the key/value pairs");
         QueryPlanner.PreparedSlotBinds.Should().Be(1);
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(0);
         InvocationSlotBinder.BindHits.Should().Be(1);
     }
 
@@ -320,7 +314,6 @@ public class PreparedSlotBinderTests
         secondHolder.Reads.Should().Be(1, "the group reads its closure once, not once per occurrence");
         QueryPlanner.PreparedSlotBinds.Should().Be(1);
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(0);
         InvocationSlotBinder.BindHits.Should().Be(1);
     }
 
@@ -362,7 +355,6 @@ public class PreparedSlotBinderTests
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
         InvocationSlotBinder.BindHits.Should().Be(1);
         InvocationSlotBinder.BindHits.Should().Be(1);
-        QueryPlanner.FallbackRefreshes.Should().Be(0);
     }
 
     [Fact]

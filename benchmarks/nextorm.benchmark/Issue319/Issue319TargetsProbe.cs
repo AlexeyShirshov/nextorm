@@ -93,7 +93,7 @@ internal static class Issue319TargetsProbe
         var rejections0 = QueryPlanner.RecipeRejections;
         var mismatches0 = QueryPlanner.RecipeApplyMismatches;
         var fastBinds0 = InvocationSlotBinder.BindHits;
-        var fallbacks0 = QueryPlanner.FallbackRefreshes;
+        var rejects0 = QueryPlanner.PreparedSlotRejects;
         var nativeHits0 = QueryPlanStore.NativeHits;
         var nativePublishes0 = QueryPlanStore.NativePublishes;
         var nativeMisses0 = QueryPlanStore.NativeMisses;
@@ -102,7 +102,7 @@ internal static class Issue319TargetsProbe
             $"publishes={QueryPlanStore.NativePublishes - nativePublishes0} misses={QueryPlanStore.NativeMisses - nativeMisses0}");
         Console.WriteLine($"recipe[{arm}]: reuses={QueryPlanner.RecipeReuses - reuses0} publishes={QueryPlanner.RecipePublishes - publishes0} " +
             $"rejections={QueryPlanner.RecipeRejections - rejections0} mismatches={QueryPlanner.RecipeApplyMismatches - mismatches0} " +
-            $"fastBinds={InvocationSlotBinder.BindHits - fastBinds0} fallbacks={QueryPlanner.FallbackRefreshes - fallbacks0}");
+            $"fastBinds={InvocationSlotBinder.BindHits - fastBinds0} rejects={QueryPlanner.PreparedSlotRejects - rejects0}");
         return result;
     }
 

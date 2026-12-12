@@ -273,7 +273,7 @@ public class PreparedTextLoweringTests
     }
 
     [Fact]
-    public void FallbackRefresh_ShouldBindTheCurrentValuesBeforeSpecialization()
+    public void DisabledBinder_ShouldNotReuseThePlanButBindCurrentValues()
     {
         var connection = new RecordingConnection();
         using var ctx = new MySqlDataContext(connection, new DataContextBuilder());
@@ -285,11 +285,12 @@ public class PreparedTextLoweringTests
         Checkout(first, connection);
 
         var second = Prepare(ctx, TextAndThreshold(e, "c", 3), cache: true);
-        second.Plan.Should().BeSameAs(first.Plan);
+        second.Plan.Should().NotBeSameAs(first.Plan,
+            "a published plan without a binder is not reused; the invocation takes a local miss");
 
         var command = Checkout(second, connection);
         Normalize(command.CommandText).Should().Contain("_utf8mb4 X'63'");
-        Values(command).Should().Equal(new object?[] { 3 }, "the fallback extraction writes the canonical bindings before specialization");
+        Values(command).Should().Equal(new object?[] { 3 }, "a fresh preparation writes the canonical bindings before specialization");
         Names(command).Should().Equal("threshold");
     }
 

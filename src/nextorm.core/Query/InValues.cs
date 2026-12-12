@@ -326,7 +326,28 @@ internal static class InValues
             case ConstantExpression constant:
                 if (constant.Value is null) return true;
                 var type = constant.Value.GetType();
-                return type.IsValueType || type == typeof(string);
+                if (type.IsValueType || type == typeof(string))
+                    return true;
+
+                // An array held by a constant node is folded into the plan key by value (the prepared
+                // shape compares its elements), so the miss-time elements are the shape's values. A
+                // later in-place mutation must not leak into a published plan.
+                if (type.IsArray && type.GetArrayRank() == 1 && constant.Value is Array constantArray)
+                {
+                    var elementType = type.GetElementType()!;
+                    if (!elementType.IsValueType && elementType != typeof(string))
+                        return false;
+
+                    foreach (var item in constantArray)
+                    {
+                        if (item is not null && !item.GetType().IsValueType && item is not string)
+                            return false;
+                    }
+
+                    return true;
+                }
+
+                return false;
 
             case NewArrayExpression array:
                 for (var (i, cnt) = (0, array.Expressions.Count); i < cnt; i++)

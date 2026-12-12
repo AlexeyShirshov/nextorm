@@ -380,7 +380,6 @@ public sealed class T296bNullableCacheTests : IDisposable
             .Select(p => p.Id);
         command.Cache.Should().BeTrue();
 
-        var fallbacksBefore = QueryPlanner.FallbackRefreshes;
         var slotBindsBefore = QueryPlanner.PreparedSlotBinds;
 
         var first = Prepare(_ctx, command);
@@ -407,13 +406,10 @@ public sealed class T296bNullableCacheTests : IDisposable
         var backToNullRows = _ctx.ToList(third).ToArray();
         backToNullRows.Should().Equal(new long[] { 1L, 3L }, "the correlated outer value must never be stale");
 
-        var fallbackDelta = QueryPlanner.FallbackRefreshes - fallbacksBefore;
-        fallbackDelta.Should()
-            .Be(0, "the cache hits re-read the correlated outer value from its probe slot, not ExtractParams");
         QueryPlanner.PreparedSlotBinds.Should().Be(slotBindsBefore + 2,
             "both warm transitions bind the current outer value through the prepared slot binder");
 
-        Dump($"warm position=correlated sql={sql} parameters=1 prepared_binder=deferred fallback_refreshes_delta={fallbackDelta} " +
+        Dump($"warm position=correlated sql={sql} parameters=1 prepared_binder=deferred " +
              $"plan_identity=three_runs rows=null:[{string.Join(",", nullRows)}];42:[{string.Join(",", valueRows)}];null:[{string.Join(",", backToNullRows)}] " +
              $"cache_flag={command.Cache}");
     }

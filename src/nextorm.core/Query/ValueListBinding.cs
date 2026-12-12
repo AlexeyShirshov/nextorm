@@ -27,6 +27,7 @@ internal sealed class ValueListBinding
     private ValueListBinding(
         ValueListBindingKind kind,
         ShapeCapture? source,
+        ParameterSource? computedSource,
         int arity,
         Type? elementType,
         Type? arrayElementType,
@@ -35,6 +36,7 @@ internal sealed class ValueListBinding
     {
         Kind = kind;
         Source = source;
+        ComputedSource = computedSource;
         Arity = arity;
         ElementType = elementType;
         ArrayElementType = arrayElementType;
@@ -47,6 +49,13 @@ internal sealed class ValueListBinding
 
     /// <summary>The captured collection slot, or <see langword="null"/> for a shape-stable inline list.</summary>
     internal ShapeCapture? Source { get; }
+
+    /// <summary>
+    /// The closure-free source of a collection the prepared walk does not describe as a single
+    /// captured member chain (a static/constant collection or a computed expression), or
+    /// <see langword="null"/> for the capture and stable-inline forms.
+    /// </summary>
+    internal ParameterSource? ComputedSource { get; }
 
     /// <summary>The tuple arity for <see cref="ValueListBindingKind.Tuple"/>; <c>0</c> otherwise.</summary>
     internal int Arity { get; }
@@ -68,27 +77,43 @@ internal sealed class ValueListBinding
 
     /// <summary>Creates a captured scalar-list group.</summary>
     internal static ValueListBinding ForScalar(ShapeCapture source)
-        => new(ValueListBindingKind.Scalar, source, 0, null, null, 0, null);
+        => new(ValueListBindingKind.Scalar, source, null, 0, null, null, 0, null);
 
     /// <summary>Creates a captured tuple-list group.</summary>
     internal static ValueListBinding ForTuple(ShapeCapture source, int arity, Type elementType)
-        => new(ValueListBindingKind.Tuple, source, arity, elementType, null, 0, null);
+        => new(ValueListBindingKind.Tuple, source, null, arity, elementType, null, 0, null);
 
     /// <summary>Creates a captured membership-array group.</summary>
     internal static ValueListBinding ForArray(ShapeCapture source, Type arrayElementType, int elementCount)
-        => new(ValueListBindingKind.Array, source, 0, null, arrayElementType, elementCount, null);
+        => new(ValueListBindingKind.Array, source, null, 0, null, arrayElementType, elementCount, null);
 
     /// <summary>Creates the group of a shape-stable inline membership array.</summary>
     internal static ValueListBinding ForStableArray(Type arrayElementType, object?[] elements)
-        => new(ValueListBindingKind.Array, null, 0, null, arrayElementType, elements.Length, elements);
+        => new(ValueListBindingKind.Array, null, null, 0, null, arrayElementType, elements.Length, elements);
 
     /// <summary>Creates the group of a shape-stable inline scalar list.</summary>
     internal static ValueListBinding ForStableScalar(object?[] elements)
-        => new(ValueListBindingKind.Scalar, null, 0, null, null, elements.Length, elements);
+        => new(ValueListBindingKind.Scalar, null, null, 0, null, null, elements.Length, elements);
 
     /// <summary>Creates a captured-collection lookup group.</summary>
     internal static ValueListBinding ForLookup(ShapeCapture source)
-        => new(ValueListBindingKind.Lookup, source, 0, null, null, 0, null);
+        => new(ValueListBindingKind.Lookup, source, null, 0, null, null, 0, null);
+
+    /// <summary>Creates a scalar-list group read from a closure-free computed source.</summary>
+    internal static ValueListBinding ForScalarSource(ParameterSource source)
+        => new(ValueListBindingKind.Scalar, null, source, 0, null, null, 0, null);
+
+    /// <summary>Creates a tuple-list group read from a closure-free computed source.</summary>
+    internal static ValueListBinding ForTupleSource(ParameterSource source, int arity, Type elementType)
+        => new(ValueListBindingKind.Tuple, null, source, arity, elementType, null, 0, null);
+
+    /// <summary>Creates a membership-array group read from a closure-free computed source.</summary>
+    internal static ValueListBinding ForArraySource(ParameterSource source, Type arrayElementType, int elementCount)
+        => new(ValueListBindingKind.Array, null, source, 0, null, arrayElementType, elementCount, null);
+
+    /// <summary>Creates a lookup group read from a closure-free computed source.</summary>
+    internal static ValueListBinding ForLookupSource(ParameterSource source)
+        => new(ValueListBindingKind.Lookup, null, source, 0, null, null, 0, null);
 
     /// <summary>
     /// Builds the capture slot description of a member chain rooted at a closure constant, mirroring

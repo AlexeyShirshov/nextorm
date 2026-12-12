@@ -323,10 +323,14 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
             : DurationUnitContext is { } durationUnit && value is TimeSpan
                 ? new ParameterNormalization(null, null, durationUnit)
                 : null;
+        var captureName = recordCaptureName ? ValueListBinding.TryGetCaptureLeafName(source) : null;
         var parameter = new Parameter(name, normalized)
         {
             CapturedKey = key,
-            CaptureName = recordCaptureName ? ValueListBinding.TryGetCaptureLeafName(source) : null,
+            CaptureName = captureName,
+            // A static member has no capture leaf name; an imported filter value may deliberately opt
+            // out of the name mapping. Both still have a closure-free source the hit binder can read.
+            Source = captureName is null ? ParameterSource.TryCreate(source) : null,
             Normalization = normalization,
             DbType = typeInfo?.DbType,
             Precision = typeInfo?.Precision,
@@ -751,8 +755,25 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     internal void EmitFoldedParameter(Expression node)
     {
         var value = ValueExpressionAccessor.Evaluate(node, _queryProvider, _logger);
+        var normalized = NormalizeParameterValue(value);
         var paramName = _parameterProvider.GetParamName();
-        var p = new Parameter(paramName, NormalizeParameterValue(value)) { Stable = InValues.IsStableValueExpression(node) };
+        var stable = InValues.IsStableValueExpression(node);
+        // A folded value can still depend on the invocation (a captured dictionary key, a context
+        // property, a static member). Its source expression is rewritten closure-free on the miss and
+        // re-evaluated from the probe's handles on a hit; a shape-stable value stays a fixed slot.
+        var source = stable ? null : ParameterSource.TryCreate(node);
+        var normalization = ConverterContext is { } converterScope
+            ? new ParameterNormalization(converterScope.Converter, converterScope.ModelType, null)
+            : DurationUnitContext is { } durationUnit && value is TimeSpan
+                ? new ParameterNormalization(null, null, durationUnit)
+                : null;
+        var p = new Parameter(paramName, normalized)
+        {
+            Stable = stable,
+            Source = source,
+            Normalization = normalization,
+            HasConversion = !Equals(normalized, value),
+        };
         _params.Add(p);
 
         EmitParameter(p);

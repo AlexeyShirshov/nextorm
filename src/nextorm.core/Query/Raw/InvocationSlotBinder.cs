@@ -21,9 +21,9 @@ namespace NextORM.Core;
 /// <para>
 /// A captured scalar is one parameter; a value list is one capture slot expanded back into its
 /// parameter group (a scalar <c>in</c> list, a tuple list, a provider membership array or a
-/// captured-collection lookup). A stable value fixed by the shape and a runtime placeholder are bound
-/// from fixed slots. Anything else returns <see langword="null"/>, and the hit keeps the existing
-/// <c>ExtractParams</c> fallback for the shapes the analysis cannot prove.
+/// captured-collection lookup); a folded/static/raw-source value is read from its closure-free source.
+/// A stable value fixed by the shape and a runtime placeholder are bound from fixed slots. Anything
+/// else rejects the hit, and the planner never publishes such a plan.
 /// </para>
 /// </remarks>
 internal sealed class InvocationSlotBinder
@@ -55,6 +55,8 @@ internal sealed class InvocationSlotBinder
 
     private readonly Group[] _groups;
     private readonly ValueListGroup[] _valueListGroups;
+    private readonly SourcePlan[] _sourcePlans;
+    private readonly ShapeCapture[] _captures;
     private readonly FixedValue[] _fixedValues;
     private readonly ParameterNormalization?[]? _normalizers;
     private readonly int _handleCount;
@@ -68,7 +70,7 @@ internal sealed class InvocationSlotBinder
     /// <summary>Number of hits whose values were bound from the analysis handles (raw or prepared).</summary>
     internal static int BindHits => Volatile.Read(ref _bindHits);
 
-    /// <summary>Number of hits the binder rejected (each falls back to the ExtractParams fallback).</summary>
+    /// <summary>Number of hits the binder rejected (the invocation then runs an execution-local command).</summary>
     internal static int BindRejected => Volatile.Read(ref _bindRejected);
 
     /// <summary>Resets the binder diagnostic counters. Test seam.</summary>
@@ -81,6 +83,8 @@ internal sealed class InvocationSlotBinder
     private InvocationSlotBinder(
         Group[] groups,
         ValueListGroup[] valueListGroups,
+        SourcePlan[] sourcePlans,
+        ShapeCapture[] captures,
         FixedValue[] fixedValues,
         ParameterNormalization?[]? normalizers,
         int handleCount,
@@ -88,6 +92,8 @@ internal sealed class InvocationSlotBinder
     {
         _groups = groups;
         _valueListGroups = valueListGroups;
+        _sourcePlans = sourcePlans;
+        _captures = captures;
         _fixedValues = fixedValues;
         _normalizers = normalizers;
         _handleCount = handleCount;
@@ -125,14 +131,15 @@ internal sealed class InvocationSlotBinder
         for (var i = 0; i < parameters.Count; i++)
         {
             var parameter = parameters[i];
-            // A plain captured scalar, a value-list element, a stable value fixed by the shape, or a
-            // runtime placeholder.
+            // A plain captured scalar, a value-list element, a stable value fixed by the shape, a
+            // closure-free computed source, or a runtime placeholder.
             if (!string.Equals(parameter.Name, dbCommandParams[i].ParameterName, StringComparison.Ordinal)
                 || (parameter.HasConversion && parameter.Normalization is null)
                 || (!parameter.Stable
                     && !NormParam.IsName(parameter.Name)
                     && parameter.CapturedKey is null
-                    && parameter.ValueList is null))
+                    && parameter.ValueList is null
+                    && parameter.Source is null))
             {
                 return false;
             }
@@ -163,6 +170,10 @@ internal sealed class InvocationSlotBinder
             // A value-list parameter is produced from the captured collection on every bind, even when
             // its source is a shape-stable inline array (the group rebuilds its own provider array).
             if (parameter.ValueList is not null)
+                continue;
+
+            // A computed source is evaluated from the live handles on every bind.
+            if (parameter.Source is not null)
                 continue;
 
             FixedSlot slot;
@@ -274,7 +285,8 @@ internal sealed class InvocationSlotBinder
             BuildFixedSlots(parameters),
             BuildNormalizers(parameters),
             BuildValueLists(parameters),
-            BuildCaptureNames(parameters));
+            BuildCaptureNames(parameters),
+            BuildSources(parameters));
     }
 
     /// <summary>
@@ -288,8 +300,59 @@ internal sealed class InvocationSlotBinder
         FixedSlot[]? fixedSlots,
         ParameterNormalization?[]? normalizers,
         ValueListPlan[]? valueLists,
-        string?[]? captureNames)
-        => TryBuild(captures, dbCommandParams, fixedSlots, normalizers, valueLists, captureNames);
+        string?[]? captureNames,
+        ParameterSource?[]? sources)
+        => TryBuild(captures, dbCommandParams, fixedSlots, normalizers, valueLists, captureNames, sources);
+
+    /// <summary>
+    /// Whether any refreshed parameter reads a live capture handle. A plan that needs one cannot be
+    /// published without the prepared key's capture slots, even when every descriptor is otherwise
+    /// provable.
+    /// </summary>
+    internal static bool RequiresCaptures(IReadOnlyList<Parameter> parameters)
+    {
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            var parameter = parameters[i];
+            if (parameter.ValueList is { } list)
+            {
+                if (list.Source is not null || list.ComputedSource is { Slots.Length: > 0 })
+                    return true;
+                continue;
+            }
+
+            if (parameter.Source is { } source)
+            {
+                if (source.Slots.Length > 0)
+                    return true;
+                continue;
+            }
+
+            if (parameter.CapturedKey is not null && !parameter.Stable)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Builds the per-parameter computed sources of a miss-time descriptor list, or <see langword="null"/>
+    /// when no parameter needs one.
+    /// </summary>
+    internal static ParameterSource?[]? BuildSources(IReadOnlyList<Parameter> parameters)
+    {
+        ParameterSource?[]? sources = null;
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            if (parameters[i].Source is not { } source)
+                continue;
+
+            sources ??= new ParameterSource?[parameters.Count];
+            sources[i] = source;
+        }
+
+        return sources;
+    }
 
     private static InvocationSlotBinder? TryBuild(
         ShapeCapture[] captures,
@@ -297,7 +360,8 @@ internal sealed class InvocationSlotBinder
         FixedSlot[]? fixedSlots,
         ParameterNormalization?[]? normalizers,
         ValueListPlan[]? valueListPlans,
-        string?[]? captureNames)
+        string?[]? captureNames,
+        ParameterSource?[]? sources)
     {
         var parameterCount = dbCommandParams.Count;
         if (fixedSlots is not null && fixedSlots.Length != parameterCount)
@@ -305,6 +369,8 @@ internal sealed class InvocationSlotBinder
         if (normalizers is not null && normalizers.Length != parameterCount)
             return null;
         if (captureNames is not null && captureNames.Length != parameterCount)
+            return null;
+        if (sources is not null && sources.Length != parameterCount)
             return null;
 
         var parameterIndex = new Dictionary<string, int>(parameterCount, StringComparer.Ordinal);
@@ -343,23 +409,17 @@ internal sealed class InvocationSlotBinder
                     return null;
 
                 var group = new ValueListGroup(plan.Binding, indices);
-                if (plan.Binding.Source is { } source)
+                if (plan.Binding.ComputedSource is { } computed)
                 {
-                    for (var slotIndex = 0; slotIndex < captures.Length; slotIndex++)
-                    {
-                        if (captures[slotIndex].ClosureType != source.ClosureType
-                            || !SamePath(captures[slotIndex].Path, source.Path))
-                            continue;
-
-                        group.HandleIndices.Add(slotIndex);
-                    }
-
-                    if (group.HandleIndices.Count == 0)
+                    if (!TryResolveSource(computed, captures, out var resolvedComputed) || resolvedComputed is null)
                         return null;
-
-                    group.Reader = CompileReader(source, normalization: null);
-                    if (group.Reader is null)
+                    group.Source = resolvedComputed;
+                }
+                else if (plan.Binding.Source is { } source)
+                {
+                    if (!TryResolveSource(ParameterSource.FromCapture(source), captures, out var resolvedCapture) || resolvedCapture is null)
                         return null;
+                    group.Source = resolvedCapture;
                 }
                 else if (plan.Binding is not { StableElements: not null }
                     || plan.Binding.Kind is not (ValueListBindingKind.Array or ValueListBindingKind.Scalar))
@@ -376,6 +436,7 @@ internal sealed class InvocationSlotBinder
 
         // Claim every value-list position before the capture loop: a list element is not a named capture.
         var explained = new bool[parameterCount];
+        var sourceOwned = new bool[parameterCount];
         foreach (var group in valueListGroups)
         {
             foreach (var index in group.ParameterIndices)
@@ -389,6 +450,28 @@ internal sealed class InvocationSlotBinder
             }
         }
 
+        // A computed parameter owns its position: it is evaluated from the source expression, not from
+        // a same-named capture slot.
+        var sourcePlans = new List<SourcePlan>();
+        if (sources is not null)
+        {
+            for (var index = 0; index < parameterCount; index++)
+            {
+                if (sources[index] is not { } source)
+                    continue;
+                if (explained[index])
+                    return null;
+                if (fixedSlots is not null && fixedSlots[index].IsFixed)
+                    return null;
+                if (!TryResolveSource(source, captures, out var resolved) || resolved is null)
+                    return null;
+
+                explained[index] = true;
+                sourceOwned[index] = true;
+                sourcePlans.Add(new SourcePlan(index, resolved));
+            }
+        }
+
         var groups = new List<Group>(Math.Min(captures.Length, parameterCount));
         var byName = new Dictionary<string, int>(captures.Length, StringComparer.Ordinal);
         for (var slot = 0; slot < captures.Length; slot++)
@@ -399,6 +482,9 @@ internal sealed class InvocationSlotBinder
 
             if (explained[index])
             {
+                if (sourceOwned[index])
+                    continue;
+
                 // A repeated occurrence of an already-grouped capture: it must read the same member
                 // path from the same closure type and only adds another live handle to the group.
                 if (!byName.TryGetValue(capture.Name, out var existingGroup))
@@ -442,13 +528,53 @@ internal sealed class InvocationSlotBinder
         }
 
         return new InvocationSlotBinder(
-            [.. groups], valueListGroups, [.. fixedValues], normalizers, captures.Length, parameterCount);
+            [.. groups], valueListGroups, [.. sourcePlans], captures, [.. fixedValues], normalizers, captures.Length, parameterCount);
     }
 
     private static InvocationSlotBinder? CreateForNoCaptures(DbParameterCollection? dbCommandParams)
         => dbCommandParams is null
             ? null
-            : dbCommandParams.Count == 0 ? new InvocationSlotBinder([], [], [], null, 0, 0) : null;
+            : dbCommandParams.Count == 0 ? new InvocationSlotBinder([], [], [], [], [], null, 0, 0) : null;
+
+    /// <summary>
+    /// Resolves the capture slots of one computed source against the publication slots. Each source
+    /// slot selects the first matching capture occurrence; every other occurrence of the same slot is
+    /// validated to be the same live instance at bind time.
+    /// </summary>
+    private static bool TryResolveSource(
+        ParameterSource source, ShapeCapture[] captures, out ResolvedSource? resolved)
+    {
+        resolved = null;
+        if (source.Slots.Length == 0)
+        {
+            resolved = new ResolvedSource(source, [], []);
+            return true;
+        }
+
+        var first = new int[source.Slots.Length];
+        var all = new int[source.Slots.Length][];
+        for (var s = 0; s < source.Slots.Length; s++)
+        {
+            var slot = source.Slots[s];
+            List<int>? matches = null;
+            for (var i = 0; i < captures.Length; i++)
+            {
+                if (captures[i].ClosureType != slot.ClosureType
+                    || !SamePath(captures[i].Path, slot.Path))
+                    continue;
+                (matches ??= []).Add(i);
+            }
+
+            if (matches is null)
+                return false;
+
+            first[s] = matches[0];
+            all[s] = [.. matches];
+        }
+
+        resolved = new ResolvedSource(source, first, all);
+        return true;
+    }
 
     /// <summary>
     /// Reads every capture slot exactly once from its live closure and writes the values into the
@@ -456,8 +582,12 @@ internal sealed class InvocationSlotBinder
     /// </summary>
     /// <param name="handles">The live handles captured by the probe, in slot order.</param>
     /// <param name="values">The invocation-owned array in placeholder order.</param>
+    /// <param name="command">
+    /// The fresh command being executed, or <see langword="null"/> when only capture-backed sources are
+    /// present. External sources (a raw-source parameter bag) read their current value from it.
+    /// </param>
     /// <returns><see langword="true"/> when the slots matched and every value was written.</returns>
-    internal bool TryBind(ReadOnlySpan<object?> handles, object?[] values)
+    internal bool TryBind(ReadOnlySpan<object?> handles, object?[] values, QueryCommand? command = null)
     {
         if (handles.Length != _handleCount || values.Length != _parameterCount)
         {
@@ -487,22 +617,19 @@ internal sealed class InvocationSlotBinder
 
         foreach (var group in _valueListGroups)
         {
-            if (group.Reader is null)
-                continue;
-
-            if (!ValidateClosure(handles, group.HandleIndices[0], group.SourceType!))
+            if (group.Source is { } source && !ValidateSource(source, handles))
             {
                 Interlocked.Increment(ref _bindRejected);
                 return false;
             }
+        }
 
-            for (var i = 1; i < group.HandleIndices.Count; i++)
+        foreach (var plan in _sourcePlans)
+        {
+            if (!ValidateSource(plan.Source, handles))
             {
-                if (!ReferenceEquals(handles[group.HandleIndices[0]], handles[group.HandleIndices[i]]))
-                {
-                    Interlocked.Increment(ref _bindRejected);
-                    return false;
-                }
+                Interlocked.Increment(ref _bindRejected);
+                return false;
             }
         }
 
@@ -514,8 +641,8 @@ internal sealed class InvocationSlotBinder
 
         foreach (var group in _valueListGroups)
         {
-            if (group.Reader is not null)
-                values[group.ParameterIndices[0]] = handles[group.HandleIndices[0]];
+            if (group.Source is { FirstIndices.Length: > 0 } source)
+                values[group.ParameterIndices[0]] = handles[source.FirstIndices[0]];
         }
 
         foreach (var group in _groups)
@@ -523,11 +650,22 @@ internal sealed class InvocationSlotBinder
 
         foreach (var group in _valueListGroups)
         {
-            if (!TryBindValueList(group, values))
+            if (!TryBindValueList(group, handles, command, values))
             {
                 Interlocked.Increment(ref _bindRejected);
                 return false;
             }
+        }
+
+        foreach (var plan in _sourcePlans)
+        {
+            if (!TryReadSource(plan.Source, handles, command, out var value))
+            {
+                Interlocked.Increment(ref _bindRejected);
+                return false;
+            }
+
+            values[plan.ParameterIndex] = Normalize(plan.ParameterIndex, value) ?? DBNull.Value;
         }
 
         foreach (var fixedValue in _fixedValues)
@@ -537,21 +675,63 @@ internal sealed class InvocationSlotBinder
         return true;
     }
 
+    /// <summary>Validates every occurrence behind each source slot without reading a value.</summary>
+    private static bool ValidateSource(ResolvedSource source, ReadOnlySpan<object?> handles)
+    {
+        for (var s = 0; s < source.FirstIndices.Length; s++)
+        {
+            var slotHandles = source.AllIndices[s];
+            var first = source.FirstIndices[s];
+            if (!ValidateClosure(handles, first, source.Source.Slots[s].ClosureType))
+                return false;
+
+            for (var i = 1; i < slotHandles.Length; i++)
+            {
+                if (!ReferenceEquals(handles[first], handles[slotHandles[i]]))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryReadSource(
+        ResolvedSource source, ReadOnlySpan<object?> handles, QueryCommand? command, out object? value)
+    {
+        object?[]? slotHandles = null;
+        if (source.FirstIndices.Length > 0)
+        {
+            slotHandles = new object?[source.FirstIndices.Length];
+            for (var i = 0; i < slotHandles.Length; i++)
+                slotHandles[i] = handles[source.FirstIndices[i]];
+        }
+
+        return source.Source.TryEvaluate(command, slotHandles, out value);
+    }
+
     private static bool ValidateClosure(ReadOnlySpan<object?> handles, int index, Type closureType)
         => handles[index] is { } closure && closureType.IsInstanceOfType(closure);
 
-    private bool TryBindValueList(ValueListGroup group, object?[] values)
-        => group.Binding.Kind switch
+    private bool TryBindValueList(
+        ValueListGroup group, ReadOnlySpan<object?> handles, QueryCommand? command, object?[] values)
+    {
+        object? raw = null;
+        if (group.Source is { } source)
+        {
+            if (!TryReadSource(source, handles, command, out raw))
+                return false;
+        }
+
+        return group.Binding.Kind switch
         {
             ValueListBindingKind.Scalar => TryBindScalar(
-                group,
-                group.Reader is null ? group.Binding.StableElements : group.Reader(values[group.ParameterIndices[0]]),
-                values),
-            ValueListBindingKind.Tuple => TryBindTuple(group, group.Reader!(values[group.ParameterIndices[0]]), values),
-            ValueListBindingKind.Array => TryBindArray(group, group.Reader is null ? null : group.Reader(values[group.ParameterIndices[0]]), values),
-            ValueListBindingKind.Lookup => TryBindLookup(group, group.Reader!(values[group.ParameterIndices[0]]), values),
+                group, group.Source is null ? group.Binding.StableElements : raw, values),
+            ValueListBindingKind.Tuple => TryBindTuple(group, raw, values),
+            ValueListBindingKind.Array => TryBindArray(group, group.Source is null ? null : raw, values),
+            ValueListBindingKind.Lookup => TryBindLookup(group, raw, values),
             _ => false,
         };
+    }
 
     private bool TryBindScalar(ValueListGroup group, object? raw, object?[] values)
     {
@@ -740,7 +920,7 @@ internal sealed class InvocationSlotBinder
         catch (Exception)
         {
             // A path whose members are not readable (or a type shape the compiler rejects) is not
-            // provable; the caller keeps the ExtractParams fallback.
+            // provable; a plan that would need it is not published.
             return null;
         }
     }
@@ -778,13 +958,46 @@ internal sealed class InvocationSlotBinder
         /// <summary>The compiled parameter positions the group produces, in canonical order.</summary>
         internal int[] ParameterIndices { get; }
 
-        /// <summary>The live handle positions that read this group's source collection.</summary>
-        internal List<int> HandleIndices { get; } = [];
+        /// <summary>
+        /// The resolved source collection (a captured collection or a closure-free computed source),
+        /// or <see langword="null"/> for a shape-stable inline list.
+        /// </summary>
+        internal ResolvedSource? Source { get; set; }
+    }
 
-        /// <summary>The compiled collection reader, or <see langword="null"/> for a shape-stable inline array.</summary>
-        internal Func<object?, object?>? Reader { get; set; }
+    /// <summary>One computed parameter and the live source it is evaluated from.</summary>
+    private sealed class SourcePlan
+    {
+        internal SourcePlan(int parameterIndex, ResolvedSource source)
+        {
+            ParameterIndex = parameterIndex;
+            Source = source;
+        }
 
-        /// <summary>The declared closure type of the source slot (for handle validation).</summary>
-        internal Type? SourceType => Binding.Source?.ClosureType;
+        internal int ParameterIndex { get; }
+
+        internal ResolvedSource Source { get; }
+    }
+
+    /// <summary>
+    /// A source resolved against the publication slots. One handle per source slot is read; every
+    /// other occurrence of the same slot is validated to be the same live instance.
+    /// </summary>
+    private sealed class ResolvedSource
+    {
+        internal ResolvedSource(ParameterSource source, int[] firstIndices, int[][] allIndices)
+        {
+            Source = source;
+            FirstIndices = firstIndices;
+            AllIndices = allIndices;
+        }
+
+        internal ParameterSource Source { get; }
+
+        /// <summary>The first live handle position for each source slot.</summary>
+        internal int[] FirstIndices { get; }
+
+        /// <summary>Every live handle position that reads each source slot, for instance validation.</summary>
+        internal int[][] AllIndices { get; }
     }
 }

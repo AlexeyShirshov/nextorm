@@ -882,6 +882,28 @@ public partial class QueryCommand
                     writer.AddDescriptor(descriptor);
                 }
 
+                // A component may own expressions the descriptor keeps opaque (the grouping component's
+                // HAVING selector). Walk them into the same canonical stream so their captured values
+                // become invocation slots: a hit then binds the current closure instead of re-rendering
+                // the statement. The detached descriptor carries its selectors, so the projected cache
+                // clone and the live probe stream produce the same tokens.
+                for (var i = 0; i < prepared.Count; i++)
+                {
+                    if (prepared[i] is not ISqlPlanComponentDescriptor { ShapeSelectors: { Count: > 0 } selectors })
+                    {
+                        writer.AddBool(false);
+                        continue;
+                    }
+
+                    writer.AddBool(true);
+                    writer.AddCount(selectors.Count);
+                    for (var s = 0; s < selectors.Count; s++)
+                    {
+                        if (!writer.WriteExpressionRoot(selectors[s]))
+                            return false;
+                    }
+                }
+
                 return true;
             }
 

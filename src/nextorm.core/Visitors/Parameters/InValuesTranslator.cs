@@ -76,6 +76,9 @@ internal static class InValuesTranslator
         // collection is not: the plan key only sees its shape, not its current contents.
         var stableValues = InValues.IsStableValueExpression(valuesExp);
         var source = ValueListBinding.TryCreateCapture(valuesExp);
+        // A static/constant collection or a computed list still has a closure-free source: the hit
+        // binder re-evaluates it and expands the current elements into the same positions.
+        var computed = !stableValues && source is null ? ParameterSource.TryCreate(valuesExp) : null;
 
         // A shape-stable inline list normally binds from fixed slots (its provider values are immutable
         // seeds). A converter can produce a reference value (a blob) that must not be shared between
@@ -99,10 +102,15 @@ internal static class InValuesTranslator
         var binding = useArray
             ? stableValues
                 ? ValueListBinding.ForStableArray(arrayElementType, [.. nonNull])
-                : source is null ? null : ValueListBinding.ForArray(source, arrayElementType, nonNull.Count)
+                : source is not null
+                    ? ValueListBinding.ForArray(source, arrayElementType, nonNull.Count)
+                    : computed is null ? null : ValueListBinding.ForArraySource(computed, arrayElementType, nonNull.Count)
             : stableValues
                 ? requiresRebuild ? ValueListBinding.ForStableScalar([.. nonNull]) : null
-                : nonNull.Count > 0 && source is not null ? ValueListBinding.ForScalar(source) : null;
+                : nonNull.Count > 0
+                    ? source is not null ? ValueListBinding.ForScalar(source)
+                        : computed is null ? null : ValueListBinding.ForScalarSource(computed)
+                    : null;
         var normalization = converter is null
             ? null
             : new ParameterNormalization(converter, elementType, null);
@@ -259,9 +267,13 @@ internal static class InValuesTranslator
         var stableValues = InValues.IsStableValueExpression(valuesExp);
         var componentTypes = elementType.GetGenericArguments();
         var source = ValueListBinding.TryCreateCapture(valuesExp);
-        var binding = !stableValues && source is not null
-            ? ValueListBinding.ForTuple(source, arity, elementType)
-            : null;
+        var binding = stableValues
+            ? null
+            : source is not null
+                ? ValueListBinding.ForTuple(source, arity, elementType)
+                : ParameterSource.TryCreate(valuesExp) is { } computed
+                    ? ValueListBinding.ForTupleSource(computed, arity, elementType)
+                    : null;
         var normalizations = new ParameterNormalization?[arity];
         for (var i = 0; i < arity; i++)
         {

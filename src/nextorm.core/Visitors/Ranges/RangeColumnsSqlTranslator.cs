@@ -303,21 +303,32 @@ internal static class RangeColumnsSqlTranslator
         var lowerInfinite = (bool)accessors.LowerInfinite.GetValue(value)!;
         var upperInfinite = (bool)accessors.UpperInfinite.GetValue(value)!;
 
-        var lower = MakeConstantBound(visitor, accessors.Lower.GetValue(value), lowerInfinite,
+        var lower = MakeConstantBound(visitor, expression, accessors.Lower.GetValue,
+            accessors.Lower.GetValue(value), lowerInfinite,
             lowerInfinite ? false : (bool)accessors.LowerInclusive.GetValue(value)!);
-        var upper = MakeConstantBound(visitor, accessors.Upper.GetValue(value), upperInfinite,
+        var upper = MakeConstantBound(visitor, expression, accessors.Upper.GetValue,
+            accessors.Upper.GetValue(value), upperInfinite,
             upperInfinite ? false : (bool)accessors.UpperInclusive.GetValue(value)!);
 
         return new RangeOperand(lower, upper);
     }
 
-    private static Bound MakeConstantBound(BaseExpressionVisitor visitor, object? value, bool infinite, bool inclusive)
+    private static Bound MakeConstantBound(
+        BaseExpressionVisitor visitor, Expression expression,
+        Func<object?, object?> readBound, object? value, bool infinite, bool inclusive)
     {
         if (infinite)
             return new Bound("null", "1=1", false);
 
         var name = visitor.ParameterProvider.GetParamName();
-        visitor.Params.Add(new Parameter(name, value));
+        // A captured range can change while the plan stays the same; the bound is re-read from the
+        // same source expression on a hit. An inline range constructor is shape-stable and stays fixed.
+        var stable = InValues.IsStableValueExpression(expression);
+        visitor.Params.Add(new Parameter(name, value)
+        {
+            Stable = stable,
+            Source = stable ? null : ParameterSource.TryCreate(expression, readBound),
+        });
         var sql = visitor.IsParamMode ? string.Empty : visitor.Dialect.MakeParam(name);
         return new Bound(sql, null, inclusive);
     }

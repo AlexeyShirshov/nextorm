@@ -898,6 +898,11 @@ public sealed class ExtremeRowComponent<[DynamicallyAccessedMembers(DynamicallyA
                 && ExpressionPlanEqualityComparer.AreEqual(_valueSelector, rhs._valueSelector)
                 && ExpressionPlanEqualityComparer.AreEqual(_groupBy, rhs._groupBy);
 
+        public IReadOnlyList<LambdaExpression> ShapeSelectors
+            => _groupBy is LambdaExpression group
+                ? [(LambdaExpression)_valueSelector, group]
+                : [(LambdaExpression)_valueSelector];
+
         public IQueryComponentDescriptor ToSqlPlanKey(ExpressionVisitor rewriter)
             => new Descriptor(_kind, _ties, rewriter.Visit(_valueSelector), rewriter.Visit(_groupBy), StructuralHash);
     }

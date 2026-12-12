@@ -168,11 +168,8 @@ public sealed class PostgresFunctionExecutionTests : ProviderTestSuite
 
     /// <summary>
     /// The <c>any</c>/<c>all</c> array quantifiers inside a cached WHERE: the second, plan-cache-hit
-    /// execution re-renders the predicate through <c>QueryPlanner.ExtractParams</c> with
-    /// <c>IsParamMode</c> true, which is the only path that renders the array operand without a SQL
-    /// builder (<c>ArraySqlTranslator.cs:70-73</c>). The sort keeps the fast
-    /// <c>ExtractParams</c> refresh out of the way, so a broken param-mode arm throws instead of
-    /// returning silently.
+    /// execution re-evaluates the captured array operand from its closure-free source instead of
+    /// re-rendering the predicate. The sort keeps the probe/hit ordering deterministic.
     /// </summary>
     [Fact]
     public void ArrayQuantifiers_OnCacheHit_ShouldRefreshInParamMode()

@@ -37,11 +37,14 @@ internal static class DictionaryLookupTranslator
             throw new NotSupportedException(
                 "The captured collection indexed by a query expression is empty, so the lookup has no SQL form.");
 
-        // The hit binder re-reads the current collection from the same capture slot and rebuilds the
-        // key/value pairs; a source the key walk cannot describe leaves the group unprovable.
+        // The hit binder re-reads the current collection and rebuilds the key/value pairs: a captured
+        // member chain from its slot, a static/constant collection or a computed expression from its
+        // closure-free source.
         var binding = ValueListBinding.TryCreateCapture(collectionExp) is { } source
             ? ValueListBinding.ForLookup(source)
-            : null;
+            : ParameterSource.TryCreate(collectionExp) is { } computed
+                ? ValueListBinding.ForLookupSource(computed)
+                : null;
 
         // The key may itself reference captured locals (dict[column + bias]); collecting them in both
         // passes, before the key/value parameters, keeps a cached plan's parameter order identical.

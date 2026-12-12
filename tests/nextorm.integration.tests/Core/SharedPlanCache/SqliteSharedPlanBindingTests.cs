@@ -123,7 +123,6 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
 
         var beforeBinds = InvocationSlotBinder.BindHits;
-        var beforeFallback = QueryPlanner.FallbackRefreshes;
         await using var stream1 = OrdinaryStream(first, 1, withValueList, token);
         await using var stream2 = OrdinaryStream(second, 2, withValueList, token);
 
@@ -142,7 +141,6 @@ public sealed partial class SqliteSharedPlanBindingTests
             secondTap.LastParameters.Should().Contain(parameter => parameter.Name == "p0" && Equals(parameter.Value, 2));
             InvocationSlotBinder.BindHits.Should().BeGreaterThan(beforeBinds,
                 "the value list binds through its capture slot, not the extraction fallback");
-            QueryPlanner.FallbackRefreshes.Should().Be(beforeFallback);
         }
         else
         {
