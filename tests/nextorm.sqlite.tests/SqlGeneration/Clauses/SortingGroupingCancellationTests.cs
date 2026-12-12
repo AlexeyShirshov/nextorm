@@ -82,15 +82,6 @@ public class SortingGroupingCancellationTests
         activeSort.PrepareCommand(dontCalculateHash, cts.Token);
 
         activeSort.IsPrepared.Should().BeTrue();
-        activeSort.SortingPlanHash.Should().Be(noneSort.SortingPlanHash);
-        if (dontCalculateHash)
-        {
-            noneSort.SortingPlanHash.Should().Be(0, "a deferred hash is not computed");
-        }
-        else
-        {
-            noneSort.SortingPlanHash.Should().NotBe(0, "the sorting plan hash folds in both keys");
-        }
 
         var noneGroup = ctx.From<T241PairEntity>().GroupBy(x => new { x.A, x.B }).ToCommand();
         noneGroup.PrepareCommand(dontCalculateHash, CancellationToken.None);
@@ -98,15 +89,6 @@ public class SortingGroupingCancellationTests
         activeGroup.PrepareCommand(dontCalculateHash, cts.Token);
 
         activeGroup.IsPrepared.Should().BeTrue();
-        activeGroup.GroupingPlanHash.Should().Be(noneGroup.GroupingPlanHash);
-        if (dontCalculateHash)
-        {
-            noneGroup.GroupingPlanHash.Should().Be(0, "a deferred hash is not computed");
-        }
-        else
-        {
-            noneGroup.GroupingPlanHash.Should().NotBe(0, "the grouping plan hash folds in both keys");
-        }
 
         // Frozen oracle: both grouping keys, in constructor-parameter order, for both token kinds.
         foreach (var grouping in new[] { noneGroup, activeGroup })

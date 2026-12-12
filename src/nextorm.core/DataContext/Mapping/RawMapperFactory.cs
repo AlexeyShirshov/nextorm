@@ -52,10 +52,9 @@ internal static class RawMapperFactory
     private static readonly MethodInfo ReadNamedCompositeMI = typeof(RawRowValue).GetMethod(nameof(RawRowValue.ReadNamedComposite))!;
 
     // Raw projections start from the entity metadata, not from the shared DataContextCache.SelectListCache:
-    // that cache is reserved for LINQ/plan-cached projections, whose entries carry a PlanHashCode. Writing
-    // a raw entry there would change a later LINQ query's ColumnsPlanHash (the entry would contribute zero),
-    // so raw keeps its own Type-keyed copy. Reading the shared cache is intentionally not done either, so
-    // the raw and LINQ shapes can never influence each other.
+    // that cache is reserved for LINQ/plan-cached projections, whose entries carry the prepared aliases
+    // and converters. Raw keeps its own Type-keyed copy, and reading the shared cache is intentionally
+    // not done either, so the raw and LINQ shapes can never influence each other.
     private static readonly ConcurrentDictionary<Type, SelectExpression[]> RawSelectListCache = new();
 
     /// <summary>Clears the raw per-type projection cache; called by <see cref="DataContextCache.Clear"/>.</summary>

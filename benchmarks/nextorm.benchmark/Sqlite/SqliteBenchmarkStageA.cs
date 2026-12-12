@@ -14,7 +14,7 @@ namespace NextORM.Benchmark;
 /// <list type="bullet">
 /// <item><c>Construct</c> - build the <see cref="QueryCommand{TResult}"/> only (expression tree + clone).</item>
 /// <item><c>Prepare_NoHash</c> - construct + <c>PrepareCommand(dontCalculateHash: true)</c> (visitors).</item>
-/// <item><c>Prepare_Hash</c> - construct + <c>PrepareCommand(false)</c> (visitors + all <c>*PlanHash</c>).</item>
+/// <item><c>Prepare_Hash</c> - construct + <c>PrepareCommand(false)</c> (the full preparation walk).</item>
 /// <item><c>CachedHit_PlanOnly</c> - full hit path: construct + prepare + key + structural lookup + ExtractParams (no DB).</item>
 /// <item><c>CachedHit_ToList</c> - the same, plus SQLite execution (normalized-equivalent SQL/types/rows to the prepared control).</item>
 /// <item><c>Prepared_ToList</c> - prepared control: no plan lookup, no parameter re-extraction.</item>

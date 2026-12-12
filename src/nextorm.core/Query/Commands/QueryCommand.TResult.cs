@@ -52,17 +52,13 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     }
     /// <summary>
     /// Prepares the command and records <typeparamref name="TResult"/> in the result plan. The result
-    /// type hash is folded into the plan key only when <paramref name="dontCalculateHash"/> is <c>false</c>.
+    /// type is recorded after the shared preparation.
     /// </summary>
-    /// <param name="dontCalculateHash">When <c>true</c>, skips recomputing the plan hashes; the caller promises the shape is unchanged.</param>
+    /// <param name="dontCalculateHash">When <c>true</c>, skips the plan-key value-list scan; the caller promises the shape is unchanged.</param>
     /// <param name="cancellationToken">A token to cancel preparation.</param>
     public override void PrepareCommand(bool dontCalculateHash, CancellationToken cancellationToken)
     {
         base.PrepareCommand(dontCalculateHash, cancellationToken);
-        if (!dontCalculateHash)
-        {
-            ResultPlanHash = typeof(TResult).GetHashCode();
-        }
         ResultType = typeof(TResult);
     }
     /// <summary>
@@ -530,7 +526,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
         if (this is not QueryCommand<bool> queryCommand || !queryCommand.SingleRow)
         {
-            // Keep IgnoreColumns set: restoring it would change ColumnsPlanHash and force a full
+            // Keep IgnoreColumns set: restoring it would change the prepared shape and force a full
             // re-prepare on every call, even though the cached plan is already built.
             if (!_isPrepared || !IgnoreColumns)
             {

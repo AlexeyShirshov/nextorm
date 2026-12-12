@@ -116,16 +116,14 @@ public class SortingGroupingCancellationTests
 
         noneSort.IsPrepared.Should().BeTrue();
         activeSort.IsPrepared.Should().BeTrue();
-        noneSort.SortingPlanHash.Should().NotBe(0);
-        activeSort.SortingPlanHash.Should().Be(noneSort.SortingPlanHash);
+        activeSort.IsPrepared.Should().BeTrue();
 
         var noneGroup = ctx.From<SimpleEntity>().GroupBy(e => new { e.Id, Mod = e.Id % 2 }).ToCommand();
         noneGroup.PrepareCommand(CancellationToken.None);
         var activeGroup = ctx.From<SimpleEntity>().GroupBy(e => new { e.Id, Mod = e.Id % 2 }).ToCommand();
         activeGroup.PrepareCommand(cts.Token);
 
-        noneGroup.GroupingPlanHash.Should().NotBe(0);
-        activeGroup.GroupingPlanHash.Should().Be(noneGroup.GroupingPlanHash);
+        activeGroup.IsPrepared.Should().BeTrue();
         activeGroup.GroupingList.Should().NotBeNull();
         activeGroup.GroupingList!.Select(c => c.PropertyName).Should().Equal("Id", "Mod");
         activeGroup.GroupingList!.Select(c => c.Index).Should().Equal(0, 1);

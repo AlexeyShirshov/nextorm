@@ -115,7 +115,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// non-default write so a command that never sets these options pays only the reference (#319).
     /// </summary>
     private QueryCommandRawOptions? _rawOptions;
-    /// <summary>Whether the command has been prepared and its cached plan hashes are current.</summary>
+    /// <summary>Whether the command has been prepared and its prepared shape is current.</summary>
     protected bool _isPrepared;
 
     /// <summary>
@@ -134,7 +134,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// <summary>
     /// True for a prepared identity (whole-projection) CTE shape: its flattened item columns are tagged
     /// with the deterministic, collision-free per-slot aliases the mutation's <c>RETURNING</c> list
-    /// emits. Set before preparation so the alias is folded into the column plan hash.
+    /// emits. Set before preparation so every emitted column carries its slot alias.
     /// </summary>
     internal bool IdentitySlotAliases { get; set; }
     private bool _dontCache;
@@ -147,26 +147,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// planner resolves the routing rule from it.
     /// </summary>
     internal Type? RouteEntityType { get; set; }
-    internal int ColumnsPlanHash;
-    internal int JoinPlanHash;
-    internal int SortingPlanHash;
-    internal int WherePlanHash;
-    internal int GroupingPlanHash;
-    internal int ResultPlanHash;
-    internal int FromPlanHash;
-    internal int UnionPlanHash;
-    internal int ReferencedQueriesPlanHash;
-    internal int CtesPlanHash;
-    /// <summary>
-    /// Hash of <see cref="Hints"/>. It is part of the plan key so two otherwise identical commands
-    /// with different hints do not share a cached plan (and therefore the wrong SQL).
-    /// </summary>
-    internal int HintsPlanHash;
-    /// <summary>
-    /// Hash of <see cref="Windows"/>. It is part of the plan key so two otherwise identical commands
-    /// with different named windows (or the same name with different keys) do not share a cached plan.
-    /// </summary>
-    internal int WindowsPlanHash;
     internal Type? ResultType;
     /// <summary>
     /// The real projection type carried by a boxed wrapper command. A non-generic command is executed
@@ -210,14 +190,10 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// <summary>
     /// Hash of the captured-collection shapes found in <see cref="PreparedCondition"/>: value-list
     /// (<c>in</c>/<c>Contains</c>) element counts / null-presence and lookup (<c>dict[column]</c>) entry
-    /// counts. A captured collection's member access contributes nothing to the expression plan hash, so
+    /// counts. A captured collection's member access contributes nothing to the expression identity, so
     /// this folds its shape into the plan key. Zero when there are no such nodes.
     /// </summary>
     internal int InValuesShapeHash;
-    /// <summary>
-    /// The condition plan hash before the value-list shape is folded in, so an already-prepared command
-    /// can refresh the shape (and therefore the key) when its captured collection changed.
-    /// </summary>
     /// <summary>
     /// Whether <see cref="PreparedCondition"/> contains a top-level captured-collection node (a value
     /// list or a lookup) whose shape must be re-checked on every execution of an already-prepared command.
@@ -679,7 +655,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     }
     /// <summary>The entity type the command reads from, or <c>null</c> for a command without a source type.</summary>
     public Type? EntityType => _srcType;
-    /// <summary>Whether the command has been prepared and its cached plan hashes are current.</summary>
+    /// <summary>Whether the command has been prepared and its prepared shape is current.</summary>
     public bool IsPrepared
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -720,8 +696,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// The selective query-filter scope disabled for this command. Part of the command's state (not of
     /// the plan key: the injected condition already captures the effective filter set), so equal scopes
     /// share a cached plan and different scopes do not. Assigning a different scope invalidates the
-    /// current preparation, because the injected filters — and therefore the prepared condition and its
-    /// plan hashes — change.
+    /// current preparation, because the injected filters — and therefore the prepared condition — change.
     /// </summary>
     internal QueryFilterScope FilterScope
     {
@@ -1812,7 +1787,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             preparedState.DistinctOnColumns = null;
             preparedState.PerParentPartitionColumns = null;
             preparedState.PreparedArrayJoin = null;
-            preparedState.WhereBasePlanHash = 0;
             preparedState.PreparedCondition = null;
             preparedState.PreparedHaving = null;
             preparedState.PreparedPreWhere = null;
@@ -1851,7 +1825,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
         // reset/prepare cycle, changing the plan key and growing the registry without bound.
         // The per-preparation occurrence bindings (#324) are rebuilt from the JOIN structure on the
         // next preparation, exactly like the outer references they are paired with.
-        ReferencedQueriesPlanHash = 0;
         // The JSON-only preparation state is per-preparation: a re-prepared or derived command must not
         // retain a stale captured descriptor (or remain in JSON shape mode) from a previous JSON stream.
         InvalidatePlanKey();

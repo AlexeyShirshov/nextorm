@@ -1273,9 +1273,8 @@ internal static class MutationReadShape
             Joins = joinedSource?.Joins,
         });
         // Mark the identity shape BEFORE preparation so TryBuildProjectionSelectList tags every item
-        // column with its deterministic, collision-free per-slot alias before the column plan hash is
-        // finalized. Assigning it afterwards (after PrepareCommand) would leave PlanHashCode and the
-        // command's ColumnsPlanHash describing a shape without the alias.
+        // column with its deterministic, collision-free per-slot alias. Assigning it afterwards (after
+        // PrepareCommand) would leave the prepared select list describing a shape without the alias.
         if (isIdentity)
             shape.IdentitySlotAliases = true;
         if (joinedSource?.From is { } from)

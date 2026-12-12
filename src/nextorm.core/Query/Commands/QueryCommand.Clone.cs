@@ -85,25 +85,9 @@ public partial class QueryCommand
             dst._detachedPlanDialect = PlanDialect;
             dst._detachedPlanNamingIdentity = _detachedPlanNamingIdentity;
         }
-        dst.ColumnsPlanHash = ColumnsPlanHash;
-        dst.JoinPlanHash = JoinPlanHash;
-        dst.WherePlanHash = WherePlanHash;
-        dst.SortingPlanHash = SortingPlanHash;
         dst.InValuesShapeHash = InValuesShapeHash;
         // ShapeValuesStable is deliberately not copied: a clone's evaluated InValuesPartitions are not
         // transferred either, so a clone must keep the pre-existing refresh path instead of skipping it.
-        dst.ResultPlanHash = ResultPlanHash;
-        dst.GroupingPlanHash = GroupingPlanHash;
-        // From/Union/ReferencedQueries hashes must travel with the clone too: PreparedPlanComparer
-        // .GetHashCode() reads them, and QueryPlan.Equals() considers the cloned members equal, so the
-        // Equals => same-hash contract would otherwise be violated and a cached plan key could not be
-        // found by a freshly built, logically equal plan.
-        dst.FromPlanHash = FromPlanHash;
-        dst.UnionPlanHash = UnionPlanHash;
-        dst.ReferencedQueriesPlanHash = ReferencedQueriesPlanHash;
-        dst.CtesPlanHash = CtesPlanHash;
-        dst.HintsPlanHash = HintsPlanHash;
-        dst.WindowsPlanHash = WindowsPlanHash;
         dst._hints = _hints;
         dst.Tag = Tag;
         dst.QuoteIdentifiers = QuoteIdentifiers;
@@ -302,7 +286,6 @@ public partial class QueryCommand
         clone._outerRefBindings = null;
         clone._referencedQueries = null;
         clone.OuterRegistry = null;
-        clone.ReferencedQueriesPlanHash = 0;
         return clone;
     }
 

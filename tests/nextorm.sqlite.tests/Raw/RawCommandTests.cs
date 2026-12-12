@@ -534,8 +534,8 @@ public class RawCommandTests
         try
         {
             // Start from a clean process-wide state, then read an entity through ExecuteRaw. The raw
-            // path must not populate DataContextCache.SelectListCache: a raw entry lacks a PlanHashCode,
-            // and a later LINQ query reusing it would fold a wrong ColumnsPlanHash into its plan key.
+            // path must not populate DataContextCache.SelectListCache: a raw entry lacks the prepared
+            // aliases/converters, and a later LINQ query reusing it would get the wrong projection.
             DataContextCache.Clear();
 
             using (var result = ctx.ExecuteRaw("select id, name from raw_orders"))

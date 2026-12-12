@@ -12,7 +12,7 @@ namespace NextORM.Benchmark;
 /// <list type="bullet">
 /// <item><c>*_Construct</c> - build the <see cref="QueryCommand"/> only (expression tree + clone).</item>
 /// <item><c>*_Prepare_NoHash</c> - construct + <c>PrepareCommand(dontCalculateHash: true)</c> (visitors).</item>
-/// <item><c>*_Prepare_Hash</c> - construct + <c>PrepareCommand(false)</c> (visitors + all <c>*PlanHash</c>).</item>
+/// <item><c>*_Prepare_Hash</c> - construct + <c>PrepareCommand(false)</c> (the full preparation walk).</item>
 /// <item><c>*_Warm_PlanOnly</c> - full implicit-cache hit path: construct + prepare + hash + lookup + ExtractParams.</item>
 /// </list>
 /// The SQL build + <c>CreateCommand</c> cost (only on a miss) is measured separately by
@@ -333,7 +333,7 @@ public class SqliteBenchmarkWarmDecompose
     // warm totals are comparable with the FairCached B arms:
     //   *_Construct      = build the QueryCommand only (expression tree + clone).
     //   *_Prepare_NoHash = construct + PrepareCommand(dontCalculateHash: true) (visitors).
-    //   *_Prepare_Hash   = construct + PrepareCommand(false) (visitors + all *PlanHash).
+    //   *_Prepare_Hash   = construct + PrepareCommand(false) (the full preparation walk).
     //   *_Warm_PlanOnly  = full implicit-cache hit path on a fresh command.
     //   *_Warm_Reused    = the same already-prepared command every iteration: plan-key + lookup only
     //                      (expected 0 B per operation). Delta vs *_Warm_PlanOnly is exactly

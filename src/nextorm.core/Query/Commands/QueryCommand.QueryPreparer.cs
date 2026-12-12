@@ -23,12 +23,12 @@ public partial class QueryCommand
     /// <summary>
     /// The build pipeline of a <see cref="QueryCommand"/>: turns the configured expression tree into the
     /// prepared pieces (<c>from</c>, joins, columns, <c>where</c>, grouping, sorting, CTEs and set
-    /// operations) plus the per-part plan hashes that describe them. <see cref="PrepareCommand(CancellationToken)"/> is the
+    /// operations). <see cref="PrepareCommand(CancellationToken)"/> is the
     /// only public entry point; everything here is an implementation detail of the command.
     /// </summary>
     /// <remarks>
     /// Nested on purpose. The pipeline reads and writes the command's private preparation state
-    /// (<see cref="PreparedCondition"/>, <see cref="InValuesShapeHash"/>, the per-part plan hashes, ...)
+    /// (<see cref="PreparedCondition"/>, <see cref="InValuesShapeHash"/>, ...)
     /// as well as its <c>protected</c> members. A top-level helper would force those <c>protected</c>
     /// members to <c>internal</c> — a breaking change for external subclasses of <see cref="QueryCommand"/> —
     /// so the pipeline is nested instead: same access, without enlarging the command's own method surface.
@@ -240,8 +240,8 @@ public partial class QueryCommand
             FromExpression? from = cmd._from ?? cmd._dataContext.GetFrom(srcType, cmd);
             PrepareFrom(from, dontCalculateHash, cancellationToken, cmd);
             from = AttachPrimarySourceLock(cmd, from);
-            var joinPlanHash = PrepareJoin(cmd, dontCalculateHash, cancellationToken);
-            var (selectList, columnsPlanHash) = PrepareColumns(cmd, dontCalculateHash, srcType, cancellationToken);
+            PrepareJoin(cmd, dontCalculateHash, cancellationToken);
+            var selectList = PrepareColumns(cmd, dontCalculateHash, srcType, cancellationToken);
             // #148-B D5/A7: reject an unlifted non-nullable value scalar read through a reference
             // navigation, naming the path and result type instead of materializing a silent default.
             NavigationExpansion.ValidateProjectionNullability(cmd, selectList);
@@ -250,22 +250,20 @@ public partial class QueryCommand
                 baseCondition = CombinePredicates(baseCondition, cmd.EffectiveSourcePredicate);
             else if (cmd.EffectiveSourcePredicate is not null)
                 baseCondition = cmd.EffectiveSourcePredicate;
-            var wherePlanHash = PrepareWhere(cmd, baseCondition, dontCalculateHash, cancellationToken);
+            PrepareWhere(cmd, baseCondition, dontCalculateHash, cancellationToken);
             PreparePreWhere(cmd, dontCalculateHash, cancellationToken);
             PrepareArrayJoin(cmd, cancellationToken);
 
-            var (groupingList, groupingPlanHash) = PrepareGrouping(cmd, dontCalculateHash, cancellationToken);
+            var groupingList = PrepareGrouping(cmd, dontCalculateHash, cancellationToken);
             var limitByColumns = PrepareLimitBy(cmd, cancellationToken);
             var distinctOnColumns = PrepareDistinctOn(cmd, cancellationToken);
             var perParentPartitionColumns = PreparePerParentPartition(cmd, cancellationToken);
-            PrepareWindows(cmd, dontCalculateHash);
-            var sortingPlanHash = PrepareSorting(cmd, selectList, dontCalculateHash, cancellationToken);
+            PrepareSorting(cmd, selectList, dontCalculateHash, cancellationToken);
 
             cmd._union?.PrepareCommand(dontCalculateHash, cancellationToken);
             if (cmd._union is { } union)
                 TransferNestedFilterSkips(union, cmd);
             PrepareCtes(cmd, dontCalculateHash, cancellationToken);
-            PrepareHints(cmd, dontCalculateHash);
 
             // A tuple value list renders a parameter/SQL shape that follows the captured collection, but
             // only the WHERE/PREWHERE shape is folded into the plan key. A tuple membership in HAVING, a
@@ -285,47 +283,7 @@ public partial class QueryCommand
             cmd._isPrepared = true;
             cmd.HasEverPrepared = true;
 
-            cmd.ColumnsPlanHash = columnsPlanHash == 7 ? 0 : columnsPlanHash;
-            cmd.JoinPlanHash = joinPlanHash == 7 ? 0 : joinPlanHash;
-            cmd.SortingPlanHash = sortingPlanHash == 7 ? 0 : sortingPlanHash;
-            cmd.WherePlanHash = wherePlanHash == 7 ? 0 : wherePlanHash;
-            cmd.GroupingPlanHash = groupingPlanHash == 7 ? 0 : groupingPlanHash;
-            cmd.FromPlanHash = dontCalculateHash ? 0 : cmd.GetFromExpressionPlanEqualityComparer().GetHashCode(from);
 
-            if (!dontCalculateHash && cmd._union is not null)
-            {
-                unchecked
-                {
-                    var h = 7 * 13 + ((int)cmd._unionType);
-                    // Hash the right-hand command itself, not the comparer instance. Calling the
-                    // parameterless GetHashCode() resolved to object.GetHashCode(), i.e. the comparer's
-                    // identity, so a freshly built command chain produced a different hash than the
-                    // cached plan and every set operation missed the plan cache.
-                    h = h * 13 + PreparedPlanComparer.Instance.GetHashCode(cmd._union);
-                    cmd.UnionPlanHash = h;
-                }
-            }
-
-            if (!dontCalculateHash)
-            {
-                if (cmd._referencedQueries?.Count == 1)
-                {
-                    cmd.ReferencedQueriesPlanHash = PreparedPlanComparer.Instance.GetHashCode(cmd._referencedQueries[0]);
-                }
-                else if (cmd._referencedQueries?.Count > 1)
-                {
-                    XxHash32 hash = new();
-                    unchecked
-                    {
-                        for (var (i, cnt) = (0, cmd._referencedQueries.Count); i < cnt; i++)
-                        {
-                            var item = cmd._referencedQueries[i];
-                            hash.Add(item, PreparedPlanComparer.Instance);
-                        }
-                        cmd.ReferencedQueriesPlanHash = hash.ToHashCode();
-                    }
-                }
-            }
         }
 
         /// <summary>
@@ -361,10 +319,6 @@ public partial class QueryCommand
                     cmd.HasTopLevelInValues = cmd.Prepared.WhereValueListShape is not null;
                     stable &= whereStable;
                     initial = wherePartitions;
-                    unchecked
-                    {
-                        cmd.WherePlanHash = (cmd.Prep?.WhereBasePlanHash ?? 0) * 13 + cmd.InValuesShapeHash;
-                    }
                 }
 
                 if (cmd.PreparedPreWhere is not null)
@@ -401,10 +355,6 @@ public partial class QueryCommand
             {
                 cmd.InValuesShapeHash = InValues.ComputeShapeHash(cmd.PreparedCondition, cmd, out var wherePartitions, out cmd.Prepared.WhereValueListShape, out _);
                 merged = wherePartitions;
-                unchecked
-                {
-                    cmd.WherePlanHash = (cmd.Prep?.WhereBasePlanHash ?? 0) * 13 + cmd.InValuesShapeHash;
-                }
             }
 
             if (cmd.HasPreWhereInValues && cmd.PreparedPreWhere is not null)
@@ -527,7 +477,7 @@ public partial class QueryCommand
             {
                 // A CTE body may itself carry a WITH (a query built as With(...).From(...) passed as the
                 // body of another With). Flatten the declaration tree into one ordered list before the
-                // plan hash is taken and before the SQL pass, so every provider sees a single top-level
+                // prepared shape is captured and before the SQL pass, so every provider sees a single top-level
                 // WITH (SQL Server rejects WITH inside a derived table). Definitions are shared, not
                 // mutated.
                 cmd._ctes = CteHoister.Hoist(cmd._ctes);
@@ -588,48 +538,6 @@ public partial class QueryCommand
             if (CteHoister.HasOutgoingCommandEdges(cmd))
                 CteHoister.EnsureNoUnhoistedCtes(cmd, cmd._ctes ?? Array.Empty<CteDefinition>());
 
-            if (cmd._ctes is not { Count: > 0 } || cmd._dontCache || noHash)
-                return;
-
-            XxHash32 hash = new();
-            unchecked
-            {
-                for (var (i, cnt) = (0, cmd._ctes.Count); i < cnt; i++)
-                {
-                    var cte = cmd._ctes[i];
-                    hash.Add(cte.Name);
-                    hash.Add(cte.Recursive);
-                    hash.Add(cte.TypedProjection);
-                    if (cte.MaxRecursion is int maxRecursion)
-                        hash.Add(maxRecursion);
-                    // Hash the body without its own nested declarations: after the hoist above they are
-                    // already represented as separate top-level entries, and the equivalent flat
-                    // With(...).With(...) chain carries no nested list on the body. Including them here
-                    // would double-count and give the nested and flat forms different plan keys.
-                    hash.Add(PreparedPlanComparer.Instance.GetCteBodyHashCode(cte.Query));
-                }
-                cmd.CtesPlanHash = hash.ToHashCode();
-            }
-        }
-
-        /// <summary>
-        /// Folds the statement-level query hints into the plan key. Hints change the emitted SQL, so a
-        /// command with hints must not share a cached plan with an otherwise identical command without
-        /// them (or with different ones).
-        /// </summary>
-        private static void PrepareHints(QueryCommand cmd, bool noHash)
-        {
-            if (cmd._hints is not { Count: > 0 } hints) return;
-            if (cmd._dontCache || noHash) return;
-
-            XxHash32 hash = new();
-            unchecked
-            {
-                for (var (i, cnt) = (0, hints.Count); i < cnt; i++)
-                    hash.Add(hints[i]);
-
-                cmd.HintsPlanHash = hash.ToHashCode();
-            }
         }
 
         private static readonly MethodInfo CountAllMI = typeof(CommonFunctions).GetMethod(nameof(CommonFunctions.count), [typeof(object[])])!;
@@ -654,7 +562,7 @@ public partial class QueryCommand
         return Expression.Lambda(body, lambda.Parameters);
     }
 
-    private static (SelectExpression[]?, int) PrepareColumns(QueryCommand cmd, bool noHash, Type? srcType, CancellationToken cancellationToken)
+    private static SelectExpression[]? PrepareColumns(QueryCommand cmd, bool noHash, Type? srcType, CancellationToken cancellationToken)
         {
             var selectList = cmd._selectList;
             // A reused select list already carries its scalar/row shape. Reset the flag only
@@ -662,7 +570,6 @@ public partial class QueryCommand
             if (selectList is null || cmd.IgnoreColumns)
                 cmd.OneColumn = false;
 
-            int columnsPlanHash = 7;
             if (selectList is null && !cmd.IgnoreColumns)
             {
                 if (cmd._from is { BatchTableVariableOwner: not null, ColumnShape: { SelectList: { } tableColumns } shape }
@@ -670,14 +577,7 @@ public partial class QueryCommand
                     && cmd._joins is not { Length: > 0 }
                     && (cmd._exp is null || cmd._exp.Body is ParameterExpression))
                 {
-                    if (!cmd._dontCache && !noHash)
-                    {
-                        var comparer = cmd.GetSelectExpressionPlanEqualityComparer();
-                        foreach (var column in tableColumns)
-                            columnsPlanHash = unchecked(columnsPlanHash * 13 + comparer.GetHashCode(column));
-                    }
-
-                    return (tableColumns, columnsPlanHash);
+                    return tableColumns;
                 }
 
                 var contextMetadata = cmd._dataContext as IContextEntityMetadata;
@@ -693,10 +593,10 @@ public partial class QueryCommand
                     // command for the JSON layer; ordinary preparation is untouched when the projection is
                     // flat or the command was not prepared by the JSON terminal.
                     if (cmd.JsonShapeMode
-                        && TryPrepareJsonShapeColumns(cmd, noHash, srcMetadata, cancellationToken, out var jsonRoot, out var jsonColumns, out var jsonColumnsPlanHash))
+                        && TryPrepareJsonShapeColumns(cmd, noHash, srcMetadata, cancellationToken, out var jsonRoot, out var jsonColumns))
                     {
                         cmd.JsonShape = jsonRoot;
-                        return (jsonColumns, jsonColumnsPlanHash);
+                        return jsonColumns;
                     }
 
                     // §6: a System.Tuple is not a supported whole-row shape for a column-shape source
@@ -765,7 +665,6 @@ public partial class QueryCommand
                         if (!cmd._dontCache && !noHash)
                             for (var i = 0; i < identityProjectionColumns.Length; i++) unchecked
                             {
-                                columnsPlanHash = columnsPlanHash * 13 + identityProjectionColumns[i].PlanHashCode;
                             }
                     }
                     // A scalar (single-column) projection source read as a whole value reuses its one
@@ -779,7 +678,6 @@ public partial class QueryCommand
                         selectList = [ProjectionOutputColumn(scalarShape[0])];
                         if (!cmd._dontCache && !noHash) unchecked
                         {
-                            columnsPlanHash = columnsPlanHash * 13 + scalarShape[0].PlanHashCode;
                         }
                     }
                     // A whole-projection (identity) read over a mapped single physical source
@@ -821,26 +719,18 @@ public partial class QueryCommand
                             || !DataContextCache.SelectListCache.TryGetValue(identityType, out var identityColumns)
                             || identityColumns.Length == 0)
                         {
-                            // Same helper the ordinary projection-less path uses; the per-column plan
-                            // hash is folded in below and stored with the entry so a later read of
+                            // Same helper the ordinary projection-less path uses, so a later read of
                             // either shape sees the identical cached metadata.
                             var (identityBuiltColumns, _) = EntitySelectListBuilder.Build(identityType, identityMeta, cancellationToken);
                             identityColumns = identityBuiltColumns;
                             if (!cmd._dontCache && !noHash)
                             {
-                                for (var i = 0; i < identityColumns.Length; i++)
-                                    identityColumns[i].PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(identityColumns[i]);
                                 if (contextMetadata is null)
                                     DataContextCache.SelectListCache[identityType] = identityColumns;
                             }
                         }
 
                         selectList = identityColumns;
-                        if (!cmd._dontCache && !noHash) unchecked
-                        {
-                            for (var i = 0; i < selectList.Length; i++)
-                                columnsPlanHash = columnsPlanHash * 13 + selectList[i].PlanHashCode;
-                        }
                     }
                     else if (TryGetDirectEntityItem(cmd, out var directItemType, out var directSlot, out var directMemberName, out var directItemExpression))
                     {
@@ -868,8 +758,6 @@ public partial class QueryCommand
                                 selectList[i].Index = i;
                                 if (!cmd._dontCache && !noHash)
                                 {
-                                    selectList[i].PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(selectList[i]);
-                                    columnsPlanHash = columnsPlanHash * 13 + selectList[i].PlanHashCode;
                                 }
                             }
                         }
@@ -890,8 +778,6 @@ public partial class QueryCommand
                             };
                             if (!cmd._dontCache && !noHash)
                             {
-                                directColumn.PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(directColumn);
-                                columnsPlanHash = columnsPlanHash * 13 + directColumn.PlanHashCode;
                             }
 
                             selectList = [directColumn];
@@ -988,8 +874,6 @@ public partial class QueryCommand
                         {
                             for (var i = 0; i < selectList.Length; i++)
                             {
-                                selectList[i].PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(selectList[i]);
-                                columnsPlanHash = columnsPlanHash * 13 + selectList[i].PlanHashCode;
                             }
                         }
                     }
@@ -1044,12 +928,8 @@ public partial class QueryCommand
                             selExp.Expression = WrapSingleScalarCardinalityGuard(selExp.Expression);
                         selExp.DefaultOnNull = !selExp.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(cmd._exp.Body);
                         TagWideCountNarrowing(selExp, cmd);
-                        if (!cmd._dontCache && !noHash)
-                            selExp.PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(selExp);
-
                         if (!cmd._dontCache && !noHash) unchecked
                             {
-                                columnsPlanHash = columnsPlanHash * 13 + selExp.PlanHashCode;
                             }
 
                         selectList = [selExp];
@@ -1089,14 +969,11 @@ public partial class QueryCommand
                             };
                             selExp.DefaultOnNull = !selExp.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(binding.Expression);
                             TagWideCountNarrowing(selExp, cmd);
-                            if (!cmd._dontCache && !noHash)
-                                selExp.PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(selExp);
                             selectList[idx] = selExp;
 
                             if (!cmd._dontCache && !noHash) unchecked
                                 {
 
-                                    columnsPlanHash = columnsPlanHash * 13 + selExp.PlanHashCode;
                                 }
                         }
 
@@ -1163,7 +1040,6 @@ public partial class QueryCommand
                         selectList = [ProjectionOutputColumn(scalarIdentityShape[0])];
                         if (!cmd._dontCache && !noHash) unchecked
                         {
-                            columnsPlanHash = columnsPlanHash * 13 + scalarIdentityShape[0].PlanHashCode;
                         }
                     }
                     else if (cmd._dataContext!.NeedMapping
@@ -1174,7 +1050,6 @@ public partial class QueryCommand
                         if (!cmd._dontCache && !noHash)
                             for (var i = 0; i < projectionColumns.Length; i++) unchecked
                             {
-                                columnsPlanHash = columnsPlanHash * 13 + projectionColumns[i].PlanHashCode;
                             }
                     }
                     else if (cmd._dataContext!.NeedMapping)
@@ -1224,7 +1099,6 @@ public partial class QueryCommand
                             selectList = [scalarPassThrough];
                             if (!cmd._dontCache && !noHash) unchecked
                             {
-                                columnsPlanHash = columnsPlanHash * 13 + scalarDerivedColumn.PlanHashCode;
                             }
                         }
                         else
@@ -1242,8 +1116,7 @@ public partial class QueryCommand
                                     // The projection is built by the shared helper (also used by raw-command
                                     // mapping); the helper throws on cancellation and never returns a partial
                                     // list, so its Completed element is always true (the former incomplete
-                                    // handling here is gone). The per-column plan hash is folded in here so the
-                                    // cached column shape stays identical to the previous inline build.
+                                    // handling here is gone).
                                     var (columns, _) = EntitySelectListBuilder.Build(srcType, entityMeta, cancellationToken);
                                     selectList = columns;
 
@@ -1264,8 +1137,6 @@ public partial class QueryCommand
                                     if (!cmd._dontCache && !noHash)
                                         for (var i = 0; i < selectList.Length; i++) unchecked
                                             {
-                                                selectList[i].PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(selectList[i]);
-                                                columnsPlanHash = columnsPlanHash * 13 + selectList[i].PlanHashCode;
                                             }
 
                                     if (contextMetadata is null && selectList.Length > 0)
@@ -1306,11 +1177,6 @@ public partial class QueryCommand
                                         selectList = Array.ConvertAll(reusableShape, DerivedPassThroughColumn);
                                     }
 
-                                    if (!cmd._dontCache && !noHash) unchecked
-                                    {
-                                        for (var i = 0; i < selectList.Length; i++)
-                                            columnsPlanHash = columnsPlanHash * 13 + selectList[i].PlanHashCode;
-                                    }
                                 }
 
                                 if (!(selectList?.Length > 0))
@@ -1337,7 +1203,6 @@ public partial class QueryCommand
                                     {
                                         var selExp = selectList[i];
 
-                                        columnsPlanHash = columnsPlanHash * 13 + selExp.PlanHashCode;
                                     }
                             }
                         }
@@ -1345,7 +1210,7 @@ public partial class QueryCommand
                 }
             }
 
-            return (selectList, columnsPlanHash);
+            return selectList;
         }
 
         private static IEntityMetadata? FindRegisteredMetadata(IContextEntityMetadata? context, Type entityType) =>
@@ -1364,12 +1229,10 @@ public partial class QueryCommand
             IEntityMetadata? srcMetadata,
             CancellationToken cancellationToken,
             [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out JsonShapeNode? root,
-            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SelectExpression[]? columns,
-            out int columnsPlanHash)
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SelectExpression[]? columns)
         {
             root = null;
             columns = null;
-            columnsPlanHash = 7;
 
             var expression = cmd._exp;
             if (expression is null || expression.Parameters.Count == 0)
@@ -1406,8 +1269,6 @@ public partial class QueryCommand
                 for (var i = 0; i < columns.Length; i++)
                     unchecked
                     {
-                        columns[i].PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(columns[i]);
-                        columnsPlanHash = columnsPlanHash * 13 + columns[i].PlanHashCode;
                     }
             }
 
@@ -2097,8 +1958,8 @@ public partial class QueryCommand
             var columns = output.ToArray();
 
             // For an identity CTE shape, tag every flattened item column with the
-            // collision-free per-slot alias BEFORE the per-column plan hash is computed, so the prepared
-            // shape and its cached plan consistently carry the alias the mutation's RETURNING list emits.
+            // collision-free per-slot alias BEFORE the prepared select list is finalized, so the
+            // prepared shape carries the alias the mutation's RETURNING list emits.
             // The pairs are the same ordered (slot, physical column) list SqlBuilder.EnumerateIdentityMembers
             // uses, so the outer CTE read resolves p.ItemN.Property to exactly the emitted alias.
             if (cmd.IdentitySlotAliases && columns.Length > 0)
@@ -2117,11 +1978,7 @@ public partial class QueryCommand
             }
 
             for (var i = 0; i < columns.Length; i++)
-            {
                 columns[i].Index = i;
-                if (!cmd._dontCache && !noHash)
-                    columns[i].PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(columns[i]);
-            }
 
             selectList = columns;
             if (cmd.JsonShapeMode)
@@ -2521,9 +2378,8 @@ public partial class QueryCommand
             return true;
         }
 
-        private static int PrepareJoin(QueryCommand cmd, bool noHash, CancellationToken cancellationToken)
+        private static void PrepareJoin(QueryCommand cmd, bool noHash, CancellationToken cancellationToken)
         {
-            int joinPlanHash = 7;
             if (cmd._joins is not null)
             {
 
@@ -2600,15 +2456,9 @@ public partial class QueryCommand
                     }
 
                     InjectJoinFilters(cmd, join, idx + 1);
-
-                    if (!cmd._dontCache && !noHash) unchecked
-                    {
-                        joinPlanHash = joinPlanHash * 13 + cmd.GetJoinExpressionPlanEqualityComparer().GetHashCode(join);
-                    }
                 }
             }
 
-            return joinPlanHash;
         }
 
         private static LambdaExpression? InjectMainSourceFilters(QueryCommand cmd, Type srcType)
@@ -3223,9 +3073,8 @@ public partial class QueryCommand
                 => ReferenceEquals(node, target) ? replacement : base.VisitParameter(node);
         }
 
-        private static int PrepareSorting(QueryCommand cmd, SelectExpression[]? selectList, bool noHash, CancellationToken cancellationToken)
+        private static void PrepareSorting(QueryCommand cmd, SelectExpression[]? selectList, bool noHash, CancellationToken cancellationToken)
         {
-            int sortingPlanHash = 7;
             if (cmd._sorting is not null)
             {
                 var sortingSpan = cmd._sorting.AsSpan();
@@ -3241,27 +3090,12 @@ public partial class QueryCommand
                     {
                         var sortExpression = RewriteProjectionSort(cmd, selectList, sort.SortExpression);
                         sort.PreparedExpression = innerQueryVisitor.Visit(sortExpression);
-
-                        if (!cmd._dontCache && !noHash) unchecked
-                        {
-
-                            sortingPlanHash = sortingPlanHash * 13 + cmd.GetSortingExpressionPlanEqualityComparer().GetHashCodeRef(in sort);
-                        }
                     }
-                    else if (sort.ColumnIndex.HasValue)
-                    {
-                        if (!cmd._dontCache && !noHash) unchecked
-                            {
-
-                                sortingPlanHash = sortingPlanHash * 13 + sort.ColumnIndex.Value;
-                            }
-                    }
-                    else
+                    else if (!sort.ColumnIndex.HasValue)
                         throw new InvalidOperationException("Expression on column index must be specified");
                 }
             }
 
-            return sortingPlanHash;
         }
 
         /// <summary>
@@ -3492,7 +3326,7 @@ public partial class QueryCommand
         /// function call, a data-modifying CTE read's column-shape command, a lazy temporary table's
         /// materialisation source, an in-memory LINQ source's commands and lambdas, and a SQL Server
         /// <c>xml.nodes()</c> operand. WHERE/PREWHERE nested inside a subquery are still excluded: the
-        /// subquery's own plan key folds that shape, and the derived source's plan hash includes it.
+        /// subquery's own plan key folds that shape, and the derived source's plan key includes it.
         /// </summary>
         private static bool ScanUnkeyedTupleInFrom(FromExpression? from, HashSet<QueryCommand> visited)
         {
@@ -3795,9 +3629,8 @@ public partial class QueryCommand
             return false;
         }
 
-        private static int PrepareWhere(QueryCommand cmd, LambdaExpression? condition, bool noHash, CancellationToken cancellationToken)
+        private static void PrepareWhere(QueryCommand cmd, LambdaExpression? condition, bool noHash, CancellationToken cancellationToken)
         {
-            int wherePlanHash = 7;
             if (condition is not null)
             {
                 var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
@@ -3811,8 +3644,6 @@ public partial class QueryCommand
                 if (!cmd._dontCache && !noHash) unchecked
                     {
 
-                        wherePlanHash = wherePlanHash * 13 + cmd.GetExpressionPlanEqualityComparer().GetHashCode(cmd.PreparedCondition);
-                        cmd.Prepared.WhereBasePlanHash = wherePlanHash;
 
                         // A captured collection contributes no shape to the expression hash, so fold the
                         // evaluated value-list and lookup shape in as well; otherwise a plan built for one
@@ -3822,12 +3653,9 @@ public partial class QueryCommand
                         cmd.InValuesPartitions = partitions;
                         cmd.HasTopLevelInValues = cmd.Prepared.WhereValueListShape is not null;
                         cmd.ShapeValuesStable &= valuesStable;
-                        if (cmd.HasTopLevelInValues)
-                            wherePlanHash = wherePlanHash * 13 + cmd.InValuesShapeHash;
                     }
             }
 
-            return wherePlanHash;
         }
 
         private static void PreparePreWhere(QueryCommand cmd, bool noHash, CancellationToken cancellationToken)
@@ -3915,55 +3743,6 @@ public partial class QueryCommand
             return columns;
         }
 
-        /// <summary>
-        /// Folds the named window definitions into the plan key: their names, partition/order keys and
-        /// frames all change the emitted <c>WINDOW</c> clause, so two otherwise identical commands must
-        /// not share a cached plan.
-        /// </summary>
-        private static void PrepareWindows(QueryCommand cmd, bool noHash)
-        {
-            if (cmd.Windows is not { Count: > 0 } windows)
-                return;
-
-            if (cmd._dontCache || noHash)
-                return;
-
-            var comparer = cmd.GetExpressionPlanEqualityComparer();
-
-            XxHash32 hash = new();
-            unchecked
-            {
-                for (var i = 0; i < windows.Count; i++)
-                {
-                    var window = windows[i];
-                    hash.Add(window.Name);
-
-                    for (var p = 0; p < window.PartitionBy.Count; p++)
-                        hash.Add((Expression)window.PartitionBy[p], comparer);
-
-                    for (var o = 0; o < window.OrderBy.Count; o++)
-                    {
-                        var key = window.OrderBy[o];
-                        hash.Add((int)key.Direction);
-                        hash.Add(key.Expression, comparer);
-                    }
-
-                    if (window.Frame is { } frame)
-                    {
-                        hash.Add((int)frame.Type);
-                        hash.Add((int)frame.Start.Kind);
-                        hash.Add(frame.Start.Offset);
-                        hash.Add((int)frame.End.Kind);
-                        hash.Add(frame.End.Offset);
-                        if (frame.Exclusion is { } exclusion)
-                            hash.Add((int)exclusion);
-                    }
-                }
-
-                cmd.WindowsPlanHash = hash.ToHashCode();
-            }
-        }
-
         private static SelectExpression[] BuildKeyColumns(LambdaExpression expression, string clauseName, CancellationToken cancellationToken)
         {
             if (expression.Body is NewExpression ctor && !TypeFacts.IsSingleColumnProjection(ctor.Type))
@@ -4007,16 +3786,14 @@ public partial class QueryCommand
             }
         }
 
-        private static (SelectExpression[]?, int) PrepareGrouping(QueryCommand cmd, bool noHash, CancellationToken cancellationToken)
+        private static SelectExpression[]? PrepareGrouping(QueryCommand cmd, bool noHash, CancellationToken cancellationToken)
         {
             var groupingList = cmd.Prep?.GroupingList;
-            int groupingPlanHash = 7;
             if (cmd._groupExp is not null && groupingList is null)
             {
                 var columns = BuildKeyColumns(cmd._groupExp, "GROUP BY", cancellationToken);
                 groupingList = columns;
-                groupingPlanHash = ApplyKeyColumnPlanHashes(cmd, columns, noHash, groupingPlanHash, cancellationToken);
-            }
+                            }
             else if (cmd.EffectiveGroupingKeys is not null && groupingList is null)
             {
                 // D362: generic contribution path (additive). EffectiveGroupingKeys non-null means an
@@ -4037,8 +3814,7 @@ public partial class QueryCommand
                         };
                     }
                     groupingList = columns;
-                    groupingPlanHash = ApplyKeyColumnPlanHashes(cmd, columns, noHash, groupingPlanHash, cancellationToken);
-                }
+                                    }
                 // Global aggregation (empty keys): no GROUP BY list; HAVING renders as global filter.
             }
 
@@ -4050,46 +3826,9 @@ public partial class QueryCommand
                 // on the command and preferred by the renderer.
                 var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
                 cmd.PreparedHaving = innerQueryVisitor.Visit(cmd._having);
-
-                if (!cmd._dontCache && !noHash) unchecked
-                    {
-                        // Hash the raw HAVING lambda, matching PreparedPlanComparer.Equals which
-                        // compares <c>Having</c>; the prepared form is a deterministic function of it and
-                        // of the outer references that the plan key already covers.
-                        groupingPlanHash = groupingPlanHash * 13 + cmd.GetExpressionPlanEqualityComparer().GetHashCode(cmd._having);
-                    }
             }
 
-            return (groupingList, groupingPlanHash);
-        }
-
-        /// <summary>
-        /// Computes each key column's plan hash and folds it into the grouping hash with the shared
-        /// <c>* 13 + PlanHashCode</c> math. Used by the explicit <c>GROUP BY</c> branch and the
-        /// <c>SelectGroup</c> keyed branch so the two cannot drift.
-        /// </summary>
-        private static int ApplyKeyColumnPlanHashes(
-            QueryCommand cmd,
-            SelectExpression[] columns,
-            bool noHash,
-            int groupingPlanHash,
-            CancellationToken cancellationToken)
-        {
-            for (var idx = 0; idx < columns.Length; idx++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                var selExp = columns[idx];
-                if (!noHash)
-                    selExp.PlanHashCode = cmd.GetSelectExpressionPlanEqualityComparer().GetHashCode(selExp);
-
-                if (!cmd._dontCache && !noHash) unchecked
-                    {
-                        groupingPlanHash = groupingPlanHash * 13 + selExp.PlanHashCode;
-                    }
-            }
-
-            return groupingPlanHash;
+            return groupingList;
         }
 
         /// <summary>
@@ -4895,7 +4634,6 @@ public partial class QueryCommand
                 sorting[i].PreparedExpression = sorting[i].SortExpression;
         }
         var applied = Prepared;
-        applied.WhereBasePlanHash = clone.Prep?.WhereBasePlanHash ?? 0;
         applied.PreparedArrayJoin = clone.Prep?.PreparedArrayJoin;
         if (shape?.UseCurrentWhere == true)
             applied.PreparedCondition = RawWhereForReplay(_condition);

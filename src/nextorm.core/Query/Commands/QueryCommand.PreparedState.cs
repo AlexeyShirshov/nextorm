@@ -84,8 +84,6 @@ internal sealed class QueryCommandPreparedState
     public IReadOnlyList<IQueryComponentDescriptor>? PreparedComponentsView;
     /// <summary>The render-scoped component shape.</summary>
     public QueryCommand? ComponentRenderShape;
-    /// <summary>The base <c>WHERE</c> plan hash before the value-list shape is folded in.</summary>
-    public int WhereBasePlanHash;
 }
 
 public partial class QueryCommand

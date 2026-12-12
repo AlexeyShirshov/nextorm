@@ -222,8 +222,6 @@ public sealed class SelectExpression //: IEquatable<SelectExpression>
     private readonly static MethodInfo GetFieldValueJsonObjectMI = ((Func<DbDataReader, int, JsonObject>)ReadFieldValueJsonObject).Method;
     private readonly static MethodInfo GetFieldValueByteArrayMI = ((Func<DbDataReader, int, byte[]>)ReadFieldValueByteArray).Method;
     private readonly static MethodInfo GetValueMI = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetValue))!;
-    // internal int XxHash32;
-    internal int PlanHashCode;
 
     /// <summary>Gets the reader accessor selected for this column's provider type, or its CLR type when no provider type is set.</summary>
     /// <returns>The reflected reader method used to read the column value.</returns>

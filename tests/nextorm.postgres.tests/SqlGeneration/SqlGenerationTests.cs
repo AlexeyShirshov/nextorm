@@ -3252,7 +3252,7 @@ public class SqlGenerationTests
         }));
 
         // A fresh, structurally identical command must hit the cached plan. In Debug the plan's
-        // GetCacheVersion re-checks the clone's plan hash, which includes WindowsPlanHash.
+        // GetCacheVersion re-checks the clone's prepared IR fingerprint.
         var e2 = ctx.From<IComplexEntity>();
         var second = SqlOfCached(ctx, e2.Window("w", orderBy: [e2.Asc(x => x.Id)]).Select(x => new
         {

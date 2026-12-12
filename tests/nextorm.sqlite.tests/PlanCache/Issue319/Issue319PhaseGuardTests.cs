@@ -51,8 +51,6 @@ public class Issue319PhaseGuardTests
             shape.Command.IsPrepared.Should().BeFalse($"{shape.Name} collection must not prepare the command");
             shape.Command.HasEverPrepared.Should().BeFalse($"{shape.Name} collection must not have prepared before");
             shape.Command.Cache.Should().BeTrue($"{shape.Name} collection must not disable the shared plan cache");
-            PlanHashes(shape.Command).Should().OnlyContain(hash => hash == 0,
-                $"{shape.Name} collection must not compute plan hashes");
         }
     }
 
@@ -85,22 +83,6 @@ public class Issue319PhaseGuardTests
                 $"{first[i].Name} must render identical SQL for the same shape");
         }
     }
-
-    private static int[] PlanHashes(QueryCommand command) =>
-    [
-        command.ColumnsPlanHash,
-        command.JoinPlanHash,
-        command.SortingPlanHash,
-        command.WherePlanHash,
-        command.GroupingPlanHash,
-        command.ResultPlanHash,
-        command.FromPlanHash,
-        command.UnionPlanHash,
-        command.ReferencedQueriesPlanHash,
-        command.CtesPlanHash,
-        command.HintsPlanHash,
-        command.WindowsPlanHash,
-    ];
 
     private static QueryCommand<CteRow> BuildCte(IDataContext ctx)
     {

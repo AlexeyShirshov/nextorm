@@ -153,7 +153,7 @@ public class SqliteBenchmarkCachedPlan
     }
 
     // M12: same shape as Cached_PlanOnly_Param, but with the plan cache disabled on the command.
-    // Cache = false makes PrepareCommand skip every '*PlanHash' computation (QueryCommand.cs: `!_dontCache`)
+    // Cache = false makes PrepareCommand skip the plan-key work it would otherwise do (`!_dontCache`)
     // and skips the plan lookup, so this arm is [construct + prepare-without-hash + cache-miss work].
     // Delta vs Cached_PlanOnly_Param = (hashing + lookup) - (SQL build + CreateCommand + params).
     [Benchmark]
