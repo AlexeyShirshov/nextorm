@@ -454,6 +454,8 @@ Phase 1 закрывает только native-часть AC; тикет ост�
 ## 10. Evidence phase 1–4b.6
 
 Реализация — в ветке `issue-459-query-ir` (worktree `nextorm-worktrees/issue-459-query-ir`).
+Tracking: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459); evidence comment for
+4c.2c/4c.3a: <https://github.com/AlexeyShirshov/nextorm/issues/459#issuecomment-7650013464>.
 Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`,
 phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase 4a — `9610e950`,
 phase 4b.0 — `4d72b61c`, phase 4b.1 — `c828f187`, phase 4b.2 — `8cb6b13c`, phase 4b.3 — `0a817915`,
