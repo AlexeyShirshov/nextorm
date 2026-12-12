@@ -58,6 +58,44 @@ internal readonly record struct ParameterTypeInfo(System.Data.DbType DbType, byt
 }
 
 /// <summary>
+/// Re-applies the miss-time value normalization of a captured parameter on a later hit: a column
+/// converter (with its null policy and model-type coercion) or a duration storage unit. Captured only
+/// when the miss-time normalization is reproducible from a raw closure value.
+/// </summary>
+internal sealed class ParameterNormalization
+{
+    internal ParameterNormalization(
+        IPropertyValueConverter? converter,
+        Type? modelType,
+        DurationUnit? durationUnit)
+    {
+        Converter = converter;
+        ModelType = modelType;
+        DurationUnit = durationUnit;
+    }
+
+    internal IPropertyValueConverter? Converter { get; }
+    internal Type? ModelType { get; }
+    internal DurationUnit? DurationUnit { get; }
+
+    internal object? Apply(object? value)
+    {
+        if (Converter is { } converter)
+            return BaseExpressionVisitor.ConvertToProviderValue(converter, Coerce(value, ModelType!));
+
+        if (DurationUnit is { } unit && value is TimeSpan duration)
+            return DurationStorage.ToStorage(duration, unit);
+
+        return value;
+    }
+
+    private static object? Coerce(object? value, Type modelType)
+        => value is not null && modelType.IsEnum && !value.GetType().IsEnum
+            ? Enum.ToObject(modelType, value)
+            : value;
+}
+
+/// <summary>
 /// Name/value pair for a single command parameter.
 /// </summary>
 public class Parameter(string name, object? value)
@@ -96,6 +134,13 @@ public class Parameter(string name, object? value)
     /// detail, not part of the public contract.
     /// </summary>
     internal bool HasConversion { get; set; }
+
+    /// <summary>
+    /// The reproducible normalization of a converted captured value, or <see langword="null"/> when the
+    /// miss-time normalization cannot be replayed from a raw closure value (the guarded refresh recipe
+    /// then owns the hit).
+    /// </summary>
+    internal ParameterNormalization? Normalization { get; init; }
 
     /// <summary>
     /// The expression-derived provider type of this parameter, or <see langword="null"/> when the

@@ -62,6 +62,7 @@ public sealed class SqliteT217DateTimeOffsetParamRefreshTests : ProviderTestSuit
 
         QueryPlanner.ResetCounters();
         ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
         var capturedYear = 2023;
         var first = ctx.From<IT217ParamEntity>()
@@ -85,6 +86,10 @@ public sealed class SqliteT217DateTimeOffsetParamRefreshTests : ProviderTestSuit
         afterSecond.Should().Be(
             afterFirst + 1,
             "the second execution uses a cached binding path");
+        InvocationSlotBinder.BindHits.Should().Be(1,
+            "the hit binds through the slot binder, not the guarded recipe");
+        QueryPlanner.FallbackRefreshes.Should().Be(0,
+            "a converter normalization is replayed from the capture slot");
     }
 }
 

@@ -142,12 +142,13 @@ public class CachedPathCharacterizationTests
     }
 
     [Fact]
-    public void ConvertedCapturedEnum_OnHit_ShouldKeepTheFallbackAndBindTheProviderValue()
+    public void ConvertedCapturedEnum_OnHit_ShouldBindTheProviderValueFromTheSlot()
     {
         using var ctx = SqliteTestContext.Create();
         ctx.PurgeQueryCache();
         QueryPlanner.ResetCounters();
         ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
         var captured = SqlGenState.Closed;
 
         // The production helper (unlike this suite's Prepare) keeps the prepared-IR slot binder.
@@ -160,18 +161,19 @@ public class CachedPathCharacterizationTests
 
         var first = PrepareWithBinder(
             ctx, ctx.From<IConverterEntity>().Where(x => x.State == captured).Select(x => x.Id), out _);
-        first.ParamBinder.Should().BeNull("a converter capture is outside the slot-binder subset");
-        first.ParamRecipe.Should().BeNull("a converter capture is outside the guarded recipe subset");
+        first.ParamBinder.Should().BeNull("the binder is built lazily on the first hit");
+        first.ParamRecipe.Should().BeNull("a converted capture is replayed by the slot binder, not the recipe");
 
         captured = SqlGenState.Active;
         var second = PrepareWithBinder(
             ctx, ctx.From<IConverterEntity>().Where(x => x.State == captured).Select(x => x.Id), out var values);
 
         ReferenceEquals(first, second).Should().BeTrue("the captured value is not part of the plan key");
-        values.Should().Equal(["Active"], "the original extraction path keeps the converter's provider value");
-        QueryPlanner.PreparedSlotBinds.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(1);
-        ParamRefreshRecipe.FastBindHits.Should().Be(0);
+        values.Should().Equal(["Active"], "the slot binder replays the converter's provider value");
+        second.ParamBinder.Should().NotBeNull("the converted capture is inside the slot-binder subset");
+        QueryPlanner.PreparedSlotBinds.Should().Be(1);
+        QueryPlanner.FallbackRefreshes.Should().Be(0);
+        ParamRefreshRecipe.FastBindHits.Should().Be(1);
     }
 
     // ---------------------------------------------------------------------------------------------

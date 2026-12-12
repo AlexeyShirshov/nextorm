@@ -56,6 +56,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     private InvocationSlotBinder? _paramBinder;
     private ShapeCapture[]? _preparedCaptures;
     private InvocationSlotBinder.FixedSlot[]? _fixedSlots;
+    private ParameterNormalization?[]? _normalizers;
     private int _paramBinderBuilt;
 
     /// <summary>
@@ -273,6 +274,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     {
         _preparedCaptures = captures;
         _fixedSlots = parameters is null ? null : InvocationSlotBinder.BuildFixedSlots(parameters);
+        _normalizers = parameters is null ? null : InvocationSlotBinder.BuildNormalizers(parameters);
     }
 
     /// <summary>
@@ -296,7 +298,8 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
 
         // A concurrent first hit may build an equivalent binder too; both are immutable and the last
         // published one serves every later hit.
-        var built = InvocationSlotBinder.TryCreate(_preparedCaptures ?? [], DbCommandParams, _fixedSlots);
+        var built = InvocationSlotBinder.TryCreate(
+            _preparedCaptures ?? [], DbCommandParams, _fixedSlots, _normalizers);
         Volatile.Write(ref _paramBinder, built);
         Volatile.Write(ref _paramBinderBuilt, 1);
         binder = built;

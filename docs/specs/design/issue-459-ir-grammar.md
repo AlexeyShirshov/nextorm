@@ -1,7 +1,7 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
-**Статус:** 4c.2a (prepared-binder: stable/runtime-параметры) — реализован.
-Следующий срез — 4c.2b (converter/unkeyed value list), затем 4c.3 (удаление recipe/ExtractParams).
+**Статус:** 4c.2b (prepared-binder: converter-нормализация) — реализован.
+Следующий срез — 4c.2c (unkeyed value list), затем 4c.3 (удаление recipe/ExtractParams).
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -196,7 +196,8 @@ IR пишет эту структуру в поток: member-symbol + owner typ
 | 4b.6 | SQL из IR: встроенные query-корни DML (predicate, joined update/delete, insert-select source) | реализован |
 | 4c.1 | IR-backed `PreparedPlanComparer`; удаление legacy-фолбэка `QueryPlan` (3d) | реализован |
 | 4c.2a | prepared-binder: stable + runtime-параметры | реализован |
-| 4c.2b | prepared-binder: converter + unkeyed value list | следующий |
+| 4c.2b | prepared-binder: converter-нормализация | реализован |
+| 4c.2c | prepared-binder: unkeyed value list | следующий |
 | 4c.3 | удаление `ParamRefreshRecipe`/`ExtractParams` и fallback-счётчиков | — |
 | 4c.4 | удаление `QueryPreparer` part-hash'ей и старого `MakeSelect(command)`-overload | — |
 
@@ -404,13 +405,19 @@ runtime-слот пишется как `DBNull` и перезаписывает�
 план. Тесты `PreparedSlotBinderTests`: captured+stable (`new DateTime(...)`) и captured+runtime —
 оба hit'а идут через binder, `FallbackRefreshes=0`.
 
-**4c.2b. Prepared-binder: converter + unkeyed value list — следующий.**
-- `HasConversion` — capture-slot получает compiled normalization (`converter`/`DurationStorage`),
-  записанный на miss; binder применяет её к прочитанному closure-значению.
-- unkeyed value list — capture-slot хранит фабрику N значений из одного captured-массива; binder
-  раскрывает её в N позиций.
-После 4c.2b `PreparedSlotRejects`/`FallbackRefreshes` на normal/raw hit-корпусе должны быть
-нулевыми; memoized-key без свежего probe либо получает probe при lookup, либо отвергается.
+**4c.2b. Prepared-binder: converter-нормализация — реализован.** `Parameter` получает
+`ParameterNormalization` (class, ссылка): converter + model type или duration unit, записанные на miss
+только когда нормализация воспроизводима из raw closure-значения. `InvocationSlotBinder`
+компилирует reader с этой нормализацией (converter/null-policy/enum-coercion/duration), поэтому
+`HasConversion` больше не гейтит binder. `T217DateTimeOffsetParamRefreshTests` усилен: hit идёт через
+`InvocationSlotBinder` (`BindHits=1`, `FallbackRefreshes=0`), а
+`CachedPathCharacterizationTests.ConvertedCapturedEnum_OnHit_ShouldBindTheProviderValueFromTheSlot`
+проверяет provider-значение enum'а.
+
+**4c.2c. Prepared-binder: unkeyed value list — следующий.** capture-slot хранит фабрику N значений
+из одного captured-массива; binder раскрывает её в N позиций. После 4c.2c
+`PreparedSlotRejects`/`FallbackRefreshes` на normal/raw hit-корпусе должны быть нулевыми;
+memoized-key без свежего probe либо получает probe при lookup, либо отвергается.
 
 **4c.3. Удаление recipe/ExtractParams.** Удаляются `ParamRefreshRecipe`, `ExtractParams`,
 `DbPreparedQueryCommand.ParamRecipe`/`SetParamRecipe`, счётчики `_fallbackRefreshes`/

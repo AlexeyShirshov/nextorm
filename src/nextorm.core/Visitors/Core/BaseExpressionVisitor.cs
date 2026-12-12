@@ -314,9 +314,15 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
 
         var normalized = NormalizeParameterValue(value);
         var typeInfo = ParameterTypeContext;
+        ParameterNormalization? normalization = ConverterContext is { } converterScope
+            ? new ParameterNormalization(converterScope.Converter, converterScope.ModelType, null)
+            : DurationUnitContext is { } durationUnit && value is TimeSpan
+                ? new ParameterNormalization(null, null, durationUnit)
+                : null;
         var parameter = new Parameter(name, normalized)
         {
             CapturedKey = key,
+            Normalization = normalization,
             DbType = typeInfo?.DbType,
             Precision = typeInfo?.Precision,
             Scale = typeInfo?.Scale,

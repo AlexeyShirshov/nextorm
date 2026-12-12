@@ -458,7 +458,7 @@ Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — 
 phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase 4a — `9610e950`,
 phase 4b.0 — `4d72b61c`, phase 4b.1 — `c828f187`, phase 4b.2 — `8cb6b13c`, phase 4b.3 — `0a817915`,
 phase 4b.4 — `3847ac36`, phase 4b.5 — `18b24cca`, phase 4b.6 — `62271d3f`, phase 4c.1 — `eca7ed90`,
-phase 4c.2a — текущий коммит. Тикет #459 остаётся открытым.
+phase 4c.2a — `0e915582`, phase 4c.2b — текущий коммит. Тикет #459 остаётся открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
@@ -876,3 +876,12 @@ phase 4c.2a — текущий коммит. Тикет #459 остаётся о
   4c.1; live SQLite 125/125; extensions 160/0/1; live extensions 28/28. Warm allocations и cache
   memory не изменились относительно 4c.1 (A3 3 152, W2 4 080, G1 5 312, P1 6 320; 254 992 B).
   Cold miss: Except/Intersect 12.76 KB, RecursiveCte 22.79, Cte 23.90 — в baseline-диапазонах.
+- **Phase 4c.2b — prepared-binder: converter-нормализация:** `Parameter` получает
+  `ParameterNormalization` (class-ссылка) с converter/model type или duration unit; `HasConversion`
+  больше не гейтит binder, если нормализация воспроизводима. Reader применяет её к raw closure
+  значению. `T217DateTimeOffsetParamRefreshTests` усилен: hit через `InvocationSlotBinder`
+  (`BindHits=1`, `FallbackRefreshes=0`); characterization-тест converted enum переведён с fallback
+  на binder и проверяет provider-значение. Суиты: core 4523/0/0; sqlite 2414/0/1 (после обновления
+  теста), остальные провайдеры без изменений; live SQLite T217/T296b/value-list 14/14. Warm
+  allocations не изменились (A3 3 152, W2 4 080, G1 5 312, P1 6 320); cache memory 254 992 B
+  (повторный прогон; первый 255 080 — шум). Cold miss: 12.76 / 22.83 / 23.91 — в baseline.

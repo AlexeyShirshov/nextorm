@@ -96,7 +96,7 @@ internal sealed class InvocationSlotBinder
             // A plain captured scalar, a stable value fixed by the shape, or a runtime placeholder.
             // A converter or an unkeyed value-list element cannot be re-read from a closure slot.
             if (!string.Equals(parameter.Name, dbCommandParams[i].ParameterName, StringComparison.Ordinal)
-                || parameter.HasConversion
+                || (parameter.HasConversion && parameter.Normalization is null)
                 || (!parameter.Stable
                     && !NormParam.IsName(parameter.Name)
                     && parameter.CapturedKey is null))
@@ -143,6 +143,25 @@ internal sealed class InvocationSlotBinder
     }
 
     /// <summary>
+    /// Builds the per-parameter normalization array for a miss-time descriptor list, or
+    /// <see langword="null"/> when no parameter needs one.
+    /// </summary>
+    internal static ParameterNormalization?[]? BuildNormalizers(IReadOnlyList<Parameter> parameters)
+    {
+        ParameterNormalization?[]? normalizers = null;
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            if (parameters[i].Normalization is not { } normalization)
+                continue;
+
+            normalizers ??= new ParameterNormalization?[parameters.Count];
+            normalizers[i] = normalization;
+        }
+
+        return normalizers;
+    }
+
+    /// <summary>
     /// Builds the binder for a capture-slot set and the compiled statement's parameter set, or returns
     /// <see langword="null"/> when any slot is not provable.
     /// </summary>
@@ -157,7 +176,7 @@ internal sealed class InvocationSlotBinder
         if (dbCommandParams is null || parameters is null || !AreProvable(parameters, dbCommandParams))
             return null;
 
-        return TryBuild(captures, dbCommandParams, BuildFixedSlots(parameters));
+        return TryBuild(captures, dbCommandParams, BuildFixedSlots(parameters), BuildNormalizers(parameters));
     }
 
     /// <summary>
@@ -166,14 +185,22 @@ internal sealed class InvocationSlotBinder
     /// compiles readers.
     /// </summary>
     internal static InvocationSlotBinder? TryCreate(
-        ShapeCapture[] captures, DbParameterCollection dbCommandParams, FixedSlot[]? fixedSlots)
-        => TryBuild(captures, dbCommandParams, fixedSlots);
+        ShapeCapture[] captures,
+        DbParameterCollection dbCommandParams,
+        FixedSlot[]? fixedSlots,
+        ParameterNormalization?[]? normalizers)
+        => TryBuild(captures, dbCommandParams, fixedSlots, normalizers);
 
     private static InvocationSlotBinder? TryBuild(
-        ShapeCapture[] captures, DbParameterCollection dbCommandParams, FixedSlot[]? fixedSlots)
+        ShapeCapture[] captures,
+        DbParameterCollection dbCommandParams,
+        FixedSlot[]? fixedSlots,
+        ParameterNormalization?[]? normalizers)
     {
         var parameterCount = dbCommandParams.Count;
         if (fixedSlots is not null && fixedSlots.Length != parameterCount)
+            return null;
+        if (normalizers is not null && normalizers.Length != parameterCount)
             return null;
 
         if (captures is not { Length: > 0 })
@@ -242,8 +269,9 @@ internal sealed class InvocationSlotBinder
 
         foreach (var group in groups)
         {
-            group.ParameterIndex = parameterIndex[group.Capture.Name];
-            group.Reader = CompileReader(group.Capture);
+            var index = parameterIndex[group.Capture.Name];
+            group.ParameterIndex = index;
+            group.Reader = CompileReader(group.Capture, normalizers?[index]);
             if (group.Reader is null)
                 return null;
         }
@@ -323,7 +351,13 @@ internal sealed class InvocationSlotBinder
         return true;
     }
 
-    private static Func<object?, object?>? CompileReader(ShapeCapture capture)
+    private static readonly MethodInfo ApplyNormalizationMethod =
+        typeof(InvocationSlotBinder).GetMethod(nameof(ApplyNormalization), BindingFlags.Static | BindingFlags.NonPublic)!;
+
+    private static object? ApplyNormalization(object? value, ParameterNormalization normalization)
+        => normalization.Apply(value);
+
+    private static Func<object?, object?>? CompileReader(ShapeCapture capture, ParameterNormalization? normalization)
     {
         try
         {
@@ -332,7 +366,10 @@ internal sealed class InvocationSlotBinder
             foreach (var member in capture.Path)
                 value = Expression.MakeMemberAccess(value, member);
 
-            var boxed = Expression.Convert(value, typeof(object));
+            Expression boxed = Expression.Convert(value, typeof(object));
+            if (normalization is { } normalizationValue)
+                boxed = Expression.Call(ApplyNormalizationMethod, boxed, Expression.Constant(normalizationValue));
+
             return Expression.Lambda<Func<object?, object?>>(boxed, closure).Compile();
         }
         catch (Exception)
