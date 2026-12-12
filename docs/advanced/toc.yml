@@ -12,6 +12,8 @@
   href: extensions-package.md
 - name: Scaffolding providers and options
   href: schema-scaffolding.md
+- name: Discover models for offline migrations
+  href: model-migrations.md
 - name: Generated code and IDE navigation
   href: generated-code.md
 - name: API quick reference

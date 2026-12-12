@@ -1,2 +1,33 @@
 #nullable enable
 *REMOVED*override NextORM.MySql.MySqlDialect.SupportsSelectWhereMinMax.get -> bool
+NextORM.MySql.MySqlMigrationForeignKey
+NextORM.MySql.MySqlMigrationForeignKey.<Clone>$() -> NextORM.MySql.MySqlMigrationForeignKey!
+NextORM.MySql.MySqlMigrationForeignKey.Deconstruct(out string! Name, out string! DependentSchema, out string! DependentTable, out string! DependentColumn, out string! PrincipalSchema, out string! PrincipalTable, out string! PrincipalColumn) -> void
+NextORM.MySql.MySqlMigrationForeignKey.DependentColumn.get -> string!
+NextORM.MySql.MySqlMigrationForeignKey.DependentColumn.init -> void
+NextORM.MySql.MySqlMigrationForeignKey.DependentSchema.get -> string!
+NextORM.MySql.MySqlMigrationForeignKey.DependentSchema.init -> void
+NextORM.MySql.MySqlMigrationForeignKey.DependentTable.get -> string!
+NextORM.MySql.MySqlMigrationForeignKey.DependentTable.init -> void
+NextORM.MySql.MySqlMigrationForeignKey.Equals(NextORM.MySql.MySqlMigrationForeignKey? other) -> bool
+NextORM.MySql.MySqlMigrationForeignKey.MySqlMigrationForeignKey(string! Name, string! DependentSchema, string! DependentTable, string! DependentColumn, string! PrincipalSchema, string! PrincipalTable, string! PrincipalColumn) -> void
+NextORM.MySql.MySqlMigrationForeignKey.Name.get -> string!
+NextORM.MySql.MySqlMigrationForeignKey.Name.init -> void
+NextORM.MySql.MySqlMigrationForeignKey.PrincipalColumn.get -> string!
+NextORM.MySql.MySqlMigrationForeignKey.PrincipalColumn.init -> void
+NextORM.MySql.MySqlMigrationForeignKey.PrincipalSchema.get -> string!
+NextORM.MySql.MySqlMigrationForeignKey.PrincipalSchema.init -> void
+NextORM.MySql.MySqlMigrationForeignKey.PrincipalTable.get -> string!
+NextORM.MySql.MySqlMigrationForeignKey.PrincipalTable.init -> void
+NextORM.MySql.MySqlMigrationHistory
+override NextORM.MySql.MySqlMigrationForeignKey.Equals(object? obj) -> bool
+override NextORM.MySql.MySqlMigrationForeignKey.GetHashCode() -> int
+override NextORM.MySql.MySqlMigrationForeignKey.ToString() -> string!
+static NextORM.MySql.MySqlMigrationForeignKey.operator !=(NextORM.MySql.MySqlMigrationForeignKey? left, NextORM.MySql.MySqlMigrationForeignKey? right) -> bool
+static NextORM.MySql.MySqlMigrationForeignKey.operator ==(NextORM.MySql.MySqlMigrationForeignKey? left, NextORM.MySql.MySqlMigrationForeignKey? right) -> bool
+static NextORM.MySql.MySqlMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.MySql.MySqlMigrationHistory.GenerateBucketInitial(NextORM.Core.DataContextBuilder! options, int bucketId, string! migrationDirectory, string! snapshotDirectory, System.Type! model) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.MySql.MySqlMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.MySql.MySqlMigrationHistory.GenerateForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.MySql.MySqlMigrationHistory.GenerateMixedBucketUpgrade(NextORM.Core.DataContextBuilder! options, int bucketId, long previousVersion, string! previousSnapshotPath, System.Type! globalModel, System.Type! bucketModel) -> (long Version, string! GlobalSql, string! BucketSql, string! Snapshot)
+static NextORM.MySql.MySqlMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.MySql.MySqlMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?

@@ -1,3 +1,30 @@
 #nullable enable
 *REMOVED*override NextORM.ClickHouse.ClickHouseDialect.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*override NextORM.ClickHouse.ClickHouseDialect.SupportsSelectWhereMinMax.get -> bool
+NextORM.ClickHouse.ClickHouseMigrationHistory
+static NextORM.ClickHouse.ClickHouseMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateBucketInitial(NextORM.Core.DataContextBuilder! options, int bucketId, string! migrationDirectory, string! snapshotDirectory, System.Type! model) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateMixedBucketUpgrade(NextORM.Core.DataContextBuilder! options, int bucketId, long previousVersion, string! previousSnapshotPath, System.Type! globalModel, System.Type! bucketModel) -> (long Version, string! GlobalSql, string! BucketSql, string! Snapshot)
+NextORM.ClickHouse.ClickHouseMigrationForeignKey
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.<Clone>$() -> NextORM.ClickHouse.ClickHouseMigrationForeignKey!
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.Deconstruct(out string! Name, out string! DependentTable, out string! DependentColumn, out string! PrincipalTable, out string! PrincipalColumn) -> void
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.DependentColumn.get -> string!
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.DependentColumn.init -> void
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.DependentTable.get -> string!
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.DependentTable.init -> void
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.Equals(NextORM.ClickHouse.ClickHouseMigrationForeignKey? other) -> bool
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.Name.get -> string!
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.Name.init -> void
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.PrincipalColumn.get -> string!
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.PrincipalColumn.init -> void
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.PrincipalTable.get -> string!
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.PrincipalTable.init -> void
+NextORM.ClickHouse.ClickHouseMigrationForeignKey.ClickHouseMigrationForeignKey(string! Name, string! DependentTable, string! DependentColumn, string! PrincipalTable, string! PrincipalColumn) -> void
+override NextORM.ClickHouse.ClickHouseMigrationForeignKey.Equals(object? obj) -> bool
+override NextORM.ClickHouse.ClickHouseMigrationForeignKey.GetHashCode() -> int
+override NextORM.ClickHouse.ClickHouseMigrationForeignKey.ToString() -> string!
+static NextORM.ClickHouse.ClickHouseMigrationForeignKey.operator !=(NextORM.ClickHouse.ClickHouseMigrationForeignKey? left, NextORM.ClickHouse.ClickHouseMigrationForeignKey? right) -> bool
+static NextORM.ClickHouse.ClickHouseMigrationForeignKey.operator ==(NextORM.ClickHouse.ClickHouseMigrationForeignKey? left, NextORM.ClickHouse.ClickHouseMigrationForeignKey? right) -> bool
+static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.ClickHouse.ClickHouseMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?

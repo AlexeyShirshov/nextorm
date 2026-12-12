@@ -216,6 +216,8 @@
       href: advanced/limitations.md
     - name: Провайдеры и параметры генерации
       href: advanced/schema-scaffolding.md
+    - name: Обнаружение моделей для офлайн-миграций
+      href: advanced/model-migrations.md
     - name: "Расширяемость"
       href: advanced/extensibility.md
     - name: Пакет расширений (`nextorm.extensions`)

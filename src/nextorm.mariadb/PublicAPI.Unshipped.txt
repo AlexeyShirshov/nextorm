@@ -1,2 +1,9 @@
 #nullable enable
 *REMOVED*override NextORM.MariaDb.MariaDbDialect.SupportsSelectWhereMinMax.get -> bool
+NextORM.MariaDb.MariaDbMigrationHistory
+static NextORM.MariaDb.MariaDbMigrationHistory.Generate(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.MariaDb.MariaDbMigrationHistory.GenerateBucketInitial(NextORM.Core.DataContextBuilder! options, int bucketId, string! migrationDirectory, string! snapshotDirectory, System.Type! model) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.MariaDb.MariaDbMigrationHistory.GenerateForEmptyTables(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.MariaDb.MariaDbMigrationHistory.GenerateForVariant(NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant mappingVariant, string! migrationDirectory, string! snapshotDirectory, bool removeObjects, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.MariaDb.MariaDbMigrationHistory.GenerateMixedBucketUpgrade(NextORM.Core.DataContextBuilder! options, int bucketId, long previousVersion, string! previousSnapshotPath, System.Type! globalModel, System.Type! bucketModel) -> (long Version, string! GlobalSql, string! BucketSql, string! Snapshot)
+static NextORM.MariaDb.MariaDbMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.MySql.MySqlMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
