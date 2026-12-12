@@ -290,14 +290,14 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
-    <Target>M:NextORM.Core.SqlServerFunctions.current_timezone_id()</Target>
+    <Target>M:NextORM.Core.SqlServerFunctions.current_timezone_id</Target>
     <Left>lib/net10.0/nextorm.core.dll</Left>
     <Right>lib/net10.0/nextorm.core.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
-    <Target>M:NextORM.Core.SqlServerFunctions.current_timezone_id()</Target>
+    <Target>M:NextORM.Core.SqlServerFunctions.current_timezone_id</Target>
     <Left>lib/net11.0/nextorm.core.dll</Left>
     <Right>lib/net11.0/nextorm.core.dll</Right>
     <IsBaselineSuppression>true</IsBaselineSuppression>
