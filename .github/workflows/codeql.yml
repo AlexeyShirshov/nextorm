@@ -17,6 +17,14 @@ name: CodeQL
 #     analysis itself (`.github/codeql/codeql-config.yml`).
 #   * Preinstalled toolchains the build never touches (Android SDK, GHC, Swift, Edge) are removed first,
 #     so the runner starts with several more gigabytes of free space.
+#
+# The trigger below is intentionally unfiltered: ruleset "Protect main" requires the
+# `Analyze (csharp)` check, and a workflow skipped by path filtering leaves required checks in
+# Pending forever (the same trap documented in build_test.yml). Filtering happens in the
+# `changes` job instead: when nothing CodeQL reads changed - e.g. the benchmarks bot's
+# `chore(benchmarks): refresh comparison tables` PRs, which touch only `benchmarks/**`,
+# `docs/**` and `readme.md` - `analyze` is skipped, and a skipped job reports Success even
+# when the check is required. A failed diff fails open (the analysis still runs).
 
 on:
   push:
@@ -39,8 +47,75 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect CodeQL-relevant changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      codeql: ${{ steps.detect.outputs.codeql }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Detect whether CodeQL has anything to analyse
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          fail_open() {
+            echo "::notice::$1 - running CodeQL anyway (fail open)."
+            echo "codeql=true" >> "$GITHUB_OUTPUT"
+          }
+          case "$EVENT_NAME" in
+            schedule|workflow_dispatch)
+              fail_open "Event '$EVENT_NAME' has no diff to filter on"
+              exit 0
+              ;;
+            pull_request)
+              range="${PR_BASE_SHA}...${PR_HEAD_SHA}"
+              ;;
+            push)
+              zero_sha="0000000000000000000000000000000000000000"
+              if [ -z "$PUSH_BEFORE_SHA" ] || [ "$PUSH_BEFORE_SHA" = "$zero_sha" ]; then
+                fail_open "Push has no 'before' commit to diff against"
+                exit 0
+              fi
+              range="${PUSH_BEFORE_SHA}..${GITHUB_SHA}"
+              ;;
+            *)
+              fail_open "Unknown event '$EVENT_NAME'"
+              exit 0
+              ;;
+          esac
+          if ! files="$(git diff --name-only "$range")"; then
+            fail_open "git diff $range failed"
+            exit 0
+          fi
+          relevant=false
+          while IFS= read -r file; do
+            case "$file" in
+              src/*|.github/*|tools/*|Directory.Build.props|Directory.Packages.props|global.json|.config/dotnet-tools.json)
+                echo "::notice::CodeQL-relevant change: $file"
+                relevant=true
+                break
+                ;;
+            esac
+          done <<< "$files"
+          echo "codeql=$relevant" >> "$GITHUB_OUTPUT"
+          if [ "$relevant" = false ]; then
+            echo "::notice::No CodeQL-relevant files changed; skipping analysis."
+          fi
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: changes
+    if: needs.changes.outputs.codeql == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
