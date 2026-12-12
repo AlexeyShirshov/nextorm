@@ -6,8 +6,12 @@
 
 ## Overview
 
-Before NextORM can build SQL, it needs a table name, a column name for each mapped property, and a way
-to create result objects. Choose the mapping approach that fits your model:
+Entity metadata ([`IEntityMetadata`](xref:NextORM.Core.IEntityMetadata)) describes how a .NET type
+maps to a database table. It records the table and schema, the properties mapped to columns, and
+details such as primary keys, value converters, relationships, and global query filters.
+NextORM uses this description to generate SQL and to map result rows back to .NET objects.
+
+Choose the mapping approach that fits your model:
 
 1. **Start with conventions** when the CLR type and property names match the database. `From<T>()`
    builds and caches a mapping from the type shape. See [Types without attributes](#types-without-attributes).
@@ -23,15 +27,16 @@ Names declared with attributes or a fluent mapping are always used verbatim.
 If the schema already exists, you can [generate the mapped classes and repository
 context](05-existing-database.md) instead of writing the initial mapping by hand.
 
-When you first query a type through [`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)),
-NextORM resolves its metadata and caches it by type in the process-wide
-[`Metadata`](xref:NextORM.Core.DataContextCache.Metadata) cache. As a result:
+### Where NextORM stores metadata
 
-* The config delegate passed to `From<T>(…)` runs only on the first call for that type in the process.
-* Later calls for the same type reuse the existing [`IEntityMetadata`](xref:NextORM.Core.IEntityMetadata)
-  and ignore a new delegate.
-* SQL and in-memory contexts share the same metadata. The in-memory context exposes it as
-  [`Metadata`](xref:NextORM.Core.InMemoryDataContext.Metadata).
+NextORM resolves the mapping when it first needs metadata for a type, for example when you call
+`From<T>()`. It stores the result for the default mapping variant in process memory in
+[`DataContextCache.Metadata`](xref:NextORM.Core.DataContextCache.Metadata), keyed by CLR type.
+SQL and in-memory contexts share that cache. While the cache holds a mapping for `T`, later calls
+to `From<T>()` or `From<T>(cfg => …)` reuse it, so a new configuration delegate doesn't run.
+
+[`DataContextCache.Clear()`](xref:NextORM.Core.DataContextCache.Clear) removes the built mappings.
+See [Cache controls](../engine/03-plan-cache-and-reuse.md#cache-controls) for details.
 
 If a type has no registered metadata and you use it as a `FROM` source, NextORM throws
 [`BuildSqlCommandException`](xref:NextORM.Core.BuildSqlCommandException) and names the type.
