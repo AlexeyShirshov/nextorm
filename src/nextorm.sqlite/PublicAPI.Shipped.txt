@@ -31,6 +31,7 @@ override NextORM.Sqlite.SqliteDialect.MakeLeast(System.Collections.Generic.IRead
 override NextORM.Sqlite.SqliteDialect.MakeMathFunction(string! name, System.Collections.Generic.IReadOnlyList<string!>! args) -> string!
 override NextORM.Sqlite.SqliteDialect.MakeNow(bool utc) -> string!
 override NextORM.Sqlite.SqliteDialect.MakeOrdinal(string! value, bool ignoreCase) -> string!
+override NextORM.Sqlite.SqliteDialect.MakeOrdinalStringMatch(string! value, string! substring, NextORM.Core.OrdinalStringMatchKind kind) -> string?
 override NextORM.Sqlite.SqliteDialect.MakePage(NextORM.Core.Paging paging, System.Text.StringBuilder! sqlBuilder, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> void
 override NextORM.Sqlite.SqliteDialect.MakeParam(string! name) -> string!
 override NextORM.Sqlite.SqliteDialect.MakeQualifiedTableName(string? server, string? database, string? schema, string! table) -> string!

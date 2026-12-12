@@ -1,3 +1,2 @@
 #nullable enable
 *REMOVED*override NextORM.Sqlite.SqliteDialect.SupportsSelectWhereMinMax.get -> bool
-override NextORM.Sqlite.SqliteDialect.MakeOrdinalStringMatch(string! value, string! substring, NextORM.Core.OrdinalStringMatchKind kind) -> string?
