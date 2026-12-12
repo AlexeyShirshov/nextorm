@@ -112,6 +112,17 @@ public interface IPropertyMetadata
     string? Collation => null;
 
     /// <summary>
+    /// The SQL <c>DEFAULT</c> expression text declared for the column (for example <c>"7"</c> or
+    /// <c>"NULL"</c>), or <see langword="null"/> when no default is declared. An explicit
+    /// <c>DEFAULT NULL</c> declaration is carried as the text <c>"NULL"</c> and is therefore distinct
+    /// from an undeclared default. Declared with <see cref="SqlDefaultExpressionAttribute"/> or set
+    /// fluently with <see cref="EntityPropertyBuilder{T}.SqlDefaultExpression(string)"/>. The value is
+    /// metadata only and does not change generated SQL. The default implementation returns
+    /// <see langword="null"/> so existing external implementations keep compiling.
+    /// </summary>
+    string? SqlDefaultExpression => null;
+
+    /// <summary>
     /// The value converter that maps the property between its CLR model type and the provider
     /// representation, or <see langword="null"/> when the property is stored as its model type.
     /// Declared with <see cref="ValueConverterAttribute"/> or <see cref="JsonColumnAttribute"/>, or set

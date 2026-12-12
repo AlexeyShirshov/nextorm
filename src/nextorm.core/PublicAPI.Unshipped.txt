@@ -68,3 +68,11 @@
 *REMOVED*static NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type! type) -> System.Reflection.ConstructorInfo!
 *REMOVED*virtual NextORM.Core.SqlDialectBase.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
+NextORM.Core.EntityPropertyBuilder<T>.SqlDefaultExpression(string! expression) -> NextORM.Core.EntityPropertyBuilder<T>!
+NextORM.Core.EntityPropertyDescriptor.SqlDefaultExpression.get -> string?
+NextORM.Core.EntityPropertyDescriptor.SqlDefaultExpression.init -> void
+NextORM.Core.IPropertyMetadata.SqlDefaultExpression.get -> string?
+NextORM.Core.SqlDefaultExpressionAttribute
+NextORM.Core.SqlDefaultExpressionAttribute.SqlDefaultExpressionAttribute(string! expression) -> void
+NextORM.Core.SqlDefaultExpressionAttribute.Expression.get -> string!
+NextORM.Core.SqlDefaultExpressionAttribute.Expression.set -> void

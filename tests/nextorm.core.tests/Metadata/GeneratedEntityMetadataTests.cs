@@ -231,6 +231,7 @@ public sealed class GeneratedEntityMetadataTests
             actual.DecimalPrecision.Should().Be(expected.DecimalPrecision);
             actual.DecimalScale.Should().Be(expected.DecimalScale);
             actual.Collation.Should().Be(expected.Collation);
+            actual.SqlDefaultExpression.Should().Be(expected.SqlDefaultExpression);
             actual.DurationUnit.Should().Be(expected.DurationUnit);
             actual.DurationPrecision.Should().Be(expected.DurationPrecision);
 
@@ -675,6 +676,7 @@ public sealed class GenTypedColumns
     public int Id { get; set; }
 
     [DecimalPrecision(12, 4)]
+    [SqlDefaultExpression("7")]
     public decimal Amount { get; set; }
 
     [Collation("de_DE")]

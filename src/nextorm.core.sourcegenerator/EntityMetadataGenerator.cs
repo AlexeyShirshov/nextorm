@@ -42,6 +42,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
     private const string TimestampAttribute = "System.ComponentModel.DataAnnotations.TimestampAttribute";
     private const string DecimalPrecisionAttribute = CoreNamespace + ".DecimalPrecisionAttribute";
     private const string CollationAttribute = CoreNamespace + ".CollationAttribute";
+    private const string SqlDefaultExpressionAttribute = CoreNamespace + ".SqlDefaultExpressionAttribute";
     private const string DurationAttribute = CoreNamespace + ".DurationAttribute";
     private const string RangeColumnsAttribute = CoreNamespace + ".RangeColumnsAttribute";
     private const string QueryFilterAttribute = CoreNamespace + ".QueryFilterAttribute";
@@ -183,6 +184,8 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
                 source.Append("                        DecimalScale = ").Append(scale).AppendLine(",");
             if (property.Collation is not null)
                 source.Append("                        Collation = ").Append(Literal(property.Collation)).AppendLine(",");
+            if (property.SqlDefaultExpression is not null)
+                source.Append("                        SqlDefaultExpression = ").Append(Literal(property.SqlDefaultExpression)).AppendLine(",");
             if (property.DurationUnit is { } durationUnit)
                 source.Append("                        DurationUnit = (global::NextORM.Core.DurationUnit)").Append(durationUnit).AppendLine(",");
             if (property.DurationPrecision != 0)
@@ -526,6 +529,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
                 DecimalPrecision: declared.DecimalPrecision,
                 DecimalScale: declared.DecimalScale,
                 Collation: declared.Collation,
+                SqlDefaultExpression: declared.SqlDefaultExpression,
                 DurationUnit: declared.DurationUnit,
                 DurationPrecision: declared.DurationPrecision,
                 Range: declared.Range,
@@ -675,6 +679,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         int? decimalPrecision = null;
         int? decimalScale = null;
         string? collation = null;
+        string? sqlDefaultExpression = null;
         int? durationUnit = null;
         var durationPrecision = 0;
         RangeDescriptor? range = null;
@@ -713,6 +718,12 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             {
                 collation = StringArgument(attribute, 0, "Name");
                 if (string.IsNullOrEmpty(collation))
+                    return null;
+            }
+            else if (name == SqlDefaultExpressionAttribute)
+            {
+                sqlDefaultExpression = StringArgument(attribute, 0, "Expression");
+                if (string.IsNullOrWhiteSpace(sqlDefaultExpression))
                     return null;
             }
             else if (name == DurationAttribute)
@@ -768,6 +779,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             decimalPrecision,
             decimalScale,
             collation,
+            sqlDefaultExpression,
             durationUnit,
             durationPrecision,
             range,
@@ -1062,7 +1074,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
     /// </summary>
     private static bool IsUnreproducible(string attributeFullName)
     {
-        if (attributeFullName is SqlTableAttribute or DecimalPrecisionAttribute or CollationAttribute
+        if (attributeFullName is SqlTableAttribute or DecimalPrecisionAttribute or CollationAttribute or SqlDefaultExpressionAttribute
             or DurationAttribute or RangeColumnsAttribute or QueryFilterAttribute or ValueConverterAttribute
             or JsonColumnAttribute)
             return false;
@@ -1280,6 +1292,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         int? DecimalPrecision,
         int? DecimalScale,
         string? Collation,
+        string? SqlDefaultExpression,
         int? DurationUnit,
         int DurationPrecision,
         RangeDescriptor? Range,
@@ -1294,6 +1307,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         int? DecimalPrecision,
         int? DecimalScale,
         string? Collation,
+        string? SqlDefaultExpression,
         int? DurationUnit,
         int DurationPrecision,
         RangeDescriptor? Range,

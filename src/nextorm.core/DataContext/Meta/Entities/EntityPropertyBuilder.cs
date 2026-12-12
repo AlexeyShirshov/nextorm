@@ -19,6 +19,7 @@ public class EntityPropertyBuilder<T>
     private int? _decimalPrecision;
     private int? _decimalScale;
     private string? _collation;
+    private string? _sqlDefaultExpression;
     private IPropertyValueConverter? _converter;
     private JsonColumnOptions? _jsonOptions;
     private RangeColumnsMetadata? _rangeColumns;
@@ -106,6 +107,22 @@ public class EntityPropertyBuilder<T>
     public EntityPropertyBuilder<T> Collation(string collation)
     {
         _collation = collation;
+        return this;
+    }
+
+    /// <summary>
+    /// Declares the SQL <c>DEFAULT</c> expression of the selected property's column. It is read by
+    /// <see cref="IPropertyMetadata.SqlDefaultExpression"/> as metadata only; it does not change
+    /// generated SQL or insert behaviour. An explicit <c>DEFAULT NULL</c> is declared with the
+    /// expression text <c>"NULL"</c>, which stays distinct from not declaring a default at all.
+    /// </summary>
+    /// <param name="expression">The declared SQL default expression text, for example <c>"7"</c> or <c>"NULL"</c>.</param>
+    /// <returns>This builder, for chaining.</returns>
+    /// <exception cref="ArgumentException"><paramref name="expression"/> is <see langword="null"/>, empty or whitespace.</exception>
+    public EntityPropertyBuilder<T> SqlDefaultExpression(string expression)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(expression);
+        _sqlDefaultExpression = expression;
         return this;
     }
 
@@ -265,7 +282,7 @@ public class EntityPropertyBuilder<T>
         if (_isDynamicColumnsStore)
         {
             if (_columnName is not null || _converter is not null || _jsonOptions is not null || _rangeColumns is not null
-                || _isKey || _isIdentity || _isComputed || _collation is not null || _decimalPrecision is not null
+                || _isKey || _isIdentity || _isComputed || _collation is not null || _sqlDefaultExpression is not null || _decimalPrecision is not null
                 || BuildProviderMetadata is not null)
                 throw new InvalidOperationException($"The dynamic-columns store property '{pi.Name}' cannot also declare a column mapping.");
             if (pi.GetSetMethod() is null)
@@ -285,7 +302,7 @@ public class EntityPropertyBuilder<T>
         if (_rangeColumns is not null && !RangeTypeFacts.IsRange(pi.PropertyType))
             throw new InvalidOperationException($"Property '{pi.Name}' is mapped with RangeColumns but its type {pi.PropertyType} is not Range<T>.");
         DecimalPrecisionRules.Validate(converter?.ProviderType ?? pi.PropertyType, pi.Name, _decimalPrecision, _decimalScale);
-        var r = new PropertyMetadata() { ColumnName = _rangeColumns?.LowerColumn ?? _columnName ?? pi.Name, PropertyInfo = pi, IsColumnNameAuto = _rangeColumns is null && _columnName is null, IsKey = _isKey, IsIdentity = _isIdentity, IsComputed = _isComputed, DurationUnit = _durationUnit, DurationPrecision = _durationPrecision, DecimalPrecision = _decimalPrecision, DecimalScale = _decimalScale, Collation = _collation, Converter = converter, RangeColumns = _rangeColumns, ProviderMetadata = BuildProviderMetadata?.Invoke(pi) };
+        var r = new PropertyMetadata() { ColumnName = _rangeColumns?.LowerColumn ?? _columnName ?? pi.Name, PropertyInfo = pi, IsColumnNameAuto = _rangeColumns is null && _columnName is null, IsKey = _isKey, IsIdentity = _isIdentity, IsComputed = _isComputed, DurationUnit = _durationUnit, DurationPrecision = _durationPrecision, DecimalPrecision = _decimalPrecision, DecimalScale = _decimalScale, Collation = _collation, SqlDefaultExpression = _sqlDefaultExpression, Converter = converter, RangeColumns = _rangeColumns, ProviderMetadata = BuildProviderMetadata?.Invoke(pi) };
         return r;
     }
 

@@ -380,6 +380,9 @@ public class EntityMetadataBuilder<T>
             var generatedAttr = prop.GetCustomAttribute<DatabaseGeneratedAttribute>(true) ?? intProp?.GetCustomAttribute<DatabaseGeneratedAttribute>(true);
             var durationAttr = prop.GetCustomAttribute<DurationAttribute>(true) ?? intProp?.GetCustomAttribute<DurationAttribute>(true);
             var collationAttr = prop.GetCustomAttribute<CollationAttribute>(true) ?? intProp?.GetCustomAttribute<CollationAttribute>(true);
+            var sqlDefaultExpressionAttr = prop.GetCustomAttribute<SqlDefaultExpressionAttribute>(true) ?? intProp?.GetCustomAttribute<SqlDefaultExpressionAttribute>(true);
+            if (sqlDefaultExpressionAttr is not null && string.IsNullOrWhiteSpace(sqlDefaultExpressionAttr.Expression))
+                throw new InvalidOperationException($"Property '{prop.Name}' of {entityType.Name} declares a {nameof(SqlDefaultExpressionAttribute)} with an empty expression; declare the SQL default expression text (for example \"7\" or \"NULL\") or remove the attribute.");
             var decimalPrecisionAttr = prop.GetCustomAttribute<DecimalPrecisionAttribute>(true) ?? intProp?.GetCustomAttribute<DecimalPrecisionAttribute>(true);
             var valueConverterAttr = prop.GetCustomAttribute<ValueConverterAttribute>(true) ?? intProp?.GetCustomAttribute<ValueConverterAttribute>(true);
             var jsonColumnAttr = prop.GetCustomAttribute<JsonColumnAttribute>(true) ?? intProp?.GetCustomAttribute<JsonColumnAttribute>(true);
@@ -427,6 +430,7 @@ public class EntityMetadataBuilder<T>
                 DecimalPrecision = decimalPrecisionAttr?.Precision,
                 DecimalScale = decimalPrecisionAttr?.Scale,
                 Collation = collationAttr?.Name,
+                SqlDefaultExpression = sqlDefaultExpressionAttr?.Expression,
                 Converter = converter,
                 RangeColumns = rangeColumnsAttr?.ToMetadata(),
             });
