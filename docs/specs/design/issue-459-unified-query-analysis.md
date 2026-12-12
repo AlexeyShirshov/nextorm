@@ -913,3 +913,15 @@ phase 4c.2a — `0e915582`, phase 4c.2b — `bc29ab62`, phase 4c.2c — теку
   plan-store flake reproduced green in isolation and on rerun); sqlserver 2096/0/0 (8 not run), mysql
   1220/0/0, clickhouse 1444/0/0, mariadb 1031/0/0; live SQLite 136/136; extensions 160/0/1; live
   extensions 28/28. Warm allocations, cache memory and cold miss unchanged.
+- **Phase 4c.3a — удаление guarded recipe:** `ParamRefreshRecipe` (641 строка), `ParamRecipe`/
+  `SetParamRecipe` и recipe-счётчики удалены; binder полностью замещает его на всех формах, которые
+  recipe моделировал (captured scalar, projection, referenced subquery, prefixed/repeated варианты).
+  `BinderTestContext` вынесен из удалённого тестового файла; `CachedPathCharacterizationTests`
+  characterization'ит остаточный `ExtractParams`-путь через `SetParamBinder(null)`. `ExtractParams`
+  и `_fallbackRefreshes` сохранены для измеренного остатка (components, eager per-parent lists,
+  filter-function values, duplicate leaf names, folded/range/dict expressions) — 4c.3b.
+  Суиты: core 4501/0/0; sqlite 2413/0/1; postgres 2021/0/0; sqlserver 2096/0/0 (8 not run), mysql
+  1220/0/0, clickhouse 1444/0/0, mariadb 1031/0/0; live SQLite 136/136; extensions 160/0/1; live
+  extensions 28/28. Warm allocations и cache memory без изменений (A3 3 152, W2 4 080, G1 5 312,
+  P1 6 320; 254 992 B / 18 090 tokens). Cold miss 12.78–12.86 / 22.84–22.98 / 23.80–23.88 — в
+  baseline (эти arm'ы recipe не строили и раньше).

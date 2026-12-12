@@ -171,7 +171,7 @@ public sealed class PostgresFunctionExecutionTests : ProviderTestSuite
     /// execution re-renders the predicate through <c>QueryPlanner.ExtractParams</c> with
     /// <c>IsParamMode</c> true, which is the only path that renders the array operand without a SQL
     /// builder (<c>ArraySqlTranslator.cs:70-73</c>). The sort keeps the fast
-    /// <c>ParamRefreshRecipe</c> out of the way, so a broken param-mode arm throws instead of
+    /// <c>ExtractParams</c> refresh out of the way, so a broken param-mode arm throws instead of
     /// returning silently.
     /// </summary>
     [Fact]

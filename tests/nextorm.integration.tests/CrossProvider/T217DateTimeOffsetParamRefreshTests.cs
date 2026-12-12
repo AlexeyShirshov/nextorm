@@ -61,7 +61,7 @@ public sealed class SqliteT217DateTimeOffsetParamRefreshTests : ProviderTestSuit
         ((DataContext)ctx).PurgeQueryCache();
 
         QueryPlanner.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
         InvocationSlotBinder.ResetCounters();
 
         var capturedYear = 2023;
@@ -70,7 +70,7 @@ public sealed class SqliteT217DateTimeOffsetParamRefreshTests : ProviderTestSuit
             .OrderBy(x => x.Id)
             .Select(x => x.Id)
             .ToList();
-        var afterFirst = QueryPlanner.FallbackRefreshes + ParamRefreshRecipe.FastBindHits;
+        var afterFirst = QueryPlanner.FallbackRefreshes + InvocationSlotBinder.BindHits;
 
         capturedYear = 2024;
         var second = ctx.From<IT217ParamEntity>()
@@ -78,7 +78,7 @@ public sealed class SqliteT217DateTimeOffsetParamRefreshTests : ProviderTestSuit
             .OrderBy(x => x.Id)
             .Select(x => x.Id)
             .ToList();
-        var afterSecond = QueryPlanner.FallbackRefreshes + ParamRefreshRecipe.FastBindHits;
+        var afterSecond = QueryPlanner.FallbackRefreshes + InvocationSlotBinder.BindHits;
 
         first.Should().Equal(new[] { 1, 3 }, "the first execution matches the 2023 rows");
         second.Should().Equal(new[] { 2 }, "the plan-cache hit must rebind the changed captured year");
@@ -87,7 +87,7 @@ public sealed class SqliteT217DateTimeOffsetParamRefreshTests : ProviderTestSuit
             afterFirst + 1,
             "the second execution uses a cached binding path");
         InvocationSlotBinder.BindHits.Should().Be(1,
-            "the hit binds through the slot binder, not the guarded recipe");
+            "the hit binds through the slot binder, not the ExtractParams fallback");
         QueryPlanner.FallbackRefreshes.Should().Be(0,
             "a converter normalization is replayed from the capture slot");
     }

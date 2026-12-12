@@ -314,7 +314,7 @@ public class D193TupleInPlanCacheTests
             _tuples = [(1, 10), (3, 30)];
             QueryPlanner.ResetCounters();
             InvocationSlotBinder.ResetCounters();
-            ParamRefreshRecipe.ResetCounters();
+            InvocationSlotBinder.ResetCounters();
 
             var first = (BoundQueryInvocation<long>)PrepareInvocation(ctx, WhereFieldTuple(e));
             first.Values.Should().Equal([1L, 10, 3L, 30]);

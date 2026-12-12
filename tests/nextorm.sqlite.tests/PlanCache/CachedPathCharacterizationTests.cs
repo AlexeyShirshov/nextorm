@@ -29,9 +29,9 @@ public class CachedPathCharacterizationTests
         var prepared = ctx.GetPreparedQueryCommand(cmd, false, cache, CancellationToken.None);
         values = (prepared as BoundQueryInvocation<T>)?.Values;
         var plan = BoundQueryInvocation<T>.GetPlan(prepared)!;
-        // This suite characterizes the guarded refresh recipe and its mismatch-safe fallback. The
-        // prepared-IR slot binder is the preferred hit path and has separate coverage
-        // (PreparedSlotBinderTests); disabling it keeps these hits on the recipe contract.
+        // This suite characterizes the residual ExtractParams refresh path. The prepared-IR slot binder
+        // is the preferred hit path and has separate coverage (PreparedSlotBinderTests, InvocationSlotBinderTests);
+        // disabling it keeps these hits on the fallback contract.
         plan.SetParamBinder(null);
         return plan;
     }
@@ -147,7 +147,6 @@ public class CachedPathCharacterizationTests
         using var ctx = SqliteTestContext.Create();
         ctx.PurgeQueryCache();
         QueryPlanner.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
         InvocationSlotBinder.ResetCounters();
         var captured = SqlGenState.Closed;
 
@@ -162,7 +161,6 @@ public class CachedPathCharacterizationTests
         var first = PrepareWithBinder(
             ctx, ctx.From<IConverterEntity>().Where(x => x.State == captured).Select(x => x.Id), out _);
         first.ParamBinder.Should().BeNull("the binder is built lazily on the first hit");
-        first.ParamRecipe.Should().BeNull("a converted capture is replayed by the slot binder, not the recipe");
 
         captured = SqlGenState.Active;
         var second = PrepareWithBinder(
@@ -173,7 +171,7 @@ public class CachedPathCharacterizationTests
         second.ParamBinder.Should().NotBeNull("the converted capture is inside the slot-binder subset");
         QueryPlanner.PreparedSlotBinds.Should().Be(1);
         QueryPlanner.FallbackRefreshes.Should().Be(0);
-        ParamRefreshRecipe.FastBindHits.Should().Be(1);
+        InvocationSlotBinder.BindHits.Should().Be(1);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -219,7 +217,7 @@ public class CachedPathCharacterizationTests
 
         ReferenceEquals(first, second).Should().BeTrue("an unchanged IN cardinality is the same shape");
         boundValues.Should().Equal([2L], "the second invocation binds the current value");
-        ParamRefreshRecipe.FastBindHits.Should().Be(0, "a runtime pN placeholder is outside the recipe subset");
+        InvocationSlotBinder.BindHits.Should().Be(0, "this suite disables the binder to characterize the fallback");
         QueryPlanner.FallbackRefreshes.Should().Be(1, "the value-list parameter refreshes through the extraction path");
     }
 
@@ -242,7 +240,6 @@ public class CachedPathCharacterizationTests
 
         ReferenceEquals(first, second).Should().BeTrue("an empty IN is a stable, parameter-free shape");
         second.DbCommandParams.Cast<DbParameter>().Should().BeEmpty();
-        ParamRefreshRecipe.FastBindHits.Should().Be(0);
         QueryPlanner.FallbackRefreshes.Should().Be(0, "a parameter-free plan never enters the refresh path");
     }
 
@@ -459,7 +456,6 @@ public class CachedPathCharacterizationTests
         var first = Prepare(ctx, WhereProbe(e, a), out var firstValues);
         firstValues.Should().Equal([1]);
         first.NeedsParamRefresh.Should().BeTrue();
-        first.ParamRecipe.Should().NotBeNull("a simple captured scalar is in the supported recipe subset");
 
         a.Reads = 0;
         b.Reads = 0;
@@ -467,41 +463,15 @@ public class CachedPathCharacterizationTests
 
         ReferenceEquals(first, second).Should().BeTrue("the captured value is not part of the plan key");
         b.Reads.Should().Be(1, "the current closure is evaluated exactly once on the refresh");
-        a.Reads.Should().Be(0, "the reusable recipe must not reuse the first closure");
+        a.Reads.Should().Be(0, "the refresh path must not reuse the first closure");
         values.Should().Equal([2], "the second execution binds its own capture");
     }
 
-    // A real cache hit with a supported recipe takes the positional fast path: it reads the CURRENT
-    // closure, binds exactly once and never touches the original extraction path.
+    // A null capture and the value/null transitions are reproducible scalars. This suite disables the
+    // slot binder, so these hits exercise the residual ExtractParams path; the binder path is covered
+    // by PreparedSlotBinderTests.
     [Fact]
-    public void CachedHit_FastPath_ShouldBindCurrentValueAndCountOnce()
-    {
-        using var ctx = SqliteTestContext.Create();
-        ctx.PurgeQueryCache();
-        var e = ctx.From<IComplexEntity>();
-        var probe = new CountingProbe { Value = 1 };
-
-        var first = Prepare(ctx, WhereProbe(e, probe), out var firstValues);
-        first.ParamRecipe.Should().NotBeNull("a simple captured scalar is in the supported recipe subset");
-        firstValues.Should().Equal([1]);
-
-        probe.Reads = 0;
-        probe.Value = 2;
-        ExpressionPlanEqualityComparer.ResetCounters();
-        var second = Prepare(ctx, WhereProbe(e, probe), out var values);
-
-        ReferenceEquals(first, second).Should().BeTrue("the captured value is not part of the plan key");
-        ParamRefreshRecipe.FastBindHits.Should().Be(1);
-        ParamRefreshRecipe.BindRejected.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(0);
-        values.Should().Equal([2], "the fast path binds the current closure value");
-        probe.Reads.Should().Be(1, "the fast path reads the captured member exactly once");
-    }
-
-    // A null capture is still a reproducible scalar: the fast path rebinds the value once the closure
-    // changes from null to a non-null string.
-    [Fact]
-    public void CachedHit_NullCaptureFastPath_ShouldBindCurrentValue()
+    public void CachedHit_NullCapture_ShouldBindCurrentValue()
     {
         using var ctx = SqliteTestContext.Create();
         ctx.PurgeQueryCache();
@@ -509,22 +479,17 @@ public class CachedPathCharacterizationTests
 
         string? captured = null;
         var first = Prepare(ctx, e.Where(x => x.String == captured).Select(x => x.Id), cache: true);
-        first.ParamRecipe.Should().NotBeNull("a null captured scalar still has a reproducible recipe");
 
         ExpressionPlanEqualityComparer.ResetCounters();
         captured = "x";
         var second = Prepare(ctx, e.Where(x => x.String == captured).Select(x => x.Id), out var values);
 
         ReferenceEquals(first, second).Should().BeTrue();
-        ParamRefreshRecipe.FastBindHits.Should().Be(1);
-        QueryPlanner.FallbackRefreshes.Should().Be(0);
-        values.Should().Equal(["x"], "the null-to-value change is rebound by the fast path");
+        values.Should().Equal(["x"], "the null-to-value change is rebound by the hit");
     }
 
-    // The inverse transition exercises the writer's coalesce branch: a value capture that becomes null on
-    // the hit must bind DBNull through the fast path, never the stale miss-time string.
     [Fact]
-    public void CachedHit_ValueToNullFastPath_ShouldBindDbNull()
+    public void CachedHit_ValueToNull_ShouldBindDbNull()
     {
         using var ctx = SqliteTestContext.Create();
         ctx.PurgeQueryCache();
@@ -532,100 +497,30 @@ public class CachedPathCharacterizationTests
 
         string? captured = "first";
         var first = Prepare(ctx, e.Where(x => x.String == captured).Select(x => x.Id), cache: true);
-        first.ParamRecipe.Should().NotBeNull("a captured string scalar is a supported recipe");
 
         ExpressionPlanEqualityComparer.ResetCounters();
         captured = null;
         var second = Prepare(ctx, e.Where(x => x.String == captured).Select(x => x.Id), out var values);
 
         ReferenceEquals(first, second).Should().BeTrue("the captured value is not part of the plan key");
-        ParamRefreshRecipe.FastBindHits.Should().Be(1);
-        ParamRefreshRecipe.BindRejected.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(0);
-        values.Should().Equal([DBNull.Value], "the recipe normalizes a null capture to DBNull");
+        values.Should().Equal([DBNull.Value], "the hit normalizes a null capture to DBNull");
     }
 
-    // Converter and raw-SQL shapes are not in the scalar subset, so the plan carries no recipe and no
-    // hit takes the fast path. The converter shape still refreshes through the original extraction
-    // path (a counted fallback); a raw-SQL override instead reuses its miss-time bound parameters and
-    // never enters the generated extraction path, so it is not a fallback refresh.
+    // A raw-SQL override reuses its miss-time bound parameters, never the generated extraction path.
     [Fact]
-    public void CachedHit_UnsupportedShapes_ShouldFallBackWithoutFastPath()
+    public void CachedHit_RawSqlOverride_ShouldNotEnterTheGeneratedExtractionPath()
     {
         using var ctx = SqliteTestContext.Create();
         ctx.PurgeQueryCache();
-
-        var converter = ctx.From<IConverterEntity>();
-        var captured = SqlGenState.Closed;
-        var converterFirst = Prepare(ctx, converter.Where(x => x.State == captured).Select(x => x.Id), cache: true);
-        converterFirst.ParamRecipe.Should().BeNull("a converter-normalized value is not in the scalar subset");
-        ExpressionPlanEqualityComparer.ResetCounters();
-        var converterSecond = Prepare(ctx, converter.Where(x => x.State == captured).Select(x => x.Id), out var converted);
-        ReferenceEquals(converterFirst, converterSecond).Should().BeTrue();
-        ParamRefreshRecipe.FastBindHits.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(1);
-        converted.Should().Equal(["Closed"]);
 
         var e = ctx.From<IComplexEntity>();
         const string sql = "select id from complex_entity where id = @id";
         var rawFirst = Prepare(ctx, RawSqlCommand(e, sql, new { id = 1 }), cache: true);
-        rawFirst.ParamRecipe.Should().BeNull("a raw-SQL override has no generated captured condition");
         ExpressionPlanEqualityComparer.ResetCounters();
         var rawSecond = Prepare(ctx, RawSqlCommand(e, sql, new { id = 2 }), cache: true);
         ReferenceEquals(rawFirst, rawSecond).Should().BeTrue();
-        ParamRefreshRecipe.FastBindHits.Should().Be(0);
+        InvocationSlotBinder.BindHits.Should().Be(0);
         QueryPlanner.FallbackRefreshes.Should().Be(0, "a raw-SQL override bypasses the generated extraction path entirely");
-    }
-
-    // The immutable recipe validates parameter count/name/shape before evaluating any closure; an
-    // incompatible recipe must fall back to the original ExtractParams path without corrupting the bind.
-    [Fact]
-    public void CachedPlan_WithIncompatibleRecipe_ShouldFallBackWithoutCorruptingTheBind()
-    {
-        using var ctx = SqliteTestContext.Create();
-        ctx.PurgeQueryCache();
-        var e = ctx.From<IComplexEntity>();
-        var a = new CountingProbe { Value = 1 };
-        var b = new CountingProbe { Value = 2 };
-
-        var target = Prepare(ctx, WhereProbe(e, a), cache: true);
-        target.ParamRecipe.Should().NotBeNull();
-
-        // A recipe whose slot count does not match the cached command's parameter count.
-        var countMismatch = Prepare(ctx, e.Where(x => x.Id > a.Threshold || x.Id > b.Other).Select(x => x.Id), cache: true);
-        countMismatch.ParamRecipe.Should().NotBeNull();
-        target.SetParamRecipe(countMismatch.ParamRecipe);
-
-        a.Reads = 0;
-        b.Reads = 0;
-        ExpressionPlanEqualityComparer.ResetCounters();
-        var countHit = Prepare(ctx, WhereProbe(e, b), out var countValues);
-
-        ReferenceEquals(target, countHit).Should().BeTrue("the second WhereProbe hits the cached plan");
-        QueryPlanner.FallbackRefreshes.Should().Be(1);
-        ParamRefreshRecipe.FastBindHits.Should().Be(0);
-        ParamRefreshRecipe.BindRejected.Should().Be(1);
-        countValues.Should().Equal([2], "the fallback extracts the current closure value");
-        b.Reads.Should().Be(1, "the original extraction path evaluates the current closure exactly once");
-        a.Reads.Should().Be(0, "the incompatible recipe never evaluates the stale closure");
-
-        // A same-count recipe whose parameter name differs must also be rejected.
-        var nameMismatch = Prepare(ctx, e.Where(x => x.Id > a.Other).Select(x => x.Id), cache: true);
-        nameMismatch.ParamRecipe.Should().NotBeNull();
-        target.SetParamRecipe(nameMismatch.ParamRecipe);
-
-        a.Reads = 0;
-        b.Reads = 0;
-        ExpressionPlanEqualityComparer.ResetCounters();
-        var nameHit = Prepare(ctx, WhereProbe(e, b), out var nameValues);
-
-        ReferenceEquals(target, nameHit).Should().BeTrue();
-        QueryPlanner.FallbackRefreshes.Should().Be(1);
-        ParamRefreshRecipe.FastBindHits.Should().Be(0);
-        ParamRefreshRecipe.BindRejected.Should().Be(1);
-        nameValues.Should().Equal([2]);
-        b.Reads.Should().Be(1);
-        a.Reads.Should().Be(0);
     }
 
     // ---------------------------------------------------------------------------------------------

@@ -273,7 +273,7 @@ public class PreparedTextLoweringTests
 
         var command = Checkout(second, connection);
         Normalize(command.CommandText).Should().Contain("_utf8mb4 X'62'");
-        Values(command).Should().Equal(new object?[] { 2 }, "the fast recipe refreshes the int binding before specialization");
+        Values(command).Should().Equal(new object?[] { 2 }, "the slot binder refreshes the int binding before specialization");
         Names(command).Should().Equal("threshold");
     }
 
@@ -286,7 +286,7 @@ public class PreparedTextLoweringTests
         var e = ctx.From<IComplexEntity>();
 
         var first = Prepare(ctx, TextAndThreshold(e, "a", 1), cache: true);
-        first.Plan.SetParamRecipe(null);
+        first.Plan.SetParamBinder(null);
         Checkout(first, connection);
 
         var second = Prepare(ctx, TextAndThreshold(e, "c", 3), cache: true);

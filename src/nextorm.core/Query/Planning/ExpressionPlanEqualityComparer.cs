@@ -66,7 +66,7 @@ public class ExpressionPlanEqualityComparer : IEqualityComparer<Expression?>
     internal static void ResetCounters()
     {
         Volatile.Write(ref _spillCount, 0);
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
         QueryPlanner.ResetCounters();
     }
 

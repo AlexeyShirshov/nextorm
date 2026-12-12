@@ -47,7 +47,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
     // Prepared-IR slot binding coverage: hits whose current closures came from the probe handles, and
     // hits that carried a binder but could not use the probe buffer (superseded probe, another thread)
-    // and therefore kept the guarded refresh path.
+    // and therefore kept the ExtractParams path.
     private static int _preparedSlotBinds;
     private static int _preparedSlotRejects;
 
@@ -71,7 +71,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
     /// <summary>
     /// Number of prepared-IR hits that carried a binder but could not read this thread's probe buffer
-    /// (a superseded probe or another thread) and kept the guarded refresh path. Diagnostic only.
+    /// (a superseded probe or another thread) and kept the ExtractParams path. Diagnostic only.
     /// </summary>
     internal static int PreparedSlotRejects => Volatile.Read(ref _preparedSlotRejects);
 
@@ -1460,11 +1460,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                     : null,
                 SqlStringLiteralPolicies.For(_dialect()));
 
-            // Build the immutable guarded refresh recipe once, on the miss. Unsupported shapes leave it
-            // null and keep the original ExtractParams refresh on every hit.
-            if (ext is null && needsParamRefresh && renderedShape is null)
-                compiledQuery.SetParamRecipe(ParamRefreshRecipe.TryCreate(queryCommand, @params!));
-
             if (createEnumerator)
                 compiledQuery.EnableStreaming();
 
@@ -1475,8 +1470,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 // The prepared IR key carries the capture slots; the first hit builds the binder and
                 // reads the live values from the probe's handles, so a cold miss never compiles readers.
                 // A shape-stable inline membership array has no capture slot but still needs the binder
-                // to rebuild its own provider array on every hit. The guarded refresh recipe remains the
-                // fallback.
+                // to rebuild its own provider array on every hit. A shape the binder cannot prove keeps
+                // the ExtractParams refresh on every hit.
                 if (ext is null && needsParamRefresh && renderedShape is null
                     && InvocationSlotBinder.AreProvable(@params!, compiledQuery.DbCommandParams))
                 {
@@ -1632,7 +1627,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         // A verified raw hit binds from the analysis handles directly: the probe carries the live
         // closures in capture-slot order, so the values are read exactly once without walking the
-        // staged prepared expressions. Any mismatch keeps the established guarded recipe.
+        // staged prepared expressions. Any mismatch keeps the established ExtractParams fallback.
         if (rawHit is { Binder: { } binder }
             && ReferenceEquals(rawHit.Holder, compiledQuery)
             && probeShape?.Handles is { } handles
@@ -1644,7 +1639,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // The normal route's prepared IR key publishes the same capture slots. A hit reads the current
         // closures from the probe that proved the key: the fresh probe of a newly constructed key, or
         // the re-probe of a memoized key (which no longer carries live handles). A superseded probe
-        // (another query on this thread, another thread) rejects here and keeps the guarded recipe.
+        // (another query on this thread, another thread) rejects here and keeps the ExtractParams fallback.
         if (compiledQuery.TryGetParamBinder(out var preparedBinder))
         {
             if (preparedBinder!.HandleCount == 0)
@@ -1675,9 +1670,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
             Interlocked.Increment(ref _preparedSlotRejects);
         }
-
-        if (compiledQuery.ParamRecipe is { } recipe && recipe.TryReadValues(queryCommand, dbCommandParams, values))
-            return values;
 
         Interlocked.Increment(ref _fallbackRefreshes);
 

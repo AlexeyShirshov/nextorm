@@ -1262,7 +1262,7 @@ public class SqlGenerationTests
 
         QueryPlanner.ResetCounters();
         InvocationSlotBinder.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
         var first = (BoundQueryInvocation<long>)ctx.GetPreparedQueryCommand(
             e.Where(x => values.Contains(x.Id)).Select(x => x.Id), false, true, CancellationToken.None);
@@ -1295,7 +1295,7 @@ public class SqlGenerationTests
 
         QueryPlanner.ResetCounters();
         InvocationSlotBinder.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
         var first = (BoundQueryInvocation<long>)ctx.GetPreparedQueryCommand(
             e.Where(x => new long[] { 1, 2 }.Contains(x.Id)).Select(x => x.Id), false, true, CancellationToken.None);

@@ -39,7 +39,7 @@ public sealed class PropertyIdentityPlanCacheTests
     [Fact]
     public void EquivalentRepeat_OnWarmCache_ReusesPlanAndBindsFreshValue()
     {
-        using var ctx = new NextORM.Core.Tests.ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new NextORM.Core.Tests.BinderTestContext();
         ctx.PurgeQueryCache();
         var entity = ctx.From<CacheEntity>();
 
@@ -48,14 +48,14 @@ public sealed class PropertyIdentityPlanCacheTests
         var second = (BoundQueryInvocation<int>)Prepare(ctx, WhereCaptured(entity, 2));
 
         second.Plan.Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(first), "captured values are not part of the plan key");
-        ParamRefreshRecipe.FastBindHits.Should().Be(1);
+        InvocationSlotBinder.BindHits.Should().Be(1);
         second.Values.Should().Equal([2], "a warm hit must bind the new closure value");
     }
 
     [Fact]
     public void InheritedProperty_OnWarmCache_ReusesPlanBindsFreshValueAndResolvesColumn()
     {
-        using var ctx = new NextORM.Core.Tests.ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new NextORM.Core.Tests.BinderTestContext();
         ctx.PurgeQueryCache();
         var entity = ctx.From<DerivedEntity>();
 
@@ -65,7 +65,7 @@ public sealed class PropertyIdentityPlanCacheTests
 
         second.Plan.Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(first),
             "the inherited property's captured value is not part of the plan key");
-        ParamRefreshRecipe.FastBindHits.Should().Be(1);
+        InvocationSlotBinder.BindHits.Should().Be(1);
         second.Values.Should().Equal([2], "the warm invocation binds the new closure value");
         second.Plan.CommandText.Should().Contain("InheritedValue", "the inherited property must resolve to its mapped column");
     }

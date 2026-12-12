@@ -122,7 +122,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
         using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
 
-        var beforeRecipe = ParamRefreshRecipe.FastBindHits;
+        var beforeBinds = InvocationSlotBinder.BindHits;
         var beforeFallback = QueryPlanner.FallbackRefreshes;
         await using var stream1 = OrdinaryStream(first, 1, withValueList, token);
         await using var stream2 = OrdinaryStream(second, 2, withValueList, token);
@@ -140,7 +140,7 @@ public sealed partial class SqliteSharedPlanBindingTests
             secondTap.LastParameters.Should().ContainSingle(parameter => parameter.Name == "target" && parameter.Value == 2);
             firstTap.LastParameters.Should().Contain(parameter => parameter.Name == "p0" && Equals(parameter.Value, 1));
             secondTap.LastParameters.Should().Contain(parameter => parameter.Name == "p0" && Equals(parameter.Value, 2));
-            ParamRefreshRecipe.FastBindHits.Should().BeGreaterThan(beforeRecipe,
+            InvocationSlotBinder.BindHits.Should().BeGreaterThan(beforeBinds,
                 "the value list binds through its capture slot, not the extraction fallback");
             QueryPlanner.FallbackRefreshes.Should().Be(beforeFallback);
         }
@@ -148,7 +148,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         {
             firstTap.LastParameters.Should().Equal((0, "target", 1));
             secondTap.LastParameters.Should().Equal((0, "target", 2));
-            ParamRefreshRecipe.FastBindHits.Should().BeGreaterThan(beforeRecipe);
+            InvocationSlotBinder.BindHits.Should().BeGreaterThan(beforeBinds);
         }
         (await stream1.MoveNextAsync()).Should().BeFalse();
         (await stream2.MoveNextAsync()).Should().BeFalse();

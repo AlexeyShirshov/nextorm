@@ -23,7 +23,7 @@ namespace NextORM.Core;
 /// parameter group (a scalar <c>in</c> list, a tuple list, a provider membership array or a
 /// captured-collection lookup). A stable value fixed by the shape and a runtime placeholder are bound
 /// from fixed slots. Anything else returns <see langword="null"/>, and the hit keeps the existing
-/// <c>ParamRefreshRecipe</c>/<c>ExtractParams</c> fallback.
+/// <c>ExtractParams</c> fallback for the shapes the analysis cannot prove.
 /// </para>
 /// </remarks>
 internal sealed class InvocationSlotBinder
@@ -68,7 +68,7 @@ internal sealed class InvocationSlotBinder
     /// <summary>Number of hits whose values were bound from the analysis handles (raw or prepared).</summary>
     internal static int BindHits => Volatile.Read(ref _bindHits);
 
-    /// <summary>Number of hits the binder rejected (each falls back to the guarded refresh).</summary>
+    /// <summary>Number of hits the binder rejected (each falls back to the ExtractParams fallback).</summary>
     internal static int BindRejected => Volatile.Read(ref _bindRejected);
 
     /// <summary>Resets the binder diagnostic counters. Test seam.</summary>
@@ -534,7 +534,6 @@ internal sealed class InvocationSlotBinder
             values[fixedValue.Index] = fixedValue.Value;
 
         Interlocked.Increment(ref _bindHits);
-        ParamRefreshRecipe.RecordFastBind();
         return true;
     }
 
@@ -741,7 +740,7 @@ internal sealed class InvocationSlotBinder
         catch (Exception)
         {
             // A path whose members are not readable (or a type shape the compiler rejects) is not
-            // provable; the caller keeps the guarded refresh recipe.
+            // provable; the caller keeps the ExtractParams fallback.
             return null;
         }
     }

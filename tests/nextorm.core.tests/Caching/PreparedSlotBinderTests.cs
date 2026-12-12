@@ -7,7 +7,7 @@ namespace NextORM.Core.Tests;
 /// <summary>
 /// Phase-3c coverage: the normal route's prepared IR key publishes the same capture slots the raw
 /// shape does, and a verified prepared hit binds the current closure values from the probe handles
-/// instead of the guarded refresh recipe.
+/// instead of the ExtractParams fallback.
 /// </summary>
 [Collection("Query cache controls")]
 public class PreparedSlotBinderTests
@@ -61,13 +61,13 @@ public class PreparedSlotBinderTests
     [Fact]
     public void PreparedIrHit_ShouldBindFreshClosureFromTheProbeHandles()
     {
-        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
         QueryPlanner.ResetCounters();
         InvocationSlotBinder.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
         var firstHolder = new CountingHolder { Value = 1 };
         var secondHolder = new CountingHolder { Value = 2 };
@@ -88,20 +88,20 @@ public class PreparedSlotBinderTests
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
         QueryPlanner.FallbackRefreshes.Should().Be(0, "the hit did not fall back to ExtractParams");
         InvocationSlotBinder.BindHits.Should().Be(1);
-        ParamRefreshRecipe.FastBindHits.Should().Be(1,
+        InvocationSlotBinder.BindHits.Should().Be(1,
             "the slot binder counts as the fast compiled-reader path");
     }
 
     [Fact]
     public void PreparedIrHit_ShouldBindCapturedAndStableParametersTogether()
     {
-        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
         QueryPlanner.ResetCounters();
         InvocationSlotBinder.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
         static Expression<Func<BinderEntity, bool>> Condition(CountingHolder holder)
             => x => x.Id > holder.Value && x.Created > new DateTime(2020, 1, 1);
@@ -122,20 +122,20 @@ public class PreparedSlotBinderTests
             "the captured slot refreshes while the stable folded value is written unchanged");
         QueryPlanner.PreparedSlotBinds.Should().Be(1);
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
-        QueryPlanner.FallbackRefreshes.Should().Be(0, "a stable parameter no longer forces the recipe fallback");
+        QueryPlanner.FallbackRefreshes.Should().Be(0, "a stable parameter no longer forces the ExtractParams fallback");
         InvocationSlotBinder.BindHits.Should().Be(1);
     }
 
     [Fact]
     public void PreparedIrHit_ShouldLeaveRuntimePlaceholdersForTheInvocation()
     {
-        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
         QueryPlanner.ResetCounters();
         InvocationSlotBinder.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
         static Expression<Func<BinderEntity, bool>> Condition(CountingHolder holder)
             => x => x.Id > holder.Value && x.Id < SqlFunctions.Parameter<int>(0);
@@ -154,13 +154,13 @@ public class PreparedSlotBinderTests
         second.Values![1].Should().Be(DBNull.Value,
             "the runtime placeholder is bound by the invocation, not by the cached binder");
         QueryPlanner.PreparedSlotBinds.Should().Be(1);
-        QueryPlanner.FallbackRefreshes.Should().Be(0, "a runtime placeholder no longer forces the recipe fallback");
+        QueryPlanner.FallbackRefreshes.Should().Be(0, "a runtime placeholder no longer forces the ExtractParams fallback");
     }
 
     [Fact]
     public void PreparedIrHit_ShouldRebindNullFromTheProbeHandles()
     {
-        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
@@ -192,12 +192,12 @@ public class PreparedSlotBinderTests
     [Fact]
     public void SharedAnyWrapper_ShouldBindTheReferencedCaptureFromTheProbeHandles()
     {
-        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
         QueryPlanner.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
         static QueryCommand<bool> AnyOf(IDataContext context, CountingHolder holder)
         {
@@ -227,13 +227,13 @@ public class PreparedSlotBinderTests
     [Fact]
     public void PreparedIrHit_ShouldExpandTheCapturedScalarListIntoItsPositions()
     {
-        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
         QueryPlanner.ResetCounters();
         InvocationSlotBinder.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
         var values = new[] { 1, 2 };
         var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
@@ -253,19 +253,19 @@ public class PreparedSlotBinderTests
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
         QueryPlanner.FallbackRefreshes.Should().Be(0, "the value list no longer falls back to ExtractParams");
         InvocationSlotBinder.BindHits.Should().Be(1);
-        ParamRefreshRecipe.FastBindHits.Should().Be(1);
+        InvocationSlotBinder.BindHits.Should().Be(1);
     }
 
     [Fact]
     public void PreparedIrHit_ShouldExpandTheCapturedLookupIntoKeyValuePairs()
     {
-        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
         QueryPlanner.ResetCounters();
         InvocationSlotBinder.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
         var lookup = new Dictionary<int, int> { [1] = 10, [2] = 20 };
         var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
@@ -291,13 +291,13 @@ public class PreparedSlotBinderTests
     [Fact]
     public void PreparedIrHit_ShouldBindRepeatedCaptureOccurrencesFromOneGroup()
     {
-        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
         QueryPlanner.ResetCounters();
         InvocationSlotBinder.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
         static Expression<Func<BinderEntity, bool>> Condition(CountingHolder holder)
             => x => x.Id > holder.Value && x.Id != holder.Value;
@@ -327,7 +327,7 @@ public class PreparedSlotBinderTests
     [Fact]
     public void MemoizedPreparedHit_ShouldReprobeAndBindFromTheFreshHandles()
     {
-        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
@@ -335,7 +335,7 @@ public class PreparedSlotBinderTests
         var command = CapturedCommand(ctx, CapturedCondition(holder));
 
         QueryPlanner.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
         InvocationSlotBinder.ResetCounters();
 
         var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
@@ -345,7 +345,7 @@ public class PreparedSlotBinderTests
         holder.Value = 5;
         holder.Reads = 0;
         QueryPlanner.ResetCounters();
-        ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
         InvocationSlotBinder.ResetCounters();
 
         // The same command matches its memoized plan key by reference. The released handle generation
@@ -361,14 +361,14 @@ public class PreparedSlotBinderTests
             "the memoized hit re-probes and binds through the slot binder");
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
         InvocationSlotBinder.BindHits.Should().Be(1);
-        ParamRefreshRecipe.FastBindHits.Should().Be(1);
+        InvocationSlotBinder.BindHits.Should().Be(1);
         QueryPlanner.FallbackRefreshes.Should().Be(0);
     }
 
     [Fact]
     public void ProbeHandles_ShouldBelongToTheProbeUntilReleased()
     {
-        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
@@ -392,7 +392,7 @@ public class PreparedSlotBinderTests
     [Fact]
     public void ProbeHandles_ShouldNotCrossThreads()
     {
-        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 

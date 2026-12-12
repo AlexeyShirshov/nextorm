@@ -1,8 +1,8 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
-**Статус:** 4c.2c (prepared-binder: unkeyed value list) — реализован.
-Следующий срез — 4c.3a (удаление guarded recipe), затем 4c.3b (вывод `ExtractParams` из hit-пути)
-и 4c.4 (part-hash cleanup).
+**Статус:** 4c.3a (удаление guarded recipe) — реализован.
+Следующий срез — 4c.3b (вывод `ExtractParams` из hit-пути для измеренного остатка), затем 4c.4
+(part-hash cleanup).
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -199,8 +199,8 @@ IR пишет эту структуру в поток: member-symbol + owner typ
 | 4c.2a | prepared-binder: stable + runtime-параметры | реализован |
 | 4c.2b | prepared-binder: converter-нормализация | реализован |
 | 4c.2c | prepared-binder: unkeyed value list | реализован |
-| 4c.3a | удаление `ParamRefreshRecipe` и его счётчиков | следующий |
-| 4c.3b | вывод `ExtractParams` из hit-пути (остаток: components/eager/folded/filter/duplicate names) | — |
+| 4c.3a | удаление `ParamRefreshRecipe` и его счётчиков | реализован |
+| 4c.3b | вывод `ExtractParams` из hit-пути (остаток: components/eager/folded/filter/duplicate names) | следующий |
 | 4c.4 | удаление part-hash'ей `QueryPreparer` и старого `MakeSelect(command)` | — |
 | 4c.4 | удаление `QueryPreparer` part-hash'ей и старого `MakeSelect(command)`-overload | — |
 
@@ -468,12 +468,25 @@ value-list'ы. Непроверяемыми остаются: (1) captured-зн�
 `ExtractParams`; удалять его нельзя без нового source-дескриптора или отказа от публикации таких
 планов.
 
-**4c.3a. Удаление guarded recipe.** `ParamRefreshRecipe` полностью вытеснен binder'ом: все формы,
-которые он моделировал (captured scalar в WHERE/projection/referenced subquery), binder связывает
-через слоты, включая prefixed/repeated варианты. Удаляются `ParamRefreshRecipe`, `ParamRecipe`/
-`SetParamRecipe`, счётчики recipe'а и их тесты; `FastBindHits` переезжает в
-`InvocationSlotBinder.BindHits`. `ExtractParams` и `_fallbackRefreshes` пока остаются для
-измеренного остатка выше.
+**4c.3a. Удаление guarded recipe — реализован.** `ParamRefreshRecipe` (641 строка) удалён вместе с
+`DbPreparedQueryCommand.ParamRecipe`/`SetParamRecipe` и счётчиками `_fastBindHits`/`_bindRejected`;
+его тестовый файл удалён, а provider-free контекст вынесен в `BinderTestContext`. Binder полностью
+замещает recipe: все формы, которые recipe моделировал (captured scalar в WHERE/projection/
+referenced subquery), связываются слотами, включая prefixed/repeated варианты; measured corpus
+показывает, что recipe не был единственным путём ни для одной формы, которую binder отвергает.
+`FastBindHits` теперь `InvocationSlotBinder.BindHits`, `BindRejected` — `InvocationSlotBinder.BindRejected`.
+`CachedPathCharacterizationTests` остаётся characterization'ом остаточного `ExtractParams`-пути
+(binder отключается через `SetParamBinder(null)`); MySQL/MariaDB `FallbackRefresh`-тесты форсируют
+тот же путь явно. `ExtractParams` и `_fallbackRefreshes` не тронуты — это следующий срез.
+
+**4c.3a evidence.** `nextorm.core.tests` 4501/0/0 (минус 25 recipe-тестов); `nextorm.sqlite.tests`
+2413/0/1 (минус два recipe-теста после переписывания characterization); postgres 2021/0/0,
+sqlserver 2096/0/0 (8 not run), mysql 1220/0/0, clickhouse 1444/0/0, mariadb 1031/0/0; live SQLite
+136/136; extensions 160/0/1; live extensions 28/28. Warm allocations: A3 3 152, W2 4 080, G1 5 312,
+P1 6 320 — без изменений. Cache memory 254 992 B / 18 090 tokens — без изменений. Cold miss
+(два прогона): Except/Intersect 12.78–12.86 KB, RecursiveCte 22.84–22.98, Cte 23.80–23.88 — в
+baseline; эти arm'ы всё равно не строили recipe (`HasSupportedShape` отвергает CTE/UNION/paging),
+поэтому удаление не меняет их miss-аллокации.
 
 **4c.3b. Вывод `ExtractParams` из hit-пути.** Требует закрыть (1)–(5): source-дескриптор для
 component/folded/range значений либо явный отказ публиковать такие планы (hit без слота

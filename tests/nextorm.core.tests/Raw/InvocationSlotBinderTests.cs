@@ -55,7 +55,7 @@ public class InvocationSlotBinderTests
     [Fact]
     public void CaptureSlots_ShouldRecordTheFullClosurePathAndParameterName()
     {
-        using var ctx = new NextORM.Core.Tests.ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new NextORM.Core.Tests.BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
@@ -82,7 +82,7 @@ public class InvocationSlotBinderTests
     [Fact]
     public void Probe_ShouldCarryLiveHandlesWithoutMaterializingCaptures()
     {
-        using var ctx = new NextORM.Core.Tests.ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new NextORM.Core.Tests.BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
@@ -102,7 +102,7 @@ public class InvocationSlotBinderTests
     [Fact]
     public void RawHit_ShouldBindTheCurrentValueFromTheAnalysisHandle()
     {
-        using var ctx = new NextORM.Core.Tests.ParamRefreshRecipeTests.RecipeTestContext();
+        using var ctx = new NextORM.Core.Tests.BinderTestContext();
         var entity = ctx.From<BinderEntity>();
         _ = entity;
         ctx.PurgeQueryCache();
@@ -113,7 +113,6 @@ public class InvocationSlotBinderTests
         Expression<Func<BinderEntity, bool>> condition = x => x.Id > holder.Value;
 
         var binderHits = InvocationSlotBinder.BindHits;
-        var recipeHits = ParamRefreshRecipe.FastBindHits;
         var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
             CapturedCommand(ctx, condition), false, true, CancellationToken.None);
         first.Values.Should().Equal([1]);
@@ -129,7 +128,7 @@ public class InvocationSlotBinderTests
         holder.Reads.Should().Be(1, "the captured member is evaluated exactly once");
         InvocationSlotBinder.BindHits.Should().Be(binderHits + 1,
             "the verified raw hit binds from the analysis handles");
-        ParamRefreshRecipe.FastBindHits.Should().Be(recipeHits + 1,
+        InvocationSlotBinder.BindHits.Should().Be(binderHits + 1,
             "the raw binder counts as the fast compiled-reader path, not a full refresh");
     }
 }

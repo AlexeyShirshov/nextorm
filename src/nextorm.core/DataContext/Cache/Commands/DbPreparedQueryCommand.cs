@@ -9,7 +9,7 @@ namespace NextORM.Core;
 /// <summary>
 /// Prepared query command backed by an ADO.NET <see cref="System.Data.IDataRecord"/> reader.
 /// <para>
-/// Immutable preparation data (mapper, reader behavior, SQL text, parameter flags, refresh recipe and
+/// Immutable preparation data (mapper, reader behavior, SQL text, parameter flags, refresh state and
 /// the planned batch) lives on this object. Everything that depends on the connection an execution
 /// runs on lives in a <see cref="CommandState"/> held by a weak table keyed on that
 /// connection, so one prepared command can be executed concurrently through contexts on distinct
@@ -64,7 +64,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     /// <summary>
     /// The plan's command-shaped diagnostic view: SQL text, timeout and connection-free parameter
     /// descriptors. It is never executed and never attached to a connection; SQL-generation tests and
-    /// the guarded refresh recipe read it. Execution always runs a per-connection command.
+    /// the ExtractParams fallback read it. Execution always runs a per-connection command.
     /// </summary>
     internal DbCommand DbCommand => _diagnosticCommand ?? _planCommand;
 
@@ -114,17 +114,10 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     internal EntityAccessRequirements.Grant? InvocationGrant { get; set; }
 
     /// <summary>
-    /// The immutable guarded parameter-refresh recipe for this plan, or <see langword="null"/> when the
-    /// plan does not support the scalar subset and the original <c>ExtractParams</c> refresh path must be
-    /// used.
-    /// </summary>
-    internal ParamRefreshRecipe? ParamRecipe { get; private set; }
-
-    /// <summary>
     /// The immutable capture-slot binder for this plan's prepared IR key, or <see langword="null"/>
     /// when the publication did not record provable slots. A hit whose probe still owns the live
-    /// receivers binds through it instead of the guarded refresh recipe; the recipe remains the
-    /// fallback. The binder is built lazily on the first hit, so a cold miss never compiles readers.
+    /// receivers binds through it instead of the ExtractParams fallback; that fallback remains the
+    /// last resort. The binder is built lazily on the first hit, so a cold miss never compiles readers.
     /// </summary>
     internal InvocationSlotBinder? ParamBinder => Volatile.Read(ref _paramBinder);
 
@@ -250,13 +243,6 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     }
 
     /// <summary>
-    /// Sets the immutable parameter-refresh recipe. Called exactly once, by the planner at plan
-    /// construction; the characterization tests use the same seam to install an intentionally
-    /// incompatible recipe and prove the mismatch-safe fallback.
-    /// </summary>
-    internal void SetParamRecipe(ParamRefreshRecipe? recipe) => ParamRecipe = recipe;
-
-    /// <summary>
     /// Sets the immutable capture-slot binder directly. The production path uses
     /// <see cref="SetPreparedCaptures"/> and builds lazily; the characterization tests use this seam to
     /// disable the binder and keep a hit on the recipe contract.
@@ -283,7 +269,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
 
     /// <summary>
     /// Returns this plan's slot binder, building it on the first hit. <see langword="false"/> means the
-    /// plan has no provable slots and the guarded refresh recipe must bind.
+    /// plan has no provable slots and the ExtractParams fallback must bind.
     /// </summary>
     internal bool TryGetParamBinder(out InvocationSlotBinder? binder)
     {
