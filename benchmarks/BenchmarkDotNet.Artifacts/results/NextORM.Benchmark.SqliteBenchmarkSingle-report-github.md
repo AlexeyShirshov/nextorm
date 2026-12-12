@@ -1,7 +1,7 @@
 ```
 
 BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-AMD EPYC 9V74 3.69GHz, 1 CPU, 4 logical and 2 physical cores
+Intel Xeon 6973P-C 3.63GHz, 1 CPU, 4 logical and 2 physical cores
 .NET SDK 11.0.101
   [Host] : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
 
@@ -9,12 +9,12 @@ Job=ShortRun  Toolchain=InProcessEmitToolchain  IterationCount=3
 LaunchCount=1  WarmupCount=3  
 
 ```
-| Method                           | Mean      | Error      | StdDev   | Ratio | RatioSD | Gen0    | Gen1   | Allocated | Alloc Ratio |
-|--------------------------------- |----------:|-----------:|---------:|------:|--------:|--------:|-------:|----------:|------------:|
-| Nextorm_Prepared_SingleOrDefault |  90.41 μs |   9.262 μs | 0.508 μs |  1.00 |    0.01 |  0.4883 |      - |   8.28 KB |        1.00 |
-| Dapper_SingleOrDefault           | 116.43 μs |   4.669 μs | 0.256 μs |  1.29 |    0.01 |  0.9766 |      - |  16.04 KB |        1.94 |
-| Nextorm_Cached_SingleOrDefault   | 132.43 μs |  11.272 μs | 0.618 μs |  1.46 |    0.01 |  2.9297 |      - |   51.1 KB |        6.17 |
-| Linq2Db_Compiled_SingleOrDefault | 210.63 μs |  31.527 μs | 1.728 μs |  2.33 |    0.02 |  9.7656 |      - | 159.77 KB |       19.29 |
-| EFCore_Compiled_SingleOrDefault  | 242.43 μs |  23.395 μs | 1.282 μs |  2.68 |    0.02 |  4.6387 | 2.1973 |  76.02 KB |        9.18 |
-| Linq2Db_SingleOrDefault          | 326.50 μs |   8.522 μs | 0.467 μs |  3.61 |    0.02 | 11.7188 |      - | 192.96 KB |       23.30 |
-| EFCore_SingleOrDefault           | 402.72 μs | 159.420 μs | 8.738 μs |  4.45 |    0.09 |  7.8125 | 3.9063 | 144.95 KB |       17.50 |
+| Method                           | Mean      | Error      | StdDev    | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio |
+|--------------------------------- |----------:|-----------:|----------:|------:|--------:|-------:|-------:|----------:|------------:|
+| Nextorm_Prepared_SingleOrDefault |  36.23 μs |   7.908 μs |  0.433 μs |  1.00 |    0.01 | 0.0610 |      - |   8.28 KB |        1.00 |
+| Dapper_SingleOrDefault           |  57.74 μs |  42.854 μs |  2.349 μs |  1.59 |    0.06 | 0.1831 |      - |  16.04 KB |        1.94 |
+| Nextorm_Cached_SingleOrDefault   |  68.64 μs |  14.189 μs |  0.778 μs |  1.89 |    0.03 | 0.4883 |      - |  51.41 KB |        6.21 |
+| Linq2Db_Compiled_SingleOrDefault | 137.75 μs |  28.956 μs |  1.587 μs |  3.80 |    0.05 | 1.9531 |      - | 159.77 KB |       19.29 |
+| Linq2Db_SingleOrDefault          | 183.36 μs |  96.445 μs |  5.286 μs |  5.06 |    0.14 | 2.1973 |      - | 192.96 KB |       23.30 |
+| EFCore_Compiled_SingleOrDefault  | 200.10 μs | 200.317 μs | 10.980 μs |  5.52 |    0.27 | 0.7324 | 0.4883 |  76.02 KB |        9.18 |
+| EFCore_SingleOrDefault           | 266.43 μs |   7.337 μs |  0.402 μs |  7.36 |    0.08 | 0.9766 |      - | 144.96 KB |       17.50 |
