@@ -1468,7 +1468,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                     && preparedCaptures is { Length: > 0 }
                     && InvocationSlotBinder.AreProvable(@params!, compiledQuery.DbCommandParams))
                 {
-                    compiledQuery.SetPreparedCaptures(preparedCaptures);
+                    compiledQuery.SetPreparedCaptures(preparedCaptures, @params);
                 }
 
                 var (storedKey, holder) = QueryPlanStore.Set(_contextType, cacheVersion, compiledQuery, out var published);

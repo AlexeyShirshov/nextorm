@@ -26,7 +26,14 @@ namespace NextORM.Core;
 /// </remarks>
 internal sealed class InvocationSlotBinder
 {
+    /// <summary>
+    /// One compiled parameter slot that does not come from a captured closure: a stable value fixed by
+    /// the query shape, or a runtime placeholder whose value the invocation supplies.
+    /// </summary>
+    internal readonly record struct FixedSlot(bool IsFixed, object? Value);
+
     private readonly Group[] _groups;
+    private readonly FixedValue[] _fixedValues;
     private readonly int _handleCount;
     private readonly int _parameterCount;
 
@@ -48,12 +55,15 @@ internal sealed class InvocationSlotBinder
         Volatile.Write(ref _bindRejected, 0);
     }
 
-    private InvocationSlotBinder(Group[] groups, int handleCount, int parameterCount)
+    private InvocationSlotBinder(Group[] groups, FixedValue[] fixedValues, int handleCount, int parameterCount)
     {
         _groups = groups;
+        _fixedValues = fixedValues;
         _handleCount = handleCount;
         _parameterCount = parameterCount;
     }
+
+    private readonly record struct FixedValue(int Index, object? Value);
 
     /// <summary>The number of probe handles this binder consumes, in canonical occurrence order.</summary>
     internal int HandleCount => _handleCount;
@@ -83,13 +93,13 @@ internal sealed class InvocationSlotBinder
         for (var i = 0; i < parameters.Count; i++)
         {
             var parameter = parameters[i];
-            // The same subset the guarded refresh recipe supports: a plain captured scalar. A stable
-            // value, a converter, a runtime placeholder or an unkeyed value is not re-read here.
+            // A plain captured scalar, a stable value fixed by the shape, or a runtime placeholder.
+            // A converter or an unkeyed value-list element cannot be re-read from a closure slot.
             if (!string.Equals(parameter.Name, dbCommandParams[i].ParameterName, StringComparison.Ordinal)
-                || parameter.Stable
                 || parameter.HasConversion
-                || parameter.CapturedKey is null
-                || NormParam.IsName(parameter.Name))
+                || (!parameter.Stable
+                    && !NormParam.IsName(parameter.Name)
+                    && parameter.CapturedKey is null))
             {
                 return false;
             }
@@ -103,6 +113,33 @@ internal sealed class InvocationSlotBinder
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Builds the per-parameter fixed slots for a miss-time descriptor list: a stable parameter keeps
+    /// its shape-determined value, a runtime placeholder is left for the invocation binder. Returns
+    /// <see langword="null"/> when every parameter comes from a capture (the common path), so no array
+    /// is allocated.
+    /// </summary>
+    internal static FixedSlot[]? BuildFixedSlots(IReadOnlyList<Parameter> parameters)
+    {
+        FixedSlot[]? slots = null;
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            var parameter = parameters[i];
+            FixedSlot slot;
+            if (NormParam.IsName(parameter.Name))
+                slot = new FixedSlot(true, DBNull.Value);
+            else if (parameter.Stable)
+                slot = new FixedSlot(true, parameter.Value ?? DBNull.Value);
+            else
+                continue;
+
+            slots ??= new FixedSlot[parameters.Count];
+            slots[i] = slot;
+        }
+
+        return slots;
     }
 
     /// <summary>
@@ -120,7 +157,7 @@ internal sealed class InvocationSlotBinder
         if (dbCommandParams is null || parameters is null || !AreProvable(parameters, dbCommandParams))
             return null;
 
-        return TryBuild(captures, dbCommandParams);
+        return TryBuild(captures, dbCommandParams, BuildFixedSlots(parameters));
     }
 
     /// <summary>
@@ -128,15 +165,35 @@ internal sealed class InvocationSlotBinder
     /// <see cref="AreProvable"/>. The prepared hit uses this on its first bind, so a cold miss never
     /// compiles readers.
     /// </summary>
-    internal static InvocationSlotBinder? TryCreate(ShapeCapture[] captures, DbParameterCollection dbCommandParams)
-        => TryBuild(captures, dbCommandParams);
+    internal static InvocationSlotBinder? TryCreate(
+        ShapeCapture[] captures, DbParameterCollection dbCommandParams, FixedSlot[]? fixedSlots)
+        => TryBuild(captures, dbCommandParams, fixedSlots);
 
-    private static InvocationSlotBinder? TryBuild(ShapeCapture[] captures, DbParameterCollection dbCommandParams)
+    private static InvocationSlotBinder? TryBuild(
+        ShapeCapture[] captures, DbParameterCollection dbCommandParams, FixedSlot[]? fixedSlots)
     {
-        if (captures is not { Length: > 0 })
-            return CreateForNoCaptures(dbCommandParams);
-
         var parameterCount = dbCommandParams.Count;
+        if (fixedSlots is not null && fixedSlots.Length != parameterCount)
+            return null;
+
+        if (captures is not { Length: > 0 })
+        {
+            if (parameterCount == 0)
+                return new InvocationSlotBinder([], [], 0, 0);
+            if (fixedSlots is null)
+                return null;
+
+            var allFixed = new List<FixedValue>(parameterCount);
+            for (var i = 0; i < parameterCount; i++)
+            {
+                if (!fixedSlots[i].IsFixed)
+                    return null;
+                allFixed.Add(new FixedValue(i, fixedSlots[i].Value));
+            }
+
+            return new InvocationSlotBinder([], [.. allFixed], 0, parameterCount);
+        }
+
         var parameterIndex = new Dictionary<string, int>(parameterCount, StringComparer.Ordinal);
         for (var i = 0; i < parameterCount; i++)
         {
@@ -144,11 +201,18 @@ internal sealed class InvocationSlotBinder
                 return null;
         }
 
+        var explained = new bool[parameterCount];
         var groups = new List<Group>(Math.Min(captures.Length, parameterCount));
         var byName = new Dictionary<string, int>(captures.Length, StringComparer.Ordinal);
         for (var captureIndex = 0; captureIndex < captures.Length; captureIndex++)
         {
             var capture = captures[captureIndex];
+            if (!parameterIndex.TryGetValue(capture.Name, out var index) || explained[index])
+                return null;
+            if (fixedSlots is not null && fixedSlots[index].IsFixed)
+                return null;
+
+            explained[index] = true;
             if (byName.TryGetValue(capture.Name, out var groupIndex))
             {
                 var group = groups[groupIndex];
@@ -164,31 +228,33 @@ internal sealed class InvocationSlotBinder
             groups.Add(new Group(capture, captureIndex));
         }
 
-        // Every capture slot must name exactly one compiled parameter and every parameter must be
-        // explained by exactly one slot (a duplicate name is ambiguous and keeps the fallback).
-        if (groups.Count != parameterCount)
-            return null;
+        // Every capture slot must name exactly one compiled parameter; every remaining parameter must be
+        // a fixed slot (stable value or runtime placeholder).
+        var fixedValues = new List<FixedValue>();
+        for (var i = 0; i < parameterCount; i++)
+        {
+            if (explained[i])
+                continue;
+            if (fixedSlots is null || !fixedSlots[i].IsFixed)
+                return null;
+            fixedValues.Add(new FixedValue(i, fixedSlots[i].Value));
+        }
 
-        var used = new bool[parameterCount];
         foreach (var group in groups)
         {
-            if (!parameterIndex.TryGetValue(group.Capture.Name, out var index) || used[index])
-                return null;
-
-            used[index] = true;
-            group.ParameterIndex = index;
+            group.ParameterIndex = parameterIndex[group.Capture.Name];
             group.Reader = CompileReader(group.Capture);
             if (group.Reader is null)
                 return null;
         }
 
-        return new InvocationSlotBinder(groups.ToArray(), captures.Length, parameterCount);
+        return new InvocationSlotBinder(groups.ToArray(), [.. fixedValues], captures.Length, parameterCount);
     }
 
     private static InvocationSlotBinder? CreateForNoCaptures(DbParameterCollection? dbCommandParams)
         => dbCommandParams is null
             ? null
-            : dbCommandParams.Count == 0 ? new InvocationSlotBinder([], 0, 0) : null;
+            : dbCommandParams.Count == 0 ? new InvocationSlotBinder([], [], 0, 0) : null;
 
     /// <summary>
     /// Reads every capture slot exactly once from its live closure and writes the values into the
@@ -234,6 +300,9 @@ internal sealed class InvocationSlotBinder
 
         foreach (var group in _groups)
             values[group.ParameterIndex] = group.Reader!(values[group.ParameterIndex]) ?? DBNull.Value;
+
+        foreach (var fixedValue in _fixedValues)
+            values[fixedValue.Index] = fixedValue.Value;
 
         Interlocked.Increment(ref _bindHits);
         ParamRefreshRecipe.RecordFastBind();

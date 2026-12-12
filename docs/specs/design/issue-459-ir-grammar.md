@@ -1,7 +1,7 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
-**Статус:** 4c.1 (IR-backed `PreparedPlanComparer`, удаление legacy-фолбэка `QueryPlan`) — реализован.
-Следующий срез — 4c.2 (тотальный prepared-binder); 3d закрыт.
+**Статус:** 4c.2a (prepared-binder: stable/runtime-параметры) — реализован.
+Следующий срез — 4c.2b (converter/unkeyed value list), затем 4c.3 (удаление recipe/ExtractParams).
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -195,7 +195,8 @@ IR пишет эту структуру в поток: member-symbol + owner typ
 | 4b.5 | SQL из IR: paging, per-parent roots, LIMIT BY / DISTINCT ON / ARRAY JOIN | реализован |
 | 4b.6 | SQL из IR: встроенные query-корни DML (predicate, joined update/delete, insert-select source) | реализован |
 | 4c.1 | IR-backed `PreparedPlanComparer`; удаление legacy-фолбэка `QueryPlan` (3d) | реализован |
-| 4c.2 | тотальный prepared-binder: stable/runtime/duplicate/converter параметры | следующий |
+| 4c.2a | prepared-binder: stable + runtime-параметры | реализован |
+| 4c.2b | prepared-binder: converter + unkeyed value list | следующий |
 | 4c.3 | удаление `ParamRefreshRecipe`/`ExtractParams` и fallback-счётчиков | — |
 | 4c.4 | удаление `QueryPreparer` part-hash'ей и старого `MakeSelect(command)`-overload | — |
 
@@ -395,17 +396,20 @@ Cte 23.89 — в baseline-диапазонах. Native-маршрут comparer �
 BC: `QueryPlanEqualityComparer`/`GetQueryPlanEqualityComparer()` удалены, `*REMOVED*` внесены в
 `PublicAPI.Unshipped.txt`; новый `PreparedPlanComparer`/`GetPreparedPlanComparer()` добавлены.
 
-**4c.2. Тотальный prepared-binder.** `InvocationSlotBinder.AreProvable` расширяется на:
-- `Stable` — значение фиксировано формой; binder пишет сохранённое miss-time значение, не читая
-  closure (стабильные параметры не входят в `DbCommandParams`-refresh, но должны остаться
-  согласованными);
-- runtime placeholder (`NormParam.IsName`) — значение приходит из invocation, binder его не трогает;
-- duplicate names — сопоставление по позиции occurrence, а не по имени;
+**4c.2a. Prepared-binder: stable + runtime — реализован.** `AreProvable` больше не отвергает
+`Stable` и runtime placeholder (`NormParam.IsName`): stable-слот получает miss-time значение,
+runtime-слот пишется как `DBNull` и перезаписывается `BindRuntimeParameters` из invocation.
+`InvocationSlotBinder.FixedSlot`/`BuildFixedSlots` строят fixed-массив только при наличии таких
+параметров (общий путь не аллоцирует), `SetPreparedCaptures(captures, parameters)` сохраняет его на
+план. Тесты `PreparedSlotBinderTests`: captured+stable (`new DateTime(...)`) и captured+runtime —
+оба hit'а идут через binder, `FallbackRefreshes=0`.
+
+**4c.2b. Prepared-binder: converter + unkeyed value list — следующий.**
 - `HasConversion` — capture-slot получает compiled normalization (`converter`/`DurationStorage`),
   записанный на miss; binder применяет её к прочитанному closure-значению.
 - unkeyed value list — capture-slot хранит фабрику N значений из одного captured-массива; binder
   раскрывает её в N позиций.
-После расширения `PreparedSlotRejects`/`FallbackRefreshes` на normal/raw hit-корпусе должны быть
+После 4c.2b `PreparedSlotRejects`/`FallbackRefreshes` на normal/raw hit-корпусе должны быть
 нулевыми; memoized-key без свежего probe либо получает probe при lookup, либо отвергается.
 
 **4c.3. Удаление recipe/ExtractParams.** Удаляются `ParamRefreshRecipe`, `ExtractParams`,

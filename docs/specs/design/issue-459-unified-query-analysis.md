@@ -457,8 +457,8 @@ Phase 1 закрывает только native-часть AC; тикет ост�
 Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — `ba5521de`, phase 2d — `fb61fea0`,
 phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase 4a — `9610e950`,
 phase 4b.0 — `4d72b61c`, phase 4b.1 — `c828f187`, phase 4b.2 — `8cb6b13c`, phase 4b.3 — `0a817915`,
-phase 4b.4 — `3847ac36`, phase 4b.5 — `18b24cca`, phase 4b.6 — `62271d3f`, phase 4c.1 — текущий
-коммит. Тикет #459 остаётся открытым.
+phase 4b.4 — `3847ac36`, phase 4b.5 — `18b24cca`, phase 4b.6 — `62271d3f`, phase 4c.1 — `eca7ed90`,
+phase 4c.2a — текущий коммит. Тикет #459 остаётся открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
@@ -867,3 +867,12 @@ phase 4b.4 — `3847ac36`, phase 4b.5 — `18b24cca`, phase 4b.6 — `62271d3f`,
   comparer'а дало −136 B на A3. Cache memory: 254 992 B (2 549.9 B/plan) против 256 168 B.
   Cold miss: Except/Intersect 12.74 KB, RecursiveCte 22.93, Cte 23.89 — в baseline-диапазонах.
   Native-маршрут comparer не использует, A/B не перемерялся.
+- **Phase 4c.2a — prepared-binder: stable/runtime:** `InvocationSlotBinder.AreProvable` принимает
+  `Stable` и runtime placeholder; stable-слот получает miss-time значение, runtime-слот пишется как
+  `DBNull` и перезаписывается invocation'ом. `FixedSlot`/`BuildFixedSlots` не аллоцируют на общем
+  пути (массив только при наличии fixed-параметров), `SetPreparedCaptures` сохраняет их на план.
+  Новые тесты `PreparedSlotBinderTests`: captured+stable (folded `DateTime`) и captured+runtime —
+  оба hit'а через binder, `FallbackRefreshes=0`. Суиты: core 4523/0/0; остальные провайдеры как в
+  4c.1; live SQLite 125/125; extensions 160/0/1; live extensions 28/28. Warm allocations и cache
+  memory не изменились относительно 4c.1 (A3 3 152, W2 4 080, G1 5 312, P1 6 320; 254 992 B).
+  Cold miss: Except/Intersect 12.76 KB, RecursiveCte 22.79, Cte 23.90 — в baseline-диапазонах.

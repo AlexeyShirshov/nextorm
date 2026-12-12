@@ -15,6 +15,7 @@ public class PreparedSlotBinderTests
     private sealed class BinderEntity
     {
         public int Id { get; set; }
+        public DateTime Created { get; set; }
     }
 
     private sealed class CountingHolder
@@ -83,6 +84,71 @@ public class PreparedSlotBinderTests
         InvocationSlotBinder.BindHits.Should().Be(1);
         ParamRefreshRecipe.FastBindHits.Should().Be(1,
             "the slot binder counts as the fast compiled-reader path");
+    }
+
+    [Fact]
+    public void PreparedIrHit_ShouldBindCapturedAndStableParametersTogether()
+    {
+        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        QueryPlanner.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
+        ParamRefreshRecipe.ResetCounters();
+
+        static Expression<Func<BinderEntity, bool>> Condition(CountingHolder holder)
+            => x => x.Id > holder.Value && x.Created > new DateTime(2020, 1, 1);
+
+        static QueryCommand<int> Command(IDataContext context, CountingHolder holder)
+            => CapturedCommand(context, Condition(holder));
+
+        var firstHolder = new CountingHolder { Value = 1 };
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            Command(ctx, firstHolder), false, true, CancellationToken.None);
+        first.Values.Should().Equal([1, new DateTime(2020, 1, 1)]);
+
+        var secondHolder = new CountingHolder { Value = 2 };
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            Command(ctx, secondHolder), false, true, CancellationToken.None);
+
+        second.Values.Should().Equal([2, new DateTime(2020, 1, 1)],
+            "the captured slot refreshes while the stable folded value is written unchanged");
+        QueryPlanner.PreparedSlotBinds.Should().Be(1);
+        QueryPlanner.PreparedSlotRejects.Should().Be(0);
+        QueryPlanner.FallbackRefreshes.Should().Be(0, "a stable parameter no longer forces the recipe fallback");
+        InvocationSlotBinder.BindHits.Should().Be(1);
+    }
+
+    [Fact]
+    public void PreparedIrHit_ShouldLeaveRuntimePlaceholdersForTheInvocation()
+    {
+        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        QueryPlanner.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
+        ParamRefreshRecipe.ResetCounters();
+
+        static Expression<Func<BinderEntity, bool>> Condition(CountingHolder holder)
+            => x => x.Id > holder.Value && x.Id < SqlFunctions.Parameter<int>(0);
+
+        static QueryCommand<int> Command(IDataContext context, CountingHolder holder)
+            => CapturedCommand(context, Condition(holder));
+
+        var firstHolder = new CountingHolder { Value = 1 };
+        _ = ctx.GetPreparedQueryCommand(Command(ctx, firstHolder), false, true, CancellationToken.None);
+
+        var secondHolder = new CountingHolder { Value = 2 };
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            Command(ctx, secondHolder), false, true, CancellationToken.None);
+
+        second.Values![0].Should().Be(2, "the captured slot refreshes");
+        second.Values![1].Should().Be(DBNull.Value,
+            "the runtime placeholder is bound by the invocation, not by the cached binder");
+        QueryPlanner.PreparedSlotBinds.Should().Be(1);
+        QueryPlanner.FallbackRefreshes.Should().Be(0, "a runtime placeholder no longer forces the recipe fallback");
     }
 
     [Fact]
