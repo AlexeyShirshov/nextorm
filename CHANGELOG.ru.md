@@ -1,5 +1,103 @@
 # Журнал релизов
 
+## 1.1.6
+
+В Nextorm 1.1.6 добавлены нативный LINQ-провайдер, подготовленный fan-out
+запросов `AcrossBuckets()`, движковое приведение типов `OfType`/`Cast`,
+явное порядковое сравнение строк при сортировке для каждого запроса,
+трансляция порядкового поиска для SQLite и объявленные выражения `DEFAULT`
+столбцов в контракте отображения. Пакеты предназначены для .NET 10 и .NET 11.
+
+### Изменено
+
+- **`SqlServerFunctions.current_timezone_id()` теперь возвращает `string?`
+  (breaking).** T-SQL `CURRENT_TIMEZONE_ID()` возвращает имя часового пояса,
+  поэтому хелпер больше не объявляется как `int?`; обновите код, читающий его
+  как целое число
+  ([#503](https://github.com/AlexeyShirshov/nextorm/issues/503)).
+
+### Добавлено
+
+- **Нативный LINQ-провайдер.** Вызовите `AsQueryable()` на замапленном
+  билдере и выполняйте запросы через стандартные операторы `Queryable`:
+  `Where`, `Select`, `Distinct`, `OrderBy`/`ThenBy` (в обе стороны),
+  `Skip`/`Take` (включая `Range`), `Count`/`LongCount`, семейства
+  `First`/`Single` и упорядоченные `Last`/`ElementAt`, соединения и
+  группировку (`GroupJoin`, `SelectMany`, `DefaultIfEmpty`), а также
+  `CountBy`/`DistinctBy`. Перечисление выполняет команду запроса NextORM;
+  неподдерживаемые формы отклоняются, а не откатываются к LINQ to Objects.
+  Отношения `LoadWith` и прямые слоты коллекций учитываются через провайдер.
+  См. [Проекции через `IQueryable`](docs/ru/guide/02-projections.md)
+  ([#20](https://github.com/AlexeyShirshov/nextorm/issues/20),
+  [#515](https://github.com/AlexeyShirshov/nextorm/issues/515)).
+- **Подготовленный fan-out `AcrossBuckets`.** `PrepareBuffered()` фиксирует
+  форму запроса и упорядоченный набор бакетов; выполняйте дескриптор через
+  любой контекст с совместимым провайдером и эквивалентным отображением.
+  `ToArray`, `Any`, `Count`, `First`/`Single` и `AsAsyncEnumerable` работают
+  по каждому бакету в синхронной и асинхронной формах. См.
+  [Подготовьте fan-out один раз](docs/ru/guide/35-sharding-and-horizontal-partitioning.md)
+  ([#513](https://github.com/AlexeyShirshov/nextorm/issues/513)).
+- **Приведение типов `OfType`/`Cast` на движке.** `OfType<TResult>()` и
+  `Cast<TResult>()` на билдерах и `QueryCommand<TResult>` (нативные LINQ
+  `Queryable.OfType`/`Queryable.Cast` отображаются на них) переинтерпретируют
+  статически объявленный тип элемента: выбор того же типа и расширяющие
+  приведения выполняются через исходный запрос, `OfType` сохраняет ровно
+  non-NULL элементы, приводимые к целевому типу, а `Cast` сохраняет `NULL`
+  для целевых типов, которые его допускают. Сужение к производному типу
+  отклоняется, поскольку отображение не несёт метаданных дискриминатора. См.
+  [Выбор через `OfType`/`Cast`](docs/ru/guide/32-inheritance-and-derived-entities.md)
+  ([#514](https://github.com/AlexeyShirshov/nextorm/issues/514)).
+- **Порядковое сравнение строк при сортировке для каждого запроса.**
+  `OrderBy`/`ThenBy` (и формы с направлением, по индексу и оконные) принимают
+  `SortComparison.Ordinal` или `SortComparison.OrdinalIgnoreCase` для каждого
+  ключа независимо от collation столбца; провайдеры без поддержки порядкового
+  сравнения отклоняют явное сравнение, а не игнорируют его. См.
+  [Сравнение строк для ключей сортировки](docs/ru/guide/06-sorting-and-paging.md)
+  ([#500](https://github.com/AlexeyShirshov/nextorm/issues/500)).
+- **Трансляция порядкового поиска для SQLite.** Регистрозависимые
+  `Contains`/`StartsWith`/`EndsWith` с `StringComparison.Ordinal` теперь
+  транслируются через `instr`/`substr` вместо отклонения и остаются
+  чувствительными к регистру, а `%`, `_` и `\` трактуются буквально. См.
+  [Строковые функции](docs/ru/scalar-functions/01-string-functions.md)
+  ([#499](https://github.com/AlexeyShirshov/nextorm/issues/499)).
+- **Объявленные выражения `DEFAULT` столбцов в метаданных отображения.**
+  `[ColumnDefault("...")]` или fluent `.ColumnDefault("...")` записывает
+  объявленное SQL-значение по умолчанию как
+  `IPropertyMetadata.DefaultExpression` (`null`, если не объявлено, поэтому
+  явный `DEFAULT NULL` остаётся различимым). Nextorm не генерирует DDL, а
+  поведение вставки не изменяется. См.
+  [Оператор insert](docs/ru/guide/17-insert-statement.md)
+  ([#516](https://github.com/AlexeyShirshov/nextorm/issues/516)).
+
+### Исправлено
+
+- **`Except` поверх привязанных нетипизированных запросов с `@in` в операнде.**
+  Правый операнд теперь рендерится в собственном реестре, поэтому `Where` с
+  подзапросом `@in` больше не падает с null reference
+  ([#498](https://github.com/AlexeyShirshov/nextorm/issues/498)).
+- **Повторная подготовка correlated `CrossJoin` на использованном контексте
+  (SQLite).** Повторная подготовка correlated `CrossJoin` поверх `json_each`
+  на уже использованном контексте больше не падает
+  ([#501](https://github.com/AlexeyShirshov/nextorm/issues/501)).
+- **Проекции single-column APPLY в PostgreSQL отклоняются при сборке
+  SQL** вместо рендера невалидного SQL для непривязываемой проекции
+  ([#504](https://github.com/AlexeyShirshov/nextorm/issues/504)).
+- **Вложенные захваченные члены в ключах `SelectGroup` отклоняются при
+  подготовке** в пакете extensions вместо падения при исполнении с
+  непривязанным параметром
+  ([#505](https://github.com/AlexeyShirshov/nextorm/issues/505)).
+- **Вызов захваченного делегата в проекциях отклоняется при подготовке**
+  вместо привязки непривязанного параметра
+  ([#506](https://github.com/AlexeyShirshov/nextorm/issues/506)).
+- **Зависящие от строки конструкторы `DateTime` в проекциях теперь
+  транслируются** вместо рендера невалидного SQL
+  ([#507](https://github.com/AlexeyShirshov/nextorm/issues/507)).
+- **Форма ARRAY JOIN на провайдерах File/Web отклоняется при исполнении**
+  вместо тихого исполнения без развёртки
+  ([#512](https://github.com/AlexeyShirshov/nextorm/issues/512)).
+
+[Изменения с 1.1.5](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.5...v1.1.6)
+
 ## 1.1.5
 
 В Nextorm 1.1.5 авторизация доступа к сущностям на основе перехватчиков заменена

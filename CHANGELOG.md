@@ -1,5 +1,100 @@
 # Release notes
 
+## 1.1.6
+
+Nextorm 1.1.6 adds a native LINQ provider, prepared fan-out of
+`AcrossBuckets()` queries, engine `OfType`/`Cast` type selection, per-query
+ordinal string ordering, SQLite ordinal search translation, and declared
+column `DEFAULT` expressions in the mapping contract. Packages target
+.NET 10 and .NET 11.
+
+### Changed
+
+- **`SqlServerFunctions.current_timezone_id()` now returns `string?`
+  (breaking).** T-SQL `CURRENT_TIMEZONE_ID()` returns the time zone name, so
+  the helper is no longer declared `int?`; update code that reads it as an
+  integer ([#503](https://github.com/AlexeyShirshov/nextorm/issues/503)).
+
+### Added
+
+- **Native LINQ provider.** Call `AsQueryable()` on a mapped builder and query
+  through standard `Queryable` operators: `Where`, `Select`, `Distinct`,
+  `OrderBy`/`ThenBy` (both directions), `Skip`/`Take` (including `Range`),
+  `Count`/`LongCount`, `First`/`Single` and ordered `Last`/`ElementAt`
+  families, joins and grouping (`GroupJoin`, `SelectMany`, `DefaultIfEmpty`),
+  and `CountBy`/`DistinctBy`. Enumeration executes a NextORM query command;
+  unsupported shapes are refused instead of falling back to LINQ to Objects.
+  `LoadWith` relations and direct collection slots are honored through the
+  provider. See [Project through `IQueryable`](docs/guide/02-projections.md)
+  ([#20](https://github.com/AlexeyShirshov/nextorm/issues/20),
+  [#515](https://github.com/AlexeyShirshov/nextorm/issues/515)).
+- **Prepared `AcrossBuckets` fan-out.** `PrepareBuffered()` freezes the query
+  shape and the ordered bucket set; execute the handle through any context
+  with a compatible provider and equivalent mapping. `ToArray`, `Any`,
+  `Count`, `First`/`Single`, and `AsAsyncEnumerable` run per bucket, in sync
+  and async forms. See
+  [Prepare the fan-out once and reuse it](docs/guide/35-sharding-and-horizontal-partitioning.md)
+  ([#513](https://github.com/AlexeyShirshov/nextorm/issues/513)).
+- **`OfType`/`Cast` type selection on the engine.** `OfType<TResult>()` and
+  `Cast<TResult>()` on builders and `QueryCommand<TResult>` (with native LINQ
+  `Queryable.OfType`/`Queryable.Cast` mapping onto them) reinterpret the
+  statically declared element type: same-type and widening selections execute
+  through the source query, `OfType` keeps exactly the non-NULL assignable
+  elements, and `Cast` keeps NULLs for targets that accept them. Narrowing to
+  a derived type is refused because the mapping carries no
+  discriminator metadata. See
+  [Select with `OfType`/`Cast`](docs/guide/32-inheritance-and-derived-entities.md)
+  ([#514](https://github.com/AlexeyShirshov/nextorm/issues/514)).
+- **Per-query ordinal string comparison for ordering.**
+  `OrderBy`/`ThenBy` (and descending/index/window forms) accept
+  `SortComparison.Ordinal` or `SortComparison.OrdinalIgnoreCase` per key,
+  independent of the column collation; providers without ordinal support
+  refuse an explicit comparison instead of ignoring it. See
+  [String comparison for ordering keys](docs/guide/06-sorting-and-paging.md)
+  ([#500](https://github.com/AlexeyShirshov/nextorm/issues/500)).
+- **SQLite ordinal search translation.** Case-sensitive ordinal
+  `Contains`/`StartsWith`/`EndsWith` with `StringComparison.Ordinal` now
+  translate through `instr`/`substr` instead of being rejected, and stay
+  case-sensitive with `%`, `_`, and `\` treated literally. See
+  [String functions](docs/scalar-functions/01-string-functions.md)
+  ([#499](https://github.com/AlexeyShirshov/nextorm/issues/499)).
+- **Declared column `DEFAULT` expressions in mapping metadata.**
+  `[ColumnDefault("...")]` or fluent `.ColumnDefault("...")` records the
+  declared SQL default as `IPropertyMetadata.DefaultExpression` (`null` when
+  undeclared, so explicit `DEFAULT NULL` stays distinguishable). Nextorm
+  generates no DDL and insert behavior is unchanged. See
+  [Insert statement](docs/guide/17-insert-statement.md)
+  ([#516](https://github.com/AlexeyShirshov/nextorm/issues/516)).
+
+### Fixed
+
+- **`Except` over bound untyped queries with `@in` in an operand.** The right
+  operand now renders against its own registry, so a `Where` with an `@in`
+  subquery no longer fails with a null reference
+  ([#498](https://github.com/AlexeyShirshov/nextorm/issues/498)).
+- **Correlated `CrossJoin` re-preparation on a used context (SQLite).**
+  Re-preparing a correlated `CrossJoin` over `json_each` on an already-used
+  context no longer fails
+  ([#501](https://github.com/AlexeyShirshov/nextorm/issues/501)).
+- **PostgreSQL bare single-column APPLY projections are refused at SQL build**
+  instead of rendering invalid SQL for an unbindable projection
+  ([#504](https://github.com/AlexeyShirshov/nextorm/issues/504)).
+- **Nested captured members in `SelectGroup` keys are refused at
+  preparation** in the extensions package, instead of failing at execution
+  with an unbound parameter
+  ([#505](https://github.com/AlexeyShirshov/nextorm/issues/505)).
+- **Captured delegate invocation in projections is refused at preparation**,
+  instead of binding an unbound parameter
+  ([#506](https://github.com/AlexeyShirshov/nextorm/issues/506)).
+- **Row-dependent `DateTime` constructors in projections now translate**
+  instead of rendering invalid SQL
+  ([#507](https://github.com/AlexeyShirshov/nextorm/issues/507)).
+- **ARRAY JOIN form on File/Web providers is refused at execution** instead
+  of silently executing without expansion
+  ([#512](https://github.com/AlexeyShirshov/nextorm/issues/512)).
+
+[Changes since 1.1.5](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.5...v1.1.6)
+
 ## 1.1.5
 
 Nextorm 1.1.5 replaces interceptor-based entity access authorization with
