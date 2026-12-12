@@ -75,17 +75,39 @@ internal static class InValuesTranslator
         // are fixed for a cached plan and do not have to be re-extracted on every execution. A captured
         // collection is not: the plan key only sees its shape, not its current contents.
         var stableValues = InValues.IsStableValueExpression(valuesExp);
+        var source = ValueListBinding.TryCreateCapture(valuesExp);
+
+        // The hit binder expands one captured collection back into the parameter positions. The capture
+        // slot is the member chain the prepared-key walk records for the same source expression; a source
+        // it cannot describe (a method call, a static read) leaves the group unprovable.
+        var binding = useArray
+            ? stableValues
+                ? ValueListBinding.ForStableArray(arrayElementType, [.. nonNull])
+                : source is null ? null : ValueListBinding.ForArray(source, arrayElementType, nonNull.Count)
+            : !stableValues && nonNull.Count > 0 && source is not null
+                ? ValueListBinding.ForScalar(source)
+                : null;
+        var normalization = converter is null
+            ? null
+            : new ParameterNormalization(converter, elementType, null);
 
         if (visitor.IsParamMode)
         {
             visitor.Visit(columnExp);
 
             if (useArray)
-                AddMembershipArray(visitor, nonNull, arrayElementType, converter);
+                AddMembershipArray(visitor, nonNull, arrayElementType, converter, binding, normalization);
             else
             {
                 for (var i = 0; i < nonNull.Count; i++)
-                    visitor.Params.Add(new Parameter(visitor.ParameterProvider.GetParamName(), BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i])) { Stable = stableValues });
+                {
+                    visitor.Params.Add(new Parameter(visitor.ParameterProvider.GetParamName(), BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i]))
+                    {
+                        Stable = stableValues,
+                        ValueList = binding,
+                        Normalization = normalization,
+                    });
+                }
             }
 
             return;
@@ -114,7 +136,7 @@ internal static class InValuesTranslator
             if (useArray)
             {
                 inBuilder.Append(visitor.Kw(negated ? " <> all(" : " = any("));
-                visitor.EmitParameter(inBuilder, null, AddMembershipArray(visitor, nonNull, arrayElementType, converter));
+                visitor.EmitParameter(inBuilder, null, AddMembershipArray(visitor, nonNull, arrayElementType, converter, binding, normalization));
             }
             else
             {
@@ -122,7 +144,12 @@ internal static class InValuesTranslator
                 for (var i = 0; i < nonNull.Count; i++)
                 {
                     var paramName = visitor.ParameterProvider.GetParamName();
-                    var parameter = new Parameter(paramName, BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i])) { Stable = stableValues };
+                    var parameter = new Parameter(paramName, BaseExpressionVisitor.ConvertToProviderValue(converter, nonNull[i]))
+                    {
+                        Stable = stableValues,
+                        ValueList = binding,
+                        Normalization = normalization,
+                    };
                     visitor.Params.Add(parameter);
 
                     if (i > 0)
@@ -145,13 +172,23 @@ internal static class InValuesTranslator
         }
     }
 
-    private static Parameter AddMembershipArray(BaseExpressionVisitor visitor, List<object?> values, Type elementType, IPropertyValueConverter? converter)
+    private static Parameter AddMembershipArray(
+        BaseExpressionVisitor visitor,
+        List<object?> values,
+        Type elementType,
+        IPropertyValueConverter? converter,
+        ValueListBinding? binding,
+        ParameterNormalization? normalization)
     {
         var array = Array.CreateInstance(elementType, values.Count);
         for (var i = 0; i < values.Count; i++)
             array.SetValue(BaseExpressionVisitor.ConvertToProviderValue(converter, values[i]), i);
 
-        var parameter = new Parameter(visitor.ParameterProvider.GetParamName(), array);
+        var parameter = new Parameter(visitor.ParameterProvider.GetParamName(), array)
+        {
+            ValueList = binding,
+            Normalization = normalization,
+        };
         visitor.Params.Add(parameter);
         return parameter;
     }
@@ -202,6 +239,18 @@ internal static class InValuesTranslator
             converters[i] = MemberTranslator.ResolveConverter(visitor, components[i])?.Converter;
 
         var stableValues = InValues.IsStableValueExpression(valuesExp);
+        var componentTypes = elementType.GetGenericArguments();
+        var source = ValueListBinding.TryCreateCapture(valuesExp);
+        var binding = !stableValues && source is not null
+            ? ValueListBinding.ForTuple(source, arity, elementType)
+            : null;
+        var normalizations = new ParameterNormalization?[arity];
+        for (var i = 0; i < arity; i++)
+        {
+            normalizations[i] = converters[i] is { } componentConverter
+                ? new ParameterNormalization(componentConverter, componentTypes[i], null)
+                : null;
+        }
 
         if (visitor.IsParamMode)
         {
@@ -210,7 +259,7 @@ internal static class InValuesTranslator
             for (var i = 0; i < arity; i++)
                 visitor.Visit(components[i]);
 
-            AddTupleParameters(visitor, tuplePartition, converters, stableValues);
+            AddTupleParameters(visitor, tuplePartition, converters, stableValues, binding, normalizations);
             return;
         }
 
@@ -233,7 +282,7 @@ internal static class InValuesTranslator
 
             var cells = new string[arity];
             for (var i = 0; i < arity; i++)
-                cells[i] = AddTupleParameter(visitor, row[i], converters[i], stableValues);
+                cells[i] = AddTupleParameter(visitor, row[i], converters[i], stableValues, binding, normalizations[i]);
 
             rhsRows.Add(tupleRenderer.RenderConstructor(cells));
         }
@@ -271,7 +320,7 @@ internal static class InValuesTranslator
                 }
                 else
                 {
-                    var param = AddTupleParameter(visitor, row[i], converters[i], stableValues);
+                    var param = AddTupleParameter(visitor, row[i], converters[i], stableValues, binding, normalizations[i]);
                     parts[i] = lhs[i] + visitor.Kw(" is not null") + visitor.Kw(" and ") + lhs[i] + " = " + param;
                 }
             }
@@ -295,7 +344,13 @@ internal static class InValuesTranslator
     // Non-null rows first, then rows containing a null, in source order; within a row, component order,
     // skipping null cells (which have no parameter). This mirrors the render arm order exactly so the
     // parameter-only pass and the SQL pass bind the same positions.
-    private static void AddTupleParameters(BaseExpressionVisitor visitor, InValuesTuplePartition partition, IPropertyValueConverter?[] converters, bool stable)
+    private static void AddTupleParameters(
+        BaseExpressionVisitor visitor,
+        InValuesTuplePartition partition,
+        IPropertyValueConverter?[] converters,
+        bool stable,
+        ValueListBinding? binding,
+        ParameterNormalization?[] normalizations)
     {
         for (var pass = 0; pass < 2; pass++)
         {
@@ -308,16 +363,27 @@ internal static class InValuesTranslator
                 for (var i = 0; i < row.Length; i++)
                 {
                     if (row[i] is not null)
-                        AddTupleParameter(visitor, row[i], converters[i], stable);
+                        AddTupleParameter(visitor, row[i], converters[i], stable, binding, normalizations[i]);
                 }
             }
         }
     }
 
-    private static string AddTupleParameter(BaseExpressionVisitor visitor, object? value, IPropertyValueConverter? converter, bool stable)
+    private static string AddTupleParameter(
+        BaseExpressionVisitor visitor,
+        object? value,
+        IPropertyValueConverter? converter,
+        bool stable,
+        ValueListBinding? binding,
+        ParameterNormalization? normalization)
     {
         var paramName = visitor.ParameterProvider.GetParamName();
-        visitor.Params.Add(new Parameter(paramName, BaseExpressionVisitor.ConvertToProviderValue(converter, value)) { Stable = stable });
+        visitor.Params.Add(new Parameter(paramName, BaseExpressionVisitor.ConvertToProviderValue(converter, value))
+        {
+            Stable = stable,
+            ValueList = binding,
+            Normalization = normalization,
+        });
         return visitor.Dialect.MakeParam(paramName);
     }
 

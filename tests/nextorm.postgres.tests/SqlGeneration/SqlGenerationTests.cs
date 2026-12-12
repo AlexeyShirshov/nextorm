@@ -1253,6 +1253,66 @@ public class SqlGenerationTests
     }
 
     [Fact]
+    public void Contains_CapturedList_SameLengthValueChange_ShouldRebindThroughTheSlotBinder()
+    {
+        using var ctx = PostgresTestContext.Create();
+        ctx.PurgeQueryCache();
+        var e = ctx.From<IComplexEntity>();
+        var values = new List<long> { 1, 2 };
+
+        QueryPlanner.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
+        ParamRefreshRecipe.ResetCounters();
+
+        var first = (BoundQueryInvocation<long>)ctx.GetPreparedQueryCommand(
+            e.Where(x => values.Contains(x.Id)).Select(x => x.Id), false, true, CancellationToken.None);
+        first.Values!.Should().ContainSingle().Subject.Should().BeOfType<long[]>()
+            .Which.Should().Equal(1L, 2L);
+
+        // Same length => same shape hash => same plan; the current elements must be re-read and packed
+        // into a fresh provider array by the hit binder.
+        values.Clear();
+        values.Add(3);
+        values.Add(4);
+        var second = (BoundQueryInvocation<long>)ctx.GetPreparedQueryCommand(
+            e.Where(x => values.Contains(x.Id)).Select(x => x.Id), false, true, CancellationToken.None);
+
+        second.Plan.Should().BeSameAs(first.Plan, "the array length is part of the plan key and did not change");
+        second.Values!.Should().ContainSingle().Subject.Should().BeOfType<long[]>()
+            .Which.Should().Equal([3L, 4L], "the hit rebuilds the membership array from the current list");
+        QueryPlanner.PreparedSlotBinds.Should().Be(1);
+        QueryPlanner.PreparedSlotRejects.Should().Be(0);
+        QueryPlanner.FallbackRefreshes.Should().Be(0);
+        InvocationSlotBinder.BindHits.Should().Be(1);
+    }
+
+    [Fact]
+    public void Contains_InlineArray_CachedHit_ShouldRebuildTheProviderArrayWithoutACapture()
+    {
+        using var ctx = PostgresTestContext.Create();
+        ctx.PurgeQueryCache();
+        var e = ctx.From<IComplexEntity>();
+
+        QueryPlanner.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
+        ParamRefreshRecipe.ResetCounters();
+
+        var first = (BoundQueryInvocation<long>)ctx.GetPreparedQueryCommand(
+            e.Where(x => new long[] { 1, 2 }.Contains(x.Id)).Select(x => x.Id), false, true, CancellationToken.None);
+        var second = (BoundQueryInvocation<long>)ctx.GetPreparedQueryCommand(
+            e.Where(x => new long[] { 1, 2 }.Contains(x.Id)).Select(x => x.Id), false, true, CancellationToken.None);
+
+        second.Plan.Should().BeSameAs(first.Plan, "an inline array of constants is shape-stable");
+        second.Values!.Should().ContainSingle().Subject.Should().BeOfType<long[]>()
+            .Which.Should().Equal(1L, 2L);
+        QueryPlanner.PreparedSlotBinds.Should().Be(1,
+            "a shape-stable membership array binds without any captured closure");
+        QueryPlanner.PreparedSlotRejects.Should().Be(0);
+        QueryPlanner.FallbackRefreshes.Should().Be(0);
+        InvocationSlotBinder.BindHits.Should().Be(1);
+    }
+
+    [Fact]
     public void NotIn_CapturedNullableArray_ShouldBindOneArrayAndPreserveNullHandling()
     {
         using var ctx = PostgresTestContext.Create();

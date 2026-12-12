@@ -112,7 +112,7 @@ public sealed partial class SqliteSharedPlanBindingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OrdinaryStreams_BindTheirOwnValuesAfterBothArePrepared(bool forceFallback)
+    public async Task OrdinaryStreams_BindTheirOwnValuesAfterBothArePrepared(bool withValueList)
     {
         var firstTap = new BindingTap();
         var secondTap = new BindingTap();
@@ -124,8 +124,8 @@ public sealed partial class SqliteSharedPlanBindingTests
 
         var beforeRecipe = ParamRefreshRecipe.FastBindHits;
         var beforeFallback = QueryPlanner.FallbackRefreshes;
-        await using var stream1 = OrdinaryStream(first, 1, forceFallback, token);
-        await using var stream2 = OrdinaryStream(second, 2, forceFallback, token);
+        await using var stream1 = OrdinaryStream(first, 1, withValueList, token);
+        await using var stream2 = OrdinaryStream(second, 2, withValueList, token);
 
         (await stream1.MoveNextAsync()).Should().BeTrue();
         (await stream2.MoveNextAsync()).Should().BeTrue();
@@ -133,12 +133,16 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var assertions = new AssertionScope();
         stream1.Current.Should().Be(1);
         stream2.Current.Should().Be(2);
-        if (forceFallback)
+        if (withValueList)
         {
             // The value-list expansion adds its own placeholders around the captured target.
             firstTap.LastParameters.Should().ContainSingle(parameter => parameter.Name == "target" && parameter.Value == 1);
             secondTap.LastParameters.Should().ContainSingle(parameter => parameter.Name == "target" && parameter.Value == 2);
-            QueryPlanner.FallbackRefreshes.Should().BeGreaterThan(beforeFallback);
+            firstTap.LastParameters.Should().Contain(parameter => parameter.Name == "p0" && Equals(parameter.Value, 1));
+            secondTap.LastParameters.Should().Contain(parameter => parameter.Name == "p0" && Equals(parameter.Value, 2));
+            ParamRefreshRecipe.FastBindHits.Should().BeGreaterThan(beforeRecipe,
+                "the value list binds through its capture slot, not the extraction fallback");
+            QueryPlanner.FallbackRefreshes.Should().Be(beforeFallback);
         }
         else
         {
@@ -554,13 +558,12 @@ public sealed partial class SqliteSharedPlanBindingTests
         QueryPlanStore.NativeHits.Should().BeGreaterThan(previousHits, "the replacement is available to the next call");
     }
 
-    private static IAsyncEnumerator<int> OrdinaryStream(SqliteDataContext context, int target, bool forceFallback, CancellationToken cancellationToken)
+    private static IAsyncEnumerator<int> OrdinaryStream(SqliteDataContext context, int target, bool withValueList, CancellationToken cancellationToken)
     {
         var builder = Filter(context, target);
-        // A captured value list is outside both the guarded recipe and the slot-binder subset (its
-        // elements are unkeyed parameters), so it keeps the original ExtractParams fallback; the plain
-        // filter binds through a fast slot path.
-        if (forceFallback)
+        // The value-list variant adds an unkeyed captured list: its elements expand from the collection's
+        // one capture slot in the hit binder. The plain filter binds through the scalar slot path.
+        if (withValueList)
         {
             var ids = new[] { target };
             builder = builder.Where(row => SqlFunctions.Sql.@in(row.Id, ids));

@@ -458,7 +458,8 @@ Phase 1 + 2a — коммит `3deb5a89`, phase 2b — `6841baeb`, phase 2c — 
 phase 3a — `78847c09`, phase 3b — `4eef5d5b`, phase 3c — `5d413a27`, phase 4a — `9610e950`,
 phase 4b.0 — `4d72b61c`, phase 4b.1 — `c828f187`, phase 4b.2 — `8cb6b13c`, phase 4b.3 — `0a817915`,
 phase 4b.4 — `3847ac36`, phase 4b.5 — `18b24cca`, phase 4b.6 — `62271d3f`, phase 4c.1 — `eca7ed90`,
-phase 4c.2a — `0e915582`, phase 4c.2b — текущий коммит. Тикет #459 остаётся открытым.
+phase 4c.2a — `0e915582`, phase 4c.2b — `bc29ab62`, phase 4c.2c — текущий коммит. Тикет #459
+остаётся открытым.
 
 - **Build:** `nextorm.core` Debug и Release — 0 warnings / 0 errors; `nextorm.core.tests` и
   `nextorm.sqlite.tests` Debug — 0 warnings / 0 errors.
@@ -885,3 +886,14 @@ phase 4c.2a — `0e915582`, phase 4c.2b — текущий коммит. Тик�
   теста), остальные провайдеры без изменений; live SQLite T217/T296b/value-list 14/14. Warm
   allocations не изменились (A3 3 152, W2 4 080, G1 5 312, P1 6 320); cache memory 254 992 B
   (повторный прогон; первый 255 080 — шум). Cold miss: 12.76 / 22.83 / 23.91 — в baseline.
+- **Phase 4c.2c — prepared-binder: unkeyed value list:** `ValueListBinding` (closure-free: capture-slot
+  источника, kind Scalar/Tuple/Array/Lookup, arity/array element type) прикрепляется
+  `InValuesTranslator`/`DictionaryLookupTranslator` к параметрам группы; binder перечитывает текущую
+  коллекцию из capture-slot'а и раскладывает её по позициям (scalar/tuple — канонический порядок,
+  membership array — свежий provider-массив, lookup — пары key/value). Memoized-key без свежего probe
+  перепробует неизменённую команду перед binder'ом и больше не уходит в полный `ExtractParams`.
+  Суиты: core 4525/0/0; sqlite 2415/0/1; postgres 2021/0/0; sqlserver 2096/0/0 (8 not run), mysql
+  1220/0/0, clickhouse 1444/0/0, mariadb 1031/0/0; live SQLite 136/136; extensions 160/0/1; live
+  extensions 28/28. Warm allocations: A3 3 152, W2 4 080, G1 5 312, P1 6 320; cache memory 254 992 B
+  (2 549.9 B/plan), tokens 18 090; cold miss 12.76 / 22.84 / 23.80 — в baseline. `T296b` correlated
+  EXISTS и shared-plan value-list стримы теперь биндятся слотами (`FallbackRefreshes=0`).

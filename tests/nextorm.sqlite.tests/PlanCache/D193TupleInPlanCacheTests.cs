@@ -297,6 +297,47 @@ public class D193TupleInPlanCacheTests
         }
     }
 
+    /// <summary>
+    /// The same WHERE tuple shape (same row count, arity and null layout) is one plan; a changed cell
+    /// value must be re-read from the captured list through its one capture slot instead of falling back
+    /// to the full parameter re-render.
+    /// </summary>
+    [Fact]
+    public void WhereTuple_SameShapeValueChange_ShouldBindThroughTheSlotBinder()
+    {
+        var (ctx, path) = CreateDb();
+        try
+        {
+            ctx.PurgeQueryCache();
+            var e = ctx.From<IComplexEntity>();
+
+            _tuples = [(1, 10), (3, 30)];
+            QueryPlanner.ResetCounters();
+            InvocationSlotBinder.ResetCounters();
+            ParamRefreshRecipe.ResetCounters();
+
+            var first = (BoundQueryInvocation<long>)PrepareInvocation(ctx, WhereFieldTuple(e));
+            first.Values.Should().Equal([1L, 10, 3L, 30]);
+
+            _tuples = [(2, 20), (3, 31)];
+            var second = (BoundQueryInvocation<long>)PrepareInvocation(ctx, WhereFieldTuple(e));
+
+            second.Plan.Should().BeSameAs(first.Plan,
+                "the row count, arity and null layout are the tuple shape; only the cell values changed");
+            second.Values.Should().Equal([2L, 20, 3L, 31],
+                "the hit re-reads the current rows and expands them back into the cell positions");
+            QueryPlanner.PreparedSlotBinds.Should().Be(1);
+            QueryPlanner.PreparedSlotRejects.Should().Be(0);
+            QueryPlanner.FallbackRefreshes.Should().Be(0);
+            InvocationSlotBinder.BindHits.Should().Be(1);
+        }
+        finally
+        {
+            ctx.Dispose();
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void ScalarQuery_AfterWhereTupleQuery_ShouldStillBeCacheHit()
     {

@@ -143,6 +143,14 @@ public class Parameter(string name, object? value)
     internal ParameterNormalization? Normalization { get; init; }
 
     /// <summary>
+    /// The value-list group this parameter belongs to (a scalar <c>in</c> list, a tuple list, a provider
+    /// membership array or a captured-collection lookup), or <see langword="null"/> for an ordinary
+    /// scalar parameter. The descriptors of one rendered list share one instance; the hit binder reads
+    /// the current collection from the capture slot and expands it back into these positions.
+    /// </summary>
+    internal ValueListBinding? ValueList { get; init; }
+
+    /// <summary>
     /// The expression-derived provider type of this parameter, or <see langword="null"/> when the
     /// parameter keeps the provider's value-based inference. Set only for captured operands of the
     /// approved null-safe comparisons, so a cold captured <c>NULL</c> binds with the compared

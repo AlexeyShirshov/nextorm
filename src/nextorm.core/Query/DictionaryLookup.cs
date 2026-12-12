@@ -113,7 +113,13 @@ internal static class DictionaryLookup
     internal static List<LookupEntry> Evaluate(Expression collectionExp, IQueryRegistry queryProvider)
         => ToEntries(InValuesEvaluator.Evaluate(collectionExp, queryProvider));
 
-    private static List<LookupEntry> ToEntries(object? value)
+    /// <summary>
+    /// Evaluates an already-captured collection value into its lookup entries. The hit binder uses it to
+    /// rebuild the key/value parameters of a cached lookup from the current closure value.
+    /// </summary>
+    /// <param name="value">The captured collection instance.</param>
+    /// <returns>The evaluated key/value entries.</returns>
+    internal static List<LookupEntry> ToEntries(object? value)
     {
         if (value is null)
             throw CannotIndex();

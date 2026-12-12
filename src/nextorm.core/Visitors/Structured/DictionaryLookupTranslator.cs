@@ -37,18 +37,24 @@ internal static class DictionaryLookupTranslator
             throw new NotSupportedException(
                 "The captured collection indexed by a query expression is empty, so the lookup has no SQL form.");
 
+        // The hit binder re-reads the current collection from the same capture slot and rebuilds the
+        // key/value pairs; a source the key walk cannot describe leaves the group unprovable.
+        var binding = ValueListBinding.TryCreateCapture(collectionExp) is { } source
+            ? ValueListBinding.ForLookup(source)
+            : null;
+
         // The key may itself reference captured locals (dict[column + bias]); collecting them in both
         // passes, before the key/value parameters, keeps a cached plan's parameter order identical.
         if (visitor.IsParamMode)
         {
             visitor.Visit(keyExp);
-            EmitBranches(visitor, string.Empty, entries, null);
+            EmitBranches(visitor, string.Empty, entries, null, binding);
         }
         else
         {
             var key = visitor.VisitToString(keyExp);
             visitor.Builder!.Append(visitor.Dialect.MakeCase(
-                BuildCase(visitor, key, entries),
+                BuildCase(visitor, key, entries, binding),
                 TypeFacts.IsBoolean(node.Type),
                 visitor.IsPredicateContext,
                 visitor.KeywordCase));
@@ -79,7 +85,7 @@ internal static class DictionaryLookupTranslator
     }
 
     /// <summary>Builds the <c>CASE WHEN key = @kN THEN @vN … END</c> text for an already-rendered key, registering each key/value as a parameter.</summary>
-    private static string BuildCase(BaseExpressionVisitor visitor, string key, List<LookupEntry> entries)
+    private static string BuildCase(BaseExpressionVisitor visitor, string key, List<LookupEntry> entries, ValueListBinding? binding)
     {
         visitor.NeedAliasForColumn = true;
 
@@ -87,7 +93,7 @@ internal static class DictionaryLookupTranslator
         try
         {
             caseBuilder.Append(visitor.Kw("case"));
-            EmitBranches(visitor, key, entries, caseBuilder);
+            EmitBranches(visitor, key, entries, caseBuilder, binding);
             caseBuilder.Append(visitor.Kw(" end"));
             return caseBuilder.ToString();
         }
@@ -98,14 +104,14 @@ internal static class DictionaryLookupTranslator
     }
 
     /// <summary>Registers the key/value parameters in the entry order; appends the branch text when a builder is supplied.</summary>
-    private static void EmitBranches(BaseExpressionVisitor visitor, string key, List<LookupEntry> entries, StringBuilder? caseBuilder)
+    private static void EmitBranches(BaseExpressionVisitor visitor, string key, List<LookupEntry> entries, StringBuilder? caseBuilder, ValueListBinding? binding)
     {
         for (var (i, cnt) = (0, entries.Count); i < cnt; i++)
         {
             var keyName = visitor.ParameterProvider.GetParamName();
             var valueName = visitor.ParameterProvider.GetParamName();
-            var keyParameter = new Parameter(keyName, entries[i].Key);
-            var valueParameter = new Parameter(valueName, entries[i].Value);
+            var keyParameter = new Parameter(keyName, entries[i].Key) { ValueList = binding };
+            var valueParameter = new Parameter(valueName, entries[i].Value) { ValueList = binding };
             visitor.Params.Add(keyParameter);
             visitor.Params.Add(valueParameter);
 

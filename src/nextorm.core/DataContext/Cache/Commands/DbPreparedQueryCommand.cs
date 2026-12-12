@@ -57,6 +57,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
     private ShapeCapture[]? _preparedCaptures;
     private InvocationSlotBinder.FixedSlot[]? _fixedSlots;
     private ParameterNormalization?[]? _normalizers;
+    private InvocationSlotBinder.ValueListPlan[]? _valueLists;
     private int _paramBinderBuilt;
 
     /// <summary>
@@ -267,14 +268,15 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
 
     /// <summary>
     /// Stores the closure-free capture slots of this plan's prepared IR key together with the fixed
-    /// slots (stable values and runtime placeholders) of the same miss. The first hit builds the binder
-    /// from them; a cold miss never compiles readers.
+    /// slots (stable values and runtime placeholders) and the value-list groups of the same miss. The
+    /// first hit builds the binder from them; a cold miss never compiles readers.
     /// </summary>
     internal void SetPreparedCaptures(ShapeCapture[] captures, IReadOnlyList<Parameter>? parameters = null)
     {
         _preparedCaptures = captures;
         _fixedSlots = parameters is null ? null : InvocationSlotBinder.BuildFixedSlots(parameters);
         _normalizers = parameters is null ? null : InvocationSlotBinder.BuildNormalizers(parameters);
+        _valueLists = parameters is null ? null : InvocationSlotBinder.BuildValueLists(parameters);
     }
 
     /// <summary>
@@ -290,7 +292,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
         if (Volatile.Read(ref _paramBinderBuilt) != 0)
             return false;
 
-        if (_preparedCaptures is not { Length: > 0 } && _fixedSlots is null)
+        if (_preparedCaptures is not { Length: > 0 } && _fixedSlots is null && _valueLists is null)
         {
             Volatile.Write(ref _paramBinderBuilt, 1);
             return false;
@@ -299,7 +301,7 @@ public sealed class DbPreparedQueryCommand<TResult> : PreparedQueryCommand<TResu
         // A concurrent first hit may build an equivalent binder too; both are immutable and the last
         // published one serves every later hit.
         var built = InvocationSlotBinder.TryCreate(
-            _preparedCaptures ?? [], DbCommandParams, _fixedSlots, _normalizers);
+            _preparedCaptures ?? [], DbCommandParams, _fixedSlots, _normalizers, _valueLists);
         Volatile.Write(ref _paramBinder, built);
         Volatile.Write(ref _paramBinderBuilt, 1);
         binder = built;

@@ -46,6 +46,18 @@ public partial class QueryCommand
     /// <param name="metrics">Observations owned by the current preparation invocation.</param>
     /// <returns>The plan key to look up or store.</returns>
     internal QueryPlan GetOrCreatePlanKey(string? sql, RenderedSqlPlanShape? renderedShape = null, PreparationMetrics? metrics = null)
+        => GetOrCreatePlanKey(sql, renderedShape, metrics, out _);
+
+    /// <summary>
+    /// Returns this command's plan-cache key and reports whether the memoized key was reused. A reused
+    /// key carries no probe of the current invocation, so a hit that needs invocation values has to
+    /// re-probe the command before the slot binder can read its closures.
+    /// </summary>
+    internal QueryPlan GetOrCreatePlanKey(
+        string? sql,
+        RenderedSqlPlanShape? renderedShape,
+        PreparationMetrics? metrics,
+        out bool memoized)
     {
         var rawParameterNames = sql is not null && CustomData is RawSqlOverride raw ? raw.ParameterNames : default;
         if (_planKey is { } plan
@@ -56,8 +68,12 @@ public partial class QueryCommand
             && _planKeyPreWhereShapeHash == PreWhereShapeHash
             && Equals(_planKeyWhereValueListShape, Prep?.WhereValueListShape)
             && Equals(_planKeyPreWhereValueListShape, Prep?.PreWhereValueListShape))
+        {
+            memoized = true;
             return plan;
+        }
 
+        memoized = false;
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.CacheKey);
         using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey);
         var created = new QueryPlan(this, sql, rawParameterNames, renderedShape);

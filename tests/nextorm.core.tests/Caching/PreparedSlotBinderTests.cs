@@ -52,6 +52,12 @@ public class PreparedSlotBinderTests
     private static Expression<Func<BinderEntity, bool>> CapturedCondition(CountingHolder holder)
         => x => x.Id > holder.Value;
 
+    private static Expression<Func<BinderEntity, bool>> CapturedListCondition(int[] values)
+        => x => values.Contains(x.Id);
+
+    private static Expression<Func<BinderEntity, bool>> CapturedTupleLookupCondition(Dictionary<int, int> lookup)
+        => x => lookup[x.Id] > 10;
+
     [Fact]
     public void PreparedIrHit_ShouldBindFreshClosureFromTheProbeHandles()
     {
@@ -219,7 +225,71 @@ public class PreparedSlotBinderTests
     }
 
     [Fact]
-    public void MemoizedPreparedHit_ShouldKeepTheGuardedRecipeFallback()
+    public void PreparedIrHit_ShouldExpandTheCapturedScalarListIntoItsPositions()
+    {
+        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        QueryPlanner.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
+        ParamRefreshRecipe.ResetCounters();
+
+        var values = new[] { 1, 2 };
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, CapturedListCondition(values)), false, true, CancellationToken.None);
+        first.Values.Should().Equal([1, 2]);
+
+        // Same length => the same shape hash => the same plan; the current elements must be re-read
+        // from the captured array through its one capture slot.
+        values = [3, 4];
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, CapturedListCondition(values)), false, true, CancellationToken.None);
+
+        ReferenceEquals(BoundQueryInvocation<int>.GetPlan(first), BoundQueryInvocation<int>.GetPlan(second))
+            .Should().BeTrue("the list length is part of the plan key and did not change");
+        second.Values.Should().Equal([3, 4], "the hit expands the current captured array into both positions");
+        QueryPlanner.PreparedSlotBinds.Should().Be(1, "one collection capture explains the whole list");
+        QueryPlanner.PreparedSlotRejects.Should().Be(0);
+        QueryPlanner.FallbackRefreshes.Should().Be(0, "the value list no longer falls back to ExtractParams");
+        InvocationSlotBinder.BindHits.Should().Be(1);
+        ParamRefreshRecipe.FastBindHits.Should().Be(1);
+    }
+
+    [Fact]
+    public void PreparedIrHit_ShouldExpandTheCapturedLookupIntoKeyValuePairs()
+    {
+        using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        QueryPlanner.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
+        ParamRefreshRecipe.ResetCounters();
+
+        var lookup = new Dictionary<int, int> { [1] = 10, [2] = 20 };
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, CapturedTupleLookupCondition(lookup)), false, true, CancellationToken.None);
+        first.Values.Should().Equal([1, 10, 2, 20]);
+
+        // The same entry count keeps the plan: only the values change, and they must be re-read.
+        lookup[1] = 11;
+        lookup[2] = 21;
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, CapturedTupleLookupCondition(lookup)), false, true, CancellationToken.None);
+
+        ReferenceEquals(BoundQueryInvocation<int>.GetPlan(first), BoundQueryInvocation<int>.GetPlan(second))
+            .Should().BeTrue("the lookup entry count is the only shape dimension of the plan key");
+        second.Values.Should().Equal([1, 11, 2, 21],
+            "the hit re-reads the current dictionary and rebuilds the key/value pairs");
+        QueryPlanner.PreparedSlotBinds.Should().Be(1);
+        QueryPlanner.PreparedSlotRejects.Should().Be(0);
+        QueryPlanner.FallbackRefreshes.Should().Be(0);
+        InvocationSlotBinder.BindHits.Should().Be(1);
+    }
+
+    [Fact]
+    public void MemoizedPreparedHit_ShouldReprobeAndBindFromTheFreshHandles()
     {
         using var ctx = new ParamRefreshRecipeTests.RecipeTestContext();
         _ = ctx.From<BinderEntity>();
@@ -230,6 +300,7 @@ public class PreparedSlotBinderTests
 
         QueryPlanner.ResetCounters();
         ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
         var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
             command, false, true, CancellationToken.None);
@@ -239,18 +310,21 @@ public class PreparedSlotBinderTests
         holder.Reads = 0;
         QueryPlanner.ResetCounters();
         ParamRefreshRecipe.ResetCounters();
+        InvocationSlotBinder.ResetCounters();
 
-        // The same command now matches its memoized plan key by reference: no fresh probe runs, so the
-        // released handle generation cannot feed the bind and the guarded recipe takes over.
+        // The same command matches its memoized plan key by reference. The released handle generation
+        // cannot feed the bind, so the hit re-probes the (unchanged) prepared command before binding.
         var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
             command, false, true, CancellationToken.None);
 
         ReferenceEquals(BoundQueryInvocation<int>.GetPlan(first), BoundQueryInvocation<int>.GetPlan(second))
             .Should().BeTrue("the same command reuses its plan by reference");
         second.Values.Should().Equal([5]);
-        holder.Reads.Should().Be(1, "the recipe evaluates the current closure exactly once");
-        QueryPlanner.PreparedSlotRejects.Should().Be(1,
-            "the memoized key carries no live probe of this invocation");
+        holder.Reads.Should().Be(1, "the slot binder evaluates the current closure exactly once");
+        QueryPlanner.PreparedSlotBinds.Should().Be(1,
+            "the memoized hit re-probes and binds through the slot binder");
+        QueryPlanner.PreparedSlotRejects.Should().Be(0);
+        InvocationSlotBinder.BindHits.Should().Be(1);
         ParamRefreshRecipe.FastBindHits.Should().Be(1);
         QueryPlanner.FallbackRefreshes.Should().Be(0);
     }

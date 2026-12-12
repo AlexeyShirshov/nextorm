@@ -141,6 +141,20 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     private static bool CanRetainPlanSeed(Parameter parameter)
         => parameter.Stable && PreparedCommandFactory.IsShareableSeedValue(parameter.Value);
 
+    // Whether the rendered parameter list contains a value-list group (a captured in-list, a tuple list,
+    // a membership array or a captured-collection lookup). Such a plan publishes the hit binder even
+    // when it has no scalar capture slot of its own (a shape-stable inline membership array).
+    private static bool HasValueLists(List<Parameter> parameters)
+    {
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            if (parameters[i].ValueList is not null)
+                return true;
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Whether a plan that needs parameter refresh may join the raw recipe store: only when the raw
     /// shape carries a captured-closure identity and every refreshed parameter is a captured member.
@@ -1093,6 +1107,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         QueryPlan? queryPlan = null;
         IDbCommandHolder? planCache = null;
+        // Whether the lookup reused this command's memoized plan key. Such a key was probed by an
+        // earlier invocation, so a hit that needs invocation values must re-probe the closures.
+        var memoizedPlanKey = false;
 
         var ext = queryCommand.CustomData as RawSqlOverride;
 
@@ -1256,7 +1273,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 }
 
                 var planSql = renderedShape?.Factory.CommandText ?? ext?.ManualSql;
-                queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape, metrics);
+                queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape, metrics, out memoizedPlanKey);
                 if (!queryPlan.HasPreparedKey)
                 {
                     // An unrepresentable prepared shape (an opaque extension the renderer rejects) has no
@@ -1295,7 +1312,15 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 }
                 else
                 {
-                    boundValues = ReadInvocationValues(queryCommand, queryPlan, hit, rawHit, recipeShape);
+                    // A memoized key was probed by an earlier invocation and its handles were released.
+                    // Re-probe the same command (its prepared roots are unchanged, or the key would not
+                    // be memoized) so the slot binder can read the current closures. This replaces the
+                    // former full parameter re-render on this path.
+                    var probeGeneration = 0;
+                    if (memoizedPlanKey)
+                        _ = QueryCommand.PreparedShape.TryCaptureProbe(queryCommand, out _, out probeGeneration);
+
+                    boundValues = ReadInvocationValues(queryCommand, queryPlan, hit, rawHit, recipeShape, probeGeneration);
                 }
 
                 if (boundValues is null)
@@ -1463,12 +1488,14 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 var cacheVersion = queryPlan!.GetSqlCacheVersion(out var preparedCaptures);
                 // The prepared IR key carries the capture slots; the first hit builds the binder and
                 // reads the live values from the probe's handles, so a cold miss never compiles readers.
-                // The guarded refresh recipe remains the fallback.
+                // A shape-stable inline membership array has no capture slot but still needs the binder
+                // to rebuild its own provider array on every hit. The guarded refresh recipe remains the
+                // fallback.
                 if (ext is null && needsParamRefresh && renderedShape is null
-                    && preparedCaptures is { Length: > 0 }
+                    && (preparedCaptures is { Length: > 0 } || HasValueLists(@params!))
                     && InvocationSlotBinder.AreProvable(@params!, compiledQuery.DbCommandParams))
                 {
-                    compiledQuery.SetPreparedCaptures(preparedCaptures, @params);
+                    compiledQuery.SetPreparedCaptures(preparedCaptures ?? [], @params);
                 }
 
                 var (storedKey, holder) = QueryPlanStore.Set(_contextType, cacheVersion, compiledQuery, out var published);
@@ -1612,7 +1639,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         QueryPlan? queryPlan,
         DbPreparedQueryCommand<TResult> compiledQuery,
         QueryPlanStore.RawCandidate? rawHit,
-        QueryCommand.RawShape? probeShape)
+        QueryCommand.RawShape? probeShape,
+        int probeGeneration)
     {
         var dbCommandParams = compiledQuery.DbCommandParams;
         var values = new object?[dbCommandParams.Count];
@@ -1629,12 +1657,31 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         }
 
         // The normal route's prepared IR key publishes the same capture slots. A hit reads the current
-        // closures from the probe that proved the key; a superseded probe (another query on this
-        // thread, another thread, or a memoized key) rejects here and keeps the guarded recipe.
+        // closures from the probe that proved the key: the fresh probe of a newly constructed key, or
+        // the re-probe of a memoized key (which no longer carries live handles). A superseded probe
+        // (another query on this thread, another thread) rejects here and keeps the guarded recipe.
         if (compiledQuery.TryGetParamBinder(out var preparedBinder))
         {
-            if (queryPlan is not null
-                && queryPlan.TryGetProbeHandles(preparedBinder!.HandleCount, out var preparedHandles)
+            if (preparedBinder!.HandleCount == 0)
+            {
+                // No capture slots: fixed values and shape-stable value lists need no probe.
+                if (preparedBinder.TryBind([], values))
+                {
+                    Interlocked.Increment(ref _preparedSlotBinds);
+                    return values;
+                }
+            }
+            else if (probeGeneration != 0)
+            {
+                if (QueryCommand.PreparedShape.TryReadProbeHandles(probeGeneration, preparedBinder.HandleCount, out var freshHandles)
+                    && preparedBinder.TryBind(freshHandles, values))
+                {
+                    Interlocked.Increment(ref _preparedSlotBinds);
+                    return values;
+                }
+            }
+            else if (queryPlan is not null
+                && queryPlan.TryGetProbeHandles(preparedBinder.HandleCount, out var preparedHandles)
                 && preparedBinder.TryBind(preparedHandles, values))
             {
                 Interlocked.Increment(ref _preparedSlotBinds);

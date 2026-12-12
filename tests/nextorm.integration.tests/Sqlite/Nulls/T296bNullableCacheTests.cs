@@ -381,13 +381,14 @@ public sealed class T296bNullableCacheTests : IDisposable
         command.Cache.Should().BeTrue();
 
         var fallbacksBefore = QueryPlanner.FallbackRefreshes;
+        var slotBindsBefore = QueryPlanner.PreparedSlotBinds;
 
         var first = Prepare(_ctx, command);
         var sql = first.PlanOf().CommandText;
         sql.Should().Contain("exists");
         first.PlanOf().DbCommandParams.Cast<DbParameter>().Should().ContainSingle();
         first.PlanOf().ParamRecipe.Should().BeNull(
-            "a correlated shape with outer references is not modelled by the immutable refresh recipe, so every hit uses the ExtractParams fallback");
+            "a correlated shape with outer references is not modelled by the guarded recipe; the prepared slot binder owns every hit");
         var nullRows = _ctx.ToList(first).ToArray();
         nullRows.Should().Equal(1L, 3L);
 
@@ -409,7 +410,9 @@ public sealed class T296bNullableCacheTests : IDisposable
 
         var fallbackDelta = QueryPlanner.FallbackRefreshes - fallbacksBefore;
         fallbackDelta.Should()
-            .BeGreaterThan(0, "the cache hits re-extract the captured outer value through the ExtractParams fallback");
+            .Be(0, "the cache hits re-read the correlated outer value from its probe slot, not ExtractParams");
+        QueryPlanner.PreparedSlotBinds.Should().Be(slotBindsBefore + 2,
+            "both warm transitions bind the current outer value through the prepared slot binder");
 
         Dump($"warm position=correlated sql={sql} parameters=1 param_recipe=null fallback_refreshes_delta={fallbackDelta} " +
              $"plan_identity=three_runs rows=null:[{string.Join(",", nullRows)}];42:[{string.Join(",", valueRows)}];null:[{string.Join(",", backToNullRows)}] " +
