@@ -1,8 +1,7 @@
 # Issue #459 — единый IR: грамматика и инвентарь рендерера
 
-**Статус:** 4c.3a (удаление guarded recipe) — реализован.
-Следующий срез — 4c.3b (вывод `ExtractParams` из hit-пути для измеренного остатка), затем 4c.4
-(part-hash cleanup).
+**Статус:** все срезы issue #459 реализованы: 4c.3b (вывод `ExtractParams` из hit-пути) и 4c.4
+(удаление part-hash'ей и старого `MakeSelect(command)`-overload) завершены.
 
 **Связь:** дополнение к [issue-459-unified-query-analysis.md](issue-459-unified-query-analysis.md),
 phase 4. Тикет: [#459](https://github.com/AlexeyShirshov/nextorm/issues/459).
@@ -200,9 +199,8 @@ IR пишет эту структуру в поток: member-symbol + owner typ
 | 4c.2b | prepared-binder: converter-нормализация | реализован |
 | 4c.2c | prepared-binder: unkeyed value list | реализован |
 | 4c.3a | удаление `ParamRefreshRecipe` и его счётчиков | реализован |
-| 4c.3b | вывод `ExtractParams` из hit-пути (остаток: components/eager/folded/filter/duplicate names) | следующий |
-| 4c.4 | удаление part-hash'ей `QueryPreparer` и старого `MakeSelect(command)` | — |
-| 4c.4 | удаление `QueryPreparer` part-hash'ей и старого `MakeSelect(command)`-overload | — |
+| 4c.3b | вывод `ExtractParams` из hit-пути: source-дескрипторы для остатка | реализован |
+| 4c.4 | удаление `QueryPreparer` part-hash'ей и старого `MakeSelect(command)`-overload | реализован |
 
 ## 8. 4b.2. SQL из IR: projection + WHERE
 
@@ -477,7 +475,7 @@ referenced subquery), связываются слотами, включая pref
 `FastBindHits` теперь `InvocationSlotBinder.BindHits`, `BindRejected` — `InvocationSlotBinder.BindRejected`.
 `CachedPathCharacterizationTests` остаётся characterization'ом остаточного `ExtractParams`-пути
 (binder отключается через `SetParamBinder(null)`); MySQL/MariaDB `FallbackRefresh`-тесты форсируют
-тот же путь явно. `ExtractParams` и `_fallbackRefreshes` не тронуты — это следующий срез.
+тот же путь явно. `ExtractParams` и `_fallbackRefreshes` в этом срезе не тронуты; они удалены в 4c.3b.
 
 **4c.3a evidence.** `nextorm.core.tests` 4501/0/0 (минус 25 recipe-тестов); `nextorm.sqlite.tests`
 2413/0/1 (минус два recipe-теста после переписывания characterization); postgres 2021/0/0,
@@ -488,16 +486,47 @@ P1 6 320 — без изменений. Cache memory 254 992 B / 18 090 tokens �
 baseline; эти arm'ы всё равно не строили recipe (`HasSupportedShape` отвергает CTE/UNION/paging),
 поэтому удаление не меняет их miss-аллокации.
 
-**4c.3b. Вывод `ExtractParams` из hit-пути.** Требует закрыть (1)–(5): source-дескриптор для
-component/folded/range значений либо явный отказ публиковать такие планы (hit без слота
-невозможен). Решение принимается по отдельному corpus-прогону; до него `ExtractParams` — штатный
-резервный путь, а не мёртвый код.
+**4c.3b. Вывод `ExtractParams` из hit-пути — реализован.** Остаток (1)–(5) закрыт без отказа от
+публикации:
 
-**4c.4. Удаление старого expression-рендера.** `QueryPlanner.MakeSelect(queryCommand, ...)`-overload,
-который сам захватывает view, удаляется: единственный вход — `MakeSelect(..., in QueryIrCommand)`.
-`QueryPreparer` part-hash'и (`UnionPlanHash`, `ReferencedQueriesPlanHash`, `CtesPlanHash`,
-`ColumnsPlanHash`/`JoinPlanHash`/`SortingPlanHash`/`WherePlanHash`/`GroupingPlanHash`/`FromPlanHash`),
-которые читал только legacy comparer, удаляются вместе с полями клона.
+- **Query components.** `ISqlPlanComponentDescriptor.ShapeSelectors` отдаёт выражения, которые
+  дескриптор держит opaque (HAVING у `SelectGroup`, value selector/groupBy у `ExtremeRow`).
+  `PreparedShapeIdentity.WriteComponents` пишет их в тот же канонический поток, поэтому захваты
+  компонента становятся слотами probe'а. Detached cache clone получает их через `ToSqlPlanKey`, так
+  что live-probe и stored-поток совпадают.
+- **Computed/folded values.** `ParameterSource` — closure-free дескриптор: список capture-слотов +
+  выражение значения, в котором каждый constant-rooted member chain заменён чтением handle'а;
+  delegate компилируется лениво на первом hit'е. Применяется к `EmitFoldedParameter` (query-filter
+  `context.Properties[key]`, `dict[const]`), array-operand'ам, range-bound'ам и статическим членам.
+- **Static/constant collections.** `ValueListBinding.ComputedSource` хранит `ParameterSource` для
+  коллекции, которую walk не описывает одной цепочкой; binder перечитывает её на каждом hit'е.
+  `Expression.Constant`-массив стабильных элементов считается shape-stable (значения входят в ключ
+  по value), поэтому мутация вызывающего массива не меняет опубликованный план.
+- **Raw-source bags.** `ParameterSource.ForRawSourceParameter` находит на исполняемой команде тот
+  же raw-источник по SQL-тексту и читает свойство его bag'а; miss-инстанс bag'а не удерживается.
+- **Bind-or-miss.** `ExtractParams`, `_fallbackRefreshes`/`FallbackRefreshes` и
+  `MakeSelect(command)`-overload удалены. Hit без binder'а больше не пере-рендерит параметры: он
+  запускает execution-local команду. План, который требует refresh, но не provable (включая
+  duplicate placeholder names), не публикуется вовсе, поэтому следующий вызов — обычный miss.
+
+**4c.4. Удаление старого expression-рендера — реализован.** `MakeSelect(queryCommand, ...)`-overload,
+который сам захватывал view, удалён: единственный вход — `MakeSelect(..., in QueryIrCommand)`.
+Part-hash'и `QueryPreparer` (`UnionPlanHash`, `ReferencedQueriesPlanHash`, `CtesPlanHash`,
+`ColumnsPlanHash`/`JoinPlanHash`/`SortingPlanHash`/`WherePlanHash`/`GroupingPlanHash`/`FromPlanHash`,
+`ResultPlanHash`, `HintsPlanHash`, `WindowsPlanHash`), `WhereBasePlanHash`,
+`SelectExpression.PlanHashCode`, их clone-копии и `HashCode`-плумбинг удалены. `PrepareColumns`
+теперь возвращает только select list; `PrepareJoin`/`PrepareSorting`/`PrepareWhere`/`PrepareGrouping`
+и `PrepareWindows`/`PrepareHints` больше не считают plan-hash.
+
+**4c.3b/4c.4 evidence.** Unit: core 4501/0/0; sqlite 2413/0/1; postgres 2021/0/0 (order-dependent
+plan-store flake `CapturedPercentileFraction_ShouldValidateEachValue` зелёный в изоляции и на
+повторе); sqlserver 2096/0/0 (8 not run); mysql 1220/0/0; clickhouse 1444/0/0; mariadb 1031/0/0;
+extensions 160/0/1. Live SQLite: targeted 136/136, common suite 1054/0/43, extensions 28/28.
+Диагностический прогон всего integration-проекта с SQLite-провайдером и opt-out остальных: ноль
+`NEXTORM_BINDER_DEBUG`/`REJECT`/`SOURCE_READ_FAIL`. Warm allocations: A3 3 032, W2 4 024, G1 5 256,
+P1 6 104 (≤ baseline). Cache memory: 247 568 B / 18 090 tokens (≤ 254 992 B). Cold miss:
+Except/Intersect 12.63 KB, RecursiveCte 22.64, Cte 23.70 (≤ baseline). Native-маршрут не затронут:
+binder/part-hash изменения его не читают; последний A/B (4c.3a) остаётся в силе.
 
 **Гейты.** Каждый под-срез проходит полные suite'ы, live SQLite, warm allocations, cache memory,
 cold miss и native A/B по §7. 4c.1 не меняет warm-hit путь; 4c.2 расширяет binder только на

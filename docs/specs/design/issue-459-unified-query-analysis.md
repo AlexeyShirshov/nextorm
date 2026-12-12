@@ -927,3 +927,19 @@ phase 4c.2a — `0e915582`, phase 4c.2b — `bc29ab62`, phase 4c.2c — теку
   extensions 28/28. Warm allocations и cache memory без изменений (A3 3 152, W2 4 080, G1 5 312,
   P1 6 320; 254 992 B / 18 090 tokens). Cold miss 12.78–12.86 / 22.84–22.98 / 23.80–23.88 — в
   baseline (эти arm'ы recipe не строили и раньше).
+- **Phase 4c.3b — `ExtractParams` удалён, bind-or-miss:** `ParameterSource` (closure-free слоты +
+  лениво компилируемый reader) закрывает folded/static/range/array/filter значения; component
+  selectors пишутся в prepared-поток через `ISqlPlanComponentDescriptor.ShapeSelectors`; raw-source
+  bag читается с исполняемой команды. `ValueListBinding.ComputedSource` покрывает статические
+  коллекции; `Expression.Constant`-массив стабильных элементов считается shape-stable. Hit без
+  binder'а запускает execution-local команду, а непубликуемый план (включая duplicate placeholder
+  names) даёт обычный miss. `ExtractParams`/`FallbackRefreshes`/`MakeSelect(command)` удалены.
+  Суиты: core 4501/0/0; sqlite 2413/0/1; postgres 2021/0/0; sqlserver 2096/0/0 (8 not run), mysql
+  1220/0/0, clickhouse 1444/0/0, mariadb 1031/0/0; live SQLite 136/136 + common 1054/0/43;
+  extensions 160/0/1; live extensions 28/28. Warm allocations A3 3 032 / W2 4 024 / G1 5 256 /
+  P1 6 104; cache memory 247 568 B / 18 090 tokens; cold miss 12.63 / 22.64 / 23.70.
+- **Phase 4c.4 — part-hash cleanup:** `QueryPreparer` part-hash'и, `ResultPlanHash`,
+  `WhereBasePlanHash`, `SelectExpression.PlanHashCode`, clone-копии и `MakeSelect(command)`-overload
+  удалены; `PrepareColumns` возвращает только select list, sorting/join/where/grouping/windows/hints
+  больше не считают plan-hash. Identity остаётся единственным packed-потоком IR. Суиты и гейты те же,
+  что в 4c.3b; native-маршрут не затронут.
