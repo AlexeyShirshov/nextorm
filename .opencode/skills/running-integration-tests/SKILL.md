@@ -13,7 +13,7 @@ description: Run Nextorm's live integration tests against existing wslc database
 
 ## Run serially
 
-1. **Build the affected test project once.** Freeze the test assembly and xUnit discovery configuration, then reuse that build for each group (`--no-build` when using `dotnet run`). Exclude `Category=Diagnostic` unless the declared scope includes those tests.
+1. **Build the affected test project once.** On Linux/WSL use `python3 tools/dotnet-capped.py build` with the project path. Freeze the test assembly and xUnit discovery configuration, then reuse that build for each group (`--no-build` when using `dotnet run`). Exclude `Category=Diagnostic` unless the declared scope includes those tests.
 2. **Select affected paths.** Inspect fixture and test usage, including per-row theory parameters, before choosing a class or method filter. Verify that the discovered roster matches the intended group. Keep mixed-provider and unresolved cases visible; don't run them until their engine lifecycle is known. Don't edit tests merely to make a filter work.
 3. **Serialize runs.** Hold `/tmp/opencode/integration/run.lock` throughout a direct test run. Check for competing integration test hosts before starting. The Podman wrapper takes the same lock itself; don't hold the lock when invoking it.
 4. **Bound the run.** Apply a timeout to the selected group. Local integration testing does not require a `systemd` scope or specific cgroup settings.
@@ -25,9 +25,13 @@ description: Run Nextorm's live integration tests against existing wslc database
 Run the selected tests directly against the existing endpoints. The Podman wrapper is not the launcher for this route.
 
 1. Read the selected fixture under `tests/nextorm.integration.tests/Providers/` for the required server version, initialization and connection options. Confirm that the selected tests accept an external endpoint.
-2. Use the existing private test endpoint. Verify its identity, readiness, server version and fixture settings with an authenticated query from the test worker's namespace. An unavailable or mismatched endpoint blocks that provider group.
-3. Pass the matching connection string to the test process via `NEXTORM_POSTGRES_CONNECTION`, `NEXTORM_SQLSERVER_CONNECTION`, `NEXTORM_MYSQL_CONNECTION`, `NEXTORM_MARIADB_CONNECTION`, or `NEXTORM_CLICKHOUSE_CONNECTION`. `DOCKER_HOST` isn't required for this route. If a test ignores the override or would use another runtime, leave that case outstanding.
-4. Run the selected IDs from the frozen build. A class selector is sufficient when discovery confirms that it selects exactly the affected group.
+2. From WSL run `wslc.exe ps`. This needs no container login. If the required instance or version isn't listed, use `wslc.exe ps -a --no-trunc` to check stopped containers and image tags. Check the Windows executable by name even if `wslc`, `docker`, or Linux `psql` is absent.
+3. Try the matching published endpoint in `PORTS`. If it's missing or unreachable, use `wslc.exe inspect -f json CONTAINER_ID` with the selected container ID. Extract only network fields privately. Never print the full inspection or credentials. Test the bridge address and service port from the test worker's network namespace.
+4. From that namespace, authenticate with the test credentials and query the server for readiness, identity, version, and fixture prerequisites such as PostgreSQL extensions. `wslc.exe exec` can diagnose failures inside the container. It can't prove worker connectivity.
+5. Pass the verified connection string privately via `NEXTORM_POSTGRES_CONNECTION`, `NEXTORM_SQLSERVER_CONNECTION`, `NEXTORM_MYSQL_CONNECTION`, `NEXTORM_MARIADB_CONNECTION`, or `NEXTORM_CLICKHOUSE_CONNECTION`. `DOCKER_HOST` isn't required. If a test ignores the override or would use another runtime, leave that case outstanding.
+6. Run the selected IDs from the frozen build. A class selector is sufficient when discovery confirms that it selects exactly the affected group.
+
+Leave existing instances running without restarting or reconfiguring them. If a prerequisite fails, report the instance, route, or fixture mismatch and continue with independent provider groups. A running container, open port, or skipped test doesn't establish a pass.
 
 ## Reconcile the selected group by native xUnit ID
 
