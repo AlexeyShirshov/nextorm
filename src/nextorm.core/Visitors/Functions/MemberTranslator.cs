@@ -1191,6 +1191,26 @@ internal static class MemberTranslator
         if (innerQuery.TypedRecursiveAnchor is not null)
             return true;
 
+        // The statement renderer hoists the owner's declarations and renders the body through a
+        // cache clone whose Ctes were stripped (QueryPlanner), so the declaration-set check below
+        // cannot see the typed definition. The consumer's own source still carries the producer as
+        // its ColumnShape by reference: a typed CTE read (From(Cte)) exposes the declaration's
+        // property names, so a shape reached through that slot is a typed producer.
+        if (visitor.QueryProvider is QueryCommand sourceOwner)
+        {
+            if (ReferenceEquals(sourceOwner.From?.ColumnShape, innerQuery))
+                return true;
+
+            if (sourceOwner.Joins is { } joins)
+            {
+                for (var i = 0; i < joins.Length; i++)
+                {
+                    if (ReferenceEquals(joins[i].From?.ColumnShape, innerQuery))
+                        return true;
+                }
+            }
+        }
+
         if (visitor.QueryProvider is not QueryCommand owner || owner.Ctes is not { Count: > 0 } definitions)
             return false;
 

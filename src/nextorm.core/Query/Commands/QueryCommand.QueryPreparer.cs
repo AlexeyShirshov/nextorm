@@ -1009,7 +1009,7 @@ public partial class QueryCommand
                             // every column is SQL NULL, i.e. the missing side of an outer join).
                             if (cmd._dataContext!.NeedMapping
                                 && (TryExpandNullableNamedRow(arg, idx, ctor.Members?[idx] as PropertyInfo, innerQueryVisitor, expanded)
-                                    || TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, innerQueryVisitor, expanded, cancellationToken)))
+                                    || TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, innerQueryVisitor, expanded, cancellationToken, isSourceRow: IsSourceRowExpression(cmd, arg))))
                                 continue;
 
                             // Carry authored members into the mapper instead of resolving them from the result type by name.
@@ -1602,7 +1602,7 @@ public partial class QueryCommand
             if (IsJsonMappedEntity(cmd, valueType))
             {
                 var start = lowered.Count;
-                if (TryExpandEntityItem(valueType, raw, slot ?? 0, member as PropertyInfo, visitor, lowered, cancellationToken))
+                if (TryExpandEntityItem(valueType, raw, slot ?? 0, member as PropertyInfo, visitor, lowered, cancellationToken, isSourceRow: IsSourceRowExpression(cmd, raw)))
                 {
                     var count = lowered.Count - start;
                     var members = new JsonShapeNode[count];
@@ -2000,6 +2000,7 @@ public partial class QueryCommand
             // would make the consumer address a column the derived table does not expose.
             var outputName = src.PropertyName is { } propertyName
                 ? TryGetColumnIdentifier(src.Expression, out var columnIdentifier)
+                    && string.Equals(columnIdentifier, propertyName, StringComparison.OrdinalIgnoreCase)
                     ? columnIdentifier
                     : propertyName
                 : src.OutputName;
@@ -2452,6 +2453,29 @@ public partial class QueryCommand
         }
 
         /// <summary>
+        /// Whether a whole-entity projection item denotes the query's own source row: a bare parameter
+        /// that is not one of the joined parameters injected by reference-navigation expansion. A joined
+        /// principal parameter is the missing side of a LEFT JOIN, so an all-NULL group must materialize
+        /// as <see langword="null"/> rather than as a present source row.
+        /// </summary>
+        private static bool IsSourceRowExpression(QueryCommand? cmd, Expression expression)
+        {
+            if (TypeFacts.UnwrapConvert(expression) is not ParameterExpression parameter)
+                return false;
+
+            if (cmd?.NavigationPaths is { } paths)
+            {
+                foreach (var key in paths.Keys)
+                {
+                    if (ReferenceEquals(key, parameter))
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// Expands one entity-typed projection item into its mapped scalar <see cref="SelectExpression"/>s.
         /// Each column is re-rooted onto <paramref name="itemExpression"/> (so it renders against the
         /// item's table alias) and tagged with a shared <see cref="ProjectionEntityItem"/>. Returns
@@ -2466,14 +2490,21 @@ public partial class QueryCommand
             List<SelectExpression> output,
             CancellationToken cancellationToken,
             bool reRoot = true,
-            IReadOnlyList<JoinIntoLinkKeyColumn>? linkKeyColumns = null)
+            IReadOnlyList<JoinIntoLinkKeyColumn>? linkKeyColumns = null,
+            bool? isSourceRow = null)
         {
             if (!DataContextCache.Metadata.TryGetValue(itemType, out var metadata) || metadata.Properties.Count == 0)
                 return false;
 
             var (columns, _) = EntitySelectListBuilder.Build(itemType, metadata, cancellationToken);
 
-            var group = new ProjectionEntityItem(slot, itemType, member) { IsSourceRow = itemExpression is ParameterExpression };
+            var group = new ProjectionEntityItem(slot, itemType, member)
+            {
+                // A bare joined principal parameter (a whole-reference navigation projection) is NOT
+                // the source row: it is the missing side of a LEFT JOIN and must materialize as null
+                // when every column reads NULL. Only the query's own root parameter is a source row.
+                IsSourceRow = isSourceRow ?? itemExpression is ParameterExpression
+            };
 
             if (linkKeyColumns is not null)
             {
