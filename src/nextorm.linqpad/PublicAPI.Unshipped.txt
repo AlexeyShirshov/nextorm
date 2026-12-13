@@ -1,0 +1,38 @@
+#nullable enable
+NextORM.LINQPad.NextormConnectionConfig
+NextORM.LINQPad.NextormConnectionConfig.ConnectionString.get -> string!
+NextORM.LINQPad.NextormConnectionConfig.DatabaseFile.get -> string!
+NextORM.LINQPad.NextormConnectionConfig.Provider.get -> string!
+NextORM.LINQPad.NextormDynamicDriver
+NextORM.LINQPad.NextormDynamicDriver.NextormDynamicDriver() -> void
+NextORM.LINQPad.NextormSqliteContextFactory
+NextORM.LINQPad.NextormStaticDriver
+NextORM.LINQPad.NextormStaticDriver.NextormStaticDriver() -> void
+override NextORM.LINQPad.NextormDynamicDriver.Author.get -> string!
+override NextORM.LINQPad.NextormDynamicDriver.GetAssembliesToAdd(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> System.Collections.Generic.IEnumerable<string!>!
+override NextORM.LINQPad.NextormDynamicDriver.GetConnectionDescription(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> string!
+override NextORM.LINQPad.NextormDynamicDriver.GetContextConstructorArguments(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> object![]!
+override NextORM.LINQPad.NextormDynamicDriver.GetContextConstructorParameters(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> LINQPad.Extensibility.DataContext.ParameterDescriptor![]!
+override NextORM.LINQPad.NextormDynamicDriver.GetIDbConnection(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> System.Data.IDbConnection!
+override NextORM.LINQPad.NextormDynamicDriver.GetNamespacesToAdd(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> System.Collections.Generic.IEnumerable<string!>!
+override NextORM.LINQPad.NextormDynamicDriver.GetProviderFactory(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> System.Data.Common.DbProviderFactory!
+override NextORM.LINQPad.NextormDynamicDriver.GetSchemaAndBuildAssembly(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, System.Reflection.AssemblyName! assemblyToBuild, ref string! nameSpace, ref string! typeName) -> System.Collections.Generic.List<LINQPad.Extensibility.DataContext.ExplorerItem!>!
+override NextORM.LINQPad.NextormDynamicDriver.InitializeContext(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, object! context, LINQPad.Extensibility.DataContext.QueryExecutionManager! executionManager) -> void
+override NextORM.LINQPad.NextormDynamicDriver.Name.get -> string!
+override NextORM.LINQPad.NextormDynamicDriver.ShowConnectionDialog(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, LINQPad.Extensibility.DataContext.ConnectionDialogOptions! options) -> bool
+override NextORM.LINQPad.NextormDynamicDriver.TearDownContext(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, object! context, LINQPad.Extensibility.DataContext.QueryExecutionManager! executionManager, object![]! constructorArguments) -> void
+override NextORM.LINQPad.NextormStaticDriver.Author.get -> string!
+override NextORM.LINQPad.NextormStaticDriver.GetAssembliesToAdd(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> System.Collections.Generic.IEnumerable<string!>!
+override NextORM.LINQPad.NextormStaticDriver.GetConnectionDescription(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> string!
+override NextORM.LINQPad.NextormStaticDriver.GetContextConstructorArguments(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> object![]!
+override NextORM.LINQPad.NextormStaticDriver.GetContextConstructorParameters(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> LINQPad.Extensibility.DataContext.ParameterDescriptor![]!
+override NextORM.LINQPad.NextormStaticDriver.GetIDbConnection(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> System.Data.IDbConnection!
+override NextORM.LINQPad.NextormStaticDriver.GetNamespacesToAdd(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> System.Collections.Generic.IEnumerable<string!>!
+override NextORM.LINQPad.NextormStaticDriver.GetProviderFactory(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> System.Data.Common.DbProviderFactory!
+override NextORM.LINQPad.NextormStaticDriver.GetSchema(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, System.Type! customType) -> System.Collections.Generic.List<LINQPad.Extensibility.DataContext.ExplorerItem!>!
+override NextORM.LINQPad.NextormStaticDriver.InitializeContext(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, object! context, LINQPad.Extensibility.DataContext.QueryExecutionManager! executionManager) -> void
+override NextORM.LINQPad.NextormStaticDriver.Name.get -> string!
+override NextORM.LINQPad.NextormStaticDriver.ShowConnectionDialog(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, LINQPad.Extensibility.DataContext.ConnectionDialogOptions! options) -> bool
+override NextORM.LINQPad.NextormStaticDriver.TearDownContext(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, object! context, LINQPad.Extensibility.DataContext.QueryExecutionManager! executionManager, object![]! constructorArguments) -> void
+static NextORM.LINQPad.NextormConnectionConfig.ForSqlite(string! databaseFileOrConnectionString) -> NextORM.LINQPad.NextormConnectionConfig!
+static NextORM.LINQPad.NextormSqliteContextFactory.Create(string! connectionStringOrPath) -> NextORM.Core.IDataContext!
