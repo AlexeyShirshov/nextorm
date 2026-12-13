@@ -24,7 +24,7 @@ namespace NextORM.Postgres;
 /// <see cref="IDataContext"/> passed to <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult})"/>
 /// (for an insert, the context the builder was created on).
 /// The slice is synchronous and buffered: streaming, transactions, batches, COPY, procedures and
-/// routing are not part of it, and a query, insert or update that needs one of them (a non-default mapping
+/// routing are not part of it, and a query, insert, update or delete that needs one of them (a non-default mapping
 /// variant, an open context transaction, entity-access policies) is refused loudly instead of
 /// silently running somewhere else. Planning on this path is per call and ADO-free (the statement
 /// is rendered neutrally without storing it in the shared plan cache), so no cache semantics are
@@ -333,6 +333,126 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
         // every mapped rejection branch (LOB-streaming, converter, unmapped column type) must
         // refuse the update before any data changes, never after the write.
         var mapper = BuildMapper<TResult>(update.ReturningSelectList, update.ReturningOneColumn);
+
+        var result = _engine.Query(sql, pgParameters);
+        var rows = new List<TResult>(result.Rows.Count);
+        for (var rowIndex = 0; rowIndex < result.Rows.Count; rowIndex++)
+            rows.Add(mapper(new PgInlineBufferedRow(result, rowIndex)));
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Executes a simple parameterized single-table <c>DELETE … WHERE … RETURNING</c> built
+    /// through Nextorm (<see cref="DeleteReturningBuilder{TEntity, TResult}"/> from
+    /// <c>Returning()</c>/<c>Returning(projection)</c>) on the owned PgInline engine and
+    /// materialises the rows the statement itself returns. Only rows matching the explicit
+    /// predicate are deleted, and the typed result comes from that same mutation's
+    /// <c>RETURNING</c> clause; when nothing matches, nothing is deleted and no row is returned.
+    /// The statement text and parameter values come from the same PostgreSQL mutation renderer
+    /// the Npgsql path uses, rendered through the neutral (ADO-free) seam; execution and reading
+    /// use only the PgInline API.
+    /// </summary>
+    /// <typeparam name="TEntity">The deleted entity type.</typeparam>
+    /// <typeparam name="TResult">The materialised returned-row type.</typeparam>
+    /// <param name="delete">The returning delete builder; its context supplies the dialect and planning and is never connected on this path.</param>
+    /// <returns>The rows returned by the delete's <c>RETURNING</c> clause, materialised in result-set order; empty when no row matched.</returns>
+    /// <exception cref="ArgumentException">The builder's context does not use a PostgreSQL dialect.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The delete or context needs a facility outside this slice (no explicit limiting predicate,
+    /// a full-table <c>All()</c> delete, a bounded <c>Limit()</c>/ordered delete, a key-only delete,
+    /// a join or CTE in the predicate source, <c>OUTPUT … INTO</c>, a non-default mapping variant,
+    /// an open transaction, entity-access policies, or a parameter/column type with no PgInline
+    /// mapping). The refusal happens before any data is changed.
+    /// </exception>
+    public List<TResult> ExecuteDeleteReturning<TEntity, TResult>(DeleteReturningBuilder<TEntity, TResult> delete)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(delete);
+
+        var context = delete.DataContext;
+        if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect)
+            throw new ArgumentException(
+                "The PgInline DELETE … RETURNING path requires a database context whose dialect is PostgreSQL; the builder's context renders a different dialect or is not a database context.",
+                nameof(delete));
+
+        if (delete.HasOutputInto)
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not execute OUTPUT … INTO; return the rows to the caller instead.");
+
+        if (delete.IsAll)
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not execute a full-table All() delete; call Where(...) so only matching rows are deleted.");
+
+        if (delete.HasBoundedDelete)
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not execute a bounded Limit() or ordered delete; call Where(...) without Limit() so the predicate alone selects the deleted rows.");
+
+        if (!delete.HasExplicitPredicate)
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path requires an explicit limiting predicate; call Where(...) so only matching rows are deleted.");
+
+        var command = (DeleteCommand)delete.BuildMutationCommand();
+
+        if (command.MappingVariant != MappingVariant.Default)
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not route mapping variants yet; execute the delete under the default variant.");
+
+        if (command.ReturningColumns is not { Count: > 0 })
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path requires a RETURNING projection; the delete returns no columns.");
+
+        if (command.OutputInto is not null)
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not execute OUTPUT … INTO; return the rows to the caller instead.");
+
+        if (command.Keys is { Count: > 0 })
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not execute a key-only delete; call Where(...) so the predicate selects the deleted rows.");
+
+        if (command.BoundedKeys is not null)
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not execute a bounded Limit() delete; call Where(...) without Limit().");
+
+        if (command.Condition is null)
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path requires an explicit limiting predicate; call Where(...) so only matching rows are deleted.");
+
+        if (command.Condition.Joins is { Length: > 0 })
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not execute DELETE with a JOIN; build a single-table delete instead.");
+
+        if (command.Condition.Ctes is { Count: > 0 })
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not execute deletes whose predicate source carries a CTE; build a plain single-table delete instead.");
+
+        if (command.Condition.HasTemporarySource())
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not execute deletes over temporary sources; build a plain single-table delete instead.");
+
+        if (!command.Condition.Paging.IsEmpty || command.Condition.Sorting is { Length: > 0 })
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not execute a bounded Limit() or ordered delete; call Where(...) without Limit() or ordering.");
+
+        if (context is ITransactionManager transactionManager && transactionManager.CurrentTransaction is not null)
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not join an open ADO.NET transaction; commit or roll it back first. " +
+                "Native transaction support is outside this slice.");
+
+        if (dataContextDialect.HasEntityAccessPolicy || DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+            throw new NotSupportedException(
+                "The PgInline DELETE … RETURNING path does not evaluate entity-access policies yet and refuses to bypass them silently.");
+
+        // Neutral planning: the mutation renderer produces the statement and the parameter
+        // descriptors (name + CLR value) without constructing any DbCommand/DbParameter.
+        var neutral = dataContextDialect.PrepareNeutralMutation(command);
+        var (names, pgParameters) = ConvertParameters(neutral.Parameters);
+        var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
+
+        // Build (and thereby validate) the RETURNING mapper BEFORE executing the mutation:
+        // every mapped rejection branch (LOB-streaming, converter, unmapped column type) must
+        // refuse the delete before any data changes, never after the write.
+        var mapper = BuildMapper<TResult>(delete.ReturningSelectList, delete.ReturningOneColumn);
 
         var result = _engine.Query(sql, pgParameters);
         var rows = new List<TResult>(result.Rows.Count);

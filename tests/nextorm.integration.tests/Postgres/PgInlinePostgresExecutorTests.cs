@@ -15,11 +15,14 @@ namespace NextORM.Integration.Tests;
 /// a simple parameterized single-row Nextorm <c>INSERT … RETURNING</c> likewise changes the
 /// embedded database and returns the typed value of the mutation itself, and a simple
 /// parameterized single-table <c>UPDATE … WHERE … RETURNING</c> changes only the rows matching
-/// its predicate and returns the typed value of that same mutation. These cases open a
+/// its predicate and returns the typed value of that same mutation, and a simple parameterized
+/// single-table DELETE … WHERE … RETURNING deletes only the matching row and returns its typed
+/// value. These cases open a
 /// real database, so they live in the integration lane, not in `nextorm.postgres.tests` (which
 /// needs no database). PgInline allows one engine lifetime per process (pginline#80), so every
-/// live case shares the single harness engine; insert cases use fresh ids (44+) and update
-/// cases fresh ids (60+) and filter by id, so case order does not matter.
+/// live case shares the single harness engine; insert cases use fresh ids (44+), update
+/// cases fresh ids (60+) and delete cases fresh ids (70+), and filter by id, so case order
+/// does not matter.
 /// </summary>
 public class PgInlinePostgresExecutorTests
 {
@@ -436,6 +439,201 @@ public class PgInlinePostgresExecutorTests
             .Returning(x => x.Name);
 
         var act = () => harness.Executor.ExecuteUpdateReturning(update);
+
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*PostgreSQL*");
+    }
+
+    [Fact]
+    public void ExecuteDeleteReturning_ParameterizedPredicate_ShouldDeleteOnlyTheMatchingRowAndReturnItsValue()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(70, 'delete-70', 1, true), (71, 'neighbour-71', 2, true)");
+
+        var targetId = 70;
+        var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+            .Where(x => x.Id == targetId)
+            .Returning(x => x.Name);
+
+        var names = harness.Executor.ExecuteDeleteReturning(delete);
+
+        names.Should().Equal("delete-70");
+
+        var stored = harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 70 || x.Id == 71));
+        stored.Should().ContainSingle().Which.Should().BeEquivalentTo(new PgInlineItem
+        {
+            Id = 71,
+            Name = "neighbour-71",
+            Price = 2m,
+            Active = true,
+        });
+    }
+
+    [Fact]
+    public void ExecuteDeleteReturning_WholeEntity_ShouldMaterialiseTheDeletedRow()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (72, 'whole-72', 3, false)");
+
+        var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+            .Where(x => x.Id == 72)
+            .Returning();
+
+        var rows = harness.Executor.ExecuteDeleteReturning(delete);
+
+        rows.Should().ContainSingle().Which.Should().BeEquivalentTo(new PgInlineItem
+        {
+            Id = 72,
+            Name = "whole-72",
+            Price = 3m,
+            Active = false,
+        });
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 72))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ExecuteDeleteReturning_NoMatch_ShouldDeleteNothingAndReturnNoRow()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (73, 'keeper-73', 1, true)");
+
+        var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+            .Where(x => x.Id == 999)
+            .Returning(x => x.Name);
+
+        var names = harness.Executor.ExecuteDeleteReturning(delete);
+
+        names.Should().BeEmpty();
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 73))
+            .Should().ContainSingle().Which.Name.Should().Be("keeper-73");
+    }
+
+    [Fact]
+    public void ExecuteDeleteReturning_WithoutPredicate_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (74, 'before-74', 1, true)");
+
+        var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteDeleteReturning(delete);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*predicate*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 74))
+            .Should().ContainSingle().Which.Name.Should().Be("before-74");
+    }
+
+    [Fact]
+    public void ExecuteDeleteReturning_All_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (75, 'before-75', 1, true)");
+
+        var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+            .All()
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteDeleteReturning(delete);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*All()*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 75))
+            .Should().ContainSingle().Which.Name.Should().Be("before-75");
+    }
+
+    [Fact]
+    public void ExecuteDeleteReturning_Limit_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (76, 'before-76', 1, true)");
+
+        var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+            .Where(x => x.Id == 76)
+            .Limit(1)
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteDeleteReturning(delete);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*Limit*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 76))
+            .Should().ContainSingle().Which.Name.Should().Be("before-76");
+    }
+
+    [Fact]
+    public void ExecuteDeleteReturning_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (77, 'before-77', 6, true)");
+
+        var delete = ctx.CreateDeleteBuilder<PgInlineConverterItem>()
+            .Where(x => x.Id == 77)
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteDeleteReturning(delete);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*value converter*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 77))
+            .Should().ContainSingle().Which.Name.Should().Be("before-77");
+    }
+
+    [Fact]
+    public void ExecuteDeleteReturning_OutputInto_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (78, 'before-78', 8, true)");
+
+        var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+            .Where(x => x.Id == 78)
+            .Returning(x => x.Name)
+            .OutputIntoThenOutput("pginline_items");
+
+        var act = () => harness.Executor.ExecuteDeleteReturning(delete);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*OUTPUT*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 78))
+            .Should().ContainSingle().Which.Name.Should().Be("before-78");
+    }
+
+    [Fact]
+    public void ExecuteDeleteReturning_WithNonPostgresContext_ShouldRefuseByName()
+    {
+        var harness = PgInlineHarness.Shared;
+        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        var delete = sqlite.CreateDeleteBuilder<PgInlineItem>()
+            .Where(x => x.Id == 79)
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteDeleteReturning(delete);
 
         act.Should().Throw<ArgumentException>()
             .WithMessage("*PostgreSQL*");

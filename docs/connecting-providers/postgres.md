@@ -595,9 +595,9 @@ var query = context.From<SomeRow>().Select(_ => new
 
 In a query on a context configured for PostgreSQL 19+, use `SqlFunctions.Postgres.error_on_null(row.Amount)` to return a typed operand unchanged or raise PostgreSQL error `22004` if it is SQL NULL. Use an operand with a known PostgreSQL type, such as a typed column: an untyped NULL cannot resolve the polymorphic server signature. The function checks the operand itself, not individual fields within a composite value.
 
-## Embedded PostgreSQL query, insert and update path (PgInline, first slices)
+## Embedded PostgreSQL query, insert, update and delete path (PgInline, first slices)
 
-[`PgInlinePostgresExecutor`](xref:NextORM.Postgres.PgInlinePostgresExecutor) runs a parameterized Nextorm query through the standalone PgInline engine: an embedded PostgreSQL server in your own process, reached only through the PgInline API. The statement and parameter values come from the same PostgreSQL planner as the Npgsql path, but no Npgsql connection and no ADO.NET objects participate in execution or materialization, and `nextorm.core` has no PgInline dependency. This is a first slice, not a parity claim: buffered `ToList` queries, simple single-row `INSERT … RETURNING`, and simple single-table `UPDATE … WHERE … RETURNING` with a parameterized value and an explicit predicate only.
+[`PgInlinePostgresExecutor`](xref:NextORM.Postgres.PgInlinePostgresExecutor) runs a parameterized Nextorm query through the standalone PgInline engine: an embedded PostgreSQL server in your own process, reached only through the PgInline API. The statement and parameter values come from the same PostgreSQL planner as the Npgsql path, but no Npgsql connection and no ADO.NET objects participate in execution or materialization, and `nextorm.core` has no PgInline dependency. This is a first slice, not a parity claim: buffered `ToList` queries, simple single-row `INSERT … RETURNING`, simple single-table `UPDATE … WHERE … RETURNING` with a parameterized value and an explicit predicate, and simple single-table `DELETE … WHERE … RETURNING` with an explicit predicate only.
 
 ```csharp
 using var executor = new PgInlinePostgresExecutor(dataDirectory);
@@ -625,6 +625,15 @@ var updatedNames = executor.ExecuteUpdateReturning(
         .Returning(x => x.Name));
 ```
 
+A simple parameterized single-table delete with an explicit predicate executes on the same engine, deletes only the rows matching the predicate, and returns the typed value of that same mutation, materialized from its `RETURNING` clause; when no row matches, nothing is deleted and no row is returned:
+
+```csharp
+var deletedNames = executor.ExecuteDeleteReturning(
+    ctx.CreateDeleteBuilder<Item>()
+        .Where(x => x.Id == targetId)
+        .Returning(x => x.Name));
+```
+
 Ownership: the executor opens the engine for its data directory and owns it; disposing the executor disposes the engine. The context you pass only supplies the dialect and planning — it is never connected on this path, so its connection string must still be a valid PostgreSQL string for the planner. PgInline supports one engine lifetime per process: create one executor per process, and a second open after disposal throws until the host restarts ([pginline#80](https://github.com/AlexeyShirshov/pginline/issues/80)).
 
-Out of scope for this slice (refused loudly with `NotSupportedException`, before any data is changed, instead of silently changing meaning): other DML (`DELETE`, upsert/merge, `UPDATE` with a join or without an explicit limiting predicate), multi-row and bulk inserts, `INSERT … SELECT`, `OUTPUT … INTO` and the identity terminals (`ReturningIdentity`/`ReturningKey`), conflict clauses, dynamic columns, and column-reference or value-expression assignments in an update; transactions and savepoints, streaming and LOB columns, batches and temporary sources, `COPY`, procedures, routing variants, and entity-access policies. Column materialization (including a `RETURNING` or written column) does not apply value converters yet. Column materialization covers the integral, floating-point, decimal, boolean, string, Guid, date/time, `byte[]` and `JsonElement` types; a prepared plan is made per call and is not stored in the shared plan cache.
+Out of scope for this slice (refused loudly with `NotSupportedException`, before any data is changed, instead of silently changing meaning): other DML (`DELETE` without an explicit predicate, with `All()`, with `Limit()`/ordering, key-only, or with a join/CTE, upsert/merge, `UPDATE` with a join or without an explicit limiting predicate), multi-row and bulk inserts, `INSERT … SELECT`, `OUTPUT … INTO` and the identity terminals (`ReturningIdentity`/`ReturningKey`), conflict clauses, dynamic columns, and column-reference or value-expression assignments in an update; transactions and savepoints, streaming and LOB columns, batches and temporary sources, `COPY`, procedures, routing variants, and entity-access policies. Column materialization (including a `RETURNING` or written column) does not apply value converters yet. Column materialization covers the integral, floating-point, decimal, boolean, string, Guid, date/time, `byte[]` and `JsonElement` types; a prepared plan is made per call and is not stored in the shared plan cache.
