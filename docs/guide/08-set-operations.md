@@ -161,6 +161,34 @@ When the dialect does not support the operation, preparing the command throws
 `NotSupportedException` with the operation name in the message (`"The IntersectAll set operation is
 not supported by this SQL dialect"`).
 
+## Keyed set operations (`UnionBy` / `IntersectBy` / `ExceptBy`)
+
+The keyed variants compare rows by a key selector instead of by the whole row. They are engine
+operations on `QueryCommand` and on `EntityBuilder<T>`, and `Queryable.UnionBy` / `IntersectBy` /
+`ExceptBy` map onto them:
+
+```csharp
+var cmd = dataContext.From<IComplexEntity>()
+    .UnionBy(dataContext.From<IComplexEntity>().Where(it => it.Id >= 2), it => it.Int);
+```
+
+* `UnionBy(other, keySelector)` keeps one row per key; the first occurrence wins, with the left
+  side before the right side, so the retained payload comes from the first row with that key.
+* `IntersectBy(otherKeys, keySelector)` keeps the first-occurrence left rows whose key appears
+  among the right-side keys.
+* `ExceptBy(otherKeys, keySelector)` keeps the first-occurrence left rows whose key does not
+  appear among the right-side keys.
+
+Two `null` keys form one key: they deduplicate against each other in `UnionBy`, match in
+`IntersectBy`, and are excluded by a `null` key on the right in `ExceptBy`. Results have no
+guaranteed presentation order unless you add `OrderBy` (or page) after the keyed operation.
+A keyed operation must be the last set operation in its chain — wrap the result with `From(...)`
+before applying another set operation — and both operands must project named columns. Shapes
+that cannot be rendered (for example wildcard operands or a further set operation chained
+directly onto a keyed result) throw `NotSupportedException` with a reason instead of falling
+back to whole-row semantics. The LINQ comparer overloads
+(`UnionBy(..., comparer)` and friends) likewise throw `NotSupportedException` with a reason.
+
 ## Querying a set-operation result
 
 A set operation returns a command, so you query it through [`From`](xref:NextORM.Core.DataContextExtensions.From(NextORM.Core.IDataContext,System.String)):

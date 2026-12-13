@@ -70,3 +70,16 @@
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
 NextORM.Core.MigrationModels
 static NextORM.Core.MigrationModels.Discover(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, params System.Type![]! explicitModels) -> System.Type![]!
+NextORM.Core.UnionType.UnionBy = 7 -> NextORM.Core.UnionType
+NextORM.Core.UnionType.IntersectBy = 8 -> NextORM.Core.UnionType
+NextORM.Core.UnionType.ExceptBy = 9 -> NextORM.Core.UnionType
+static NextORM.Core.EntityBuilderExtensions.UnionBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.UnionBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<T>! other, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.IntersectBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.IntersectBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TKey>! otherKeys, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.ExceptBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.ExceptBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TKey>! otherKeys, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
+NextORM.Core.QueryCommand<TResult>.UnionBy<TKey>(NextORM.Core.QueryCommand<TResult>! other, System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.IntersectBy<TKey>(NextORM.Core.QueryCommand<TKey>! otherKeys, System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.ExceptBy<TKey>(NextORM.Core.QueryCommand<TKey>! otherKeys, System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand.SetOperation(NextORM.Core.QueryCommand! queryCommand, NextORM.Core.UnionType unionType, System.Linq.Expressions.LambdaExpression? keySelector, System.Linq.Expressions.LambdaExpression? rightKeySelector) -> void

@@ -418,7 +418,11 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
 
         var setOperation = GetSetOperation(call);
         if (setOperation != UnionType.None)
+        {
+            if (setOperation is UnionType.UnionBy or UnionType.IntersectBy or UnionType.ExceptBy)
+                return TranslateKeyedSetOperation<TResult>(call, setOperation, out isEmpty);
             return TranslateSetOperation<TResult>(call, setOperation, out isEmpty);
+        }
 
         return TranslateProjection<TResult>(call, out isEmpty);
     }

@@ -2079,6 +2079,95 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     }
 
     /// <summary>
+    /// Returns a clone of this command prepared to carry a set operation: the clone drops the
+    /// execution-only <c>IgnoreColumns</c> loss and the prepared state, while keeping a typed-CTE
+    /// source stored in <c>_from</c> (resetting preparation would lose it).
+    /// </summary>
+    private QueryCommand<TResult> CloneForSetOperation()
+    {
+        // A keyed operation applied to an already-combined command wraps that command as a derived
+        // source first, so composition stays left-associative: in `(a.Except(b)).UnionBy(c)` the
+        // keyed union combines the rows of `a.Except(b)` with `c`, instead of binding `b` and `c`
+        // as the keyed operands of a flat branch.
+        var operand = UnionQuery is null ? this : WrapCombinedForKeyedOperation();
+        var cmd = (QueryCommand<TResult>)operand.Clone();
+        cmd.IgnoreColumns = operand.IgnoreColumns;
+        var source = cmd._from;
+        cmd.ResetPreparation();
+        cmd._from = source;
+        return cmd;
+    }
+
+    private QueryCommand<TResult> WrapCombinedForKeyedOperation()
+    {
+        if (_dataContext is null)
+            throw new InvalidOperationException(
+                "A keyed set operation applied to a combined command requires a data context to wrap it; wrap the combined command with From(...) first.");
+        return _dataContext.From(this).ToCommand();
+    }
+
+    /// <summary>
+    /// Returns a clone of this command combined with <paramref name="other"/> through a keyed union:
+    /// rows are deduplicated by the key that <paramref name="keySelector"/> computes for each element,
+    /// and the first occurrence of each key wins (left side first, then the right side in encounter
+    /// order). Two rows whose keys are both <see langword="null"/> share one key.
+    /// </summary>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/>.</typeparam>
+    /// <param name="other">The second operand; must project the same element type as this command.</param>
+    /// <param name="keySelector">The key selector applied to elements of both sides; must not be <see langword="null"/>.</param>
+    /// <returns>A new command carrying the keyed union.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="other"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public QueryCommand<TResult> UnionBy<TKey>(QueryCommand<TResult> other, Expression<Func<TResult, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        var cmd = CloneForSetOperation();
+        cmd.SetOperation(other, UnionType.UnionBy, keySelector, keySelector);
+        return cmd;
+    }
+
+    /// <summary>
+    /// Returns a clone of this command combined with the keys of <paramref name="otherKeys"/> through
+    /// a keyed intersect: first-occurrence rows of this command whose key (computed by
+    /// <paramref name="keySelector"/>) appears among <paramref name="otherKeys"/>. Two <see langword="null"/>
+    /// keys match each other.
+    /// </summary>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/> and projected by <paramref name="otherKeys"/>.</typeparam>
+    /// <param name="otherKeys">A command projecting the keys to intersect with; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to this command's elements; must not be <see langword="null"/>.</param>
+    /// <returns>A new command carrying the keyed intersect.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="otherKeys"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public QueryCommand<TResult> IntersectBy<TKey>(QueryCommand<TKey> otherKeys, Expression<Func<TResult, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(otherKeys);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        var cmd = CloneForSetOperation();
+        cmd.SetOperation(otherKeys, UnionType.IntersectBy, keySelector, null);
+        return cmd;
+    }
+
+    /// <summary>
+    /// Returns a clone of this command combined with the keys of <paramref name="otherKeys"/> through
+    /// a keyed except: first-occurrence rows of this command whose key (computed by
+    /// <paramref name="keySelector"/>) does not appear among <paramref name="otherKeys"/>. Two
+    /// <see langword="null"/> keys match each other, so a <see langword="null"/> key on the right
+    /// excludes the <see langword="null"/>-keyed rows on the left.
+    /// </summary>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/> and projected by <paramref name="otherKeys"/>.</typeparam>
+    /// <param name="otherKeys">A command projecting the keys to exclude; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to this command's elements; must not be <see langword="null"/>.</param>
+    /// <returns>A new command carrying the keyed except.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="otherKeys"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public QueryCommand<TResult> ExceptBy<TKey>(QueryCommand<TKey> otherKeys, Expression<Func<TResult, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(otherKeys);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        var cmd = CloneForSetOperation();
+        cmd.SetOperation(otherKeys, UnionType.ExceptBy, keySelector, null);
+        return cmd;
+    }
+
+    /// <summary>
     /// Clone of this command with the set operation removed, so the first operand of a
     /// <c>UNION</c>/<c>INTERSECT</c>/<c>EXCEPT</c> can be executed independently.
     /// </summary>

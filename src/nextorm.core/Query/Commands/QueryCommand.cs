@@ -79,6 +79,12 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
 
     private QueryCommand? _union;
     private UnionType _unionType;
+    // The key selectors of a keyed set operation (UnionBy/IntersectBy/ExceptBy, #510): the left
+    // selector is written over this command's element type, the right selector over the second
+    // operand's element type. For IntersectBy/ExceptBy over a key projection the right selector is
+    // null because the right operand already projects the keys.
+    private LambdaExpression? _setKeySelector;
+    private LambdaExpression? _setRightKeySelector;
     private IReadOnlyList<CteDefinition>? _ctes;
     private IReadOnlyList<string>? _hints;
     internal List<QueryCommand>? _referencedQueries
@@ -913,6 +919,10 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     }
     /// <summary>The prepared key columns of <see cref="DistinctOn"/>, or <c>null</c> when there is none.</summary>
     internal SelectExpression[]? DistinctOnColumns => Prep?.DistinctOnColumns;
+    /// <summary>The prepared left key columns of a keyed set operation, or <c>null</c> when there is none.</summary>
+    internal SelectExpression[]? SetKeyColumns => Prep?.SetKeyColumns;
+    /// <summary>The prepared right key columns of a keyed set operation, or <c>null</c> when there is none.</summary>
+    internal SelectExpression[]? SetRightKeyColumns => Prep?.SetRightKeyColumns;
 
     internal (string Name, Expression Expression)? DerivedOutputColumn
     {
@@ -1790,6 +1800,10 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     public QueryCommand? UnionQuery { get => _union; }
     /// <summary>The set operation (<c>UNION</c>/<c>INTERSECT</c>/<c>EXCEPT</c> and their <c>ALL</c> variants) applied to the query.</summary>
     public UnionType UnionType { get => _unionType; }
+    /// <summary>The left key selector of a keyed set operation (<c>UnionBy</c>/<c>IntersectBy</c>/<c>ExceptBy</c>), or <c>null</c> for a whole-element operation.</summary>
+    internal LambdaExpression? SetKeySelector => _setKeySelector;
+    /// <summary>The right key selector of a keyed set operation, or <c>null</c> when the right operand already projects the keys (keyed intersect/except over a key projection).</summary>
+    internal LambdaExpression? SetRightKeySelector => _setRightKeySelector;
     /// <summary>The expressions registered as correlated outer references during preparation, or <c>null</c> when there are none.</summary>
     public IReadOnlyList<Expression>? OuterReferences => _outerRefs;
 
@@ -1877,6 +1891,8 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             preparedState.GroupingList = null;
             preparedState.LimitByColumns = null;
             preparedState.DistinctOnColumns = null;
+            preparedState.SetKeyColumns = null;
+            preparedState.SetRightKeyColumns = null;
             preparedState.PerParentPartitionColumns = null;
             preparedState.PreparedArrayJoin = null;
             preparedState.WhereBasePlanHash = 0;
@@ -1979,11 +1995,25 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// <param name="queryCommand">The second operand of the set operation.</param>
     /// <param name="unionType">The kind of set operation to apply.</param>
     protected void SetOperation(QueryCommand queryCommand, UnionType unionType)
+        => SetOperation(queryCommand, unionType, null, null);
+
+    /// <summary>
+    /// Attaches a keyed set operation to this command, chaining it onto an existing operation when
+    /// one is present. The key selectors belong to the node that receives the operation: when the
+    /// call chains onto a tail, they are stored on that tail node, exactly like <paramref name="unionType"/>.
+    /// </summary>
+    /// <param name="queryCommand">The second operand of the set operation.</param>
+    /// <param name="unionType">The kind of set operation to apply.</param>
+    /// <param name="keySelector">The key selector over this command's element type, or <c>null</c> for a whole-element operation.</param>
+    /// <param name="rightKeySelector">The key selector over the second operand's element type, or <c>null</c> when the second operand already projects the keys.</param>
+    protected void SetOperation(QueryCommand queryCommand, UnionType unionType, LambdaExpression? keySelector, LambdaExpression? rightKeySelector)
     {
         if (_union is null)
         {
             _union = queryCommand;
             _unionType = unionType;
+            _setKeySelector = keySelector;
+            _setRightKeySelector = rightKeySelector;
         }
         else
         {
@@ -1998,7 +2028,7 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             // Clone drops the execution-only IgnoreColumns flag; preserve the tail operand's
             // wildcard shape across the chaining clone (#494).
             _union.IgnoreColumns = tail.IgnoreColumns;
-            _union.SetOperation(queryCommand, unionType);
+            _union.SetOperation(queryCommand, unionType, keySelector, rightKeySelector);
         }
     }
 
@@ -2007,6 +2037,8 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     {
         _union = null;
         _unionType = UnionType.None;
+        _setKeySelector = null;
+        _setRightKeySelector = null;
     }
 
     /// <summary>Registers an expression as a correlated outer reference and returns its index.</summary>
