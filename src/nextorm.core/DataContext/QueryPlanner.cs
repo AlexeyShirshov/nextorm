@@ -11,6 +11,20 @@ using System.Threading;
 namespace NextORM.Core;
 
 /// <summary>
+/// Neutral (ADO-free) planning result: the rendered SQL text, the planned parameter
+/// <em>descriptors</em> (name + CLR value), the projection and the one-column flag — everything a
+/// non-ADO.NET executor needs, with no <see cref="System.Data.Common.DbCommand"/> or
+/// <see cref="System.Data.Common.DbParameter"/> created or read. Produced by
+/// <see cref="QueryPlanner.PrepareNeutralQuery"/> for consumers that execute outside ADO.NET
+/// (for example an embedded-engine provider); the ordinary prepared-command path is unchanged.
+/// </summary>
+internal sealed record NeutralPreparedQuery(
+    string Sql,
+    IReadOnlyList<Parameter> Parameters,
+    SelectExpression[] SelectList,
+    bool OneColumn);
+
+/// <summary>
 /// Planning axis of a database-backed context: turns a <see cref="QueryCommand{TResult}"/> into a
 /// prepared command (SQL, compiled row mapper, bound parameters) and resolves table sources.
 /// Extracted out of <c>DataContext</c> so the context no longer owns the planning algorithm (SRP).
@@ -980,6 +994,68 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             cancellationToken,
             deferBulkBodyMaterialization: deferBulkBodyMaterialization,
             bulkCteSnapshots: bulkCteSnapshots);
+    }
+
+    /// <summary>
+    /// Plans <paramref name="queryCommand"/> without constructing any ADO.NET command object:
+    /// prepares the command, renders the statement through the same <see cref="MakeSelect"/> funnel
+    /// the prepared-command path uses, and returns the SQL text with the neutral
+    /// <see cref="Parameter"/> descriptors (name + value) the render produced. Shapes this slice
+    /// cannot represent neutrally (caller-owned raw SQL, temporary sources, data-modifying or
+    /// deferred-bulk CTEs, JSON document mode) are refused loudly instead of being approximated.
+    /// No plan-cache entry is read or written: the statement is rendered per call, exactly like an
+    /// uncached preparation, so no cache semantics are claimed for the neutral result.
+    /// </summary>
+    /// <param name="queryCommand">The command to plan.</param>
+    /// <param name="cancellationToken">Token used to cancel preparation.</param>
+    /// <returns>The neutral planning result.</returns>
+    /// <exception cref="NotSupportedException">The command shape is outside the neutral planning slice.</exception>
+    internal NeutralPreparedQuery PrepareNeutralQuery(QueryCommand queryCommand, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(queryCommand);
+
+        if (queryCommand.CustomData is RawSqlOverride)
+            throw new NotSupportedException(
+                "The neutral planning path does not accept caller-owned raw SQL overrides; plan a fluent query instead.");
+
+        if (queryCommand.HasTemporarySource())
+            throw new NotSupportedException(
+                "The neutral planning path does not materialise temporary sources yet.");
+
+        if (queryCommand.HasDataModifyingCte)
+            throw new NotSupportedException(
+                "The neutral planning path does not execute data-modifying CTEs yet.");
+
+        if (queryCommand.HasDeferredBulkCte)
+            throw new NotSupportedException(
+                "The neutral planning path does not execute deferred bulk-insert CTEs yet.");
+
+        if (queryCommand.DocumentMode)
+            throw new NotSupportedException(
+                "The neutral planning path does not render JSON document mode yet.");
+
+        if (!queryCommand.IsPrepared)
+            queryCommand.PrepareCommand(dontCalculateHash: true, cancellationToken);
+        else
+            queryCommand.RefreshInValuesShape();
+
+        var parameters = new List<Parameter>();
+        var sql = MakeSelect(
+            queryCommand,
+            paramMode: false,
+            parameters,
+            queryCommand,
+            new DefaultAliasProvider(),
+            sequentialAccess: false,
+            suppressLobLocator: false,
+            capture: null,
+            metrics: null);
+
+        return new NeutralPreparedQuery(
+            sql ?? throw new InvalidOperationException("Neutral planning rendered no SQL statement."),
+            parameters,
+            queryCommand.SelectList ?? throw new InvalidOperationException("The prepared query carries no projection to materialise."),
+            queryCommand.OneColumn);
     }
 
     /// <summary>

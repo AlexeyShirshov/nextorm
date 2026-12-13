@@ -830,6 +830,18 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     // LogParams and the three GetDbCommand overloads live in QueryExecutor (the execution axis).
 
     /// <summary>
+    /// Plans <paramref name="queryCommand"/> into the neutral (ADO-free) representation —
+    /// SQL text plus parameter descriptors — without creating any ADO.NET command object.
+    /// Internal seam for providers that execute outside ADO.NET; see
+    /// <see cref="QueryPlanner.PrepareNeutralQuery"/>.
+    /// </summary>
+    /// <param name="queryCommand">The command to plan.</param>
+    /// <param name="cancellationToken">Token used to cancel preparation.</param>
+    /// <returns>The neutral planning result.</returns>
+    internal NeutralPreparedQuery PrepareNeutralQuery(QueryCommand queryCommand, CancellationToken cancellationToken)
+        => _planner.PrepareNeutralQuery(queryCommand, cancellationToken);
+
+    /// <summary>
     /// Prepares <paramref name="queryCommand"/> against the current dialect, optionally building a
     /// streaming enumerator and storing the plan in the cache. When <paramref name="storeInCache"/> is
     /// set, later calls can reuse the cached plan with separate parameter values for each invocation.

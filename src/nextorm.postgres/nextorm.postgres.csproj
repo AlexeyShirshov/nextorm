@@ -13,12 +13,19 @@
 
   <ItemGroup>
     <PackageReference Include="Npgsql" />
+    <!-- The PgInline slice of issue #461 executes parameterized queries through the standalone
+         embedded PostgreSQL engine; the reference is used only by the PgInline/ path. -->
+    <PackageReference Include="PgInline" />
   </ItemGroup>
 
   <!-- The unit tests drive the native COPY importer lifecycle (bounded chunks, Complete, disposal)
        through the provider's internal seam, mirroring the SQL Server provider's test exposure. -->
   <ItemGroup>
     <InternalsVisibleTo Include="nextorm.postgres.tests" />
+    <!-- The PgInline live cases in the integration lane seed and probe the owned engine through
+         the executor's internal setup seams (Execute/Scalar), the same test exposure the unit
+         project already has. -->
+    <InternalsVisibleTo Include="nextorm.integration.tests" />
   </ItemGroup>
 
   <ItemGroup>
