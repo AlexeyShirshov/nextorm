@@ -76,6 +76,60 @@ internal static class T460PreparationStageProbe
         return 0;
     }
 
+    public static int RunScaling(string outputPath)
+    {
+        var builder = new DataContextBuilder();
+        builder.AddPreparationInterceptor(new CollectingInterceptor());
+        using var db = new SqliteDataContext("Data Source=:memory:", builder);
+        var repo = new TestDataRepository(db);
+
+        var rows = new List<Row>();
+        var tokenRows = new List<(int Predicates, int Tokens, int Ints, int Longs, int Payloads, int SqlChars)>();
+
+        foreach (var n in new[] { 1, 5, 20, 50, 100, 200, 500 })
+        {
+            var coldRows = Measure(db, repo, $"cold-n{n}", n <= 20 ? 200 : n <= 100 ? 60 : 30, r => T460Queries.Long(r, n), storeInCache: true, expectHit: false, purgeBeforeSample: true);
+            rows.AddRange(coldRows);
+            rows.AddRange(Measure(db, repo, $"hit-n{n}", n <= 20 ? 300 : 100, r => T460Queries.Long(r, n), storeInCache: true, expectHit: true));
+            var uncachedRows = Measure(db, repo, $"uncached-n{n}", n <= 20 ? 120 : 40, r => T460Queries.Long(r, n), storeInCache: false, expectHit: false);
+            rows.AddRange(uncachedRows);
+
+            var command = T460Queries.Long(repo, n);
+            command.PrepareCommand(false, CancellationToken.None);
+            var shape = QueryCommand.PreparedShape.Capture(command);
+            tokenRows.Add((n, shape?.Packed?.Count ?? 0, shape?.Packed?.IntCount ?? 0, shape?.Packed?.LongCount ?? 0, shape?.Packed?.PayloadCount ?? 0, uncachedRows[0].SqlChars));
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine("# IR fusion predicate scaling probe").AppendLine();
+        sb.AppendLine("One preparation per sample; time shares are medians of per-sample shares. SQLite in memory, connection never opened.");
+        sb.AppendLine("`Measure` pre-prepares the command via `PrepareCommand` before `GetPreparedQueryCommand` (same semantics as `--t460-stages`), so construction and QueryPreparer are measured directly (stopwatch + `GC.GetAllocatedBytesForCurrentThread`) and the other stages are timed by the product's `IQueryPreparationInterceptor`.").AppendLine();
+        sb.AppendLine("For each predicate count `n`, `cold-n{n}` purges the plan cache before every sample (`storeInCache: true`), `hit-n{n}` expects a cache hit, and `uncached-n{n}` bypasses the cache.").AppendLine();
+
+        foreach (var (arm, armRows) in rows.GroupBy(static r => r.Arm).Select(static g => (g.Key, g.ToList())))
+        {
+            sb.AppendLine($"## {arm}").AppendLine();
+            sb.AppendLine($"SQL: {armRows[0].SqlChars} chars, samples: {armRows[0].Samples}.").AppendLine();
+            sb.AppendLine("| block | time µs (median) | time share | allocated B (median) | alloc share |");
+            sb.AppendLine("|---|---:|---:|---:|---:|");
+            foreach (var row in armRows)
+                sb.AppendLine($"| {row.Block} | {row.TimeUs:F2} | {row.TimeShare:P1} | {row.AllocBytes} | {row.AllocShare:P1} |");
+            sb.AppendLine();
+        }
+
+        sb.AppendLine("## stored tokens").AppendLine();
+        sb.AppendLine("| predicates | tokens | ints | longs | payloads | sql chars |");
+        sb.AppendLine("|---:|---:|---:|---:|---:|---:|");
+        foreach (var tokenRow in tokenRows)
+            sb.AppendLine($"| {tokenRow.Predicates} | {tokenRow.Tokens} | {tokenRow.Ints} | {tokenRow.Longs} | {tokenRow.Payloads} | {tokenRow.SqlChars} |");
+        sb.AppendLine();
+
+        var text = sb.ToString();
+        Console.WriteLine(text);
+        File.WriteAllText(outputPath, text);
+        return 0;
+    }
+
     private static List<Row> Measure<T>(
         IDataContext db,
         TestDataRepository repo,

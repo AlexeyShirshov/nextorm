@@ -128,6 +128,14 @@ if (args.Length > 0 && args[0] == "--t460-share")
 if (args.Length > 0 && args[0] == "--t460-stages")
     return T460PreparationStageProbe.Run(args.Length > 1 ? args[1] : "t460-preparation-stages.md");
 
+// Issue #459 IR fusion audit: predicate-scaling diagnostic reusing the T460 stage probe. Benchmark-project-only; no product change.
+if (args.Length > 0 && args[0] == "--ir-fusion-scaling")
+    return T460PreparationStageProbe.RunScaling(args.Length > 1 ? args[1] : "ir-fusion-scaling.md");
+
+// Issue #459 IR fusion audit: fresh plan-hit drift probe (per-block time/allocations). Benchmark-project-only; no product change.
+if (args.Length > 0 && args[0] == "--ir-fusion-drift")
+    return IrFusionDriftProbe.Run(args.Length > 1 ? args[1] : "ir-fusion-drift.md");
+
 BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
 return 0;
 

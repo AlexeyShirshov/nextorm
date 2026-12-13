@@ -68,6 +68,11 @@ internal enum RawShapeTokenKind : byte
     /// <c>ComponentsEqual</c>/<c>GetHashCodeCore</c> contract for prepared descriptors.
     /// </summary>
     Descriptor,
+    /// <summary>Raw-only fast frame for <c>x =&gt; x.Member</c> projection roots; never in prepared packed streams.</summary>
+    FastLambdaProjection,
+    /// <summary>Raw-only fast condition frame for a member compared with
+    /// <c>SqlFunctions.Parameter&lt;T&gt;(int)</c>; never in prepared packed streams.</summary>
+    FastLambdaComparison,
 }
 
 /// <summary>
@@ -114,7 +119,7 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
                 && left.StructurallyEquals(right),
             RawShapeTokenKind.TextIgnoreCase => string.Equals(
                 (string?)Payload, (string?)other.Payload, StringComparison.OrdinalIgnoreCase),
-            _ => Bits == other.Bits && Equals(Payload, other.Payload),
+            _ => Bits == other.Bits && PayloadEquals(Payload, other.Payload),
         };
     }
 
@@ -145,6 +150,14 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
     }
 
     public override string ToString() => $"{Kind}:{Payload}:{Bits}";
+
+    // The default-arm payload equality: object.Equals resolved without the call for the cases it
+    // settles by reference. The same instance (symbols, types, both null) matches, a single null
+    // never does, and distinct non-null payloads defer to the left operand's Equals, exactly as
+    // object.Equals dispatches.
+    private static bool PayloadEquals(object? left, object? right)
+        => ReferenceEquals(left, right)
+            || (left is not null && right is not null && left.Equals(right));
 
     /// <summary>
     /// The constant equality of <see cref="ExpressionPlanEqualityComparer"/>:
@@ -223,6 +236,8 @@ internal sealed class ShapeTokenWriter
 {
     [ThreadStatic] private static ShapeTokenWriter? _hashWriter;
     [ThreadStatic] private static ShapeTokenWriter? _compareWriter;
+    [ThreadStatic] private static ShapeTokenWriter? _materializeWriter;
+    [ThreadStatic] private static ShapeTokenWriter? _rawMaterializeWriter;
 
     private readonly List<RawShapeToken>? _tokens;
     private RawShapeToken[]? _expected;
@@ -252,6 +267,7 @@ internal sealed class ShapeTokenWriter
     private int _cursor;
     private bool _mismatch;
     private bool _collect;
+    private bool _keyByReceiverType;
     private bool _gateScan;
     private bool _recordCaptures;
     // A prepared-command probe records the live receivers (the invocation handles) without the raw
@@ -309,6 +325,101 @@ internal sealed class ShapeTokenWriter
         writer._gateScan = true;
         return writer;
     }
+
+    /// <summary>
+    /// Rents the thread-static materialising writer for a prepared-command probe: the walk computes
+    /// the fingerprint incrementally and retains the emitted tokens in the writer's reused list, so
+    /// the structural comparison that follows can read them instead of walking the graph again.
+    /// The retained list is cleared by the next rent or by <see cref="ReleaseMaterialized"/>.
+    /// </summary>
+    public static ShapeTokenWriter RentPreparedMaterialize(bool recordHandles = false)
+    {
+        var writer = _materializeWriter ??= new ShapeTokenWriter(materialize: true);
+        writer.Begin(expected: null, collect: false, recordCaptures: false, recordHandles);
+        writer._preparedStream = true;
+        writer._gateScan = true;
+        return writer;
+    }
+
+    /// <summary>
+    /// Compares this writer's materialised tokens with a stored packed stream without re-walking
+    /// the source graph. Token equality is the same per-kind comparison the streaming compare uses.
+    /// </summary>
+    public bool MatchesPacked(PackedShapeTokens stored)
+    {
+        var tokens = _tokens;
+        if (tokens is null || tokens.Count != stored.Count)
+            return false;
+
+        var intCursor = 0;
+        var longCursor = 0;
+        var payloadCursor = 0;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (!stored.Read(i, ref intCursor, ref longCursor, ref payloadCursor).Equals(tokens[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Matches a stored packed stream against this thread's last materialised probe tokens.
+    /// Returns <see langword="false"/> when no materialised writer exists on this thread.
+    /// </summary>
+    public static bool TryMatchMaterialized(PackedShapeTokens stored, out bool matches)
+    {
+        matches = false;
+        var writer = _materializeWriter;
+        if (writer is null)
+            return false;
+
+        matches = writer.MatchesPacked(stored);
+        return true;
+    }
+
+    /// <summary>
+    /// Clears this thread's materialised probe tokens, releasing every retained token payload.
+    /// Called when the owning preparation releases its probe handles.
+    /// </summary>
+    public static void ReleaseMaterialized() => _materializeWriter?._tokens?.Clear();
+
+    /// <summary>
+    /// Rents the thread-static materialising writer for a raw-shape probe walk: closure identities
+    /// and handles are collected exactly like <see cref="RentHash"/>, and the emitted tokens are
+    /// retained in the writer's reused list so a following bucket comparison can read them instead
+    /// of walking the graph again. The retained list is cleared by the next rent or by
+    /// <see cref="ReleaseRawMaterialized"/>.
+    /// </summary>
+    public static ShapeTokenWriter RentRawMaterialize(bool keyByReceiverType)
+    {
+        var writer = _rawMaterializeWriter ??= new ShapeTokenWriter(materialize: true);
+        writer.Begin(expected: null, collect: true, recordCaptures: false);
+        writer._keyByReceiverType = keyByReceiverType;
+        return writer;
+    }
+
+    /// <summary>
+    /// Matches a stored token array against this thread's last materialised raw probe tokens.
+    /// Returns <see langword="false"/> when no raw materialised writer exists on this thread.
+    /// </summary>
+    public static bool TryMatchMaterialized(RawShapeToken[] stored, out bool matches)
+    {
+        matches = false;
+        var tokens = _rawMaterializeWriter?._tokens;
+        if (tokens is null)
+            return false;
+
+        matches = tokens.Count == stored.Length
+            && System.Runtime.InteropServices.CollectionsMarshal.AsSpan(tokens).SequenceEqual(stored);
+        return true;
+    }
+
+    /// <summary>
+    /// Clears this thread's materialised raw probe tokens, releasing every retained token payload.
+    /// Called when the owning preparation releases its probe handles.
+    /// </summary>
+    public static void ReleaseRawMaterialized() => _rawMaterializeWriter?._tokens?.Clear();
 
     /// <summary>Creates a builder that writes the compact packed stream instead of the token array.</summary>
     /// <param name="recordCaptures">
@@ -485,9 +596,15 @@ internal sealed class ShapeTokenWriter
 
     /// <summary>
     /// Takes the captures collected since <paramref name="start"/> for one published shape. The arrays
-    /// are owned by that shape; nested shapes take their own slices.
+    /// are owned by that shape; nested shapes take their own slices. The borrowed probe view is the
+    /// one exception: for a structural (receiver-type-keyed) single capture it may supply its leased
+    /// single-element arrays through <paramref name="reusableClosures"/> and
+    /// <paramref name="reusableHandles"/>, and those are filled and returned instead of allocating;
+    /// ownership stays with the caller's lease, which clears and detaches them on the owned
+    /// (<c>ToOwnedProbeShape</c>) conversion. Every other walk allocates owned arrays.
     /// </summary>
-    public void TakeClosures(int start, out object?[]? closures, out object?[]? handles, out ShapeCapture[]? captures)
+    public void TakeClosures(int start, out object?[]? closures, out object?[]? handles, out ShapeCapture[]? captures,
+        object?[]? reusableClosures, object?[]? reusableHandles)
     {
         var count = _closures.Count - start;
         if (count <= 0)
@@ -498,12 +615,24 @@ internal sealed class ShapeTokenWriter
             return;
         }
 
-        closures = new object?[count];
-        handles = new object?[count];
-        for (var i = 0; i < count; i++)
+        if (count == 1 && _keyByReceiverType
+            && reusableClosures is { Length: 1 } singleClosures
+            && reusableHandles is { Length: 1 } singleHandles)
         {
-            closures[i] = _closures[start + i];
-            handles[i] = _handles[start + i];
+            closures = singleClosures;
+            handles = singleHandles;
+            closures[0] = _closures[start];
+            handles[0] = _handles[start];
+        }
+        else
+        {
+            closures = new object?[count];
+            handles = new object?[count];
+            for (var i = 0; i < count; i++)
+            {
+                closures[i] = _closures[start + i];
+                handles[i] = _handles[start + i];
+            }
         }
 
         if (_recordCaptures && _captures.Count >= _closures.Count)
@@ -536,6 +665,20 @@ internal sealed class ShapeTokenWriter
         if (_scanOnly)
             return;
 
+        // Hash-only and materialising probes share this path.
+        if (_expected is null && _packedExpected is null && _packedKinds is null)
+        {
+            _tokens?.Add(token);
+            _hash.Add(token.GetHashCode());
+            _cursor++;
+            return;
+        }
+
+        CompareOrPack(token);
+    }
+
+    private void CompareOrPack(RawShapeToken token)
+    {
         if (_expected is not null)
         {
             if (_cursor >= _expected.Length || !_expected[_cursor].Equals(token))
@@ -547,9 +690,9 @@ internal sealed class ShapeTokenWriter
                 || !_packedExpected.Read(_cursor, ref _packedIntCursor, ref _packedLongCursor, ref _packedPayloadCursor).Equals(token))
                 _mismatch = true;
         }
-        else if (_packedKinds is not null)
+        else
         {
-            _packedKinds.Add((byte)token.Kind);
+            _packedKinds!.Add((byte)token.Kind);
             if (PackedShapeTokens.KindHasInt(token.Kind))
                 _packedInts!.Add((int)token.Bits);
             else if (PackedShapeTokens.KindHasLong(token.Kind))
@@ -573,13 +716,8 @@ internal sealed class ShapeTokenWriter
                     _packedPayloadIndices!.Add(index);
                 }
             }
+            _hash.Add(token.GetHashCode());
         }
-        else
-        {
-            _tokens?.Add(token);
-        }
-
-        _hash.Add(token.GetHashCode());
         _cursor++;
     }
 
@@ -700,9 +838,77 @@ internal sealed class ShapeTokenWriter
     public bool WriteExpressionRoot(Expression? node)
     {
         Add(RawShapeTokenKind.ExpressionStart);
+        if (TryWriteFastRawLambda(node))
+        {
+            Add(RawShapeTokenKind.ExpressionEnd);
+            return true;
+        }
+
         if (!WriteExpression(node))
             return false;
         Add(RawShapeTokenKind.ExpressionEnd);
+        return true;
+    }
+
+    // Raw-only fast roots: Projection x=>x.Member; Condition x.Member op SqlFunctions.Parameter<T>(int) (either order).
+    // Exact typed fixed-arity frames; validate before emitting/recording anything, else general fallback. _field is
+    // set before Exp/Condition in every raw WriteTokens mode, so publish/hash/compare agree; prepared excluded.
+    private bool TryWriteFastRawLambda(Expression? node)
+    {
+        if (_preparedStream || _scanOnly || _packedKinds is not null || _packedExpected is not null
+            || _parameters.Count != 0 || node is not LambdaExpression lambda
+            || _field is not (RawExpressionField.Projection or RawExpressionField.Condition))
+            return false;
+
+        var parameter = LambdaParameterReader.Single(lambda);
+        if (parameter is null)
+            return false;
+        if (lambda.Body is MemberExpression projMember && _field == RawExpressionField.Projection
+            && projMember.Expression is ParameterExpression projOwner && ReferenceEquals(projOwner, parameter))
+        {
+            if (_collect && typeof(QueryCommand).IsAssignableFrom(projMember.Type))
+                _scanFlags |= RawScanFlags.CapturedCommand;
+            Add(new RawShapeToken(RawShapeTokenKind.FastLambdaProjection, lambda.Type, (int)lambda.NodeType));
+            Add(RawShapeTokenKind.Parameter, parameter.Type);
+            Add(RawShapeTokenKind.Type, projMember.Type);
+            AddSymbolOrNull(projMember.Member);
+            return true;
+        }
+
+        if (_field != RawExpressionField.Condition || lambda.Body is not BinaryExpression binary
+            || binary.Method is not null || binary.IsLifted || binary.IsLiftedToNull || binary.Conversion is not null
+            || binary.Type != typeof(bool)
+            || binary.NodeType is not (ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan
+                or ExpressionType.LessThanOrEqual or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual))
+            return false;
+
+        var swapped = binary.Left is not MemberExpression;
+        var member = (swapped ? binary.Right : binary.Left) as MemberExpression;
+        var operand = swapped ? binary.Left : binary.Right;
+        if (member is null || member.Expression is not ParameterExpression owner || !ReferenceEquals(owner, parameter))
+            return false;
+
+        // Exact SqlFunctions.Parameter<T>(int) with T == member type: the known-int index needs no
+        // IsImmutableSqlConstant call, and the call gates are declaring-type gated away from SqlFunctions.
+        if (operand is not MethodCallExpression call || call.Object is not null
+            || call.Method.DeclaringType != typeof(SqlFunctions) || call.Method.Name != nameof(SqlFunctions.Parameter)
+            || !call.Method.IsGenericMethod || call.Type != member.Type)
+            return false;
+
+        var provider = (IArgumentProvider)call;
+        if (provider.ArgumentCount != 1 || provider.GetArgument(0) is not ConstantExpression argument
+            || argument.Type != typeof(int) || argument.Value is not int index)
+            return false;
+
+        if (_collect && typeof(QueryCommand).IsAssignableFrom(member.Type))
+            _scanFlags |= RawScanFlags.CapturedCommand;
+        Add(new RawShapeToken(RawShapeTokenKind.FastLambdaComparison, lambda.Type,
+            (int)binary.NodeType | (swapped ? 1 << 16 : 0)));
+        Add(RawShapeTokenKind.Parameter, parameter.Type);
+        Add(RawShapeTokenKind.Type, member.Type);
+        AddSymbolOrNull(member.Member);
+        Add(RawShapeTokenKind.Symbol, call.Method);
+        AddInt(index);
         return true;
     }
 
@@ -764,11 +970,11 @@ internal sealed class ShapeTokenWriter
                 CheckRowDependentLookup(index);
                 AddSymbolOrNull(index.Indexer);
                 return WriteExpression(index.Object)
-                    && WriteExpressionList(index.Arguments);
+                    && WriteArguments(index);
 
             case InvocationExpression invocation:
                 return WriteExpression(invocation.Expression)
-                    && WriteExpressionList(invocation.Arguments);
+                    && WriteArguments(invocation);
 
             case LabelExpression label:
                 AddReference(label.Target);
@@ -841,14 +1047,14 @@ internal sealed class ShapeTokenWriter
                 CheckCallGates(call);
                 AddSymbolOrNull(call.Method);
                 return WriteExpression(call.Object)
-                    && WriteExpressionList(call.Arguments);
+                    && WriteArguments(call);
 
             case NewArrayExpression newArray:
                 return WriteExpressionList(newArray.Expressions);
 
             case NewExpression @new:
                 AddSymbolOrNull(@new.Constructor);
-                return WriteExpressionList(@new.Arguments)
+                return WriteArguments(@new)
                     && WriteMemberList(@new.Members);
 
             case ParameterExpression parameter:
@@ -904,7 +1110,7 @@ internal sealed class ShapeTokenWriter
     private void RecordCapture(ConstantExpression receiver, MemberExpression innermost)
     {
         if (_collect)
-            _closures.Add(PlanObjectIdentity.For(receiver.Value));
+            _closures.Add(_keyByReceiverType ? receiver.Value?.GetType() : PlanObjectIdentity.For(receiver.Value));
 
         // The prepared probe needs the live receiver but not the identity token: the prepared key
         // compares the receiver by declared type, and the invocation binder reads the current value.
@@ -965,11 +1171,16 @@ internal sealed class ShapeTokenWriter
 
     private bool WriteLambda(LambdaExpression lambda)
     {
-        var parameters = lambda.Parameters;
+        // Structural probe only (_keyByReceiverType, raw materialize): avoid lambda.Parameters for a
+        // one-parameter lambda. Tokens, reuse rejection and the parameter stack are unchanged.
+        var single = _keyByReceiverType && !_preparedStream && _packedKinds is null && _packedExpected is null
+            && lambda.Body is not ParameterExpression ? LambdaParameterReader.Single(lambda) : null;
+        var parameters = single is not null ? null : lambda.Parameters;
+        var count = single is not null ? 1 : parameters!.Count;
         var start = _parameters.Count;
-        for (var i = 0; i < parameters.Count; i++)
+        for (var i = 0; i < count; i++)
         {
-            var parameter = parameters[i];
+            var parameter = single ?? parameters![i];
             for (var j = 0; j < _parameters.Count; j++)
             {
                 if (ReferenceEquals(_parameters[j], parameter))
@@ -981,16 +1192,36 @@ internal sealed class ShapeTokenWriter
 
         try
         {
-            AddCount(parameters.Count);
-            for (var i = 0; i < parameters.Count; i++)
-                Add(RawShapeTokenKind.Parameter, parameters[i].Type);
+            AddCount(count);
+            for (var i = 0; i < count; i++)
+                Add(RawShapeTokenKind.Parameter, (single ?? parameters![i]).Type);
 
             return WriteExpression(lambda.Body);
         }
         finally
         {
-            _parameters.RemoveRange(start, parameters.Count);
+            _parameters.RemoveRange(start, count);
         }
+    }
+
+    /// <summary>
+    /// Writes an indexed argument list (method call, invocation, index, constructor or element
+    /// initializer arguments) in the same token order as <see cref="WriteExpressionList"/>: the
+    /// count first, then each argument. Reading through <see cref="IArgumentProvider"/> avoids the
+    /// ListArgumentProvider-backed ReadOnlyCollection that the Arguments properties materialise on
+    /// their first read of a fresh node.
+    /// </summary>
+    private bool WriteArguments(IArgumentProvider arguments)
+    {
+        var count = arguments.ArgumentCount;
+        AddCount(count);
+        for (var i = 0; i < count; i++)
+        {
+            if (!WriteExpression(arguments.GetArgument(i)))
+                return false;
+        }
+
+        return true;
     }
 
     private bool WriteExpressionList(IReadOnlyList<Expression>? expressions)
@@ -1039,7 +1270,7 @@ internal sealed class ShapeTokenWriter
         {
             var initializer = initializers[i];
             AddSymbolOrNull(initializer.AddMethod);
-            if (!WriteExpressionList(initializer.Arguments))
+            if (!WriteArguments(initializer))
                 return false;
         }
 

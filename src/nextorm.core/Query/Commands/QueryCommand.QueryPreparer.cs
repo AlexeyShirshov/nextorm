@@ -3926,6 +3926,251 @@ public partial class QueryCommand
         internal ComponentSet Components;
         private ComponentShape[]? _componentShapes;
         private bool _requiresStaging;
+
+        // The single reusable probe-view slot. Only flat commands (no union, no CTEs, no components)
+        // may lease it — nested graphs keep the owned capture route and never recurse into the view,
+        // so siblings can never alias one another. The planner leases the view only for the probe
+        // decision and always releases it in a finally; release resets every field (see ResetView)
+        // so no closure, context or expression is retained between probes. While leased, a
+        // reentrant probe on the same thread returns null (ordinary route).
+        [ThreadStatic] private static RawShape? _probeView;
+        [ThreadStatic] internal static bool ProbeViewActive;
+
+        // Only the borrowed view uses these arrays. Keep them off owned descriptors.
+        [ThreadStatic] private static object?[]? _probeSingleClosures;
+        [ThreadStatic] private static object?[]? _probeSingleHandles;
+
+        internal static RawShape RentProbeView() => _probeView ??= new RawShape();
+
+        /// <summary>Deactivates the view lease and clears every field reference it holds.</summary>
+        internal static void ReleaseProbeView()
+        {
+            ProbeViewActive = false;
+            _probeView?.ResetView();
+        }
+
+        /// <summary>Clears all capture fields, so a released view retains no closure, context or expression.</summary>
+        internal void ResetView()
+        {
+            EntityType = null;
+            ResultType = null;
+            ProjectionType = null;
+            Mapping = default;
+            Dialect = null;
+            IdentitySlotAliases = false;
+            SingleRow = IsDistinct = GroupByWithTotals = Final = DocumentMode = IgnoreColumns = false;
+            PerParentPaging = PerParentPagingEmbedded = DefaultOnEmpty = SingleScalar = false;
+            HasPerParentEagerTopN = BindArrayJoinElement = false;
+            GroupingType = default;
+            GroupingSets = null;
+            Paging = default;
+            ArrayJoinKind = default;
+            SampleRatio = null;
+            SampleOffset = 0;
+            Settings = null;
+            Tag = null;
+            Hints = TableHints = IndexHints = TablesInScopeHints = null;
+            IndexHintKind = default;
+            ForJsonClause = null;
+            ForXmlClause = null;
+            TableSample = null;
+            Temporal = null;
+            RowLock = null;
+            SourceLockClause = null;
+            LimitBy = null;
+            DistinctOn = null;
+            Windows = null;
+            FilterScope = null;
+            QuoteIdentifiers = null;
+            NamingConventionIdentity = null;
+            KeywordCase = null;
+            CommandTimeout = null;
+            EagerLoadMode = null;
+            EagerLoadShape = default;
+            CollectionSlotShape = default;
+            HasContext = false;
+            EffectiveQuoteIdentifiers = false;
+            EffectiveNamingConventionIdentity = null;
+            EffectiveKeywordCase = default;
+            EffectiveCommandTimeout = null;
+            ContextEagerLoadMode = null;
+            Exp = Condition = Group = Having = PreWhere = PerParentPartition = null;
+            ArrayJoins = null;
+            Sorting = null;
+            Joins = null;
+            From = null;
+            FromTable = null;
+            FromBinding = null;
+            UnionType = default;
+            Union = null;
+            Ctes = null;
+            Components = default;
+            _componentShapes = null;
+            _requiresStaging = false;
+            HasCtesToStage = false;
+            RebindGrouping = false;
+            UseCurrentWhere = false;
+            UseCurrentSorting = false;
+            UseCurrentScalarProjection = false;
+            UseCurrentWindows = false;
+            UseCurrentNaming = false;
+            // Clear the leased single-element references before dropping the fields, so the
+            // reusable arrays retain no receiver type or live closure between probes. An owned
+            // copy made by ToOwnedProbeShape holds its own clones and is unaffected.
+            if (_probeSingleClosures is { } closures)
+                closures[0] = null;
+            if (_probeSingleHandles is { } handles)
+                handles[0] = null;
+            Closures = null;
+            Fingerprint = 0;
+            Tokens = null;
+            Handles = null;
+            Captures = null;
+            ScanFlags = default;
+            ProbeGeneration = 0;
+            StructuralClosureMarkers = false;
+        }
+
+        /// <summary>
+        /// Whether a published shape can serve a fresh command directly from its compiled holder,
+        /// without staging the recipe's prepared state onto the caller. Deliberately strict: only a
+        /// flat, untransformed shape qualifies — no staging or replay transformation of any kind
+        /// (every UseCurrent* flag, including UseCurrentNaming, excludes), no union/CTE nesting, and
+        /// no components (whose preparation rebinds state from the live instance). Anything else
+        /// keeps the staged route, which re-proves the prepared form before adopting it.
+        /// </summary>
+        internal bool IsDirectlyReusable =>
+            !_requiresStaging
+            && !UseCurrentWhere
+            && !UseCurrentSorting
+            && !UseCurrentScalarProjection
+            && !UseCurrentWindows
+            && !UseCurrentNaming
+            && !RebindGrouping
+            && !HasCtesToStage
+            && Union is null
+            && Ctes is null
+            && _componentShapes is null
+            && Components.IsEmpty;
+
+        /// <summary>
+        /// Converts the leased flat probe view into an owned descriptor: the borrowed clause arrays
+        /// are cloned exactly once (the owned capture clones them at capture time; the view borrows
+        /// them and clones here, before ordinary preparation can mutate them in place). The view is
+        /// flat by gate, so there are no nested bodies to convert.
+        /// </summary>
+        internal RawShape ToOwnedProbeShape()
+        {
+            var copy = (RawShape)MemberwiseClone();
+            copy.ArrayJoins = ArrayJoins is null ? null : (LambdaExpression[])ArrayJoins.Clone();
+            copy.Sorting = Sorting is null ? null : (Sorting[])Sorting.Clone();
+            copy.Joins = Joins is null ? null : (JoinExpression[])Joins.Clone();
+            // Detach before ResetView clears the borrowed slots.
+            if (Closures is not null && ReferenceEquals(Closures, _probeSingleClosures))
+                copy.Closures = (object?[])Closures.Clone();
+            if (Handles is not null && ReferenceEquals(Handles, _probeSingleHandles))
+                copy.Handles = (object?[])Handles.Clone();
+            return copy;
+        }
+
+        // Populates every capture field from the live command. The owned form clones the clause
+        // arrays; the probe-view form borrows them (ToOwnedProbeShape clones before preparation).
+        internal void FillFromCapture(QueryCommand cmd, ComponentSet components, RawShape? union,
+            CteShape[]? ctes, bool cloneArrays)
+        {
+            Tokens = null;
+            Handles = null;
+            Closures = null;
+            Captures = null;
+            ScanFlags = default;
+            ProbeGeneration = 0;
+            StructuralClosureMarkers = false;
+            Fingerprint = 0;
+            _componentShapes = null;
+            _requiresStaging = false;
+            HasCtesToStage = false;
+            RebindGrouping = false;
+            UseCurrentWhere = false;
+            UseCurrentSorting = false;
+            UseCurrentScalarProjection = false;
+            UseCurrentWindows = false;
+            UseCurrentNaming = false;
+            EntityType = cmd._srcType;
+            ResultType = cmd.ResultType;
+            ProjectionType = cmd.ProjectionType;
+            Mapping = cmd.PlanMapping;
+            Dialect = cmd.PlanDialect;
+            IdentitySlotAliases = cmd.IdentitySlotAliases;
+            SingleRow = cmd.SingleRow;
+            IsDistinct = cmd.IsDistinct;
+            GroupByWithTotals = cmd.GroupByWithTotals;
+            Final = cmd.Final;
+            DocumentMode = cmd.DocumentMode;
+            IgnoreColumns = cmd.IgnoreColumns;
+            PerParentPaging = cmd.PerParentPaging;
+            PerParentPagingEmbedded = cmd.PerParentPagingEmbedded;
+            DefaultOnEmpty = cmd.DefaultOnEmpty;
+            SingleScalar = cmd.SingleScalar;
+            HasPerParentEagerTopN = cmd.HasPerParentEagerTopN;
+            BindArrayJoinElement = cmd.BindArrayJoinElement;
+            GroupingType = cmd.GroupingType;
+            GroupingSets = cmd.GroupingSets;
+            Paging = cmd.Paging;
+            ArrayJoinKind = cmd.ArrayJoinKind;
+            SampleRatio = cmd.SampleRatio;
+            SampleOffset = cmd.SampleOffset;
+            Settings = cmd.Settings;
+            Tag = cmd.Tag;
+            Hints = cmd._hints;
+            TableHints = cmd.TableHints;
+            IndexHints = cmd.IndexHints;
+            TablesInScopeHints = cmd.TablesInScopeHints;
+            IndexHintKind = cmd.IndexHintKind;
+            ForJsonClause = cmd.ForJsonClause;
+            ForXmlClause = cmd.ForXmlClause;
+            TableSample = cmd.TableSample;
+            Temporal = cmd.Temporal;
+            RowLock = cmd.RowLock;
+            SourceLockClause = cmd.SourceLockClause;
+            LimitBy = cmd.LimitBy;
+            DistinctOn = cmd.DistinctOn;
+            Windows = cmd._windows;
+            FilterScope = cmd._filterScope;
+            QuoteIdentifiers = cmd.QuoteIdentifiers;
+            NamingConventionIdentity = PlanObjectIdentity.For(cmd.NamingConvention);
+            KeywordCase = cmd.KeywordCase;
+            CommandTimeout = cmd.CommandTimeout;
+            EagerLoadMode = cmd.EagerLoadMode;
+            EagerLoadShape = cmd.EagerLoadShape;
+            CollectionSlotShape = cmd.CollectionSlotShape;
+            EffectiveQuoteIdentifiers = cmd.QuoteIdentifiers ?? cmd._dataContext?.QuoteIdentifiers ?? false;
+            EffectiveNamingConventionIdentity = PlanObjectIdentity.ForNamingConvention(cmd.NamingConvention ?? cmd._dataContext?.NamingConvention);
+            EffectiveKeywordCase = cmd.KeywordCase ?? cmd._dataContext?.KeywordCase ?? default;
+            EffectiveCommandTimeout = cmd.CommandTimeout is int effectiveTimeout && effectiveTimeout > 0
+                ? effectiveTimeout
+                : cmd._dataContext?.CommandTimeout is int contextTimeout && contextTimeout > 0 ? contextTimeout : null;
+            ContextEagerLoadMode = cmd._dataContext?.EagerLoadMode;
+            Exp = cmd._exp;
+            Condition = cmd._condition;
+            Group = cmd._groupExp;
+            Having = cmd._having;
+            PreWhere = cmd._preWhere;
+            PerParentPartition = cmd.PerParentPartition;
+            ArrayJoins = !cloneArrays ? cmd._arrayJoins
+                : cmd._arrayJoins is null ? null : (LambdaExpression[])cmd._arrayJoins.Clone();
+            Sorting = !cloneArrays ? cmd._sorting
+                : cmd._sorting is null ? null : (Sorting[])cmd._sorting.Clone();
+            Joins = !cloneArrays ? cmd._joins
+                : cmd._joins is null ? null : (JoinExpression[])cmd._joins.Clone();
+            From = cmd._from;
+            FromTable = cmd._from?.Table;
+            FromBinding = cmd._from?.SourceBinding;
+            UnionType = cmd._unionType;
+            Union = union;
+            Ctes = ctes;
+            Components = components;
+            HasContext = cmd._dataContext is not null;
+        }
         internal RawShape? UnionToStage => Union is { _requiresStaging: true } ? Union : null;
         internal bool HasCtesToStage { get; private set; }
         internal bool RebindGrouping { get; private set; }
@@ -4157,7 +4402,127 @@ public partial class QueryCommand
     /// </summary>
     internal static RawShape? CaptureRawShapeForProbe(QueryCommand cmd) => CaptureRawShape(cmd, 0, materializeTokens: false);
 
-    private static RawShape? CaptureRawShape(QueryCommand cmd, int depth, bool materializeTokens)
+    /// <summary>
+    /// Captures a flat command in the reusable thread-static view. Its clause
+    /// arrays are borrowed, not cloned, and the view lives only until the planner's raw lookup
+    /// decides (see <see cref="RawShape.ToOwnedProbeShape"/> for the miss conversion). While a view
+    /// is leased, a reentrant probe on the same thread returns <see langword="null"/> so it cannot
+    /// overwrite the outer view; the caller must release the lease with
+    /// <see cref="ReleaseRawShapeView"/> on every path.
+    /// </summary>
+    /// <param name="cmd">The fresh command being probed.</param>
+    /// <param name="attempted">
+    /// <see langword="true"/> when the capture walk actually ran, so
+    /// a <see langword="null"/> result there proves ineligibility and the planner must not repeat
+    /// the walk through the owned capture. <see langword="false"/> means the view was never
+    /// attempted (leased elsewhere, nested graph, or query components) and the owned
+    /// capture route remains the single walk for this command.
+    /// </param>
+    internal static RawShape? CaptureRawShapeViewForProbe(QueryCommand cmd, out bool attempted)
+    {
+        attempted = false;
+        if (RawShape.ProbeViewActive)
+            return null;
+        // Only plain projections can bypass command preparation. In particular scalar
+        // terminals need prepared state to publish their own context-local artifact.
+        if (cmd._union is not null || cmd._groupExp is not null
+            || !NativeProjectionRoute.IsPlainProjection(cmd))
+            return null;
+        RawShape.ProbeViewActive = true;
+        attempted = true;
+        RawShape? shape;
+        try
+        {
+            shape = CaptureRawShape(cmd, 0, materializeTokens: false, useView: true);
+        }
+        catch
+        {
+            RawShape.ReleaseProbeView();
+            throw;
+        }
+        if (shape is null)
+        {
+            // Ineligible or unrepresentable: clear every borrowed reference before returning null.
+            RawShape.ReleaseProbeView();
+            return null;
+        }
+        return shape;
+    }
+
+    // Only the direct binder may reuse a different receiver. Inspect the two roots
+    // without traversing their bodies. All other raw keys retain
+    // exact receiver identity.
+    private static bool CanBindByReceiverType(QueryCommand cmd)
+    {
+        if (cmd._condition is not LambdaExpression condition
+            || cmd._exp is not LambdaExpression projection)
+            return false;
+
+        // Reject positional parameters before reading either lambda's declarations.
+        if (UnwrapConvert(condition.Body) is not BinaryExpression binary
+            || binary.Method is not null
+            || binary.NodeType is not (ExpressionType.Equal or ExpressionType.NotEqual
+                or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
+                or ExpressionType.LessThan or ExpressionType.LessThanOrEqual))
+            return false;
+
+        var left = UnwrapConvert(binary.Left);
+        var right = UnwrapConvert(binary.Right);
+        if (right is MemberExpression { Expression: ConstantExpression })
+            (left, right) = (right, left);
+        if (left is not MemberExpression
+            {
+                Member: FieldInfo { IsStatic: false } field,
+                Expression: ConstantExpression { Value: not null } receiver
+            }
+            || receiver.Type.IsValueType
+            || !RawShape.IsScalarCaptureType(field.FieldType)
+            || right is not MemberExpression entityMember
+            || entityMember.Expression is not ParameterExpression memberParameter
+            || entityMember.Member.DeclaringType != memberParameter.Type
+            || entityMember.Member is not (PropertyInfo or FieldInfo))
+            return false;
+
+        if (!IsPlainScalarProjection(projection))
+            return false;
+
+        var entityParameter = LambdaParameterReader.Single(condition);
+        if (entityParameter is null
+            || entityParameter.Type == typeof(TableAlias)
+            || !ReferenceEquals(memberParameter, entityParameter))
+            return false;
+
+        return true;
+    }
+
+    private static bool IsPlainScalarProjection(LambdaExpression projection)
+    {
+        // Member shape first; the lambda's single parameter is read only for a member read over
+        // its own parameter, so other projections never pay the parameter read.
+        if (UnwrapConvert(projection.Body) is not MemberExpression projectionMember
+            || projectionMember.Expression is not ParameterExpression projectionParameter
+            || projectionMember.Member.DeclaringType != projectionParameter.Type
+            || projectionMember.Member is not (PropertyInfo or FieldInfo))
+            return false;
+
+        var singleParameter = LambdaParameterReader.Single(projection);
+        return singleParameter is not null && ReferenceEquals(projectionParameter, singleParameter);
+    }
+
+    private static Expression UnwrapConvert(Expression node)
+    {
+        while (node is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } convert)
+            node = convert.Operand;
+        return node;
+    }
+
+    /// <summary>
+    /// Releases the probe-view lease taken by <see cref="CaptureRawShapeViewForProbe"/> and resets
+    /// the view, so it retains no closure, context or expression after the probe decision.
+    /// </summary>
+    internal static void ReleaseRawShapeView() => RawShape.ReleaseProbeView();
+
+    private static RawShape? CaptureRawShape(QueryCommand cmd, int depth, bool materializeTokens, bool useView = false)
     {
         // Deep/cyclic graphs and any already-mutated command are ineligible.
         if (depth > 8 || cmd._isPrepared) return null;
@@ -4190,7 +4555,7 @@ public partial class QueryCommand
         RawShape? union = null;
         if (cmd._union is not null)
         {
-            union = CaptureRawShape(cmd._union, depth + 1, materializeTokens);
+            union = CaptureRawShape(cmd._union, depth + 1, materializeTokens, useView: false);
             if (union is null) return null;
         }
 
@@ -4217,7 +4582,7 @@ public partial class QueryCommand
                 // A typed recursive reference owns the live anchor and cannot be staged from a recipe.
                 if (cte.Mutation is not null || cte.RecursiveReference is not null || cte.Query._ctes is { Count: > 0 }) return null;
 
-                var body = CaptureRawShape(cte.Query, depth + 1, materializeTokens);
+                var body = CaptureRawShape(cte.Query, depth + 1, materializeTokens, useView: false);
                 if (body is null) return null;
 
                 ctes[i] = new RawShape.CteShape
@@ -4231,80 +4596,14 @@ public partial class QueryCommand
             }
         }
 
-        var shape = new RawShape
-        {
-            EntityType = cmd._srcType,
-            ResultType = cmd.ResultType,
-            ProjectionType = cmd.ProjectionType,
-            Mapping = cmd.PlanMapping,
-            Dialect = cmd.PlanDialect,
-            IdentitySlotAliases = cmd.IdentitySlotAliases,
-            SingleRow = cmd.SingleRow,
-            IsDistinct = cmd.IsDistinct,
-            GroupByWithTotals = cmd.GroupByWithTotals,
-            Final = cmd.Final,
-            DocumentMode = cmd.DocumentMode,
-            IgnoreColumns = cmd.IgnoreColumns,
-            PerParentPaging = cmd.PerParentPaging,
-            PerParentPagingEmbedded = cmd.PerParentPagingEmbedded,
-            DefaultOnEmpty = cmd.DefaultOnEmpty,
-            SingleScalar = cmd.SingleScalar,
-            HasPerParentEagerTopN = cmd.HasPerParentEagerTopN,
-            BindArrayJoinElement = cmd.BindArrayJoinElement,
-            GroupingType = cmd.GroupingType,
-            GroupingSets = cmd.GroupingSets,
-            Paging = cmd.Paging,
-            ArrayJoinKind = cmd.ArrayJoinKind,
-            SampleRatio = cmd.SampleRatio,
-            SampleOffset = cmd.SampleOffset,
-            Settings = cmd.Settings,
-            Tag = cmd.Tag,
-            Hints = cmd._hints,
-            TableHints = cmd.TableHints,
-            IndexHints = cmd.IndexHints,
-            TablesInScopeHints = cmd.TablesInScopeHints,
-            IndexHintKind = cmd.IndexHintKind,
-            ForJsonClause = cmd.ForJsonClause,
-            ForXmlClause = cmd.ForXmlClause,
-            TableSample = cmd.TableSample,
-            Temporal = cmd.Temporal,
-            RowLock = cmd.RowLock,
-            SourceLockClause = cmd.SourceLockClause,
-            LimitBy = cmd.LimitBy,
-            DistinctOn = cmd.DistinctOn,
-            Windows = cmd._windows,
-            FilterScope = cmd._filterScope,
-            QuoteIdentifiers = cmd.QuoteIdentifiers,
-            NamingConventionIdentity = PlanObjectIdentity.For(cmd.NamingConvention),
-            KeywordCase = cmd.KeywordCase,
-            CommandTimeout = cmd.CommandTimeout,
-            EagerLoadMode = cmd.EagerLoadMode,
-            EagerLoadShape = cmd.EagerLoadShape,
-            CollectionSlotShape = cmd.CollectionSlotShape,
-            EffectiveQuoteIdentifiers = cmd.QuoteIdentifiers ?? cmd._dataContext?.QuoteIdentifiers ?? false,
-            EffectiveNamingConventionIdentity = PlanObjectIdentity.ForNamingConvention(cmd.NamingConvention ?? cmd._dataContext?.NamingConvention),
-            EffectiveKeywordCase = cmd.KeywordCase ?? cmd._dataContext?.KeywordCase ?? default,
-            EffectiveCommandTimeout = cmd.CommandTimeout is int effectiveTimeout && effectiveTimeout > 0
-                ? effectiveTimeout
-                : cmd._dataContext?.CommandTimeout is int contextTimeout && contextTimeout > 0 ? contextTimeout : null,
-            ContextEagerLoadMode = cmd._dataContext?.EagerLoadMode,
-            Exp = cmd._exp,
-            Condition = cmd._condition,
-            Group = cmd._groupExp,
-            Having = cmd._having,
-            PreWhere = cmd._preWhere,
-            PerParentPartition = cmd.PerParentPartition,
-            ArrayJoins = cmd._arrayJoins is null ? null : (LambdaExpression[])cmd._arrayJoins.Clone(),
-            Sorting = cmd._sorting is null ? null : (Sorting[])cmd._sorting.Clone(),
-            Joins = joins is null ? null : (JoinExpression[])joins.Clone(),
-            From = cmd._from,
-            FromTable = cmd._from?.Table,
-            FromBinding = cmd._from?.SourceBinding,
-            UnionType = cmd._unionType,
-            Union = union,
-            Ctes = ctes,
-            Components = components,
-        };
+        // The owned forms allocate a descriptor and clone the clause arrays; the probe view (flat
+        // root only — nested captures above always pass useView: false) rents the single thread-
+        // static slot and borrows the arrays until the planner converts it.
+        var view = useView && depth == 0;
+        var shape = view ? RawShape.RentProbeView() : new RawShape();
+        shape.FillFromCapture(cmd, components, union, ctes, cloneArrays: !view);
+        if (view)
+            shape.StructuralClosureMarkers = CanBindByReceiverType(cmd);
 
         // A captured closure keeps the graph eligible only when its identity travels in the shape: the
         // captured values are bound as parameters at execution, so the same closure instance rebinds a

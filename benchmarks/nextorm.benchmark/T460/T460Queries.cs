@@ -30,9 +30,12 @@ internal static class T460Queries
     }
 
     public static QueryCommand<T460WideRow> Long(TestDataRepository repo)
+        => Long(repo, 200);
+
+    public static QueryCommand<T460WideRow> Long(TestDataRepository repo, int predicates)
     {
         var query = repo.ComplexEntity;
-        for (var i = 0; i < 200; i++)
+        for (var i = 0; i < predicates; i++)
         {
             var bound = i;
             query = query.Where(c => c.Id > bound);

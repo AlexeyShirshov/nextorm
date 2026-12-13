@@ -429,6 +429,11 @@ internal static class QueryPlanStore
         if (snapshot.Captures is null)
             _ = snapshot.TryBuildCaptures();
         var binder = InvocationSlotBinder.TryCreate(snapshot, parameters, dbCommandParams);
+        // A type-keyed receiver must be supplied by the current invocation.
+        // Never publish a structural alias without a proven one-to-one binder.
+        if (snapshot.StructuralClosureMarkers
+            && (plan.RequiresWeakOwner || !snapshot.IsStructurallyPublishable(binder)))
+            return false;
         // The store must never root a caller closure; the binder holds only types, members and names.
         snapshot.ReleaseHandles();
 

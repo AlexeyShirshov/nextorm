@@ -226,15 +226,16 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         if (_keyState is PackedShapeTokens left && other._keyState is PackedShapeTokens right)
             return left.Matches(right);
         if (_keyState is PackedShapeTokens stored)
-            return QueryCommand.PreparedShape.MatchesCommand(stored, other.QueryCommand);
+            return QueryCommand.PreparedShape.MatchesCommand(stored, other.QueryCommand, other._probeGeneration);
         if (other._keyState is PackedShapeTokens otherStored)
-            return QueryCommand.PreparedShape.MatchesCommand(otherStored, QueryCommand);
+            return QueryCommand.PreparedShape.MatchesCommand(otherStored, QueryCommand, _probeGeneration);
 
-        // Two probe plans: materialise one side, then stream the other against it. This path is hit by
-        // direct plan comparisons and by a store hash collision, never by the normal warm lookup.
+        // Two probe plans: materialise one side, then compare the other against it (from its probe
+        // buffer when still valid). This path is hit by direct plan comparisons and by a store hash
+        // collision, never by the normal warm lookup.
         var shape = QueryCommand.PreparedShape.Capture(QueryCommand);
         return shape?.Packed is { } packed
-            && QueryCommand.PreparedShape.MatchesCommand(packed, other.QueryCommand);
+            && QueryCommand.PreparedShape.MatchesCommand(packed, other.QueryCommand, other._probeGeneration);
     }
 
     internal bool HasRawParameterNames(ReadOnlyMemory<string> names)
@@ -275,6 +276,23 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
     internal QueryPlan GetSqlCacheVersion(out ShapeCapture[]? preparedCaptures)
         => GetCacheVersion(detachSqlExpressions: true, captureSlots: true, out preparedCaptures);
 
+    /// <summary>
+    /// Verifies that a packed stream captured from the cache clone still describes the command this
+    /// plan probed. The constructor probe materialised its token stream on the preparing thread;
+    /// when that buffer still belongs to this plan's probe, stream equality proves the clone without
+    /// re-walking the original graph for its fingerprint. Any other case (another thread, a
+    /// superseded or released probe) falls back to the fingerprint walk.
+    /// </summary>
+    private bool ProbeMatchesClone(PackedShapeTokens packed)
+    {
+        if (_probeGeneration != 0
+            && QueryCommand.PreparedShape.TryMatchProbeBuffer(packed, _probeGeneration, out var matches))
+            return matches;
+
+        return QueryCommand.PreparedShape.TryComputeProbeFingerprint(QueryCommand, out var probeFingerprint)
+            && packed.Fingerprint == probeFingerprint;
+    }
+
     private QueryPlan GetCacheVersion(bool detachSqlExpressions, bool captureSlots, out ShapeCapture[]? preparedCaptures)
     {
         preparedCaptures = null;
@@ -297,9 +315,8 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         // plan is non-cacheable and QueryPlanner never stores it.
         if (_keyState is null && newCmd.IsPrepared && _hasPreparedKey)
         {
-            var hasProbe = QueryCommand.PreparedShape.TryComputeProbeFingerprint(QueryCommand, out var probeFingerprint);
-            var stored = hasProbe ? QueryCommand.PreparedShape.Capture(newCmd, captureSlots) : null;
-            if (stored?.Packed is { } packed && packed.Fingerprint == probeFingerprint)
+            var stored = QueryCommand.PreparedShape.Capture(newCmd, captureSlots);
+            if (stored?.Packed is { } packed && ProbeMatchesClone(packed))
             {
                 _keyState = packed;
                 preparedCaptures = stored.Captures;

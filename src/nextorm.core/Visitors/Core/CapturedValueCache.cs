@@ -33,6 +33,14 @@ internal sealed class CapturedValueCache
 
     private List<Entry>? _entries;
 
+    // After the entry count passes the threshold, lookups switch from the linear list to a
+    // closure-keyed index: a render with many distinct closures (each used once) otherwise pays
+    // an O(n^2) scan for values that are never reused. Below the threshold the plain list keeps
+    // the cache allocation-shaped exactly as before.
+    private const int IndexThreshold = 32;
+
+    private Dictionary<object, List<Entry>>? _byClosure;
+
     /// <summary>The cache of the render currently executing on this thread, or <see langword="null"/>.</summary>
     internal static CapturedValueCache? Current => _current;
 
@@ -65,10 +73,22 @@ internal sealed class CapturedValueCache
     /// <param name="logger">The render logger, or <see langword="null"/>.</param>
     internal object? GetOrEvaluate(MemberExpression node, IQueryRegistry registry, ILogger? logger)
     {
-        if (!TryGetClosure(node, out var closure))
+        if (!TryGetClosure(node, out var closure) || closure is null)
             return ValueExpressionAccessor.Evaluate(node, registry, logger);
 
-        if (_entries is { } entries)
+        if (_byClosure is not null)
+        {
+            if (_byClosure.TryGetValue(closure, out var bucket))
+            {
+                for (var i = 0; i < bucket.Count; i++)
+                {
+                    var entry = bucket[i];
+                    if (ReferenceEquals(entry.Source, node) || entry.MatchesPath(node))
+                        return entry.Value;
+                }
+            }
+        }
+        else if (_entries is { } entries)
         {
             for (var i = 0; i < entries.Count; i++)
             {
@@ -82,9 +102,35 @@ internal sealed class CapturedValueCache
         }
 
         var value = ValueExpressionAccessor.Evaluate(node, registry, logger);
-        _entries ??= new List<Entry>(4);
-        _entries.Add(new Entry(node, closure, BuildPath(node), value));
+        var created = new Entry(node, closure, BuildPath(node), value);
+        if (_byClosure is not null)
+        {
+            if (!_byClosure.TryGetValue(closure, out var bucket))
+                _byClosure[closure] = bucket = new List<Entry>();
+            bucket.Add(created);
+        }
+        else
+        {
+            _entries ??= new List<Entry>(4);
+            _entries.Add(created);
+            if (_entries.Count > IndexThreshold)
+                BuildIndex();
+        }
+
         return value;
+    }
+
+    private void BuildIndex()
+    {
+        _byClosure = new Dictionary<object, List<Entry>>(ReferenceEqualityComparer.Instance);
+        foreach (var entry in _entries!)
+        {
+            if (!_byClosure.TryGetValue(entry.Closure!, out var bucket))
+                _byClosure[entry.Closure!] = bucket = new List<Entry>();
+            bucket.Add(entry);
+        }
+
+        _entries = null;
     }
 
     // A captured member always ends at a constant closure instance; a static/ambient member has no

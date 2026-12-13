@@ -14,6 +14,7 @@ namespace NextORM.Postgres.Tests;
 /// Verifies the PostgreSQL specific SQL dialect. These tests never open a database connection,
 /// so they run on every build/CI.
 /// </summary>
+[Collection("Query plan cache")]
 public class SqlGenerationTests
 {
     private static string Normalize(string sql) => sql.Replace("\r\n", "\n");

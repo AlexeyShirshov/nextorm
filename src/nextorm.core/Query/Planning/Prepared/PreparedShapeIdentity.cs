@@ -49,6 +49,10 @@ public partial class QueryCommand
         [ThreadStatic] private static object?[]? _probeHandleBuffer;
         [ThreadStatic] private static int _probeHandleCount;
         [ThreadStatic] private static int _probeHandleGeneration;
+        // Generation of this thread's materialised probe token stream (see RentPreparedMaterialize).
+        // Published together with the handles by the same walk; cleared on release so a remembered
+        // probe generation can never address another probe's tokens.
+        [ThreadStatic] private static int _probeTokenGeneration;
         private static int _probeGenerationCounter;
 
         /// <summary>Captures the prepared shape of <paramref name="cmd"/>, or <see langword="null"/> when a form is not representable.</summary>
@@ -130,7 +134,8 @@ public partial class QueryCommand
             if (!cmd.IsPrepared)
                 return false;
 
-            var writer = ShapeTokenWriter.RentPreparedHash(recordHandles: true);
+            _probeTokenGeneration = 0;
+            var writer = ShapeTokenWriter.RentPreparedMaterialize(recordHandles: true);
             var captured = false;
             try
             {
@@ -140,6 +145,12 @@ public partial class QueryCommand
 
                 fingerprint = writer.Hash;
                 var count = writer.HandleCount;
+                // One generation owns both published buffers of this walk: the live handles and the
+                // materialised token stream the following structural comparison reads instead of
+                // re-walking the graph. A zero-handle probe still publishes its token stream.
+                var generation = NextProbeGeneration();
+                _probeTokenGeneration = generation;
+                handleGeneration = generation;
                 if (count > 0)
                 {
                     var buffer = _probeHandleBuffer;
@@ -151,13 +162,13 @@ public partial class QueryCommand
 
                     writer.CopyHandlesTo(buffer);
                     _probeHandleCount = count;
-                    handleGeneration = NextProbeGeneration();
-                    _probeHandleGeneration = handleGeneration;
+                    _probeHandleGeneration = generation;
                 }
                 else
                 {
-                    // A probe without slots still supersedes an older buffered probe on this thread.
-                    ReleaseProbeHandles();
+                    // A probe without slots still supersedes an older buffered probe on this thread;
+                    // only the handle buffer is invalidated, the token stream stays this probe's.
+                    ClearProbeHandleBuffer();
                 }
 
                 captured = true;
@@ -193,12 +204,24 @@ public partial class QueryCommand
 
         /// <summary>
         /// Drops the last probe's live receivers. Every value is cleared so the thread-static buffer
-        /// never keeps a caller closure alive, and the generation is advanced so a plan key that still
+        /// never keeps a caller closure alive, and the generation is cleared so a plan key that still
         /// remembers the released probe cannot read the buffer.
         /// </summary>
         internal static void ReleaseProbeHandles()
         {
-            _probeHandleGeneration = NextProbeGeneration();
+            ClearProbeHandleBuffer();
+            // The materialised token stream retains token payloads (captured receivers included)
+            // only for the structural comparison of the owning preparation; releasing it keeps no
+            // caller closure alive on this thread, and the zero generation stops a remembered
+            // probe generation from addressing another probe's tokens.
+            _probeTokenGeneration = 0;
+            ShapeTokenWriter.ReleaseMaterialized();
+            RawShape.InvalidateProbeBuffer();
+        }
+
+        private static void ClearProbeHandleBuffer()
+        {
+            _probeHandleGeneration = 0;
             if (_probeHandleCount > 0 && _probeHandleBuffer is { } buffer)
             {
                 Array.Clear(buffer, 0, _probeHandleCount);
@@ -208,7 +231,7 @@ public partial class QueryCommand
 
         // A process-wide monotonic generation: a value published on one thread can never equal another
         // thread's current generation, so a memoized key cannot read a foreign thread's buffer.
-        private static int NextProbeGeneration()
+        internal static int NextProbeGeneration()
         {
             var next = Interlocked.Increment(ref _probeGenerationCounter);
             return next == 0 ? Interlocked.Increment(ref _probeGenerationCounter) : next;
@@ -242,6 +265,30 @@ public partial class QueryCommand
             }
         }
 
+        /// <summary>
+        /// Compares a stored packed stream with the probe that owns <paramref name="probeGeneration"/>:
+        /// when this thread's materialised token buffer still belongs to that probe, the comparison
+        /// reads the buffer instead of walking the command again; otherwise it streams as usual.
+        /// </summary>
+        internal static bool MatchesCommand(PackedShapeTokens packed, QueryCommand cmd, int probeGeneration)
+            => TryMatchProbeBuffer(packed, probeGeneration, out var matches)
+                ? matches
+                : MatchesCommand(packed, cmd);
+
+        /// <summary>
+        /// Matches a stored packed stream against this thread's materialised probe tokens when they
+        /// still belong to <paramref name="generation"/>. Returns <see langword="false"/> (and
+        /// <paramref name="matches"/> is meaningless) when the buffer is not this probe's.
+        /// </summary>
+        internal static bool TryMatchProbeBuffer(PackedShapeTokens stored, int generation, out bool matches)
+        {
+            matches = false;
+            if (generation == 0 || _probeTokenGeneration != generation)
+                return false;
+
+            return ShapeTokenWriter.TryMatchMaterialized(stored, out matches);
+        }
+
         internal static bool WriteCommand(ShapeTokenWriter writer, QueryCommand cmd, bool includeCtes, int depth)
         {
             // The same canonical root view the SQL renderer consumes: identity and render cannot read
@@ -256,46 +303,55 @@ public partial class QueryCommand
             writer.AddBool(ir.IsDistinct);
             writer.AddBool(cmd.GroupByWithTotals);
 
-            if (!WriteLimitBy(writer, ir.LimitBy)
-                || !WriteDistinctOn(writer, ir.DistinctOn)
-                || !WriteWindows(writer, ir.Windows))
-                return false;
+            // One marker replaces the entire absent clause group. Empty collections
+            // still use the full encoding, distinct from null.
+            var hasClauses = ir.LimitBy is not null || ir.DistinctOn is not null || ir.Windows is not null
+                || cmd.TableSample is not null || cmd.Temporal is not null || cmd.RowLock is not null
+                || cmd.Final || cmd.SampleRatio.HasValue || cmd.SampleOffset != 0 || cmd.Settings is not null
+                || ir.PreWhere is not null || cmd.PreWhereShapeHash != 0 || cmd.Prep?.PreWhereValueListShape is not null
+                || ir.ArrayJoinKind != default || ir.BindArrayJoinElement || ir.ArrayJoinExpressions is not null
+                || cmd.GroupingType != default || cmd.GroupingSets is not null || cmd.TableHints is not null
+                || cmd.IndexHints is not null || cmd.IndexHintKind != default || cmd.TablesInScopeHints is not null
+                || cmd.ForJsonClause.HasValue || cmd.ForXmlClause.HasValue || cmd.DocumentMode;
+            writer.AddBool(hasClauses);
+            if (hasClauses)
+            {
+                if (!WriteLimitBy(writer, ir.LimitBy)
+                    || !WriteDistinctOn(writer, ir.DistinctOn)
+                    || !WriteWindows(writer, ir.Windows))
+                    return false;
 
-            writer.AddObject(cmd.TableSample);
-            writer.AddObject(cmd.Temporal);
-            writer.AddObject(cmd.RowLock);
-            writer.AddBool(cmd.Final);
+                writer.AddObject(cmd.TableSample);
+                writer.AddObject(cmd.Temporal);
+                writer.AddObject(cmd.RowLock);
+                writer.AddBool(cmd.Final);
+                if (!WriteNullableDouble(writer, cmd.SampleRatio)
+                    || !WriteDouble(writer, cmd.SampleOffset)
+                    || !WriteSettings(writer, cmd.Settings)
+                    || !writer.WriteExpressionRoot(ir.PreWhere))
+                    return false;
 
-            if (!WriteNullableDouble(writer, cmd.SampleRatio)
-                || !WriteDouble(writer, cmd.SampleOffset))
-                return false;
+                writer.AddInt(cmd.PreWhereShapeHash);
+                writer.AddObject(cmd.Prep?.PreWhereValueListShape);
+                writer.AddEnum(ir.ArrayJoinKind);
+                writer.AddBool(ir.BindArrayJoinElement);
+                if (!WriteExpressionList(writer, ir.ArrayJoinExpressions))
+                    return false;
 
-            if (!WriteSettings(writer, cmd.Settings)
-                || !writer.WriteExpressionRoot(ir.PreWhere))
-                return false;
+                writer.AddEnum(cmd.GroupingType);
+                if (!WriteGroupingSets(writer, cmd.GroupingSets)
+                    || !WriteStringList(writer, cmd.TableHints)
+                    || !WriteStringList(writer, cmd.IndexHints))
+                    return false;
 
-            writer.AddInt(cmd.PreWhereShapeHash);
-            writer.AddObject(cmd.Prep?.PreWhereValueListShape);
-            writer.AddEnum(ir.ArrayJoinKind);
-            writer.AddBool(ir.BindArrayJoinElement);
+                writer.AddEnum(cmd.IndexHintKind);
+                if (!WriteStringList(writer, cmd.TablesInScopeHints))
+                    return false;
 
-            if (!WriteExpressionList(writer, ir.ArrayJoinExpressions))
-                return false;
-
-            writer.AddEnum(cmd.GroupingType);
-            if (!WriteGroupingSets(writer, cmd.GroupingSets)
-                || !WriteStringList(writer, cmd.TableHints)
-                || !WriteStringList(writer, cmd.IndexHints))
-                return false;
-
-            writer.AddEnum(cmd.IndexHintKind);
-
-            if (!WriteStringList(writer, cmd.TablesInScopeHints))
-                return false;
-
-            WriteForJson(writer, cmd.ForJsonClause);
-            WriteForXml(writer, cmd.ForXmlClause);
-            writer.AddBool(cmd.DocumentMode);
+                WriteForJson(writer, cmd.ForJsonClause);
+                WriteForXml(writer, cmd.ForXmlClause);
+                writer.AddBool(cmd.DocumentMode);
+            }
 
             writer.AddInt(ir.Paging.Limit);
             writer.AddInt(ir.Paging.Offset);

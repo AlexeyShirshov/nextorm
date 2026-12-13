@@ -1100,50 +1100,115 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             // permissive-to-restrictive transfer leaks rows; the reverse drops the filter). Such a graph is
             // ineligible: skip the whole raw path and take the ordinary preparation route. Metadata-only —
             // no user filter function is invoked for the probe.
+            // The probe runs into the single reusable thread-static view, flat commands only (no
+            // descriptor allocation, no clause array clones; nested graphs keep the owned capture).
+            // The lease spans the whole probe decision below and is released — with a full field
+            // reset — from a finally, so the view never retains a closure or context between probes.
+            QueryCommand.RawShape? probeView = null;
             if (!QueryCommand.HasApplicableFiltersInCommandGraph(queryCommand, queryCommand.DataContext))
             {
                 using var key = QueryActivities.Source.StartActivity(QueryActivities.CacheKey);
                 using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey);
-                recipeShape = QueryCommand.CaptureRawShapeForProbe(queryCommand);
+                probeView = QueryCommand.CaptureRawShapeViewForProbe(queryCommand, out var viewAttempted);
+                // Nested graphs (union/CTE/components), reentrant probes while a view is leased, and
+                // commands outside the narrow captured-scalar proof keep the original owned capture
+                // route. When the view capture was attempted and returned null, ineligibility is
+                // already proven by that walk — do not repeat it through the owned capture.
+                if (probeView is null && !viewAttempted)
+                    recipeShape = QueryCommand.CaptureRawShapeForProbe(queryCommand);
             }
 
-            if (recipeShape is null)
+            QueryPlanStore.RawCandidate? rawCandidate = null;
+            bool rawFound = false;
+            if (probeView is not null)
+            {
+                // The whole probe decision — bucket lookup, direct eligibility (including the
+                // ContainsRawSql walk) and any direct bind — runs inside the view lease; the finally
+                // releases and resets the view on every path, exceptional ones included. On a miss
+                // or a staged fallback the borrowed view is converted to the owned descriptor inside
+                // the lease, before preparation can mutate the borrowed arrays in place.
+                try
+                {
+                    rawFound = ProbeRaw(probeView, out rawCandidate);
+                    if (rawFound && rawCandidate!.Holder is DbPreparedQueryCommand<TRow> direct
+                        && !cancellationToken.IsCancellationRequested
+                        && !entityAccessEnabled && !rawCandidate.Plan.RequiresWeakOwner
+                        && !direct.RequiresInvocationMapper && direct.PendingBatch is null
+                        && !sequentialAccess && !suppressLobLocator && !queryCommand.HasDeferredBulkCte
+                        && _context is not DataContext { UsesContextBoundColumnMapping: true }
+                        && direct.UsesRawSql == queryCommand.ContainsRawSql(includeUnmappedSqlSources: true))
+                    {
+                        // Direct hits need no prepared state on the caller. A type-keyed
+                        // receiver is usable only through its proven, single-field binder.
+                        object?[]? values = null;
+                        var reuse = rawCandidate.Shape.IsDirectlyReusable && !direct.NeedsParamRefresh;
+                        if (probeView.StructuralClosureMarkers && direct.NeedsParamRefresh
+                            && rawCandidate.Binder is { HandleCount: 1 } binder
+                            && probeView.Handles is { Length: 1 } handles)
+                        {
+                            values = new object?[direct.DbCommandParams.Count];
+                            reuse = binder.TryBind(handles, values, queryCommand);
+                        }
+                        if (reuse)
+                        {
+                            if (createEnumerator && !direct.StreamingEnabled)
+                                direct.EnableStreaming();
+                            queryCommand.PendingRawSourceFilterSkips = null;
+                            Interlocked.Increment(ref _recipeReuses);
+                            return Complete(BoundQueryInvocation<TRow>.Create(direct, values, null), QueryPreparationOutcome.Hit);
+                        }
+                    }
+
+                    // A structural candidate must never be staged onto another receiver.
+                    if (probeView.StructuralClosureMarkers)
+                        rawFound = false;
+                    recipeShape = probeView.ToOwnedProbeShape();
+                }
+                finally
+                {
+                    QueryCommand.ReleaseRawShapeView();
+                    QueryCommand.RawShape.InvalidateProbeBuffer();
+                }
+            }
+            else if (recipeShape is not null)
+            {
+                rawFound = ProbeRaw(recipeShape, out rawCandidate);
+            }
+
+            if (probeView is null && recipeShape is null)
             {
                 Interlocked.Increment(ref _recipeRejections);
             }
-            else if (ProbeRaw(recipeShape, out var rawCandidate))
+            else if (rawFound && rawCandidate!.Plan.RequiresWeakOwner)
             {
-                if (rawCandidate!.Plan.RequiresWeakOwner)
+                // An opaque descriptor can own a previous invocation. Verify against a private
+                // copy and use only the holder, as a native hit does. Any path that needs live
+                // prepared state to bind parameters or mapping goes through ordinary preparation.
+                if (rawCandidate.Holder is DbPreparedQueryCommand<TRow>
+                    { NeedsParamRefresh: false, RequiresInvocationMapper: false } opaquePlan)
                 {
-                    // An opaque descriptor can own a previous invocation. Verify against a private
-                    // copy and use only the holder, as a native hit does. Any path that needs live
-                    // prepared state to bind parameters or mapping goes through ordinary preparation.
-                    if (rawCandidate.Holder is DbPreparedQueryCommand<TRow>
-                        { NeedsParamRefresh: false, RequiresInvocationMapper: false } opaquePlan)
+                    var staged = queryCommand.Clone();
+                    rawCandidate.ApplyTo(staged);
+                    if (MatchesRawPlan(staged, rawCandidate.Plan)
+                        && opaquePlan.UsesRawSql == staged.ContainsRawSql(includeUnmappedSqlSources: true)
+                        && (!dynamicAccessEnabled || Equals(opaquePlan.AccessRequirements, EntityAccessRequirements.ForQuery(staged))))
                     {
-                        var staged = queryCommand.Clone();
-                        rawCandidate.ApplyTo(staged);
-                        if (MatchesRawPlan(staged, rawCandidate.Plan)
-                            && opaquePlan.UsesRawSql == staged.ContainsRawSql(includeUnmappedSqlSources: true)
-                            && (!dynamicAccessEnabled || Equals(opaquePlan.AccessRequirements, EntityAccessRequirements.ForQuery(staged))))
-                        {
-                            if (createEnumerator)
-                                opaquePlan.EnableStreaming();
-                            QueryCommand.PreparedShape.ReleaseProbeHandles();
-                            return Complete(opaquePlan, QueryPreparationOutcome.Hit);
-                        }
+                        if (createEnumerator)
+                            opaquePlan.EnableStreaming();
+                        QueryCommand.PreparedShape.ReleaseProbeHandles();
+                        return Complete(opaquePlan, QueryPreparationOutcome.Hit);
                     }
                 }
+            }
+            else if (rawFound)
+            {
+                // Discard the adoption if the resulting key does not describe the published owner.
+                var rawGraph = queryCommand.CaptureRawGraph();
+                rawCandidate!.ApplyTo(queryCommand);
+                if (MatchesRawPlan(queryCommand, rawCandidate.Plan))
+                    rawHit = rawCandidate;
                 else
-                {
-                    // Discard the adoption if the resulting key does not describe the published owner.
-                    var rawGraph = queryCommand.CaptureRawGraph();
-                    rawCandidate.ApplyTo(queryCommand);
-                    if (MatchesRawPlan(queryCommand, rawCandidate.Plan))
-                        rawHit = rawCandidate;
-                    else
-                        queryCommand.DiscardStagedPreparation(rawGraph);
-                }
+                    queryCommand.DiscardStagedPreparation(rawGraph);
             }
         }
 

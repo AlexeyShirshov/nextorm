@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -8,8 +9,7 @@ public partial class QueryCommand
     {
         /// <summary>
         /// The canonical token stream of this descriptor, materialised on publication. A warm probe
-        /// carries only <see cref="Fingerprint"/> and streams the fresh graph against this array; it
-        /// never allocates or retains a second token stream.
+        /// compares a rented buffer against this array or streams the graph if the buffer expired.
         /// </summary>
         internal RawShapeToken[]? Tokens;
 
@@ -29,6 +29,35 @@ public partial class QueryCommand
 
         /// <summary>The publishability gates observed by the capture walk.</summary>
         internal RawScanFlags ScanFlags;
+
+        /// <summary>
+        /// Generation of the materialised probe token stream this descriptor's fingerprint walk
+        /// published on the capturing thread. Zero for shapes not produced by a probe walk. A
+        /// following <see cref="MatchesStored"/> may read that buffer only while it is still the
+        /// current generation; any later probe walk supersedes it and the compare streams again.
+        /// </summary>
+        internal int ProbeGeneration;
+
+        /// <summary>
+        /// When set (isolated planner probe-view path and the matching publication alias only), the
+        /// closure-identity block emits the closure <see cref="Type"/> instead of the instance token.
+        /// Every other identity path keeps exact instance tokens; a structural stream can only be
+        /// consumed by the direct binder path and never by staged adoption.
+        /// </summary>
+        internal bool StructuralClosureMarkers;
+
+        // Generation of this thread's last materialised raw probe stream (see ComputeFingerprint).
+        [ThreadStatic] private static int _currentProbeGeneration;
+
+        /// <summary>
+        /// Invalidates this thread's materialised raw probe buffer and releases its token payloads.
+        /// Called when the owning preparation releases its probe handles.
+        /// </summary>
+        internal static void InvalidateProbeBuffer()
+        {
+            _currentProbeGeneration = 0;
+            ShapeTokenWriter.ReleaseRawMaterialized();
+        }
 
         /// <summary>
         /// Builds the canonical token stream for this descriptor, including its nested union/CTE bodies.
@@ -56,8 +85,45 @@ public partial class QueryCommand
         }
 
         /// <summary>
-        /// Computes the bucket fingerprint from one allocation-free stream walk. The probe path uses
-        /// this instead of materialising tokens: a hit must not allocate a token array.
+        /// Whether this published snapshot may also be indexed under its structural stream. Requires
+        /// the full capture binder for exactly one scalar field capture, plus proof the WHERE clause
+        /// was not replay-transformed for naming (UseCurrentNaming) or rebound for grouping: when the
+        /// snapshot passed through comparison-clause replay, that path already verified the authored
+        /// WHERE against the prepared form unchanged (HasUnchangedClause) before producing it.
+        /// </summary>
+        internal bool IsStructurallyPublishable(InvocationSlotBinder? binder)
+            => UseCurrentWhere && !UseCurrentScalarProjection && !UseCurrentSorting && !UseCurrentWindows
+               && binder is not null
+               && binder.HandleCount == 1
+               && Captures is { Length: 1 } captures
+               && captures[0].Path is { Length: 1 } path
+               && path[0] is FieldInfo { IsStatic: false } field
+               && IsScalarCaptureType(field.FieldType)
+               && !UseCurrentNaming
+               && !RebindGrouping
+               && !HasCtesToStage
+               && Union is null
+               && Ctes is null
+               && _componentShapes is null
+               && Components.IsEmpty;
+
+        /// <summary>Whether <paramref name="type"/> is a scalar value a single captured field may hold.</summary>
+        internal static bool IsScalarCaptureType(Type type)
+            => type.IsPrimitive
+               || type.IsEnum
+               || type == typeof(string)
+               || type == typeof(decimal)
+               || type == typeof(DateTime)
+               || type == typeof(DateOnly)
+               || type == typeof(TimeOnly)
+               || type == typeof(DateTimeOffset)
+               || type == typeof(TimeSpan)
+               || type == typeof(Guid);
+
+        /// <summary>
+        /// Computes the bucket fingerprint from one stream walk. The probe form also retains the
+        /// emitted tokens in the rented writer's reused list (no token array is allocated), so the
+        /// warm bucket comparison reads that buffer instead of walking the graph a second time.
         /// </summary>
         /// <param name="captureClosures">
         /// Whether this walk is the initial probe of a fresh command (it also collects the live closure
@@ -66,19 +132,28 @@ public partial class QueryCommand
         /// <returns>The fingerprint, or <see langword="null"/> when the graph is not representable.</returns>
         internal int? ComputeFingerprint(bool captureClosures = true)
         {
-            var writer = ShapeTokenWriter.RentHash();
+            if (captureClosures)
+                _currentProbeGeneration = 0;
+            var writer = captureClosures ? ShapeTokenWriter.RentRawMaterialize(StructuralClosureMarkers) : ShapeTokenWriter.RentHash();
             try
             {
                 if (!WriteTokens(writer, captureClosures))
                     return null;
 
                 if (captureClosures)
+                {
                     ScanFlags = writer.ScanFlags;
+                    ProbeGeneration = PreparedShape.NextProbeGeneration();
+                    _currentProbeGeneration = ProbeGeneration;
+                }
+
                 return writer.Hash;
             }
             finally
             {
                 writer.End();
+                if (captureClosures && _currentProbeGeneration == 0)
+                    ShapeTokenWriter.ReleaseRawMaterialized();
             }
         }
 
@@ -128,6 +203,16 @@ public partial class QueryCommand
             if (expected is null)
                 return false;
 
+            // The fingerprint walk that produced this descriptor materialised its stream on this
+            // thread; while that buffer is still this probe's, exact token equality against it
+            // proves the match without a second walk of the graph. A superseded buffer (any later
+            // probe walk) falls through to the streaming compare below.
+            if (ProbeGeneration != 0
+                && ProbeGeneration == _currentProbeGeneration
+                && ShapeTokenWriter.TryMatchMaterialized(expected, out var buffered)
+                && buffered)
+                return true;
+
             var writer = ShapeTokenWriter.RentCompare(expected);
             try
             {
@@ -170,7 +255,6 @@ public partial class QueryCommand
             // A context-free raw graph has always been partitioned from a context-bound one even when
             // every effective setting coincides. Put the flag in the stream itself so nested CTE/union
             // bodies keep that partition too (the root-only fingerprint no longer sees them).
-            writer.AddBool(HasContext);
             writer.AddType(EntityType);
             writer.AddType(ResultType);
             writer.AddType(ProjectionType);
@@ -179,59 +263,84 @@ public partial class QueryCommand
             writer.AddReference(Mapping.MetadataProvider);
             writer.AddReference(Mapping.VariantResolver);
             writer.AddObject(Dialect);
-            writer.AddBool(IdentitySlotAliases);
-            writer.AddBool(SingleRow);
-            writer.AddBool(IsDistinct);
-            writer.AddBool(GroupByWithTotals);
-            writer.AddBool(Final);
-            writer.AddBool(DocumentMode);
-            writer.AddBool(IgnoreColumns);
-            writer.AddBool(PerParentPaging);
-            writer.AddBool(PerParentPagingEmbedded);
-            writer.AddBool(DefaultOnEmpty);
-            writer.AddBool(SingleScalar);
-            writer.AddBool(HasPerParentEagerTopN);
-            writer.AddEnum(GroupingType);
-            if (!WriteGroupingSets(writer, GroupingSets))
-                return false;
+            // Each independent flag has a distinct bit, including the effective context settings.
+            writer.AddInt(
+                (IdentitySlotAliases ? 1 : 0)
+                | (SingleRow ? 1 << 1 : 0)
+                | (IsDistinct ? 1 << 2 : 0)
+                | (GroupByWithTotals ? 1 << 3 : 0)
+                | (Final ? 1 << 4 : 0)
+                | (DocumentMode ? 1 << 5 : 0)
+                | (IgnoreColumns ? 1 << 6 : 0)
+                | (PerParentPaging ? 1 << 7 : 0)
+                | (PerParentPagingEmbedded ? 1 << 8 : 0)
+                | (DefaultOnEmpty ? 1 << 9 : 0)
+                | (SingleScalar ? 1 << 10 : 0)
+                | (HasPerParentEagerTopN ? 1 << 11 : 0)
+                | (HasContext ? 1 << 12 : 0)
+                | (EffectiveQuoteIdentifiers ? 1 << 13 : 0));
+            // Encode the default option tuple with one marker. A present tuple is
+            // written in full, including the distinction between null and empty.
+            var hasSqlClauses = GroupingType != default || GroupingSets is not null
+                || Paging.Limit != 0 || Paging.Offset != 0 || Paging.HasWithTies
+                || ArrayJoinKind != default || BindArrayJoinElement
+                || SampleRatio.HasValue || SampleOffset != 0 || Settings is not null
+                || Tag is not null || Hints is not null || TableHints is not null
+                || IndexHints is not null || TablesInScopeHints is not null || IndexHintKind != default
+                || ForJsonClause is not null
+                || ForXmlClause is not null
+                || TableSample is not null
+                || Temporal is not null
+                || RowLock is not null
+                || SourceLockClause is not null
+                || LimitBy is not null
+                || DistinctOn is not null;
+            writer.AddBool(hasSqlClauses);
+            if (hasSqlClauses)
+            {
+                writer.AddEnum(GroupingType);
+                if (!WriteGroupingSets(writer, GroupingSets))
+                    return false;
+                writer.AddInt(Paging.Limit);
+                writer.AddInt(Paging.Offset);
+                writer.AddBool(Paging.HasWithTies);
+                writer.AddEnum(ArrayJoinKind);
+                writer.AddBool(BindArrayJoinElement);
+                if (!WriteNullableDouble(writer, SampleRatio) || !WriteDouble(writer, SampleOffset)
+                    || !WriteSettings(writer, Settings))
+                    return false;
+                writer.AddText(Tag);
+                if (!WriteStringList(writer, Hints)
+                    || !WriteStringList(writer, TableHints)
+                    || !WriteStringList(writer, IndexHints)
+                    || !WriteStringList(writer, TablesInScopeHints))
+                    return false;
+                writer.AddEnum(IndexHintKind);
+                writer.AddObject(ForJsonClause);
+                writer.AddObject(ForXmlClause);
+                writer.AddObject(TableSample);
+                writer.AddObject(Temporal);
+                writer.AddObject(RowLock);
+                writer.AddObject(SourceLockClause);
+                writer.AddObject(LimitBy);
+                writer.AddObject(DistinctOn);
+            }
 
-            writer.AddInt(Paging.Limit);
-            writer.AddInt(Paging.Offset);
-            writer.AddBool(Paging.HasWithTies);
-            writer.AddEnum(ArrayJoinKind);
-            writer.AddBool(BindArrayJoinElement);
-            if (!WriteNullableDouble(writer, SampleRatio) || !WriteDouble(writer, SampleOffset))
-                return false;
-
-            if (!WriteSettings(writer, Settings))
-                return false;
-
-            writer.AddText(Tag);
-            if (!WriteStringList(writer, Hints)
-                || !WriteStringList(writer, TableHints)
-                || !WriteStringList(writer, IndexHints)
-                || !WriteStringList(writer, TablesInScopeHints))
-                return false;
-
-            writer.AddEnum(IndexHintKind);
-            writer.AddObject(ForJsonClause);
-            writer.AddObject(ForXmlClause);
-            writer.AddObject(TableSample);
-            writer.AddObject(Temporal);
-            writer.AddObject(RowLock);
-            writer.AddObject(SourceLockClause);
-            writer.AddObject(LimitBy);
-            writer.AddObject(DistinctOn);
-
-            writer.AddObject(FilterScope);
-            writer.AddNullableBool(QuoteIdentifiers);
-            writer.AddReference(NamingConventionIdentity);
-            writer.AddNullableEnum(KeywordCase);
-            writer.AddNullableInt(CommandTimeout);
-            writer.AddNullableEnum(EagerLoadMode);
-            WriteParts(writer, EagerLoadShape.Parts);
-            WriteParts(writer, CollectionSlotShape.Parts);
-            writer.AddBool(EffectiveQuoteIdentifiers);
+            var overrides = FilterScope is not null || QuoteIdentifiers.HasValue || NamingConventionIdentity is not null
+                || KeywordCase.HasValue || CommandTimeout.HasValue || EagerLoadMode.HasValue
+                || !EagerLoadShape.Parts.IsEmpty || !CollectionSlotShape.Parts.IsEmpty;
+            writer.AddBool(overrides);
+            if (overrides)
+            {
+                writer.AddObject(FilterScope);
+                writer.AddNullableBool(QuoteIdentifiers);
+                writer.AddReference(NamingConventionIdentity);
+                writer.AddNullableEnum(KeywordCase);
+                writer.AddNullableInt(CommandTimeout);
+                writer.AddNullableEnum(EagerLoadMode);
+                WriteParts(writer, EagerLoadShape.Parts);
+                WriteParts(writer, CollectionSlotShape.Parts);
+            }
             writer.AddReference(EffectiveNamingConventionIdentity);
             writer.AddEnum(EffectiveKeywordCase);
             writer.AddNullableInt(EffectiveCommandTimeout);
@@ -241,16 +350,73 @@ public partial class QueryCommand
             var written = writer.WriteExpressionRoot(Exp);
             writer.SetField(RawExpressionField.Condition);
             written = written && writer.WriteExpressionRoot(Condition);
-            writer.SetField(RawExpressionField.Group);
-            written = written && writer.WriteExpressionRoot(Group);
-            writer.SetField(RawExpressionField.Other);
-            written = written
-                && writer.WriteExpressionRoot(Having)
-                && writer.WriteExpressionRoot(PreWhere)
-                && writer.WriteExpressionRoot(PerParentPartition);
             if (!written)
                 return false;
+            var extraRoots = Group is not null || Having is not null || PreWhere is not null || PerParentPartition is not null;
+            writer.AddBool(extraRoots);
+            if (extraRoots)
+            {
+                writer.SetField(RawExpressionField.Group);
+                if (!writer.WriteExpressionRoot(Group))
+                    return false;
+            }
+            writer.SetField(RawExpressionField.Other);
+            if (extraRoots && (!writer.WriteExpressionRoot(Having)
+                || !writer.WriteExpressionRoot(PreWhere)
+                || !writer.WriteExpressionRoot(PerParentPartition)))
+                return false;
 
+            var hasSources = LimitBy is not null || DistinctOn is not null || ArrayJoins is { Length: > 0 }
+                || Sorting is not null || Joins is not null || From is not null || FromTable is not null
+                || FromBinding is not null || Windows is not null || (_componentShapes?.Length ?? Components.Count) != 0;
+            writer.AddBool(hasSources);
+            if (hasSources && !WriteSources(writer))
+                return false;
+
+            if (captureClosures)
+            {
+                // A reentrant probe owns a different descriptor and cannot touch these slots.
+                var borrow = StructuralClosureMarkers && ProbeViewActive && ReferenceEquals(this, _probeView);
+                writer.TakeClosures(closureStart, out Closures, out Handles, out Captures,
+                    borrow ? _probeSingleClosures ??= new object?[1] : null,
+                    borrow ? _probeSingleHandles ??= new object?[1] : null);
+            }
+
+            var closures = Closures;
+            writer.AddCount(closures?.Length ?? 0);
+            if (closures is { Length: > 0 })
+            {
+                if (StructuralClosureMarkers)
+                {
+                    if (closures.Length != 1 || closures[0] is not Type receiverType)
+                        return false;
+                    writer.AddOwnerType(receiverType);
+                }
+                else
+                {
+                    for (var i = 0; i < closures.Length; i++)
+                        writer.AddReference(closures[i]);
+                }
+            }
+
+            var nested = UnionType != default || Union is not null || Ctes is not null;
+            writer.AddBool(nested);
+            if (!nested)
+                return true;
+            writer.AddEnum(UnionType);
+            var scope = writer.SuppressCaptures();
+            try
+            {
+                return WriteNested(writer, Union) && WriteCtes(writer, Ctes);
+            }
+            finally
+            {
+                writer.RestoreCaptures(scope);
+            }
+        }
+
+        private bool WriteSources(ShapeTokenWriter writer)
+        {
             // The canonical stream compares these clauses as whole objects; their captured receivers
             // still belong to the shape partition, so they are scanned without emitting tokens.
             if (!writer.ScanOnly(LimitBy?.Expression) || !writer.ScanOnly(DistinctOn?.Expression))
@@ -274,40 +440,7 @@ public partial class QueryCommand
 
             writer.AddText(FromTable);
             writer.AddReference(FromBinding);
-            if (!WriteWindows(writer, Windows))
-                return false;
-
-            if (!WriteComponents(writer))
-                return false;
-
-            if (captureClosures)
-                writer.TakeClosures(closureStart, out Closures, out Handles, out Captures);
-
-            // Closure identities are exact instances: a descriptor captured from one closure instance
-            // must never match (or publish over) another instance's recipe. Null and empty arrays are
-            // equivalent, exactly as the legacy comparison treated them. The block follows every own
-            // expression of this shape (components included) and precedes the nested bodies, whose
-            // shapes carry their own identities.
-            var closures = Closures;
-            writer.AddCount(closures?.Length ?? 0);
-            if (closures is { Length: > 0 })
-            {
-                for (var i = 0; i < closures.Length; i++)
-                    writer.AddReference(closures[i]);
-            }
-
-            writer.AddEnum(UnionType);
-            var scope = writer.SuppressCaptures();
-            try
-            {
-                written = written && WriteNested(writer, Union) && WriteCtes(writer, Ctes);
-            }
-            finally
-            {
-                writer.RestoreCaptures(scope);
-            }
-
-            return written;
+            return WriteWindows(writer, Windows) && WriteComponents(writer);
         }
 
         private static bool WriteNested(ShapeTokenWriter writer, RawShape? nested)

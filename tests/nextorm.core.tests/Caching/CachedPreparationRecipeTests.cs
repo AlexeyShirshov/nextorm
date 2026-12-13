@@ -1246,6 +1246,423 @@ public sealed class CachedPreparationRecipeTests
         ordinary.Should().Contain("ccorr201_guard_raw");
     }
 
+    // --- Direct raw hit (probe view, no staging, no temporary plan key) ----------------------------
+
+    /// <summary>
+    /// The Parameter placeholder shape is served by the direct raw hit: the exact token stream
+    /// proves the graph, the compiled holder is returned as-is, and the caller's command is not
+    /// staged into prepared state. A third fresh command reuses the same view slot safely.
+    /// </summary>
+    [Fact]
+    public void DirectRawHit_ParameterShape_ServesHolderWithoutPreparingCaller()
+    {
+        ResetRecipeCache();
+        using var ctx = CreateSqlServerContext();
+
+        QueryCommand<int> Build() => ctx.From<SimpleEntity>()
+            .Where(x => x.Id == SqlFunctions.Parameter<int>(0)).Select(x => x.Id);
+
+        var firstCommand = Build();
+        var first = PrepareCommand(ctx, firstCommand);
+        QueryPlanner.RecipePublishes.Should().Be(1);
+        firstCommand.IsPrepared.Should().BeTrue("the publishing miss prepares its own command ordinarily");
+
+        var secondCommand = Build();
+        var second = PrepareCommand(ctx, secondCommand);
+        second.Should().BeSameAs(first, "the direct raw hit serves the published holder");
+        second.DbCommand.CommandText.Should().Be(first.DbCommand.CommandText);
+        secondCommand.IsPrepared.Should().BeFalse(
+            "the direct hit must not stage prepared state (or build a temporary plan key) onto the caller");
+        QueryPlanner.RecipeReuses.Should().Be(1);
+
+        var thirdCommand = Build();
+        var third = PrepareCommand(ctx, thirdCommand);
+        third.Should().BeSameAs(first, "the reused probe view is overwritten cleanly for the next fresh command");
+        thirdCommand.IsPrepared.Should().BeFalse();
+        QueryPlanner.RecipeReuses.Should().Be(2);
+    }
+
+    [Fact]
+    public void DirectRawHit_ExactComparisonDistinguishesSlotOperatorAndLiteral()
+    {
+        using var ctx = CreateSqlServerContext();
+        var stored = QueryCommand.CaptureRawShape(ctx.From<SimpleEntity>()
+            .Where(x => x.Id == SqlFunctions.Parameter<int>(0)).Select(x => x.Id))!;
+
+        // Compare the streams directly, as if every candidate shared the same bucket.
+        QueryCommand.CaptureRawShape(ctx.From<SimpleEntity>()
+            .Where(y => y.Id == SqlFunctions.Parameter<int>(0)).Select(y => y.Id))!
+            .MatchesStored(stored).Should().BeTrue();
+        QueryCommand.CaptureRawShape(ctx.From<SimpleEntity>()
+            .Where(x => x.Id == SqlFunctions.Parameter<int>(1)).Select(x => x.Id))!
+            .MatchesStored(stored).Should().BeFalse();
+        QueryCommand.CaptureRawShape(ctx.From<SimpleEntity>()
+            .Where(x => x.Id != SqlFunctions.Parameter<int>(0)).Select(x => x.Id))!
+            .MatchesStored(stored).Should().BeFalse();
+        QueryCommand.CaptureRawShape(ctx.From<SimpleEntity>()
+            .Where(x => x.Id == 0).Select(x => x.Id))!
+            .MatchesStored(stored).Should().BeFalse();
+    }
+
+    [Fact]
+    public void DirectRawHit_SameReceiver_BindsChangedField()
+    {
+        ResetRecipeCache();
+        using var ctx = CreateSqlServerContext();
+
+        var threshold = 10;
+        QueryCommand<int> Build() => ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id);
+
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        first.Values.Should().Equal([10]);
+        QueryPlanner.RecipePublishes.Should().Be(1);
+
+        threshold = 99;
+        var secondCommand = Build();
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
+        second.Plan.Should().BeSameAs(first.Plan);
+        second.Values.Should().Equal([99]);
+        secondCommand.IsPrepared.Should().BeFalse();
+        QueryPlanner.RecipeReuses.Should().Be(1);
+    }
+
+    /// <summary>
+    /// The view-to-owned conversion on a miss publishes exactly the descriptor the owned probe used
+    /// to publish: a different literal neither matches the first holder nor is served directly, and
+    /// its own ordinary preparation publishes a second candidate.
+    /// </summary>
+    [Fact]
+    public void DirectRawMiss_DifferentLiteral_DoesNotShareHolderAndPublishesItsOwnCandidate()
+    {
+        ResetRecipeCache();
+        using var ctx = CreateSqlServerContext();
+
+        var first = PrepareSql(ctx, SimpleShape(ctx));
+        QueryPlanner.RecipePublishes.Should().Be(1);
+
+        var otherCommand = ctx.From<SimpleEntity>().Where(x => x.Id > 11).Select(x => x.Id);
+        var second = PrepareSql(ctx, otherCommand);
+        second.Should().NotBe(first);
+        second.Should().Contain("11");
+        otherCommand.IsPrepared.Should().BeTrue("a raw miss keeps the ordinary preparation route");
+        QueryPlanner.RecipeReuses.Should().Be(0);
+        QueryPlanner.RecipePublishes.Should().Be(2, "the miss converts the view to an owned descriptor and publishes it");
+    }
+
+    /// <summary>
+    /// A sorted closure shape still reuses after the view conversion: sorting arrays are borrowed by
+    /// the view and cloned into the owned descriptor before preparation mutates them in place.
+    /// </summary>
+    [Fact]
+    public void DirectRawHit_SortedClosureShape_StillReusesWithFreshValue()
+    {
+        ResetRecipeCache();
+        using var ctx = CreateSqlServerContext();
+
+        var threshold = 10;
+        QueryCommand<int> Build() => ctx.From<SimpleEntity>()
+            .Where(x => x.Id > threshold).Select(x => x.Id).OrderBy(x => x).Limit(5);
+
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        first.Values.Should().Equal([10]);
+        QueryPlanner.RecipePublishes.Should().Be(1);
+
+        threshold = 42;
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        QueryPlanner.RecipeReuses.Should().Be(1, "the sorted shape reuses its published candidate");
+        second.Plan.Should().BeSameAs(first.Plan);
+        second.Values.Should().Equal([42]);
+        second.Plan.DbCommand.CommandText.Should().Be(first.Plan.DbCommand.CommandText);
+    }
+
+    /// <summary>
+    /// Reentrancy: a captured getter that itself prepares a query on the same thread runs while the
+    /// (staged) binder reads the slot. The nested probe runs after the outer view lease was released
+    /// and reset, and the binder's staged handles keep the outer bind correct with the fresh value.
+    /// </summary>
+    [Fact]
+    public void RawFallback_ReentrantGetter_DuringBind_KeepsOuterBindAndFreshValue()
+    {
+        ResetRecipeCache();
+        using var ctx = CreateSqlServerContext();
+        var holder = new ReentrantThresholdHolder { Context = ctx };
+
+        QueryCommand<int> Build() => ctx.From<SimpleEntity>().Where(x => x.Id > holder.Threshold).Select(x => x.Id);
+
+        var publishesBeforeFirst = QueryPlanner.RecipePublishes;
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        first.Values.Should().Equal([10]);
+        (QueryPlanner.RecipePublishes - publishesBeforeFirst).Should().Be(2,
+            "the cold outer publish plus the nested literal shape's cold publish from the getter during render");
+
+        holder.Value = 99;
+        holder.NestedSql = null;
+        var readsBefore = holder.Reads;
+        var publishesBeforeSecond = QueryPlanner.RecipePublishes;
+        var reusesBeforeSecond = QueryPlanner.RecipeReuses;
+        var secondCommand = Build();
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
+
+        second.Plan.Should().BeSameAs(first.Plan);
+        second.Values.Should().Equal([99], "the outer bind reads the fresh value even though the getter ran a nested query");
+        secondCommand.IsPrepared.Should().BeTrue("the replay-transformed shape takes the staged route");
+        (holder.Reads - readsBefore).Should().Be(1,
+            "the staged binder reads the captured slot exactly once; the nested preparation does not re-read the outer getter");
+        (QueryPlanner.RecipePublishes - publishesBeforeSecond).Should().Be(0,
+            "nested policy: the already-published nested shape is reused inside the getter, never republished");
+        (QueryPlanner.RecipeReuses - reusesBeforeSecond).Should().BeGreaterThan(0,
+            "the outer staged reuse (and the nested reuse inside the getter) engage the recipe reuse path");
+        holder.NestedSql.Should().NotBeNullOrWhiteSpace("the nested query prepared correctly during the outer bind");
+        holder.NestedSql.Should().Contain("5");
+    }
+
+    /// <summary>One helper call site: every invocation captures a fresh receiver of the same closure type.</summary>
+    private static QueryCommand<int> CapturedScalarShape(IDataContext ctx, int threshold)
+        => ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id);
+
+    /// <summary>
+    /// Structural direct hit: two fresh commands over DISTINCT closure receiver instances of the
+    /// same type bind their own values through the published structural alias, without staging
+    /// prepared state onto either caller and without any new publication.
+    /// </summary>
+    [Fact]
+    public void StructuralDirect_DistinctReceivers_BindCorrectValuesWithoutStaging()
+    {
+        ResetRecipeCache();
+        using var ctx = CreateSqlServerContext();
+
+        var firstCommand = CapturedScalarShape(ctx, 10);
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(firstCommand, false, true, CancellationToken.None);
+        first.Values.Should().Equal([10]);
+        QueryPlanner.RecipePublishes.Should().Be(1);
+
+        var publishesBefore = QueryPlanner.RecipePublishes;
+        var reusesBefore = QueryPlanner.RecipeReuses;
+        var secondCommand = CapturedScalarShape(ctx, 99);
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
+        second.Plan.Should().BeSameAs(first.Plan, "the structural alias serves the published holder");
+        second.Values.Should().Equal([99], "the direct bind reads the second receiver's own field, not the first");
+        secondCommand.IsPrepared.Should().BeFalse("the structural direct hit stages nothing onto the caller");
+        (QueryPlanner.RecipePublishes - publishesBefore).Should().Be(0);
+        (QueryPlanner.RecipeReuses - reusesBefore).Should().Be(1);
+
+        var thirdCommand = CapturedScalarShape(ctx, 7);
+        var third = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(thirdCommand, false, true, CancellationToken.None);
+        third.Plan.Should().BeSameAs(first.Plan);
+        third.Values.Should().Equal([7], "each fresh receiver binds its own current field value");
+        second.Values.Should().Equal([99], "a later probe must not overwrite a pending invocation");
+        thirdCommand.IsPrepared.Should().BeFalse();
+    }
+
+    private sealed class ThresholdPropertyHolder
+    {
+        public int Threshold { get; set; }
+    }
+
+    private static QueryCommand<int> PropertyCapturedShape(IDataContext ctx, ThresholdPropertyHolder holder)
+        => ctx.From<SimpleEntity>().Where(x => x.Id > holder.Threshold).Select(x => x.Id);
+
+    /// <summary>
+    /// Negative guard: a captured PROPERTY read (getter, two-level path) is outside the narrow
+    /// proof, so distinct receivers keep the ordinary routes — correct values, no structural reuse.
+    /// </summary>
+    [Fact]
+    public void StructuralDirect_PropertyCapture_DistinctReceiversDoNotReuseStructurally()
+    {
+        ResetRecipeCache();
+        using var ctx = CreateSqlServerContext();
+
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            PropertyCapturedShape(ctx, new ThresholdPropertyHolder { Threshold = 10 }), false, true, CancellationToken.None);
+        first.Values.Should().Equal([10]);
+
+        var publishesBefore = QueryPlanner.RecipePublishes;
+        var reusesBefore = QueryPlanner.RecipeReuses;
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            PropertyCapturedShape(ctx, new ThresholdPropertyHolder { Threshold = 99 }), false, true, CancellationToken.None);
+        second.Values.Should().Equal([99], "the ordinary route still binds the second receiver's value");
+        (QueryPlanner.RecipeReuses - reusesBefore).Should().Be(0,
+            "a property capture never matches the structural alias and never reuses the raw recipe across instances");
+        (QueryPlanner.RecipePublishes - publishesBefore).Should().Be(0);
+    }
+
+    private static QueryCommand<int> TwoCapturedScalarsShape(IDataContext ctx, int low, int high)
+        => ctx.From<SimpleEntity>().Where(x => x.Id > low && x.Id < high).Select(x => x.Id);
+
+    /// <summary>
+    /// Negative guard: two captured scalars (and a compound condition) are outside the narrow
+    /// proof — distinct receivers bind correctly through the ordinary route with no structural reuse.
+    /// </summary>
+    [Fact]
+    public void StructuralDirect_TwoCaptures_DistinctReceiversDoNotReuseStructurally()
+    {
+        ResetRecipeCache();
+        using var ctx = CreateSqlServerContext();
+
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(TwoCapturedScalarsShape(ctx, 0, 10), false, true, CancellationToken.None);
+        first.Values.Should().Equal([0, 10]);
+
+        var publishesBefore = QueryPlanner.RecipePublishes;
+        var reusesBefore = QueryPlanner.RecipeReuses;
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(TwoCapturedScalarsShape(ctx, 5, 50), false, true, CancellationToken.None);
+        second.Values.Should().Equal([5, 50]);
+        (QueryPlanner.RecipeReuses - reusesBefore).Should().Be(0,
+            "two captures are outside the single-field narrow proof");
+        (QueryPlanner.RecipePublishes - publishesBefore).Should().Be(0);
+    }
+
+    /// <summary>
+    /// Structural probe-view lease regression: a single-field structural capture reuses the
+    /// borrowed view's single-element closure/handle arrays across probes (no per-hit 32 B
+    /// arrays), releasing the view clears the leased elements, a reentrant view probe is rejected
+    /// without disturbing the lease, and the owned miss conversion (<c>ToOwnedProbeShape</c>)
+    /// detaches its own copies so later probes never overwrite the owned receiver identity.
+    /// </summary>
+    [Fact]
+    public void StructuralProbeView_SingleArraysAreLeasedClearedAndDetachedOnOwnership()
+    {
+        using var ctx = CreateSqlServerContext();
+
+        object?[]? firstClosures = null;
+        object?[]? firstHandles = null;
+        object? firstToken = null;
+        object? firstReceiver = null;
+        QueryCommand.RawShape? owned = null;
+        try
+        {
+            var firstView = QueryCommand.CaptureRawShapeViewForProbe(CapturedScalarShape(ctx, 10), out var attempted);
+            attempted.Should().BeTrue();
+            firstView.Should().NotBeNull();
+            firstView!.StructuralClosureMarkers.Should().BeTrue(
+                "the single scalar field capture is the structural direct shape");
+            firstClosures = firstView.Closures;
+            firstHandles = firstView.Handles;
+            firstHandles.Should().NotBeNull();
+            firstHandles!.Should().HaveCount(1);
+            firstToken = firstClosures![0];
+            firstReceiver = firstHandles[0];
+            firstReceiver.Should().NotBeNull();
+            owned = firstView.ToOwnedProbeShape();
+        }
+        finally
+        {
+            QueryCommand.ReleaseRawShapeView();
+        }
+
+        firstHandles![0].Should().BeNull("releasing the probe view clears the leased handle");
+        firstClosures![0].Should().BeNull("releasing the probe view clears the leased closure token");
+        owned.Should().NotBeNull();
+        ((object)owned!.Handles!).Should().NotBeSameAs(firstHandles,
+            "the owned miss copy detaches from the leased arrays");
+        ((object)owned.Closures!).Should().NotBeSameAs(firstClosures);
+        owned.Handles![0].Should().BeSameAs(firstReceiver, "the owned copy keeps the exact receiver identity");
+        owned.Closures![0].Should().BeSameAs(firstToken, "the owned copy keeps the exact closure token");
+
+        object?[]? secondClosures = null;
+        object?[]? secondHandles = null;
+        object? secondReceiver = null;
+        try
+        {
+            var secondView = QueryCommand.CaptureRawShapeViewForProbe(CapturedScalarShape(ctx, 99), out _);
+            secondView.Should().NotBeNull();
+            secondView!.StructuralClosureMarkers.Should().BeTrue();
+            secondClosures = secondView.Closures;
+            secondHandles = secondView.Handles;
+            secondReceiver = secondHandles![0];
+            ((object)secondHandles!).Should().BeSameAs(firstHandles,
+                "the structural probe reuses the view's leased single-element handle array");
+            ((object)secondClosures!).Should().BeSameAs(firstClosures,
+                "the structural probe reuses the view's leased single-element closure array");
+            secondReceiver.Should().NotBeSameAs(firstReceiver, "each probe carries its own fresh receiver");
+
+            var nested = QueryCommand.CaptureRawShapeViewForProbe(CapturedScalarShape(ctx, 7), out var nestedAttempted);
+            nested.Should().BeNull("a reentrant probe cannot take the leased view");
+            nestedAttempted.Should().BeFalse();
+            secondHandles[0].Should().BeSameAs(secondReceiver,
+                "the rejected reentrant probe must not overwrite the leased element");
+            owned.Handles![0].Should().BeSameAs(firstReceiver,
+                "later probes never overwrite the detached owned copy");
+        }
+        finally
+        {
+            QueryCommand.ReleaseRawShapeView();
+        }
+
+        secondHandles![0].Should().BeNull("releasing the second probe clears the leased handle again");
+        secondClosures![0].Should().BeNull("releasing the second probe clears the leased closure token again");
+    }
+
+    /// <summary>
+    /// The reusable single-element arrays are structural-only: a non-structural (exact-identity)
+    /// probe view keeps allocating fresh closure/handle arrays per probe, so the fallback keeps
+    /// its exact per-probe receiver identities.
+    /// </summary>
+    [Fact]
+    public void ProbeView_NonStructuralCapture_AllocatesFreshExactArrays()
+    {
+        using var ctx = CreateSqlServerContext();
+
+        object?[]? firstHandles = null;
+        try
+        {
+            var firstView = QueryCommand.CaptureRawShapeViewForProbe(TwoCapturedScalarsShape(ctx, 0, 10), out var attempted);
+            attempted.Should().BeTrue();
+            firstView.Should().NotBeNull();
+            firstView!.StructuralClosureMarkers.Should().BeFalse("two captures are outside the structural proof");
+            firstHandles = firstView.Handles;
+            firstHandles.Should().NotBeNull();
+            firstHandles!.Should().HaveCount(2);
+        }
+        finally
+        {
+            QueryCommand.ReleaseRawShapeView();
+        }
+
+        object?[]? secondHandles = null;
+        try
+        {
+            var secondView = QueryCommand.CaptureRawShapeViewForProbe(TwoCapturedScalarsShape(ctx, 5, 50), out _);
+            secondView.Should().NotBeNull();
+            secondHandles = secondView.Handles;
+        }
+        finally
+        {
+            QueryCommand.ReleaseRawShapeView();
+        }
+
+        ((object)secondHandles!).Should().NotBeSameAs(firstHandles,
+            "only structural single-field probes reuse the leased single-element arrays");
+    }
+
+    private sealed class ReentrantThresholdHolder
+    {
+        private int _value = 10;
+
+        internal IDataContext Context = null!;
+
+        internal string? NestedSql;
+
+        internal int Reads;
+
+        internal int Value
+        {
+            set => _value = value;
+        }
+
+        public int Threshold
+        {
+            get
+            {
+                Reads++;
+                var nested = Context.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id);
+                var prepared = ((DataContext)Context).GetPreparedQueryCommand(
+                    nested, createEnumerator: false, storeInCache: true, CancellationToken.None);
+                NestedSql = BoundQueryInvocation<int>.GetPlan(prepared)!.DbCommand.CommandText;
+                return _value;
+            }
+        }
+    }
+
     // -------------------------------------------------------------------------------------------
     // Export document model
     // -------------------------------------------------------------------------------------------
