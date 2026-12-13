@@ -100,6 +100,44 @@ public class InvocationSlotBinderTests
     }
 
     [Fact]
+    public void NestedProbe_ShouldKeepEachReceiverLocalToItsOperand()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        static Expression<Func<BinderEntity, bool>> Predicate(int bound) => x => x.Id > bound;
+        var left = Predicate(1);
+        var right = Predicate(5);
+        QueryCommand<int> Build(Expression<Func<BinderEntity, bool>> other)
+            => CapturedCommand(ctx, left).Except(CapturedCommand(ctx, other));
+
+        var stored = QueryCommand.CaptureRawShape(Build(right))!;
+        var probe = QueryCommand.CaptureRawShapeForProbe(Build(right))!;
+        probe.Fingerprint.Should().Be(stored.Fingerprint);
+        probe.MatchesStored(stored).Should().BeTrue();
+        probe.Handles.Should().ContainSingle();
+        probe.Union!.Handles.Should().ContainSingle();
+        probe.Handles![0].Should().BeSameAs(stored.Handles![0]);
+        probe.Union.Handles![0].Should().BeSameAs(stored.Union!.Handles![0]);
+        probe.Union.Handles[0].Should().NotBeSameAs(probe.Handles[0]);
+
+        var different = QueryCommand.CaptureRawShapeForProbe(Build(Predicate(5)))!;
+        different.MatchesStored(stored).Should().BeFalse();
+        probe.MatchesStored(stored).Should().BeTrue("a superseded probe can replay its own identities");
+    }
+
+    [Fact]
+    public void NestedProbe_ShouldRejectCapturedCommandsInTheRightOperand()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        var other = CapturedCommand(ctx, x => x.Id > 1);
+        var command = CapturedCommand(ctx, x => x.Id > 0)
+            .Except(CapturedCommand(ctx, x => other != null && x.Id < 5));
+
+        QueryCommand.CaptureRawShapeForProbe(command).Should().BeNull();
+    }
+
+    [Fact]
     public void RawHit_ShouldBindTheCurrentValueFromTheAnalysisHandle()
     {
         using var ctx = new NextORM.Core.Tests.BinderTestContext();

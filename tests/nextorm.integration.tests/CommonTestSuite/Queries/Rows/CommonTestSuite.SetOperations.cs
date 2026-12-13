@@ -44,6 +44,31 @@ public abstract partial class CommonTestSuite
     }
 
     [Fact]
+    public void CachedPreparation_SetOperations_AlternateFreshOperands()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            var intersect = _sut.SimpleEntity.Select(it => it.Id)
+                .Intersect(_sut.ComplexEntity.Select(it => (int)it.Id));
+            intersect.ToList().Should().BeEquivalentTo(new[] { 1, 2, 3 });
+
+            var except = _sut.SimpleEntity.Select(it => it.Id)
+                .Except(_sut.ComplexEntity.Select(it => (int)it.Id));
+            except.ToList().Should().BeEquivalentTo(new[] { 4, 5, 6, 7, 8, 9, 10 });
+            if (i == 1)
+            {
+                // Reusing the same outer command must also work after a fresh-command hit.
+                intersect.ToList().Should().BeEquivalentTo(new[] { 1, 2, 3 });
+                except.ToList().Should().BeEquivalentTo(new[] { 4, 5, 6, 7, 8, 9, 10 });
+            }
+        }
+
+        var filtered = _sut.SimpleEntity.Select(it => it.Id)
+            .Intersect(_sut.ComplexEntity.Where(it => it.Id <= 2).Select(it => (int)it.Id));
+        filtered.ToList().Should().BeEquivalentTo(new[] { 1, 2 });
+    }
+
+    [Fact]
     public void SetOperations_WhenChained_ShouldApplyLeftToRight()
     {
         // (simple EXCEPT complex) INTERSECT simple = {4..10} INTERSECT {1..10} = {4..10}.

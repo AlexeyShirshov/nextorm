@@ -50,7 +50,7 @@ internal readonly struct PreparedCommandFactory
 
     internal static bool IsShareableSeedValue(object? value)
     {
-        if (value is null or DBNull or string or decimal or DateTime or DateTimeOffset or TimeSpan
+        if (value is null or DBNull or string or int or long or bool or decimal or DateTime or DateTimeOffset or TimeSpan
             or DateOnly or TimeOnly or Guid or Half or Int128 or UInt128)
         {
             return true;

@@ -447,7 +447,7 @@ internal sealed class ShapeTokenWriter
     /// <summary>Rents the thread-static allocation-free compare writer for one probe walk.</summary>
     public static ShapeTokenWriter RentCompare(RawShapeToken[] expected)
     {
-        var writer = _compareWriter ??= new ShapeTokenWriter(materialize: false);
+        var writer = TakeCompareWriter();
         writer.Begin(expected, collect: false, recordCaptures: false);
         return writer;
     }
@@ -455,11 +455,20 @@ internal sealed class ShapeTokenWriter
     /// <summary>Rents the compare writer for one probe walk against a stored packed stream.</summary>
     public static ShapeTokenWriter RentCompare(PackedShapeTokens expected)
     {
-        var writer = _compareWriter ??= new ShapeTokenWriter(materialize: false);
+        var writer = TakeCompareWriter();
         writer.Begin(expected: null, collect: false, recordCaptures: false);
         writer._preparedStream = true;
+        writer._gateScan = true;
         writer._packedExpected = expected;
         return writer;
+    }
+
+    // Payload equality can re-enter the planner. Never lend a live comparison cursor twice.
+    private static ShapeTokenWriter TakeCompareWriter()
+    {
+        var writer = _compareWriter;
+        _compareWriter = null;
+        return writer ?? new ShapeTokenWriter(materialize: false);
     }
 
     /// <summary>
@@ -505,6 +514,7 @@ internal sealed class ShapeTokenWriter
     /// <summary>Releases the stored stream and parameter references held by a rented writer.</summary>
     public void End()
     {
+        var comparing = _expected is not null || _packedExpected is not null;
         _expected = null;
         _packedExpected = null;
         _packedKinds = null;
@@ -524,6 +534,8 @@ internal sealed class ShapeTokenWriter
         _recordHandles = false;
         _scanOnly = false;
         _preparedStream = false;
+        if (comparing)
+            _compareWriter = this;
     }
 
     /// <summary>The publishability gates observed by this walk.</summary>
@@ -656,6 +668,43 @@ internal sealed class ShapeTokenWriter
             && _cursor == (_expected?.Length ?? _packedExpected!.Count);
 
     public void AddNull() => Add(new RawShapeToken(RawShapeTokenKind.Null));
+
+    internal void WriteSourceOverrides(FromExpression from)
+    {
+        var present = from.TableNameOverride is not null || from.SchemaOverride is not null
+            || from.DatabaseOverride is not null || from.ServerOverride is not null
+            || from.TableExpressionOverride is not null;
+        AddBool(present);
+        if (!present)
+            return;
+        AddText(from.TableNameOverride);
+        AddText(from.SchemaOverride);
+        AddText(from.DatabaseOverride);
+        AddText(from.ServerOverride);
+        AddText(from.TableExpressionOverride);
+    }
+
+    internal void WriteJoinHeader(JoinExpression join)
+    {
+        AddEnum(join.JoinType);
+        // A missing hint list and an empty list have the same join identity.
+        var hints = join.TableHints;
+        var present = join.Strictness != default || join.IsGlobal || join.JoinHint is not null
+            || hints is { Count: > 0 } || join.JoinIntoIdentity is not null;
+        AddBool(present);
+        if (!present)
+            return;
+        AddEnum(join.Strictness);
+        AddBool(join.IsGlobal);
+        AddText(join.JoinHint);
+        AddCount(hints?.Count ?? 0);
+        if (hints is not null)
+        {
+            for (var i = 0; i < hints.Count; i++)
+                AddText(hints[i]);
+        }
+        AddObject(join.JoinIntoIdentity);
+    }
 
     public void Add(RawShapeTokenKind kind, object? payload = null, long bits = 0)
         => Add(new RawShapeToken(kind, payload, bits));
@@ -832,11 +881,19 @@ internal sealed class ShapeTokenWriter
     }
 
     /// <summary>
-    /// Writes one expression field with an explicit boundary. The boundary tokens keep a flat stream
-    /// unambiguous when adjacent fields are concatenated; the recursive node grammar itself is prefix-coded.
+    /// Writes one expression field with explicit boundaries. An absent root emits a single
+    /// <see cref="RawShapeTokenKind.Null"/> instead: readers only compare/hash the whole stream
+    /// in order, and any present root starts with <see cref="RawShapeTokenKind.ExpressionStart"/>,
+    /// so an absent field needs no boundary and leaves the field/scan state untouched.
     /// </summary>
     public bool WriteExpressionRoot(Expression? node)
     {
+        if (node is null)
+        {
+            AddNull();
+            return true;
+        }
+
         Add(RawShapeTokenKind.ExpressionStart);
         if (TryWriteFastRawLambda(node))
         {

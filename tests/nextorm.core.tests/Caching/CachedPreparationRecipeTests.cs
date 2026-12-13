@@ -425,6 +425,26 @@ public sealed class CachedPreparationRecipeTests
     private static QueryCommand<int> DistinctShape(IDataContext ctx)
         => ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id).Distinct();
 
+    private static QueryCommand<int> JoinShape(IDataContext ctx)
+        => ctx.From<SimpleEntity>()
+            .Join<SimpleEntity>((a, b) => a.Id == b.Id)
+            .Select(p => p.Item1.Id);
+
+    private sealed class GroupCountRow
+    {
+        public int Id { get; set; }
+        public int Cnt { get; set; }
+    }
+
+    private static QueryCommand<GroupCountRow> GroupCountShape(IDataContext ctx)
+        => ctx.From<SimpleEntity>().GroupBy(x => x.Id)
+            .Select(x => new GroupCountRow { Id = x.Id, Cnt = SqlFunctions.Sql.count() });
+
+    private static QueryCommand<GroupCountRow> GroupHavingShape(IDataContext ctx)
+        => ctx.From<SimpleEntity>().GroupBy(x => x.Id)
+            .Having(x => SqlFunctions.Sql.count() > 1)
+            .Select(x => new GroupCountRow { Id = x.Id, Cnt = SqlFunctions.Sql.count() });
+
     /// <summary>
     /// The fingerprint must hash the RAW sort key. A fresh command's <c>Sorting.PreparedExpression</c>
     /// is still null, so hashing the prepared form would put two different <c>ORDER BY</c> members into
@@ -706,6 +726,28 @@ public sealed class CachedPreparationRecipeTests
     }
 
     [Fact]
+    public void Recipe_SinglePlainCte_ServesHolderDirectly()
+    {
+        using var ctx = CreateSqlServerContext();
+        AssertDirect(ctx, () => CteShape(ctx), "recent");
+    }
+
+    [Fact]
+    public void Recipe_RecursiveCte_DoesNotServeHolderDirectly()
+    {
+        ResetRecipeCache();
+        using var ctx = CreateSqlServerContext();
+
+        var first = PrepareSql(ctx, RecursiveCteShape(ctx));
+        QueryPlanner.RecipePublishes.Should().Be(1);
+
+        var command = RecursiveCteShape(ctx);
+        PrepareSql(ctx, command).Should().Be(first);
+        QueryPlanner.RecipeReuses.Should().Be(1, "the recursive shape keeps the staged route");
+        command.IsPrepared.Should().BeTrue("a staged hit adopts prepared state, unlike a direct hit");
+    }
+
+    [Fact]
     public void Recipe_RecursiveCte_ReusesAndMatchesOrdinaryPreparation()
     {
         ResetRecipeCache();
@@ -790,6 +832,43 @@ public sealed class CachedPreparationRecipeTests
         QueryPlanner.RecipeReuses.Should().Be(1, "the same closure instance reuses the published recipe");
         second.Plan.Should().BeSameAs(first.Plan, "the raw hit serves the published plan");
         second.Values.Should().Equal([99], "the hit must bind the fresh capture");
+    }
+
+    /// <summary>
+    /// The warm staged hit transfers the leased probe view itself (no clone). The next probe on this
+    /// thread rents the recycled descriptor, so it must not alias the transferred shape: a different
+    /// raw graph builds its own plan, and the captured graph still binds its fresh value afterwards.
+    /// The negated projection keeps the shape non-structural, which is the transfer-eligible form.
+    /// </summary>
+    [Fact]
+    public void Recipe_TransferredProbeView_DoesNotAliasNextProbe()
+    {
+        ResetRecipeCache();
+        using var ctx = CreateSqlServerContext();
+        var threshold = 10;
+        QueryCommand<int> CapturedShape()
+            => ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => -x.Id);
+
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedShape(), false, true, CancellationToken.None);
+        first.Values.Should().Equal([10]);
+        QueryPlanner.RecipePublishes.Should().Be(1);
+
+        threshold = 99;
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedShape(), false, true, CancellationToken.None);
+        second.Values.Should().Equal([99], "the warm hit must bind the fresh capture");
+        QueryPlanner.RecipeReuses.Should().Be(1);
+
+        var different = PrepareSql(ctx, ctx.From<SimpleEntity>().Where(x => x.Id > 11).Select(x => -x.Id));
+        different.Should().Contain("11");
+        QueryPlanner.RecipeReuses.Should().Be(1, "a different raw graph must not alias the transferred probe");
+
+        threshold = 42;
+        var fourth = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedShape(), false, true, CancellationToken.None);
+        fourth.Values.Should().Equal([42]);
+        QueryPlanner.RecipeReuses.Should().Be(2);
     }
 
     /// <summary>
@@ -1375,6 +1454,150 @@ public sealed class CachedPreparationRecipeTests
         second.Plan.DbCommand.CommandText.Should().Be(first.Plan.DbCommand.CommandText);
     }
 
+    // --- E3: widened closure-free direct hits ---
+
+    private static void AssertDirect<T>(IDataContext ctx, Func<QueryCommand<T>> build, string? sqlFragment = null)
+    {
+        ResetRecipeCache();
+        var firstCommand = build();
+        var first = PrepareCommand(ctx, firstCommand);
+        QueryPlanner.RecipePublishes.Should().Be(1);
+        firstCommand.IsPrepared.Should().BeTrue();
+        var secondCommand = build();
+        var second = PrepareCommand(ctx, secondCommand);
+        second.Should().BeSameAs(first);
+        if (sqlFragment is not null)
+            second.DbCommand.CommandText.Should().ContainEquivalentOf(sqlFragment);
+        secondCommand.IsPrepared.Should().BeFalse("a closure-free direct hit stages nothing onto the caller");
+        var thirdCommand = build();
+        PrepareCommand(ctx, thirdCommand).Should().BeSameAs(first, "probe reuse/recycling must not disturb the published holder");
+        thirdCommand.IsPrepared.Should().BeFalse();
+        QueryPlanner.RecipeReuses.Should().Be(2);
+
+        // Proven plain set-operation / single-CTE direct hits restore only the nested body,
+        // independently owned per caller; flat shapes have no nested body to restore.
+        var secondBody = NestedBody(secondCommand);
+        var thirdBody = NestedBody(thirdCommand);
+        if (secondBody is not null)
+        {
+            thirdBody.Should().NotBeNull("both direct callers restore the nested body");
+            secondBody.Should().NotBeSameAs(thirdBody, "a direct hit must own its mutable nested command");
+            secondBody.Should().NotBeSameAs(NestedBody(firstCommand), "a direct hit must not share the first caller's nested command");
+            secondBody.IsPrepared.Should().BeTrue("a direct hit restores the prepared nested body without staging the outer command");
+            thirdBody!.IsPrepared.Should().BeTrue("a direct hit restores the prepared nested body without staging the outer command");
+            secondBody.ResetPreparation();
+            secondBody.IsPrepared.Should().BeFalse();
+            thirdBody.IsPrepared.Should().BeTrue("resetting one caller's nested body must not reset another's");
+        }
+    }
+
+    private static QueryCommand? NestedBody(QueryCommand command)
+        => command.UnionQuery ?? (command.Ctes is { Count: 1 } ctes ? ctes[0].Query : null);
+
+    private static void AssertStaged<T>(IDataContext ctx, Func<QueryCommand<T>> build)
+    {
+        ResetRecipeCache();
+        var first = PrepareCommand(ctx, build());
+        var secondCommand = build();
+        PrepareCommand(ctx, secondCommand).Should().BeSameAs(first);
+        secondCommand.IsPrepared.Should().BeTrue("outside the direct guard: the staged route prepares the caller");
+    }
+
+    private static void AssertCapturedStaged(IDataContext ctx, Func<QueryCommand<int>> build, int firstValue, int secondValue, Action change)
+    {
+        ResetRecipeCache();
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(build(), false, true, CancellationToken.None);
+        first.Values.Should().Equal([firstValue]);
+        change();
+        var secondCommand = build();
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
+        second.Plan.Should().BeSameAs(first.Plan);
+        second.Values.Should().Equal([secondValue]);
+        secondCommand.IsPrepared.Should().BeTrue("captured widened/set shapes keep the staged route");
+    }
+
+    [Fact]
+    public void DirectRawHit_WidenedClosureFreeShapes_ServeHolderWithoutPreparingCaller()
+    {
+        using var ctx = CreateSqlServerContext();
+        AssertDirect(ctx, () => JoinShape(ctx), "join");
+        AssertDirect(ctx, () => SortedPageShape(ctx), "order by");
+        AssertDirect(ctx, () => GroupCountShape(ctx), "group by");
+        AssertDirect(ctx, () => SetOperationShape(ctx, except: true), "except");
+        AssertDirect(ctx, () => SetOperationShape(ctx, except: false), "intersect");
+    }
+
+    [Fact]
+    public void DirectRawHit_CapturedWidenedAndSetOperandShapes_KeepStagedRouteWithFreshValues()
+    {
+        using var ctx = CreateSqlServerContext();
+        var threshold = 10;
+        AssertCapturedStaged(ctx, () => ctx.From<SimpleEntity>()
+            .Join<SimpleEntity>((a, b) => a.Id == b.Id && b.Id > threshold).Select(p => p.Item1.Id), 10, 99, () => threshold = 99);
+        threshold = 10;
+        AssertCapturedStaged(ctx, () => ctx.From<SimpleEntity>()
+            .Where(x => x.Id > threshold).Select(x => x.Id).OrderBy(x => x).Limit(5), 10, 42, () => threshold = 42);
+        threshold = 0;
+        AssertCapturedStaged(ctx, () => ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id)
+            .Except(ctx.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id)), 0, 99, () => threshold = 99);
+    }
+
+    [Fact]
+    public void DirectHit_NonPlainShapes_KeepTheStagedRoute()
+    {
+        using var ctx = CreateSqlServerContext();
+        AssertStaged(ctx, () => DistinctShape(ctx));
+        AssertStaged(ctx, () => GroupHavingShape(ctx));
+        AssertStaged(ctx, () => ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id)
+            .UnionAll(ctx.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id)));
+        AssertStaged(ctx, () => ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id)
+            .Except(ctx.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id).Distinct()));
+    }
+
+    [Fact]
+    public void ProbeView_WidenedJoinShape_BorrowsArraysAndDetachesWithoutLosingClosures()
+    {
+        using var ctx = CreateSqlServerContext();
+        var joinCommand = JoinShape(ctx);
+        QueryCommand.RawShape? owned = null;
+        JoinExpression[]? borrowed = null;
+        try
+        {
+            var view = QueryCommand.CaptureRawShapeViewForProbe(joinCommand, out var attempted);
+            attempted.Should().BeTrue();
+            view.Should().NotBeNull();
+            view!.StructuralClosureMarkers.Should().BeFalse();
+            view.DirectClosureFreeOnly.Should().BeTrue();
+            (view.Closures is null or { Length: 0 }).Should().BeTrue();
+            borrowed = view.Joins;
+            ((object)borrowed!).Should().BeSameAs((object)joinCommand.Joins!);
+            owned = view.ToOwnedProbeShape();
+        }
+        finally { QueryCommand.ReleaseRawShapeView(); }
+
+        ((object)owned!.Joins!).Should().NotBeSameAs((object)borrowed!);
+        owned.Joins![0].Should().BeSameAs(joinCommand.Joins![0]);
+        owned.Matches(QueryCommand.CaptureRawShape(JoinShape(ctx))!, joinCommand).Should().BeTrue();
+
+        var threshold = 10;
+        var captured = ctx.From<SimpleEntity>()
+            .Join<SimpleEntity>((a, b) => a.Id == b.Id && b.Id > threshold).Select(p => p.Item1.Id);
+        QueryCommand.RawShape? capturedOwned = null;
+        object? receiver = null, token = null;
+        try
+        {
+            var view = QueryCommand.CaptureRawShapeViewForProbe(captured, out _);
+            view!.Handles.Should().HaveCount(1);
+            receiver = view.Handles![0];
+            token = view.Closures![0];
+            capturedOwned = view.ToOwnedProbeShape();
+        }
+        finally { QueryCommand.ReleaseRawShapeView(); }
+
+        capturedOwned!.Handles![0].Should().BeSameAs(receiver, "conversion must not lose the captured receiver");
+        capturedOwned.Closures![0].Should().BeSameAs(token);
+    }
+
     /// <summary>
     /// Reentrancy: a captured getter that itself prepares a query on the same thread runs while the
     /// (staged) binder reads the slot. The nested probe runs after the outer view lease was released
@@ -1661,6 +1884,102 @@ public sealed class CachedPreparationRecipeTests
                 return _value;
             }
         }
+    }
+
+    // --- Owned probe recycling: structural lease, nested isolation, published exclusion ---
+    /// <summary>Recycling another owned descriptor must not clear the active structural lease's handles.</summary>
+    [Fact]
+    public void OwnedProbeRecycling_StructuralLeaseSurvivesRecyclingAnotherOwnedDescriptor()
+    {
+        using var ctx = CreateSqlServerContext();
+        QueryCommand.RawShape? view = null;
+        try
+        {
+            view = QueryCommand.CaptureRawShapeViewForProbe(CapturedScalarShape(ctx, 10), out var attempted);
+            attempted.Should().BeTrue();
+            view.Should().NotBeNull();
+            view!.StructuralClosureMarkers.Should().BeTrue();
+            var handles = view.Handles;
+            var closures = view.Closures;
+            handles.Should().NotBeNull();
+            var receiver = handles![0];
+            receiver.Should().NotBeNull();
+            var token = closures![0];
+            var owned = QueryCommand.CaptureRawShapeForProbe(SimpleShape(ctx));
+            owned.Should().NotBeNull();
+            QueryCommand.RawShape.RecycleOwnedProbeShape(owned);
+            owned!.Exp.Should().BeNull("recycling clears the owned descriptor");
+            handles[0].Should().BeSameAs(receiver, "the active lease's handles survive an owned return");
+            closures![0].Should().BeSameAs(token, "the active lease's closure token survives an owned return");
+        }
+        finally
+        {
+            QueryCommand.ReleaseRawShapeView();
+        }
+    }
+
+    /// <summary>Held nested descriptors are not overwritten by a second nested capture; a returned tree refills.</summary>
+    [Fact]
+    public void OwnedProbeRecycling_NestedDescriptorsStayIsolatedAndRefillAfterReturn()
+    {
+        using var ctx = CreateSqlServerContext();
+        var unionCommand = SetOperationShape(ctx, except: true);
+        var held = QueryCommand.CaptureRawShapeForProbe(unionCommand);
+        held.Should().NotBeNull();
+        var heldUnion = held!.Union;
+        heldUnion.Should().NotBeNull();
+        heldUnion!.Should().NotBeSameAs(held);
+        var heldExp = heldUnion.Exp;
+        heldExp.Should().NotBeNull();
+        var cteCommand = CteShape(ctx);
+        var other = QueryCommand.CaptureRawShapeForProbe(cteCommand);
+        other.Should().NotBeNull();
+        other!.Ctes.Should().NotBeNull();
+        other.Ctes![0].Body.Should().NotBeSameAs(other);
+        other.Ctes[0].Body.Should().NotBeSameAs(heldUnion);
+        heldUnion.Exp.Should().BeSameAs(heldExp, "a second nested capture must not overwrite the held operand");
+        held!.Matches(QueryCommand.CaptureRawShape(SetOperationShape(ctx, except: true))!, unionCommand).Should().BeTrue();
+        other.Matches(QueryCommand.CaptureRawShape(CteShape(ctx))!, cteCommand).Should().BeTrue();
+        QueryCommand.RawShape.RecycleOwnedProbeShape(held);
+        held!.Union.Should().BeNull();
+        heldUnion.Exp.Should().BeNull("returning the tree clears the nested operand too");
+        var freshCommand = SetOperationShape(ctx, except: true);
+        var fresh = QueryCommand.CaptureRawShapeForProbe(freshCommand);
+        fresh.Should().NotBeNull();
+        fresh!.Union.Should().NotBeNull();
+        fresh.Union!.Should().NotBeSameAs(fresh);
+        fresh!.Matches(QueryCommand.CaptureRawShape(SetOperationShape(ctx, except: true))!, freshCommand).Should().BeTrue();
+    }
+
+    /// <summary>Warm hits recycle only fresh probes: the published snapshot survives them and Clear republishes.</summary>
+    [Fact]
+    public void OwnedProbeRecycling_PublishedSnapshotSurvivesWarmHitsAndClearRepublishes()
+    {
+        ResetRecipeCache();
+        using var ctx = CreateSqlServerContext();
+        var firstSql = PrepareSql(ctx, CteShape(ctx));
+        QueryPlanner.RecipePublishes.Should().Be(1);
+        var probeCommand = CteShape(ctx);
+        var probe = QueryCommand.CaptureRawShapeForProbe(probeCommand);
+        probe.Should().NotBeNull();
+        QueryPlanStore.TryGetRaw(ctx.GetType(), probe!, probeCommand, out var candidate).Should().BeTrue();
+        var published = candidate!.Shape;
+        published.Tokens.Should().NotBeNull("the published snapshot materialised its stream");
+        for (var i = 0; i < 3; i++)
+            PrepareSql(ctx, CteShape(ctx)).Should().Be(firstSql);
+        QueryPlanner.RecipeReuses.Should().Be(3);
+        QueryPlanner.RecipePublishes.Should().Be(1);
+        published.Tokens.Should().NotBeNull("warm hits must never recycle the published snapshot");
+        published.Exp.Should().NotBeNull();
+        var laterProbe = QueryCommand.CaptureRawShapeForProbe(CteShape(ctx));
+        laterProbe.Should().NotBeSameAs(published);
+        QueryPlanStore.Clear();
+        QueryPlanner.ResetCounters();
+        PrepareSql(ctx, CteShape(ctx)).Should().Be(firstSql);
+        QueryPlanner.RecipeReuses.Should().Be(0, "Clear drops the alias; the next preparation republishes");
+        QueryPlanner.RecipePublishes.Should().Be(1);
+        PrepareSql(ctx, CteShape(ctx)).Should().Be(firstSql);
+        QueryPlanner.RecipeReuses.Should().Be(1);
     }
 
     // -------------------------------------------------------------------------------------------

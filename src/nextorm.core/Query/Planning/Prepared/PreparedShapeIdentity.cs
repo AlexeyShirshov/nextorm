@@ -257,7 +257,8 @@ public partial class QueryCommand
             var writer = ShapeTokenWriter.RentCompare(packed);
             try
             {
-                return WriteCommand(writer, cmd, includeCtes, depth: 0) && writer.Matches;
+                return WriteCommand(writer, cmd, includeCtes, depth: 0)
+                    && (writer.ScanFlags & RejectedGates) == 0 && writer.Matches;
             }
             finally
             {
@@ -293,15 +294,22 @@ public partial class QueryCommand
         {
             // The same canonical root view the SQL renderer consumes: identity and render cannot read
             // different source/join/projection/WHERE/grouping/HAVING nodes (issue #459, phases 4b.2–4b.3).
-            var ir = QueryIrCommand.Capture(cmd);
+            var ir = new QueryIrCommand(cmd);
 
             writer.AddType(cmd.EntityType);
             writer.AddType(cmd.RouteEntityType);
             writer.AddText(cmd.MappingVariant.Key);
             writer.AddType(cmd.ResultType);
-            writer.AddBool(cmd.SingleRow);
-            writer.AddBool(ir.IsDistinct);
-            writer.AddBool(cmd.GroupByWithTotals);
+            var paged = ir.Paging.Limit != 0 || ir.Paging.Offset != 0;
+            writer.AddInt((cmd.SingleRow ? 1 : 0)
+                | (ir.IsDistinct ? 1 << 1 : 0)
+                | (cmd.GroupByWithTotals ? 1 << 2 : 0)
+                | (paged ? 1 << 3 : 0)
+                | (ir.Paging.HasWithTies ? 1 << 4 : 0)
+                | (ir.PerParentPaging ? 1 << 5 : 0)
+                | (ir.PerParentPaging && ir.PerParentPagingEmbedded ? 1 << 6 : 0)
+                | (cmd.DefaultOnEmpty ? 1 << 7 : 0)
+                | (cmd.SingleScalar ? 1 << 8 : 0));
 
             // One marker replaces the entire absent clause group. Empty collections
             // still use the full encoding, distinct from null.
@@ -353,17 +361,14 @@ public partial class QueryCommand
                 writer.AddBool(cmd.DocumentMode);
             }
 
-            writer.AddInt(ir.Paging.Limit);
-            writer.AddInt(ir.Paging.Offset);
-            writer.AddBool(ir.Paging.HasWithTies);
-            writer.AddBool(ir.PerParentPaging);
+            if (paged)
+            {
+                writer.AddInt(ir.Paging.Limit);
+                writer.AddInt(ir.Paging.Offset);
+            }
             if (ir.PerParentPaging && !writer.WriteExpressionRoot(ir.PerParentPartition))
                 return false;
-            if (ir.PerParentPaging)
-                writer.AddBool(ir.PerParentPagingEmbedded);
 
-            writer.AddBool(cmd.DefaultOnEmpty);
-            writer.AddBool(cmd.SingleScalar);
             writer.AddEnum(ir.UnionType);
 
             if (!WriteFrom(writer, ir.From, depth)
@@ -621,13 +626,21 @@ public partial class QueryCommand
             writer.AddInt(select.Index);
             writer.AddType(select.PropertyType);
             writer.AddText(select.PropertyName);
-            writer.AddText(select.PhysicalColumnName);
-            writer.AddBool(select.IsDynamicColumnsStore);
-            writer.AddBool(select.DefaultOnNull);
-            writer.AddBool(select.IsWideCountNarrowed);
-            writer.AddNullableEnum(select.DurationUnit);
-            writer.AddType(select.ProviderType);
-            writer.AddType(select.ReaderType);
+            var converter = select.PlanConverterIdentity;
+            var hasMapping = select.PhysicalColumnName is not null || select.DurationUnit.HasValue
+                || select.ProviderType is not null || select.ReaderType is not null || converter is not null;
+            writer.AddInt((select.IsDynamicColumnsStore ? 1 : 0)
+                | (select.DefaultOnNull ? 2 : 0)
+                | (select.IsWideCountNarrowed ? 4 : 0)
+                | (hasMapping ? 8 : 0));
+            if (hasMapping)
+            {
+                writer.AddText(select.PhysicalColumnName);
+                writer.AddNullableEnum(select.DurationUnit);
+                writer.AddType(select.ProviderType);
+                writer.AddType(select.ReaderType);
+                writer.AddEqualityReference(converter);
+            }
 
             var item = select.ProjectionItem;
             writer.AddBool(item is not null);
@@ -638,7 +651,6 @@ public partial class QueryCommand
                 writer.AddObject(item.Member);
             }
 
-            writer.AddEqualityReference(select.PlanConverterIdentity);
             return writer.WriteExpressionRoot(select.Expression);
         }
 
@@ -648,11 +660,7 @@ public partial class QueryCommand
             if (from is null)
                 return true;
 
-            writer.AddText(from.TableNameOverride);
-            writer.AddText(from.SchemaOverride);
-            writer.AddText(from.DatabaseOverride);
-            writer.AddText(from.ServerOverride);
-            writer.AddText(from.TableExpressionOverride);
+            writer.WriteSourceOverrides(from);
 
             if (!WriteEntityBinding(writer, from.SourceBinding))
                 return false;
@@ -835,21 +843,7 @@ public partial class QueryCommand
 
         private static bool WriteJoin(ShapeTokenWriter writer, JoinExpression join, int depth)
         {
-            writer.AddEnum(join.JoinType);
-            writer.AddEnum(join.Strictness);
-            writer.AddBool(join.IsGlobal);
-            writer.AddText(join.JoinHint);
-
-            // JoinExpressionPlanEqualityComparer treats null and an empty hint list as equal.
-            var tableHints = join.TableHints;
-            writer.AddCount(tableHints?.Count ?? 0);
-            if (tableHints is { Count: > 0 })
-            {
-                for (var i = 0; i < tableHints.Count; i++)
-                    writer.AddText(tableHints[i]);
-            }
-
-            writer.AddObject(join.JoinIntoIdentity);
+            writer.WriteJoinHeader(join);
 
             return writer.WriteExpressionRoot(join.JoinCondition)
                 && writer.WriteExpressionRoot(join.ApplySource)

@@ -199,13 +199,25 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         return _sql == obj._sql
             && Equals(_renderedShape, obj._renderedShape)
             && HasRawParameterNames(obj._rawParameterNames)
-            && _mapping == obj._mapping
-            && Equals(_dialect, obj._dialect)
-            && _eagerLoadMode == obj._eagerLoadMode
-            && _eagerLoadShape.Equals(obj._eagerLoadShape)
-            && _collectionSlotShape.Equals(obj._collectionSlotShape)
+            && MatchesContext(obj._mapping, obj._dialect, obj._eagerLoadMode, obj._eagerLoadShape, obj._collectionSlotShape)
             && CommandEquals(obj);
     }
+
+    private bool MatchesContext(PlanMappingIdentity mapping, object? dialect, EagerLoadMode mode,
+        EagerLoadShape eager, CollectionSlotShape slots)
+        => _mapping == mapping && Equals(_dialect, dialect) && _eagerLoadMode == mode
+            && _eagerLoadShape.Equals(eager) && _collectionSlotShape.Equals(slots);
+
+    // For a normal SQL-free key the fingerprint is derived entirely from the packed stream.
+    // Exact equality against a known candidate therefore proves the hash too. Forced hashes,
+    // opaque owners and rendered keys still require the ordinary probe.
+    internal bool MatchesStagedCommand(QueryCommand command)
+        => _sql is null && _renderedShape is null && _rawParameterNames.IsEmpty
+            && !_forcedHash.HasValue && !RequiresWeakOwner && _hasPreparedKey
+            && _keyState is PackedShapeTokens packed && command.IsPrepared
+            && MatchesContext(command.PlanMapping, command.PlanDialect, command.ResolvedEagerLoadMode,
+                command.EagerLoadShape, command.CollectionSlotShape)
+            && QueryCommand.PreparedShape.MatchesCommand(packed, command);
 
     /// <summary>
     /// Whether the probe walk produced a prepared IR shape. A plan without one is never cached: the

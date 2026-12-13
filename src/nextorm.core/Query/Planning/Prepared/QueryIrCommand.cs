@@ -18,72 +18,40 @@ namespace NextORM.Core;
 /// </remarks>
 internal readonly struct QueryIrCommand
 {
-    private QueryIrCommand(
-        FromExpression? from,
-        JoinExpression[]? joins,
-        SelectExpression[]? projection,
-        bool ignoreColumns,
-        LambdaExpression? projectionExpression,
-        Expression? where,
-        Expression? preWhere,
-        SelectExpression[]? groupingList,
-        Expression? having,
-        Expression? preparedHaving,
-        LambdaExpression? effectiveHaving,
-        QueryPreparationHavingMode effectiveHavingMode,
-        IReadOnlyList<LambdaExpression>? effectiveGroupingKeys,
-        Sorting[]? sorting,
-        IReadOnlyList<WindowDefinition>? windows,
-        QueryCommand? unionQuery,
-        UnionType unionType,
-        IReadOnlyList<CteDefinition>? ctes,
-        Paging paging,
-        bool perParentPaging,
-        bool perParentPagingEmbedded,
-        LambdaExpression? perParentPartition,
-        SelectExpression[]? perParentPartitionColumns,
-        LimitByClause? limitBy,
-        SelectExpression[]? limitByColumns,
-        DistinctOnClause? distinctOn,
-        SelectExpression[]? distinctOnColumns,
-        bool isDistinct,
-        bool effectiveRequireDistinct,
-        IReadOnlyList<Expression>? arrayJoinExpressions,
-        ArrayJoinKind arrayJoinKind,
-        bool bindArrayJoinElement)
+    internal QueryIrCommand(QueryCommand command)
     {
-        From = from;
-        Joins = joins;
-        Projection = projection;
-        IgnoreColumns = ignoreColumns;
-        ProjectionExpression = projectionExpression;
-        Where = where;
-        PreWhere = preWhere;
-        GroupingList = groupingList;
-        Having = having;
-        PreparedHaving = preparedHaving;
-        EffectiveHaving = effectiveHaving;
-        EffectiveHavingMode = effectiveHavingMode;
-        EffectiveGroupingKeys = effectiveGroupingKeys;
-        Sorting = sorting;
-        Windows = windows;
-        UnionQuery = unionQuery;
-        UnionType = unionType;
-        Ctes = ctes;
-        Paging = paging;
-        PerParentPaging = perParentPaging;
-        PerParentPagingEmbedded = perParentPagingEmbedded;
-        PerParentPartition = perParentPartition;
-        PerParentPartitionColumns = perParentPartitionColumns;
-        LimitBy = limitBy;
-        LimitByColumns = limitByColumns;
-        DistinctOn = distinctOn;
-        DistinctOnColumns = distinctOnColumns;
-        IsDistinct = isDistinct;
-        EffectiveRequireDistinct = effectiveRequireDistinct;
-        ArrayJoinExpressions = arrayJoinExpressions;
-        ArrayJoinKind = arrayJoinKind;
-        BindArrayJoinElement = bindArrayJoinElement;
+        From = command.From;
+        Joins = command.Joins;
+        Projection = command.SelectList;
+        IgnoreColumns = command.IgnoreColumns;
+        ProjectionExpression = command.ProjectionExpression;
+        Where = command.PreparedCondition;
+        PreWhere = command.PreparedPreWhere;
+        GroupingList = command.GroupingList;
+        Having = command.Having;
+        PreparedHaving = command.PreparedHaving;
+        EffectiveHaving = command.EffectiveHaving;
+        EffectiveHavingMode = command.EffectiveHavingMode;
+        EffectiveGroupingKeys = command.EffectiveGroupingKeys;
+        Sorting = command.Sorting;
+        Windows = command.Windows;
+        UnionQuery = command.UnionQuery;
+        UnionType = command.UnionType;
+        Ctes = command.Ctes;
+        Paging = command.Paging;
+        PerParentPaging = command.PerParentPaging;
+        PerParentPagingEmbedded = command.PerParentPagingEmbedded;
+        PerParentPartition = command.PerParentPartition;
+        PerParentPartitionColumns = command.PerParentPartitionColumns;
+        LimitBy = command.LimitBy;
+        LimitByColumns = command.LimitByColumns;
+        DistinctOn = command.DistinctOn;
+        DistinctOnColumns = command.DistinctOnColumns;
+        IsDistinct = command.IsDistinct;
+        EffectiveRequireDistinct = command.EffectiveRequireDistinct;
+        ArrayJoinExpressions = command.ArrayJoinExpressions;
+        ArrayJoinKind = command.ArrayJoinKind;
+        BindArrayJoinElement = command.BindArrayJoinElement;
     }
 
     /// <summary>The prepared <c>FROM</c> source, including its derived/raw/table-function forms.</summary>
@@ -192,37 +160,5 @@ internal readonly struct QueryIrCommand
     /// <param name="command">The prepared command whose roots are captured.</param>
     /// <returns>The value snapshot the identity writer and the renderer both consume.</returns>
     internal static QueryIrCommand Capture(QueryCommand command)
-        => new(
-            command.From,
-            command.Joins,
-            command.SelectList,
-            command.IgnoreColumns,
-            command.ProjectionExpression,
-            command.PreparedCondition,
-            command.PreparedPreWhere,
-            command.GroupingList,
-            command.Having,
-            command.PreparedHaving,
-            command.EffectiveHaving,
-            command.EffectiveHavingMode,
-            command.EffectiveGroupingKeys,
-            command.Sorting,
-            command.Windows,
-            command.UnionQuery,
-            command.UnionType,
-            command.Ctes,
-            command.Paging,
-            command.PerParentPaging,
-            command.PerParentPagingEmbedded,
-            command.PerParentPartition,
-            command.PerParentPartitionColumns,
-            command.LimitBy,
-            command.LimitByColumns,
-            command.DistinctOn,
-            command.DistinctOnColumns,
-            command.IsDistinct,
-            command.EffectiveRequireDistinct,
-            command.ArrayJoinExpressions,
-            command.ArrayJoinKind,
-            command.BindArrayJoinElement);
+        => new(command);
 }

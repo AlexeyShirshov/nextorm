@@ -284,6 +284,86 @@ internal static class NativeProjectionRoute
     /// optional filter, an optional grouping key and a projection.
     /// </summary>
     internal static bool IsPlainProjection(QueryCommand command, bool preparedBatchRead = false, bool allowDeferredBatchSource = false)
+        => HasPlainProjectionCore(command, preparedBatchRead, allowDeferredBatchSource)
+            && command.Ctes is not { Count: > 0 }
+            && command.Sorting is not { Length: > 0 }
+            && command.Joins is not { Length: > 0 }
+            && command.UnionType == UnionType.None
+            && command.Paging.Limit == 0
+            && command.Paging.Offset == 0
+            && !command.Paging.HasWithTies;
+
+    /// <summary>
+    /// Whether a fresh command may lease the raw probe view for a direct holder hit (issue #459 E3):
+    /// the strict plain guard widened by flat joins, ordering/paging and a simple grouping (the
+    /// grouping shape itself is already restricted by the shared core — no totals, grouping sets or
+    /// HAVING). The caller additionally requires a closure-free probe for this widened shape, so the
+    /// receiver-type structural binder is never extended to joins, sorting or grouping.
+    /// </summary>
+    internal static bool IsPlainProjectionForRawDirect(QueryCommand command)
+        => HasPlainProjectionCore(command, preparedBatchRead: false, allowDeferredBatchSource: false)
+            && command.Ctes is not { Count: > 0 }
+            && command.UnionType == UnionType.None
+            && HasPlainJoins(command.Joins);
+
+    /// <summary>
+    /// Only a single EXCEPT or INTERSECT has one plain body to restore on a direct hit.
+    /// </summary>
+    internal static bool IsPlainSetOperation(QueryCommand command)
+        => command.UnionType is UnionType.Except or UnionType.Intersect
+            && command.UnionQuery is { UnionQuery: null } operand
+            && IsPlainProjection(operand)
+            && HasPlainProjectionCore(command, preparedBatchRead: false, allowDeferredBatchSource: false)
+            && command.Ctes is not { Count: > 0 }
+            && command.Sorting is not { Length: > 0 }
+            && command.Joins is not { Length: > 0 }
+            && command.Paging.Limit == 0
+            && command.Paging.Offset == 0
+            && !command.Paging.HasWithTies;
+
+    /// <summary>
+    /// Whether the command is a plain projection (flat joins allowed, as for the raw-direct route)
+    /// over exactly one named, non-recursive, untyped, non-mutating CTE whose fresh body is a
+    /// strict plain projection — no set operations, nested CTEs or other clauses at either level.
+    /// </summary>
+    internal static bool IsPlainSingleCteProjection(QueryCommand command)
+        => command.Ctes is { Count: 1 } ctes
+            && ctes[0] is { Recursive: false, TypedProjection: false, Mutation: null, RecursiveReference: null, MaxRecursion: null }
+            && !string.IsNullOrEmpty(ctes[0].Name)
+            && HasPlainProjectionCore(command, preparedBatchRead: false, allowDeferredBatchSource: false)
+            && command.UnionType == UnionType.None
+            && command.UnionQuery is null
+            && HasPlainJoins(command.Joins)
+            && IsPlainProjection(ctes[0].Query);
+
+    /// <summary>
+    /// Whether every join is a flat table join the raw token stream proves exactly: an APPLY source
+    /// is compared by expression shape alone (its captures are suppressed in the stream), so a
+    /// closure-free proof could never cover it, and a JoinInto identity carries eager state the
+    /// direct holder does not replay. Join headers, conditions and plain sources are tokenised.
+    /// </summary>
+    private static bool HasPlainJoins(JoinExpression[]? joins)
+    {
+        if (joins is null)
+            return true;
+
+        for (var i = 0; i < joins.Length; i++)
+        {
+            if (joins[i].ApplySource is not null || joins[i].JoinIntoIdentity is not null)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The state every plain-projection consumer shares: a plain table source, an optional filter,
+    /// an optional simple grouping key and a projection — and nothing else (no DISTINCT, tagged,
+    /// component, scalar/aggregate terminal, eager/collection, naming or mutable clause state).
+    /// Sorting, joins, set operations, paging and CTE presence are gated by each caller on top of
+    /// this core (the single-CTE direct proof excepted, which gates them itself).
+    /// </summary>
+    private static bool HasPlainProjectionCore(QueryCommand command, bool preparedBatchRead, bool allowDeferredBatchSource)
         => command.ProjectionExpression is not null
             && (command.EntityType is not null || command.ProjectionExpression.Parameters.Count > 0)
             && !command.IsDistinct
@@ -307,15 +387,8 @@ internal static class NativeProjectionRoute
             && command.SourceLockClause is null
             && command.Having is null
             && command.PreWhere is null
-            && command.Sorting is not { Length: > 0 }
             && command.ArrayJoins is not { Length: > 0 }
             && command.Windows is not { Count: > 0 }
-            && command.Joins is not { Length: > 0 }
-            && command.Ctes is not { Count: > 0 }
-            && command.UnionType == UnionType.None
-            && command.Paging.Limit == 0
-            && command.Paging.Offset == 0
-            && !command.Paging.HasWithTies
             && command.NavigationPaths is null or { Count: 0 }
             && !command.PerParentPaging
             && !command.PerParentPagingEmbedded

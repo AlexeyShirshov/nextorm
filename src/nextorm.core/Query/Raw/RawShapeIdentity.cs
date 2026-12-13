@@ -46,6 +46,14 @@ public partial class QueryCommand
         /// </summary>
         internal bool StructuralClosureMarkers;
 
+        /// <summary>
+        /// Set only on the leased probe view of a widened raw-direct shape (flat join, ordering/
+        /// paging or a simple grouping — issue #459 E3): the direct holder may serve it only when
+        /// the probe carries no closures at all. The strict plain shapes keep the exact-identity
+        /// and single-field structural binders exactly as before.
+        /// </summary>
+        internal bool DirectClosureFreeOnly;
+
         // Generation of this thread's last materialised raw probe stream (see ComputeFingerprint).
         [ThreadStatic] private static int _currentProbeGeneration;
 
@@ -137,7 +145,7 @@ public partial class QueryCommand
             var writer = captureClosures ? ShapeTokenWriter.RentRawMaterialize(StructuralClosureMarkers) : ShapeTokenWriter.RentHash();
             try
             {
-                if (!WriteTokens(writer, captureClosures))
+                if (!WriteTokens(writer, captureClosures, captureNested: captureClosures))
                     return null;
 
                 if (captureClosures)
@@ -249,7 +257,7 @@ public partial class QueryCommand
             return false;
         }
 
-        private bool WriteTokens(ShapeTokenWriter writer, bool captureClosures)
+        private bool WriteTokens(ShapeTokenWriter writer, bool captureClosures, bool captureNested = false)
         {
             var closureStart = writer.ClosureCount;
             // A context-free raw graph has always been partitioned from a context-bound one even when
@@ -281,8 +289,15 @@ public partial class QueryCommand
                 | (EffectiveQuoteIdentifiers ? 1 << 13 : 0));
             // Encode the default option tuple with one marker. A present tuple is
             // written in full, including the distinction between null and empty.
+            var paged = Paging.Limit != 0 || Paging.Offset != 0 || Paging.HasWithTies;
+            writer.AddBool(paged);
+            if (paged)
+            {
+                writer.AddInt(Paging.Limit);
+                writer.AddInt(Paging.Offset);
+                writer.AddBool(Paging.HasWithTies);
+            }
             var hasSqlClauses = GroupingType != default || GroupingSets is not null
-                || Paging.Limit != 0 || Paging.Offset != 0 || Paging.HasWithTies
                 || ArrayJoinKind != default || BindArrayJoinElement
                 || SampleRatio.HasValue || SampleOffset != 0 || Settings is not null
                 || Tag is not null || Hints is not null || TableHints is not null
@@ -301,9 +316,6 @@ public partial class QueryCommand
                 writer.AddEnum(GroupingType);
                 if (!WriteGroupingSets(writer, GroupingSets))
                     return false;
-                writer.AddInt(Paging.Limit);
-                writer.AddInt(Paging.Offset);
-                writer.AddBool(Paging.HasWithTies);
                 writer.AddEnum(ArrayJoinKind);
                 writer.AddBool(BindArrayJoinElement);
                 if (!WriteNullableDouble(writer, SampleRatio) || !WriteDouble(writer, SampleOffset)
@@ -404,10 +416,16 @@ public partial class QueryCommand
             if (!nested)
                 return true;
             writer.AddEnum(UnionType);
+            // A probe needs only the root fingerprint. Each node has already taken its
+            // own closure slice before descending; scan flags accumulate across all bodies.
+            // Publication and comparison instead replay the identities captured earlier.
+            if (captureNested)
+                return WriteNested(writer, Union, true) && WriteCtes(writer, Ctes, true);
+
             var scope = writer.SuppressCaptures();
             try
             {
-                return WriteNested(writer, Union) && WriteCtes(writer, Ctes);
+                return WriteNested(writer, Union, false) && WriteCtes(writer, Ctes, false);
             }
             finally
             {
@@ -443,7 +461,7 @@ public partial class QueryCommand
             return WriteWindows(writer, Windows) && WriteComponents(writer);
         }
 
-        private static bool WriteNested(ShapeTokenWriter writer, RawShape? nested)
+        private static bool WriteNested(ShapeTokenWriter writer, RawShape? nested, bool captureNested)
         {
             if (nested is null)
             {
@@ -455,7 +473,7 @@ public partial class QueryCommand
             // materialising nested token arrays, and the stream stays identical in every mode. The
             // boundary markers keep the nested stream distinct from the fields that follow it.
             writer.Add(RawShapeTokenKind.NestedStart);
-            if (!nested.WriteTokens(writer, captureClosures: false))
+            if (!nested.WriteTokens(writer, captureNested, captureNested))
                 return false;
             writer.Add(RawShapeTokenKind.NestedEnd);
             return true;
@@ -567,21 +585,7 @@ public partial class QueryCommand
 
         private static bool WriteJoin(ShapeTokenWriter writer, JoinExpression join)
         {
-            writer.AddEnum(join.JoinType);
-            writer.AddEnum(join.Strictness);
-            writer.AddBool(join.IsGlobal);
-            writer.AddText(join.JoinHint);
-
-            // JoinExpressionPlanEqualityComparer treats a null hint list and an empty one as equal.
-            var tableHints = join.TableHints;
-            writer.AddCount(tableHints?.Count ?? 0);
-            if (tableHints is { Count: > 0 })
-            {
-                for (var i = 0; i < tableHints.Count; i++)
-                    writer.AddText(tableHints[i]);
-            }
-
-            writer.AddObject(join.JoinIntoIdentity);
+            writer.WriteJoinHeader(join);
             var written = writer.WriteExpressionRoot(join.JoinCondition);
             // The legacy closure scan reads only the join condition; the apply source is compared by
             // its expression shape alone, so a capture in it must not change the bucket partition.
@@ -615,11 +619,7 @@ public partial class QueryCommand
                 || from.TableFunction is not null || from.LinqSource is not null || from.DerivedFragment is not null)
                 return false;
 
-            writer.AddText(from.TableNameOverride);
-            writer.AddText(from.SchemaOverride);
-            writer.AddText(from.DatabaseOverride);
-            writer.AddText(from.ServerOverride);
-            writer.AddText(from.TableExpressionOverride);
+            writer.WriteSourceOverrides(from);
             writer.AddText(from.SubQueryHint);
             writer.AddObject(from.SourceLock);
 
@@ -711,7 +711,7 @@ public partial class QueryCommand
             return true;
         }
 
-        private static bool WriteCtes(ShapeTokenWriter writer, CteShape[]? ctes)
+        private static bool WriteCtes(ShapeTokenWriter writer, CteShape[]? ctes, bool captureNested)
         {
             // CtesEqual pairs declarations by name, so the canonical stream is name-ordered. Valid SQL
             // requires unique CTE names; a duplicate cannot be represented positionally and is rejected.
@@ -756,7 +756,7 @@ public partial class QueryCommand
                 writer.AddBool(declaration.Recursive);
                 writer.AddNullableInt(declaration.MaxRecursion);
                 writer.AddBool(declaration.TypedProjection);
-                if (!WriteNested(writer, declaration.Body))
+                if (!WriteNested(writer, declaration.Body, captureNested))
                     return false;
             }
 

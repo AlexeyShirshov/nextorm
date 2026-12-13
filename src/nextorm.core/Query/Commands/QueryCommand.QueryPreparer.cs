@@ -3940,13 +3940,66 @@ public partial class QueryCommand
         [ThreadStatic] private static object?[]? _probeSingleClosures;
         [ThreadStatic] private static object?[]? _probeSingleHandles;
 
-        internal static RawShape RentProbeView() => _probeView ??= new RawShape();
+        // Bounded thread-local pool for owned probe descriptors (the !materializeTokens, non-view
+        // capture). Renting pops the entry before filling it, so a reentrant probe on this thread
+        // can never alias a descriptor that is still in use; returning is licensed only for a fresh
+        // owned probe tree after a normalized hit or a direct holder hit (see QueryPlanner) — never
+        // for a published shape or the shared probe view above, which are not owned probe state.
+        private const int OwnedProbePoolCapacity = 8;
+        [ThreadStatic] private static RawShape?[]? _ownedProbePool;
+        [ThreadStatic] private static int _ownedProbePoolCount;
+
+        internal static RawShape RentProbeView() => _probeView ??= RentOwnedProbeShape();
 
         /// <summary>Deactivates the view lease and clears every field reference it holds.</summary>
         internal static void ReleaseProbeView()
         {
             ProbeViewActive = false;
             _probeView?.ResetView();
+        }
+
+        /// <summary>
+        /// Rents an owned probe descriptor, popping it from the thread-local pool before use so a
+        /// reentrant probe can never alias a descriptor still held by an outer probe. Cold pools
+        /// allocate; publication captures (<c>materializeTokens</c>) never rent.
+        /// </summary>
+        internal static RawShape RentOwnedProbeShape()
+        {
+            if (_ownedProbePool is { } pool && _ownedProbePoolCount > 0)
+            {
+                var shape = pool[--_ownedProbePoolCount]!;
+                pool[_ownedProbePoolCount] = null;
+                return shape;
+            }
+
+            return new RawShape();
+        }
+
+        /// <summary>
+        /// Returns a fresh owned probe tree to the bounded thread-local pool, children (union and
+        /// CTE bodies) before their parent — the parent reset drops the child references. Every
+        /// node's references are cleared via <see cref="ResetView"/> before it is retained, and
+        /// anything beyond the bound is dropped for the GC. The caller contract is the ownership
+        /// gate: only a fresh owned probe after a normalized hit past binding, or a closure-free
+        /// direct holder hit after the token match, where no publication is possible — never a
+        /// published shape and never the shared probe view.
+        /// </summary>
+        internal static void RecycleOwnedProbeShape(RawShape? shape)
+        {
+            if (shape is null || ReferenceEquals(shape, _probeView))
+                return;
+
+            RecycleOwnedProbeShape(shape.Union);
+            if (shape.Ctes is { } ctes)
+            {
+                for (var i = 0; i < ctes.Length; i++)
+                    RecycleOwnedProbeShape(ctes[i].Body);
+            }
+
+            shape.ResetView();
+            var pool = _ownedProbePool ??= new RawShape?[OwnedProbePoolCapacity];
+            if (_ownedProbePoolCount < pool.Length)
+                pool[_ownedProbePoolCount++] = shape;
         }
 
         /// <summary>Clears all capture fields, so a released view retains no closure, context or expression.</summary>
@@ -4016,10 +4069,15 @@ public partial class QueryCommand
             UseCurrentNaming = false;
             // Clear the leased single-element references before dropping the fields, so the
             // reusable arrays retain no receiver type or live closure between probes. An owned
-            // copy made by ToOwnedProbeShape holds its own clones and is unaffected.
-            if (_probeSingleClosures is { } closures)
+            // copy made by ToOwnedProbeShape holds its own clones and is unaffected. A recycled
+            // owned descriptor must not clear the leased slots either: only the view itself (or a
+            // descriptor still referencing the leased arrays) owns them, so recycling a nested
+            // probe can never clobber an outer lease on the same thread.
+            if (_probeSingleClosures is { } closures
+                && (ReferenceEquals(this, _probeView) || ReferenceEquals(Closures, _probeSingleClosures)))
                 closures[0] = null;
-            if (_probeSingleHandles is { } handles)
+            if (_probeSingleHandles is { } handles
+                && (ReferenceEquals(this, _probeView) || ReferenceEquals(Handles, _probeSingleHandles)))
                 handles[0] = null;
             Closures = null;
             Fingerprint = 0;
@@ -4029,6 +4087,7 @@ public partial class QueryCommand
             ScanFlags = default;
             ProbeGeneration = 0;
             StructuralClosureMarkers = false;
+            DirectClosureFreeOnly = false;
         }
 
         /// <summary>
@@ -4039,7 +4098,11 @@ public partial class QueryCommand
         /// no components (whose preparation rebinds state from the live instance). Anything else
         /// keeps the staged route, which re-proves the prepared form before adopting it.
         /// </summary>
-        internal bool IsDirectlyReusable =>
+        internal bool IsDirectlyReusable => Union is null && IsUntransformed;
+
+        private bool IsUntransformed => IsUntransformedWithoutCtes && Ctes is null;
+
+        private bool IsUntransformedWithoutCtes =>
             !_requiresStaging
             && !UseCurrentWhere
             && !UseCurrentSorting
@@ -4048,10 +4111,55 @@ public partial class QueryCommand
             && !UseCurrentNaming
             && !RebindGrouping
             && !HasCtesToStage
-            && Union is null
-            && Ctes is null
             && _componentShapes is null
             && Components.IsEmpty;
+
+        /// <summary>
+        /// Both operands must be untransformed and free of captures.
+        /// </summary>
+        internal bool IsDirectlyReusableSetOperation =>
+            IsUntransformed && Closures is not { Length: > 0 }
+            && UnionType is UnionType.Except or UnionType.Intersect
+            && Union is { UnionType: UnionType.None, IsDirectlyReusable: true }
+            && Union.Closures is not { Length: > 0 };
+
+        /// <summary>
+        /// Direct-holder proof for one plain named CTE: closure-free and untransformed (every
+        /// staging/replay flag preserved and clear) at the outer level and in the body. The
+        /// declaration itself is non-recursive, untyped and mutating-free; a mutating body never
+        /// reaches a shape at all (capture refuses it).
+        /// </summary>
+        internal bool IsDirectlyReusableSingleCte => Union is null && UnionType == UnionType.None
+            && Ctes is { Length: 1 } ctes
+            && IsUntransformedWithoutCtes
+            && Closures is not { Length: > 0 }
+            && ctes[0] is { Recursive: false, TypedProjection: false, MaxRecursion: null }
+            && !string.IsNullOrEmpty(ctes[0].Name)
+            && ctes[0].Body.Union is null && ctes[0].Body.UnionType == UnionType.None
+            && ctes[0].Body.IsUntransformed
+            && ctes[0].Body.Closures is not { Length: > 0 };
+
+        /// <summary>
+        /// Transfers the leased flat view itself as the owned probe descriptor, allocation-free:
+        /// the slot is vacated and the lease deactivated, so the planner's finally release finds
+        /// <see langword="null"/> and never resets the transferred shape. Only a non-structural view
+        /// that borrows no clause array (and neither leased single-element array) may transfer —
+        /// everything else keeps <see cref="ToOwnedProbeShape"/>, which clones exactly those arrays
+        /// before preparation can mutate them in place.
+        /// </summary>
+        internal RawShape? TryTakeOwnership()
+        {
+            if (!ProbeViewActive || !ReferenceEquals(this, _probeView) || StructuralClosureMarkers
+                || Sorting is not null || Joins is not null || ArrayJoins is not null
+                || Ctes is not null || Union is not null
+                || (Closures is not null && ReferenceEquals(Closures, _probeSingleClosures))
+                || (Handles is not null && ReferenceEquals(Handles, _probeSingleHandles)))
+                return null;
+
+            _probeView = null;
+            ProbeViewActive = false;
+            return this;
+        }
 
         /// <summary>
         /// Converts the leased flat probe view into an owned descriptor: the borrowed clause arrays
@@ -4085,6 +4193,7 @@ public partial class QueryCommand
             ScanFlags = default;
             ProbeGeneration = 0;
             StructuralClosureMarkers = false;
+            DirectClosureFreeOnly = false;
             Fingerprint = 0;
             _componentShapes = null;
             _requiresStaging = false;
@@ -4424,16 +4533,24 @@ public partial class QueryCommand
         if (RawShape.ProbeViewActive)
             return null;
         // Only plain projections can bypass command preparation. In particular scalar
-        // terminals need prepared state to publish their own context-local artifact.
-        if (cmd._union is not null || cmd._groupExp is not null
-            || !NativeProjectionRoute.IsPlainProjection(cmd))
+        // terminals need prepared state to publish their own context-local artifact. Set
+        // operations and CTE graphs never lease the flat view: they keep the owned capture
+        // (and, for a closure-free plain EXCEPT/INTERSECT, the planner's owned direct hit).
+        if (cmd._union is not null || cmd._ctes is { Count: > 0 })
+            return null;
+        // The strict plain guard keeps the single-field receiver-type structural binder. The
+        // widened raw-direct guard (flat joins, ordering/paging, a simple grouping) leases the
+        // same view but is marked closure-free-only: no receiver-type eligibility is extended
+        // to those shapes, and a captured widened probe falls back to the staged route.
+        var plain = cmd._groupExp is null && NativeProjectionRoute.IsPlainProjection(cmd);
+        if (!plain && !NativeProjectionRoute.IsPlainProjectionForRawDirect(cmd))
             return null;
         RawShape.ProbeViewActive = true;
         attempted = true;
         RawShape? shape;
         try
         {
-            shape = CaptureRawShape(cmd, 0, materializeTokens: false, useView: true);
+            shape = CaptureRawShape(cmd, 0, materializeTokens: false, useView: true, structuralDirect: plain);
         }
         catch
         {
@@ -4446,6 +4563,7 @@ public partial class QueryCommand
             RawShape.ReleaseProbeView();
             return null;
         }
+        shape.DirectClosureFreeOnly = !plain;
         return shape;
     }
 
@@ -4522,7 +4640,7 @@ public partial class QueryCommand
     /// </summary>
     internal static void ReleaseRawShapeView() => RawShape.ReleaseProbeView();
 
-    private static RawShape? CaptureRawShape(QueryCommand cmd, int depth, bool materializeTokens, bool useView = false)
+    private static RawShape? CaptureRawShape(QueryCommand cmd, int depth, bool materializeTokens, bool useView = false, bool structuralDirect = false)
     {
         // Deep/cyclic graphs and any already-mutated command are ineligible.
         if (depth > 8 || cmd._isPrepared) return null;
@@ -4598,12 +4716,18 @@ public partial class QueryCommand
 
         // The owned forms allocate a descriptor and clone the clause arrays; the probe view (flat
         // root only — nested captures above always pass useView: false) rents the single thread-
-        // static slot and borrows the arrays until the planner converts it.
+        // static slot and borrows the arrays until the planner converts it. Owned probe forms
+        // (!materializeTokens, not the view) rent from the bounded pool instead — popped before
+        // filling, so nested and reentrant captures never alias; publication forms always allocate.
         var view = useView && depth == 0;
-        var shape = view ? RawShape.RentProbeView() : new RawShape();
+        var shape = view ? RawShape.RentProbeView()
+            : !materializeTokens ? RawShape.RentOwnedProbeShape()
+            : new RawShape();
         shape.FillFromCapture(cmd, components, union, ctes, cloneArrays: !view);
+        // The receiver-type structural stream is computed inside the capture walk, so the
+        // eligibility decision travels with it: only the strict plain shape may emit it.
         if (view)
-            shape.StructuralClosureMarkers = CanBindByReceiverType(cmd);
+            shape.StructuralClosureMarkers = structuralDirect && CanBindByReceiverType(cmd);
 
         // A captured closure keeps the graph eligible only when its identity travels in the shape: the
         // captured values are bound as parameters at execution, so the same closure instance rebinds a
@@ -4615,6 +4739,12 @@ public partial class QueryCommand
         // the closure identities/handles and evaluates every publishability gate. The separate
         // closure scan remains only in the diagnostic fingerprint walk.
         shape.HasContext = cmd._dataContext is not null;
+
+        // Nested probe descriptors carry only their captured fields: the root fingerprint below
+        // now collects each child's local closures and the aggregate scan flags in one walk, so a
+        // child never walks its subtree a second time here and its eligibility is the root's
+        // ScanFlags check at the end of the root capture, not a per-node check.
+        if (!materializeTokens && depth != 0) return shape;
 
         // One canonical stream is the structural identity; its hash only indexes the raw buckets. The
         // probe keeps only the hash and the invocation handles; publication materialises the stream
@@ -4947,6 +5077,23 @@ public partial class QueryCommand
         var staged = current.Clone();
         staged.ApplyPreparationFrom(recipe, shape);
         return staged;
+    }
+
+    /// <summary>
+    /// Stages the nested body on a private copy of the caller's command. The outer command
+    /// remains unprepared, so a subsequent execution can prepare the body again and needs
+    /// its live context. A detached cache clone cannot serve that purpose.
+    /// </summary>
+    internal void RestoreNestedPreparedBodiesFrom(QueryCommand recipe, RawShape shape)
+    {
+        if (shape.Union is { } operand)
+            _union = StageNestedPreparation(_union!, recipe._union!, operand);
+        else
+        {
+            var current = _ctes![0];
+            var body = StageNestedPreparation(current.Query, recipe._ctes![0].Query, shape.Ctes![0].Body);
+            _ctes = [current.WithQuery(body)];
+        }
     }
 
     /// <summary>The transformed raw edges an apply overwrites, so a rejected fast path can be undone.</summary>
