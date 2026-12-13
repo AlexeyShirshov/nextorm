@@ -35,5 +35,6 @@ static NextORM.Postgres.PostgresMigrationHistory.GenerateWithForeignKey(NextORM.
 NextORM.Postgres.PgInlinePostgresExecutor
 NextORM.Postgres.PgInlinePostgresExecutor.PgInlinePostgresExecutor(string! dataDirectory) -> void
 NextORM.Postgres.PgInlinePostgresExecutor.ToList<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query) -> System.Collections.Generic.List<TResult>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteInsertReturning<TEntity, TResult>(NextORM.Core.InsertReturningBuilder<TEntity, TResult>! insert) -> System.Collections.Generic.List<TResult>!
 NextORM.Postgres.PgInlinePostgresExecutor.Dispose() -> void
 NextORM.Postgres.PgInlinePostgresExecutor.DisposeAsync() -> System.Threading.Tasks.ValueTask

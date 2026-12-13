@@ -842,6 +842,21 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         => _planner.PrepareNeutralQuery(queryCommand, cancellationToken);
 
     /// <summary>
+    /// Renders <paramref name="command"/> into the neutral (ADO-free) representation — SQL text
+    /// plus parameter descriptors — without creating any ADO.NET command object. Internal seam
+    /// for providers that execute mutations outside ADO.NET; the render is the same
+    /// <c>BuildMutationSql</c> funnel the ordinary mutation path uses, per call.
+    /// </summary>
+    /// <param name="command">The mutation command to render.</param>
+    /// <returns>The neutral planning result.</returns>
+    internal NeutralPreparedMutation PrepareNeutralMutation(MutationCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var (sql, parameters) = BuildMutationSql(command);
+        return new NeutralPreparedMutation(sql, parameters);
+    }
+
+    /// <summary>
     /// Prepares <paramref name="queryCommand"/> against the current dialect, optionally building a
     /// streaming enumerator and storing the plan in the cache. When <paramref name="storeInCache"/> is
     /// set, later calls can reuse the cached plan with separate parameter values for each invocation.

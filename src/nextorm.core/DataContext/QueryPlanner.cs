@@ -25,6 +25,17 @@ internal sealed record NeutralPreparedQuery(
     bool OneColumn);
 
 /// <summary>
+/// Neutral (ADO-free) planning result for a mutation: the rendered SQL text and the planned
+/// parameter <em>descriptors</em> (name + CLR value), with no
+/// <see cref="System.Data.Common.DbCommand"/> or <see cref="System.Data.Common.DbParameter"/>
+/// created or read. Produced by <see cref="DataContext.PrepareNeutralMutation"/> for consumers
+/// that execute outside ADO.NET; the ordinary mutation path is unchanged.
+/// </summary>
+internal sealed record NeutralPreparedMutation(
+    string Sql,
+    IReadOnlyList<Parameter> Parameters);
+
+/// <summary>
 /// Planning axis of a database-backed context: turns a <see cref="QueryCommand{TResult}"/> into a
 /// prepared command (SQL, compiled row mapper, bound parameters) and resolves table sources.
 /// Extracted out of <c>DataContext</c> so the context no longer owns the planning algorithm (SRP).

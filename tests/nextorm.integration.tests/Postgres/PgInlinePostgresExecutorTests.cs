@@ -8,13 +8,16 @@ using NextORM.Sqlite;
 namespace NextORM.Integration.Tests;
 
 /// <summary>
-/// Live proof of the first #461 slice: a parameterized Nextorm query planned neutrally against a
+/// Live proof of the #461 slices: a parameterized Nextorm query planned neutrally against a
 /// PostgreSQL context (whose placeholder connection string points at a server that does not
 /// exist, so any ADO.NET/Npgsql execution would fail to connect) is executed by standalone
-/// PgInline against an embedded PostgreSQL in this process and materialised into typed rows.
-/// These cases open a real database, so they live in the integration lane, not in
-/// `nextorm.postgres.tests` (which needs no database). PgInline allows one engine lifetime per
-/// process (pginline#80), so every live case shares the single harness engine.
+/// PgInline against an embedded PostgreSQL in this process and materialised into typed rows;
+/// a simple parameterized single-row Nextorm <c>INSERT … RETURNING</c> likewise changes the
+/// embedded database and returns the typed value of the mutation itself. These cases open a
+/// real database, so they live in the integration lane, not in `nextorm.postgres.tests` (which
+/// needs no database). PgInline allows one engine lifetime per process (pginline#80), so every
+/// live case shares the single harness engine; insert cases use fresh ids (44+) and filter by
+/// id, so case order does not matter.
 /// </summary>
 public class PgInlinePostgresExecutorTests
 {
@@ -95,10 +98,150 @@ public class PgInlinePostgresExecutorTests
             .WithMessage("*PostgreSQL*");
     }
 
+    [Fact]
+    public void ExecuteInsertReturning_SingleRow_ShouldPersistTheRowAndReturnTheTypedReturningValue()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 44, Name = "gamma", Price = 3.5m, Active = true })
+            .Returning(x => x.Name);
+
+        var names = harness.Executor.ExecuteInsertReturning(insert);
+
+        names.Should().Equal("gamma");
+
+        // The row the RETURNING value came from is the row now stored: a separate read of the
+        // same table, filtered by the inserted key, sees exactly the inserted values.
+        var stored = harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 44));
+
+        stored.Should().ContainSingle().Which.Should().BeEquivalentTo(new PgInlineItem
+        {
+            Id = 44,
+            Name = "gamma",
+            Price = 3.5m,
+            Active = true,
+        });
+    }
+
+    [Fact]
+    public void ExecuteInsertReturning_WholeEntity_ShouldMaterialiseTheReturnedRow()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 45, Name = "delta", Price = 9.75m, Active = false })
+            .Returning();
+
+        var rows = harness.Executor.ExecuteInsertReturning(insert);
+
+        rows.Should().ContainSingle().Which.Should().BeEquivalentTo(new PgInlineItem
+        {
+            Id = 45,
+            Name = "delta",
+            Price = 9.75m,
+            Active = false,
+        });
+    }
+
+    [Fact]
+    public void ExecuteInsertReturning_MultiRow_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values([
+                new PgInlineItem { Id = 46, Name = "epsilon", Price = 1m, Active = true },
+                new PgInlineItem { Id = 47, Name = "zeta", Price = 2m, Active = true },
+            ])
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteInsertReturning(insert);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*single-row*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 46 || x.Id == 47))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ExecuteInsertReturning_InsertSelect_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(ctx.From<PgInlineItem>(), s => new { s.Name, s.Price, s.Active })
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteInsertReturning(insert);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*does not execute*");
+    }
+
+    [Fact]
+    public void ExecuteInsertReturning_IdentityForm_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 48, Name = "eta", Price = 4m, Active = true })
+            .ReturningIdentity<int>();
+
+        var act = () => harness.Executor.ExecuteInsertReturning(insert);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*identity*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 48))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ExecuteInsertReturning_WithNonPostgresContext_ShouldRefuseByName()
+    {
+        var harness = PgInlineHarness.Shared;
+        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        var insert = sqlite.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 49, Name = "theta", Price = 5m, Active = true })
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteInsertReturning(insert);
+
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*PostgreSQL*");
+    }
+
+    [Fact]
+    public void ExecuteInsertReturning_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var insert = ctx.CreateInsertBuilder<PgInlineConverterItem>()
+            .Values(new PgInlineConverterItem { Id = 50, Name = "iota", Price = 6m, Active = true })
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteInsertReturning(insert);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*value converter*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 50))
+            .Should().BeEmpty();
+    }
+
     /// <summary>
     /// The one engine lifetime this test process is allowed (pginline#80): created once, seeded
-    /// once, never disposed in-process. Every live case here is read-only, so sharing the seeded
-    /// table between cases is sound; the temp data directory is reclaimed with the OS temp tree.
+    /// once, never disposed in-process. Sharing the seeded table between cases is sound: read
+    /// cases are filtered by the seeded keys and insert cases use fresh keys (44+); the temp
+    /// data directory is reclaimed with the OS temp tree.
     /// </summary>
     private sealed class PgInlineHarness
     {
@@ -122,6 +265,31 @@ public class PgInlinePostgresExecutorTests
         public string DataDirectory { get; }
 
         public PgInlinePostgresExecutor Executor { get; }
+    }
+
+    private sealed class BracketStringConverter : ValueConverter<string, string>
+    {
+        public override string? ConvertToProvider(string? model) => model is null ? null : "[" + model + "]";
+
+        public override string? ConvertFromProvider(string? provider) => provider?.Trim('[', ']');
+    }
+
+    [SqlTable("pginline_items")]
+    private sealed class PgInlineConverterItem
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("name")]
+        [ValueConverter(typeof(BracketStringConverter))]
+        public string Name { get; set; } = string.Empty;
+
+        [Column("price")]
+        public decimal Price { get; set; }
+
+        [Column("active")]
+        public bool Active { get; set; }
     }
 
     [SqlTable("pginline_items")]

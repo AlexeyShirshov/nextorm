@@ -84,6 +84,19 @@ public sealed class InsertReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     /// </summary>
     internal LambdaExpression? Projection { get; }
 
+    /// <summary>The context the insert was built on; used by out-of-ADO.NET executors (for example PgInline) that execute the insert themselves.</summary>
+    internal IDataContext ReturningContext => _insert.DataContext;
+    /// <summary>The returned projection, in result-set order; used by out-of-ADO.NET executors to materialise the returned rows.</summary>
+    internal SelectExpression[] ReturningSelectList => _selectList;
+    /// <summary>Whether the projection is a single scalar column; used by out-of-ADO.NET executors to materialise the returned rows.</summary>
+    internal bool ReturningOneColumn => _oneColumn;
+    /// <summary>Whether this is the scalar identity-function form, which names no column; refused by out-of-ADO.NET executors outside their slice.</summary>
+    internal bool IsIdentityFunctionForm => _identityFunction;
+    /// <summary>Whether this is an identity/key form carrying an identity column; refused by out-of-ADO.NET executors outside their slice.</summary>
+    internal bool IsIdentityColumnForm => _identityColumn is not null;
+    /// <summary>Validates the insert against the active query filters, exactly as the ADO.NET terminals do before executing.</summary>
+    internal void ValidateReturningFilters() => _insert.ValidateFilters();
+
     /// <summary>The mapped columns the CTE body returns through <c>RETURNING</c>.</summary>
     internal IReadOnlyList<IPropertyMetadata> ReturningColumns => _returningColumns;
     /// <summary>Builds the <c>INSERT</c> command that becomes the body of a data-modifying CTE.</summary>

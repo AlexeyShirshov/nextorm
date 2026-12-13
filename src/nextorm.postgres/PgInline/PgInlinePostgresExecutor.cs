@@ -21,12 +21,13 @@ namespace NextORM.Postgres;
 /// owns it; disposing the executor disposes the engine. PgInline supports only one engine lifetime
 /// per process (a second open after disposal throws until the host restarts), so a host creates one
 /// executor per process. The caller keeps ownership of the
-/// <see cref="IDataContext"/> passed to <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult})"/>.
+/// <see cref="IDataContext"/> passed to <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult})"/>
+/// (for an insert, the context the builder was created on).
 /// The slice is synchronous and buffered: streaming, transactions, batches, COPY, procedures and
-/// routing are not part of it, and a query that needs one of them (a non-default mapping variant,
-/// an open context transaction, entity-access policies) is refused loudly instead of silently
-/// running somewhere else. Planning on this path is per call and ADO-free (the statement is
-/// rendered neutrally without storing it in the shared plan cache), so no cache semantics are
+/// routing are not part of it, and a query or insert that needs one of them (a non-default mapping
+/// variant, an open context transaction, entity-access policies) is refused loudly instead of
+/// silently running somewhere else. Planning on this path is per call and ADO-free (the statement
+/// is rendered neutrally without storing it in the shared plan cache), so no cache semantics are
 /// claimed yet.
 /// </remarks>
 public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
@@ -108,15 +109,7 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
         // representation this path requires (issue #461, criterion 461.2).
         var neutral = dataContextDialect.PrepareNeutralQuery(query, CancellationToken.None);
 
-        var plannedParameters = neutral.Parameters;
-        var names = new string[plannedParameters.Count];
-        var pgParameters = new PgInline.PgParameter[plannedParameters.Count];
-        for (var i = 0; i < plannedParameters.Count; i++)
-        {
-            var parameter = plannedParameters[i];
-            names[i] = parameter.Name;
-            pgParameters[i] = PgInlineSqlTranslator.ToPgParameter(parameter.Value);
-        }
+        var (names, pgParameters) = ConvertParameters(neutral.Parameters);
 
         var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
         var result = _engine.Query(sql, pgParameters);
@@ -127,6 +120,125 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
             rows.Add(mapper(new PgInlineBufferedRow(result, rowIndex)));
 
         return rows;
+    }
+
+    /// <summary>
+    /// Executes a simple parameterized single-row <c>INSERT … RETURNING</c> built through Nextorm
+    /// (<see cref="InsertReturningBuilder{TEntity, TResult}"/> from
+    /// <c>Returning()</c>/<c>Returning(projection)</c>) on the owned PgInline engine and
+    /// materialises the rows the statement itself returns. The statement text and parameter values
+    /// come from the same PostgreSQL mutation renderer the Npgsql path uses, rendered through the
+    /// neutral (ADO-free) seam; execution and reading use only the PgInline API.
+    /// </summary>
+    /// <typeparam name="TEntity">The inserted entity type.</typeparam>
+    /// <typeparam name="TResult">The materialised returned-row type.</typeparam>
+    /// <param name="insert">The returning insert builder; its context supplies the dialect and planning and is never connected on this path.</param>
+    /// <returns>The rows returned by the insert's <c>RETURNING</c> clause, materialised in result-set order.</returns>
+    /// <exception cref="ArgumentException">The builder's context does not use a PostgreSQL dialect.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The insert or context needs a facility outside this slice (a multi-row, bulk or
+    /// insert-select insert, an identity terminal, <c>OUTPUT … INTO</c>, a conflict clause, a
+    /// non-default mapping variant, an open transaction, entity-access policies, dynamic columns,
+    /// a column-reference value, or a parameter/column type with no PgInline mapping). The refusal
+    /// happens before any data is changed.
+    /// </exception>
+    public List<TResult> ExecuteInsertReturning<TEntity, TResult>(InsertReturningBuilder<TEntity, TResult> insert)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(insert);
+
+        var context = insert.ReturningContext;
+        if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect)
+            throw new ArgumentException(
+                "The PgInline INSERT … RETURNING path requires a database context whose dialect is PostgreSQL; the builder's context renders a different dialect or is not a database context.",
+                nameof(insert));
+
+        if (insert.IsIdentityFunctionForm || insert.IsIdentityColumnForm)
+            throw new NotSupportedException(
+                "The PgInline INSERT … RETURNING path does not execute identity terminals (ReturningIdentity/ReturningKey); use Returning() or Returning(projection) for a row-returning insert.");
+
+        insert.ValidateReturningFilters();
+
+        var command = insert.BuildMutationCommand();
+
+        if (command.MappingVariant != MappingVariant.Default)
+            throw new NotSupportedException(
+                "The PgInline INSERT … RETURNING path does not route mapping variants yet; execute the insert under the default variant.");
+
+        if (command.RowCount != 1)
+            throw new NotSupportedException(
+                "The PgInline INSERT … RETURNING path executes a single-row insert only; the builder writes more than one row.");
+
+        if (command.Source is not null)
+            throw new NotSupportedException(
+                "The PgInline INSERT … RETURNING path does not execute INSERT … SELECT; build a VALUES insert instead.");
+
+        if (command.OutputInto is not null)
+            throw new NotSupportedException(
+                "The PgInline INSERT … RETURNING path does not execute OUTPUT … INTO; return the rows to the caller instead.");
+
+        if (command.ConflictSelect is not null || command.IgnoreConflicts)
+            throw new NotSupportedException(
+                "The PgInline INSERT … RETURNING path does not execute conflict clauses (ON CONFLICT …); build a plain insert instead.");
+
+        if (command.IdentityColumn is not null || command.IsBulkReturning || command.KeepIdentity)
+            throw new NotSupportedException(
+                "The PgInline INSERT … RETURNING path does not execute identity or bulk inserts; build a plain single-row Returning() insert instead.");
+
+        if (command.DynamicColumns is not null)
+            throw new NotSupportedException(
+                "The PgInline INSERT … RETURNING path does not write dynamic columns yet; insert the mapped columns only.");
+
+        if (command.ReturningColumns is not { Count: > 0 })
+            throw new NotSupportedException(
+                "The PgInline INSERT … RETURNING path requires a RETURNING projection; the insert returns no columns.");
+
+        foreach (var column in command.Columns)
+            foreach (var value in column.Values)
+                if (value.IsColumn)
+                    throw new NotSupportedException(
+                        $"The PgInline INSERT … RETURNING path does not bind column-reference values (column '{column.Property.PropertyInfo.Name}'); pass a plain value instead.");
+
+        if (context is ITransactionManager transactionManager && transactionManager.CurrentTransaction is not null)
+            throw new NotSupportedException(
+                "The PgInline INSERT … RETURNING path does not join an open ADO.NET transaction; commit or roll it back first. " +
+                "Native transaction support is outside this slice.");
+
+        if (dataContextDialect.HasEntityAccessPolicy || DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+            throw new NotSupportedException(
+                "The PgInline INSERT … RETURNING path does not evaluate entity-access policies yet and refuses to bypass them silently.");
+
+        // Neutral planning: the mutation renderer produces the statement and the parameter
+        // descriptors (name + CLR value) without constructing any DbCommand/DbParameter.
+        var neutral = dataContextDialect.PrepareNeutralMutation(command);
+        var (names, pgParameters) = ConvertParameters(neutral.Parameters);
+        var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
+
+        // Build (and thereby validate) the RETURNING mapper BEFORE executing the mutation:
+        // every mapped rejection branch (LOB-streaming, converter, unmapped column type) must
+        // refuse the insert before any data changes, never after the write. This ordering is
+        // DML-specific; the read-only ToList path has no write to protect.
+        var mapper = BuildMapper<TResult>(insert.ReturningSelectList, insert.ReturningOneColumn);
+
+        var result = _engine.Query(sql, pgParameters);
+        var rows = new List<TResult>(result.Rows.Count);
+        for (var rowIndex = 0; rowIndex < result.Rows.Count; rowIndex++)
+            rows.Add(mapper(new PgInlineBufferedRow(result, rowIndex)));
+
+        return rows;
+    }
+
+    private static (string[] Names, PgInline.PgParameter[] Values) ConvertParameters(IReadOnlyList<Parameter> parameters)
+    {
+        var names = new string[parameters.Count];
+        var values = new PgInline.PgParameter[parameters.Count];
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            names[i] = parameters[i].Name;
+            values[i] = PgInlineSqlTranslator.ToPgParameter(parameters[i].Value);
+        }
+
+        return (names, values);
     }
 
     /// <summary>Executes a parameterless setup statement (DDL / seed data) on the owned engine.</summary>
