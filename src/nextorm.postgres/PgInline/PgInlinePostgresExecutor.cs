@@ -24,7 +24,7 @@ namespace NextORM.Postgres;
 /// <see cref="IDataContext"/> passed to <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult})"/>
 /// (for an insert, the context the builder was created on).
 /// The slice is synchronous and buffered: streaming, transactions, batches, COPY, procedures and
-/// routing are not part of it, and a query or insert that needs one of them (a non-default mapping
+/// routing are not part of it, and a query, insert or update that needs one of them (a non-default mapping
 /// variant, an open context transaction, entity-access policies) is refused loudly instead of
 /// silently running somewhere else. Planning on this path is per call and ADO-free (the statement
 /// is rendered neutrally without storing it in the shared plan cache), so no cache semantics are
@@ -219,6 +219,120 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
         // refuse the insert before any data changes, never after the write. This ordering is
         // DML-specific; the read-only ToList path has no write to protect.
         var mapper = BuildMapper<TResult>(insert.ReturningSelectList, insert.ReturningOneColumn);
+
+        var result = _engine.Query(sql, pgParameters);
+        var rows = new List<TResult>(result.Rows.Count);
+        for (var rowIndex = 0; rowIndex < result.Rows.Count; rowIndex++)
+            rows.Add(mapper(new PgInlineBufferedRow(result, rowIndex)));
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Executes a simple parameterized single-table <c>UPDATE … WHERE … RETURNING</c> built
+    /// through Nextorm (<see cref="UpdateReturningBuilder{TEntity, TResult}"/> from
+    /// <c>Returning()</c>/<c>Returning(projection)</c>) on the owned PgInline engine and
+    /// materialises the rows the statement itself returns. Only rows matching the explicit
+    /// predicate are changed, and the typed result comes from that same mutation's
+    /// <c>RETURNING</c> clause. The statement text and parameter values come from the same
+    /// PostgreSQL mutation renderer the Npgsql path uses, rendered through the neutral
+    /// (ADO-free) seam; execution and reading use only the PgInline API.
+    /// </summary>
+    /// <typeparam name="TEntity">The updated entity type.</typeparam>
+    /// <typeparam name="TResult">The materialised returned-row type.</typeparam>
+    /// <param name="update">The returning update builder; its context supplies the dialect and planning and is never connected on this path.</param>
+    /// <returns>The rows returned by the update's <c>RETURNING</c> clause, materialised in result-set order.</returns>
+    /// <exception cref="ArgumentException">The builder's context does not use a PostgreSQL dialect.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The update or context needs a facility outside this slice (no explicit limiting predicate,
+    /// a join or CTE in the predicate source, a column-reference or expression assignment, a
+    /// converter-backed written column, <c>OUTPUT … INTO</c>, dynamic columns, a non-default
+    /// mapping variant, an open transaction, entity-access policies, or a parameter/column type
+    /// with no PgInline mapping). The refusal happens before any data is changed.
+    /// </exception>
+    public List<TResult> ExecuteUpdateReturning<TEntity, TResult>(UpdateReturningBuilder<TEntity, TResult> update)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(update);
+
+        var context = update.DataContext;
+        if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect)
+            throw new ArgumentException(
+                "The PgInline UPDATE … RETURNING path requires a database context whose dialect is PostgreSQL; the builder's context renders a different dialect or is not a database context.",
+                nameof(update));
+
+        if (update.HasOutputInto)
+            throw new NotSupportedException(
+                "The PgInline UPDATE … RETURNING path does not execute OUTPUT … INTO; return the rows to the caller instead.");
+
+        var command = (UpdateCommand)update.BuildMutationCommand();
+
+        if (command.MappingVariant != MappingVariant.Default)
+            throw new NotSupportedException(
+                "The PgInline UPDATE … RETURNING path does not route mapping variants yet; execute the update under the default variant.");
+
+        if (command.ReturningColumns is not { Count: > 0 })
+            throw new NotSupportedException(
+                "The PgInline UPDATE … RETURNING path requires a RETURNING projection; the update returns no columns.");
+
+        if (command.OutputInto is not null)
+            throw new NotSupportedException(
+                "The PgInline UPDATE … RETURNING path does not execute OUTPUT … INTO; return the rows to the caller instead.");
+
+        if (command.DynamicColumns is not null)
+            throw new NotSupportedException(
+                "The PgInline UPDATE … RETURNING path does not write dynamic columns yet; update the mapped columns only.");
+
+        if (command.HasManagedTemporaryTarget)
+            throw new NotSupportedException(
+                "The PgInline UPDATE … RETURNING path does not execute updates on managed temporary targets; update a mapped table instead.");
+
+        if (command.Source.Joins is { Length: > 0 })
+            throw new NotSupportedException(
+                "The PgInline UPDATE … RETURNING path does not execute UPDATE with a JOIN; build a single-table update instead.");
+
+        if (command.Source.Ctes is { Count: > 0 })
+            throw new NotSupportedException(
+                "The PgInline UPDATE … RETURNING path does not execute updates whose predicate source carries a CTE; build a plain single-table update instead.");
+
+        if (!update.HasExplicitPredicate && command.Keys is not { Count: > 0 })
+            throw new NotSupportedException(
+                "The PgInline UPDATE … RETURNING path requires an explicit limiting predicate; call Where(...) so only matching rows are updated.");
+
+        foreach (var assignment in command.Assignments)
+        {
+            if (assignment.Kind == UpdateValueKind.Column)
+                throw new NotSupportedException(
+                    $"The PgInline UPDATE … RETURNING path does not bind column-reference values (column '{assignment.Property.PropertyInfo.Name}'); pass a plain value instead.");
+
+            if (assignment.Kind == UpdateValueKind.Expression)
+                throw new NotSupportedException(
+                    $"The PgInline UPDATE … RETURNING path does not evaluate value expressions (column '{assignment.Property.PropertyInfo.Name}'); pass a plain parameterized value instead.");
+
+            if (assignment.Property.Converter is not null)
+                throw new NotSupportedException(
+                    $"Column '{assignment.Property.PropertyInfo.Name}' carries a value converter; the PgInline UPDATE … RETURNING path does not apply converters yet.");
+        }
+
+        if (context is ITransactionManager transactionManager && transactionManager.CurrentTransaction is not null)
+            throw new NotSupportedException(
+                "The PgInline UPDATE … RETURNING path does not join an open ADO.NET transaction; commit or roll it back first. " +
+                "Native transaction support is outside this slice.");
+
+        if (dataContextDialect.HasEntityAccessPolicy || DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+            throw new NotSupportedException(
+                "The PgInline UPDATE … RETURNING path does not evaluate entity-access policies yet and refuses to bypass them silently.");
+
+        // Neutral planning: the mutation renderer produces the statement and the parameter
+        // descriptors (name + CLR value) without constructing any DbCommand/DbParameter.
+        var neutral = dataContextDialect.PrepareNeutralMutation(command);
+        var (names, pgParameters) = ConvertParameters(neutral.Parameters);
+        var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
+
+        // Build (and thereby validate) the RETURNING mapper BEFORE executing the mutation:
+        // every mapped rejection branch (LOB-streaming, converter, unmapped column type) must
+        // refuse the update before any data changes, never after the write.
+        var mapper = BuildMapper<TResult>(update.ReturningSelectList, update.ReturningOneColumn);
 
         var result = _engine.Query(sql, pgParameters);
         var rows = new List<TResult>(result.Rows.Count);

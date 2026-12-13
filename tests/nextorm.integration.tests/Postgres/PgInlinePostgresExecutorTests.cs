@@ -13,11 +13,13 @@ namespace NextORM.Integration.Tests;
 /// exist, so any ADO.NET/Npgsql execution would fail to connect) is executed by standalone
 /// PgInline against an embedded PostgreSQL in this process and materialised into typed rows;
 /// a simple parameterized single-row Nextorm <c>INSERT … RETURNING</c> likewise changes the
-/// embedded database and returns the typed value of the mutation itself. These cases open a
+/// embedded database and returns the typed value of the mutation itself, and a simple
+/// parameterized single-table <c>UPDATE … WHERE … RETURNING</c> changes only the rows matching
+/// its predicate and returns the typed value of that same mutation. These cases open a
 /// real database, so they live in the integration lane, not in `nextorm.postgres.tests` (which
 /// needs no database). PgInline allows one engine lifetime per process (pginline#80), so every
-/// live case shares the single harness engine; insert cases use fresh ids (44+) and filter by
-/// id, so case order does not matter.
+/// live case shares the single harness engine; insert cases use fresh ids (44+) and update
+/// cases fresh ids (60+) and filter by id, so case order does not matter.
 /// </summary>
 public class PgInlinePostgresExecutorTests
 {
@@ -235,6 +237,208 @@ public class PgInlinePostgresExecutorTests
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 50))
             .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ExecuteUpdateReturning_ParameterizedPredicate_ShouldUpdateOnlyTheMatchingRowAndReturnItsValue()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(60, 'before-60', 1, true), (61, 'neighbour-61', 2, true)");
+
+        var targetId = 60;
+        var newName = "after-60";
+        var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+            .Set(x => x.Name, newName)
+            .Where(x => x.Id == targetId)
+            .Returning(x => x.Name);
+
+        var names = harness.Executor.ExecuteUpdateReturning(update);
+
+        names.Should().Equal("after-60");
+
+        var stored = harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 60 || x.Id == 61));
+        stored.Should().HaveCount(2);
+        stored.Single(x => x.Id == 60).Name.Should().Be("after-60");
+        stored.Single(x => x.Id == 61).Name.Should().Be("neighbour-61");
+    }
+
+    [Fact]
+    public void ExecuteUpdateReturning_WholeEntity_ShouldMaterialiseTheUpdatedRow()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (62, 'whole-62', 3, false)");
+
+        var newPrice = 99.5m;
+        var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+            .Set(x => x.Price, newPrice)
+            .Where(x => x.Id == 62)
+            .Returning();
+
+        var rows = harness.Executor.ExecuteUpdateReturning(update);
+
+        rows.Should().ContainSingle().Which.Should().BeEquivalentTo(new PgInlineItem
+        {
+            Id = 62,
+            Name = "whole-62",
+            Price = 99.5m,
+            Active = false,
+        });
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 62))
+            .Should().ContainSingle().Which.Price.Should().Be(99.5m);
+    }
+
+    [Fact]
+    public void ExecuteUpdateReturning_WithoutPredicate_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (63, 'before-63', 1, true)");
+
+        var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+            .Set(x => x.Name, "should-not-write")
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteUpdateReturning(update);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*predicate*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 63))
+            .Should().ContainSingle().Which.Name.Should().Be("before-63");
+    }
+
+    [Fact]
+    public void ExecuteUpdateReturning_ColumnReferenceAssignment_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (64, 'before-64', 4, true)");
+
+        var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+            .Set(x => x.Price, x => x.Price)
+            .Where(x => x.Id == 64)
+            .Returning(x => x.Price);
+
+        var act = () => harness.Executor.ExecuteUpdateReturning(update);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*column-reference*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 64))
+            .Should().ContainSingle().Which.Price.Should().Be(4m);
+    }
+
+    [Fact]
+    public void ExecuteUpdateReturning_ExpressionAssignment_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (65, 'before-65', 5, true)");
+
+        var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+            .Set(x => x.Price, x => x.Price + 1m)
+            .Where(x => x.Id == 65)
+            .Returning(x => x.Price);
+
+        var act = () => harness.Executor.ExecuteUpdateReturning(update);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*value expression*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 65))
+            .Should().ContainSingle().Which.Price.Should().Be(5m);
+    }
+
+    [Fact]
+    public void ExecuteUpdateReturning_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (66, 'before-66', 6, true)");
+
+        var update = ctx.CreateUpdateBuilder<PgInlineConverterItem>()
+            .Set(x => x.Name, "should-not-write")
+            .Where(x => x.Id == 66)
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteUpdateReturning(update);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*value converter*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 66))
+            .Should().ContainSingle().Which.Name.Should().Be("before-66");
+    }
+
+    [Fact]
+    public void ExecuteUpdateReturning_ConverterWrittenColumn_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (67, 'before-67', 7, true)");
+
+        var update = ctx.CreateUpdateBuilder<PgInlineConverterItem>()
+            .Set(x => x.Name, "should-not-write")
+            .Where(x => x.Id == 67)
+            .Returning(x => x.Id);
+
+        var act = () => harness.Executor.ExecuteUpdateReturning(update);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*value converter*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 67))
+            .Should().ContainSingle().Which.Name.Should().Be("before-67");
+    }
+
+    [Fact]
+    public void ExecuteUpdateReturning_OutputInto_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (68, 'before-68', 8, true)");
+
+        var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+            .Set(x => x.Name, "should-not-write")
+            .Where(x => x.Id == 68)
+            .Returning(x => x.Name)
+            .OutputIntoThenOutput("pginline_items");
+
+        var act = () => harness.Executor.ExecuteUpdateReturning(update);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*OUTPUT*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 68))
+            .Should().ContainSingle().Which.Name.Should().Be("before-68");
+    }
+
+    [Fact]
+    public void ExecuteUpdateReturning_WithNonPostgresContext_ShouldRefuseByName()
+    {
+        var harness = PgInlineHarness.Shared;
+        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        var update = sqlite.CreateUpdateBuilder<PgInlineItem>()
+            .Set(x => x.Name, "should-not-write")
+            .Where(x => x.Id == 69)
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteUpdateReturning(update);
+
+        act.Should().Throw<ArgumentException>()
+            .WithMessage("*PostgreSQL*");
     }
 
     /// <summary>

@@ -51,6 +51,18 @@ public sealed class UpdateReturningBuilder<TEntity, TResult> : IOutputIntoMutati
     /// <summary>Builds the <c>UPDATE ... RETURNING</c> command that becomes the body of a data-modifying CTE.</summary>
     internal MutationCommand BuildMutationCommand() => BuildCommand();
 
+    /// <summary>The returned projection, in result-set order; used by out-of-ADO.NET executors to materialise the returned rows.</summary>
+    internal SelectExpression[] ReturningSelectList => _selectList;
+
+    /// <summary>Whether the projection is a single scalar column; used by out-of-ADO.NET executors to materialise the returned rows.</summary>
+    internal bool ReturningOneColumn => _oneColumn;
+
+    /// <summary>Whether the builder writes rows into an <c>OUTPUT … INTO</c> target as well; refused by out-of-ADO.NET executors outside their slice.</summary>
+    internal bool HasOutputInto => _outputIntoTable is not null;
+
+    /// <summary>Whether the update carries an explicit <c>Where(...)</c> predicate; used by out-of-ADO.NET executors that refuse an unbounded update in their slice.</summary>
+    internal bool HasExplicitPredicate => _update.HasExplicitPredicate;
+
     /// <summary>Executes the update and returns the single updated row.</summary>
     /// <returns>The materialized row.</returns>
     /// <exception cref="InvalidOperationException">The update touched no row, or more than one; use <see cref="ToList"/>.</exception>

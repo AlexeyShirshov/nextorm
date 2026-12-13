@@ -39,6 +39,9 @@ public sealed class UpdateBuilder<TEntity>
     /// <summary>The context the update executes on.</summary>
     internal IDataContext DataContext => _dataContext;
 
+    /// <summary>Whether the caller supplied an explicit <c>Where(...)</c> predicate; used by out-of-ADO.NET executors (for example PgInline) that refuse an unbounded update in their slice.</summary>
+    internal bool HasExplicitPredicate => _filter is not null;
+
     /// <summary>
     /// Assigns a constant value to a mapped column. The value is always bound as a parameter, never
     /// inlined into the SQL. Repeating the call for the same column replaces the earlier assignment.
