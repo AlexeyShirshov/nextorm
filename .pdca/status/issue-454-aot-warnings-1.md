@@ -17,9 +17,9 @@ Constraints: TreatWarningsAsErrors 0 warnings on normal product build; CRLF; CPM
 Effort accounting: accounting only, no cutoff.
 Baseline evidence: pending S01.
 Evidence root: .pdca/issue-454-aot-warnings/rv1/
-Steps: Step S01 → basis: none (current state) → credited: accepted baseline knowledge (denominators SQLite 214 / server 234) → verdict: accepted → evidence: .pdca/issue-454-aot-warnings/rv1/s01-round2-summary.md
-Current step: S01   Phase: ACT   Cycle: 1   Plan revision: r1   Attempt: 1/3
-Next-step seed: pending planner boundary decision
+Steps: Step S01 → basis: none (current state) → credited: accepted baseline knowledge (denominators SQLite 214 / server 234) → verdict: accepted → evidence: .pdca/issue-454-aot-warnings/rv1/s01-round2-summary.md; Step S02 → basis: accepted baseline v3 (SQLite 214 / server 234) → credited: pending → verdict: pending → evidence: pending
+Current step: S02   Phase: DO   Cycle: 2   Plan revision: r1   Attempt: 1/3
+Next-step seed: Step S02 authorized at boundary — aggregate-terminal rewriting slice (plan: `.pdca/issue-454-aot-warnings/rv1/s02-plan-r1.md`; boundary fact-derivation: `s01-family-grouping-summary.md`)
 Accepted knowledge: (1) baseline v3 — SQLite 231 sites (Nextorm 214: Core 201 + Extensions 13; third-party 0; consumer 17; unknown 0), server 319 sites (Nextorm 234: Core 196 + Postgres 27 + ClickHouse 8 + SqlServer 2 + MySql 1; third-party 68; consumer 17; unknown 0), full IL breakdowns in `## Baseline record`; (2) instrument/comparability limits — semantic labels assigned via frozen-base coordinates must be re-bound to a future candidate's operations before any delta is credited (line shifts/formatting never count as disappearance), fingerprint is coordinate-line text, 4 third-party ILC pairs remain member-level resolution limits; (3) owner verification 58/58 against actually-used assembly metadata (SqlVector owned by Microsoft.Data.SqlClient); (4) defect `s01-site-key-merge` fix verified by CHECK accepted (v2→v3 +3 Nextorm sites per profile is measurement correction, not product delta)
 Assumptions and unknowns: Windows site inventory/reachability unknown; MSVC Desktop C++ availability unconfirmed; server live parity not yet applicable
 Rejected approaches: empty
@@ -28,7 +28,7 @@ Blockers: empty
 Protected/foreign: none
 Decisions: (1) pack-only dotnet skills fact: task-signalled skills are not registered in scanned skill dirs and were read from the pack (~/.config/opencode/skills-deepseek/); (2) native issue status mechanism via GraphQL `setIssueStatus` verified by primary: #454 status "In progress" / category.key="started" / category.name="Started" (statusId IS_kgAE, read-back + search `category:started milestone:1.1.8`), labels empty ([]); any slice/follow-up issue created for #454 in milestone 1.1.8 must get the same native status setIssueStatus IS_kgAE at creation by pdca-executor — not labels, not project fields.
 Defect history: s01-site-key-merge → observed CHECK r1 (v1 merges + guessed owners) → fixes rounds 1-2 (v2 fingerprint/message reconciliation + owner metadata verification; v3 semantic-context splits) → escalation outcome expert decision `escalate-s01-site-key-merge-r1.md` applied → fixed/verified at re-CHECK accepted
-Checkpoint: accepted basis = baseline v3 (SQLite 214 / server 234 Nextorm denominators); current step: S01 (closed at boundary); disposition: open; resume point: boundary planner call
+Checkpoint: accepted basis = baseline v3 (SQLite 214 / server 234 Nextorm denominators); S01 closed (ACT commit `84464978`, status-only); authorized next step S02 (plan `.pdca/issue-454-aot-warnings/rv1/s02-plan-r1.md`, step record to be opened by incoming executor); current step: S02; disposition: open; resume point: fresh executor opens Step S02 and starts DO
 Pending approval ref / Approval record: not applicable — autonomous mode
 Stop verdict: empty
 
@@ -57,10 +57,12 @@ Comparability conditions (PLAN recipe): same RID win-x64, SDK/native toolchain, 
 ## Checkpoint
 
 - Accepted basis: baseline v3 (SQLite 214 / server 234 Nextorm denominators, see `## Baseline record`)
-- Current step: S01 (closed at boundary)
-- Next-step seed: pending planner boundary decision
+- Closed step: S01 closed at ACT (commit `84464978`, status-only; product/tests untouched)
+- Authorized next step: S02 — plan `.pdca/issue-454-aot-warnings/rv1/s02-plan-r1.md` (verbatim boundary PLAN, r1); step record to be opened by the incoming fresh executor on its first write
+- Next-step seed: S02 authorized at boundary (aggregate-terminal rewriting slice per `s02-plan-r1.md`; derivation facts in `s01-family-grouping-summary.md`)
+- Counters: S01 closed at N=1/r=1/n=1/3; S02 opens next authorized cycle N=2, r=1, n=1/3 (per act.md/pdca-incremental counters) — history preserved
 - Disposition: open
-- Resume point: boundary planner call
+- Resume point: fresh executor opens Step S02 and starts DO
 
 ## Step records
 
@@ -178,11 +180,104 @@ Task-owned artefacts only, all under `.pdca/` (no product/test change):
 
 #### Git state
 
-status path: `.pdca/status/issue-454-aot-warnings-1.md` — created this cycle; this ACT finalization commits **only this file** (hash recorded in the post-commit pending update appended below — that record itself stays uncommitted, no amend). Frozen candidate base HEAD `ba563854e0bedc9576ff129557fb642d2a3ed843`, branch `issue-454-aot-warnings`. No product/test file was modified at any point in S01; nothing else is staged; push/merge never. Evidence under `.pdca/issue-454-aot-warnings/rv1/` stays local/gitignored (only `.pdca/status/**` is versioned).
+status path: `.pdca/status/issue-454-aot-warnings-1.md` — created this cycle; this ACT finalization commits **only this file** (hash recorded in the post-commit pending update appended below — that record itself stays uncommitted, no amend). Frozen candidate base HEAD `ba563854e0bedc9576ff129557fb642d2a3ed843`, branch `issue-454-aot-warnings`. No product/test file was modified at any point in S01; nothing else is staged; push/merge never. Evidence under `.pdca/issue-454-aot-warnings/rv1/` stays local/gitignored (only `.pdca/status/**` is versioned). Post-commit record (pending, uncommitted by design — no amend, no extra commit): ACT status committed as `8446497837c022f63bd6d756b3364f1aa18d87e2` (`chore(pdca): #454 accept Step S01 win-x64 AOT baseline (N=1 r=1)`, sole file in commit); current HEAD is that commit, frozen candidate base remains `ba563854e0bedc9576ff129557fb642d2a3ed843`; not pushed. Boundary bookkeeping for S02 rotation (plan persistence + checkpoint/seed rotation in this write) is likewise uncommitted pending; HEAD remains `8446497837c022f63bd6d756b3364f1aa18d87e2`; no commit in this dispatch.
 
 #### Progress log
 
 See the shared `## Progress log` (last section of this file) — cycle N=1, Step S01.
+
+### Step S02 — aggregate-terminal rewriting slice (first product-change increment)
+
+#### Current state
+
+- task: `issue-454-aot-warnings` · form: `incremental` · specialized skill: `pdca-dotnet`
+- mode: `autonomous`
+- cycle: `N=2` · revision: `r=1` · attempt: `n=1`
+- scope: `S02 only — aggregate-terminal rewriting in AggregateTerminalRewriter.cs:23–50,62–81 plus directly necessary support; preserve non-generic interface projection entry point :18–23,85–97 behavior; all other warning clusters out of scope` · status path: `.pdca/status/issue-454-aot-warnings-1.md`
+- goal: `S02-A01..A03 (warning reduction ≥1 genuine net target-site removal either profile; behavior preserved incl. live-provider + native evidence; build TreatWarningsAsErrors zero warnings)` — the PLAN record and §Original task are authoritative
+- phase: `DO` · record: `open` · outcome: `pending`
+- source: `boundary PLAN (s02-plan-r1.md)` · context refs: `.pdca/issue-454-aot-warnings/rv1/s02-plan-r1.md`, `.pdca/issue-454-aot-warnings/rv1/plan-r1.md`
+- criteria: `S02-A01..A03 + G01–G07 (r1)` — exact text in §PLAN record `r1` (source: `.pdca/issue-454-aot-warnings/rv1/s02-plan-r1.md`), not retyped here
+- original task: see `## Original task` (sole verbatim copy in the campaign container)
+- checkpoint verified before first write: HEAD `8446497837c022f63bd6d756b3364f1aa18d87e2`, branch `issue-454-aot-warnings`, only this status file modified; accepted basis v3 (SQLite 214 / server 234 Nextorm); S01 closed
+
+#### PLAN record
+
+##### r1
+
+Complete original preserved verbatim at `.pdca/issue-454-aot-warnings/rv1/s02-plan-r1.md` (accessible reference; recorded unchanged, not reformatted or translated).
+
+#### Approval record
+
+`not applicable: autonomous mode`
+
+#### DO result
+
+Implementation status: **candidate implemented, verification in progress** (no verdict here). Recovery note: a transport error interrupted the first DO attempt; on retry the persisted state was verified intact (HEAD `84464978`, Step S02 already opened, product/test changes present) and DO resumed from that checkpoint without duplicating work or counters (N=2/S02/r=1/n=1/3 unchanged).
+
+Implementation (aggregate-terminal rewriting slice only):
+- `AggregateTerminalRewriter.cs`: count branch emits `Expression.Constant(Array.Empty<object>())` instead of `Expression.NewArrayInit` (empty params array for `count(*)`/`count_big(*)`); generic aggregate closure (`sum/min/max/stdev/stdevp/var/varp`) now goes through `CloseAggregate` — enumerated scalar value types take a statically closed route (closed `MethodInfo` read from a typed delegate over the marker method, e.g. `((Func<T?,T?>)Functions.sum<T>).Method`; no runtime generic construction for those shapes), unenumerated shapes (e.g. enum selectors) fall back to the previous single `MakeGenericMethod` call site, preserving JIT behavior. Non-generic `IAggregateProjectionHost.SelectAggregateProjection` entry point unchanged.
+- Directly necessary support: count-shape consumers accept the constant empty-array shape alongside the existing `NewArrayInit` shape — `NormSqlTranslator.cs` (count branch), `InMemoryGrouping.cs`, `InMemoryGroupBy.cs`, `SourceDataContext.IsCount`.
+- Added test (additions only, no baseline test changed): `CorrelatedQueryTests.VariabilityTerminalInWhere_ShouldRenderCorrelatedScalarSubquery` (SQLite SQL-generation; Stdev/Stdevp/Var/Varp correlated shapes).
+
+Retained slice sites (explicit): the four `Expression.Lambda(body, parameters)` IL3050 constructions stay — probe evidence (temporary console probe, not product): `Expression<TDelegate>.Update` has no `RequiresDynamicCode` but rejects a body whose type differs from the selector delegate return (AVG `int -> double?`, nullable variability), and the unannotated `Expression.Lambda(Type, …)` overload needs a runtime delegate `Type` built via `MakeGenericType` (itself IL3050); no semantics-preserving route eliminates those four without introducing an equivalent dynamic operation. Analyzer build (`-p:EnableAotAnalyzer=true -p:EnableTrimAnalyzer=true -p:TrimmerSingleWarn=false`, TreatWarningsAsErrors) on `nextorm.core` shows exactly those 4 Lambda IL3050 + 1 fallback `MakeGenericMethod` IL2060/IL3050 pair in the rewriter file (per TFM), and no warnings in the dispatch helpers.
+
+Candidate evidence so far (exit codes; full logs under evidence root):
+- Normal builds 0 warnings/0 errors, rc=0: `nextorm.core` (Debug), `nextorm.file`, `nextorm.web`.
+- `dotnet test tests/nextorm.sqlite.tests -c Debug` rc=0: 2493 total, 2492 passed, 1 skipped (pre-existing env-gated LOB probe), 0 failed (`s02-sqlite-tests.log`); filtered `CorrelatedQueryTests` 33/33 rc=0.
+- SQL-generation regressions rc=0: postgres T303/Correlated/T279 filter 291/291 (`s02-postgres-sqlgen-tests.log`); clickhouse 44/44 (`s02-clickhouse-sqlgen-tests.log`); sqlserver 287/287 (`s02-sqlserver-sqlgen-tests.log`).
+- `dotnet test tests/nextorm.core.tests -c Debug --filter InMemory|Aggregate` rc=0: 553/553 (`s02-core-inmemory-tests.log`).
+- Live SQLite (in-process): `CorrelatedAggregateBranchCoverage4Tests` 7/7 rc=0 (`s02-sqlite-live-tests.log`).
+- Live Postgres via wslc: **unverified gap** — at retry, `wslc.exe ps` and `ps -a` list no containers (a `postgres:17.12` at 127.0.0.1:55432 existed earlier in this attempt and was gone on retry); no Postgres live pass is claimed. Serialized lane respected (single test host at a time; no Podman started).
+
+Candidate warning measurement (frozen identity above; one measurement, driver exit 0, 2026-12-13T15:17:19Z→15:19:55Z; details `s02-warning-delta-summary.md`): raw IL lines SQLite 243→**240**, server 333→**330** (−3/−3, no collateral outside the slice). Comparable v1-method sets (baseline v1 reproduced exactly on preserved S01 logs): SQLite Nextorm 176→**175**, server 196→**195** (net **−1** per profile; third-party/consumer/unknown unchanged; removed 3 keys / new 2 keys per profile, all inside `AggregateTerminalRewriter`). Semantic slice accounting (v3 labels re-bound): 9→6 per profile — retained 4 Lambda IL3050, removed `NewArrayInit` IL3050 ×1 (operation eliminated) and `Rewrite` `MakeGenericMethod` IL2060/IL3050 ×4, new fallback `CloseAggregate` `MakeGenericMethod` IL2060/IL3050 ×2 charged to S02. Per-criterion DO state (not a verdict): S02-A01 — candidate evidence shows net removal in both profiles (≥1 genuine operation eliminated: `NewArrayInit`); S02-A02 — JIT/SQLite-live/SQL-gen evidence above, Postgres live + server native **unverified** (no wslc containers / Docker endpoint at run time); S02-A03 — normal builds 0 warnings rc=0.
+
+Native/JIT controls (published consumers from the measurement): `AotNativeRunTests` (SQLite native runner vs JIT oracle) **Pass**, clean rerun rc=0 (`s02-native-sqlite-harness2.log`); native evidence `s02-native-sqlite-run.log`/`s02-native-sqlite-oracle.md` shows `correlated-count` and `correlated-sum` pass in the native binary with values equal to JIT (`correlated-sum … 1:12;2:null;…`). Combined harness run rc=1 only because `AotSqlProbeNativeServerTests` failed its live-provider availability assertion (no Docker/Testcontainers endpoint, no wslc servers) — preserved failure log `s02-native-harness.log`, server-profile native/live remains **unverified**, not a product pass/fail claim.
+
+Cached-path perf acceptance (run anyway as candidate evidence; `s02-perf-note.md`): `dotnet run --project benchmarks/nextorm.benchmark -c Release -- --anyCategories=acceptance` rc=0, BDN global 99.37 s (≤4 min), 12 benchmarks. Cached/prepared ratio candidate **1.12** vs baseline **1.87** (`docs/specs/performance/acceptance-benchmarks.md`); allocated ratio 5.93 vs 7.42 — no comparable ratio growth (individual Means noise-dominated on this host, as the baseline doc itself warns). BDN artifacts restored after the run.
+
+Pending at this write: candidate commit, CHECK packet.
+
+#### CHECK record
+
+`not run: DO in progress`
+
+#### ACT record
+
+`pending`
+
+#### Lessons learned
+
+`pending: retrospective not yet conducted`
+
+#### Revision history
+
+none
+
+#### Defect history
+
+- `s01-site-key-merge` | observed: CHECK r1 (S01) | fixes applied: rounds 1-2 | evidence: `.pdca/issue-454-aot-warnings/rv1/s01-round2-summary.md` | last recurrence/escalation outcome: fixed/verified at S01 ACT; none open for S02
+
+#### Changed files
+
+- `.pdca/status/issue-454-aot-warnings-1.md` → Step S02 opened; DO result/progress recorded
+- `src/nextorm.core/Visitors/Aggregates/AggregateTerminalRewriter.cs` → S02 slice: constant empty count array; statically-closed aggregate dispatch with single fallback
+- `src/nextorm.core/Visitors/Sql/NormSqlTranslator.cs` → count branch accepts constant empty-array shape
+- `src/nextorm.core/DataContext/InMemory/Aggregates/InMemoryGrouping.cs`, `InMemoryGroupBy.cs` → aggregate selector extraction accepts constant empty-array shape
+- `src/nextorm.core/DataContext/SourceDataContext.cs` → `IsCount` accepts constant empty-array shape
+- `tests/nextorm.sqlite.tests/SqlGeneration/Plan/CorrelatedQueryTests.cs` → added variability correlated test (additive only)
+- `.pdca/issue-454-aot-warnings/rv1/s02-*.log`, `s02-candidate*.diff` → candidate evidence logs and frozen-identity diffs (src-only diff sha256 `fb2b3110c99e32030b0be81753828f7eb0835d15d6059e534d79e5c4b84a3e9a` at freeze; status excluded as bookkeeping)
+- `.pdca/issue-454-aot-warnings/rv1/s02-package-*-publish.log`, `s02-*-unique-sites.json`, `s02-*-summary.md`, `s02-baseline-*-v1-repro.*` → candidate measurement raw logs + normalized sets (both profiles + baseline v1 repro)
+- `.pdca/issue-454-aot-warnings/rv1/s02-warning-delta-summary.md`, `s02-perf-note.md`, `s02-perf-baseline-extract.txt` → delta accounting + perf acceptance note
+- `.pdca/issue-454-aot-warnings/rv1/s02-native-harness.log`, `s02-native-sqlite-harness*.log`, `s02-native-sqlite-run.log`, `s02-native-sqlite-oracle.md`, `s02-jit-sqlite-results.log` → native/JIT harness evidence (SQLite pass; server unavailable-provider failure preserved)
+
+#### Git state
+
+status path: `.pdca/status/issue-454-aot-warnings-1.md` — modified this cycle · tracked (durable on disk; candidate commit in this step per dispatch, hash recorded when committed) · HEAD at DO start `8446497837c022f63bd6d756b3364f1aa18d87e2`, branch `issue-454-aot-warnings`; nothing pushed/merged
+
+#### Progress log
+
+See the shared `## Progress log` (last section of this file) — cycle N=2, Step S02.
 
 ## Campaign outcome
 
@@ -207,3 +302,8 @@ pending
 2026-12-13T14:40:11Z | DO | N=1 Step=S01 | r=1 | n=1/3 | expert consultation under defect s01-site-key-merge persisted; round 2 semantic-context splits applied on preserved logs (exit 0): v3 SQLite 231 (Nextorm 214), server 319 (Nextorm 234), 0 unparsed, expectations matched; counters unchanged, baseline not credited, re-CHECK pending | .pdca/issue-454-aot-warnings/rv1/escalate-s01-site-key-merge-r1.md; .pdca/issue-454-aot-warnings/rv1/s01-round2-summary.md
 2026-12-13T14:46:58Z | CHECK | N=1 Step=S01 | r=1 | n=1/3 | CHECK verdict accepted for S01 measurement increment (v3 denominators SQLite 214 / server 234; others campaign obligations unverified); route CHECK -> ACT; report persisted verbatim; no baseline credit formalized yet, ACT retrospective pending | .pdca/issue-454-aot-warnings/rv1/check-s01-r1-accepted.md
 2026-12-13T14:49:30Z | ACT | N=1 Step=S01 | r=1 | n=1/3 | ACT S01 finalized: accepted measurement increment credited as baseline knowledge (v3), retrospective recorded in Lessons learned, defect s01-site-key-merge closed fixed/verified; campaign still running, resume = boundary planner call; #454 OPEN | .pdca/issue-454-aot-warnings/rv1/retrospective-s01-r1.md; .pdca/issue-454-aot-warnings/rv1/check-s01-r1-accepted.md
+2026-12-13T14:50:08Z | ACT | N=1 Step=S01 | r=1 | n=1/3 | ACT status update committed (sole file): 8446497837c022f63bd6d756b3364f1aa18d87e2; this hash record is pending uncommitted by design; not pushed | .pdca/status/issue-454-aot-warnings-1.md
+2026-12-13T15:01:30Z | PLAN | N=2 Step=S02 | r=1 | n=1/3 | boundary decision: S02 authorized (aggregate-terminal rewriting slice), plan persisted verbatim; S01 closed at N=1, counters/history preserved; step record to be opened by incoming executor | .pdca/issue-454-aot-warnings/rv1/s02-plan-r1.md
+2026-12-13T15:08:47Z | DO | N=2 Step=S02 | r=1 | n=1/3 | DO started: checkpoint verified (HEAD 84464978, only status modified, basis v3, S01 closed); Step S02 opened by fresh executor as sole writer/committer | .pdca/status/issue-454-aot-warnings-1.md; .pdca/issue-454-aot-warnings/rv1/s02-plan-r1.md
+2026-12-13T15:17:09Z | DO | N=2 Step=S02 | r=1 | n=1/3 | recovered after transport error: persisted S02 state verified intact (HEAD 84464978, S02 opened, implementation present), resumed without counter change; builds/tests/live-SQLite evidence recorded; Postgres live unverified (wslc lists no containers); candidate frozen (src diff sha256 fb2b3110), measurement pending | .pdca/issue-454-aot-warnings/rv1/s02-sqlite-tests.log; .pdca/issue-454-aot-warnings/rv1/s02-sqlite-live-tests.log; .pdca/issue-454-aot-warnings/rv1/s02-candidate-src.diff
+2026-12-13T15:23:48Z | DO | N=2 Step=S02 | r=1 | n=1/3 | candidate measurement exit 0 (both profiles): IL lines 240/330 vs baseline 243/333; v1-method Nextorm 175/195 vs 176/196 (net -1/profile); native SQLite harness Pass (correlated-count/sum equal JIT), server harness unavailable-provider failure preserved; perf acceptance rc=0 ratio 1.12 vs baseline 1.87; commit + CHECK packet pending | .pdca/issue-454-aot-warnings/rv1/s02-warning-delta-summary.md; .pdca/issue-454-aot-warnings/rv1/s02-native-sqlite-oracle.md; .pdca/issue-454-aot-warnings/rv1/s02-perf-note.md

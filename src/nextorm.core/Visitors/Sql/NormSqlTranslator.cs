@@ -408,6 +408,12 @@ internal static class NormSqlTranslator
             {
                 if (!visitor.IsParamMode) visitor.Builder!.Append('*');
             }
+            else if (node.Arguments is [ConstantExpression { Value: object?[] { Length: 0 } }])
+            {
+                // The correlated aggregate-terminal rewriter emits the empty params array as a
+                // constant; it is the same count(*) shape as the empty NewArrayInit below.
+                if (!visitor.IsParamMode) visitor.Builder!.Append('*');
+            }
             else if (node.Arguments is [NewArrayExpression newArray])//ReadOnlyCollection<Expression> args
             {
                 var items = newArray.Expressions;
