@@ -6,43 +6,25 @@ public static partial class RepositoryExtensions
 {
     extension<TEntity>(IRepository<TEntity> repository)
     {
-        /// <summary>Checks whether the query returns any rows.</summary>
-        public bool Any() => repository.Query().Any();
-
         /// <summary>Asynchronously checks whether the query returns any rows.</summary>
         public Task<bool> AnyAsync(CancellationToken cancellationToken = default) =>
             repository.Query().AnyAsync(cancellationToken);
-
-        /// <summary>Counts the rows using a 64-bit result.</summary>
-        public long LongCount() => repository.Query().LongCount();
 
         /// <summary>Asynchronously counts the rows using a 64-bit result.</summary>
         public Task<long> LongCountAsync(CancellationToken cancellationToken = default) =>
             repository.Query().LongCountAsync(cancellationToken);
 
-        /// <summary>Reads the first row in provider order and throws if the query is empty.</summary>
-        public TEntity First() => repository.Query().First();
-
         /// <summary>Asynchronously reads the first row in provider order and throws if the query is empty.</summary>
         public Task<TEntity> FirstAsync(CancellationToken cancellationToken = default) =>
             repository.Query().FirstAsync(cancellationToken);
-
-        /// <summary>Reads the first row in provider order, or returns the default value if the query is empty.</summary>
-        public TEntity? FirstOrDefault() => repository.Query().FirstOrDefault();
 
         /// <summary>Asynchronously reads the first row in provider order, or returns the default value if the query is empty.</summary>
         public Task<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken = default) =>
             repository.Query().FirstOrDefaultAsync(cancellationToken);
 
-        /// <summary>Reads the only row and throws if the query does not produce exactly one row.</summary>
-        public TEntity Single() => repository.Query().Single();
-
         /// <summary>Asynchronously reads the only row and throws if the query does not produce exactly one row.</summary>
         public Task<TEntity> SingleAsync(CancellationToken cancellationToken = default) =>
             repository.Query().SingleAsync(cancellationToken);
-
-        /// <summary>Reads the only row, returns the default value if empty, or throws if there are multiple rows.</summary>
-        public TEntity? SingleOrDefault() => repository.Query().SingleOrDefault();
 
         /// <summary>Asynchronously reads the only row, returns the default value if empty, or throws if there are multiple rows.</summary>
         public Task<TEntity?> SingleOrDefaultAsync(CancellationToken cancellationToken = default) =>
@@ -146,25 +128,61 @@ public static partial class RepositoryExtensions
         public Task WriteJsonAsync(Stream destination, JsonStreamOptions options, CancellationToken cancellationToken = default) =>
             repository.Query().WriteJsonAsync(destination, options, cancellationToken);
 
-        /// <summary>Computes the minimum value of the selected expression.</summary>
-        public TResult? Min<TResult>(Expression<Func<TEntity, TResult>> exp) => repository.Query().Min(exp);
-
         /// <summary>Asynchronously computes the minimum value of the selected expression.</summary>
         public Task<TResult?> MinAsync<TResult>(Expression<Func<TEntity, TResult>> exp, CancellationToken cancellationToken = default) =>
             repository.Query().MinAsync(exp, cancellationToken);
-
-        /// <summary>Computes the maximum value of the selected expression.</summary>
-        public TResult? Max<TResult>(Expression<Func<TEntity, TResult>> exp) => repository.Query().Max(exp);
 
         /// <summary>Asynchronously computes the maximum value of the selected expression.</summary>
         public Task<TResult?> MaxAsync<TResult>(Expression<Func<TEntity, TResult>> exp, CancellationToken cancellationToken = default) =>
             repository.Query().MaxAsync(exp, cancellationToken);
 
-        /// <summary>Computes the sum of the selected expression.</summary>
-        public TResult? Sum<TResult>(Expression<Func<TEntity, TResult>> exp) => repository.Query().Sum(exp);
-
         /// <summary>Asynchronously computes the sum of the selected expression.</summary>
         public Task<TResult?> SumAsync<TResult>(Expression<Func<TEntity, TResult>> exp, CancellationToken cancellationToken = default) =>
             repository.Query().SumAsync(exp, cancellationToken);
     }
+
+    /// <summary>Checks whether the query returns any rows.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.Any</c> over the repository's native queryable root.</remarks>
+    public static bool Any<TEntity>(IRepository<TEntity> repository) =>
+        repository.Query().Any();
+
+    /// <summary>Counts the rows using a 64-bit result.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.LongCount</c> over the repository's native queryable root.</remarks>
+    public static long LongCount<TEntity>(IRepository<TEntity> repository) =>
+        repository.Query().LongCount();
+
+    /// <summary>Reads the first row in provider order and throws if the query is empty.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.First</c> over the repository's native queryable root.</remarks>
+    public static TEntity First<TEntity>(IRepository<TEntity> repository) =>
+        repository.Query().First();
+
+    /// <summary>Reads the first row in provider order, or returns the default value if the query is empty.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.FirstOrDefault</c> over the repository's native queryable root.</remarks>
+    public static TEntity? FirstOrDefault<TEntity>(IRepository<TEntity> repository) =>
+        repository.Query().FirstOrDefault();
+
+    /// <summary>Reads the only row and throws if the query does not produce exactly one row.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.Single</c> over the repository's native queryable root.</remarks>
+    public static TEntity Single<TEntity>(IRepository<TEntity> repository) =>
+        repository.Query().Single();
+
+    /// <summary>Reads the only row, returns the default value if empty, or throws if there are multiple rows.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.SingleOrDefault</c> over the repository's native queryable root.</remarks>
+    public static TEntity? SingleOrDefault<TEntity>(IRepository<TEntity> repository) =>
+        repository.Query().SingleOrDefault();
+
+    /// <summary>Computes the minimum value of the selected expression.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.Min</c> over the repository's native queryable root where a matching overload exists, otherwise use <c>repository.Query().Min(...)</c>.</remarks>
+    public static TResult? Min<TEntity, TResult>(IRepository<TEntity> repository, Expression<Func<TEntity, TResult>> exp) =>
+        repository.Query().Min(exp);
+
+    /// <summary>Computes the maximum value of the selected expression.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.Max</c> over the repository's native queryable root where a matching overload exists, otherwise use <c>repository.Query().Max(...)</c>.</remarks>
+    public static TResult? Max<TEntity, TResult>(IRepository<TEntity> repository, Expression<Func<TEntity, TResult>> exp) =>
+        repository.Query().Max(exp);
+
+    /// <summary>Computes the sum of the selected expression.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.Sum</c> over the repository's native queryable root where a matching overload exists, otherwise use <c>repository.Query().Sum(...)</c>. For example a <c>short</c> selector has no <c>Queryable.Sum</c> overload.</remarks>
+    public static TResult? Sum<TEntity, TResult>(IRepository<TEntity> repository, Expression<Func<TEntity, TResult>> exp) =>
+        repository.Query().Sum(exp);
 }

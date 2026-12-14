@@ -6,29 +6,12 @@ public static partial class RepositoryExtensions
 {
     extension<TEntity>(IRepository<TEntity> repository)
     {
-        /// <summary>Starts a query that projects each row with the given selector.</summary>
-        public QueryCommand<TResult> Select<TResult>(Expression<Func<TEntity, TResult>> exp) =>
-            repository.Query().Select(exp);
-
         /// <summary>Starts a composable query over a projection of the repository's rows.</summary>
         public EntityBuilder<TResult> As<TResult>(Expression<Func<TEntity, TResult>> selector) =>
             repository.Query().As(selector);
 
-        /// <summary>Starts a query that flattens a collection from each row.</summary>
-        public EntityBuilder<TCollection> SelectMany<TCollection>(Expression<Func<TEntity, IEnumerable<TCollection>>> collectionSelector) =>
-            repository.Query().SelectMany(collectionSelector);
-
-        /// <summary>Starts a query that flattens a collection and projects each parent and element pair.</summary>
-        public EntityBuilder<TResult> SelectMany<TCollection, TResult>(
-            Expression<Func<TEntity, IEnumerable<TCollection>>> collectionSelector,
-            Expression<Func<TEntity, TCollection, TResult>> resultSelector) =>
-            repository.Query().SelectMany(collectionSelector, resultSelector);
-
         /// <summary>Creates a query command that selects the mapped entity.</summary>
         public QueryCommand<TEntity> ToCommand() => repository.Query().ToCommand();
-
-        /// <summary>Starts a query that removes duplicate result rows.</summary>
-        public EntityBuilder<TEntity> Distinct() => repository.Query().Distinct();
 
         /// <summary>Starts a query that skips the specified number of rows.</summary>
         public EntityBuilder<TEntity> Offset(int offset) => repository.Query().Offset(offset);
@@ -79,10 +62,6 @@ public static partial class RepositoryExtensions
         /// <summary>Starts a descending query order by column index with the given null placement.</summary>
         public EntityBuilder<TEntity> OrderByDescending(int columnIdx, NullsPosition nullsPosition) =>
             repository.Query().OrderByDescending(columnIdx, nullsPosition);
-
-        /// <summary>Starts a query that groups rows by the given key.</summary>
-        public EntityBuilder<TEntity> GroupBy<TResult>(Expression<Func<TEntity, TResult>> exp) =>
-            repository.Query().GroupBy(exp);
 
         /// <summary>Starts a grouped query with prefix subtotals and a grand total.</summary>
         public EntityBuilder<TEntity> GroupByRollup<TResult>(Expression<Func<TEntity, TResult>> exp) =>
@@ -137,4 +116,32 @@ public static partial class RepositoryExtensions
             where TVector : IVectorValue =>
             repository.Query().VectorSearch(vectorSelector, queryVector, metric, topK, resultSelector, mode);
     }
+
+    /// <summary>Starts a query that projects each row with the given selector.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.Select</c> over the repository's native queryable root. Use <c>repository.Query().Select(...)</c> for the fluent command.</remarks>
+    public static QueryCommand<TResult> Select<TEntity, TResult>(IRepository<TEntity> repository, Expression<Func<TEntity, TResult>> exp) =>
+        repository.Query().Select(exp);
+
+    /// <summary>Starts a query that flattens a collection from each row.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.SelectMany</c> over the repository's native queryable root.</remarks>
+    public static EntityBuilder<TCollection> SelectMany<TEntity, TCollection>(IRepository<TEntity> repository, Expression<Func<TEntity, IEnumerable<TCollection>>> collectionSelector) =>
+        repository.Query().SelectMany(collectionSelector);
+
+    /// <summary>Starts a query that flattens a collection and projects each parent and element pair.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.SelectMany</c> over the repository's native queryable root.</remarks>
+    public static EntityBuilder<TResult> SelectMany<TEntity, TCollection, TResult>(
+        IRepository<TEntity> repository,
+        Expression<Func<TEntity, IEnumerable<TCollection>>> collectionSelector,
+        Expression<Func<TEntity, TCollection, TResult>> resultSelector) =>
+        repository.Query().SelectMany(collectionSelector, resultSelector);
+
+    /// <summary>Starts a query that removes duplicate result rows.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.Distinct</c> over the repository's native queryable root.</remarks>
+    public static EntityBuilder<TEntity> Distinct<TEntity>(IRepository<TEntity> repository) =>
+        repository.Query().Distinct();
+
+    /// <summary>Starts a query that groups rows by the given key.</summary>
+    /// <remarks>Retained as an ordinary static forwarder for explicit and previously compiled calls; new source calls bind to <c>Queryable.GroupBy</c> over the repository's native queryable root. Use <c>repository.Query().GroupBy(...)</c> for the fluent builder grouping.</remarks>
+    public static EntityBuilder<TEntity> GroupBy<TEntity, TResult>(IRepository<TEntity> repository, Expression<Func<TEntity, TResult>> exp) =>
+        repository.Query().GroupBy(exp);
 }

@@ -68,7 +68,7 @@ and [Dependency injection](../getting-started/04-dependency-injection.md).
        public IRepository<Customer> Customers => Repository<Customer>();
 
        public EntityBuilder<Order> QueryUnpaidOrders() =>
-           Orders.Where(order => !order.IsPaid);
+           Orders.Query().Where(order => !order.IsPaid);
    }
    ```
 
@@ -93,16 +93,16 @@ Start each query from the repository. For example, read active orders and then c
 archived orders without carrying over the first query's filter:
 
 ```csharp
-var activeOrders = await app.Orders.Where(o => !o.IsArchived)
+var activeOrders = await app.Orders.Query().Where(o => !o.IsArchived)
     .ToListAsync(cancellationToken);
-var archivedCount = await app.Orders.Where(o => o.IsArchived)
+var archivedCount = await app.Orders.Query().Where(o => o.IsArchived)
     .CountAsync(cancellationToken);
 ```
 
-To read only order IDs, start with `Select` directly on the repository:
+To read only order IDs with the fluent API, start with `Select` on `Query()`:
 
 ```csharp
-var orderIds = await app.Orders.Select(order => order.Id)
+var orderIds = await app.Orders.Query().Select(order => order.Id)
     .ToListAsync(cancellationToken);
 ```
 
@@ -120,11 +120,102 @@ directly, with synchronous and asynchronous forms. See
 [Grouping and aggregates](05-grouping-and-aggregates.md) for result types and
 provider support.
 
-You can also start with `GroupBy`, `OrderBy`, `Page`, or `LeftJoin`, and
-execute a query directly with methods such as `AnyAsync` or `ToArrayAsync`.
-Each call starts a fresh query: the context caches the repository, not the
-builder. Use `Query()` to access builder overloads or provider-specific
-methods that the repository doesn't expose.
+You can also start with `Page` or `LeftJoin`, and execute a query directly
+with methods such as `AnyAsync` or `ToArrayAsync`. Each call starts a fresh
+query: the context caches the repository, not the builder. Use `Query()` to
+access builder overloads or provider-specific methods that the repository
+doesn't expose.
+
+## Use a repository as a native LINQ source
+
+`IRepository<T>` inherits `IQueryable<T>`, so a repository can be used directly
+wherever `repository.Query().AsQueryable()` could be used before. Accessing the
+property still reads no rows: the native root is created lazily and delegates to
+`Query().AsQueryable()`, with the same mapping, filters, and context ownership.
+With `System.Linq` in scope, standard calls such as `Where`, `Select`,
+`OrderBy`, and `GroupBy` bind to `System.Linq.Queryable` over that root, and
+composition is deferred — no SQL runs until you materialize the query:
+
+```csharp
+IQueryable<Order> orders = app.Orders;
+
+var unpaidIds = from o in app.Orders
+                where o.Amount > 100
+                orderby o.Id descending
+                select o.Id;
+
+var rows = await unpaidIds.ToQueryCommand().ToListAsync(cancellationToken);
+
+// The fluent builder remains one explicit call away:
+var fluentRows = await app.Orders.Query().Where(o => o.Amount > 100)
+    .ToListAsync(cancellationToken);
+```
+
+Even the bare root exports its command without executing:
+`((IQueryable<Order>)app.Orders).ToQueryCommand()`. Independent chains do not
+share state, and an unmaterialized query can be enumerated repeatedly, exactly
+like the `.Query().AsQueryable()` control. Queries still execute on the
+database through the existing native provider; there is no client-side fallback
+for unsupported shapes — they are rejected where the control rejects them.
+
+## Use a queryable as a server-side source
+
+The *static* type of a source argument decides how NextORM consumes it — the
+runtime value cannot change that choice:
+
+| Static source type | Handling |
+|---|---|
+| `IQueryable<T>` (including a repository or a native query) | Server-side: SQL subquery, `MERGE ... USING (<select>)`, or `INSERT ... SELECT`, with no extra standalone `SELECT` for the source |
+| `EntityBuilder<T>` / `QueryCommand<T>` | Server-side through the existing builder/command routes |
+| `IEnumerable<T>` / `IList<T>` / arrays / lists | Client-side value lists or batches, even if the runtime object is a native query |
+
+```csharp
+IQueryable<Order> query = app.Orders.Where(o => o.IsPaid);
+IEnumerable<Order> values = query;
+
+merge.Using(query);   // server-side query source
+merge.Using(values);  // alternative: client-side batch
+```
+
+The same static-type rule applies to `SqlFunctions.Sql.@in` / `not_in` and to
+mapped `InsertBuilder.Values(source, mapping)`. `AsEnumerable()` selects the
+client-side route and by itself fetches no rows; later enumeration runs the
+source query. Keep the queryable static type for a SQL source, and type a
+sequence as a collection when you want client consumption. Non-native or
+different-context queryables on a server-side route are rejected before any
+rows are read.
+
+## Migration: what changed for existing code
+
+This is a **breaking source change**, recorded as required by the repositories
+work; it is not presented as generally backward compatible:
+
+- `IRepository<TEntity>` now inherits `IQueryable<TEntity>`. External
+  implementations of the interface must supply the inherited members (or stop
+  implementing the interface directly and use the built-in repository).
+- With `System.Linq` in scope, calls that used to start a fluent builder —
+  `Where`, `Select`, `SelectMany`, single-key `GroupBy`, `Distinct`,
+  expression `OrderBy`/`OrderByDescending`, and the synchronous `Any`,
+  `Count`, `LongCount`, `First`, `FirstOrDefault`, `Single`,
+  `SingleOrDefault`, `Min`, `Max`, and `Sum` — now bind to
+  `System.Linq.Queryable` over the native root. Use `repository.Query()` to
+  keep builder semantics, e.g. `repository.Query().OrderBy(...).Limit(...)`.
+- Review `var` declarations: `var ids = rows.Select(r => r.Id)` now infers
+  `IQueryable<int>` instead of `QueryCommand<int>`, and a repeated `OrderBy`
+  is secondary ordering over the native root rather than a builder restart.
+- Each retired starter remains as an ordinary static forwarder,
+  `RepositoryExtensions.Where(repository, predicate)` and so on, for explicit
+  calls and binaries compiled against the earlier release. That forwarding
+  scope is not a general compatibility guarantee for recompiled source,
+  reflection, or third-party implementations.
+- A selector with no matching `Queryable` overload — for example
+  `Expression<Func<Row, short>>` passed to `Sum` — no longer resolves to the
+  repository extension. Use `rows.Query().Sum(selector)` or the static
+  `RepositoryExtensions.Sum(rows, selector)` forwarder.
+
+Non-conflicting NextORM operations (predicate joins, custom sort options,
+aliases, `Page`/`Limit`, mapping options, DML, and the async helpers) keep
+their existing calls.
 
 `Repository<T>(configure)` follows the same first-registration-per-process
 rule as `From<T>(configure)`.
@@ -208,7 +299,7 @@ instance. To use the result of a filtered query as a derived source, pass its
 builder instead:
 
 ```csharp
-var archived = app.Orders.Where(o => o.IsArchived);
+var archived = app.Orders.Query().Where(o => o.IsArchived);
 var fromArchived = app.DataContext.From(archived);
 ```
 
@@ -217,7 +308,7 @@ var fromArchived = app.DataContext.From(archived);
 To delete an archived order by ID, call `DeleteAsync()` on the filtered query:
 
 ```csharp
-var deleted = await app.Orders.Where(o => o.Id == orderId && o.IsArchived)
+var deleted = await app.Orders.Query().Where(o => o.Id == orderId && o.IsArchived)
     .DeleteAsync(cancellationToken);
 ```
 

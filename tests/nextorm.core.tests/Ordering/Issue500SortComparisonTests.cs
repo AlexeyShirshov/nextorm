@@ -157,7 +157,7 @@ public sealed class Issue500SortComparisonTests
         ctx.From<Row>().WithData(SampleRows());
         var rows = new RowRepositories(ctx).Rows;
 
-        var names = rows.OrderBy(x => x.Grp).ThenBy(x => x.Name, comparison)
+        var names = rows.Query().OrderBy(x => x.Grp).ThenBy(x => x.Name, comparison)
             .Select(x => x.Name).ToList();
 
         string.Join(",", names).Should().Be(expected);
