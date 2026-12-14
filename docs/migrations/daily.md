@@ -18,6 +18,13 @@ public sealed class Inventory
 }
 ```
 
+Build the Shop project from the quick start and run the generator from the project directory (use the actual assembly path if the TFM differs):
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
 With an empty history, generation produces version 1 — an Initial migration with one
 `CREATE TABLE` per model, plus the matching snapshot:
 
@@ -28,7 +35,7 @@ CREATE TABLE "main"."inventory" (
 );
 ```
 
-Write the pair as `00001_initial.sql` and `00001_initial.snapshot.json`, review the SQL, and apply
+The tool writes the pair as `00001_initial.sql` and `00001_initial.snapshot.json`, review the SQL, and apply
 it with `goose -dir migrations/sqlite sqlite3 inventory.db up`.
 
 ### Add an entity
@@ -44,6 +51,13 @@ public sealed class AuditEntry
 }
 ```
 
+Update the factory model list to `[typeof(Inventory), typeof(AuditEntry)]`, then run:
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
 The next generation adds only the new table and leaves the existing one untouched:
 
 ```sql
@@ -52,6 +66,8 @@ CREATE TABLE "main"."audit_log" (
     "stored_number" INTEGER NOT NULL
 );
 ```
+
+The tool creates `migrations/sqlite/00002_migration.sql` and `snapshots/sqlite/00002_migration.snapshot.json`.
 
 ### Add a nullable field
 
@@ -69,6 +85,13 @@ public sealed class Inventory
 }
 ```
 
+Keep both models in the factory and run generation again:
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
 Generation produces an `ALTER TABLE` addition; no backfill is needed because existing rows read
 as `NULL`:
 
@@ -77,9 +100,18 @@ as `NULL`:
 ALTER TABLE "main"."inventory" ADD COLUMN "remark" TEXT;
 ```
 
+The tool creates `migrations/sqlite/00003_migration.sql` and `snapshots/sqlite/00003_migration.snapshot.json`.
+
 ### Add a required field to a populated table
 
-Make the new property non-nullable and generation refuses, naming the table and column: it will
+Add a new required property and run the generator:
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
+The generator refuses the change, naming the table and column: it will
 not invent a default for existing rows. Write a manual migration that adds the column, fills it
 with a value you choose, and then enforces `NOT NULL`, and update the model in step. The SQLite
 walkthrough is in
@@ -89,7 +121,14 @@ the other providers follow the same shape with their own SQL.
 ### Remove a field or an entity
 
 Drop the property from the model — or omit the entity from the model list — and generate with
-`removeObjects: true`, passing only the remaining models. The generated SQL drops the column or
+`removeObjects: true`, passing only the remaining models. For the CLI, set `RemoveObjects: true` in the factory's `MigrationToolSettings`, then run:
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
+The generated SQL drops the column or
 table behind a data-loss warning. Review the warning and back up your data before you save the
 pair and apply it.
 
@@ -97,7 +136,14 @@ pair and apply it.
 
 Rename the mapped column from `remark` to `memo`. The generator cannot tell a rename from a drop
 plus an add, so with `removeObjects: true` it emits both statements with a data-loss warning and
-no `RENAME`. If the change is a rename, replace the drop and add in the SQL file with your
+no `RENAME`. After changing the mapping and enabling `RemoveObjects: true` in the factory, run:
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
+If the change is a rename, replace the drop and add in the SQL file with your
 provider's rename statement, add the reverse rename in a Down section if you keep one, and save
 the generated snapshot unchanged — it describes the target schema, not the transition. The full
 procedure is in [Review an ambiguous column rename](model-migrations.md#review-an-ambiguous-column-rename).
