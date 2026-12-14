@@ -13,7 +13,18 @@ namespace NextORM.Migrations.Tool;
 internal static class MigrationToolRunner
 {
     private const string Usage =
-        "Usage: nextorm-migrate --assembly <application.dll> --factory <full type name> [--check|--help]";
+        "Usage: nextorm-migrate --assembly <application.dll> [--factory <full type name>] [--check|--help]";
+
+    private static readonly string Help =
+        Usage + Environment.NewLine +
+        "  --assembly <path>  Built application assembly that contains the design-time factory. Required." + Environment.NewLine +
+        "  --factory <type>   Full name of the IMigrationDesignTimeFactory type, including its namespace. Optional." + Environment.NewLine +
+        "                     When omitted, the tool selects the only eligible factory in --assembly: a public concrete" + Environment.NewLine +
+        "                     class with a public parameterless constructor that implements IMigrationDesignTimeFactory." + Environment.NewLine +
+        "                     Pass --factory when the assembly contains several migration sets, for example:" + Environment.NewLine +
+        "                     --factory YourApp.BillingMigrationsDesignTime" + Environment.NewLine +
+        "  --check            Write nothing; exit with code 2 when schema changes are pending." + Environment.NewLine +
+        "  --help             Print this help.";
 
     private static readonly HashSet<string> HookedResolvers = new(StringComparer.Ordinal);
 
@@ -37,7 +48,7 @@ internal static class MigrationToolRunner
                     checkOnly = true;
                     break;
                 case "--help" or "-h":
-                    output.WriteLine(Usage);
+                    output.WriteLine(Help);
                     return 0;
                 default:
                     error.WriteLine($"Unknown or incomplete argument '{args[i]}'.");
@@ -46,9 +57,9 @@ internal static class MigrationToolRunner
             }
         }
 
-        if (string.IsNullOrWhiteSpace(assemblyPath) || string.IsNullOrWhiteSpace(factoryTypeName))
+        if (string.IsNullOrWhiteSpace(assemblyPath))
         {
-            error.WriteLine("Both --assembly and --factory are required.");
+            error.WriteLine("--assembly is required.");
             error.WriteLine(Usage);
             return 1;
         }
@@ -108,7 +119,7 @@ internal static class MigrationToolRunner
         }
     }
 
-    private static MigrationDesignTime LoadFactory(string assemblyPath, string factoryTypeName)
+    private static MigrationDesignTime LoadFactory(string assemblyPath, string? factoryTypeName)
     {
         var fullPath = Path.GetFullPath(assemblyPath);
         if (!File.Exists(fullPath))
@@ -125,9 +136,70 @@ internal static class MigrationToolRunner
         }
 
         var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(fullPath);
+        if (factoryTypeName is null)
+        {
+            var selectedType = SelectFactoryType(assembly, assemblyPath);
+            return CreateDesignTime(selectedType, selectedType.FullName ?? selectedType.Name);
+        }
+
         var factoryType = assembly.GetType(factoryTypeName, throwOnError: false)
             ?? throw new InvalidOperationException(
                 $"Factory type '{factoryTypeName}' was not found in '{assemblyPath}'.");
+        return CreateDesignTime(factoryType, factoryTypeName);
+    }
+
+    private static Type SelectFactoryType(Assembly assembly, string assemblyPath)
+    {
+        Type[] types;
+        try
+        {
+            types = assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            var loaderMessages = ex.LoaderExceptions
+                .Where(exception => exception is not null)
+                .Select(exception => exception!.Message)
+                .Where(message => !string.IsNullOrWhiteSpace(message))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var details = loaderMessages.Length == 0 ? ex.Message : string.Join(" ", loaderMessages);
+            throw new InvalidOperationException(
+                $"Failed to load types from assembly '{assemblyPath}': {details}", ex);
+        }
+
+        var candidates = types
+            .Where(IsEligibleFactoryType)
+            .OrderBy(type => type.FullName, StringComparer.Ordinal)
+            .ToArray();
+        if (candidates.Length == 0)
+            throw new InvalidOperationException(
+                $"No eligible IMigrationDesignTimeFactory was found in '{assemblyPath}'. " +
+                "The factory must be a public concrete class with a public parameterless constructor that implements IMigrationDesignTimeFactory.");
+        if (candidates.Length > 1)
+        {
+            var names = string.Join(
+                Environment.NewLine,
+                candidates.Select(type => $"  {type.FullName ?? type.Name}"));
+            throw new InvalidOperationException(
+                $"Multiple eligible IMigrationDesignTimeFactory types were found in '{assemblyPath}':{Environment.NewLine}" +
+                $"{names}{Environment.NewLine}" +
+                "Specify the factory with --factory <full type name>.");
+        }
+
+        return candidates[0];
+    }
+
+    private static bool IsEligibleFactoryType(Type type) =>
+        type.IsVisible
+        && type.IsClass
+        && !type.IsAbstract
+        && !type.ContainsGenericParameters
+        && typeof(IMigrationDesignTimeFactory).IsAssignableFrom(type)
+        && type.GetConstructor(Type.EmptyTypes) is not null;
+
+    private static MigrationDesignTime CreateDesignTime(Type factoryType, string factoryTypeName)
+    {
         if (Activator.CreateInstance(factoryType) is not IMigrationDesignTimeFactory factory)
             throw new InvalidOperationException(
                 $"Factory type '{factoryTypeName}' must implement IMigrationDesignTimeFactory and have a parameterless constructor.");

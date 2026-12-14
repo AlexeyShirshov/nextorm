@@ -7,9 +7,23 @@ schema snapshot pair. Review the SQL, then apply it with goose.
 
 ```shell
 dotnet tool install --global nextorm.migrations.tool
-nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesignTime
-nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesignTime --check
+nextorm-migrate --assembly path/to/YourApp.dll
+nextorm-migrate --assembly path/to/YourApp.dll --check
 ```
 
-`--check` writes nothing and exits with code 2 when the model differs from the latest snapshot,
-so CI can verify that the committed history is in sync.
+When `--factory` is omitted, the tool selects the single eligible design-time factory in
+`--assembly`: a public concrete class with a public parameterless constructor that implements
+`IMigrationDesignTimeFactory`. Types in referenced assemblies are not considered. Missing or
+ambiguous discovery fails with exit code 1 and writes nothing; the ambiguity message lists the
+candidate full names in a deterministic order so you can choose one explicitly.
+
+If one assembly contains several independent migration sets, pass the full factory type name:
+
+```shell
+nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.BillingMigrationsDesignTime
+nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.IdentityMigrationsDesignTime
+```
+
+`--assembly` is always required, and explicit `--factory` selection keeps the same behavior as
+before. `--check` writes nothing and exits with code 2 when the model differs from the latest
+snapshot, so CI can verify that the committed history is in sync.

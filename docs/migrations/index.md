@@ -163,9 +163,11 @@ application:
 <PackageReference Include="nextorm.migrations.design" PrivateAssets="all" />
 ```
 
-Implement `IMigrationDesignTimeFactory` once, in the project that owns the models. The factory is
-a public class with a parameterless constructor; it returns the mapping options, the complete
-target model list, and the provider settings:
+Implement `IMigrationDesignTimeFactory` once for each migration set, in the project that owns the
+models. The factory is a public class with a public parameterless constructor; it returns the
+mapping options, the complete target model list, and the provider settings. An assembly can hold
+several factories, one per independent migration set; a single factory needs no explicit
+selection:
 
 ```csharp
 using NextORM.Core;
@@ -188,45 +190,79 @@ settings are resolved from the working directory you run the tool in.
 
 ### Run the tool
 
-Run the tool against the built application assembly:
+Run the tool against the built application assembly. When the assembly contains exactly one
+eligible design-time factory, `--factory` is optional:
 
 ```shell
-nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesignTime
+nextorm-migrate --assembly path/to/YourApp.dll
 ```
+
+Without `--factory`, the tool selects the only eligible factory in `--assembly`: a public
+concrete class with a public parameterless constructor that implements
+`IMigrationDesignTimeFactory`. It scans only the named assembly, not its dependencies. If the
+assembly has no eligible factory or more than one, the run fails with exit code 1, writes no
+migration or snapshot files, and the ambiguity message lists the candidate full type names in a
+deterministic order.
 
 The following options control the run:
 
 | Option | Meaning |
 |---|---|
 | `--assembly <path>` | Built assembly that contains the factory type. Required. |
-| `--factory <type>` | Full factory type name, including its namespace. Required. |
+| `--factory <type>` | Full factory type name, including its namespace. Optional. Pass it to select one factory when the assembly contains several migration sets; explicit selection keeps the same behavior. |
 | `--check` | Write nothing; exit with code 2 when schema changes are pending. |
-| `--help` | Print the usage line. |
+| `--help` | Print usage and factory selection guidance. |
 
 The tool completes in this order:
 
 1. Loads the assembly and resolves its dependencies next to it.
-2. Creates the factory instance and reads the design-time settings.
-3. Creates the migration and snapshot directories when they do not exist.
-4. Calls the provider generator selected in the settings, with removals when `RemoveObjects` is set.
-5. Writes the pair as `00001_initial.sql` + `00001_initial.snapshot.json` for version 1, or
+2. Selects the factory: an explicit `--factory` wins; otherwise the assembly must contain exactly
+   one eligible factory. Only the selected type is instantiated.
+3. Creates the factory instance and reads the design-time settings.
+4. Creates the migration and snapshot directories when they do not exist.
+5. Calls the provider generator selected in the settings, with removals when `RemoveObjects` is set.
+6. Writes the pair as `00001_initial.sql` + `00001_initial.snapshot.json` for version 1, or
    `NNNNN_migration.sql` + `NNNNN_migration.snapshot.json` for later versions — or reports
    `No schema changes` and writes nothing when the model matches the latest snapshot.
+
+If factory selection, factory creation, or reading its settings fails, the tool creates no
+migration or snapshot directories or files.
 
 Exit codes let scripts branch on the outcome:
 
 | Exit code | Meaning |
 |---|---|
 | 0 | A migration pair was written, or the model matches the latest snapshot. |
-| 1 | The run failed: bad arguments, a missing assembly or factory, or a generator diagnostic. Read the message on stderr before retrying. |
+| 1 | The run failed: bad arguments, a missing assembly, no eligible factory, an ambiguous or unknown factory, or a generator diagnostic. Read the message on stderr before retrying. |
 | 2 | `--check` only: schema changes are pending and no files were written. |
 
 In CI, run the check after building your application, so a model change without a committed
-migration fails the build:
+migration fails the build. If the assembly has a single factory, omit `--factory`; for multiple
+migration sets, pass the same `--factory` you use for generation:
 
 ```shell
-nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesignTime --check
+nextorm-migrate --assembly path/to/YourApp.dll --check
 ```
+
+### Multiple migration sets in one assembly
+
+Each migration set — one database or schema scope — needs its own `IMigrationDesignTimeFactory`
+implementation and its own SQL and snapshot directory pair. With two factories in the assembly,
+automatic discovery is ambiguous, so pass the full type name for each set explicitly:
+
+```csharp
+public sealed class BillingMigrationsDesignTime : IMigrationDesignTimeFactory { /* ... */ }
+
+public sealed class IdentityMigrationsDesignTime : IMigrationDesignTimeFactory { /* ... */ }
+```
+
+```shell
+nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.BillingMigrationsDesignTime
+nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.IdentityMigrationsDesignTime --check
+```
+
+Keep each set's directories separate; never point both factories at the same migration and
+snapshot directories.
 
 ### Apply the migration with goose
 
