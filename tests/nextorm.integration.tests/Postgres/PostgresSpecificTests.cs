@@ -2389,6 +2389,53 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         }
     }
 
+    [Fact]
+    public void Range_InfiniteBounds_SingleColumnRead()
+    {
+        var ctx = _sut.DataProvider;
+        Execute(ctx, "drop table if exists pg_range_types");
+        Execute(ctx, "create table pg_range_types (id integer primary key, r_i4 int4range, r_i8 int8range, r_num numrange, r_ts tsrange, r_tstz tstzrange, r_date daterange)");
+        Execute(ctx, "insert into pg_range_types (id, r_i4, r_i8, r_num, r_ts, r_tstz, r_date) values " +
+                     "(3, '(,20)'::int4range, '[1000000000000,)'::int8range, '(,2.5]'::numrange, " +
+                     "'(,2023-01-02 00:00:00)'::tsrange, '[2023-01-01 00:00:00+00,)'::tstzrange, '(,)'::daterange)");
+
+        try
+        {
+            var tsUpper = new DateTime(2023, 1, 2, 0, 0, 0, DateTimeKind.Unspecified);
+            var tstzLower = new DateTimeOffset(2023, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+            var row = ctx.From<IPgRangeTypes>()
+                .Where(x => x.Id == 3)
+                .Select(x => new { x.I4, x.I8, x.Num, x.Ts, x.Tstz, x.Dt })
+                .First();
+
+            row.I4.Should().Be(new Range<int>(default, 20, lowerInclusive: false, upperInclusive: false, lowerInfinite: true, upperInfinite: false));
+            row.I4.LowerInfinite.Should().BeTrue();
+            row.I4.UpperInfinite.Should().BeFalse();
+
+            row.I8.Should().Be(new Range<long>(1_000_000_000_000L, default, lowerInclusive: true, upperInclusive: false, lowerInfinite: false, upperInfinite: true));
+            row.I8.UpperInfinite.Should().BeTrue();
+
+            row.Num.Should().Be(new Range<decimal>(default, 2.5m, lowerInclusive: false, upperInclusive: true, lowerInfinite: true, upperInfinite: false));
+            row.Num.LowerInfinite.Should().BeTrue();
+
+            row.Ts.Should().Be(new Range<DateTime>(default, tsUpper, lowerInclusive: false, upperInclusive: false, lowerInfinite: true, upperInfinite: false));
+            row.Ts.LowerInfinite.Should().BeTrue();
+
+            row.Tstz.Should().Be(new Range<DateTimeOffset>(tstzLower, default, lowerInclusive: true, upperInclusive: false, lowerInfinite: false, upperInfinite: true));
+            row.Tstz.UpperInfinite.Should().BeTrue();
+
+            row.Dt.Should().Be(new Range<DateOnly>(default, default, lowerInclusive: false, upperInclusive: false, lowerInfinite: true, upperInfinite: true));
+            row.Dt.LowerInfinite.Should().BeTrue();
+            row.Dt.UpperInfinite.Should().BeTrue();
+            row.Dt.IsEmpty.Should().BeFalse();
+        }
+        finally
+        {
+            Execute(ctx, "drop table if exists pg_range_types");
+        }
+    }
+
     [SqlTable("pg_multirange_entity")]
     internal interface IPgMultirangeEntity
     {
