@@ -55,6 +55,11 @@ public sealed class NextormStaticDriver : StaticDataContextDriver
         => NextormDriverSupport.TearDownContext(context, Mode);
 
     /// <inheritdoc />
+    /// <inheritdoc />
+    public override void ClearConnectionPools(IConnectionInfo cxInfo)
+        => NextormDriverSupport.ClearConnectionPools(Mode);
+
+    /// <inheritdoc />
     public override IEnumerable<string> GetAssembliesToAdd(IConnectionInfo cxInfo)
         => NextormDriverSupport.AssembliesToAdd();
 

@@ -9,6 +9,7 @@ NextORM.LINQPad.NextormSqliteContextFactory
 NextORM.LINQPad.NextormStaticDriver
 NextORM.LINQPad.NextormStaticDriver.NextormStaticDriver() -> void
 override NextORM.LINQPad.NextormDynamicDriver.Author.get -> string!
+override NextORM.LINQPad.NextormDynamicDriver.ClearConnectionPools(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> void
 override NextORM.LINQPad.NextormDynamicDriver.GetAssembliesToAdd(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> System.Collections.Generic.IEnumerable<string!>!
 override NextORM.LINQPad.NextormDynamicDriver.GetConnectionDescription(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> string!
 override NextORM.LINQPad.NextormDynamicDriver.GetContextConstructorArguments(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> object![]!
@@ -22,6 +23,7 @@ override NextORM.LINQPad.NextormDynamicDriver.Name.get -> string!
 override NextORM.LINQPad.NextormDynamicDriver.ShowConnectionDialog(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, LINQPad.Extensibility.DataContext.ConnectionDialogOptions! options) -> bool
 override NextORM.LINQPad.NextormDynamicDriver.TearDownContext(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, object! context, LINQPad.Extensibility.DataContext.QueryExecutionManager! executionManager, object![]! constructorArguments) -> void
 override NextORM.LINQPad.NextormStaticDriver.Author.get -> string!
+override NextORM.LINQPad.NextormStaticDriver.ClearConnectionPools(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> void
 override NextORM.LINQPad.NextormStaticDriver.GetAssembliesToAdd(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> System.Collections.Generic.IEnumerable<string!>!
 override NextORM.LINQPad.NextormStaticDriver.GetConnectionDescription(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> string!
 override NextORM.LINQPad.NextormStaticDriver.GetContextConstructorArguments(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo) -> object![]!

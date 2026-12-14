@@ -66,17 +66,44 @@ internal sealed class SqlTranslationInterceptor(TextWriter writer, Action<string
 
     /// <summary>
     /// Structured, allowlisted failure summary for default diagnostics: the exception
-    /// type name plus, for SQLite failures, the numeric provider error code. Free-form
-    /// exception message text is never included — a SQL-oriented sanitizer cannot
-    /// reliably redact arbitrary message text (unquoted values, quoted-identifier
-    /// content), so the default path emits no message text at all. Raw messages remain
-    /// available only through the explicit opt-in (translation tab only, never the
-    /// persisted log).
+    /// type name plus, for SQLite failures, the numeric provider error code and —
+    /// for well-known codes — a fixed allowlisted phrase from
+    /// <see cref="DescribeSqliteErrorCode"/> so the cause stays understandable
+    /// without the numeric code alone. Free-form exception message text is never
+    /// included — a SQL-oriented sanitizer cannot reliably redact arbitrary message
+    /// text (unquoted values, quoted-identifier content), so the default path emits
+    /// no message text at all. Raw messages remain available only through the
+    /// explicit opt-in (translation tab only, never the persisted log).
     /// </summary>
     internal static string FormatFailureSummary(Exception failure)
-        => failure is SqliteException sqliteException
+    {
+        if (failure is not SqliteException sqliteException)
+            return failure.GetType().Name;
+
+        var phrase = DescribeSqliteErrorCode(sqliteException.SqliteErrorCode);
+        return phrase is null
             ? $"{failure.GetType().Name} (SQLite {sqliteException.SqliteErrorCode})"
-            : failure.GetType().Name;
+            : $"{failure.GetType().Name} (SQLite {sqliteException.SqliteErrorCode}: {phrase})";
+    }
+
+    /// <summary>
+    /// Fixed, allowlisted explanation for well-known SQLite result codes, or
+    /// <see langword="null"/> when the code has no established short explanation.
+    /// Phrases are constants — they never embed exception text, paths, or values.
+    /// </summary>
+    internal static string? DescribeSqliteErrorCode(int sqliteErrorCode) => sqliteErrorCode switch
+    {
+        1 => "SQL error",
+        5 => "database is locked",
+        6 => "database table is locked",
+        8 => "attempt to write a readonly database",
+        11 => "database disk image is malformed",
+        14 => "unable to open database file",
+        19 => "constraint violation",
+        20 => "datatype mismatch",
+        26 => "file is not a database",
+        _ => null,
+    };
 
     /// <summary>
     /// Replaces literal values in SQL text with <c>?</c>: single-quoted string literals

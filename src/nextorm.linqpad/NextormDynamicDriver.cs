@@ -37,7 +37,19 @@ public sealed class NextormDynamicDriver : DynamicDataContextDriver
         IConnectionInfo cxInfo, AssemblyName assemblyToBuild, ref string nameSpace, ref string typeName)
     {
         var config = NextormDriverSupport.RequireConfig(cxInfo, Mode);
-        var tables = SqliteSchemaReader.Read(config.ConnectionString);
+        IReadOnlyList<SqliteTableModel> tables;
+        try
+        {
+            tables = SqliteSchemaReader.Read(config.ConnectionString);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            // Schema building is the connection phase for the dynamic driver: an
+            // unreachable database must be distinguishable from a query failure.
+            NextormDriverSupport.Log(
+                $"GetSchemaAndBuildAssembly(dynamic) connection failed: {SqlTranslationInterceptor.FormatFailureSummary(ex)} database={config.DatabaseFile}");
+            throw NextormDriverSupport.ConnectionFailure(Mode, config, ex);
+        }
 
         nameSpace = DynamicContextSourceGenerator.DefaultNamespace;
         typeName = DynamicContextSourceGenerator.ContextTypeName;
@@ -84,6 +96,10 @@ public sealed class NextormDynamicDriver : DynamicDataContextDriver
     /// <inheritdoc />
     public override void TearDownContext(IConnectionInfo cxInfo, object context, QueryExecutionManager executionManager, object[] constructorArguments)
         => NextormDriverSupport.TearDownContext(context, Mode);
+
+    /// <inheritdoc />
+    public override void ClearConnectionPools(IConnectionInfo cxInfo)
+        => NextormDriverSupport.ClearConnectionPools(Mode);
 
     /// <inheritdoc />
     public override IEnumerable<string> GetAssembliesToAdd(IConnectionInfo cxInfo)

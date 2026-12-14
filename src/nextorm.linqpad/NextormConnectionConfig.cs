@@ -26,11 +26,12 @@ public sealed class NextormConnectionConfig
 {
     internal const string SqliteProvider = "sqlite";
 
-    private NextormConnectionConfig(string databaseFile, string connectionString, bool showParameterValues)
+    private NextormConnectionConfig(string databaseFile, string connectionString, bool showParameterValues, SqliteOpenMode openMode)
     {
         DatabaseFile = databaseFile;
         ConnectionString = connectionString;
         ShowParameterValues = showParameterValues;
+        OpenMode = openMode;
     }
 
     /// <summary>The provider short name (<c>sqlite</c>).</summary>
@@ -54,8 +55,16 @@ public sealed class NextormConnectionConfig
     internal bool ShowParameterValues { get; }
 
     /// <summary>
+    /// The effective SQLite access mode after defaulting (an unconfigured file-backed
+    /// database reports <see cref="SqliteOpenMode.ReadWrite"/>). The connection dialog
+    /// seeds its access-mode selection from this value so editing a saved connection
+    /// never silently widens or narrows its restriction.
+    /// </summary>
+    internal SqliteOpenMode OpenMode { get; }
+
+    /// <summary>
     /// Creates a config for a SQLite database file path, or for a connection string carrying a
-    /// <c>Data Source</c> entry. Prefer <see cref="ForPath"/> / the stored-element paths in
+    /// <c>Data Source</c> entry. Prefer <see cref="ForPath(string)"/> / the stored-element paths in
     /// <c>TryParse</c> when the input kind is known: a path containing <c>=</c> is ambiguous
     /// through this compatibility entry point and is parsed as a connection string.
     /// </summary>
@@ -83,7 +92,25 @@ public sealed class NextormConnectionConfig
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var builder = new SqliteConnectionStringBuilder { DataSource = CanonPath(path) };
         ApplyDefaultMode(builder, modeExplicitlyConfigured: false);
-        return new NextormConnectionConfig(builder.DataSource, builder.ToString(), showParameterValues: false);
+        return new NextormConnectionConfig(builder.DataSource, builder.ToString(), showParameterValues: false, builder.Mode);
+    }
+
+    /// <summary>
+    /// Creates a config for a bare database file path with an explicitly chosen access
+    /// mode and SQL-tab opt-in — the connection dialog's factory. The chosen mode is
+    /// preserved exactly (the dialog validates that a non-creating mode only saves for
+    /// an existing file); nothing is defaulted or widened behind the user's choice.
+    /// </summary>
+    /// <param name="path">The SQLite database file path.</param>
+    /// <param name="mode">The access mode selected in the dialog.</param>
+    /// <param name="showParameterValues">The SQL-tab opt-in selected in the dialog.</param>
+    /// <returns>The parsed config.</returns>
+    /// <exception cref="ArgumentException">The path is empty.</exception>
+    internal static NextormConnectionConfig ForPath(string path, SqliteOpenMode mode, bool showParameterValues)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var builder = new SqliteConnectionStringBuilder { DataSource = CanonPath(path), Mode = mode };
+        return new NextormConnectionConfig(builder.DataSource, builder.ToString(), showParameterValues, builder.Mode);
     }
 
     /// <summary>
@@ -103,14 +130,16 @@ public sealed class NextormConnectionConfig
         }
         catch (ArgumentException ex)
         {
-            throw new ArgumentException($"Invalid or unsupported SQLite connection string option: {ex.Message}", nameof(connectionString), ex);
+            // No InnerException: this argument error may reach host-facing surfaces,
+            // which describe it through the sanitized FormatConfigurationError wording.
+            throw new ArgumentException($"Invalid or unsupported SQLite connection string option: {ex.Message}", nameof(connectionString));
         }
 
         if (string.IsNullOrWhiteSpace(builder.DataSource))
             throw new ArgumentException("The SQLite connection string has no 'Data Source' entry.", nameof(connectionString));
 
         ApplyDefaultMode(builder, HasModeKeyword(connectionString));
-        return new NextormConnectionConfig(builder.DataSource, builder.ToString(), showParameterValues: false);
+        return new NextormConnectionConfig(builder.DataSource, builder.ToString(), showParameterValues: false, builder.Mode);
     }
 
     /// <summary>
@@ -201,7 +230,7 @@ public sealed class NextormConnectionConfig
     private NextormConnectionConfig WithShowParameterValues(bool showParameterValues)
         => showParameterValues == ShowParameterValues
             ? this
-            : new NextormConnectionConfig(DatabaseFile, ConnectionString, showParameterValues);
+            : new NextormConnectionConfig(DatabaseFile, ConnectionString, showParameterValues, OpenMode);
 
     private static bool ParseShowParameterValues(XElement? driverData)
     {
