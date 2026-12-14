@@ -217,3 +217,39 @@ key and a link here). Product defects do not belong in this file.
   the mechanism on a silent sleeper. A deadline checked only after
   received output, an untimed `wait()`, or a recorded header value alone
   is not a wall-clock limit.
+
+## `s05-unit-buffered-diagnostics` — buffered diagnostic script output (S05, CHECK r3)
+
+- **Key:** `s05-unit-buffered-diagnostics`
+- **Symptom:** the S05 corrective unit-flake diagnostic script
+  (`s05-unit-flake-diag.py:22-33`) captured each test run with
+  `subprocess.run(capture_output=True)` and persisted only the last six
+  lines per run to `s05-unit-flake-diag.log`. The isolated-rerun series
+  therefore had no streamed complete logs, no recorded cap/timeout and
+  no independent watchdog, so CHECK r3 confirmed the diagnostics as a
+  process defect and refused them as acceptance evidence. The red
+  `BeSameAs` result itself (`s05-postgres-tests-rg1.log`, 2046/2047)
+  was recorded by a streamed watchdog run and is preserved unchanged;
+  it is not acceptance evidence either way.
+- **Root cause:** the diagnostic helper reused collect-then-tail
+  capturing instead of the watchdog streaming pattern established in
+  S04 (`s04-buffered-probe-logs`, `s04-probe-wall-clock-limit` above):
+  output was buffered in memory, truncated to a tail, and run
+  conditions were not recorded at run time.
+- **Effect on attempts/cycles:** evidence-collection only (no product
+  effect); the flake diagnostics from that script carry no acceptance
+  weight. Corrective evidence round supplies one standard bounded
+  full unit run with a proper receipt (`s05-corr-unit-receipt.log`:
+  exact argv, cap `0x80000000`, timeout 600s, rc=0, 2047/2047,
+  streamed complete log). Counters unchanged N=5/S05/r=1/n=2/3.
+- **Evidence pointers:** CHECK report
+  `.pdca/issue-454-aot-warnings/rv1/check-s05-r3-not-accepted.md`
+  (finding `s05-unit-buffered-diagnostics` confirmed);
+  `s05-unit-flake-diag.py:22-33`; preserved red result
+  `s05-postgres-tests-rg1.log`; replacement receipt
+  `s05-corr-unit-receipt.log`.
+- **Prevention measure:** diagnostic and acceptance runs stream output
+  live to immutable per-run logs with recorded cap/timeout/watchdog
+  state (never `capture_output`/collect-then-write, never tail-only
+  persistence); a buffered diagnostic series is discovery only and is
+  never cited as run receipt evidence.
