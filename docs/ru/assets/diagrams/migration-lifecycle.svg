@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 820" role="img" aria-labelledby="t d">
+<title id="t">Жизненный цикл миграции</title>
+<desc id="d">NextORM читает эффективный маппинг C# и локальную историю: последний JSON-снимок для сравнения схем и имена SQL-файлов для нумерации версий. После ревью SQL и новый снимок фиксируются вместе в отдельных каталогах Git. Goose применяет SQL к базе, а история используется для следующей генерации.</desc>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#94a3b8"/></marker>
+  <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#7ee0b4"/></marker>
+  <style>
+    text { font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #f1f5f9; }
+    .title { font-size: 27px; font-weight: 700; }
+    .step { font-size: 20px; font-weight: 650; }
+    .note { font-size: 16px; fill: #b9c8dd; }
+    .git { font-size: 18px; font-weight: 700; fill: #7ee0b4; }
+    .mono { font-family: Consolas, "Liberation Mono", monospace; font-size: 16px; fill: #b9c8dd; }
+    .card { fill: #121e32; stroke: #40516d; stroke-width: 1.6; }
+    .line { fill: none; stroke: #94a3b8; stroke-width: 2.2; stroke-linejoin: round; marker-end: url(#a); }
+    .loop { fill: none; stroke: #7ee0b4; stroke-width: 2.2; stroke-dasharray: 7 5; stroke-linejoin: round; marker-end: url(#g); }
+  </style>
+</defs>
+<rect width="1120" height="820" rx="16" fill="#0b1220"/>
+<text x="48" y="48" class="title" text-anchor="start">Жизненный цикл миграции</text>
+<!-- Inputs -->
+<rect x="65" y="82" width="410" height="106" rx="12" class="card" style="stroke:#55d6e8"/>
+<text x="270" y="125" class="step" text-anchor="middle">C#-модели</text>
+<text x="270" y="155" class="note" text-anchor="middle">Эффективный маппинг NextORM</text>
+<rect x="615" y="82" width="440" height="106" rx="12" class="card" style="stroke:#7ee0b4"/>
+<text x="835" y="113" class="step" text-anchor="middle">Предыдущая история из Git</text>
+<text x="835" y="140" class="note" text-anchor="middle">Последний JSON-снимок — diff схем</text>
+<text x="835" y="165" class="note" text-anchor="middle">Существующие SQL-версии — нумерация</text>
+<path class="line" d="M270 188 V216 H440 V242"/>
+<path class="line" d="M835 188 V216 H680 V242"/>
+<!-- Generation -->
+<rect x="340" y="242" width="440" height="80" rx="12" class="card" style="stroke:#55d6e8"/>
+<text x="560" y="273" class="step" text-anchor="middle">NextORM: генерация миграций</text>
+<text x="560" y="298" class="note" text-anchor="middle">Офлайн · сравнение модели со снимком</text>
+<path class="line" d="M440 322 V340 H270 V360"/>
+<path class="line" d="M680 322 V340 H835 V360"/>
+<!-- New artifacts -->
+<rect x="65" y="360" width="410" height="80" rx="12" class="card" style="stroke:#55d6e8"/>
+<text x="270" y="391" class="step" text-anchor="middle">Новая SQL-миграция</text>
+<text x="270" y="416" class="note" text-anchor="middle">Ревью и правка SQL при необходимости</text>
+<rect x="615" y="360" width="440" height="80" rx="12" class="card" style="stroke:#c084fc"/>
+<text x="835" y="391" class="step" text-anchor="middle">Новый JSON-снимок</text>
+<text x="835" y="416" class="note" text-anchor="middle">Целевая схема после изменения</text>
+<!-- Git stores both -->
+<rect x="40" y="482" width="1025" height="152" rx="14" fill="#10251f" stroke="#438568" stroke-width="1.8"/>
+<text x="552" y="510" class="git" text-anchor="middle">Git-репозиторий · оба файла в одном коммите</text>
+<rect x="65" y="528" width="410" height="76" rx="12" class="card" style="stroke:#438568"/>
+<text x="270" y="558" class="step" text-anchor="middle">История SQL-миграций</text>
+<text x="270" y="582" class="mono" text-anchor="middle">migrations/&lt;provider&gt;/</text>
+<rect x="615" y="528" width="440" height="76" rx="12" class="card" style="stroke:#438568"/>
+<text x="835" y="558" class="step" text-anchor="middle">История JSON-снимков</text>
+<text x="835" y="582" class="mono" text-anchor="middle">snapshots/&lt;provider&gt;/</text>
+<path class="line" d="M270 440 V528"/>
+<path class="line" d="M835 440 V528"/>
+<!-- Read committed history next time -->
+<path class="loop" d="M1065 566 H1090 V135 H1055"/>
+<text x="1005" y="656" class="note" text-anchor="end">Следующая генерация</text>
+<path d="M1015 651 H1090 V578" fill="none" stroke="#7ee0b4" stroke-width="1.5" stroke-dasharray="4 4"/>
+<!-- Deployment -->
+<path class="line" d="M270 604 V665"/>
+<rect x="65" y="665" width="410" height="52" rx="12" class="card" style="stroke:#55d6e8"/>
+<text x="270" y="697" class="step" text-anchor="middle">Goose · применяет ожидающий SQL</text>
+<path class="line" d="M270 717 V746"/>
+<rect x="65" y="746" width="410" height="52" rx="12" class="card" style="stroke:#55d6e8"/>
+<text x="270" y="778" class="step" text-anchor="middle">База данных + журнал версий Goose</text>
+<text x="615" y="688" class="note" text-anchor="start">Goose не читает JSON-снимки.</text>
+</svg>

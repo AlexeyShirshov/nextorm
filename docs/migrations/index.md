@@ -16,23 +16,9 @@ NextORM generates editable SQL migrations from C# models and their effective map
 
 The C# model describes the desired schema. The JSON snapshot describes the last recorded target schema. The actual database is whatever SQL has successfully been applied to it. These can differ.
 
-```text
-C# models + effective mapping       Previous JSON snapshot (from Git)
-               |                                  |
-               +----------------+-----------------+
-                                v
-                       NextORM: schema diff
-                                |
-               +----------------+-----------------+
-               v                                  v
-        SQL migration                     New JSON snapshot
-               |                                  |
-            Review                               Git
-               |                                  |
-             Goose                    Input for the next generation
-               |
-        Actual database
-```
+![Migration lifecycle: model and previous history feed NextORM; SQL and JSON are committed together; Goose applies SQL and history feeds the next generation.](../assets/diagrams/migration-lifecycle.svg)
+
+The paths shown are examples: configure them in `MigrationToolSettings`. Generation reads local files (normally a Git checkout), not a Git server. SQL history is also used to allocate migration version numbers. Goose can apply reviewed SQL locally before committing; deployed environments should use the committed SQL history.
 
 For the first generation there is no previous snapshot: NextORM creates the Initial migration and its snapshot. On subsequent runs it compares the effective model with the latest snapshot for this migration set. If the schemas match, it creates no new migration pair. The new snapshot records the target schema, not whether Goose has applied the SQL.
 
