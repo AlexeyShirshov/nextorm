@@ -109,3 +109,7 @@ instead of `Generate`; see
 [Opt in to a PostgreSQL foreign key](model-migrations.md#opt-in-to-a-postgresql-foreign-key).
 For sharded models, generate per bucket variant or share one Initial across bucket schemas or
 databases; see [Generate a migration for one PostgreSQL bucket](model-migrations.md#generate-a-migration-for-one-postgresql-bucket).
+
+---
+
+[← Previous: Quick start](quickstart.md) · [Next: Existing databases →](existing.md)
