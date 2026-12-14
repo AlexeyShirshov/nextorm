@@ -21,3 +21,7 @@ nextorm-migrate --assembly path/to/Shop.dll --factory Shop.ShopMigrationFactory 
 Deploy reviewed, immutable SQL from the release artifact using goose and environment-specific connection settings. Do not regenerate in production. Run once per target history with a suitably restricted migration identity; avoid simultaneous deployers. Take backups and test restore before destructive changes. Prefer additive schema changes before deploying application code; remove old columns only after all consumers are updated.
 
 If goose fails, inspect the journal, schema and data before retrying. Some engines auto-commit DDL; a failed migration can leave partial changes. Restore or create a reviewed corrective plan rather than marking a version applied blindly. Generated SQL has no Down section: recovery is not automatic. See [manual transitions](model-migrations.md).
+
+---
+
+[← Previous: Advanced migration scenarios](model-migrations.md) · [Next: Providers and sharding →](providers.md)
