@@ -1,108 +1,46 @@
-# Reference and troubleshooting
+# Troubleshooting
 
-| Symptom | Action |
-|---|---|
-| No migration | Rebuild; verify factory, model list, mapping and directories. A matching snapshot is a normal no-op. |
-| Unexpected drops | Check the full model list and removal opt-in; stop before applying. |
-| Required column or incompatible type refused | Choose a backfill or conversion rule; use [manual SQL](model-migrations.md). |
-| Database differs despite successful check | Compare actual catalog and goose journal separately. |
-| Missing assembly or factory | Verify output path, full type name and public parameterless constructor. |
+Use this guide when `nextorm-migrate` does not create an expected migration, fails, or proposes an unwanted schema change.
 
-[CLI options and exit codes](quickstart.md#run-the-tool); [provider API and discovery](model-migrations.md#write-your-own-generator-program-instead).
+## No migration is generated
 
-## How generation works
+The console message `No schema changes` means the generator found no difference between the current model schema and the latest JSON snapshot. This is normal when the schema has not changed.
 
-Generation is a pipeline from C# types to a goose SQL file. The provider's dialect supplies the
-column-type map and identifier quoting, and its migration engine renders the schema difference
-as SQL.
+If you expected a migration, run `dotnet build` and check that:
 
-1. **Collect the models.** Pass every target entity type explicitly — from your own program, or
-   from the design-time factory the dotnet tool loads. The list is the complete migration set;
-   generation assumes nothing about models you did not pass. In your own program you can
-   alternatively let `MigrationModels.Discover` select the annotated types from an assembly that
-   contains exactly the set — see [Advanced migration scenarios](model-migrations.md).
-2. **Project the target schema.** Each model is projected through the same `DataContextBuilder`
-   mapping options your application uses at runtime: physical table and column names, keys,
-   nullability, and the storage type *after* value conversion. A `long` property with a converter
-   to text becomes a text column, so the DDL follows the stored shape, not the CLR type.
-3. **Diff against the last snapshot.** The generator reads the latest snapshot paired with the
-   SQL files in your snapshot and migration directories, and compares it with the target schema.
-   It does not read the database, so it cannot know whether a table has rows or what values a
-   backfill should use.
-4. **Receive the artifacts.** The result is a `(Version, Sql, Snapshot)` tuple, or `null` when
-   the target schema matches the snapshot. Your code — or the dotnet tool below — writes the artifacts as a versioned pair —
-   `00002_add_remark.sql` and `00002_add_remark.snapshot.json` — and keeps both files together in
-   source control. An empty history starts at version 1 with an Initial migration.
-5. **Review, then apply with goose.** Read the SQL before you commit and apply it; generated SQL
-   is editable text. Apply the committed files separately with `goose up`, using the command for
-   your provider from [Apply the migration with goose](#apply-the-migration-with-goose) below.
+- `--assembly` points to the current build output.
+- The factory includes the changed entity type and uses the application's mapping settings.
+- The factory specifies the SQL and snapshot directories for the intended migration set.
 
-Run the generator whenever models or mappings change, before you apply the migration. Running it
-again with an unchanged model returns `null` and writes nothing, which confirms that the history
-is in sync with the model.
+A C# code change does not always change the schema: renaming a property while retaining its mapped column name may not require a migration.
 
-### What the artifacts contain
+## Assembly or factory not found
 
-The SQL file is a goose migration. Generated history SQL is forward-only: it contains an
-`-- +goose Up` section and no Down section, so write a Down yourself only if your process requires
-one. The snapshot is a JSON description of the target schema — tables, columns, storage types,
-nullability, and keys — and is the comparison base for the next generation. Keep the snapshot
-unchanged when you edit generated SQL in a way that still produces the target schema, such as the
-rename edit below.
+Check that the project builds and `--assembly` points to an existing DLL. Specify the full factory type name, including its namespace, in `--factory`. The class must be public, non-abstract, implement `IMigrationDesignTimeFactory`, and have a public parameterless constructor.
 
-Each migration set — one database or schema scope — uses its own pair of directories for SQL files
-and snapshots, with a single writer. Do not share directories across sets. Goose keeps its own
-version journal inside the database; the generator only reads your files, so table and column
-names, credentials, and connection strings stay out of the generation step. Server providers take
-their goose driver and connection from the `GOOSE_DRIVER` and `GOOSE_DBSTRING` environment
-variables; keep credentials out of the migration history.
+See the [quick start](quickstart.md) for a factory and invocation example.
 
-### How providers render the DDL
+## The generator rejects a model change
 
-The dialect classes you use at runtime (`SqliteDialect`, `PostgresDialect`, and so on) own the
-provider's SQL rendering, including the two pieces migrations reuse: the column storage-type map
-and physical identifier quoting. Each provider package also contains its own migration engine
-behind its public `*MigrationHistory` entry point:
+For example, adding a required property to an existing SQLite table can produce:
 
-1. **Projection.** The provider reads the same entity metadata your `DataContextBuilder` produces,
-   then maps each property to a storage type through the dialect's column-type map and quotes
-   identifiers with the dialect's quoting — for example `"public"."stock"` in PostgreSQL,
-   `` `stock` `` in MySQL and MariaDB, and `[dbo].[stock]` in SQL Server. Migrations add their own
-   identifier validation (length limits, control characters) on top of that quoting.
-2. **Diff.** The provider compares the projected schema with the latest snapshot, in its own JSON
-   format, and chooses the statements for the change (create, add, or — with `removeObjects: true`
-   — drop), including its refusals.
-3. **Rendering.** Statement templates are provider code, so engine specifics differ: ClickHouse
-   scripts carry `-- +goose NO TRANSACTION`, SQLite cannot alter columns in place so its manual
-   transitions rebuild tables, and MariaDB reuses the MySQL engine with MariaDB-specific
-   rendering and snapshots.
+```text
+Cannot add required column "main"."inventory"."reorder_level" without a value for existing rows.
+```
 
-Because projection, diff, and rendering live in the provider, a model change produces the same
-logical migration everywhere, but the SQL text — and a few supported transitions — depend on the
-provider. Per-provider limits are summarized in the refusal list below; the goose commands are
-in [Apply the migration with goose](#apply-the-migration-with-goose).
+The generator does not read database contents and cannot decide what values existing rows should receive. If the change is needed, follow the manual migration and JSON snapshot workflow in [Advanced migration scenarios](model-migrations.md).
 
-The dialect keeps two type maps with different jobs: `MakeTypeName` names types in query casts,
-while `MakeColumnType` names column storage types for DDL. Where they disagree it is about
-cast-only semantics (for example PostgreSQL `uint` casts to `xid` for the `xmin` system column
-but stores as `bigint`); precision-bearing types such as `decimal` use the same definition in
-both, so a cast cannot lose scale against the column type.
+For other unsupported changes, such as a storage type change or tightened nullability, inspect the generator's diagnostic.
 
-### What the generator refuses
+## The generator proposes dropping a table or column
 
-Because generation is offline, the generator refuses transitions that need data knowledge or a
-human decision, and reports the table and column in the diagnostic rather than choosing a rule
-for you:
+If the removal was not intended, do not apply the migration. Check the factory's entity list, attributes and mapping settings. For example, omitting a previously included entity type can be interpreted as removing its table. Enable `removeObjects` only for intentional removals.
 
-- adding a required column to a populated table without a value for existing rows;
-- changing the type of an existing column;
-- making an existing nullable column required;
-- adding a foreign key to an existing column (except through the explicit opt-in APIs).
+## The CI check returns a nonzero exit code
 
-For these cases, write a manual goose migration, bring the data in line first, and then update the
-model and snapshot as described in [Advanced migration scenarios](model-migrations.md).
-Removals are the opposite default: pass `removeObjects: true` with the remaining models in a
-separate call, and review the data-loss warning above each drop.
+With `--check`, exit code 2 means pending schema changes and exit code 1 means an error. In the first case, generate the missing migration; in the second, read the console diagnostic and resolve the error. See [Check migrations in CI](deployment.md).
+
+Exit code 0 confirms that the current model schema matches the latest snapshot, not the live database. If the database differs from the expected schema, separately check which migrations were applied.
 
 ---
 
