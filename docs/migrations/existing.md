@@ -11,3 +11,7 @@ Generate Initial into isolated empty directories, inspect it and compare the int
 Use [Scaffold](../advanced/schema-scaffolding.md) to obtain a mapping, review conversions, defaults, nullability, keys and objects not managed by NextORM. Repeat the comparison above. Do not copy EF Core history into the goose journal or assume matching version numbers mean matching schema.
 
 A supported alternative is to begin a new empty database using [quick start](quickstart.md), then migrate data using a separately tested process. Existing database adoption is not an automated feature of 1.1.7.
+
+---
+
+[← Previous: Daily development](daily.md) · [Next: Advanced migration scenarios →](model-migrations.md)
