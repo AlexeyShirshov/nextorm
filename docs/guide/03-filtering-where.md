@@ -436,7 +436,12 @@ parameter.
 
 ## `IN` and `Contains`
 
-`SqlFunctions.Sql.@in` takes a column plus a `QueryCommand<T>`, an `IEnumerable<T>` or a `params T[]`:
+`SqlFunctions.Sql.@in` takes a column plus a `QueryCommand<T>`, a native `IQueryable<T>`
+(including a repository), an `IEnumerable<T>` or a `params T[]`: the static type of the
+source decides the route — a queryable becomes a SQL subquery with no extra standalone
+`SELECT` for the source, while a collection becomes a client-side value list. The same
+object typed as `IEnumerable<T>` (for example via `AsEnumerable()`, which itself fetches
+no rows) stays on the client-side route; there is no runtime promotion between them:
 
 ```csharp
 var values = new long[] { 1, 3, 10 };

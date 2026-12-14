@@ -160,7 +160,7 @@ insert into orders (total) values (@p0), (@p1)
 insert into simple_entity (name) values (@p0), (@p1)
 ```
 
-**A batch from a query (server-side).** Pass an `EntityBuilder<TSource>` to `Values(source, mapping)` to
+**A batch from a query (server-side).** Pass an `EntityBuilder<TSource>` — or a native `IQueryable<TSource>` on the same data context, including a repository itself — to `Values(source, mapping)` to
 render `INSERT ... SELECT`. The database reads the source rows instead of the client, which is useful for
 copying or filtering rows on the server. The mapping selects the written columns as in the previous
 example:

@@ -107,6 +107,51 @@ public static class NextormQueryableExtensions
     }
 }
 
+/// <summary>
+/// Resolves a statically selected <see cref="IQueryable{T}"/> database source to its native command,
+/// rejecting non-native and different-context inputs before any rows are read.
+/// </summary>
+internal static class NativeQueryableSource
+{
+    internal static QueryCommand<TResult> RequireCommand<TResult>(
+        IQueryable<TResult> source, IDataContext? expectedContext, string paramName)
+    {
+        ArgumentNullException.ThrowIfNull(source, paramName);
+        if (source is not INextormCommandQuery<TResult> native)
+            throw new ArgumentException("The queryable source must be a native NextORM query of the requested row type.", paramName);
+
+        var command = native.GetCommand();
+        RequireSameContext(command, expectedContext, paramName);
+        return command;
+    }
+
+    internal static QueryCommand RequireCommand(object source, Type elementType, IDataContext? expectedContext, string paramName)
+    {
+        ArgumentNullException.ThrowIfNull(source, paramName);
+        foreach (var iface in source.GetType().GetInterfaces())
+        {
+            if (iface.IsGenericType
+                && iface.GetGenericTypeDefinition() == typeof(INextormCommandQuery<>)
+                && iface.GetGenericArguments()[0] == elementType)
+            {
+                var command = (QueryCommand)iface.GetMethod(nameof(INextormCommandQuery<object>.GetCommand))!.Invoke(source, null)!;
+                RequireSameContext(command, expectedContext, paramName);
+                return command;
+            }
+        }
+
+        throw new ArgumentException("The queryable source must be a native NextORM query of the requested row type.", paramName);
+    }
+
+    internal static void RequireSameContext(QueryCommand command, IDataContext? expectedContext, string paramName)
+    {
+        if (expectedContext is not null
+            && command.DataContext is not null
+            && !ReferenceEquals(command.DataContext, expectedContext))
+            throw new ArgumentException("The queryable source belongs to a different data context.", paramName);
+    }
+}
+
 internal interface INextormCommandQuery<TResult>
 {
     QueryCommand<TResult> GetCommand();

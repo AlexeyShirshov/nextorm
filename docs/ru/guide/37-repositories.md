@@ -70,7 +70,7 @@ var countFromRepository = await app.Orders.CountAsync(cancellationToken);
        public IRepository<Customer> Customers => Repository<Customer>();
 
        public EntityBuilder<Order> QueryUnpaidOrders() =>
-           Orders.Where(order => !order.IsPaid);
+           Orders.Query().Where(order => !order.IsPaid);
    }
    ```
 
@@ -96,16 +96,16 @@ var countFromRepository = await app.Orders.CountAsync(cancellationToken);
 а затем посчитайте архивные: условие первого запроса не перейдёт во второй.
 
 ```csharp
-var activeOrders = await app.Orders.Where(o => !o.IsArchived)
+var activeOrders = await app.Orders.Query().Where(o => !o.IsArchived)
     .ToListAsync(cancellationToken);
-var archivedCount = await app.Orders.Where(o => o.IsArchived)
+var archivedCount = await app.Orders.Query().Where(o => o.IsArchived)
     .CountAsync(cancellationToken);
 ```
 
-Чтобы прочитать только идентификаторы заказов, вызовите `Select` прямо на репозитории:
+Чтобы прочитать только идентификаторы заказов через fluent API, вызовите `Select` на `Query()`:
 
 ```csharp
-var orderIds = await app.Orders.Select(order => order.Id)
+var orderIds = await app.Orders.Query().Select(order => order.Id)
     .ToListAsync(cancellationToken);
 ```
 
@@ -122,11 +122,108 @@ var averageId = await app.Orders.AvgAsync(order => order.Id, cancellationToken);
 синхронные и асинхронные вызовы прямо на репозитории. Типы результатов и поддержку
 провайдеров см. в разделе [Группировка и агрегаты](05-grouping-and-aggregates.md).
 
-Запрос можно также начать с `GroupBy`, `OrderBy`, `Page` или `LeftJoin`.
+Запрос можно также начать с `Page` или `LeftJoin`.
 Методы вроде `AnyAsync` и `ToArrayAsync` сразу выполняют запрос. Каждый вызов
 начинает независимый запрос: контекст кеширует репозиторий, а не построитель.
 Если нужная перегрузка или метод конкретного провайдера недоступны на
 репозитории, получите построитель через `Query()`.
+
+## Используйте репозиторий как нативный источник LINQ
+
+`IRepository<T>` наследует `IQueryable<T>`, поэтому репозиторий можно
+использовать напрямую везде, где раньше был нужен
+`repository.Query().AsQueryable()`. Обращение к свойству по-прежнему не читает
+строки: нативный корень создаётся лениво и делегирует в
+`Query().AsQueryable()` с тем же маппингом, фильтрами и владением контекстом.
+При подключённом `System.Linq` стандартные вызовы `Where`, `Select`,
+`OrderBy` и `GroupBy` привязываются к `System.Linq.Queryable` поверх этого
+корня, а композиция отложена — SQL не выполняется, пока вы не материализуете
+запрос:
+
+```csharp
+IQueryable<Order> orders = app.Orders;
+
+var unpaidIds = from o in app.Orders
+                where o.Amount > 100
+                orderby o.Id descending
+                select o.Id;
+
+var rows = await unpaidIds.ToQueryCommand().ToListAsync(cancellationToken);
+
+// Fluent-построитель по-прежнему доступен одним явным вызовом:
+var fluentRows = await app.Orders.Query().Where(o => o.Amount > 100)
+    .ToListAsync(cancellationToken);
+```
+
+Даже голый корень экспортирует свою команду без выполнения:
+`((IQueryable<Order>)app.Orders).ToQueryCommand()`. Независимые цепочки не
+разделяют состояние, а нематериализованный запрос можно перечислять повторно —
+в точности как контрольный `.Query().AsQueryable()`. Запросы по-прежнему
+выполняет база данных через существующий нативный провайдер; клиентского
+fallback для неподдерживаемых форм нет — они отклоняются там же, где их
+отклоняет контрольный путь.
+
+## Используйте queryable-источник на стороне сервера
+
+Статический тип аргумента-источника определяет, как NextORM его потребляет, —
+значение времени выполнения этот выбор изменить не может:
+
+| Статический тип источника | Обработка |
+|---|---|
+| `IQueryable<T>` (включая репозиторий или нативный запрос) | Серверная: SQL-подзапрос, `MERGE ... USING (<select>)` или `INSERT ... SELECT`, без лишнего отдельного `SELECT` для источника |
+| `EntityBuilder<T>` / `QueryCommand<T>` | Серверная через существующие маршруты построителя/команды |
+| `IEnumerable<T>` / `IList<T>` / массивы / списки | Клиентские списки значений или батчи, даже если в рантайме объект — нативный запрос |
+
+```csharp
+IQueryable<Order> query = app.Orders.Where(o => o.IsPaid);
+IEnumerable<Order> values = query;
+
+merge.Using(query);   // серверный источник-запрос
+merge.Using(values);  // альтернатива: клиентский батч
+```
+
+То же правило статического типа применяется к `SqlFunctions.Sql.@in` /
+`not_in` и к mapped-перегрузке `InsertBuilder.Values(source, mapping)`.
+`AsEnumerable()` выбирает клиентский маршрут и сам по себе строки не читает;
+последующее перечисление выполнит источник. Сохраняйте статический тип
+queryable для SQL-источника и типизируйте последовательность коллекцией, если
+нужно клиентское потребление. Ненативные queryable-источники или источники из
+другого контекста на серверном маршруте отклоняются до чтения любых строк.
+
+## Миграция: что изменилось в существующем коде
+
+Это **ломающее изменение исходного кода**, зафиксированное по требованиям
+работы над репозиториями; оно не представляется как общая обратная
+совместимость:
+
+- `IRepository<TEntity>` теперь наследует `IQueryable<TEntity>`. Внешним
+  реализациям интерфейса нужно предоставить унаследованные члены (или
+  отказаться от прямой реализации интерфейса и использовать встроенный
+  репозиторий).
+- При подключённом `System.Linq` вызовы, которые раньше запускали fluent-построитель, —
+  `Where`, `Select`, `SelectMany`, одноключевой `GroupBy`, `Distinct`,
+  выраженные `OrderBy`/`OrderByDescending` и синхронные `Any`, `Count`,
+  `LongCount`, `First`, `FirstOrDefault`, `Single`, `SingleOrDefault`, `Min`,
+  `Max` и `Sum`, — теперь привязываются к `System.Linq.Queryable` поверх
+  нативного корня. Чтобы сохранить семантику построителя, используйте
+  `repository.Query()`, например `repository.Query().OrderBy(...).Limit(...)`.
+- Проверьте объявления `var`: `var ids = rows.Select(r => r.Id)` теперь
+  выводит `IQueryable<int>` вместо `QueryCommand<int>`, а повторный `OrderBy`
+  — это вторичная сортировка поверх нативного корня, а не перезапуск
+  построителя.
+- Каждый выведенный стартер сохраняется как обычный статический форвардер,
+  `RepositoryExtensions.Where(repository, predicate)` и так далее, для явных
+  вызовов и бинарей, скомпилированных под предыдущий релиз. Этот объём
+  форвардинга — не общая гарантия совместимости для перекомпилированного
+  исходного кода, рефлексии или сторонних реализаций.
+- Селектор без подходящей перегрузки `Queryable` — например,
+  `Expression<Func<Row, short>>` для `Sum`, — больше не разрешается в
+  расширение репозитория. Используйте `rows.Query().Sum(selector)` или
+  статический форвардер `RepositoryExtensions.Sum(rows, selector)`.
+
+Не пересекающиеся с LINQ операции NextORM (предикатные соединения,
+пользовательские параметры сортировки, алиасы, `Page`/`Limit`, параметры
+маппинга, DML и async-помощники) сохраняют свои существующие вызовы.
 
 Для `Repository<T>(configure)` действует то же правило первой регистрации
 маппинга на процесс, что и для `From<T>(configure)`.
@@ -212,7 +309,7 @@ var withCustomers = app.DataContext.From(app.Orders)
 источник, передайте его построитель:
 
 ```csharp
-var archived = app.Orders.Where(o => o.IsArchived);
+var archived = app.Orders.Query().Where(o => o.IsArchived);
 var fromArchived = app.DataContext.From(archived);
 ```
 
@@ -222,7 +319,7 @@ var fromArchived = app.DataContext.From(archived);
 на запросе с условием:
 
 ```csharp
-var deleted = await app.Orders.Where(o => o.Id == orderId && o.IsArchived)
+var deleted = await app.Orders.Query().Where(o => o.Id == orderId && o.IsArchived)
     .DeleteAsync(cancellationToken);
 ```
 

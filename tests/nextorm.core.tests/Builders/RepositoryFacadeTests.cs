@@ -28,11 +28,11 @@ public sealed class RepositoryFacadeTests
         provider.Data[typeof(Row)] = new[] { new Row { Id = 3 }, new Row { Id = 1 } };
         var rows = new ApplicationContext(provider).Rows;
 
-        QueryCommand<int> ids = rows.Select(row => row.Id);
+        QueryCommand<int> ids = rows.Query().Select(row => row.Id);
         var projected = await ids.ToListAsync(TestContext.Current.CancellationToken);
 
         projected.Should().BeEquivalentTo([1, 3]);
-        rows.Select(row => row.Id).Limit(1).ToList().Should().ContainSingle();
+        rows.Query().Select(row => row.Id).Limit(1).ToList().Should().ContainSingle();
     }
 
     [Fact]
