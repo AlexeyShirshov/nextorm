@@ -320,6 +320,158 @@ public partial class QueryCommand
         /// </summary>
         internal static void RefreshInValuesShape(QueryCommand cmd)
         {
+            HashSet<QueryCommand>? visited = null;
+            RefreshInValuesShape(cmd, ref visited);
+        }
+
+        private static void RefreshInValuesShape(QueryCommand cmd, ref HashSet<QueryCommand>? visited)
+        {
+            if (cmd.Prep?.Analysis?.Children is { Length: > 0 } children)
+            {
+                for (var i = 0; i < children.Length; i++)
+                    RefreshDependency(children[i].Command, cmd, ref visited);
+            }
+
+            RefreshFromDependencies(cmd.From, cmd, ref visited);
+            if (cmd.Joins is { } joins)
+            {
+                for (var i = 0; i < joins.Length; i++)
+                    RefreshFromDependencies(joins[i].From, cmd, ref visited);
+            }
+
+            if (cmd.UnionQuery is { } union)
+                RefreshDependency(union, cmd, ref visited);
+            if (cmd.Ctes is { } ctes)
+            {
+                for (var i = 0; i < ctes.Count; i++)
+                {
+                    RefreshDependency(ctes[i].Query, cmd, ref visited);
+                    RefreshDependency(ctes[i].Mutation?.Source, cmd, ref visited);
+                }
+            }
+
+            if (cmd.Prep?.ReferencedQueries is { } references)
+            {
+                for (var i = 0; i < references.Count; i++)
+                    RefreshDependency(references[i], cmd, ref visited);
+            }
+
+            RefreshOwnInValuesShape(cmd);
+        }
+
+        private static void RefreshDependency(QueryCommand? child, QueryCommand parent, ref HashSet<QueryCommand>? visited)
+        {
+            if (child is null || !child.IsPrepared || ReferenceEquals(child, parent))
+                return;
+
+            visited ??= new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance) { parent };
+            if (!visited.Add(child))
+                return;
+
+            RefreshInValuesShape(child, ref visited);
+        }
+
+        private static void RefreshFromDependencies(FromExpression? from, QueryCommand parent, ref HashSet<QueryCommand>? visited)
+        {
+            while (from is not null)
+            {
+                RefreshDependency(from.SubQuery, parent, ref visited);
+                RefreshDependency(from.ColumnShape, parent, ref visited);
+                RefreshDependency(from.TemporarySource?.Source, parent, ref visited);
+                if (from.LinqSource is { } linq)
+                {
+                    RefreshDependency(linq.OuterCommand, parent, ref visited);
+                    RefreshDependency(linq.InnerCommand, parent, ref visited);
+                }
+
+                from = from.Pivot?.Inner;
+            }
+        }
+
+        /// <summary>
+        /// Restores the prepared IR of nested commands that were invalidated (for example by
+        /// <see cref="QueryCommand.ResetPreparation"/>) before a parent <c>Rebuild</c> folds
+        /// their stream in. A nested command with its own context is re-prepared from its authored
+        /// structure; a detached one stays on the existing raw path.
+        /// </summary>
+        internal static void EnsureDependenciesPrepared(QueryCommand command)
+        {
+            HashSet<QueryCommand>? visited = null;
+            EnsureDependenciesPrepared(command, ref visited);
+        }
+
+        private static void EnsureDependenciesPrepared(QueryCommand cmd, ref HashSet<QueryCommand>? visited)
+        {
+            if (cmd.Prep?.Analysis?.Children is { Length: > 0 } children)
+            {
+                for (var i = 0; i < children.Length; i++)
+                    PrepareDependency(children[i].Command, cmd, ref visited);
+            }
+
+            EnsureFromDependencies(cmd.From, cmd, ref visited);
+            if (cmd.Joins is { } joins)
+            {
+                for (var i = 0; i < joins.Length; i++)
+                    EnsureFromDependencies(joins[i].From, cmd, ref visited);
+            }
+
+            if (cmd.UnionQuery is { } union)
+                PrepareDependency(union, cmd, ref visited);
+            if (cmd.Ctes is { } ctes)
+            {
+                for (var i = 0; i < ctes.Count; i++)
+                {
+                    PrepareDependency(ctes[i].Query, cmd, ref visited);
+                    PrepareDependency(ctes[i].Mutation?.Source, cmd, ref visited);
+                }
+            }
+
+            if (cmd.Prep?.ReferencedQueries is { } references)
+            {
+                for (var i = 0; i < references.Count; i++)
+                    PrepareDependency(references[i], cmd, ref visited);
+            }
+        }
+
+        private static void PrepareDependency(QueryCommand? child, QueryCommand parent, ref HashSet<QueryCommand>? visited)
+        {
+            if (child is null || ReferenceEquals(child, parent))
+                return;
+
+            visited ??= new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance) { parent };
+            if (!visited.Add(child))
+                return;
+
+            if (!child.IsPrepared)
+            {
+                if (child.DataContext is not null)
+                    child.PrepareCommand(false, CancellationToken.None);
+                return;
+            }
+
+            EnsureDependenciesPrepared(child, ref visited);
+        }
+
+        private static void EnsureFromDependencies(FromExpression? from, QueryCommand parent, ref HashSet<QueryCommand>? visited)
+        {
+            while (from is not null)
+            {
+                PrepareDependency(from.SubQuery, parent, ref visited);
+                PrepareDependency(from.ColumnShape, parent, ref visited);
+                if (from.TemporarySource is { } temporary && !temporary.Source.HasDeferredBulkCte)
+                    PrepareDependency(temporary.Source, parent, ref visited);
+                if (from.LinqSource is { } linq)
+                {
+                    PrepareDependency(linq.OuterCommand, parent, ref visited);
+                    PrepareDependency(linq.InnerCommand, parent, ref visited);
+                }
+
+                from = from.Pivot?.Inner;
+            }
+        }
+
+        private static void RefreshOwnInValuesShape(QueryCommand cmd)
+        {
             if (cmd.PreparedCondition is null && cmd.PreparedPreWhere is null)
                 return;
 

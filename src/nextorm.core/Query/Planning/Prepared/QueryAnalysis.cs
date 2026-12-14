@@ -15,6 +15,92 @@ internal sealed class QueryAnalysis
         public void Dispose() => Writer.ReturnAnalysis();
     }
 
+    private readonly struct OptionsSnapshot(QueryCommand command)
+    {
+        private readonly Type? _entityType = command.EntityType;
+        private readonly Type? _routeEntityType = command.RouteEntityType;
+        private readonly MappingVariant _mappingVariant = command.MappingVariant;
+        private readonly bool _groupByWithTotals = command.GroupByWithTotals;
+        private readonly bool _defaultOnEmpty = command.DefaultOnEmpty;
+        private readonly bool _singleScalar = command.SingleScalar;
+        private readonly bool _documentMode = command.DocumentMode;
+        private readonly bool _final = command.Final;
+        private readonly double? _sampleRatio = command.SampleRatio;
+        private readonly double _sampleOffset = command.SampleOffset;
+        private readonly IReadOnlyList<KeyValuePair<string, string>>? _settings = command.Settings;
+        private readonly TableSampleClause? _tableSample = command.TableSample;
+        private readonly TemporalClause? _temporal = command.Temporal;
+        private readonly LockClause? _rowLock = command.RowLock;
+        private readonly GroupingType _groupingType = command.GroupingType;
+        private readonly IReadOnlyList<int[]>? _groupingSets = command.GroupingSets;
+        private readonly IReadOnlyList<string>? _tableHints = command.TableHints;
+        private readonly IReadOnlyList<string>? _indexHints = command.IndexHints;
+        private readonly IndexHintKind _indexHintKind = command.IndexHintKind;
+        private readonly IReadOnlyList<string>? _tablesInScopeHints = command.TablesInScopeHints;
+        private readonly ForJsonClause? _forJsonClause = command.ForJsonClause;
+        private readonly ForXmlClause? _forXmlClause = command.ForXmlClause;
+        private readonly IReadOnlyList<string>? _hints = command.Hints;
+        private readonly string? _tag = command.Tag;
+        private readonly bool? _quoteIdentifiers = command.QuoteIdentifiers;
+        private readonly INamingConvention? _namingConvention = command.NamingConvention;
+        private readonly KeywordCase? _keywordCase = command.KeywordCase;
+        private readonly int? _commandTimeout = command.CommandTimeout;
+        private readonly bool _resolvedQuoteIdentifiers = command.ResolvedQuoteIdentifiers;
+        private readonly INamingConvention? _resolvedNamingConvention = command.ResolvedNamingConvention;
+        private readonly KeywordCase _resolvedKeywordCase = command.ResolvedKeywordCase;
+        private readonly int? _resolvedCommandTimeout = command.ResolvedCommandTimeout;
+        private readonly EagerLoadMode _resolvedEagerLoadMode = command.ResolvedEagerLoadMode;
+        private readonly EagerLoadMode? _eagerLoadMode = command.EagerLoadMode;
+        private readonly EagerLoadShape _eagerLoadShape = command.EagerLoadShape;
+        private readonly CollectionSlotShape _collectionSlotShape = command.CollectionSlotShape;
+        private readonly int _inValuesShapeHash = command.InValuesShapeHash;
+        private readonly int _preWhereShapeHash = command.PreWhereShapeHash;
+        private readonly IReadOnlyList<QueryCommand>? _referencedQueries = command.ReferencedQueries;
+        private readonly IReadOnlyList<Expression>? _outerReferences = command.OuterReferences;
+
+        internal bool Matches(QueryCommand command)
+            => _entityType == command.EntityType
+                && _routeEntityType == command.RouteEntityType
+                && _mappingVariant == command.MappingVariant
+                && _groupByWithTotals == command.GroupByWithTotals
+                && _defaultOnEmpty == command.DefaultOnEmpty
+                && _singleScalar == command.SingleScalar
+                && _documentMode == command.DocumentMode
+                && _final == command.Final
+                && _sampleRatio == command.SampleRatio
+                && _sampleOffset == command.SampleOffset
+                && ReferenceEquals(_settings, command.Settings)
+                && ReferenceEquals(_tableSample, command.TableSample)
+                && ReferenceEquals(_temporal, command.Temporal)
+                && ReferenceEquals(_rowLock, command.RowLock)
+                && _groupingType == command.GroupingType
+                && ReferenceEquals(_groupingSets, command.GroupingSets)
+                && ReferenceEquals(_tableHints, command.TableHints)
+                && ReferenceEquals(_indexHints, command.IndexHints)
+                && _indexHintKind == command.IndexHintKind
+                && ReferenceEquals(_tablesInScopeHints, command.TablesInScopeHints)
+                && Equals(_forJsonClause, command.ForJsonClause)
+                && Equals(_forXmlClause, command.ForXmlClause)
+                && ReferenceEquals(_hints, command.Hints)
+                && string.Equals(_tag, command.Tag, StringComparison.Ordinal)
+                && _quoteIdentifiers == command.QuoteIdentifiers
+                && ReferenceEquals(_namingConvention, command.NamingConvention)
+                && _keywordCase == command.KeywordCase
+                && _commandTimeout == command.CommandTimeout
+                && _resolvedQuoteIdentifiers == command.ResolvedQuoteIdentifiers
+                && ReferenceEquals(_resolvedNamingConvention, command.ResolvedNamingConvention)
+                && _resolvedKeywordCase == command.ResolvedKeywordCase
+                && _resolvedCommandTimeout == command.ResolvedCommandTimeout
+                && _resolvedEagerLoadMode == command.ResolvedEagerLoadMode
+                && _eagerLoadMode == command.EagerLoadMode
+                && _eagerLoadShape.Equals(command.EagerLoadShape)
+                && _collectionSlotShape.Equals(command.CollectionSlotShape)
+                && _inValuesShapeHash == command.InValuesShapeHash
+                && _preWhereShapeHash == command.PreWhereShapeHash
+                && ReferenceEquals(_referencedQueries, command.ReferencedQueries)
+                && ReferenceEquals(_outerReferences, command.OuterReferences);
+    }
+
     internal readonly QueryIrCommand Roots;
     internal PackedShapeTokens? Shape { get; }
     internal PackedShapeTokens? Body { get; }
@@ -51,6 +137,9 @@ internal sealed class QueryAnalysis
     // Null for a leaf. Comparing these references detects a nested re-preparation (or invalidation)
     // that the parent's own root references cannot see, because the nested command object is unchanged.
     private readonly (QueryCommand Command, QueryAnalysis Analysis)[]? _children;
+    private readonly OptionsSnapshot _options;
+
+    internal (QueryCommand Command, QueryAnalysis Analysis)[]? Children => _children;
 
     internal bool TryGetExpression(Expression source, out PackedShapeTokens.Cursor cursor)
     {
@@ -76,6 +165,7 @@ internal sealed class QueryAnalysis
 
     internal static QueryAnalysis Rebuild(QueryCommand command)
     {
+        QueryCommand.QueryPreparer.EnsureDependenciesPrepared(command);
         using var program = new Builder();
         var writer = program.Writer;
         var complete = QueryCommand.PreparedShape.WriteSources(writer, command.From, command.Joins, depth: 0)
@@ -109,6 +199,7 @@ internal sealed class QueryAnalysis
         _resultType = command.ResultType;
         _context = command.DataContext;
         _components = command.PreparedComponents;
+        _options = new OptionsSnapshot(command);
         if (Roots.Projection is { Length: > 0 } columns)
         {
             _firstColumn = (columns[0], columns[0]?.Revision ?? 0);
@@ -179,9 +270,26 @@ internal sealed class QueryAnalysis
         && Roots.Paging.Offset == command.Paging.Offset
         && Roots.Paging.HasWithTies == command.Paging.HasWithTies
         && ReferenceEquals(Roots.Projection, command.SelectList)
+        && ReferenceEquals(Roots.ProjectionExpression, command.ProjectionExpression)
+        && ReferenceEquals(Roots.EffectiveHaving, command.EffectiveHaving)
+        && Roots.EffectiveHavingMode == command.EffectiveHavingMode
+        && ReferenceEquals(Roots.EffectiveGroupingKeys, command.EffectiveGroupingKeys)
+        && Roots.PerParentPaging == command.PerParentPaging
+        && Roots.PerParentPagingEmbedded == command.PerParentPagingEmbedded
+        && ReferenceEquals(Roots.PerParentPartition, command.PerParentPartition)
+        && ReferenceEquals(Roots.PerParentPartitionColumns, command.PerParentPartitionColumns)
+        && ReferenceEquals(Roots.LimitBy, command.LimitBy)
+        && ReferenceEquals(Roots.LimitByColumns, command.LimitByColumns)
+        && ReferenceEquals(Roots.DistinctOn, command.DistinctOn)
+        && ReferenceEquals(Roots.DistinctOnColumns, command.DistinctOnColumns)
+        && Roots.EffectiveRequireDistinct == command.EffectiveRequireDistinct
+        && ReferenceEquals(Roots.ArrayJoinExpressions, command.ArrayJoinExpressions)
+        && Roots.ArrayJoinKind == command.ArrayJoinKind
+        && Roots.BindArrayJoinElement == command.BindArrayJoinElement
         && ColumnsUnchanged()
         && Equals(_whereShape, command.Prep?.WhereValueListShape)
         && Equals(_preWhereShape, command.Prep?.PreWhereValueListShape)
+        && _options.Matches(command)
         && ChildrenUnchanged();
 
     // Each program can embed only already-built child programs. Even a recursive CTE
