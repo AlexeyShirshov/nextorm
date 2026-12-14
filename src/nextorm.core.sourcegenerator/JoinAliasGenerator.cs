@@ -402,7 +402,8 @@ internal sealed class JoinAliasGenerator : IIncrementalGenerator
                 return ResolveIdentifier(identifier, semanticModel, ct);
         }
 
-        if (semanticModel.GetTypeInfo(expression, ct).Type is INamedTypeSymbol builder && builder.TypeKind != TypeKind.Error)
+        if (semanticModel.GetTypeInfo(expression, ct).Type is INamedTypeSymbol builder && builder.TypeKind != TypeKind.Error
+            && !IsUnboundGenericRoot(builder, expression, semanticModel, ct))
             return ResolveBuilderSymbol(builder);
 
         // #230: the expression's type is unavailable because it depends on a generated builder type that
@@ -413,6 +414,70 @@ internal sealed class JoinAliasGenerator : IIncrementalGenerator
             return ResolveRootFromSyntax(rootInvocation, semanticModel, ct);
 
         return null;
+    }
+
+    /// <summary>
+    /// Detects a builder type whose root element is a type parameter the source cannot have
+    /// bound. When a source argument is error-typed (it depends on generated types that do not
+    /// exist on the input pass), overload resolution can bind an arbitrary generic overload and
+    /// leave its type parameter uninferred, surfacing a builder of
+    /// <c>EntityBuilder&lt;TEntity&gt;</c> instead of an error type. Accepting it would emit a
+    /// generic surface in place of the syntax recovery below, which recovers the named element
+    /// type. A legitimately generic caller (a generic method or type in the source) binds the
+    /// parameter to one of its own type parameters, so the enclosing-declaration check separates
+    /// the two cases.
+    /// </summary>
+    private static bool IsUnboundGenericRoot(INamedTypeSymbol builder, ExpressionSyntax expression, SemanticModel semanticModel, CancellationToken ct)
+    {
+        if (builder.TypeArguments.Length == 0 || builder.TypeArguments[0] is not ITypeParameterSymbol rootParameter)
+            return false;
+
+        if (semanticModel.GetSymbolInfo(expression, ct).Symbol is not IMethodSymbol method)
+            return false;
+
+        var inferred = false;
+        foreach (var typeArgument in method.TypeArguments)
+        {
+            if (SymbolEqualityComparer.Default.Equals(typeArgument, rootParameter))
+            {
+                inferred = true;
+                break;
+            }
+        }
+
+        if (!inferred)
+            return false;
+
+        foreach (var ancestor in expression.Ancestors())
+        {
+            ISymbol? enclosed = ancestor switch
+            {
+                TypeDeclarationSyntax type => semanticModel.GetDeclaredSymbol(type, ct),
+                MethodDeclarationSyntax methodDecl => semanticModel.GetDeclaredSymbol(methodDecl, ct),
+                LocalFunctionStatementSyntax localFunction => semanticModel.GetDeclaredSymbol(localFunction, ct),
+                AccessorDeclarationSyntax accessor => semanticModel.GetDeclaredSymbol(accessor, ct),
+                ConstructorDeclarationSyntax constructor => semanticModel.GetDeclaredSymbol(constructor, ct),
+                _ => null,
+            };
+
+            var parameters = enclosed switch
+            {
+                INamedTypeSymbol named => named.TypeParameters,
+                IMethodSymbol declaredMethod => declaredMethod.TypeParameters,
+                _ => default,
+            };
+
+            if (parameters.IsDefaultOrEmpty)
+                continue;
+
+            foreach (var parameter in parameters)
+            {
+                if (SymbolEqualityComparer.Default.Equals(parameter, rootParameter))
+                    return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
