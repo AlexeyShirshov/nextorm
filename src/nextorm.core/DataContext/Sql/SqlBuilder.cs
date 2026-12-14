@@ -46,6 +46,14 @@ internal readonly struct SqlBuilder
             // available here, so the window-function rule is observable too.
             QueryComponentCompatibility.EnsureExclusiveReshapeCompatible(cmd);
 
+            // A keyed set operation (#510) refuses query components on either operand (the guard
+            // in MakeKeyedSetSelect). The rebuild below nulls Components on this (left) node before
+            // that guard runs, so refuse here, before the components can be discarded — the same
+            // NotSupportedException and reason the envelope guard reports for the right operand.
+            if (cmd.UnionQuery is not null
+                && cmd.UnionType is UnionType.UnionBy or UnionType.IntersectBy or UnionType.ExceptBy)
+                throw new NotSupportedException("Query components cannot be combined with a keyed set operation.");
+
             // The parameter-refresh pass re-renders the same command to re-extract parameter values,
             // reaching this method outside the cache-hit fast path. Reusing the shape the miss render
             // built keeps that pass from re-running every component's BuildQuery: the parameter set is
@@ -82,10 +90,25 @@ internal readonly struct SqlBuilder
         // its own MakeSelect, so the walk stops at nested lambdas.
         SqlServerFunctionRefusals.ValidateCommand(cmd);
 
+        // A keyed set operation (#510) refuses per-parent paging on either operand (the guard in
+        // MakeKeyedSetSelect). The per-parent lowering below runs before that guard and would
+        // otherwise shadow it with its own partition-key/window-ordering refusals, so refuse a
+        // keyed left node here with the envelope guard's reason.
+        if (cmd.PerParentPaging
+            && cmd.UnionQuery is not null
+            && cmd.UnionType is UnionType.UnionBy or UnionType.IntersectBy or UnionType.ExceptBy)
+            throw new NotSupportedException("Per-parent paging cannot be combined with a keyed set operation.");
+
         // A per-parent eager top-N child is lowered to a ranked derived table whose page bounds apply
         // inside each partition of the eager load's child key, instead of the global paging below.
         if (cmd.PerParentPaging)
             return MakePerParentPagingSelect(cmd, selectInto);
+
+        // A keyed set operation (#510) renders as a ranked envelope over its two operands instead
+        // of the flat branch rendering below; the envelope has its own ordering/paging placement.
+        if (cmd.UnionQuery is not null
+            && cmd.UnionType is UnionType.UnionBy or UnionType.IntersectBy or UnionType.ExceptBy)
+            return MakeKeyedSetSelect(cmd, selectInto);
 
         var selectList = cmd.SelectList;
         var from = cmd.From;
@@ -488,7 +511,10 @@ internal readonly struct SqlBuilder
                     {
                         sqlBuilder!.Append(SqlText.NewLine).Append(cmd.UnionType switch
                         {
-                            UnionType.Distinct => Kw(" union "),
+                            UnionType.Distinct => _ctx.RenderExplicitUnionDistinct
+                                && SqlSourceRenderer.IsClickHouseDialect(_ctx.Dialect)
+                                ? Kw(" union distinct ")
+                                : Kw(" union "),
                             UnionType.All => Kw(" union all "),
                             UnionType.Intersect => Kw(" intersect "),
                             UnionType.IntersectAll => Kw(" intersect all "),
@@ -923,6 +949,541 @@ internal readonly struct SqlBuilder
             if (sqlBuilder is not null)
                 StringBuilderPool.Shared.Return(sqlBuilder);
         }
+    }
+
+    /// <summary>
+    /// Renders a keyed set operation (#510) as a ranked envelope over its two operands:
+    /// <code>
+    /// select &lt;payload&gt; from (
+    ///     select *, row_number() over (partition by &lt;keys&gt; order by &lt;side&gt;) as __nextorm_rn
+    ///     from (&lt;left with keys and side&gt; union all &lt;right with keys and side&gt;)
+    /// ) t where t.__nextorm_rn = 1
+    /// </code>
+    /// for <c>UnionBy</c>; keyed intersect/except instead rank the left operand alone and filter it
+    /// with a NULL-safe <c>EXISTS</c>/<c>NOT EXISTS</c> over the right operand's keys (on ClickHouse,
+    /// whose correlated EXISTS drops NULL-key matches, a <c>GLOBAL ANY LEFT JOIN</c> on the null-safe
+    /// spaceship operator with a right-side marker column). Partitioning
+    /// groups NULL keys together and the side ordering makes the left operand win a shared key, which
+    /// is the pinned duplicate/NULL-key rule. The parameter pass walks the same branch renders in the
+    /// same order and emits nothing.
+    /// </summary>
+    private string? MakeKeyedSetSelect(QueryCommand cmd, string? selectInto)
+    {
+        const string rnName = "__nextorm_rn";
+        const string sideName = "__nextorm_side";
+
+        if (selectInto is not null)
+            throw new NotSupportedException("A keyed set operation cannot be rendered as a SELECT ... INTO source.");
+
+        var right = cmd.UnionQuery!;
+        var operation = cmd.UnionType;
+
+        // Shape refusals are mode-independent: they must fire in the parameter pass exactly as in
+        // the SQL pass, before any SQL text is assembled.
+        if (right.UnionQuery is not null)
+            throw new NotSupportedException(
+                "A keyed set operation must be the last set operation in its chain; wrap the keyed result in a derived source (From(...)) before applying another set operation.");
+        if (cmd.ForJsonClause is not null || cmd.ForXmlClause is not null)
+            throw new NotSupportedException("FOR JSON / FOR XML cannot be combined with a keyed set operation.");
+        if (cmd.LimitBy is not null || cmd.DistinctOn is not null)
+            throw new NotSupportedException(
+                "LIMIT BY / DISTINCT ON cannot be combined with a keyed set operation; apply it to an operand or wrap the keyed result.");
+        if (cmd.Paging.HasWithTies)
+            throw new NotSupportedException("WITH TIES cannot be combined with a keyed set operation.");
+        if (cmd.PerParentPaging || right.PerParentPaging)
+            throw new NotSupportedException("Per-parent paging cannot be combined with a keyed set operation.");
+        if (cmd.Components is { Count: > 0 } || right.Components is { Count: > 0 })
+            throw new NotSupportedException("Query components cannot be combined with a keyed set operation.");
+        if (cmd.Settings is { Count: > 0 } || cmd.Hints is { Count: > 0 } || cmd.RowLock is not null)
+            throw new NotSupportedException(
+                "SETTINGS, query hints and row locking cannot be combined with a keyed set operation; wrap the keyed result to apply them.");
+
+        var leftItems = cmd.SelectList;
+        if (cmd.IgnoreColumns || leftItems is null || leftItems.Length == 0)
+            throw new NotSupportedException(
+                "A keyed set operation requires named projection columns on both operands; wildcard (TableAlias) operands are not supported.");
+
+        var payloadNames = new string[leftItems.Length];
+        var outputNames = new string[leftItems.Length];
+        for (var i = 0; i < leftItems.Length; i++)
+        {
+            var item = leftItems[i];
+            if (item.IsDynamicColumnsStore)
+                throw new NotSupportedException(
+                    "A keyed set operation does not support a dynamic-columns store projection; project explicit columns instead.");
+            var name = item.PropertyName ?? item.OutputName
+                ?? throw new NotSupportedException(
+                    "A keyed set operation requires named projection columns on both operands; project named columns instead.");
+            if (IsKeyedSyntheticName(name, rnName, sideName))
+                throw new NotSupportedException(
+                    $"The projected column '{name}' collides with a keyed set operation synthetic column; rename the projection.");
+            payloadNames[i] = name;
+            outputNames[i] = GetKeyedOutputName(item, name);
+        }
+
+        if (operation == UnionType.UnionBy && (right.IgnoreColumns || right.SelectList is null || right.SelectList.Length == 0))
+            throw new NotSupportedException(
+                "A keyed set operation requires named projection columns on both operands; wildcard (TableAlias) operands are not supported.");
+
+        var leftKeyColumns = cmd.SetKeyColumns;
+        var rightKeyColumns = cmd.SetRightKeyColumns;
+        if (leftKeyColumns is null || leftKeyColumns.Length == 0 || rightKeyColumns is null || rightKeyColumns.Length == 0)
+            throw new BuildSqlCommandException("The keyed set operation has no prepared key columns; prepare the command before rendering it.");
+        if (leftKeyColumns.Length != rightKeyColumns.Length)
+            throw new NotSupportedException(
+                $"The {operation} set operation requires both sides to produce the same number of key columns (left: {leftKeyColumns.Length}, right: {rightKeyColumns.Length}).");
+
+        var orderBySql = BuildKeyedOrderBy(cmd, leftItems, payloadNames);
+
+        _ctx.ColumnsProvider.PushSourceScope();
+        try
+        {
+            string? withClause = null;
+            string? maxRecursionStmt = null;
+            var ctes = _ctx.SuppressCtes ? null : cmd.Ctes;
+            if (ctes is { Count: > 0 })
+                withClause = SqlSourceRenderer.MakeWithClause(in _ctx, ctes, out maxRecursionStmt);
+
+            if (!_ctx.ParamMode && _ctx.Capture is not null)
+            {
+                // The envelope assembles branch SQL verbatim inside a larger statement, so the
+                // capture's fragment offsets cannot describe the whole statement; drop the capture
+                // (the parameter list and SQL text are unaffected) instead of templating wrongly.
+                _ctx.Capture.NotifyUnresolved();
+            }
+
+            var leftClone = CloneKeyedBranch(cmd, leftKeyColumns, includePayload: true, side: 0, clearPresentation: true);
+            var leftSql = KeyedBranchBuilder(leftClone).MakeSelect(leftClone);
+
+            string? rightSql;
+            if (operation == UnionType.UnionBy)
+            {
+                var rightClone = CloneKeyedBranch(right, rightKeyColumns, includePayload: true, side: 1, clearPresentation: false);
+                rightSql = KeyedBranchBuilder(rightClone).MakeSelect(rightClone);
+            }
+            else
+            {
+                var rightKeysClone = CloneKeyedBranch(right, rightKeyColumns, includePayload: false, side: null, clearPresentation: false);
+                rightSql = KeyedBranchBuilder(rightKeysClone).MakeSelect(rightKeysClone);
+            }
+
+            if (_ctx.ParamMode)
+                return null;
+
+            var alias = RegisterKeyedAlias(cmd);
+            var sb = StringBuilderPool.Shared.Get();
+            try
+            {
+                if (withClause is not null)
+                    sb.Append(withClause);
+
+                sb.Append(Kw("select "));
+                if (cmd.Tag is { Length: > 0 } tag)
+                    sb.Append(MakeTagComment(tag)).Append(' ');
+                if (cmd.IsDistinct)
+                    sb.Append(Kw("distinct "));
+
+                string? topStmt = null;
+                var pageApplied = cmd.Paging.IsTop
+                    && _ctx.Dialect.MakeTop(cmd.Paging.Limit, cmd.Paging.HasWithTies, out topStmt, _ctx.KeywordCase);
+                if (pageApplied && !string.IsNullOrEmpty(topStmt))
+                    sb.Append(topStmt).Append(' ');
+
+                for (var i = 0; i < payloadNames.Length; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    sb.Append(_ctx.Dialect.MakeColumnReference(payloadNames[i]));
+                    // The branches force property-name aliases, so without this the envelope would
+                    // expose e.g. "Id" where a consumer derived source (which re-derives the column
+                    // from the mapped physical name, case-insensitively) references `id` — rejected
+                    // by PostgreSQL/ClickHouse against the quoted/case-sensitive output (#510).
+                    if (!string.Equals(outputNames[i], payloadNames[i], StringComparison.Ordinal))
+                        sb.Append(_ctx.Dialect.MakeColumnAlias(outputNames[i], _ctx.KeywordCase));
+                }
+
+                sb.Append(SqlText.NewLine).Append(Kw(" from ("));
+
+                if (operation == UnionType.UnionBy)
+                {
+                    var unionAlias = RegisterKeyedAlias(cmd);
+                    AppendKeyedRank(sb, leftKeyColumns, orderSide: true);
+                    sb.Append(SqlText.NewLine).Append(Kw("from ("))
+                        .Append(leftSql).Append(SqlText.NewLine).Append(Kw(" union all ")).Append(SqlText.NewLine)
+                        .Append(rightSql).Append(')')
+                        .Append(_ctx.Dialect.MakeTableAlias(unionAlias, _ctx.KeywordCase));
+                }
+                else if (SqlSourceRenderer.IsClickHouseDialect(_ctx.Dialect))
+                {
+                    // ClickHouse decorrelates a correlated EXISTS into a join on equality, which
+                    // drops NULL-key matches (NULL = NULL is not true there). The null-safe
+                    // equality exists only as the JOIN ON spaceship (<=>), so the ClickHouse
+                    // envelope joins explicitly and filters on the right-side marker column.
+                    var leftAlias = RegisterKeyedAlias(cmd);
+                    var rightAlias = RegisterKeyedAlias(right);
+                    var rightKeysAlias = RegisterKeyedAlias(right);
+                    AppendKeyedRankJoined(sb, leftAlias, payloadNames, leftKeyColumns);
+                    sb.Append(SqlText.NewLine).Append(Kw("from (")).Append(leftSql).Append(')')
+                        .Append(_ctx.Dialect.MakeTableAlias(leftAlias, _ctx.KeywordCase));
+                    sb.Append(SqlText.NewLine).Append(Kw("global any left join ("));
+                    sb.Append(Kw("select "));
+                    for (var i = 0; i < leftKeyColumns.Length; i++)
+                    {
+                        if (i > 0) sb.Append(", ");
+                        sb.Append(_ctx.Dialect.MakeColumnReference($"__nextorm_k{i}"));
+                    }
+
+                    sb.Append(", 1").Append(_ctx.Dialect.MakeColumnAlias("__nextorm_m", _ctx.KeywordCase));
+                    sb.Append(SqlText.NewLine).Append(Kw("from (")).Append(rightSql).Append(')')
+                        .Append(_ctx.Dialect.MakeTableAlias(rightKeysAlias, _ctx.KeywordCase));
+                    sb.Append(')').Append(_ctx.Dialect.MakeTableAlias(rightAlias, _ctx.KeywordCase));
+                    sb.Append(SqlText.NewLine).Append(Kw("on "));
+                    AppendKeyedNullSafeJoinEquality(sb, leftAlias, rightAlias, leftKeyColumns.Length);
+                    sb.Append(SqlText.NewLine).Append(Kw("where "))
+                        .Append(rightAlias).Append('.')
+                        .Append(_ctx.Dialect.MakeColumnReference("__nextorm_m"))
+                        .Append(operation == UnionType.IntersectBy ? " = 1" : " = 0");
+                }
+                else
+                {
+                    var leftAlias = RegisterKeyedAlias(cmd);
+                    var rightAlias = RegisterKeyedAlias(right);
+                    AppendKeyedRank(sb, leftKeyColumns, orderSide: false);
+                    sb.Append(SqlText.NewLine).Append(Kw("from (")).Append(leftSql).Append(')')
+                        .Append(_ctx.Dialect.MakeTableAlias(leftAlias, _ctx.KeywordCase));
+                    sb.Append(SqlText.NewLine).Append(Kw(operation == UnionType.IntersectBy ? " where exists (" : " where not exists ("));
+                    sb.Append(Kw("select 1")).Append(SqlText.NewLine).Append(Kw("from (")).Append(rightSql).Append(')')
+                        .Append(_ctx.Dialect.MakeTableAlias(rightAlias, _ctx.KeywordCase));
+                    sb.Append(SqlText.NewLine).Append(Kw("where "));
+                    AppendKeyedNullSafeEquality(sb, leftAlias, rightAlias, leftKeyColumns.Length);
+                    sb.Append(')');
+                }
+
+                sb.Append(')').Append(_ctx.Dialect.MakeTableAlias(alias, _ctx.KeywordCase));
+                sb.Append(SqlText.NewLine).Append(Kw(" where ")).Append(alias).Append('.')
+                    .Append(_ctx.Dialect.MakeColumnReference(rnName)).Append(" = 1");
+
+                if (orderBySql is not null)
+                    sb.Append(SqlText.NewLine).Append(Kw(" order by ")).Append(orderBySql);
+                else if (!pageApplied && _ctx.Dialect.GetPagingOrderBy(cmd) is { } pagingOrderBy)
+                    sb.Append(SqlText.NewLine).Append(Kw(" order by ")).Append(pagingOrderBy);
+
+                if (!pageApplied && !cmd.Paging.IsEmpty)
+                {
+                    sb.Append(SqlText.NewLine);
+                    _ctx.Dialect.MakePage(cmd.Paging, sb, _ctx.KeywordCase);
+                }
+
+                if (maxRecursionStmt is not null)
+                    sb.Append(' ').Append(maxRecursionStmt);
+
+                return sb.ToString();
+            }
+            finally
+            {
+                StringBuilderPool.Shared.Return(sb);
+            }
+        }
+        finally
+        {
+            _ctx.ColumnsProvider.PopSourceScope();
+        }
+    }
+
+    /// <summary>
+    /// Allocates an envelope table alias paired with a <see cref="IColumnsProvider"/> registration:
+    /// alias indices and provider registrations share one global assignment order, so an unpaired
+    /// <c>GetNextAlias</c> would shift every later source's alias and break enclosing-query
+    /// references (for example an outer ORDER BY over a derived keyed result) (#510).
+    /// </summary>
+    private string RegisterKeyedAlias(QueryCommand source)
+    {
+        _ctx.ColumnsProvider.Add(source, false);
+        return _ctx.AliasProvider!.GetNextAlias(new FromExpression(source.EntityType ?? typeof(object)));
+    }
+
+    private void AppendKeyedRank(StringBuilder sb, SelectExpression[] keyColumns, bool orderSide)
+    {
+        sb.Append(Kw("select *")).Append(", ").Append("row_number()").Append(Kw(" over ("))
+            .Append(Kw("partition by "));
+        for (var i = 0; i < keyColumns.Length; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            sb.Append(_ctx.Dialect.MakeColumnReference($"__nextorm_k{i}"));
+        }
+
+        sb.Append(Kw(" order by "));
+        if (orderSide)
+        {
+            sb.Append(_ctx.Dialect.MakeColumnReference("__nextorm_side")).Append(", ");
+        }
+
+        for (var i = 0; i < keyColumns.Length; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            sb.Append(_ctx.Dialect.MakeColumnReference($"__nextorm_k{i}"));
+        }
+
+        sb.Append(')').Append(_ctx.Dialect.MakeColumnAlias("__nextorm_rn", _ctx.KeywordCase));
+    }
+
+    private void AppendKeyedNullSafeEquality(StringBuilder sb, string leftAlias, string rightAlias, int keyCount)
+    {
+        for (var i = 0; i < keyCount; i++)
+        {
+            if (i > 0) sb.Append(Kw(" and "));
+            var keyName = $"__nextorm_k{i}";
+            var rightRef = rightAlias + "." + _ctx.Dialect.MakeColumnReference(keyName);
+            var leftRef = leftAlias + "." + _ctx.Dialect.MakeColumnReference(keyName);
+            sb.Append('(').Append(rightRef).Append(" = ").Append(leftRef).Append(')')
+                .Append(Kw(" or (")).Append(rightRef).Append(Kw(" is null and ")).Append(leftRef).Append(Kw(" is null)"));
+        }
+    }
+
+    /// <summary>
+    /// ClickHouse joined-envelope rank select: the left payload and key columns qualified by the
+    /// left derived alias (a join cannot use <c>select *</c> without also exposing the right
+    /// keys under the same synthetic names), ranked exactly as <see cref="AppendKeyedRank"/>
+    /// ranks the EXISTS envelope's left operand.
+    /// </summary>
+    private void AppendKeyedRankJoined(StringBuilder sb, string leftAlias, string[] payloadNames, SelectExpression[] keyColumns)
+    {
+        sb.Append(Kw("select "));
+        for (var i = 0; i < payloadNames.Length; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            sb.Append(leftAlias).Append('.').Append(_ctx.Dialect.MakeColumnReference(payloadNames[i]));
+        }
+
+        for (var i = 0; i < keyColumns.Length; i++)
+            sb.Append(", ").Append(leftAlias).Append('.').Append(_ctx.Dialect.MakeColumnReference($"__nextorm_k{i}"));
+
+        sb.Append(", ").Append("row_number()").Append(Kw(" over ("))
+            .Append(Kw("partition by "));
+        for (var i = 0; i < keyColumns.Length; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            sb.Append(leftAlias).Append('.').Append(_ctx.Dialect.MakeColumnReference($"__nextorm_k{i}"));
+        }
+
+        sb.Append(Kw(" order by "));
+        for (var i = 0; i < keyColumns.Length; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            sb.Append(leftAlias).Append('.').Append(_ctx.Dialect.MakeColumnReference($"__nextorm_k{i}"));
+        }
+
+        sb.Append(')').Append(_ctx.Dialect.MakeColumnAlias("__nextorm_rn", _ctx.KeywordCase));
+    }
+
+    /// <summary>
+    /// ClickHouse null-safe key equality for the joined envelope's <c>ON</c> clause: the
+    /// spaceship (<c>&lt;=&gt;</c>) operator, which ClickHouse restricts to JOIN ON and which
+    /// matches NULL keys to NULL keys row-wise for every key column.
+    /// </summary>
+    private void AppendKeyedNullSafeJoinEquality(StringBuilder sb, string leftAlias, string rightAlias, int keyCount)
+    {
+        for (var i = 0; i < keyCount; i++)
+        {
+            if (i > 0) sb.Append(Kw(" and "));
+            var keyName = $"__nextorm_k{i}";
+            sb.Append(rightAlias).Append('.').Append(_ctx.Dialect.MakeColumnReference(keyName))
+                .Append(" <=> ").Append(leftAlias).Append('.')
+                .Append(_ctx.Dialect.MakeColumnReference(keyName));
+        }
+    }
+
+    private SqlBuilder KeyedBranchBuilder(QueryCommand branch)
+        => new(_ctx with
+        {
+            ForceProjectionAliases = true,
+            RenderExplicitUnionDistinct = true,
+            SuppressCtes = true,
+            QueryProvider = branch.OuterRegistry is not null || branch.ReferencedQueries is { Count: > 0 }
+                ? branch.RootRegistry
+                : _ctx.QueryProvider,
+        });
+
+    /// <summary>
+    /// Clones one envelope branch so its rendered select list carries the payload columns (exactly
+    /// the aliases the outer envelope selects), the key columns under synthetic names and, for the
+    /// union envelope, the side literal. The combined query's own presentation (sorting/paging on
+    /// the left node) is dropped from the left clone because the envelope re-applies it outside;
+    /// an operand's own sorting/paging stays inside its branch, as in flat set-operation rendering.
+    /// </summary>
+    private static QueryCommand CloneKeyedBranch(
+        QueryCommand source, SelectExpression[] keyColumns, bool includePayload, int? side, bool clearPresentation)
+    {
+        var clone = (QueryCommand)source.Clone();
+        clone.ClearUnion();
+        clone.IgnoreColumns = source.IgnoreColumns;
+        if (clearPresentation)
+        {
+            clone.SetSorting(null);
+            clone.Paging = default;
+        }
+
+        var items = new List<SelectExpression>();
+        if (includePayload)
+        {
+            var payload = source.SelectList!;
+            for (var i = 0; i < payload.Length; i++)
+            {
+                var copy = payload[i].Copy();
+                copy.PropertyName = payload[i].PropertyName ?? payload[i].OutputName;
+                copy.Index = items.Count;
+                items.Add(copy);
+            }
+        }
+
+        for (var i = 0; i < keyColumns.Length; i++)
+        {
+            var copy = keyColumns[i].Copy();
+            copy.PropertyName = $"__nextorm_k{i}";
+            copy.OutputName = null;
+            copy.Index = items.Count;
+            items.Add(copy);
+        }
+
+        if (side is { } sideValue)
+        {
+            items.Add(new SelectExpression(typeof(int))
+            {
+                Index = items.Count,
+                PropertyName = "__nextorm_side",
+                Expression = Expression.Constant(sideValue),
+            });
+        }
+
+        clone.SetSelectList(items.ToArray());
+        return clone;
+    }
+
+    /// <summary>
+    /// The output name a consumer derived source expects for a keyed-envelope payload column:
+    /// the mapped physical name when it differs from the property name only by case (the normal
+    /// derived-source rendering emits it unaliased, so consumers reference it verbatim), and the
+    /// property name otherwise (the aliased case). Computed columns keep their property name.
+    /// </summary>
+    private string GetKeyedOutputName(SelectExpression item, string payloadName)
+    {
+        string? physical = item.PhysicalColumnName;
+        // A derived pass-through item (the scalar wrapper a whole-element operation before a keyed
+        // one is wrapped in, or a From(...) source shape) already carries the identifier its
+        // consumer derived source will reference; the envelope must expose that same name (#510).
+        if (string.IsNullOrEmpty(physical) && item.IsProjectionOutputReference
+            && !string.IsNullOrEmpty(item.OutputName))
+            physical = item.OutputName;
+        if (string.IsNullOrEmpty(physical) && item.RangeColumnRole == RangeColumnRole.None)
+        {
+            var body = item.Expression;
+            if (body is LambdaExpression lambda)
+                body = lambda.Body;
+            if (body is UnaryExpression { NodeType: ExpressionType.Convert } convert)
+                body = convert.Operand;
+            if (body is MemberExpression member && member.Expression is ParameterExpression parameter)
+            {
+                var columnName = member.Member.GetPropertyColumnName(
+                    _ctx.NamingConvention, parameter.Type, _ctx.MappingVariant, _ctx.MetadataProvider);
+                if (!string.IsNullOrEmpty(columnName))
+                    physical = columnName;
+            }
+            else if (body is MemberExpression anyMember)
+            {
+                var columnName = anyMember.Member.GetPropertyColumnName(
+                    _ctx.NamingConvention, anyMember.Expression?.Type, _ctx.MappingVariant, _ctx.MetadataProvider);
+                if (!string.IsNullOrEmpty(columnName))
+                    physical = columnName;
+            }
+            else if (item.PropertyInfo is { } propertyInfo)
+            {
+                var columnName = propertyInfo.GetPropertyColumnName(
+                    _ctx.NamingConvention, propertyInfo.DeclaringType, _ctx.MappingVariant, _ctx.MetadataProvider);
+                if (!string.IsNullOrEmpty(columnName))
+                    physical = columnName;
+            }
+        }
+
+        return physical is not null
+            && string.Equals(physical, payloadName, StringComparison.OrdinalIgnoreCase)
+                ? physical
+                : payloadName;
+    }
+
+    private string? BuildKeyedOrderBy(QueryCommand cmd, SelectExpression[] leftItems, string[] payloadNames)
+    {
+        var sorting = cmd.Sorting;
+        if (sorting is null || sorting.Length == 0)
+            return null;
+
+        var parts = new string[sorting.Length];
+        for (var i = 0; i < sorting.Length; i++)
+        {
+            ref readonly var sort = ref sorting[i];
+            if (sort.Comparison != SortComparison.Default || sort.NullsPosition != NullsPosition.Default)
+                throw new NotSupportedException(
+                    "ORDER BY with a non-default comparison or NULL placement cannot be combined with a keyed set operation; wrap the keyed result in a derived source (From(...)) to order it that way.");
+
+            int ordinal;
+            if (sort.ColumnIndex is { } columnIndex)
+            {
+                ordinal = columnIndex;
+            }
+            else
+            {
+                var prepared = sort.PreparedExpression
+                    ?? throw new NotSupportedException(
+                        "A keyed set operation ORDER BY must reference a projected column by member or ordinal; wrap the keyed result in a derived source (From(...)) for computed ordering.");
+                var body = prepared is LambdaExpression lambda ? lambda.Body : prepared;
+                if (body is UnaryExpression { NodeType: ExpressionType.Convert, Type: var convertedType } convert
+                    && convertedType == typeof(object))
+                    body = convert.Operand;
+
+                if (body is ParameterExpression && payloadNames.Length == 1)
+                {
+                    // Identity ordering over a single-column (scalar) result: ORDER BY the only payload column.
+                    parts[i] = "1" + (sort.Direction == OrderDirection.Desc ? Kw(" desc") : string.Empty);
+                    continue;
+                }
+
+                if (body is not MemberExpression member)
+                    throw new NotSupportedException(
+                        "A keyed set operation ORDER BY must reference a projected column by member or ordinal; wrap the keyed result in a derived source (From(...)) for computed ordering.");
+
+                ordinal = -1;
+                for (var j = 0; j < leftItems.Length; j++)
+                {
+                    if (string.Equals(leftItems[j].PropertyName, member.Member.Name, StringComparison.Ordinal))
+                    {
+                        ordinal = j + 1;
+                        break;
+                    }
+                }
+
+                if (ordinal < 0)
+                    throw new NotSupportedException(
+                        $"The ORDER BY member '{member.Member.Name}' is not a projected column of the keyed set operation; wrap the keyed result in a derived source (From(...)) to order by it.");
+            }
+
+            if (ordinal < 1 || ordinal > payloadNames.Length)
+                throw new NotSupportedException(
+                    $"The ORDER BY ordinal {ordinal} is out of range for the keyed set operation result ({payloadNames.Length} columns).");
+
+            parts[i] = ordinal + (sort.Direction == OrderDirection.Desc ? Kw(" desc") : string.Empty);
+        }
+
+        return string.Join(", ", parts);
+    }
+
+    private static bool IsKeyedSyntheticName(string name, string rnName, string sideName)
+    {
+        if (string.Equals(name, rnName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, sideName, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        const string prefix = "__nextorm_k";
+        return name.Length > prefix.Length
+            && name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(name.AsSpan(prefix.Length), out _);
     }
 
     /// <summary>
