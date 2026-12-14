@@ -210,6 +210,8 @@
   items:
     - name: Обзор
       href: migrations/index.md
+    - name: Генерация миграций через dotnet-тул
+      href: migrations/dotnet-tool.md
     - name: Ведение истории миграций
       href: migrations/migration-history.md
     - name: Обнаружение моделей для офлайн-миграций

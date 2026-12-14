@@ -4,7 +4,9 @@ Use `MigrationModels.Discover` to select models from assemblies that you explici
 includes closed, non-abstract classes and closed interfaces directly marked with `[Table]` or
 `[SqlTable]`, plus any types you explicitly register in the call. It does not automatically scan
 referenced assemblies or include unannotated types. Discovery needs no query or cache warm-up.
-See [Schema migrations from C# models](index.md) for the overall workflow.
+See [Schema migrations from C# models](index.md) for the overall workflow. `MigrationModels`
+lives in the `nextorm.migrations.design` package — reference it with `PrivateAssets=all` in the
+project that generates migrations.
 
 ```csharp
 using NextORM.Core;

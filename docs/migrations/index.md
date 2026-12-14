@@ -40,7 +40,7 @@ the last step, where the schema difference is rendered as SQL.
    It does not read the database, so it cannot know whether a table has rows or what values a
    backfill should use.
 4. **Receive the artifacts.** The result is a `(Version, Sql, Snapshot)` tuple, or `null` when
-   the target schema matches the snapshot. Your code writes the artifacts as a versioned pair —
+   the target schema matches the snapshot. Your code — or the dotnet tool below — writes the artifacts as a versioned pair —
    `00002_add_remark.sql` and `00002_add_remark.snapshot.json` — and keeps both files together in
    source control. An empty history starts at version 1 with an Initial migration.
 5. **Review, then apply with goose.** Read the SQL before you commit and apply it; generated SQL
@@ -67,6 +67,29 @@ names, credentials, and connection strings stay out of the generation step. Serv
 their goose driver and connection from the `GOOSE_DRIVER` and `GOOSE_DBSTRING` environment
 variables; keep credentials out of the migration history.
 
+### How providers render the DDL
+
+The dialect classes you use at runtime (`SqliteDialect`, `PostgresDialect`, and so on) render
+query SQL. Migration DDL does not go through them. Each provider package instead contains its own
+migration engine behind its public `*MigrationHistory` entry point:
+
+1. **Projection.** The provider reads the same entity metadata your `DataContextBuilder` produces,
+   then maps each property to a storage type and quotes identifiers in its own syntax — for
+   example `"public"."stock"` in PostgreSQL, `` `stock` `` in MySQL and MariaDB, and
+   `[dbo].[stock]` in SQL Server.
+2. **Diff.** The provider compares the projected schema with the latest snapshot, in its own JSON
+   format, and chooses the statements for the change (create, add, or — with `removeObjects: true`
+   — drop), including its refusals.
+3. **Rendering.** Statement templates are provider code, so engine specifics differ: ClickHouse
+   scripts carry `-- +goose NO TRANSACTION`, SQLite cannot alter columns in place so its manual
+   transitions rebuild tables, and MariaDB reuses the MySQL engine with MariaDB-specific
+   rendering and snapshots.
+
+Because projection, diff, and rendering live in the provider, a model change produces the same
+logical migration everywhere, but the SQL text — and a few supported transitions — depend on the
+provider. Per-provider commands and limits are in
+[Generate migration history](migration-history.md).
+
 ### What the generator refuses
 
 Because generation is offline, the generator refuses transitions that need data knowledge or a
@@ -81,6 +104,14 @@ For these cases, write a manual goose migration, bring the data in line first, a
 model and snapshot as described in [Discover models for offline migrations](model-migrations.md).
 Removals are the opposite default: pass `removeObjects: true` with the remaining models in a
 separate call, and review the data-loss warning above each drop.
+
+### Let the dotnet tool write the pair for you
+
+Skip the program: implement `IMigrationDesignTimeFactory` once in your application assembly, and
+the [`nextorm-migrate` dotnet tool](dotnet-tool.md) loads it, calls the provider generator with
+your own mapping options, writes the versioned pair, and verifies in CI with `--check` that the
+committed history matches the model. Installation, commands, and exit codes are in
+[Generate migrations with the dotnet tool](dotnet-tool.md).
 
 ## Examples: change the model, get the next DDL
 
