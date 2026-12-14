@@ -263,4 +263,69 @@ public class T240BuilderConstructionTests
         second.ArrayJoins.Should().NotBeNull().And.HaveCount(1);
         extended.ArrayJoins.Should().NotBeNull().And.HaveCount(2);
     }
+
+    // ---- (g) command options: forwarded to clones/commands, reset on the copy only ---------------------
+
+    [Fact]
+    public void Projection_InheritsOptionsAndOnlyResetsTheModifiedBranch()
+    {
+        using var ctx = NewContext();
+        var parent = ctx.From<SimpleEntity>(o => o.WithTableHint("nolock").WithIndex(IndexHintKind.Force, "ix_simple"));
+        var configured = parent
+            .WithTablesInScopeHint("rowlock")
+            .WithTag("t240")
+            .WithCommandTimeout(42)
+            .WithQuotedIdentifiers();
+
+        var cleared = configured.WithTag(null).WithCommandTimeout(0).WithQuotedIdentifiers(false);
+        var command = configured.Where(x => x.Id > 0).Select(x => x.Id);
+
+        // The parent keeps only the source hints it started with; the tag/timeout/quote chain clones.
+        parent.TableHints.Should().Equal("nolock");
+        parent.TablesInScopeHints.Should().BeNull();
+        parent.Tag.Should().BeNull();
+        parent.CommandTimeout.Should().BeNull();
+        parent.QuoteIdentifiers.Should().BeNull();
+
+        command.TableHints.Should().Equal("nolock");
+        command.IndexHints.Should().Equal("ix_simple");
+        command.IndexHintKind.Should().Be(IndexHintKind.Force);
+        command.TablesInScopeHints.Should().Equal("rowlock");
+        command.Tag.Should().Be("t240");
+        command.CommandTimeout.Should().Be(42);
+        command.QuoteIdentifiers.Should().Be(true);
+
+        cleared.Tag.Should().BeNull();
+        cleared.CommandTimeout.Should().BeNull();
+        cleared.TablesInScopeHints.Should().Equal("rowlock");
+        cleared.QuoteIdentifiers.Should().Be(false);
+    }
+
+    [Fact]
+    public void CopyProjectionIndependentStateTo_DefaultValues_OverwritePopulatedDestination()
+    {
+        using var ctx = NewContext();
+        var source = ctx.From<SimpleEntity>();
+        var destination = ctx.From<SimpleEntity>(o => o.WithTableHint("nolock").WithIndex(IndexHintKind.Force, "ix_simple"))
+            .WithTablesInScopeHint("rowlock")
+            .WithTag("populated")
+            .WithCommandTimeout(99)
+            .WithQuotedIdentifiers(false)
+            .WithKeywordCase(KeywordCase.Upper);
+
+        destination.Tag.Should().Be("populated");
+
+        source.CopyProjectionIndependentStateTo(destination);
+
+        // The copy writes every field unconditionally, so a default-valued source resets the
+        // destination instead of leaving its stale options in place.
+        destination.TableHints.Should().BeNull();
+        destination.IndexHints.Should().BeNull();
+        destination.IndexHintKind.Should().Be(IndexHintKind.Use);
+        destination.TablesInScopeHints.Should().BeNull();
+        destination.Tag.Should().BeNull();
+        destination.CommandTimeout.Should().BeNull();
+        destination.QuoteIdentifiers.Should().BeNull();
+        destination.KeywordCase.Should().BeNull();
+    }
 }

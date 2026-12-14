@@ -43,6 +43,11 @@ internal static class CollectionSlotRecognizer
         Expression<Func<TEntity, TResult>> projection,
         IDataContext dataProvider)
     {
+        // Only constructor arguments and member assignments can contain slots.
+        // Avoid materializing the parameter collection for scalar projections.
+        if (projection.Body is not (NewExpression or MemberInitExpression))
+            return null;
+
         var root = projection.Parameters[0];
         var state = default(RecognitionState);
 

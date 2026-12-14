@@ -266,8 +266,7 @@ internal static class NativeProjectionRoute
     /// parameter is the authoritative source — the same resolution the filter probe uses.
     /// </summary>
     private static Type? ResolveEntityType(QueryCommand command)
-        => command.EntityType
-            ?? (command.ProjectionExpression is { Parameters: { Count: > 0 } parameters } ? parameters[0].Type : null);
+        => command.EntityType ?? LambdaParameterReader.FirstType(command.ProjectionExpression);
 
     /// <summary>
     /// Whether the command is the one shared by the <c>Any</c>/<c>Count</c>/<c>All</c> terminals. The
@@ -365,7 +364,7 @@ internal static class NativeProjectionRoute
     /// </summary>
     private static bool HasPlainProjectionCore(QueryCommand command, bool preparedBatchRead, bool allowDeferredBatchSource)
         => command.ProjectionExpression is not null
-            && (command.EntityType is not null || command.ProjectionExpression.Parameters.Count > 0)
+            && ResolveEntityType(command) is not null
             && !command.IsDistinct
             && !command.Final
             && command.SampleRatio is null

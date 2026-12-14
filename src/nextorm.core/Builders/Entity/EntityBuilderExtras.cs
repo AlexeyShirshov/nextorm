@@ -55,3 +55,33 @@ internal sealed class EntityBuilderExtras<TEntity>
     /// <summary>The raw table expression override.</summary>
     public string? TableExpression;
 }
+
+/// <summary>The rare SQL hints and per-command overrides of an <see cref="EntityBuilder{TEntity}"/>.</summary>
+/// <remarks>Immutable and shared by clones; setters copy-on-write with <c>with</c>. <c>null</c> or <see cref="Empty"/> on a builder means all defaults.</remarks>
+internal sealed record EntityBuilderHintsAndOverrides
+{
+    /// <summary>The all-defaults instance; setters start from it instead of allocating a throwaway.</summary>
+    public static readonly EntityBuilderHintsAndOverrides Empty = new();
+    /// <summary>Table-level hints applied to the primary physical table (for example SQL Server <c>nolock</c>).</summary>
+    public IReadOnlyList<string>? TableHints { get; init; }
+    /// <summary>Index-hint index names applied to the primary physical table, or <c>null</c> when there are none.</summary>
+    public IReadOnlyList<string>? IndexHints { get; init; }
+    /// <summary>The intent of <see cref="IndexHints"/> (<c>USE</c>, <c>FORCE</c> or <c>IGNORE</c>).</summary>
+    public IndexHintKind IndexHintKind { get; init; }
+    /// <summary>Hints applied to every physical table in the command's scope, or <c>null</c> when there are none.</summary>
+    public IReadOnlyList<string>? TablesInScopeHints { get; init; }
+    /// <summary>Per-query override of identifier quoting (<c>null</c> inherits the context default).</summary>
+    public bool? QuoteIdentifiers { get; init; }
+    /// <summary>Per-query override of the naming convention (<c>null</c> inherits the context default).</summary>
+    public INamingConvention? NamingConvention { get; init; }
+    /// <summary>Per-query override of the SQL keyword case (<c>null</c> inherits the context default).</summary>
+    public KeywordCase? KeywordCase { get; init; }
+    /// <summary>Query tag rendered as a block comment (<c>/* tag */</c>) right after <c>SELECT</c>; <c>null</c> means no tag.</summary>
+    public string? Tag { get; init; }
+    /// <summary>Per-query override of the command timeout in seconds (<c>null</c> inherits the context default).</summary>
+    public int? CommandTimeout { get; init; }
+    /// <summary>Whether any join-carried option (all but <see cref="Tag"/>/<see cref="CommandTimeout"/>) is set.</summary>
+    public bool HasJoinOptions => TableHints is not null || IndexHints is not null || IndexHintKind != default
+        || TablesInScopeHints is not null || QuoteIdentifiers is not null || NamingConvention is not null
+        || KeywordCase is not null;
+}

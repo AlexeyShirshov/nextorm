@@ -4821,8 +4821,7 @@ public partial class QueryCommand
         }
         else if (cmd._from?.ColumnShape is null)
         {
-            var mainType = cmd._srcType
-                ?? (cmd._exp?.Parameters is { Count: > 0 } parameters ? parameters[0].Type : null);
+            var mainType = cmd._srcType ?? LambdaParameterReader.FirstType(cmd._exp);
             if (HasApplicableFilters(MainFilterEntityType(mainType), commandScope, dataContext))
                 return true;
         }
@@ -4900,8 +4899,7 @@ public partial class QueryCommand
         {
             // A fresh command carries no source type before preparation: the entity type is the main
             // expression's first parameter (mirrors PrepareCommand's srcType resolution).
-            var mainType = shape.EntityType
-                ?? (shape.Exp?.Parameters is { Count: > 0 } parameters ? parameters[0].Type : null);
+            var mainType = shape.EntityType ?? LambdaParameterReader.FirstType(shape.Exp);
             if (HasApplicableFilters(MainFilterEntityType(mainType), commandScope, dataContext))
                 return true;
         }

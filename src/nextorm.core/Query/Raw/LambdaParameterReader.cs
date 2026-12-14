@@ -11,6 +11,16 @@ internal sealed class LambdaParameterReader : ExpressionVisitor
     private ParameterExpression? _parameter;
     private int _count;
 
+    internal static Type? FirstType(LambdaExpression? lambda)
+    {
+        if (lambda is null)
+            return null;
+
+        // Preserve the first declared parameter for multi-parameter projections.
+        return Single(lambda)?.Type
+            ?? (lambda.Parameters.Count > 0 ? lambda.Parameters[0].Type : null);
+    }
+
     internal static ParameterExpression? Single(LambdaExpression lambda)
     {
         // A parameter body would be indistinguishable from a declaration in Visit.

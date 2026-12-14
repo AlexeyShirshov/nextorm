@@ -30,6 +30,8 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </summary>
     protected readonly IDataContext? _dataProvider;
     private EntityBuilderExtras<TEntity>? _extras;
+    // Shared by clones; null means defaults.
+    private EntityBuilderHintsAndOverrides? _hintsAndOverrides;
     private QueryCommand? _query;
     private Expression<Func<TEntity, bool>>? _condition;
     private QueryFilterScope _filterScope = QueryFilterScope.None;
@@ -658,39 +660,111 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <summary>The <c>ARRAY JOIN</c> kind (plain or <c>LEFT</c>) shared by <see cref="ArrayJoins"/>.</summary>
     internal ArrayJoinKind ArrayJoinKind { get => _arrayJoinKind; set => _arrayJoinKind = value; }
     /// <summary>Table-level hints applied to the primary physical table (for example SQL Server <c>nolock</c>).</summary>
-    internal IReadOnlyList<string>? TableHints { get; set; }
+    internal IReadOnlyList<string>? TableHints
+    {
+        get => _hintsAndOverrides?.TableHints;
+        set
+        {
+            if (!ReferenceEquals(_hintsAndOverrides?.TableHints, value))
+                _hintsAndOverrides = (_hintsAndOverrides ?? EntityBuilderHintsAndOverrides.Empty) with { TableHints = value };
+        }
+    }
     /// <summary>Index-hint index names applied to the primary physical table, or <c>null</c> when there are none.</summary>
-    internal IReadOnlyList<string>? IndexHints { get; set; }
+    internal IReadOnlyList<string>? IndexHints
+    {
+        get => _hintsAndOverrides?.IndexHints;
+        set
+        {
+            if (!ReferenceEquals(_hintsAndOverrides?.IndexHints, value))
+                _hintsAndOverrides = (_hintsAndOverrides ?? EntityBuilderHintsAndOverrides.Empty) with { IndexHints = value };
+        }
+    }
     /// <summary>The intent of <see cref="IndexHints"/> (<c>USE</c>, <c>FORCE</c> or <c>IGNORE</c>).</summary>
-    internal IndexHintKind IndexHintKind { get; set; }
+    internal IndexHintKind IndexHintKind
+    {
+        get => _hintsAndOverrides?.IndexHintKind ?? default;
+        set
+        {
+            if ((_hintsAndOverrides?.IndexHintKind ?? default) != value)
+                _hintsAndOverrides = (_hintsAndOverrides ?? EntityBuilderHintsAndOverrides.Empty) with { IndexHintKind = value };
+        }
+    }
     /// <summary>Hints applied to every physical table in the command's scope, or <c>null</c> when there are none.</summary>
-    internal IReadOnlyList<string>? TablesInScopeHints { get; set; }
+    internal IReadOnlyList<string>? TablesInScopeHints
+    {
+        get => _hintsAndOverrides?.TablesInScopeHints;
+        set
+        {
+            if (!ReferenceEquals(_hintsAndOverrides?.TablesInScopeHints, value))
+                _hintsAndOverrides = (_hintsAndOverrides ?? EntityBuilderHintsAndOverrides.Empty) with { TablesInScopeHints = value };
+        }
+    }
     /// <summary>
     /// Per-query override of identifier quoting (<c>null</c> inherits the context default). Set through
     /// <see cref="WithQuotedIdentifiers"/>.
     /// </summary>
-    internal bool? QuoteIdentifiers { get; set; }
+    internal bool? QuoteIdentifiers
+    {
+        get => _hintsAndOverrides?.QuoteIdentifiers;
+        set
+        {
+            if (_hintsAndOverrides?.QuoteIdentifiers != value)
+                _hintsAndOverrides = (_hintsAndOverrides ?? EntityBuilderHintsAndOverrides.Empty) with { QuoteIdentifiers = value };
+        }
+    }
     /// <summary>
     /// Per-query override of the naming convention for auto-derived table/column names (<c>null</c>
     /// inherits the context default). Set through <see cref="WithNamingConvention"/>.
     /// </summary>
-    internal INamingConvention? NamingConvention { get; set; }
+    internal INamingConvention? NamingConvention
+    {
+        get => _hintsAndOverrides?.NamingConvention;
+        set
+        {
+            if (!ReferenceEquals(_hintsAndOverrides?.NamingConvention, value))
+                _hintsAndOverrides = (_hintsAndOverrides ?? EntityBuilderHintsAndOverrides.Empty) with { NamingConvention = value };
+        }
+    }
     /// <summary>
     /// Per-query override of the SQL keyword case (<c>null</c> inherits the context default). Set
     /// through <see cref="WithKeywordCase"/>.
     /// </summary>
-    internal KeywordCase? KeywordCase { get; set; }
+    internal KeywordCase? KeywordCase
+    {
+        get => _hintsAndOverrides?.KeywordCase;
+        set
+        {
+            if (_hintsAndOverrides?.KeywordCase != value)
+                _hintsAndOverrides = (_hintsAndOverrides ?? EntityBuilderHintsAndOverrides.Empty) with { KeywordCase = value };
+        }
+    }
     /// <summary>
     /// Query tag rendered as a block comment (<c>/* tag */</c>) right after <c>SELECT</c>. Set through
     /// <see cref="WithTag"/>; <c>null</c> means no tag.
     /// </summary>
-    internal string? Tag { get; set; }
+    internal string? Tag
+    {
+        get => _hintsAndOverrides?.Tag;
+        set
+        {
+            if (!ReferenceEquals(_hintsAndOverrides?.Tag, value))
+                _hintsAndOverrides = (_hintsAndOverrides ?? EntityBuilderHintsAndOverrides.Empty) with { Tag = value };
+        }
+    }
     /// <summary>
     /// Per-query override of the command timeout in seconds (<c>null</c> inherits the context
     /// default). A value of zero or less means the provider default. Set through
     /// <see cref="WithCommandTimeout"/>.
     /// </summary>
-    internal int? CommandTimeout { get; set; }
+    internal int? CommandTimeout
+    {
+        get => _hintsAndOverrides?.CommandTimeout;
+        set
+        {
+            if (_hintsAndOverrides?.CommandTimeout != value)
+                _hintsAndOverrides = (_hintsAndOverrides ?? EntityBuilderHintsAndOverrides.Empty) with { CommandTimeout = value };
+        }
+    }
     internal string? Table { get => _table; set => _table = value; }
     /// <summary>
     /// Explicit FROM source, used for table-valued functions (and any other source that is neither a
@@ -3550,16 +3624,21 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         dst._filterScope = _filterScope;
         dst._mappingVariant = _mappingVariant;
         dst._having = _having;
-        dst._arrayJoins = _arrayJoins is null ? null : [.. _arrayJoins];
-        dst._windows = _windows;
-        dst._arrayJoinKind = _arrayJoinKind;
         dst._sourceEntityType = _sourceEntityType;
         dst._bindArrayJoinElement = _bindArrayJoinElement;
-        dst._loadSpecs = _loadSpecs;
-        dst._joinIntos = _joinIntos;
         dst._joins = _joins is null ? null : [.. _joins];
         dst._eagerLoadMode = _eagerLoadMode;
         dst.SourceQueryOptions = SourceQueryOptions;
+
+        // Skip extras-only state when neither side has extras.
+        if (_extras is not null || dst._extras is not null)
+        {
+            dst._arrayJoins = _arrayJoins is null ? null : [.. _arrayJoins];
+            dst._windows = _windows;
+            dst._arrayJoinKind = _arrayJoinKind;
+            dst._loadSpecs = _loadSpecs;
+            dst._joinIntos = _joinIntos;
+        }
     }
     /// <summary>
     /// Copies every piece of query state whose type does not depend on the projection parameter, so it
@@ -3578,15 +3657,27 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         dst._group = _group;
         dst._table = _table;
         dst._from = _from;
+        dst.IsDistinct = IsDistinct;
+        dst.GroupingType = GroupingType;
+        dst.GroupingSets = GroupingSets;
+        dst.GroupByWithTotals = GroupByWithTotals;
+        dst.IsFinal = IsFinal;
+        dst.SampleRatio = SampleRatio;
+        dst.SampleOffset = SampleOffset;
+        dst.Ctes = Ctes;
+        dst._collectionSlotShape = _collectionSlotShape;
+        dst._mappingVariant = _mappingVariant;
+        dst._hintsAndOverrides = _hintsAndOverrides;
+
+        // Skip extras-only state when neither side has extras.
+        if (_extras is null && dst._extras is null)
+            return;
+
         dst._tableNameOverride = _tableNameOverride;
         dst._schemaOverride = _schemaOverride;
         dst._databaseOverride = _databaseOverride;
         dst._serverOverride = _serverOverride;
         dst._tableExpression = _tableExpression;
-        dst.IsDistinct = IsDistinct;
-        dst.GroupingType = GroupingType;
-        dst.GroupingSets = GroupingSets;
-        dst.GroupByWithTotals = GroupByWithTotals;
         dst.LimitByClause = LimitByClause;
         dst.DistinctOnClause = DistinctOnClause;
         // The component state is immutable by convention: WithComponent copies before it writes, so a
@@ -3596,26 +3687,11 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         dst.TemporalClause = TemporalClause;
         dst.RowLockClause = RowLockClause;
         dst.SourceLockClause = SourceLockClause;
-        dst.IsFinal = IsFinal;
-        dst.SampleRatio = SampleRatio;
-        dst.SampleOffset = SampleOffset;
         // The SettingsList setter already defensive-copies (and maps null to null); passing the list
         // straight in replaces the previous [.. _settings] + setter copy with a single copy.
         dst.SettingsList = _settings;
         dst.PreWhereCondition = _preWhere;
-        dst.TableHints = TableHints;
-        dst.IndexHints = IndexHints;
-        dst.IndexHintKind = IndexHintKind;
-        dst.TablesInScopeHints = TablesInScopeHints;
         dst._subQueryHint = _subQueryHint;
-        dst.QuoteIdentifiers = QuoteIdentifiers;
-        dst.NamingConvention = NamingConvention;
-        dst.KeywordCase = KeywordCase;
-        dst.Tag = Tag;
-        dst.CommandTimeout = CommandTimeout;
-        dst.Ctes = Ctes;
-        dst._collectionSlotShape = _collectionSlotShape;
-        dst._mappingVariant = _mappingVariant;
     }
     /// <summary>
     /// Creates a typed copy of this raw-source builder with <paramref name="binding"/> attached to the
@@ -4843,6 +4919,22 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         return rooted;
     }
 
+    /// <summary>Carries join options onto <paramref name="target"/>, keeping its Tag/CommandTimeout (not join-carried).</summary>
+    private void CopyHintsAndOverridesToJoined<TOther>(EntityBuilder<TOther> target)
+    {
+        if (_hintsAndOverrides is null && target._hintsAndOverrides is null)
+            return;
+
+        var source = _hintsAndOverrides ?? EntityBuilderHintsAndOverrides.Empty;
+        var existing = target._hintsAndOverrides ?? EntityBuilderHintsAndOverrides.Empty;
+        if (ReferenceEquals(source.Tag, existing.Tag) && source.CommandTimeout == existing.CommandTimeout)
+            target._hintsAndOverrides = _hintsAndOverrides;
+        else if (!source.HasJoinOptions && existing.Tag is null && existing.CommandTimeout is null)
+            target._hintsAndOverrides = null;
+        else
+            target._hintsAndOverrides = source with { Tag = existing.Tag, CommandTimeout = existing.CommandTimeout };
+    }
+
     /// <summary>
     /// Copies the query state a join builder carries onto <paramref name="target"/>, which may have a
     /// different projection type. Shared by the positional <see cref="CreateJoined{TJoinEntity}"/> and
@@ -4860,30 +4952,29 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         target.GroupingType = GroupingType;
         target.GroupingSets = GroupingSets;
         target.GroupByWithTotals = GroupByWithTotals;
+        target.IsFinal = IsFinal;
+        target.SampleRatio = SampleRatio;
+        target.SampleOffset = SampleOffset;
+        target.Ctes = Ctes;
+        target.SourceFrom = SourceFrom;
+        target.FilterScope = _filterScope;
+        target.MappingVariant = _mappingVariant;
+        CopyHintsAndOverridesToJoined(target);
+
+        // Skip extras-only state when neither side has extras.
+        if (_extras is null && target._extras is null)
+            return;
+
         target.LimitByClause = LimitByClause;
         target.DistinctOnClause = DistinctOnClause;
         target.TableSampleClause = TableSampleClause;
         target.TemporalClause = TemporalClause;
         target.RowLockClause = RowLockClause;
         target.SourceLockClause = SourceLockClause;
-        target.IsFinal = IsFinal;
-        target.SampleRatio = SampleRatio;
-        target.SampleOffset = SampleOffset;
         target.SettingsList = SettingsList;
         target.PreWhereCondition = PreWhereCondition;
         target.ArrayJoins = ArrayJoins;
         target.ArrayJoinKind = ArrayJoinKind;
-        target.TableHints = TableHints;
-        target.IndexHints = IndexHints;
-        target.IndexHintKind = IndexHintKind;
-        target.TablesInScopeHints = TablesInScopeHints;
-        target.Ctes = Ctes;
-        target.QuoteIdentifiers = QuoteIdentifiers;
-        target.NamingConvention = NamingConvention;
-        target.KeywordCase = KeywordCase;
-        target.SourceFrom = SourceFrom;
-        target.FilterScope = _filterScope;
-        target.MappingVariant = _mappingVariant;
 
         if (query is null)
         {
