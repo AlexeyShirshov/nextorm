@@ -7,7 +7,7 @@
 Команда инструмента — `dotnet-nextorm scaffold`. Установка и первый запрос описаны в руководстве
 [Генерация моделей из существующей базы данных](../getting-started/05-existing-database.md).
 Внутренний проект `Nextorm.Scaffolding` находится в
-[репозитории `nextorm.extensions`](https://github.com/AlexeyShirshov/nextorm.extensions). Офлайн-миграции из модели описаны на странице [Ведение истории миграций](../migrations/migration-history.md).
+[репозитории `nextorm.extensions`](https://github.com/AlexeyShirshov/nextorm.extensions). Офлайн-миграции из модели описаны на странице [Миграции схемы из C# моделей](../migrations/index.md).
 
 ## Поддерживаемые базы данных
 

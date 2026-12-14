@@ -7,7 +7,7 @@ Version `1.0.0` requires glibc 2.38 or later.
 Run it with `dotnet-nextorm scaffold`. For installation and a first query, see
 [Generate models from an existing database](../getting-started/05-existing-database.md).
 The internal `Nextorm.Scaffolding` project lives in the
-[`nextorm.extensions` repository](https://github.com/AlexeyShirshov/nextorm.extensions). For offline migrations generated from the model, see [Generate migration history](../migrations/migration-history.md).
+[`nextorm.extensions` repository](https://github.com/AlexeyShirshov/nextorm.extensions). For offline migrations generated from the model, see [Schema migrations from C# models](../migrations/index.md).
 
 ## Database coverage
 

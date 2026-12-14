@@ -1,33 +1,33 @@
-# Discover models for offline migrations
+# Advanced migration scenarios
 
-Use `MigrationModels.Discover` to select models from assemblies that you explicitly provide. It
-includes closed, non-abstract classes and closed interfaces directly marked with `[Table]` or
-`[SqlTable]`, plus any types you explicitly register in the call. It does not automatically scan
-referenced assemblies or include unannotated types. Discovery needs no query or cache warm-up.
-See [Schema migrations from C# models](index.md) for the overall workflow. `MigrationModels`
-lives in the `nextorm.migrations.design` package — reference it with `PrivateAssets=all` in the
-project that generates migrations.
+When a model change is not a plain addition or removal, the generator refuses to emit it because
+the safe SQL depends on your existing data and rules. This page shows how to complete those
+changes as manual migrations: column type changes, nullability tightening, required columns on
+populated tables, ambiguous renames, explicit foreign keys, and bucket (sharded) layouts. Ordinary
+generation — initial migrations, added tables
+and nullable columns, explicit removals — is covered in
+[Schema migrations from C# models](index.md), which explains why migrations come from the model
+and how generation fits together with goose.
 
-```csharp
-using NextORM.Core;
-using NextORM.Sqlite;
+Find the diagnostic you get in the table. Each row links to the manual procedure for that change.
+Every procedure repeats the same snapshot discipline: write the manual SQL under the next version,
+bring the data in line, then resync the snapshot so the next generation returns `null`.
 
-var models = MigrationModels.Discover([typeof(Order).Assembly], typeof(ImportLog));
-var next = SqliteMigrationHistory.Generate(
-    applicationMappingOptions, migrationDirectory, snapshotDirectory, false, models);
-```
+| Generator refuses or needs an explicit mode | Manual route |
+|---|---|
+| Adding a required column to a populated table | [Backfill, then set `NOT NULL`](#add-a-required-column-to-a-populated-postgresql-table) |
+| Changing an existing column's type | [Convert with your own rule](#convert-an-existing-postgresql-text-column-to-integer) |
+| Making a nullable column `NOT NULL` | [Fill `NULL` values first](#make-an-existing-postgresql-text-column-not-null) |
+| Renaming a column looks like drop + add | [Edit the generated SQL to `RENAME`](#review-an-ambiguous-column-rename) |
+| Adding a foreign key to an existing column | [Rebuild, or opt in explicitly](#add-a-foreign-key-to-an-existing-sqlite-column) |
+| Bucket (sharded) model | [Generate for a variant or a shared Initial](#generate-a-migration-for-one-postgresql-bucket) |
 
-Here `Order` is an annotated model and `ImportLog` is a model you include explicitly. Supply the
-same `DataContextBuilder` mapping options that your application uses: the provider resolves table and
-column names and converter storage types from that configuration. Use the corresponding migration
-history generator for PostgreSQL, SQL Server, MySQL, MariaDB, or ClickHouse.
-
-Keep both history directories for the same migration set. Generation reads local history, not the
-database. If the effective schema is unchanged, the generator returns `null` without rewriting
-history. Otherwise save the returned goose SQL and snapshot as a matching pair. Discovery does not
-add support for sharded models or new schema transitions. For trimmed applications, use an explicit
-type list rather than assembly scanning.
-
+On this page, pass model types explicitly, as in the basic workflow: supply the same
+`DataContextBuilder` mapping options your application uses, because the provider resolves table and
+column names and converter storage types from that configuration, and pass the full model list for
+the migration set. Keep both history directories for the same set: generation reads local history,
+not the database. If the effective schema is unchanged, the generator returns `null` without
+rewriting history; otherwise save the returned goose SQL and snapshot as a matching pair.
 ## Generate a migration for one PostgreSQL bucket
 
 For a `SchemaPerBucket` mapping, call `GenerateForVariant` with the explicit bucket variant and
@@ -510,3 +510,76 @@ an explicit diagnostic naming the table-suffix placement; it is never silently m
 non-bucket table. `GenerateForVariant` with a bucket variant and
 `GenerateMixedBucketUpgrade` (a `main` model plus a suffixed bucket model) follow the same
 rules as the other providers.
+
+## Write your own generator program instead
+
+The tool covers ordinary generation. Write your own small console program when you need a
+generator entry point the tool does not expose — explicit foreign-key opt-ins, bucket variants
+and shared bucket Initial migrations, or empty-table generation — or when your pipeline already
+runs a custom generator.
+
+Reference the provider package (here `Nextorm.Postgres`) and call its generator directly. Pass the
+same mapping options your application uses and the complete model list, then write the returned
+pair yourself:
+
+```csharp
+using NextORM.Core;
+using NextORM.Postgres;
+
+var options = new DataContextBuilder().UsePostgres();
+var models = new[] { typeof(Order), typeof(Customer) };
+var removeObjects = args.Contains("--remove-objects");
+
+var next = PostgresMigrationHistory.Generate(
+    options, "migrations/postgres", "snapshots/postgres", removeObjects, models);
+if (next is null)
+{
+    Console.WriteLine("No schema changes.");
+    return;
+}
+
+var (version, sql, snapshot) = next.Value;
+var stem = version == 1 ? "00001_initial" : $"{version:D5}_migration";
+Directory.CreateDirectory("migrations/postgres");
+Directory.CreateDirectory("snapshots/postgres");
+File.WriteAllText($"migrations/postgres/{stem}.sql", sql);
+File.WriteAllText($"snapshots/postgres/{stem}.snapshot.json", snapshot);
+Console.WriteLine($"Generated version {version}: review the SQL, then apply it with goose.");
+```
+
+Build and run the program like any console app; pass `--remove-objects` in a separate run when the
+change is a removal.
+
+Why discover models by hand at all? In your own program you are the tool: if one assembly contains
+exactly the migration set's models — a dedicated models project, say — scanning it with
+`MigrationModels.Discover` (from the `nextorm.migrations.design` package) saves you maintaining a
+type list that duplicates the assembly contents, and the list cannot drift when models are added.
+That is the whole benefit, and it is narrow: discovery scans only the assemblies you pass,
+includes every annotated type in them, and needs reflection metadata that trimmed applications
+may not preserve. When an assembly mixes several migration sets, or the set is small, pass the
+types explicitly instead — the dotnet tool's factory always does. The
+[snippet below](#discover-models-from-an-assembly-optional)
+shows the call.
+
+## Discover models from an assembly (optional)
+
+If you generate migrations from your own console program or a custom tool instead of the
+`nextorm-migrate` dotnet tool, and one assembly contains exactly the models of the migration set,
+`MigrationModels` (in the `nextorm.migrations.design` package, referenced with `PrivateAssets=all`)
+can select them instead of a hand-maintained type list:
+
+```csharp
+using NextORM.Core;
+using NextORM.Sqlite;
+
+var models = MigrationModels.Discover([typeof(Order).Assembly], typeof(ImportLog));
+var next = SqliteMigrationHistory.Generate(
+    applicationMappingOptions, migrationDirectory, snapshotDirectory, false, models);
+```
+
+Discovery includes closed, non-abstract classes and closed interfaces directly marked with
+`[Table]` or `[SqlTable]`, plus any types you list explicitly. It does not scan referenced
+assemblies or include unannotated types. When one assembly contains models from several migration
+sets, pass the types explicitly instead — and prefer an explicit list in trimmed applications,
+where assembly scanning may not see every type. For a complete console program skeleton, see
+[Write your own generator program instead](#write-your-own-generator-program-instead).

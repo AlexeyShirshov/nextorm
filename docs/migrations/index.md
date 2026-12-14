@@ -23,14 +23,15 @@ generator reserves their versions in the history and continues from the last gen
 
 ## How generation works
 
-Generation is a pipeline from C# types to a goose SQL file. A database dialect appears only in
-the last step, where the schema difference is rendered as SQL.
+Generation is a pipeline from C# types to a goose SQL file. The provider's dialect supplies the
+column-type map and identifier quoting, and its migration engine renders the schema difference
+as SQL.
 
-1. **Collect the models.** Pass every target entity type explicitly, or pass assemblies to
-   `MigrationModels.Discover` as shown in
-   [Discover models for offline migrations](model-migrations.md). Discovery returns the annotated
-   types in those assemblies plus the types you list explicitly; it does not scan dependent
-   assemblies.
+1. **Collect the models.** Pass every target entity type explicitly — from your own program, or
+   from the design-time factory the dotnet tool loads. The list is the complete migration set;
+   generation assumes nothing about models you did not pass. In your own program you can
+   alternatively let `MigrationModels.Discover` select the annotated types from an assembly that
+   contains exactly the set — see [Advanced migration scenarios](model-migrations.md).
 2. **Project the target schema.** Each model is projected through the same `DataContextBuilder`
    mapping options your application uses at runtime: physical table and column names, keys,
    nullability, and the storage type *after* value conversion. A `long` property with a converter
@@ -45,7 +46,7 @@ the last step, where the schema difference is rendered as SQL.
    source control. An empty history starts at version 1 with an Initial migration.
 5. **Review, then apply with goose.** Read the SQL before you commit and apply it; generated SQL
    is editable text. Apply the committed files separately with `goose up`, using the command for
-   your provider from [Generate migration history](migration-history.md).
+   your provider from [Apply the migration with goose](#apply-the-migration-with-goose) below.
 
 Run the generator whenever models or mappings change, before you apply the migration. Running it
 again with an unchanged model returns `null` and writes nothing, which confirms that the history
@@ -89,8 +90,8 @@ behind its public `*MigrationHistory` entry point:
 
 Because projection, diff, and rendering live in the provider, a model change produces the same
 logical migration everywhere, but the SQL text — and a few supported transitions — depend on the
-provider. Per-provider commands and limits are in
-[Generate migration history](migration-history.md).
+provider. Per-provider limits are summarized in the refusal list below; the goose commands are
+in [Apply the migration with goose](#apply-the-migration-with-goose).
 
 The dialect keeps two type maps with different jobs: `MakeTypeName` names types in query casts,
 while `MakeColumnType` names column storage types for DDL. Where they disagree it is about
@@ -101,7 +102,8 @@ both, so a cast cannot lose scale against the column type.
 ### What the generator refuses
 
 Because generation is offline, the generator refuses transitions that need data knowledge or a
-human decision, and reports the table and column in the diagnostic instead of guessing:
+human decision, and reports the table and column in the diagnostic rather than choosing a rule
+for you:
 
 - adding a required column to a populated table without a value for existing rows;
 - changing the type of an existing column;
@@ -109,17 +111,151 @@ human decision, and reports the table and column in the diagnostic instead of gu
 - adding a foreign key to an existing column (except through the explicit opt-in APIs).
 
 For these cases, write a manual goose migration, bring the data in line first, and then update the
-model and snapshot as described in [Discover models for offline migrations](model-migrations.md).
+model and snapshot as described in [Advanced migration scenarios](model-migrations.md).
 Removals are the opposite default: pass `removeObjects: true` with the remaining models in a
 separate call, and review the data-loss warning above each drop.
 
-### Let the dotnet tool write the pair for you
+## Generate migrations with the dotnet tool
 
-Skip the program: implement `IMigrationDesignTimeFactory` once in your application assembly, and
-the [`nextorm-migrate` dotnet tool](dotnet-tool.md) loads it, calls the provider generator with
-your own mapping options, writes the versioned pair, and verifies in CI with `--check` that the
-committed history matches the model. Installation, commands, and exit codes are in
-[Generate migrations with the dotnet tool](dotnet-tool.md).
+Use the `nextorm-migrate` dotnet tool to generate the next migration without writing a program in
+your project. The provider generators are library APIs: they return the SQL and snapshot in memory,
+and your code writes the files. Every project ends up repeating the same small program — call
+`Generate`, handle the unchanged case, create the directories, and write the versioned pair. The
+tool replaces that program: it loads a design-time factory from your built assembly, calls the
+provider generator with your application's own mapping options, and writes the pair for you.
+
+The tool does not apply migrations and does not connect to a database. You still review the
+generated SQL and apply it with goose, as described in the architecture above.
+
+### Why use the tool
+
+- **One setup instead of a program per project.** Without the tool, each project carries a console
+  program (or a `dotnet run` snippet) that duplicates directory creation, version naming, and pair
+  writing for its provider.
+- **Your real mapping options.** A generic tool cannot reconstruct your `DataContextBuilder` —
+  fluent mappings, converters, naming conventions, and sharding topology live in your code. The
+  factory pattern closes that gap: your assembly supplies the exact options your data context
+  uses, so the generated DDL cannot silently diverge from the runtime mapping.
+- **A CI gate for drift.** `--check` generates in memory, writes nothing, and exits with code 2
+  when the model differs from the latest snapshot. CI fails when someone changes models without
+  committing the generated migration pair.
+
+### Install the tool
+
+Install the tool globally:
+
+```shell
+dotnet tool install --global nextorm.migrations.tool
+```
+
+Use a tool version from the same release train as your provider packages. To update later, run:
+
+```shell
+dotnet tool update --global nextorm.migrations.tool
+```
+
+### Add the design-time factory
+
+Reference the design-time API package with `PrivateAssets=all`, so it stays out of the runtime
+application:
+
+```xml
+<PackageReference Include="nextorm.migrations.design" PrivateAssets="all" />
+```
+
+Implement `IMigrationDesignTimeFactory` once, in the project that owns the models. The factory is
+a public class with a parameterless constructor; it returns the mapping options, the complete
+target model list, and the provider settings:
+
+```csharp
+using NextORM.Core;
+using NextORM.Postgres;
+
+public sealed class MigrationsDesignTime : IMigrationDesignTimeFactory
+{
+    public MigrationDesignTime CreateMigrationDesignTime() => new(
+        MakeOptions(),
+        [typeof(Order), typeof(Customer)],
+        new MigrationToolSettings(
+            MigrationProviderKind.Postgres, "migrations/postgres", "snapshots/postgres"));
+
+    private static DataContextBuilder MakeOptions() => new DataContextBuilder().UsePostgres();
+}
+```
+
+Build the project so the tool can load the resulting assembly. Relative directories in the
+settings are resolved from the working directory you run the tool in.
+
+### Run the tool
+
+Run the tool against the built application assembly:
+
+```shell
+nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesignTime
+```
+
+The following options control the run:
+
+| Option | Meaning |
+|---|---|
+| `--assembly <path>` | Built assembly that contains the factory type. Required. |
+| `--factory <type>` | Full factory type name, including its namespace. Required. |
+| `--check` | Write nothing; exit with code 2 when schema changes are pending. |
+| `--help` | Print the usage line. |
+
+The tool completes in this order:
+
+1. Loads the assembly and resolves its dependencies next to it.
+2. Creates the factory instance and reads the design-time settings.
+3. Creates the migration and snapshot directories when they do not exist.
+4. Calls the provider generator selected in the settings, with removals when `RemoveObjects` is set.
+5. Writes the pair as `00001_initial.sql` + `00001_initial.snapshot.json` for version 1, or
+   `NNNNN_migration.sql` + `NNNNN_migration.snapshot.json` for later versions — or reports
+   `No schema changes` and writes nothing when the model matches the latest snapshot.
+
+Exit codes let scripts branch on the outcome:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | A migration pair was written, or the model matches the latest snapshot. |
+| 1 | The run failed: bad arguments, a missing assembly or factory, or a generator diagnostic. Read the message on stderr before retrying. |
+| 2 | `--check` only: schema changes are pending and no files were written. |
+
+In CI, run the check after building your application, so a model change without a committed
+migration fails the build:
+
+```shell
+nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesignTime --check
+```
+
+### Apply the migration with goose
+
+The tool writes files; goose applies them. Run the command for your provider from the solution directory:
+
+| Provider | Command |
+|---|---|
+| SQLite | `goose -dir migrations/sqlite sqlite3 inventory.db up` |
+| PostgreSQL | `goose -dir migrations/postgres postgres "$GOOSE_DBSTRING" up` |
+| MySQL | `goose -dir migrations/mysql mysql "$GOOSE_DBSTRING" up` |
+| MariaDB | `goose -dir migrations/mariadb mysql "$GOOSE_DBSTRING" up` |
+| SQL Server | `goose -dir migrations/sqlserver mssql "$GOOSE_DBSTRING" up` |
+| ClickHouse | `goose -dir migrations/clickhouse clickhouse "$GOOSE_DBSTRING" up` |
+
+For SQL Server, set `GOOSE_DBSTRING` to a `sqlserver://…?database=…` DSN with the TLS settings your
+server requires; for ClickHouse, to `clickhouse://host:9000/database`, and create the database
+first. Keep credentials out of the migration history.
+
+### Know the limits
+
+The tool calls ordinary `Generate` for the provider in its settings, including removals when the
+factory sets `RemoveObjects: true`. It does not expose the specialized generator entry points:
+bucket variants and shared bucket Initial migrations, explicit foreign-key opt-ins, and
+empty-table generation still call the provider APIs from your own code. See
+[Write your own generator program instead](model-migrations.md#write-your-own-generator-program-instead)
+in Advanced migration scenarios for a complete console program and those workflows.
+
+The tool loads a built assembly; it does not build your project for you. Build first, then run the
+tool, and review the generated SQL before you commit the pair and apply it with goose.
 
 ## Examples: change the model, get the next DDL
 
@@ -148,8 +284,7 @@ CREATE TABLE "main"."inventory" (
 ```
 
 Write the pair as `00001_initial.sql` and `00001_initial.snapshot.json`, review the SQL, and apply
-it with `goose -dir migrations/sqlite sqlite3 inventory.db up`. Full provider commands are in
-[Generate migration history](migration-history.md).
+it with `goose -dir migrations/sqlite sqlite3 inventory.db up`.
 
 ### Add an entity
 
@@ -211,9 +346,7 @@ the other providers follow the same shape with their own SQL.
 Drop the property from the model — or omit the entity from the model list — and generate with
 `removeObjects: true`, passing only the remaining models. The generated SQL drops the column or
 table behind a data-loss warning. Review the warning and back up your data before you save the
-pair and apply it. See
-[Remove a managed SQLite table or column](migration-history.md#remove-a-managed-sqlite-table-or-column)
-for the step-by-step form.
+pair and apply it.
 
 ### Rename a field
 

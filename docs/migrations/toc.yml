@@ -1,8 +1,4 @@
 - name: Overview
   href: index.md
-- name: Generate migrations with the dotnet tool
-  href: dotnet-tool.md
-- name: Generate migration history
-  href: migration-history.md
-- name: Discover models for offline migrations
+- name: Advanced migration scenarios
   href: model-migrations.md
