@@ -189,9 +189,9 @@ nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrati
 
 Скопируйте только `tmp/snapshots/sqlite/00001_initial.snapshot.json` в `snapshots/sqlite/00004_migration.snapshot.json`. Не применяйте временный Initial SQL. Верните исходные каталоги в фабрике и повторите сборку и генерацию: результат — `No schema changes`. Зафиксируйте модель, ручной SQL и новый снимок. Для таблиц с зависимостями см. [подробный сценарий SQLite](model-migrations.md#добавить-обязательную-колонку-в-заполненную-таблицу-sqlite).
 
-### Удалите поле или сущность
+### Удалите поле
 
-**Удаление колонки.** Уберите свойство `Remark` из `Inventory`:
+Уберите свойство `Remark` из `Inventory`:
 
 ```csharp
 [Table("inventory")]
@@ -199,7 +199,6 @@ public sealed class Inventory
 {
     [Column("quantity")]
     public int Quantity { get; set; }
-
 }
 ```
 
@@ -229,7 +228,11 @@ nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrati
 ALTER TABLE "main"."inventory" DROP COLUMN "remark";
 ```
 
-**Удаление таблицы.** Как отдельную альтернативу оставьте `Inventory` с `Remark` без изменений, удалите `AuditEntry` из набора миграций (можно также удалить класс, если он больше не нужен). В фабрике оставьте только `Inventory`:
+Тул создаёт `migrations/sqlite/00004_migration.sql` и `snapshots/sqlite/00004_migration.snapshot.json`. Удаление необратимо для данных: проверьте предупреждение, зависимости и резервную копию перед применением через Goose. Верните `removeObjects` в `false` после завершения.
+
+### Удалите сущность
+
+Это отдельный пример, который начинается с состояния после миграции версии 3, независимо от примера удаления поля. Удалите сущность `AuditEntry`, добавленную в разделе «Добавьте сущность», из списка моделей фабрики. Ей соответствует таблица `audit_log`. Сам класс можно удалить, если он больше не нужен. Модель `Inventory` оставьте без изменений. В фабрике оставьте только `Inventory` и разрешите удаление объектов:
 
 ```csharp
 public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
@@ -255,7 +258,7 @@ nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrati
 DROP TABLE "main"."audit_log";
 ```
 
-В каждом варианте тул создаёт SQL и снимок версии 4. Удаление необратимо для данных: проверьте предупреждение, зависимости и резервную копию перед применением через Goose. Верните `removeObjects` в `false` после завершения.
+Тул создаёт `migrations/sqlite/00004_migration.sql` и `snapshots/sqlite/00004_migration.snapshot.json`. Удаление необратимо для данных: проверьте предупреждение, зависимости и резервную копию перед применением через Goose. Верните `removeObjects` в `false` после завершения.
 
 ### Переименуйте поле
 
