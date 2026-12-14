@@ -70,3 +70,33 @@
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
 NextORM.Core.MigrationModels
 static NextORM.Core.MigrationModels.Discover(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, params System.Type![]! explicitModels) -> System.Type![]!
+NextORM.Core.EntityMetadataCandidateBuilder
+NextORM.Core.EntityMetadataCandidateBuilder.DynamicColumnsStore.get -> NextORM.Core.IPropertyMetadata?
+NextORM.Core.EntityMetadataCandidateBuilder.EntityType.get -> System.Type!
+NextORM.Core.EntityMetadataCandidateBuilder.Filters.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IQueryFilterMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder.HasQueryFilter(System.Linq.Expressions.LambdaExpression! filter) -> NextORM.Core.EntityMetadataCandidateBuilder!
+NextORM.Core.EntityMetadataCandidateBuilder.HasQueryFilter(string? filterKey, System.Delegate? filter) -> NextORM.Core.EntityMetadataCandidateBuilder!
+NextORM.Core.EntityMetadataCandidateBuilder.HasQueryFilter(string? filterKey, System.Linq.Expressions.LambdaExpression? filter) -> NextORM.Core.EntityMetadataCandidateBuilder!
+NextORM.Core.EntityMetadataCandidateBuilder.Properties.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IPropertyMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder.Relationships.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IRelationshipMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder.Schema.get -> string?
+NextORM.Core.EntityMetadataCandidateBuilder.TableName.get -> string?
+NextORM.Core.EntityMetadataCandidateBuilder.WithSchema(string! schema) -> NextORM.Core.EntityMetadataCandidateBuilder!
+NextORM.Core.EntityMetadataCandidateBuilder.WithTableName(string! tableName) -> NextORM.Core.EntityMetadataCandidateBuilder!
+NextORM.Core.EntityMetadataCandidateBuilder<T>
+NextORM.Core.EntityMetadataCandidateBuilder<T>.DynamicColumnsStore.get -> NextORM.Core.IPropertyMetadata?
+NextORM.Core.EntityMetadataCandidateBuilder<T>.Filters.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IQueryFilterMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.HasQueryFilter(System.Func<NextORM.Core.EntityBuilder<T>!, NextORM.Core.IDataContext!, NextORM.Core.EntityBuilder<T>!>! filter) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.HasQueryFilter(System.Linq.Expressions.Expression<System.Func<T, NextORM.Core.IDataContext!, bool>!>! filter) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.HasQueryFilter(System.Linq.Expressions.Expression<System.Func<T, bool>!>! filter) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.HasQueryFilter(string! filterKey, System.Func<NextORM.Core.EntityBuilder<T>!, NextORM.Core.IDataContext!, NextORM.Core.EntityBuilder<T>!>? filter) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.HasQueryFilter(string! filterKey, System.Linq.Expressions.Expression<System.Func<T, NextORM.Core.IDataContext!, bool>!>? filter) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.Properties.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IPropertyMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.Relationships.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IRelationshipMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.Schema.get -> string?
+NextORM.Core.EntityMetadataCandidateBuilder<T>.TableName.get -> string?
+NextORM.Core.EntityMetadataCandidateBuilder<T>.WithSchema(string! schema) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.WithTableName(string! tableName) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataStartup
+static NextORM.Core.EntityMetadataStartup.Register(System.Action<NextORM.Core.EntityMetadataCandidateBuilder!>! configure) -> void
+static NextORM.Core.EntityMetadataStartup.Register<TEntity>(System.Action<NextORM.Core.EntityMetadataCandidateBuilder<TEntity>!>! configure) -> void

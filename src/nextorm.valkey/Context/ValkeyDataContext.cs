@@ -33,9 +33,16 @@ public sealed partial class ValkeyDataContext : IDataContext, IEagerLoadingCapab
     IEntityMetadata IContextEntityMetadata.ConfigureMetadata<TEntity>(Action<EntityMetadataBuilder<TEntity>> configure)
     {
         ThrowIfDisposed();
+        EntityMetadataStartup.NoteResolution(typeof(TEntity));
+        // Startup configuration edits the actual candidate before this context-local first
+        // publication; the per-entity local lock keeps competing configurations exactly-once.
+        using var publicationLock = EntityMetadataStartup.AcquirePublicationLock(typeof(TEntity), "local", MappingVariant.Default);
+        if (_mappings.TryGetValue(typeof(TEntity), out var existing))
+            return existing.Metadata;
+
         var builder = new EntityMetadataBuilder<TEntity>();
         configure(builder);
-        var mapping = new BoundValkeyMapping(builder.Build());
+        var mapping = new BoundValkeyMapping(EntityMetadataStartup.ApplyToCandidate(builder.Build(), typeof(TEntity)));
         return _mappings.GetOrAdd(typeof(TEntity), mapping).Metadata;
     }
 
