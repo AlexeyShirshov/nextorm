@@ -38,6 +38,31 @@ to `From<T>()` or `From<T>(cfg => …)` reuse it, so a new configuration delegat
 [`DataContextCache.Clear()`](xref:NextORM.Core.DataContextCache.Clear) removes the built mappings.
 See [Cache controls](../engine/03-plan-cache-and-reuse.md#cache-controls) for details.
 
+### Initialize metadata without a query or a database
+
+[`EntityMetadataModels`](xref:NextORM.Core.EntityMetadataModels) builds and publishes mappings before
+the first query, without creating a data context or connecting to a database. `Discover` selects the
+model scope — explicit types plus eligible types directly marked with `[Table]` or `[SqlTable]` in the
+supplied assemblies — and is the same scope contract migration model discovery uses:
+
+```csharp
+using NextORM.Core;
+
+var metadata = EntityMetadataModels.Initialize(
+    [typeof(Order).Assembly],
+    typeof(ImportLog));   // an explicit POCO needs no table attribute or registration
+```
+
+Assembly discovery includes closed interfaces and closed non-abstract classes and skips open generic,
+abstract and unannotated types. Explicit types are included regardless of attributes or the scanned
+assembly, and discovery never reads the metadata cache, so a type previously resolved with `From<T>()`
+does not become a discovered model. `Initialize` accepts model types directly, a `MappingVariant`, or
+your `DataContextBuilder` (with an optional explicit variant) to resolve with the application's
+provider and variant configuration. Existing published mappings (including fluent mappings),
+generated metadata and startup registrations apply exactly as in ordinary resolution; initialization
+does not extend cache lifetime. Discovery and reflective metadata building require preserved
+reflection metadata, so pass an explicit model list in trimmed or Native AOT applications.
+
 If a type has no registered metadata and you use it as a `FROM` source, NextORM throws
 [`BuildSqlCommandException`](xref:NextORM.Core.BuildSqlCommandException) and names the type.
 
