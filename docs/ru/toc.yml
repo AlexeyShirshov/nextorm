@@ -210,8 +210,20 @@
   items:
     - name: Обзор
       href: migrations/index.md
-    - name: Продвинутые сценарии миграций
+    - name: Быстрый старт
+      href: migrations/quickstart.md
+    - name: Повседневная разработка
+      href: migrations/daily.md
+    - name: Существующая база
+      href: migrations/existing.md
+    - name: Сложные сценарии миграций
       href: migrations/model-migrations.md
+    - name: Командная работа и CI/CD
+      href: migrations/deployment.md
+    - name: Провайдеры и шардинг
+      href: migrations/providers.md
+    - name: Справочник и диагностика
+      href: migrations/reference.md
 - name: Дополнительные темы
   items:
     - name: Глобальные фильтры запросов
