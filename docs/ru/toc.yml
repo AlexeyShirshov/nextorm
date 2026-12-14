@@ -206,6 +206,14 @@
   href: string-format-invariant-provider.md
 - name: Сравнения
   href: comparisons/
+- name: Схема и миграции
+  items:
+    - name: Обзор
+      href: migrations/index.md
+    - name: Ведение истории миграций
+      href: migrations/migration-history.md
+    - name: Обнаружение моделей для офлайн-миграций
+      href: migrations/model-migrations.md
 - name: Дополнительные темы
   items:
     - name: Глобальные фильтры запросов
@@ -216,16 +224,14 @@
       href: advanced/integration-efcore.md
     - name: Ограничения и что вне области
       href: advanced/limitations.md
-    - name: Провайдеры и параметры генерации
-      href: advanced/schema-scaffolding.md
-    - name: Обнаружение моделей для офлайн-миграций
-      href: advanced/model-migrations.md
     - name: "Расширяемость"
       href: advanced/extensibility.md
     - name: Пакет расширений (`nextorm.extensions`)
       href: advanced/extensions-package.md
     - name: Пакет метаданных OData (`nextorm.odata`)
       href: advanced/odata-metadata-package.md
+    - name: Провайдеры и параметры генерации
+      href: advanced/schema-scaffolding.md
     - name: Сгенерированный код и навигация в IDE
       href: advanced/generated-code.md
     - name: Краткий справочник API

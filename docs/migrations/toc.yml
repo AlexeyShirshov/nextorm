@@ -1,0 +1,6 @@
+- name: Overview
+  href: index.md
+- name: Generate migration history
+  href: migration-history.md
+- name: Discover models for offline migrations
+  href: model-migrations.md

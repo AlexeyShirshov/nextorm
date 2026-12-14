@@ -16,6 +16,8 @@
   href: string-format-invariant-provider.md
 - name: Comparisons
   href: comparisons/
+- name: Schema and migrations
+  href: migrations/
 - name: Advanced topics
   href: advanced/
 - name: Engine internals
