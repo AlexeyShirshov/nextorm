@@ -253,3 +253,45 @@ key and a link here). Product defects do not belong in this file.
   state (never `capture_output`/collect-then-write, never tail-only
   persistence); a buffered diagnostic series is discovery only and is
   never cited as run receipt evidence.
+
+## `s17-warning-selfcompare` - first S17 delta summary self-compared candidate vs candidate (S17, CHECK r1)
+
+- **Key:** `s17-warning-selfcompare`
+- **Symptom:** the first S17 v3 reconciliation summary
+  (`s17-v3-delta-summary-selfcompare-bug.md`) reported server
+  200 vs 200 (removed 0, new 0) and SQLite likewise flat against
+  itself, instead of the accepted S16 sets (server 205, SQLite 192).
+  The preserved candidate publish logs were correct; only the
+  comparison inputs were wrong.
+- **Root cause:** adapting the S16 reconcile script by global text
+  replacement (`s16-v3-...` -> `s17-v3-...` for candidate outputs)
+  also rewrote the `BASELINE_V3` input paths defined at the top of
+  the same script, so the baseline key set became the candidate key
+  set and the full-key delta degenerated to a self-comparison
+  (the S09 self-compare pattern recurring through script adaptation
+  rather than a fresh comparator).
+- **Effect on attempts/cycles:** evidence-collection only (no
+  product effect, no re-publish, counters unchanged
+  N=17/S17/r=1/n=1/3). The corrected named-set comparison on the
+  preserved raw logs shows the five removed
+  `BuildMultirangeConverter` keys (server 205 -> 200, SQLite flat
+  192); both summaries are preserved. CHECK r1 confirmed the
+  defect as non-blocking and fixed in evidence.
+- **Evidence pointers:** preserved buggy summary
+  `.pdca/issue-454-aot-warnings/rv1/s17-v3-delta-summary-selfcompare-bug.md:27-40`;
+  corrected summary and machine delta
+  `.pdca/issue-454-aot-warnings/rv1/s17-v3-delta-summary.md`
+  (server baseline 290 total / 205 Nextorm vs candidate 285 / 200)
+  and `s17-v3-delta.json`; CHECK report
+  `.pdca/issue-454-aot-warnings/rv1/check-s17-r1-not-accepted.md`
+  (finding `s17-warning-selfcompare`, confirmed, non-blocking).
+- **Prevention measure:** when adapting a prior step's reconcile or
+  measurement script, bind baseline and candidate paths by explicit
+  named variables (never one global rename over both), print the
+  resolved baseline/candidate source paths and totals in the run
+  log header, and sanity-check the first delta line against the
+  accepted basis numbers (baseline total must equal the accepted
+  set size) before recording any summary. A delta whose baseline
+  equals the candidate by construction is a packaging defect, not a
+  measurement result; preserved raw logs allow repair without
+  re-publication.
