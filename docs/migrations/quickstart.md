@@ -216,4 +216,6 @@ in Advanced migration scenarios for a complete console program and those workflo
 The tool loads a built assembly; it does not build your project for you. Build first, then run the
 tool, and review the generated SQL before you commit the pair and apply it with goose.
 
+---
 
+[← Previous: Overview](index.md) · [Next: Daily development →](daily.md)
