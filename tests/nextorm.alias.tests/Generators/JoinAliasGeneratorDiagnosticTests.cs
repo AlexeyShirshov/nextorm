@@ -928,6 +928,29 @@ public class JoinAliasGeneratorDiagnosticTests
         generated.Should().NotContain("Alias.SellerMarker");
     }
 
+    [Fact]
+    public void Generic_repository_helper_keeps_its_own_type_parameter_root()
+    {
+        // #521 made IRepository<TEntity> an IQueryable<TEntity> and added
+        // From<TEntity>(IDataContext, IRepository<TEntity>). In a legitimately generic helper the
+        // builder root is the helper's own T; the generator must keep that surface instead of
+        // mistaking it for the uninferred type parameter an error-typed argument can produce
+        // (IsUnboundGenericRoot) and dropping to syntax recovery, which cannot recover T here.
+        var source = RecoveryHeader() +
+            "public static class Cases\n{\n" +
+            "    public static void Run<T>(IDataContext ctx, IRepository<T> repo, EntityBuilder<Person> people)\n    {\n" +
+            "        _ = ctx.From(repo).WithAlias(Alias.Root)\n" +
+            "            .Join<Person>(people, (r, p) => r.Root.Id == p.Id, Alias.Seller);\n" +
+            "    }\n}\n";
+
+        var harness = RunSource(source);
+
+        harness.Run.Diagnostics.Should().NotContain(d => d.Id == "NORMGEN009");
+        var generated = string.Join("\n", harness.Run.GeneratedTrees.Select(static tree => tree.ToString()));
+        generated.Should().Contain("Alias.RootMarker");
+        generated.Should().Contain("AliasJoin_A1_Root_A2_Seller<T, TJoin>");
+    }
+
     private static HashSet<string> ReadGeneratorStringSet(string fieldName)
     {
         var field = GeneratorType.GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Static)

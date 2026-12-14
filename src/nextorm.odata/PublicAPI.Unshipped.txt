@@ -1,0 +1,13 @@
+#nullable enable
+NextORM.OData.ODataMetadataGenerator
+static NextORM.OData.ODataMetadataGenerator.Generate(string! namespaceName, params System.Type![]! entityTypes) -> string!
+NextORM.OData.ODataModelBuilder
+NextORM.OData.ODataModelBuilder.ContainerName.get -> string!
+NextORM.OData.ODataModelBuilder.EntityContainer(string! containerName) -> NextORM.OData.ODataModelBuilder!
+NextORM.OData.ODataModelBuilder.EntitySet(string! name, System.Type! entityType) -> NextORM.OData.ODataModelBuilder!
+NextORM.OData.ODataModelBuilder.Entity(System.Type! entityType, NextORM.Core.IEntityMetadata! metadata) -> NextORM.OData.ODataModelBuilder!
+NextORM.OData.ODataModelBuilder.Entity<T>() -> NextORM.OData.ODataModelBuilder!
+NextORM.OData.ODataModelBuilder.Entity<T>(System.Action<NextORM.Core.EntityMetadataBuilder<T>!>! configure) -> NextORM.OData.ODataModelBuilder!
+NextORM.OData.ODataModelBuilder.Generate() -> string!
+NextORM.OData.ODataModelBuilder.NamespaceName.get -> string!
+NextORM.OData.ODataModelBuilder.ODataModelBuilder(string! namespaceName) -> void

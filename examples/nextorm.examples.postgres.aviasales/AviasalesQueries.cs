@@ -22,7 +22,7 @@ public static class AviasalesQueries
     public static async Task<object> AircraftDelayChains(AviasalesRepositoryContext ctx, CancellationToken ct)
     {
         // CTE flight_delays (delay_minutes + LAG over the same partition).
-        var flightDelays = ctx.Timetable
+        var flightDelays = ctx.Timetable.Query()
             .Where(f => (f.Status == "Departed" || f.Status == "Arrived") && f.ActualDeparture != null)
             .Select(f => new
             {
@@ -81,7 +81,7 @@ public static class AviasalesQueries
     public static async Task<object> BusinessOccupancyMatrix(AviasalesRepositoryContext ctx, CancellationToken ct)
     {
         // CTE flight_business_capacity: COUNT(*) over the business seats per airplane.
-        var capacity = ctx.Seats
+        var capacity = ctx.Seats.Query()
             .Where(s => s.FareConditions == "Business")
             .SelectGroup(s => new BusinessCapacityRow
             {

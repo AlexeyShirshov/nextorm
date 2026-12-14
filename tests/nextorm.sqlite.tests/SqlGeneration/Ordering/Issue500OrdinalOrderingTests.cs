@@ -266,7 +266,7 @@ public class Issue500OrdinalOrderingTests
         using var ctx = SqliteTestContext.Create();
         var rows = new ProbeRepositories(ctx).Rows;
 
-        var sql = SqlOf(ctx, rows.OrderBy(x => x.Grp).ThenBy(x => x.Name, comparison)
+        var sql = SqlOf(ctx, rows.Query().OrderBy(x => x.Grp).ThenBy(x => x.Name, comparison)
             .Select(x => new { x.Id, x.Name, x.Grp }));
 
         sql.Should().EndWith($"order by grp, {fragment}");

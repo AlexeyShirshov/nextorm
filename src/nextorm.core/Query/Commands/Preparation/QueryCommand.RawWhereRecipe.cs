@@ -234,6 +234,7 @@ public partial class QueryCommand
             {
                 ReferencedQueries: null, OuterRefs: null, OuterRefBindings: null,
                 LimitByColumns: null or { Length: 0 }, DistinctOnColumns: null or { Length: 0 },
+                SetKeyColumns: null or { Length: 0 }, SetRightKeyColumns: null or { Length: 0 },
                 PerParentPartitionColumns: null or { Length: 0 }, PreparedArrayJoin: null, PreparedHaving: null,
                 PreparedPreWhere: null, LookupPartitions: null, WhereValueListShape: null,
                 PreWhereValueListShape: null

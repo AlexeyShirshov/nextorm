@@ -10,6 +10,8 @@
   href: extensibility.md
 - name: Extensions package (`nextorm.extensions`)
   href: extensions-package.md
+- name: OData metadata package (`nextorm.odata`)
+  href: odata-metadata-package.md
 - name: Scaffolding providers and options
   href: schema-scaffolding.md
 - name: Discover models for offline migrations

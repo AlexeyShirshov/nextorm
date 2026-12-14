@@ -1267,6 +1267,73 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> ThenByDescending(int columnIndex, SortComparison comparison)
         => OrderByDescending(columnIndex, comparison);
     /// <summary>
+    /// Returns a clone keeping only the row whose <paramref name="keySelector"/> value is greatest,
+    /// as a single-row command (empty when this command produces no rows). Keys compare with
+    /// <see cref="Comparer{TKey}.Default"/> semantics, so a <see langword="null"/> key is the
+    /// smallest value and can win only when every key is <see langword="null"/>. Rows tied on the
+    /// greatest key resolve deterministically: first by this command's existing ordering, then by
+    /// the mapped key columns (or the remaining orderable mapped/output members when the result
+    /// type has no key), so an unordered source still yields one pinned winner instead of a
+    /// dialect-dependent row. The in-memory provider keeps the source enumeration order for ties.
+    /// </summary>
+    /// <typeparam name="TKey">The key type compared for the extremum; a tuple or anonymous key compares lexicographically component by component.</typeparam>
+    /// <param name="keySelector">Selects the compared key from each row produced by this command.</param>
+    /// <returns>A single-row clone carrying the extremum ordering.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">
+    /// This command is already paged or is a set operation, a key component is not an orderable
+    /// scalar, or no deterministic tie-break exists for the result type.
+    /// </exception>
+    public QueryCommand<TResult> MaxBy<TKey>(Expression<Func<TResult, TKey>> keySelector)
+        => WithExtremeBy(keySelector, isMax: true);
+
+    /// <summary>
+    /// Returns a clone keeping only the row whose <paramref name="keySelector"/> value is smallest,
+    /// as a single-row command (empty when this command produces no rows). Keys compare with
+    /// <see cref="Comparer{TKey}.Default"/> semantics, so a <see langword="null"/> key is the
+    /// smallest value and wins over every non-<see langword="null"/> key. Ties resolve exactly as
+    /// documented for <see cref="MaxBy{TKey}"/>.
+    /// </summary>
+    /// <typeparam name="TKey">The key type compared for the extremum; a tuple or anonymous key compares lexicographically component by component.</typeparam>
+    /// <param name="keySelector">Selects the compared key from each row produced by this command.</param>
+    /// <returns>A single-row clone carrying the extremum ordering.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">
+    /// This command is already paged or is a set operation, a key component is not an orderable
+    /// scalar, or no deterministic tie-break exists for the result type.
+    /// </exception>
+    public QueryCommand<TResult> MinBy<TKey>(Expression<Func<TResult, TKey>> keySelector)
+        => WithExtremeBy(keySelector, isMax: false);
+
+    internal QueryCommand<TResult> WithExtremeBy(LambdaExpression keySelector, bool isMax)
+    {
+        ArgumentNullException.ThrowIfNull(keySelector);
+        if (!Paging.IsEmpty || Paging.HasWithTies)
+            throw new NotSupportedException(
+                "MaxBy/MinBy cannot be applied to a paged command: the extremum must be taken over the composed source rows, " +
+                "so page the extremal result instead, or wrap the paged command as a derived source before applying MaxBy/MinBy.");
+        if (UnionQuery is not null)
+            throw new NotSupportedException(
+                "MaxBy/MinBy cannot be applied directly to a set-operation command: wrap the combined result as a derived source first.");
+        if (DistinctOn is not null)
+            throw new NotSupportedException(
+                "MaxBy/MinBy cannot be applied directly to a DISTINCT ON command: its leading ordering already picks each row, so wrap the result as a derived source first.");
+
+        var keys = ExtremeBySupport.BuildExtremeSortKeys(keySelector, isMax);
+        var sourceOrdering = ExtremeBySupport.RemoveSortKeysAlreadyPresent(_sorting, keys);
+        var fallback = ExtremeBySupport.BuildFallbackSortKeys<TResult>(_dataContext is InMemoryDataContext);
+        fallback = ExtremeBySupport.RemoveFallbackSortKeysAlreadyPresent(fallback, keys, sourceOrdering);
+        var cmd = new QueryCommand<TResult>(_dataContext, this, forCache: false);
+        cmd._sorting = [.. keys, .. sourceOrdering, .. fallback];
+        CopyTo(cmd, true);
+        cmd.ResetPreparationPreservingFrom();
+        var paging = cmd.Paging;
+        paging.Limit = 1;
+        paging.HasWithTies = false;
+        cmd.Paging = paging;
+        return cmd;
+    }
+    /// <summary>
     /// Appends one sort key to this command's ordering and returns the prepared clone. Shared by the
     /// additive placement overloads and the <c>ThenBy</c> family; the existing <c>OrderBy</c> overloads
     /// keep their own bodies so their behavior is unchanged.
@@ -2076,6 +2143,95 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         if (_dataContext is null)
             throw new InvalidOperationException("This query command is not bound to a data context.");
         return ExceptAll(_dataContext.From<TEntity>().Select(selector));
+    }
+
+    /// <summary>
+    /// Returns a clone of this command prepared to carry a set operation: the clone drops the
+    /// execution-only <c>IgnoreColumns</c> loss and the prepared state, while keeping a typed-CTE
+    /// source stored in <c>_from</c> (resetting preparation would lose it).
+    /// </summary>
+    private QueryCommand<TResult> CloneForSetOperation()
+    {
+        // A keyed operation applied to an already-combined command wraps that command as a derived
+        // source first, so composition stays left-associative: in `(a.Except(b)).UnionBy(c)` the
+        // keyed union combines the rows of `a.Except(b)` with `c`, instead of binding `b` and `c`
+        // as the keyed operands of a flat branch.
+        var operand = UnionQuery is null ? this : WrapCombinedForKeyedOperation();
+        var cmd = (QueryCommand<TResult>)operand.Clone();
+        cmd.IgnoreColumns = operand.IgnoreColumns;
+        var source = cmd._from;
+        cmd.ResetPreparation();
+        cmd._from = source;
+        return cmd;
+    }
+
+    private QueryCommand<TResult> WrapCombinedForKeyedOperation()
+    {
+        if (_dataContext is null)
+            throw new InvalidOperationException(
+                "A keyed set operation applied to a combined command requires a data context to wrap it; wrap the combined command with From(...) first.");
+        return _dataContext.From(this).ToCommand();
+    }
+
+    /// <summary>
+    /// Returns a clone of this command combined with <paramref name="other"/> through a keyed union:
+    /// rows are deduplicated by the key that <paramref name="keySelector"/> computes for each element,
+    /// and the first occurrence of each key wins (left side first, then the right side in encounter
+    /// order). Two rows whose keys are both <see langword="null"/> share one key.
+    /// </summary>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/>.</typeparam>
+    /// <param name="other">The second operand; must project the same element type as this command.</param>
+    /// <param name="keySelector">The key selector applied to elements of both sides; must not be <see langword="null"/>.</param>
+    /// <returns>A new command carrying the keyed union.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="other"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public QueryCommand<TResult> UnionBy<TKey>(QueryCommand<TResult> other, Expression<Func<TResult, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        var cmd = CloneForSetOperation();
+        cmd.SetOperation(other, UnionType.UnionBy, keySelector, keySelector);
+        return cmd;
+    }
+
+    /// <summary>
+    /// Returns a clone of this command combined with the keys of <paramref name="otherKeys"/> through
+    /// a keyed intersect: first-occurrence rows of this command whose key (computed by
+    /// <paramref name="keySelector"/>) appears among <paramref name="otherKeys"/>. Two <see langword="null"/>
+    /// keys match each other.
+    /// </summary>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/> and projected by <paramref name="otherKeys"/>.</typeparam>
+    /// <param name="otherKeys">A command projecting the keys to intersect with; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to this command's elements; must not be <see langword="null"/>.</param>
+    /// <returns>A new command carrying the keyed intersect.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="otherKeys"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public QueryCommand<TResult> IntersectBy<TKey>(QueryCommand<TKey> otherKeys, Expression<Func<TResult, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(otherKeys);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        var cmd = CloneForSetOperation();
+        cmd.SetOperation(otherKeys, UnionType.IntersectBy, keySelector, null);
+        return cmd;
+    }
+
+    /// <summary>
+    /// Returns a clone of this command combined with the keys of <paramref name="otherKeys"/> through
+    /// a keyed except: first-occurrence rows of this command whose key (computed by
+    /// <paramref name="keySelector"/>) does not appear among <paramref name="otherKeys"/>. Two
+    /// <see langword="null"/> keys match each other, so a <see langword="null"/> key on the right
+    /// excludes the <see langword="null"/>-keyed rows on the left.
+    /// </summary>
+    /// <typeparam name="TKey">The key type computed by <paramref name="keySelector"/> and projected by <paramref name="otherKeys"/>.</typeparam>
+    /// <param name="otherKeys">A command projecting the keys to exclude; must not be <see langword="null"/>.</param>
+    /// <param name="keySelector">The key selector applied to this command's elements; must not be <see langword="null"/>.</param>
+    /// <returns>A new command carrying the keyed except.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="otherKeys"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public QueryCommand<TResult> ExceptBy<TKey>(QueryCommand<TKey> otherKeys, Expression<Func<TResult, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(otherKeys);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        var cmd = CloneForSetOperation();
+        cmd.SetOperation(otherKeys, UnionType.ExceptBy, keySelector, null);
+        return cmd;
     }
 
     /// <summary>
