@@ -73,6 +73,11 @@ internal enum RawShapeTokenKind : byte
     /// <summary>Raw-only fast condition frame for a member compared with
     /// <c>SqlFunctions.Parameter&lt;T&gt;(int)</c>; never in prepared packed streams.</summary>
     FastLambdaComparison,
+    /// <summary>Raw-only fast condition frame for a simple member compared with an <see cref="int"/>
+    /// literal (for example <c>x =&gt; x.Id == 7</c>, either orientation; the orientation is in
+    /// <c>Bits</c>). Distinct from <see cref="RawShapeTokenKind.FastLambdaComparison"/>: a positional
+    /// parameter is never equal to a literal. Never in prepared packed streams.</summary>
+    FastLambdaLiteralComparison,
 }
 
 /// <summary>
@@ -129,23 +134,31 @@ internal readonly struct RawShapeToken : IEquatable<RawShapeToken>
     {
         unchecked
         {
-            var hash = (int)Kind;
-            hash = hash * 397 + (Kind switch
+            // The payload component is zero for every kind when the payload is null and for
+            // EqualityReference by design, so those tokens skip the mix entirely; only a non-zero
+            // Bits still folds in. Equal tokens keep equal hashes: every branch here is a pure
+            // function of Kind/Payload/Bits and collisions only defer to Equals.
+            var hash = (int)Kind * 397;
+            if (Payload is not null)
             {
-                RawShapeTokenKind.Constant => StructuralValueHash(Payload),
-                RawShapeTokenKind.Reference => Payload is null ? 0 : RuntimeHelpers.GetHashCode(Payload),
-                // Equality-only identity: keep it out of the bucket fingerprint on purpose.
-                RawShapeTokenKind.EqualityReference => 0,
-                // The legacy prepared-component hash: one structural hash per descriptor.
-                RawShapeTokenKind.Descriptor => Payload is IQueryComponentDescriptor descriptor
-                    ? descriptor.StructuralHash
-                    : 0,
-                RawShapeTokenKind.TextIgnoreCase => Payload is string text
-                    ? StringComparer.OrdinalIgnoreCase.GetHashCode(text)
-                    : 0,
-                _ => Payload?.GetHashCode() ?? 0,
-            });
-            return hash * 397 + Bits.GetHashCode();
+                hash ^= (Kind switch
+                {
+                    RawShapeTokenKind.Constant => StructuralValueHash(Payload),
+                    RawShapeTokenKind.Reference => RuntimeHelpers.GetHashCode(Payload),
+                    // Equality-only identity: keep it out of the bucket fingerprint on purpose.
+                    RawShapeTokenKind.EqualityReference => 0,
+                    // The legacy prepared-component hash: one structural hash per descriptor.
+                    RawShapeTokenKind.Descriptor => Payload is IQueryComponentDescriptor descriptor
+                        ? descriptor.StructuralHash
+                        : 0,
+                    RawShapeTokenKind.TextIgnoreCase => Payload is string text
+                        ? StringComparer.OrdinalIgnoreCase.GetHashCode(text)
+                        : 0,
+                    _ => Payload.GetHashCode(),
+                });
+            }
+
+            return Bits == 0 ? hash : hash * 397 ^ (int)(Bits ^ (Bits >> 32));
         }
     }
 
@@ -892,7 +905,8 @@ internal sealed class ShapeTokenWriter
         return true;
     }
 
-    // Raw-only fast roots: Projection x=>x.Member; Condition x.Member op SqlFunctions.Parameter<T>(int) (either order).
+    // Raw-only fast roots: Projection x=>x.Member; Condition x.Member op SqlFunctions.Parameter<T>(int) or
+    // x.Member op <int literal> (either order).
     // Exact typed fixed-arity frames; validate before emitting/recording anything, else general fallback. _field is
     // set before Exp/Condition in every raw WriteTokens mode, so publish/hash/compare agree; prepared excluded.
     private bool TryWriteFastRawLambda(Expression? node)
@@ -930,27 +944,46 @@ internal sealed class ShapeTokenWriter
         if (member is null || member.Expression is not ParameterExpression owner || !ReferenceEquals(owner, parameter))
             return false;
 
-        // Exact SqlFunctions.Parameter<T>(int) with T == member type: the known-int index needs no
-        // IsImmutableSqlConstant call, and the call gates are declaring-type gated away from SqlFunctions.
-        if (operand is not MethodCallExpression call || call.Object is not null
-            || call.Method.DeclaringType != typeof(SqlFunctions) || call.Method.Name != nameof(SqlFunctions.Parameter)
-            || !call.Method.IsGenericMethod || call.Type != member.Type)
-            return false;
+        // Decode the operand as either an int literal or a positional parameter. The literal gets its
+        // own frame kind, so x.Id == 7 (either orientation, in Bits) never equals the positional
+        // x.Id == SqlFunctions.Parameter<int>(7); an int constant needs no immutability gate.
+        RawShapeTokenKind frameKind;
+        MethodInfo? positionalMethod = null;
+        int intValue;
+        if (operand is ConstantExpression literal && literal.Type == typeof(int) && literal.Value is int literalValue)
+        {
+            frameKind = RawShapeTokenKind.FastLambdaLiteralComparison;
+            intValue = literalValue;
+        }
+        else
+        {
+            // Exact SqlFunctions.Parameter<T>(int) with T == member type: the known-int index needs no
+            // IsImmutableSqlConstant call, and the call gates are declaring-type gated away from SqlFunctions.
+            if (operand is not MethodCallExpression call || call.Object is not null
+                || call.Method.DeclaringType != typeof(SqlFunctions) || call.Method.Name != nameof(SqlFunctions.Parameter)
+                || !call.Method.IsGenericMethod || call.Type != member.Type)
+                return false;
 
-        var provider = (IArgumentProvider)call;
-        if (provider.ArgumentCount != 1 || provider.GetArgument(0) is not ConstantExpression argument
-            || argument.Type != typeof(int) || argument.Value is not int index)
-            return false;
+            var provider = (IArgumentProvider)call;
+            if (provider.ArgumentCount != 1 || provider.GetArgument(0) is not ConstantExpression argument
+                || argument.Type != typeof(int) || argument.Value is not int index)
+                return false;
+
+            frameKind = RawShapeTokenKind.FastLambdaComparison;
+            positionalMethod = call.Method;
+            intValue = index;
+        }
 
         if (_collect && typeof(QueryCommand).IsAssignableFrom(member.Type))
             _scanFlags |= RawScanFlags.CapturedCommand;
-        Add(new RawShapeToken(RawShapeTokenKind.FastLambdaComparison, lambda.Type,
+        Add(new RawShapeToken(frameKind, lambda.Type,
             (int)binary.NodeType | (swapped ? 1 << 16 : 0)));
         Add(RawShapeTokenKind.Parameter, parameter.Type);
         Add(RawShapeTokenKind.Type, member.Type);
         AddSymbolOrNull(member.Member);
-        Add(RawShapeTokenKind.Symbol, call.Method);
-        AddInt(index);
+        if (positionalMethod is not null)
+            Add(RawShapeTokenKind.Symbol, positionalMethod);
+        AddInt(intValue);
         return true;
     }
 

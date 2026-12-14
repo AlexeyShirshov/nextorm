@@ -1384,6 +1384,34 @@ public sealed class CachedPreparationRecipeTests
     }
 
     [Fact]
+    public void RawIdentity_IntComparison_PreservesOperatorOrderAndOperandKind()
+    {
+        using var ctx = CreateSqlServerContext();
+        QueryCommand<int> Literal() => ctx.From<SimpleEntity>().Where(x => x.Id == 7).Select(x => x.Id);
+        QueryCommand<int> Slot() => ctx.From<SimpleEntity>()
+            .Where(x => x.Id == SqlFunctions.Parameter<int>(7)).Select(x => x.Id);
+        var stored = QueryCommand.CaptureRawShape(Literal());
+        stored.Should().NotBeNull();
+
+        void Check(QueryCommand<int> command, bool expected)
+        {
+            var candidate = QueryCommand.CaptureRawShape(command);
+            candidate.Should().NotBeNull();
+            if (expected)
+                candidate!.Fingerprint.Should().Be(stored!.Fingerprint);
+            candidate!.Matches(stored!, command).Should().Be(expected);
+            candidate.MatchesStored(stored!).Should().Be(expected);
+        }
+
+        Check(Literal(), true);
+        Check(Slot(), false);
+        Check(ctx.From<SimpleEntity>().Where(x => 7 == x.Id).Select(x => x.Id), false);
+        Check(ctx.From<SimpleEntity>().Where(x => x.Id == 8).Select(x => x.Id), false);
+        Check(ctx.From<SimpleEntity>().Where(x => x.Id == -7).Select(x => x.Id), false);
+        Check(ctx.From<SimpleEntity>().Where(x => x.Id != 7).Select(x => x.Id), false);
+    }
+
+    [Fact]
     public void DirectRawHit_SameReceiver_BindsChangedField()
     {
         ResetRecipeCache();

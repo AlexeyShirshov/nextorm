@@ -272,6 +272,44 @@ public partial class QueryCommand
             writer.AddReference(Mapping.VariantResolver);
             writer.AddObject(Dialect);
             // Each independent flag has a distinct bit, including the effective context settings.
+            // The section-presence bits share the same word: an absent section (the common simple
+            // shape) costs no token at all, and a present section is gated by its bit below instead
+            // of a standalone boolean token. The encoding stays injective because every section
+            // follows in a fixed order and a set bit always emits that section's full field
+            // sequence, including the null-vs-empty distinctions inside it.
+            var paged = Paging.Limit != 0 || Paging.Offset != 0 || Paging.HasWithTies;
+            var hasSqlClauses = GroupingType != default || GroupingSets is not null
+                || ArrayJoinKind != default || BindArrayJoinElement
+                || SampleRatio.HasValue || SampleOffset != 0 || Settings is not null
+                || Tag is not null || Hints is not null || TableHints is not null
+                || IndexHints is not null || TablesInScopeHints is not null || IndexHintKind != default
+                || ForJsonClause is not null
+                || ForXmlClause is not null
+                || TableSample is not null
+                || Temporal is not null
+                || RowLock is not null
+                || SourceLockClause is not null
+                || LimitBy is not null
+                || DistinctOn is not null;
+            var overrides = FilterScope is not null || QuoteIdentifiers.HasValue || NamingConventionIdentity is not null
+                || KeywordCase.HasValue || CommandTimeout.HasValue || EagerLoadMode.HasValue
+                || !EagerLoadShape.Parts.IsEmpty || !CollectionSlotShape.Parts.IsEmpty;
+            var hasEffectiveSettings = EffectiveNamingConventionIdentity is not null
+                || EffectiveKeywordCase != default || EffectiveCommandTimeout.HasValue
+                || ContextEagerLoadMode.HasValue;
+            var extraRoots = Group is not null || Having is not null || PreWhere is not null || PerParentPartition is not null;
+            // Empty sorting and joins still encode a count. An empty window list opens
+            // the source section as before, but has no entries within that section.
+            var sources = (ArrayJoins is { Length: > 0 } ? 1 : 0)
+                | (Sorting is not null ? 1 << 1 : 0)
+                | (Joins is not null ? 1 << 2 : 0)
+                | (From is not null ? 1 << 3 : 0)
+                | (FromTable is not null ? 1 << 4 : 0)
+                | (FromBinding is not null ? 1 << 5 : 0)
+                | (Windows is { Count: > 0 } ? 1 << 6 : 0)
+                | ((_componentShapes?.Length ?? Components.Count) != 0 ? 1 << 7 : 0);
+            var hasSources = sources != 0 || Windows is not null || LimitBy is not null || DistinctOn is not null;
+            var nested = UnionType != default || Union is not null || Ctes is not null;
             writer.AddInt(
                 (IdentitySlotAliases ? 1 : 0)
                 | (SingleRow ? 1 << 1 : 0)
@@ -286,31 +324,23 @@ public partial class QueryCommand
                 | (SingleScalar ? 1 << 10 : 0)
                 | (HasPerParentEagerTopN ? 1 << 11 : 0)
                 | (HasContext ? 1 << 12 : 0)
-                | (EffectiveQuoteIdentifiers ? 1 << 13 : 0));
-            // Encode the default option tuple with one marker. A present tuple is
-            // written in full, including the distinction between null and empty.
-            var paged = Paging.Limit != 0 || Paging.Offset != 0 || Paging.HasWithTies;
-            writer.AddBool(paged);
+                | (EffectiveQuoteIdentifiers ? 1 << 13 : 0)
+                | (paged ? 1 << 14 : 0)
+                | (hasSqlClauses ? 1 << 15 : 0)
+                | (overrides ? 1 << 16 : 0)
+                | (hasEffectiveSettings ? 1 << 17 : 0)
+                | (extraRoots ? 1 << 18 : 0)
+                | (hasSources ? 1 << 19 : 0)
+                | (nested ? 1 << 20 : 0)
+                | (Exp is not null ? 1 << 21 : 0)
+                | (Condition is not null ? 1 << 22 : 0)
+                | (sources << 23));
             if (paged)
             {
                 writer.AddInt(Paging.Limit);
                 writer.AddInt(Paging.Offset);
                 writer.AddBool(Paging.HasWithTies);
             }
-            var hasSqlClauses = GroupingType != default || GroupingSets is not null
-                || ArrayJoinKind != default || BindArrayJoinElement
-                || SampleRatio.HasValue || SampleOffset != 0 || Settings is not null
-                || Tag is not null || Hints is not null || TableHints is not null
-                || IndexHints is not null || TablesInScopeHints is not null || IndexHintKind != default
-                || ForJsonClause is not null
-                || ForXmlClause is not null
-                || TableSample is not null
-                || Temporal is not null
-                || RowLock is not null
-                || SourceLockClause is not null
-                || LimitBy is not null
-                || DistinctOn is not null;
-            writer.AddBool(hasSqlClauses);
             if (hasSqlClauses)
             {
                 writer.AddEnum(GroupingType);
@@ -338,10 +368,6 @@ public partial class QueryCommand
                 writer.AddObject(DistinctOn);
             }
 
-            var overrides = FilterScope is not null || QuoteIdentifiers.HasValue || NamingConventionIdentity is not null
-                || KeywordCase.HasValue || CommandTimeout.HasValue || EagerLoadMode.HasValue
-                || !EagerLoadShape.Parts.IsEmpty || !CollectionSlotShape.Parts.IsEmpty;
-            writer.AddBool(overrides);
             if (overrides)
             {
                 writer.AddObject(FilterScope);
@@ -353,19 +379,20 @@ public partial class QueryCommand
                 WriteParts(writer, EagerLoadShape.Parts);
                 WriteParts(writer, CollectionSlotShape.Parts);
             }
-            writer.AddReference(EffectiveNamingConventionIdentity);
-            writer.AddEnum(EffectiveKeywordCase);
-            writer.AddNullableInt(EffectiveCommandTimeout);
-            writer.AddNullableEnum(ContextEagerLoadMode);
+            if (hasEffectiveSettings)
+            {
+                writer.AddReference(EffectiveNamingConventionIdentity);
+                writer.AddEnum(EffectiveKeywordCase);
+                writer.AddNullableInt(EffectiveCommandTimeout);
+                writer.AddNullableEnum(ContextEagerLoadMode);
+            }
 
             writer.SetField(RawExpressionField.Projection);
-            var written = writer.WriteExpressionRoot(Exp);
+            var written = Exp is null || writer.WriteExpressionRoot(Exp);
             writer.SetField(RawExpressionField.Condition);
-            written = written && writer.WriteExpressionRoot(Condition);
+            written = written && (Condition is null || writer.WriteExpressionRoot(Condition));
             if (!written)
                 return false;
-            var extraRoots = Group is not null || Having is not null || PreWhere is not null || PerParentPartition is not null;
-            writer.AddBool(extraRoots);
             if (extraRoots)
             {
                 writer.SetField(RawExpressionField.Group);
@@ -378,10 +405,6 @@ public partial class QueryCommand
                 || !writer.WriteExpressionRoot(PerParentPartition)))
                 return false;
 
-            var hasSources = LimitBy is not null || DistinctOn is not null || ArrayJoins is { Length: > 0 }
-                || Sorting is not null || Joins is not null || From is not null || FromTable is not null
-                || FromBinding is not null || Windows is not null || (_componentShapes?.Length ?? Components.Count) != 0;
-            writer.AddBool(hasSources);
             if (hasSources && !WriteSources(writer))
                 return false;
 
@@ -394,10 +417,13 @@ public partial class QueryCommand
                     borrow ? _probeSingleHandles ??= new object?[1] : null);
             }
 
+            // A zero closure count emits no token: the next token is the nested section's enum, the
+            // parent's NestedEnd, or the end of the stream — never a Count — so an absent count is
+            // unambiguous against a present one.
             var closures = Closures;
-            writer.AddCount(closures?.Length ?? 0);
             if (closures is { Length: > 0 })
             {
+                writer.AddCount(closures.Length);
                 if (StructuralClosureMarkers)
                 {
                     if (closures.Length != 1 || closures[0] is not Type receiverType)
@@ -411,8 +437,6 @@ public partial class QueryCommand
                 }
             }
 
-            var nested = UnionType != default || Union is not null || Ctes is not null;
-            writer.AddBool(nested);
             if (!nested)
                 return true;
             writer.AddEnum(UnionType);
@@ -441,9 +465,9 @@ public partial class QueryCommand
                 return false;
 
             var arrayJoins = ArrayJoins;
-            writer.AddCount(arrayJoins?.Length ?? 0);
             if (arrayJoins is { Length: > 0 })
             {
+                writer.AddCount(arrayJoins.Length);
                 for (var i = 0; i < arrayJoins.Length; i++)
                 {
                     if (!writer.WriteExpressionRoot(arrayJoins[i]))
@@ -451,14 +475,19 @@ public partial class QueryCommand
                 }
             }
 
-            if (!WriteSorting(writer, Sorting)
-                || !WriteJoins(writer, Joins)
-                || !WriteFrom(writer, From))
+            if (Sorting is not null && !WriteSorting(writer, Sorting))
+                return false;
+            if (Joins is not null && !WriteJoins(writer, Joins))
+                return false;
+            if (From is not null && !WriteFrom(writer, From))
                 return false;
 
-            writer.AddText(FromTable);
-            writer.AddReference(FromBinding);
-            return WriteWindows(writer, Windows) && WriteComponents(writer);
+            if (FromTable is not null)
+                writer.AddText(FromTable);
+            if (FromBinding is not null)
+                writer.AddReference(FromBinding);
+            return (Windows is not { Count: > 0 } || WriteWindows(writer, Windows))
+                && ((_componentShapes?.Length ?? Components.Count) == 0 || WriteComponents(writer));
         }
 
         private static bool WriteNested(ShapeTokenWriter writer, RawShape? nested, bool captureNested)
