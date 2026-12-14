@@ -38,26 +38,23 @@ public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
 }
 ```
 
-## Generate and check the migration
+## Generate the migration
 
-Build, then run the tool using the actual target framework directory printed by the build (replace TFM below).
+Build the project and use the actual target framework directory printed by the build (replace TFM below). Run the commands individually: the optional trial run is expected to return exit code 2 when the migration is needed.
 
 ```shell
 dotnet build
+
+# Optional: dry run without writing migration files
+nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory Shop.ShopMigrationFactory --check
+
+# Generate the migration and snapshot
 nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory Shop.ShopMigrationFactory
 ```
 
-Review the Initial SQL and its matching JSON snapshot in the configured directories.
+On empty migration history, the trial run returns 2 because the Initial migration is needed. Exit code 0 means the model already matches the latest snapshot; exit code 1 means an error (resolve it before generating). The trial run does not write SQL or snapshot files, although it may create their directories. It does not access the database or execute SQL.
 
-Optionally run the following check before applying any SQL:
-
-```shell
-nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory Shop.ShopMigrationFactory --check
-```
-
-The expected exit code is 0: the current model matches the latest snapshot. This is a design-time check, not a database check. It does not connect to a database, execute or validate the SQL against a database, or verify which migrations Goose has applied.
-
-The main use of `--check` is in CI: after building the current model, run it instead of generating files to detect changes that have not been captured in a snapshot. An exit code of 2 means schema changes are pending; 1 means an error. No migration or snapshot files are written (directories may be created). In everyday development, checking immediately after successful generation is optional.
+After successful generation, review the Initial SQL and its matching JSON snapshot in the configured directories. There is no need to run the trial again immediately after generation. Its main use is in [CI/CD](deployment.md), to detect model changes without corresponding migrations.
 
 ## Apply and verify the migration in the database
 
