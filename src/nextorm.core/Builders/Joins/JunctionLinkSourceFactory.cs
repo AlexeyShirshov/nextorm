@@ -23,7 +23,20 @@ namespace NextORM.Core;
 /// </remarks>
 internal static class JunctionLinkSourceFactory
 {
-    private static readonly ConcurrentDictionary<(Type ParentKey, Type ChildKey), Type> LinkTypeCache = new();
+    // Cache value that carries the closed link type together with the exact preservation contract its
+    // consumers need: PublicProperties for the Type.GetProperty lookups and the public parameterless
+    // constructor for Expression.New(Type) in BuildSource. GetLinkType's DynamicDependency already
+    // preserves PublicConstructors|PublicProperties on JoinIntoLink<,>; a plain Type cache value would
+    // strip that requirement (IL2073 at the return), so the annotation rides on this holder instead.
+    // No member beyond those three properties and the parameterless constructor is preserved thereby.
+    private sealed class LinkTypeHolder(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type linkType)
+    {
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
+        internal Type LinkType { get; } = linkType;
+    }
+
+    private static readonly ConcurrentDictionary<(Type ParentKey, Type ChildKey), LinkTypeHolder> LinkTypeCache = new();
     private static readonly ConcurrentDictionary<(Type ParentKey, Type ChildKey), IEntityMetadata> MetadataCache = new();
 
     /// <summary>
@@ -34,6 +47,7 @@ internal static class JunctionLinkSourceFactory
     /// <param name="childKeyType">The CLR type of the child-side key / junction child foreign key.</param>
     /// <returns>The closed link type.</returns>
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties, typeof(JoinIntoLink<,>))]
+    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
     internal static Type GetLinkType(Type parentKeyType, Type childKeyType)
     {
         ArgumentNullException.ThrowIfNull(parentKeyType);
@@ -44,7 +58,7 @@ internal static class JunctionLinkSourceFactory
 
         return LinkTypeCache.GetOrAdd(
             (parentKeyType, childKeyType),
-            static key => typeof(JoinIntoLink<,>).MakeGenericType(key.ParentKey, key.ChildKey));
+            static key => new LinkTypeHolder(typeof(JoinIntoLink<,>).MakeGenericType(key.ParentKey, key.ChildKey))).LinkType;
     }
 
     /// <summary>
