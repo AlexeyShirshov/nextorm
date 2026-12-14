@@ -9,11 +9,11 @@ and nullable columns, explicit removals — is covered in
 [Schema migrations from C# models](index.md), which explains why migrations come from the model
 and how generation fits together with goose.
 
-Find the diagnostic you get in the table. Each row links to the manual procedure for that change.
-Every procedure repeats the same snapshot discipline: write the manual SQL under the next version,
-bring the data in line, then resync the snapshot so the next generation returns `null`.
+Choose the model change or scenario you need from the table below. If `nextorm-migrate` fails, read the diagnostic in the console to identify the affected column or restriction. The table lists scenarios, not verbatim error messages. Some scenarios require a dedicated generator API rather than manual SQL.
 
-| Generator refuses or needs an explicit mode | Manual route |
+For a manual schema migration, write the SQL under the next version, bring the data in line with the new schema, and synchronize the snapshot. Running `nextorm-migrate` again with an unchanged model should report `No schema changes`; a direct generator API call returns `null`.
+
+| Model change or scenario | How to proceed |
 |---|---|
 | Adding a required column to a populated table | [Backfill, then set `NOT NULL`](#add-a-required-column-to-a-populated-postgresql-table) |
 | Changing an existing column's type | [Convert with your own rule](#convert-an-existing-postgresql-text-column-to-integer) |
