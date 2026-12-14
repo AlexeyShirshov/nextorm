@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- The driver runs inside the LINQPad host process on its scoped Windows/.NET 11 host and
+         shows a Windows Forms connection dialog, so it targets the Windows desktop TFM instead
+         of the multi-targeted consumer TFMs inherited from src/Directory.Build.props. -->
+    <TargetFrameworks></TargetFrameworks>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PackageId>Nextorm.LINQPad</PackageId>
+    <AssemblyName>Nextorm.LINQPad</AssemblyName>
+    <Title>Nextorm LINQPad data context driver</Title>
+    <Description>Third-party LINQPad driver for Nextorm: dynamic and static data contexts over the public Nextorm API, with SQLite and PostgreSQL providers on Windows LINQPad 9 / .NET 11.</Description>
+    <PackageTags>$(PackageTags);linqpaddriver;sqlite;postgres;postgresql</PackageTags>
+    <!-- New package: no published baseline exists for package validation to compare against. -->
+    <EnablePackageValidation>false</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
+    <ProjectReference Include="..\nextorm.sqlite\nextorm.sqlite.csproj" />
+    <ProjectReference Include="..\nextorm.postgres\nextorm.postgres.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Reference-only: the LINQPad host supplies the implementation at runtime. The reference
+         assemblies are never bundled into this package. -->
+    <PackageReference Include="LINQPad.Reference" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="nextorm.linqpad.tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="readme.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Public API tracking (issue #53, IF6). Every change to the public surface must be declared in
+      PublicAPI.Unshipped.txt: RS0016 (member missing from the file) and RS0017 (stale entry) are
+      build errors here, because the repository treats warnings as errors everywhere.
+    -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+
+</Project>
