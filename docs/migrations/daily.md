@@ -189,9 +189,9 @@ nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrati
 
 Copy only `tmp/snapshots/sqlite/00001_initial.snapshot.json` to `snapshots/sqlite/00004_migration.snapshot.json`. Do not apply the temporary Initial SQL. Restore the original factory directories and repeat build and generation: the result is `No schema changes`. Commit the model, manual SQL and new snapshot. For tables with dependencies see the [SQLite walkthrough](model-migrations.md#add-a-required-column-to-a-populated-sqlite-table).
 
-### Remove a field or an entity
+### Remove a field
 
-**Drop a column.** Remove the `Remark` property from `Inventory`:
+Remove the `Remark` property from `Inventory`:
 
 ```csharp
 [Table("inventory")]
@@ -199,7 +199,6 @@ public sealed class Inventory
 {
     [Column("quantity")]
     public int Quantity { get; set; }
-
 }
 ```
 
@@ -229,7 +228,11 @@ Generated SQL:
 ALTER TABLE "main"."inventory" DROP COLUMN "remark";
 ```
 
-**Drop a table.** As a separate alternative, leave `Inventory` with `Remark` unchanged and remove `AuditEntry` from the migration set (you can also delete the class if no longer needed). Keep only `Inventory` in the factory:
+The tool writes `migrations/sqlite/00004_migration.sql` and `snapshots/sqlite/00004_migration.snapshot.json`. Deletion destroys data: review the warning, dependencies and backup before applying through Goose. Restore `removeObjects` to `false` afterwards.
+
+### Remove an entity
+
+This is a separate example starting from the state after migration version 3, independently of the field-removal example. Remove `AuditEntry`, introduced in the “Add an entity” section, from the factory model list. It maps to the `audit_log` table. You can delete the class itself if it is no longer needed. Leave `Inventory` unchanged. Keep only `Inventory` in the factory and enable object removal:
 
 ```csharp
 public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
@@ -255,7 +258,7 @@ Generated SQL:
 DROP TABLE "main"."audit_log";
 ```
 
-In either alternative the tool writes SQL and snapshot version 4. Deletion destroys data: review the warning, dependencies and backup before applying through Goose. Restore `removeObjects` to `false` afterwards.
+The tool writes `migrations/sqlite/00004_migration.sql` and `snapshots/sqlite/00004_migration.snapshot.json`. Deletion destroys data: review the warning, dependencies and backup before applying through Goose. Restore `removeObjects` to `false` afterwards.
 
 ### Rename a field
 
