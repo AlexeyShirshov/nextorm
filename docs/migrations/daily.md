@@ -187,7 +187,7 @@ dotnet build
 nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
 ```
 
-Copy only `tmp/snapshots/sqlite/00001_initial.snapshot.json` to `snapshots/sqlite/00004_migration.snapshot.json`. Do not apply the temporary Initial SQL. Restore the original factory directories and repeat build and generation: the result is `No schema changes`. Commit the model, manual SQL and new snapshot. For tables with dependencies see the [SQLite walkthrough](model-migrations.md#add-a-required-column-to-a-populated-sqlite-table).
+Copy only `tmp/snapshots/sqlite/00001_initial.snapshot.json` to `snapshots/sqlite/00004_migration.snapshot.json`. Do not apply the temporary Initial SQL. Restore the original factory directories and repeat build and generation: the result is `No schema changes`. Commit the model, manual SQL and new snapshot. See also [snapshot synchronization](model-migrations.md#synchronize-the-snapshot-after-a-manual-migration).
 
 ### Remove a field
 
