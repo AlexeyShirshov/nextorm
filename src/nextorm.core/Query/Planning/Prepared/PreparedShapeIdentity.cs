@@ -381,6 +381,16 @@ public partial class QueryCommand
             var ctes = includeCtes ? ir.Ctes : null;
             var hints = cmd.Hints;
             var tag = cmd.Tag;
+            // Snapshot options once so the presence bits and their payloads agree.
+            var quoteIdentifiers = cmd.ResolvedQuoteIdentifiers;
+            var namingIdentity = cmd.PlanNamingIdentity;
+            var keywordCase = cmd.ResolvedKeywordCase;
+            var eagerLoadMode = cmd.ResolvedEagerLoadMode;
+            var commandTimeout = cmd.ResolvedCommandTimeout;
+            var eagerShape = cmd.EagerLoadShape;
+            var slotShape = cmd.CollectionSlotShape;
+            var referenced = cmd.ReferencedQueries;
+            var outerRefs = cmd.OuterReferences;
             var hasValues = cmd.InValuesShapeHash != 0 || values is not null;
             writer.AddInt((hasValues ? 1 : 0)
                 | (ir.Joins is not null ? 1 << 1 : 0)
@@ -390,7 +400,16 @@ public partial class QueryCommand
                 | (ir.UnionQuery is not null ? 1 << 5 : 0)
                 | (ctes is not null ? 1 << 6 : 0)
                 | (hints is not null ? 1 << 7 : 0)
-                | (tag is not null ? 1 << 8 : 0));
+                | (tag is not null ? 1 << 8 : 0)
+                | (quoteIdentifiers ? 1 << 9 : 0)
+                | (namingIdentity is not null ? 1 << 10 : 0)
+                | (keywordCase != default ? 1 << 11 : 0)
+                | (eagerLoadMode != default ? 1 << 12 : 0)
+                | (commandTimeout.HasValue ? 1 << 13 : 0)
+                | (!eagerShape.IsEmpty ? 1 << 14 : 0)
+                | (!slotShape.IsEmpty ? 1 << 15 : 0)
+                | (referenced is not null ? 1 << 16 : 0)
+                | (outerRefs is not null ? 1 << 17 : 0));
             if (hasValues)
             {
                 writer.AddInt(cmd.InValuesShapeHash);
@@ -416,17 +435,23 @@ public partial class QueryCommand
 
             if (tag is not null)
                 writer.AddText(tag);
-            writer.AddBool(cmd.ResolvedQuoteIdentifiers);
-            writer.AddReference(cmd.PlanNamingIdentity);
-            writer.AddEnum(cmd.ResolvedKeywordCase);
-            writer.AddNullableInt(cmd.ResolvedCommandTimeout);
-            writer.AddEnum(cmd.ResolvedEagerLoadMode);
 
-            if (!WriteParts(writer, cmd.EagerLoadShape.Parts)
-                || !WriteParts(writer, cmd.CollectionSlotShape.Parts)
-                || !WriteComponents(writer, cmd)
-                || !WriteReferencedQueries(writer, cmd.ReferencedQueries, depth)
-                || !WriteExpressionList(writer, cmd.OuterReferences))
+            if (namingIdentity is not null)
+                writer.AddReference(namingIdentity);
+            if (keywordCase != default)
+                writer.AddEnum(keywordCase);
+            if (commandTimeout.HasValue)
+                writer.AddInt(commandTimeout.GetValueOrDefault());
+            if (eagerLoadMode != default)
+                writer.AddEnum(eagerLoadMode);
+            if (!eagerShape.IsEmpty)
+                WriteParts(writer, eagerShape.Parts);
+            if (!slotShape.IsEmpty)
+                WriteParts(writer, slotShape.Parts);
+
+            if (!WriteComponents(writer, cmd)
+                || (referenced is not null && !WriteReferencedQueries(writer, referenced, depth))
+                || (outerRefs is not null && !WriteExpressionItems(writer, outerRefs)))
                 return false;
 
             return true;
@@ -596,9 +621,12 @@ public partial class QueryCommand
         private static bool WriteExpressionList(ShapeTokenWriter writer, IReadOnlyList<Expression>? values)
         {
             writer.AddBool(values is not null);
-            if (values is null)
-                return true;
+            return values is null || WriteExpressionItems(writer, values);
+        }
 
+        // The item frame without a presence marker, for callers that encode absence in a presence bit.
+        private static bool WriteExpressionItems(ShapeTokenWriter writer, IReadOnlyList<Expression> values)
+        {
             writer.AddCount(values.Count);
             for (var i = 0; i < values.Count; i++)
             {
@@ -609,14 +637,14 @@ public partial class QueryCommand
             return true;
         }
 
-        private static bool WriteParts(ShapeTokenWriter writer, ReadOnlySpan<string> parts)
+        private static void WriteParts(ShapeTokenWriter writer, ReadOnlySpan<string> parts)
         {
-            // EagerLoadShape/CollectionSlotShape: null and empty are equal.
+            // EagerLoadShape/CollectionSlotShape: null and empty are equal. The caller folds both into
+            // its presence bit and only reaches here with a non-empty shape.
             writer.AddCount(parts.Length);
             for (var i = 0; i < parts.Length; i++)
                 writer.AddText(parts[i]);
 
-            return true;
         }
 
         private static bool WriteSelectList(ShapeTokenWriter writer, SelectExpression[]? selectList)
@@ -645,24 +673,32 @@ public partial class QueryCommand
             writer.AddInt(select.Index);
             writer.AddType(select.PropertyType);
             writer.AddText(select.PropertyName);
+            // Each optional mapping field has its own bit, even when its value is zero.
+            var physicalColumnName = select.PhysicalColumnName;
+            var durationUnit = select.DurationUnit;
+            var providerType = select.ProviderType;
+            var readerType = select.ReaderType;
             var converter = select.PlanConverterIdentity;
-            var hasMapping = select.PhysicalColumnName is not null || select.DurationUnit.HasValue
-                || select.ProviderType is not null || select.ReaderType is not null || converter is not null;
+            var item = select.ProjectionItem;
             writer.AddInt((select.IsDynamicColumnsStore ? 1 : 0)
                 | (select.DefaultOnNull ? 2 : 0)
                 | (select.IsWideCountNarrowed ? 4 : 0)
-                | (hasMapping ? 8 : 0));
-            if (hasMapping)
-            {
-                writer.AddText(select.PhysicalColumnName);
-                writer.AddNullableEnum(select.DurationUnit);
-                writer.AddType(select.ProviderType);
-                writer.AddType(select.ReaderType);
+                | (physicalColumnName is not null ? 1 << 3 : 0)
+                | (durationUnit.HasValue ? 1 << 4 : 0)
+                | (providerType is not null ? 1 << 5 : 0)
+                | (readerType is not null ? 1 << 6 : 0)
+                | (converter is not null ? 1 << 7 : 0)
+                | (item is not null ? 1 << 8 : 0));
+            if (physicalColumnName is not null)
+                writer.AddText(physicalColumnName);
+            if (durationUnit.HasValue)
+                writer.AddEnum(durationUnit.GetValueOrDefault());
+            if (providerType is not null)
+                writer.AddType(providerType);
+            if (readerType is not null)
+                writer.AddType(readerType);
+            if (converter is not null)
                 writer.AddEqualityReference(converter);
-            }
-
-            var item = select.ProjectionItem;
-            writer.AddBool(item is not null);
             if (item is not null)
             {
                 writer.AddType(item.EntityType);
@@ -900,12 +936,9 @@ public partial class QueryCommand
             return true;
         }
 
-        private static bool WriteReferencedQueries(ShapeTokenWriter writer, IReadOnlyList<QueryCommand>? referenced, int depth)
+        private static bool WriteReferencedQueries(ShapeTokenWriter writer, IReadOnlyList<QueryCommand> referenced, int depth)
         {
-            writer.AddBool(referenced is not null);
-            if (referenced is null)
-                return true;
-
+            // The caller's presence bit distinguishes null from a (possibly empty) list.
             writer.AddCount(referenced.Count);
             for (var i = 0; i < referenced.Count; i++)
             {

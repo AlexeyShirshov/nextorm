@@ -305,4 +305,38 @@ public sealed class PreparedShapeDifferentialTests
             right.PreparedCondition = Expression.Constant(new[] { 1, 2, 4 });
         });
     }
+
+    // --- rendering overrides --------------------------------------------------------------------
+
+    [Fact]
+    public void RenderingOverrides_ShouldKeepThePreparedIdentityDistinct()
+    {
+        using var ctx = CreateSqlServerContext();
+
+        AssertUnequal(
+            SimpleShape(ctx).WithQuotedIdentifiers(true),
+            SimpleShape(ctx).WithQuotedIdentifiers(false));
+        AssertUnequal(
+            SimpleShape(ctx).WithKeywordCase(KeywordCase.Upper),
+            SimpleShape(ctx).WithKeywordCase(KeywordCase.Lower));
+
+        // The context default resolves to no timeout (null), so this pair also covers null vs non-null.
+        AssertUnequal(SimpleShape(ctx), SimpleShape(ctx).WithCommandTimeout(30));
+        AssertUnequal(
+            SimpleShape(ctx).WithCommandTimeout(30),
+            SimpleShape(ctx).WithCommandTimeout(42));
+    }
+
+    [Fact]
+    public void ExplicitRenderingOverrides_ShouldKeepThePreparedIdentityEqual()
+    {
+        using var ctx = CreateSqlServerContext();
+
+        QueryCommand<int> Configured() => SimpleShape(ctx)
+            .WithQuotedIdentifiers(true)
+            .WithKeywordCase(KeywordCase.Upper)
+            .WithCommandTimeout(42);
+
+        AssertEqual(Configured(), Configured());
+    }
 }
