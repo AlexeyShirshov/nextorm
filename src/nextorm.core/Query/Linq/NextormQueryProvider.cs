@@ -127,6 +127,14 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             if (terminal != RowTerminal.None)
                 return ExecuteUntypedRow(call, terminal);
 
+            if (IsExtremeBy(call, out var extremeIsMax, out var extremeOrDefault))
+            {
+                if (call.Arguments.Count == 3)
+                    throw ExtremeByComparerNotSupported(call);
+
+                return ExecuteExtremeByBoxed(call, extremeIsMax, extremeOrDefault);
+            }
+
             if (IsAggregate(call))
                 return ExecuteAggregate(call);
         }
@@ -151,6 +159,19 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             var terminal = GetRowTerminal(call);
             if (terminal != RowTerminal.None && call.Type == typeof(TResult))
                 return ExecuteRow<TResult>(call, terminal)!;
+
+            if (IsExtremeBy(call, out var extremeIsMax, out var extremeOrDefault))
+            {
+                if (call.Arguments.Count == 3)
+                    throw ExtremeByComparerNotSupported(call);
+
+                if (call.Type == typeof(TResult)
+                    || (extremeOrDefault && Nullable.GetUnderlyingType(typeof(TResult)) == call.Type))
+            {
+                var result = ExecuteExtremeByBoxed(call, extremeIsMax, extremeOrDefault);
+                return result is null && extremeOrDefault ? default! : (TResult)result!;
+            }
+            }
 
             if (call.Type == typeof(TResult) && IsAggregate(call))
                 return (TResult)ExecuteAggregate(call)!;

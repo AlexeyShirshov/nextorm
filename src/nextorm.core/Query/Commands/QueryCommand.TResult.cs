@@ -1267,6 +1267,73 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     public QueryCommand<TResult> ThenByDescending(int columnIndex, SortComparison comparison)
         => OrderByDescending(columnIndex, comparison);
     /// <summary>
+    /// Returns a clone keeping only the row whose <paramref name="keySelector"/> value is greatest,
+    /// as a single-row command (empty when this command produces no rows). Keys compare with
+    /// <see cref="Comparer{TKey}.Default"/> semantics, so a <see langword="null"/> key is the
+    /// smallest value and can win only when every key is <see langword="null"/>. Rows tied on the
+    /// greatest key resolve deterministically: first by this command's existing ordering, then by
+    /// the mapped key columns (or the remaining orderable mapped/output members when the result
+    /// type has no key), so an unordered source still yields one pinned winner instead of a
+    /// dialect-dependent row. The in-memory provider keeps the source enumeration order for ties.
+    /// </summary>
+    /// <typeparam name="TKey">The key type compared for the extremum; a tuple or anonymous key compares lexicographically component by component.</typeparam>
+    /// <param name="keySelector">Selects the compared key from each row produced by this command.</param>
+    /// <returns>A single-row clone carrying the extremum ordering.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">
+    /// This command is already paged or is a set operation, a key component is not an orderable
+    /// scalar, or no deterministic tie-break exists for the result type.
+    /// </exception>
+    public QueryCommand<TResult> MaxBy<TKey>(Expression<Func<TResult, TKey>> keySelector)
+        => WithExtremeBy(keySelector, isMax: true);
+
+    /// <summary>
+    /// Returns a clone keeping only the row whose <paramref name="keySelector"/> value is smallest,
+    /// as a single-row command (empty when this command produces no rows). Keys compare with
+    /// <see cref="Comparer{TKey}.Default"/> semantics, so a <see langword="null"/> key is the
+    /// smallest value and wins over every non-<see langword="null"/> key. Ties resolve exactly as
+    /// documented for <see cref="MaxBy{TKey}"/>.
+    /// </summary>
+    /// <typeparam name="TKey">The key type compared for the extremum; a tuple or anonymous key compares lexicographically component by component.</typeparam>
+    /// <param name="keySelector">Selects the compared key from each row produced by this command.</param>
+    /// <returns>A single-row clone carrying the extremum ordering.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">
+    /// This command is already paged or is a set operation, a key component is not an orderable
+    /// scalar, or no deterministic tie-break exists for the result type.
+    /// </exception>
+    public QueryCommand<TResult> MinBy<TKey>(Expression<Func<TResult, TKey>> keySelector)
+        => WithExtremeBy(keySelector, isMax: false);
+
+    internal QueryCommand<TResult> WithExtremeBy(LambdaExpression keySelector, bool isMax)
+    {
+        ArgumentNullException.ThrowIfNull(keySelector);
+        if (!Paging.IsEmpty || Paging.HasWithTies)
+            throw new NotSupportedException(
+                "MaxBy/MinBy cannot be applied to a paged command: the extremum must be taken over the composed source rows, " +
+                "so page the extremal result instead, or wrap the paged command as a derived source before applying MaxBy/MinBy.");
+        if (UnionQuery is not null)
+            throw new NotSupportedException(
+                "MaxBy/MinBy cannot be applied directly to a set-operation command: wrap the combined result as a derived source first.");
+        if (DistinctOn is not null)
+            throw new NotSupportedException(
+                "MaxBy/MinBy cannot be applied directly to a DISTINCT ON command: its leading ordering already picks each row, so wrap the result as a derived source first.");
+
+        var keys = ExtremeBySupport.BuildExtremeSortKeys(keySelector, isMax);
+        var sourceOrdering = ExtremeBySupport.RemoveSortKeysAlreadyPresent(_sorting, keys);
+        var fallback = ExtremeBySupport.BuildFallbackSortKeys<TResult>(_dataContext is InMemoryDataContext);
+        fallback = ExtremeBySupport.RemoveFallbackSortKeysAlreadyPresent(fallback, keys, sourceOrdering);
+        var cmd = new QueryCommand<TResult>(_dataContext, this, forCache: false);
+        cmd._sorting = [.. keys, .. sourceOrdering, .. fallback];
+        CopyTo(cmd, true);
+        cmd.ResetPreparationPreservingFrom();
+        var paging = cmd.Paging;
+        paging.Limit = 1;
+        paging.HasWithTies = false;
+        cmd.Paging = paging;
+        return cmd;
+    }
+    /// <summary>
     /// Appends one sort key to this command's ordering and returns the prepared clone. Shared by the
     /// additive placement overloads and the <c>ThenBy</c> family; the existing <c>OrderBy</c> overloads
     /// keep their own bodies so their behavior is unchanged.
