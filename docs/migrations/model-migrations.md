@@ -49,9 +49,40 @@ For example, replacing `[Column("remark")]` with `[Column("memo")]` on the `Rema
 
 To preserve existing data, do not apply a generated drop and add. Edit the migration manually while retaining the generated target snapshot, or use the snapshot workflow above for a manual migration.
 
-## Specialized generators
+## Write your own generator program instead
 
-Sharded models and dedicated foreign-key generation modes are not yet supported by the CLI. Developers building custom tools can consult the separate [generator API guide](generator-api.md).
+To generate migrations from C# instead of running `nextorm-migrate`, create a console project, reference the `Nextorm.Postgres` provider package and add a project reference to the assembly containing your `Order` and `Customer` models.
+
+In `Program.cs`, use your application's mapping settings and include every managed entity:
+
+```csharp
+using NextORM.Core;
+using NextORM.Postgres;
+
+var options = new DataContextBuilder().UsePostgres();
+var models = new[] { typeof(Order), typeof(Customer) };
+var removeObjects = args.Contains("--remove-objects");
+
+var next = PostgresMigrationHistory.Generate(
+    options, "migrations/postgres", "snapshots/postgres", removeObjects, models);
+if (next is null)
+{
+    Console.WriteLine("No schema changes.");
+    return;
+}
+
+var (version, sql, snapshot) = next.Value;
+var stem = version == 1 ? "00001_initial" : $"{version:D5}_migration";
+Directory.CreateDirectory("migrations/postgres");
+Directory.CreateDirectory("snapshots/postgres");
+File.WriteAllText($"migrations/postgres/{stem}.sql", sql);
+File.WriteAllText($"snapshots/postgres/{stem}.snapshot.json", snapshot);
+Console.WriteLine($"Generated version {version}: review the SQL, then apply it with goose.");
+```
+
+Run the program from the project directory with `dotnet run`. It writes SQL and a JSON snapshot. If the schema has not changed, no files are created. To explicitly allow object removal, use `dotnet run -- --remove-objects`.
+
+The CLI does not yet support sharded model migrations or dedicated foreign-key generation modes.
 
 ---
 
