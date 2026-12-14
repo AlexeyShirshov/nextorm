@@ -306,10 +306,10 @@ ALTER TABLE "main"."inventory" RENAME COLUMN "remark" TO "memo";
 
 Чтобы ввести внешний ключ, явно включите его через API провайдера `GenerateWithForeignKey` вместо
 `Generate`; см.
-[Явное включение внешнего ключа PostgreSQL](model-migrations.md#явное-включение-внешнего-ключа-postgresql).
+[Явное включение внешнего ключа PostgreSQL](generator-api.md#явное-включение-внешнего-ключа-postgresql).
 Для шардированных моделей генерируйте по варианту бакета или используйте общую начальную миграцию
 для схем или баз данных бакетов; см.
-[Миграция одного бакета PostgreSQL](model-migrations.md#миграция-одного-бакета-postgresql).
+[Миграция одного бакета PostgreSQL](generator-api.md#миграция-одного-бакета-postgresql).
 
 ---
 
