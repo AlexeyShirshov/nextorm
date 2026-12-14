@@ -82,10 +82,10 @@ internal readonly struct SqlBuilder
             return new SqlBuilder(_ctx).MakeSelect(rebuilt, selectInto);
         }
 
-#if DEBUG
         if (!cmd.IsPrepared)
-            throw new InvalidOperationException("Command not prepared");
+            throw new InvalidOperationException("Command not prepared; obtain its IR before rendering SQL.");
 
+#if DEBUG
         if (Logger?.IsEnabled(LogLevel.Debug) ?? false) Logger.LogDebug("Making sql with param mode {mode}", _ctx.ParamMode);
 #endif
         var entityType = cmd.EntityType;

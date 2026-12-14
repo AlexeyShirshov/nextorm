@@ -11,6 +11,7 @@ internal sealed partial class QueryPlanner
         INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase, out bool hit)
     {
         hit = false;
+        command.EnsureAnalysis(CancellationToken.None);
         var dialect = _dialect();
         if (!dialect.SupportsDelete || naming is not (null or SnakeCaseNamingConvention)
             || command is not { Keys: null, BoundedKeys: null, OutputInto: null, ReturningColumns: null, Condition: { } source }

@@ -131,4 +131,8 @@ internal sealed class UpdateCommand : MutationCommand
     /// or <see langword="null"/> when the entity has no <see cref="DynamicColumnsAttribute"/> store.
     /// </summary>
     public DynamicColumnSet? DynamicColumns { get; }
+
+    /// <inheritdoc/>
+    protected override void PrepareEmbeddedQueries(CancellationToken cancellationToken)
+        => PrepareEmbeddedQuery(Source, cancellationToken);
 }

@@ -173,6 +173,15 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
     /// </summary>
     internal bool HasPreparedKey => _shape is not null;
 
+    internal PackedShapeTokens? Program => _shape;
+
+    internal bool CanShareProgram(QueryCommand command, PackedShapeTokens shape)
+        => _isCacheVersion && !RequiresWeakOwner && _sql is null && _renderedShape is null
+            && _rawParameterNames.IsEmpty && _shape is not null
+            && MatchesContext(command.PlanMapping, command.PlanDialect, command.ResolvedEagerLoadMode,
+                command.EagerLoadShape, command.CollectionSlotShape)
+            && _shape.CanAdopt(shape);
+
     /// <summary>
     /// Compares the two packed identity streams token by token. A plan without a stream never
     /// matches another plan.

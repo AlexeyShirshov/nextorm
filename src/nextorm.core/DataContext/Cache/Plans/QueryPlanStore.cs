@@ -37,7 +37,7 @@ internal static class QueryPlanStore
     }
 
     // A repeated command can memoize the stored key and skip structural comparison.
-    private sealed class Entry(Type contextType, QueryPlan plan, IDbCommandHolder holder)
+    internal sealed class Entry(Type contextType, QueryPlan plan, IDbCommandHolder holder)
     {
         internal Type ContextType { get; } = contextType;
         internal QueryPlan Plan { get; } = plan;
@@ -83,6 +83,21 @@ internal static class QueryPlanStore
 
         internal void ApplyTo(QueryCommand command) =>
             command.ApplyPreparationFrom(Recipe, Shape);
+    }
+
+    // Acquire the immutable program and its holder from the same bucket snapshot. The caller has
+    // already completed the command's IR (shape, fingerprint, captures, handles and slots), so this
+    // is the first factual plan search of a warm preparation, never an analysis-time probe.
+    internal static Entry? FindProgram(Type contextType, QueryCommand command, PackedShapeTokens shape)
+    {
+        var store = Volatile.Read(ref _store);
+        if (store.Plans.TryGetValue((contextType, shape.Fingerprint), out var bucket))
+        {
+            foreach (var reference in bucket.Entries)
+                if (reference.Get() is { } entry && entry.Plan.CanShareProgram(command, shape))
+                    return entry;
+        }
+        return null;
     }
 
     internal static bool TryGet(Type contextType, QueryPlan plan, out IDbCommandHolder? holder, out QueryPlan? storedPlan)

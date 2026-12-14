@@ -79,6 +79,42 @@ internal abstract class MutationCommand
     /// whose builders expose an output-into terminal.
     /// </summary>
     public virtual OutputIntoClause? OutputInto => null;
+
+    /// <summary>The prepared mutation IR for this command, or <see langword="null"/> before preparation.</summary>
+    internal MutationAnalysis? PreparedAnalysis { get; private set; }
+
+    /// <summary>
+    /// Completes the mutation IR before rendering, result issuance or execution. Embedded query roots
+    /// are prepared first so their IR readiness precedes the enclosing DML statement's IR readiness.
+    /// A canceled token stops preparation before any analysis or execution is started.
+    /// </summary>
+    internal MutationAnalysis EnsureAnalysis(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (PreparedAnalysis is { } existing)
+            return existing;
+
+        PrepareEmbeddedQueries(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var analysis = new MutationAnalysis(this);
+        PreparedAnalysis = analysis;
+        QueryIrDiagnostics.OnIrReady(this, analysis);
+        return analysis;
+    }
+
+    /// <summary>Prepares every query command embedded in this mutation before its own IR becomes ready.</summary>
+    protected virtual void PrepareEmbeddedQueries(CancellationToken cancellationToken)
+    {
+    }
+
+    /// <summary>Prepares one embedded query root with the mutation's cancellation boundary.</summary>
+    protected static void PrepareEmbeddedQuery(QueryCommand command, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!command.IsPrepared)
+            command.PrepareCommand(false, cancellationToken);
+        command.EnsureAnalysis();
+    }
 }
 
 /// <summary>
@@ -291,6 +327,13 @@ internal sealed class InsertCommand : MutationCommand
     /// <see cref="SourceColumns"/> lists the written columns.
     /// </summary>
     public QueryCommand? Source { get; }
+
+    /// <inheritdoc/>
+    protected override void PrepareEmbeddedQueries(CancellationToken cancellationToken)
+    {
+        if (Source is { } source)
+            PrepareEmbeddedQuery(source, cancellationToken);
+    }
 
     /// <summary>The written columns of an <see cref="Source"/> insert, in select-list order; otherwise <see langword="null"/>.</summary>
     public IReadOnlyList<IPropertyMetadata>? SourceColumns { get; }

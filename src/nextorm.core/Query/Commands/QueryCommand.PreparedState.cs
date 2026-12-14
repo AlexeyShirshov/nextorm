@@ -17,6 +17,9 @@ namespace NextORM.Core;
 internal sealed class QueryCommandPreparedState
 {
     internal QueryAnalysis? Analysis;
+    // Set only for the duration of a cache-enabled planner call, never copied.
+    internal Type? ProbeContext;
+    internal QueryPlanStore.Entry? ProgramMatch;
     /// <summary>The prepared grouping columns.</summary>
     public SelectExpression[]? GroupingList;
     /// <summary>The prepared <c>LIMIT BY</c> columns.</summary>
@@ -40,6 +43,19 @@ internal sealed class QueryCommandPreparedState
     public InValuesShape? PreWhereValueListShape;
     /// <summary>Whether <see cref="PreparedPreWhere"/> carries a top-level value list.</summary>
     public bool HasPreWhereInValues;
+    /// <summary>
+    /// The value-site descriptors recorded at fused lowering for <see cref="PreparedCondition"/>, in
+    /// recording order, or <c>null</c> when the predicate recorded no active site. The refresh
+    /// re-evaluates these instead of walking the expression tree; distinguished from "never recorded"
+    /// (clones/rebuilt analyses) by <see cref="HasWhereValueSites"/>.
+    /// </summary>
+    public InValues.ValueSite[]? WhereValueSites;
+    /// <summary>Whether fused lowering recorded the WHERE value sites (even when there were none).</summary>
+    public bool HasWhereValueSites;
+    /// <summary>The value-site descriptors recorded at fused lowering for <see cref="PreparedPreWhere"/>.</summary>
+    public InValues.ValueSite[]? PreWhereValueSites;
+    /// <summary>Whether fused lowering recorded the PREWHERE value sites (even when there were none).</summary>
+    public bool HasPreWhereValueSites;
     /// <summary>The evaluated value-list partitions keyed by collection expression.</summary>
     public Dictionary<Expression, InValuesPartition>? InValuesPartitions;
     /// <summary>The evaluated lookup partitions keyed by index expression.</summary>
@@ -103,6 +119,16 @@ public partial class QueryCommand
         var state = Prepared;
         if (state.Analysis is { } existing && existing.IsCurrent(this))
             return existing;
+
+        // IR is mandatory: asking for the analysis of a not-yet-prepared command must route through
+        // the ordinary preparation pass instead of synthesising an empty analysis from unset roots.
+        // Detached commands stay on the rebuild path; they are not executable entry points.
+        if (!_isPrepared && _dataContext is not null)
+            PrepareCommand(false, CancellationToken.None);
+
+        if (state.Analysis is { } prepared && prepared.IsCurrent(this))
+            return prepared;
+
         _planKey = null;
         return state.Analysis = QueryAnalysis.Rebuild(this);
     }

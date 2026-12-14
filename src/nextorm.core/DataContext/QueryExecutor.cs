@@ -512,6 +512,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <returns>An owner of the open reader and its command.</returns>
     internal CommandReaderOwner OpenLobReader<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, ReadOnlySpan<object?> @params)
     {
+        QueryIrDiagnostics.OnExecutionStarted();
         ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
 
         // Ownership path 1/5: acquire the per-connection lease, bind, open the reader, then transfer the
@@ -540,6 +541,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <returns>A task producing an owner of the open reader and its command.</returns>
     internal async Task<CommandReaderOwner> OpenLobReaderAsync<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, object[]? @params, CancellationToken cancellationToken)
     {
+        QueryIrDiagnostics.OnExecutionStarted();
         ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
 
         // Ownership path 2/5, asynchronous counterpart of OpenLobReader.
@@ -570,6 +572,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <returns>An owner of the open reader and its command.</returns>
     internal CommandReaderOwner OpenResultReader<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, ReadOnlySpan<object?> @params)
     {
+        QueryIrDiagnostics.OnExecutionStarted();
         ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
 
         // Ownership path 3/5: see OpenLobReader. The finally-dispose hazard that used to live here (a
@@ -598,6 +601,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <returns>A task producing an owner of the open reader and its command.</returns>
     internal async Task<CommandReaderOwner> OpenResultReaderAsync<TResult>(DbPreparedQueryCommand<TResult> compiledQuery, object[]? @params, CancellationToken cancellationToken)
     {
+        QueryIrDiagnostics.OnExecutionStarted();
         ObjectDisposedException.ThrowIf(_isDisposed(), nameof(DataContext));
 
         // Ownership path 4/5, asynchronous counterpart of OpenResultReader.
@@ -626,6 +630,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     public int ExecuteNonQuery(string sql, IReadOnlyList<Parameter> parameters, MappingVariant variant = default, Type? entityType = null, IReadOnlyList<Type>? sources = null)
     {
         CheckDisposed();
+        QueryIrDiagnostics.OnExecutionStarted();
         using var cmd = CreateMutationCommand(sql, parameters, variant, entityType, sources);
         return RunNonQuery(cmd);
     }
@@ -641,6 +646,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     public async Task<int> ExecuteNonQueryAsync(string sql, IReadOnlyList<Parameter> parameters, CancellationToken cancellationToken, MappingVariant variant = default, Type? entityType = null, IReadOnlyList<Type>? sources = null)
     {
         CheckDisposed();
+        QueryIrDiagnostics.OnExecutionStarted();
         using var cmd = CreateMutationCommand(sql, parameters, variant, entityType, sources);
         return await RunNonQueryAsync(cmd, cancellationToken).ConfigureAwait(false);
     }
@@ -752,17 +758,26 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
     /// <summary>Executes a rendered batch in one round trip and materialises its result rows.</summary>
     public List<TResult> RunBatch<TResult>(BatchPlan plan, Func<IDataRecord, TResult> mapper)
-        => _batchRunner.Run(plan, mapper, BatchManager(plan));
+    {
+        QueryIrDiagnostics.OnExecutionStarted();
+        return _batchRunner.Run(plan, mapper, BatchManager(plan));
+    }
 
     /// <summary>Asynchronously executes a rendered batch in one round trip and materialises its result rows.</summary>
     public Task<List<TResult>> RunBatchAsync<TResult>(BatchPlan plan, Func<IDataRecord, TResult> mapper, CancellationToken cancellationToken)
-        => _batchRunner.RunAsync(plan, mapper, cancellationToken, BatchManager(plan));
+    {
+        QueryIrDiagnostics.OnExecutionStarted();
+        return _batchRunner.RunAsync(plan, mapper, cancellationToken, BatchManager(plan));
+    }
 
     /// <summary>Streams a rendered batch's result rows; the reader stays open for the whole batch.</summary>
     public IAsyncEnumerable<TResult> RunBatchStream<TResult>(BatchPlan plan, Func<IDataRecord, TResult> mapper, CancellationToken cancellationToken)
-        => _interceptors.EntityAccessPolicies.Length == 0
+    {
+        QueryIrDiagnostics.OnExecutionStarted();
+        return _interceptors.EntityAccessPolicies.Length == 0
             ? _batchRunner.RunStream(plan, mapper, cancellationToken, BatchManager(plan))
             : RunAuthorizedBatchStream(plan, mapper, cancellationToken);
+    }
 
     private async IAsyncEnumerable<TResult> RunAuthorizedBatchStream<TResult>(BatchPlan plan, Func<IDataRecord, TResult> mapper,
         [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -776,7 +791,10 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <param name="materializers">One materialiser per result set, in result-set order.</param>
     /// <returns>The eagerly materialised result sets.</returns>
     public BatchResult RunBatchMultiple(BatchPlan plan, IReadOnlyList<IBatchResultMaterializer> materializers)
-        => _batchRunner.RunBatchMultiple(plan, materializers, BatchManager(plan));
+    {
+        QueryIrDiagnostics.OnExecutionStarted();
+        return _batchRunner.RunBatchMultiple(plan, materializers, BatchManager(plan));
+    }
 
     internal BatchResult RunPreflightedBatchMultiple(BatchPlan plan, IReadOnlyList<IBatchResultMaterializer> materializers,
         EntityAccessRequirements.Grant accessGrant)
@@ -792,7 +810,10 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
     /// <param name="cancellationToken">Cancels execution.</param>
     /// <returns>A task producing the eagerly materialised result sets.</returns>
     public Task<BatchResult> RunBatchMultipleAsync(BatchPlan plan, IReadOnlyList<IBatchResultMaterializer> materializers, CancellationToken cancellationToken)
-        => _batchRunner.RunBatchMultipleAsync(plan, materializers, cancellationToken, BatchManager(plan));
+    {
+        QueryIrDiagnostics.OnExecutionStarted();
+        return _batchRunner.RunBatchMultipleAsync(plan, materializers, cancellationToken, BatchManager(plan));
+    }
 
     /// <summary>
     /// Single entry guard for the public execution overloads: a context only executes the command
@@ -808,6 +829,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         if (preparedQueryCommand is IDeferredBulkCtePreparedQueryCommand<TResult> deferred)
         {
             var execution = deferred.PrepareExecution(_context);
+            QueryIrDiagnostics.OnExecutionStarted();
             if (execution is BoundQueryInvocation<TResult> invocation)
             {
                 boundValues = invocation.Values.Length == 0 ? null : invocation.Values;
@@ -824,6 +846,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
 
         if (preparedQueryCommand is BoundQueryInvocation<TResult> invocation2)
         {
+            QueryIrDiagnostics.OnExecutionStarted();
             boundValues = invocation2.Values.Length == 0 ? null : invocation2.Values;
             CheckPreparedRawSql(invocation2.Plan);
             return invocation2.Plan;
@@ -832,6 +855,7 @@ internal sealed class QueryExecutor : IQueryExecutor, IRowReaderFactory
         boundValues = null;
         var plan = preparedQueryCommand as DbPreparedQueryCommand<TResult>
             ?? throw new ArgumentException($"Expected {nameof(DbPreparedQueryCommand<TResult>)}, got {preparedQueryCommand.GetType().Name}", nameof(preparedQueryCommand));
+        QueryIrDiagnostics.OnExecutionStarted();
         CheckPreparedRawSql(plan);
         return plan;
     }

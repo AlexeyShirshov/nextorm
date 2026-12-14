@@ -1651,6 +1651,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     {
         EnsureIdentityFunctionSupported();
         DemandMutationAccess(command);
+        command.EnsureAnalysis(cancellationToken);
         var (sql, parameters) = BuildInsertSql((InsertCommand)command);
         return await _executor.ExecuteScalarAsync(sql + "; " + Dialect.MakeIdentityFunction(KeywordCase), parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
     }
@@ -1665,7 +1666,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     async Task<int> IMutationExecutor.Execute(MutationCommand command, CancellationToken cancellationToken)
     {
         DemandMutationAccess(command);
-        var (sql, parameters) = BuildMutationSql(command);
+        var (sql, parameters) = BuildMutationSql(command, cancellationToken);
         return await _executor.ExecuteNonQueryAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
     }
 
@@ -1679,7 +1680,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     async Task<int> IGrantedMutationExecutor.ExecuteAsync(MutationCommand command, EntityAccessRequirements.Grant grant, CancellationToken cancellationToken)
     {
         grant.Require(this, EntityAccessRequirements.ForMutation(command));
-        var (sql, parameters) = BuildMutationSql(command);
+        var (sql, parameters) = BuildMutationSql(command, cancellationToken);
         return await _executor.ExecuteNonQueryAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
     }
 
@@ -1710,6 +1711,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         if (Dialect.SupportsReturning || Dialect.SupportsOutput)
         {
             DemandMutationAccess(command);
+            command.EnsureAnalysis(cancellationToken);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
             return await _executor.ExecuteScalarAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
         }
@@ -1718,6 +1720,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         {
             EnsureIdentityColumn(command);
             DemandMutationAccess(command);
+            command.EnsureAnalysis(cancellationToken);
             var (sql, parameters) = BuildInsertSql((InsertCommand)command);
             await _executor.ExecuteNonQueryAsync(sql, parameters, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
             return await _executor.ExecuteScalarAsync(Dialect.MakeLastInsertId(KeywordCase), [], cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
@@ -1760,7 +1763,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             DemandMutationAccess(command);
         else
             grant.Require(this, EntityAccessRequirements.ForMutation(command));
-        var (sql, parameters) = BuildReturningSql(command);
+        var (sql, parameters) = BuildReturningSql(command, cancellationToken);
         var mapper = RowMapperFactory.GetOrBuild<TResult>(sql, GetType(), selectList, oneColumn, MapColumnExpression);
         return await _executor.ExecuteReaderAsync(sql, parameters, mapper, cancellationToken, command.MappingVariant, command.EntityType, command.RouteSources).ConfigureAwait(false);
     }
@@ -2210,6 +2213,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     int IBulkInsertExecutor.BulkInsert(BulkInsertCommand command)
     {
         DemandBulkInsertAccess(command);
+        command.EnsureAnalysis(CancellationToken.None);
         var rows = command.SyncRows
             ?? throw new InvalidOperationException("BulkInsert is synchronous but the source is async; use BulkInsertAsync instead.");
 
@@ -2228,6 +2232,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     async Task<int> IBulkInsertExecutor.BulkInsertAsync(BulkInsertCommand command, CancellationToken cancellationToken)
     {
         DemandBulkInsertAccess(command);
+        command.EnsureAnalysis(cancellationToken);
         var rows = command.AsyncRows ?? new SyncToAsyncEnumerable<object?[]>(command.SyncRows!);
 
         return await BulkInsertRowsAsync(
@@ -2300,7 +2305,12 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
         => throw new NotSupportedException($"{GetType().Name} declares ISqlDialect.SupportsBulkCopy but does not implement the native bulk path.");
 
     private (string Sql, List<Parameter> Parameters) BuildReturningSql(MutationCommand command)
-        => command switch
+        => BuildReturningSql(command, CancellationToken.None);
+
+    private (string Sql, List<Parameter> Parameters) BuildReturningSql(MutationCommand command, CancellationToken cancellationToken)
+    {
+        command.EnsureAnalysis(cancellationToken);
+        return command switch
         {
             InsertCommand insert => BuildInsertSql(insert),
             UpdateCommand update => BuildUpdateSql(update),
@@ -2310,12 +2320,14 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             MergeCommand merge => BuildMergeSql(merge),
             _ => throw new NotSupportedException($"Unsupported returning mutation command {command.GetType().Name}."),
         };
+    }
 
     private (string Sql, List<Parameter> Parameters) BuildInsertSql(InsertCommand command)
         => BuildInsertSql(command, new DefaultParameterProvider(), string.Empty);
 
     private (string Sql, List<Parameter> Parameters) BuildInsertSql(InsertCommand command, IParameterProvider parameterProvider, string parameterNamePrefix, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null)
     {
+        command.EnsureAnalysis(CancellationToken.None);
         if (command.ConflictSelect is { Predicate: { } condition })
         {
             if (command.Source is not null || renderKind != MutationRenderKind.AdHoc)
@@ -2349,6 +2361,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private (string Sql, List<Parameter> Parameters) BuildUpdateSql(UpdateCommand command, IParameterProvider provider, List<Parameter> parameters, string parameterNamePrefix, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null)
     {
+        command.EnsureAnalysis(CancellationToken.None);
         if (!Dialect.SupportsUpdate)
             throw new NotSupportedException(
                 $"{GetType().Name} does not support UPDATE: the provider has no synchronous single-statement UPDATE form.");
@@ -2369,8 +2382,12 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     }
 
     private (string Sql, List<Parameter> Parameters) BuildMutationSql(MutationCommand command)
+        => BuildMutationSql(command, CancellationToken.None);
+
+    private (string Sql, List<Parameter> Parameters) BuildMutationSql(MutationCommand command, CancellationToken cancellationToken)
     {
         EnsureReturningSupportedIfNeeded(command);
+        command.EnsureAnalysis(cancellationToken);
         return command switch
         {
             InsertCommand insert => BuildInsertSql(insert),
@@ -2390,6 +2407,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private (string Sql, List<Parameter> Parameters) BuildMergeSql(MergeCommand command, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null, IParameterProvider? parameterProvider = null)
     {
+        command.EnsureAnalysis(CancellationToken.None);
         if (command.Branches is null)
         {
             // A filtered SQL Server key upsert (SupportsMerge) is routed through the same filtered MERGE
@@ -2558,6 +2576,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private (string Sql, List<Parameter> Parameters) BuildTruncateSql(TruncateCommand command)
     {
+        command.EnsureAnalysis(CancellationToken.None);
         if (!Dialect.SupportsTruncate)
             throw new NotSupportedException(
                 $"{GetType().Name} does not support TRUNCATE; remove every row with CreateDeleteBuilder<T>().All() instead.");
@@ -2566,10 +2585,14 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     }
 
     private (string Sql, List<Parameter> Parameters) BuildSqliteFts5Sql(SqliteFts5Command command)
-        => SqlMutationBuilder.MakeSqliteFts5(Dialect, command, KeywordCase);
+    {
+        command.EnsureAnalysis(CancellationToken.None);
+        return SqlMutationBuilder.MakeSqliteFts5(Dialect, command, KeywordCase);
+    }
 
     private (string Sql, List<Parameter> Parameters) BuildCreateTableAsSql(CreateTableAsCommand command)
     {
+        command.EnsureAnalysis(CancellationToken.None);
         // A SELECT ... INTO dialect (SQL Server) injects the target into the top-level select list; the
         // other dialects wrap the body (WITH kept inside the query, after AS) in CREATE TABLE ... AS SELECT.
         // Identifier quoting and keyword casing follow the source command (its override, else the context
@@ -2606,6 +2629,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     private (string Sql, List<Parameter> Parameters) BuildCreateTempViewSql(
         CreateTempViewCommand command, bool forceProjectionAliases = false)
     {
+        command.EnsureAnalysis(CancellationToken.None);
         if (Dialect is not SqlDialectBase { SupportsTempViews: true })
             throw new NotSupportedException("Temporary views are supported only by SQLite and PostgreSQL.");
 
@@ -2631,7 +2655,10 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     }
 
     private (string Sql, List<Parameter> Parameters) BuildDropTableSql(DropTableCommand command)
-        => (SqlMutationBuilder.MakeDropTableIfExists(Dialect, command.QuoteIdentifiers ?? QuoteIdentifiers, command.TargetName, command.KeywordCase ?? KeywordCase), []);
+    {
+        command.EnsureAnalysis(CancellationToken.None);
+        return (SqlMutationBuilder.MakeDropTableIfExists(Dialect, command.QuoteIdentifiers ?? QuoteIdentifiers, command.TargetName, command.KeywordCase ?? KeywordCase), []);
+    }
 
     // The recursion limit returned by MakeWithClause is a statement tail, not a WITH fragment: it must follow
     // the whole statement body and precede an optional terminal ';' (T-SQL requires OPTION before the MERGE
@@ -3087,6 +3114,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             }
             else if (step.CreateTableAs is { } createTableAs)
             {
+                createTableAs.EnsureAnalysis(CancellationToken.None);
                 using var render = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
                 var quoteIdentifiers = createTableAs.Source.QuoteIdentifiers ?? QuoteIdentifiers;
                 var keywordCase = createTableAs.Source.KeywordCase ?? KeywordCase;
@@ -3716,6 +3744,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private (string Sql, List<Parameter> Parameters) BuildDeleteSql(DeleteCommand command, IParameterProvider provider, string parameterNamePrefix, MutationRenderKind renderKind = MutationRenderKind.AdHoc, OutputIntoClause? captureInto = null)
     {
+        command.EnsureAnalysis(CancellationToken.None);
         if (!Dialect.SupportsDelete)
             throw new NotSupportedException(
                 $"{GetType().Name} does not support DELETE: the provider has no synchronous single-statement DELETE form (use its ALTER TABLE ... DELETE mutation directly).");
@@ -3757,7 +3786,9 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
     // placeholder names continue the batch-wide sequence and cannot collide with the other steps'. The
     // captured-member prefix keeps two DML steps that capture the same variable from colliding.
     private (string Sql, List<Parameter> Parameters) BuildBatchMutationSql(MutationCommand command, IParameterProvider provider, string parameterNamePrefix, OutputIntoClause? captureInto = null)
-        => command switch
+    {
+        command.EnsureAnalysis(CancellationToken.None);
+        return command switch
         {
             InsertCommand insert => BuildInsertSql(insert, provider, parameterNamePrefix, MutationRenderKind.Batch, captureInto),
             UpdateCommand update => BuildUpdateSql(update, provider, new List<Parameter>(), parameterNamePrefix, MutationRenderKind.Batch, captureInto),
@@ -3768,9 +3799,11 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
             TruncateCommand truncate => BuildTruncateSql(truncate),
             _ => throw new NotSupportedException($"The mutation {command.GetType().Name} cannot be added to a batch."),
         };
+    }
 
     private (string Sql, List<Parameter> Parameters) BuildDeleteJoinSql(DeleteJoinCommand command)
     {
+        command.EnsureAnalysis(CancellationToken.None);
         if (!Dialect.SupportsDeleteJoin)
             throw new NotSupportedException(
                 $"{GetType().Name} does not support deleting from a joined table: the provider has no native multi-table DELETE.");
@@ -3780,6 +3813,7 @@ public abstract class DataContext : IDataContext, IConnectionManager, ITransacti
 
     private (string Sql, List<Parameter> Parameters) BuildUpdateJoinSql(UpdateJoinCommand command)
     {
+        command.EnsureAnalysis(CancellationToken.None);
         if (!Dialect.SupportsUpdateJoin)
             throw new NotSupportedException(
                 $"{GetType().Name} does not support updating from a joined table: the provider has no native multi-table UPDATE.");

@@ -313,8 +313,12 @@ internal sealed class InMemoryQueryExecutor : IQueryExecutor, IRowReaderFactory
     /// implementations are rejected here, once, instead of in every overload.
     /// </summary>
     private static InMemoryPreparedQueryCommand<TResult> AsInMemoryCommand<TResult>(IPreparedQueryCommand<TResult> preparedQueryCommand)
-        => preparedQueryCommand as InMemoryPreparedQueryCommand<TResult>
-           ?? throw new ArgumentException($"Expected {nameof(InMemoryPreparedQueryCommand<TResult>)}, got {preparedQueryCommand.GetType().Name}", nameof(preparedQueryCommand));
+    {
+        var command = preparedQueryCommand as InMemoryPreparedQueryCommand<TResult>
+            ?? throw new ArgumentException($"Expected {nameof(InMemoryPreparedQueryCommand<TResult>)}, got {preparedQueryCommand.GetType().Name}", nameof(preparedQueryCommand));
+        QueryIrDiagnostics.OnExecutionStarted();
+        return command;
+    }
 
     /// <summary>
     /// The in-memory core still consumes an <c>object[]</c> (the enumerator stores it), so the

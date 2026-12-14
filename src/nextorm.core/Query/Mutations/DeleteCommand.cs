@@ -61,4 +61,11 @@ internal sealed class DeleteCommand : MutationCommand
     /// for a plain delete. Independent of <see cref="ReturningColumns"/>.
     /// </summary>
     public override OutputIntoClause? OutputInto { get; }
+
+    /// <inheritdoc/>
+    protected override void PrepareEmbeddedQueries(CancellationToken cancellationToken)
+    {
+        if (Condition is { } condition)
+            PrepareEmbeddedQuery(condition, cancellationToken);
+    }
 }

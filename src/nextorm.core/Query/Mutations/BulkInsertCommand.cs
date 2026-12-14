@@ -185,6 +185,25 @@ internal sealed class BulkInsertCommand
 
     /// <summary>The SQL Server-only bulk-copy flags, or <see cref="BulkCopyFlags.None"/>.</summary>
     public BulkCopyFlags BulkCopy { get; }
+
+    /// <summary>The prepared mutation IR for this bulk command, or <see langword="null"/> before preparation.</summary>
+    internal MutationAnalysis? PreparedAnalysis { get; private set; }
+
+    /// <summary>
+    /// Completes the bulk-insert command's IR before any rendering, source execution or result
+    /// issuance. A canceled token stops preparation before the analysis is published.
+    /// </summary>
+    internal MutationAnalysis EnsureAnalysis(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (PreparedAnalysis is { } existing)
+            return existing;
+
+        var analysis = new MutationAnalysis(this);
+        PreparedAnalysis = analysis;
+        QueryIrDiagnostics.OnIrReady(this, analysis);
+        return analysis;
+    }
 }
 
 /// <summary>

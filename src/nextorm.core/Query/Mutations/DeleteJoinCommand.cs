@@ -34,4 +34,8 @@ internal sealed class DeleteJoinCommand : MutationCommand
 
     /// <summary>The projection whose selected members are rendered as the <c>RETURNING</c> list, or <see langword="null"/>.</summary>
     public LambdaExpression? ReturningProjection { get; }
+
+    /// <inheritdoc/>
+    protected override void PrepareEmbeddedQueries(CancellationToken cancellationToken)
+        => PrepareEmbeddedQuery(Source, cancellationToken);
 }

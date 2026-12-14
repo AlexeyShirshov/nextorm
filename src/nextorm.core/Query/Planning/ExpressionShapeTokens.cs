@@ -2,6 +2,7 @@ using System.Collections;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace NextORM.Core;
 
@@ -245,12 +246,14 @@ internal enum RawScanFlags
 /// one expression traversal instead of a token walk plus a standalone closure scan.
 /// </para>
 /// </summary>
-internal sealed class ShapeTokenWriter
+internal sealed partial class ShapeTokenWriter
 {
     [ThreadStatic] private static ShapeTokenWriter? _hashWriter;
     [ThreadStatic] private static ShapeTokenWriter? _compareWriter;
     [ThreadStatic] private static ShapeTokenWriter? _rawMaterializeWriter;
     [ThreadStatic] private static ShapeTokenWriter? _analysisWriter;
+    private ShapeTokenWriter? _nextFree;
+    private int _freeDepth;
 
     // The one retained-capacity bound for a pooled analysis writer: a build whose any builder grew
     // past it drops the whole writer on return (the next rent allocates a fresh one at initial sizes)
@@ -301,6 +304,15 @@ internal sealed class ShapeTokenWriter
     private bool _buildingAnalysis;
     private RawExpressionField _field;
     private RawScanFlags _scanFlags;
+    // Initial WHERE/PREWHERE value-shape observation (#459): armed only around one prepared root
+    // (see ArmValueShapeObservation). Null on every other walk, so WriteExpressionRoot-based
+    // rebuilds, refreshes and raw/prepared probes never evaluate a captured collection.
+    private InValues.ShapeCollector? _valueShapeCollector;
+    private QueryCommand? _valueObserverCommand;
+    private bool _valueArmed;
+    private bool _valueRejectTupleInValues;
+    private bool _valueObservationCollect;
+    private bool _valueShapeSuppressed;
 
     private ShapeTokenWriter(bool materialize)
     {
@@ -402,9 +414,14 @@ internal sealed class ShapeTokenWriter
     internal static ShapeTokenWriter RentAnalysis()
     {
         var writer = _analysisWriter;
-        _analysisWriter = null;
         if (writer is null)
             writer = new ShapeTokenWriter(materialize: false);
+        else
+        {
+            _analysisWriter = writer._nextFree;
+            writer._nextFree = null;
+            writer._freeDepth = 0;
+        }
 
         writer.ResetPackedBuilders();
         writer.Begin(expected: null, collect: false, recordCaptures: true, recordHandles: true);
@@ -412,6 +429,7 @@ internal sealed class ShapeTokenWriter
         writer._gateScan = true;
         writer._keyByReceiverType = false;
         writer._buildingAnalysis = true;
+        writer.ResetPlanObservation();
         return writer;
     }
 
@@ -427,6 +445,7 @@ internal sealed class ShapeTokenWriter
     internal void ReturnAnalysis()
     {
         var wasBuildingAnalysis = _buildingAnalysis;
+        _lowering?.Reset();
         _buildingAnalysis = false;
         _expected = null;
         _packedExpected = null;
@@ -437,11 +456,21 @@ internal sealed class ShapeTokenWriter
         _handles.Clear();
         _captures.Clear();
         _chain.Clear();
+        _valueShapeCollector = null;
+        _valueObserverCommand = null;
+        _valueArmed = false;
+        _valueShapeSuppressed = false;
         _slotSources?.Clear();
         Roots?.Clear();
         Children?.Clear();
-        if (wasBuildingAnalysis && _analysisWriter is null && !ExceedsRetainedCapacity())
+        // A parent holds its writer while preparing sources, set operands and CTEs.
+        // Keep a bounded free list so a nested rent never aliases an active parent.
+        if (wasBuildingAnalysis && (_analysisWriter?._freeDepth ?? 0) < 8 && !ExceedsRetainedCapacity())
+        {
+            _nextFree = _analysisWriter;
+            _freeDepth = (_nextFree?._freeDepth ?? 0) + 1;
             _analysisWriter = this;
+        }
     }
 
     // The one packed builder set: created on a fresh writer and cleared for reuse on a pooled one
@@ -478,7 +507,8 @@ internal sealed class ShapeTokenWriter
             || _captures is { Capacity: > MaxRetainedCapacity }
             || _chain is { Capacity: > MaxRetainedCapacity }
             || _slotSources is { Capacity: > MaxRetainedCapacity }
-            || Roots is { Capacity: > MaxRetainedCapacity };
+            || Roots is { Capacity: > MaxRetainedCapacity }
+            || Children is { Capacity: > MaxRetainedCapacity };
 
     /// <summary>Rents the thread-static allocation-free compare writer for one probe walk.</summary>
     public static ShapeTokenWriter RentCompare(RawShapeToken[] expected)
@@ -546,6 +576,10 @@ internal sealed class ShapeTokenWriter
         _buildingAnalysis = false;
         _field = RawExpressionField.Other;
         _scanFlags = RawScanFlags.None;
+        _valueShapeCollector = null;
+        _valueObserverCommand = null;
+        _valueArmed = false;
+        _valueShapeSuppressed = false;
     }
 
     /// <summary>Releases the stored stream and parameter references held by a rented writer.</summary>
@@ -573,6 +607,10 @@ internal sealed class ShapeTokenWriter
         _handles.Clear();
         _captures.Clear();
         _chain.Clear();
+        _valueShapeCollector = null;
+        _valueObserverCommand = null;
+        _valueArmed = false;
+        _valueShapeSuppressed = false;
         _collect = false;
         _gateScan = false;
         _recordCaptures = false;
@@ -650,6 +688,120 @@ internal sealed class ShapeTokenWriter
         _collect = state.Collect;
         _recordCaptures = state.Record;
     }
+
+    // ---- Initial WHERE/PREWHERE value-shape observation (#459) ----
+    // Integration contract with the fused prepared-root traversal (WritePreparedRoot):
+    //   * the caller arms before the root and disarms after it (see
+    //     QueryCommand.QueryPreparer.PrepareWhere/PreparePreWhere); arming is per-root and
+    //     non-reentrant on one writer — a nested command prepares on its own rented writer;
+    //   * the traversal calls ObserveValueNode(node) when it EMITS a binary, method-call
+    //     or index node, in pre-order (before that node's children), exactly once per occurrence
+    //     in the normalised tree, reserving the node's value-site slot at that position; the fused
+    //     lowering then calls CompleteValueNode(slot, normalisedNode) with the node its Update
+    //     returned, so the recorded descriptor keys on the NORMALISED instance (the one the caller
+    //     stores as the prepared condition — partitions key on its collection/lookup subtrees).
+    //     Recording only describes sites: no collection is evaluated until the caller finishes the
+    //     root and disarms, then evaluates the collector (tuple rejection first);
+    //   * arming allocates nothing: the collector is created lazily on the first potential value
+    //     site, so a plain WHERE (no in/Contains/index node) never allocates one;
+    //   * the traversal must reach every node of the normalised tree even when emitting a token
+    //     fails for an earlier node, and must not fast-path a root (the raw fast frames would
+    //     skip the subtree entirely);
+    //   * nodes of a nested captured-command stream are not this root's nodes: suppress around
+    //     such a stream with SuppressValueObservation/RestoreValueObservation (the generic
+    //     WriteExpression captured-command branch already does; a prepared child is folded via
+    //     AddChild without a traversal, so nothing is observed there anyway);
+    //   * the generic WriteExpression also calls ObserveValueNode for binary/method-call/index
+    //     nodes, which covers subtrees the fused traversal emits wholesale (normalizer
+    //     replacements written via Emit) — those subtrees must not be observed a second time;
+    //   * when not armed (every other walk: rebuilds, refreshes, other clauses) ObserveValueNode
+    //     is a no-op and no collection is evaluated. The generic WriteExpression child walks do not
+    //     short-circuit on an unsupported child, so observer positions in later siblings survive.
+
+    /// <summary>
+    /// Arms value-shape observation for exactly one prepared root without allocating the collector:
+    /// it is created lazily on the first potential value site (see <see cref="ObserveValueNode"/>),
+    /// so a plain WHERE allocates none. Sites are only recorded while armed; the caller evaluates
+    /// the disarmed collector after the root is finished.
+    /// <paramref name="collect"/> is false for a preparation that skips the plan-key scan: then
+    /// only the tuple provider rejection runs at evaluation, and nothing is evaluated or hashed —
+    /// but the descriptors are still recorded for the first refresh.
+    /// </summary>
+    internal void ArmValueShapeObservation(QueryCommand command, bool rejectTupleInValues, bool collect)
+    {
+        _valueObserverCommand = command;
+        _valueRejectTupleInValues = rejectTupleInValues;
+        _valueObservationCollect = collect;
+        _valueShapeCollector = null;
+        _valueShapeSuppressed = false;
+        _valueArmed = true;
+    }
+
+    /// <summary>
+    /// Reserves the value-site slot of one emitted node, in pre-order, and returns its index for
+    /// <see cref="CompleteValueNode"/> (-1 when not armed, suppressed, or no collector was needed).
+    /// The collector is allocated lazily on the first potential value site only. The generic
+    /// <see cref="WriteExpression"/> calls this on already-normalised nodes, so the reservation is
+    /// already final there; the fused lowering completes it with the updated node.
+    /// </summary>
+    public int ObserveValueNode(Expression node)
+    {
+        if (!_valueArmed || _valueShapeSuppressed)
+            return -1;
+
+        var collector = _valueShapeCollector;
+        if (collector is null)
+        {
+            if (!InValues.ShapeCollector.IsPotentialValueSite(node))
+                return -1;
+
+            collector = _valueShapeCollector = new InValues.ShapeCollector(
+                _valueObserverCommand!, _valueRejectTupleInValues, _valueObservationCollect);
+        }
+
+        return collector.Reserve(node);
+    }
+
+    /// <summary>
+    /// Completes a slot reserved by <see cref="ObserveValueNode"/> with the normalised node the
+    /// lowering visitor's <c>Update</c> returned, correcting the descriptor's collection expression
+    /// and lookup key to that instance. A no-op for -1 (not armed/suppressed/not a value site).
+    /// </summary>
+    public void CompleteValueNode(int slot, Expression normalizedNode)
+    {
+        if (slot >= 0)
+            _valueShapeCollector?.Complete(slot, normalizedNode);
+    }
+
+    /// <summary>
+    /// Disarms value-shape observation and returns the collector for harvesting (<c>null</c> when
+    /// the root recorded no potential value site and none was allocated). Also called on
+    /// the failure path by the caller's finally, so a pooled writer never retains a collector
+    /// (and through it a command or an evaluated partition) between rents.
+    /// </summary>
+    internal InValues.ShapeCollector? DisarmValueShapeObservation()
+    {
+        var collector = _valueShapeCollector;
+        _valueShapeCollector = null;
+        _valueObserverCommand = null;
+        _valueArmed = false;
+        _valueShapeSuppressed = false;
+        return collector;
+    }
+
+    /// <summary>
+    /// Suspends value-shape observation while a nested stream that is not part of the armed root
+    /// is written. The returned state restores the outer walk.
+    /// </summary>
+    internal bool SuppressValueObservation()
+    {
+        var suppressed = _valueShapeSuppressed;
+        _valueShapeSuppressed = true;
+        return suppressed;
+    }
+
+    /// <summary>Restores the observation state saved by <see cref="SuppressValueObservation"/>.</summary>
+    internal void RestoreValueObservation(bool suppressed) => _valueShapeSuppressed = suppressed;
 
     /// <summary>
     /// Takes the captures collected since <paramref name="start"/> for one published shape. The arrays
@@ -903,6 +1055,7 @@ internal sealed class ShapeTokenWriter
     /// </summary>
     internal void AddChild(QueryCommand command, PackedShapeTokens child, QueryAnalysis analysis, int count)
     {
+        ObserveChildAnalysis(analysis);
         (Children ??= []).Add((command, analysis));
         AddObject(child);
         for (var i = 0; i < count; i++)
@@ -922,6 +1075,11 @@ internal sealed class ShapeTokenWriter
     }
 
     public RawShapeToken[] ToArray() => _tokens is null ? [] : _tokens.ToArray();
+
+    internal bool CanAdopt(PackedShapeTokens program)
+        => program.CanAdopt(CollectionsMarshal.AsSpan(_packedKinds), CollectionsMarshal.AsSpan(_packedInts),
+            CollectionsMarshal.AsSpan(_packedLongs), CollectionsMarshal.AsSpan(_packedPayloadIndices),
+            CollectionsMarshal.AsSpan(_packedPayloads));
 
     /// <summary>Materialises the compact packed stream built by this writer.</summary>
     /// <remarks>
@@ -1089,18 +1247,25 @@ internal sealed class ShapeTokenWriter
             return true;
         }
 
+        if (_buildingAnalysis)
+            ObservePlanNode(node);
         Add(RawShapeTokenKind.Node, node.Type, (int)node.NodeType);
 
         switch (node)
         {
             case BinaryExpression binary:
+                ObserveValueNode(binary);
                 if (binary.NodeType == ExpressionType.ArrayIndex)
                     CheckRowDependentLookup(binary);
                 var conversion = binary.Conversion;
                 WriteOperator(binary.Method, binary.IsLifted, binary.IsLiftedToNull, conversion is not null);
-                return WriteExpression(binary.Left)
-                    && WriteExpression(binary.Right)
-                    && (conversion is null || WriteExpression(conversion));
+                // No short-circuit: an unsupported child must not suppress the observer positions
+                // of its later siblings (the stream is incomplete either way).
+                var binaryWritten = WriteExpression(binary.Left);
+                binaryWritten &= WriteExpression(binary.Right);
+                if (conversion is not null)
+                    binaryWritten &= WriteExpression(conversion);
+                return binaryWritten;
 
             case BlockExpression block:
                 return WriteExpressionList(block.Variables)
@@ -1130,10 +1295,12 @@ internal sealed class ShapeTokenWriter
                 return WriteExpression(@goto.Value);
 
             case IndexExpression index:
+                ObserveValueNode(index);
                 CheckRowDependentLookup(index);
                 AddSymbolOrNull(index.Indexer);
-                return WriteExpression(index.Object)
-                    && WriteArguments(index);
+                var indexWritten = WriteExpression(index.Object);
+                indexWritten &= WriteArguments(index);
+                return indexWritten;
 
             case InvocationExpression invocation:
                 return WriteExpression(invocation.Expression)
@@ -1178,7 +1345,23 @@ internal sealed class ShapeTokenWriter
                     {
                         var captured = ExpressionPlanEqualityComparer.ResolveCapturedCommand(
                             receiver.Type, member.Member, receiver.Value, out _);
-                        return QueryCommand.PreparedShape.WriteCommand(this, captured, includeCtes: true, depth: 0);
+                        // A nested command that a non-lowered clause (join condition, grouping,
+                        // window, ...) still carries as a closure value must obtain its IR before
+                        // the parent stream can complete and before any plan lookup or execution.
+                        if (_buildingAnalysis && !captured.IsPrepared)
+                            captured.PrepareCommand(false, CancellationToken.None);
+                        // A nested command's own clauses are not nodes of the armed root: keep
+                        // its stream out of the outer value-shape collector (its preparation
+                        // observes it on its own writer).
+                        var suppressed = SuppressValueObservation();
+                        try
+                        {
+                            return QueryCommand.PreparedShape.WriteCommand(this, captured, includeCtes: true, depth: 0);
+                        }
+                        finally
+                        {
+                            RestoreValueObservation(suppressed);
+                        }
                     }
 
                     if (_collect || _recordCaptures || _recordHandles)
@@ -1207,10 +1390,12 @@ internal sealed class ShapeTokenWriter
                     && WriteBindings(memberInit.Bindings);
 
             case MethodCallExpression call:
+                ObserveValueNode(call);
                 CheckCallGates(call);
                 AddSymbolOrNull(call.Method);
-                return WriteExpression(call.Object)
-                    && WriteArguments(call);
+                var callWritten = WriteExpression(call.Object);
+                callWritten &= WriteArguments(call);
+                return callWritten;
 
             case NewArrayExpression newArray:
                 return WriteExpressionList(newArray.Expressions);
@@ -1388,13 +1573,12 @@ internal sealed class ShapeTokenWriter
     {
         var count = arguments.ArgumentCount;
         AddCount(count);
+        // No short-circuit: later arguments keep their observer positions after an unsupported one.
+        var written = true;
         for (var i = 0; i < count; i++)
-        {
-            if (!WriteExpression(arguments.GetArgument(i)))
-                return false;
-        }
+            written &= WriteExpression(arguments.GetArgument(i));
 
-        return true;
+        return written;
     }
 
     private bool WriteExpressionList(IReadOnlyList<Expression>? expressions)
@@ -1406,13 +1590,11 @@ internal sealed class ShapeTokenWriter
         }
 
         AddCount(expressions.Count);
+        var written = true;
         for (var i = 0; i < expressions.Count; i++)
-        {
-            if (!WriteExpression(expressions[i]))
-                return false;
-        }
+            written &= WriteExpression(expressions[i]);
 
-        return true;
+        return written;
     }
 
     private bool WriteMemberList(IReadOnlyList<MemberInfo>? members)

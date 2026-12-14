@@ -12,6 +12,7 @@ internal static class BatchInsertTemplate
         KeywordCase keywordCase, DefaultParameterProvider provider, out bool hit)
     {
         hit = false;
+        command.EnsureAnalysis(CancellationToken.None);
         if (Describe(command, dialect, naming, quoteIdentifiers, keywordCase) is not { } key)
         {
             return null;

@@ -62,6 +62,7 @@ internal static class InMemoryQueryBuilder
         if (queryCommand.Cache && storeInCache)
         {
             queryPlan = new QueryPlan(queryCommand, null, default, null, analysis);
+            QueryIrDiagnostics.OnPlanLookup(queryCommand, analysis);
             if (context.CommandIndex.TryGetValue(queryPlan, out var planCache2)) planCache = planCache2 as IPreparedQueryCommand<TResult>;
         }
 
@@ -90,7 +91,10 @@ internal static class InMemoryQueryBuilder
             planCache = ce;
 
             if (storeInCache && queryCommand.Cache)
+            {
                 context.CommandIndex[queryPlan!.GetCacheVersion()] = planCache;
+                QueryIrDiagnostics.OnPlanPublish(queryCommand);
+            }
 
         }
 

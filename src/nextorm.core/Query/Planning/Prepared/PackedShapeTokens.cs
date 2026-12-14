@@ -142,6 +142,45 @@ internal sealed class PackedShapeTokens
         return new RawShapeToken(kind, payload, bits);
     }
 
+    // Sharing storage requires more than structural equality: never substitute
+    // an equal but distinct mutable operand or comparison-only cache descriptor.
+    internal bool CanAdopt(ReadOnlySpan<byte> kinds, ReadOnlySpan<int> ints, ReadOnlySpan<long> longs,
+        ReadOnlySpan<int> indices, ReadOnlySpan<object?> payloads)
+    {
+        if (!kinds.SequenceEqual(_kinds) || !ints.SequenceEqual(_ints) || !longs.SequenceEqual(_longs)
+            || !indices.SequenceEqual(_payloadIndices) || payloads.Length != _payloads.Length)
+            return false;
+        var index = 0;
+        foreach (var code in kinds)
+        {
+            var kind = (RawShapeTokenKind)code;
+            if (kind is RawShapeTokenKind.NeverEqual or RawShapeTokenKind.Descriptor)
+                return false;
+            if (!KindHasPayload(kind))
+                continue;
+            var id = indices[index++];
+            var value = payloads[id];
+            if (value is PackedShapeTokens child)
+            {
+                if (_payloads[id] is not PackedShapeTokens stored
+                    || !stored.CanAdopt(child._kinds, child._ints, child._longs, child._payloadIndices, child._payloads))
+                    return false;
+                continue;
+            }
+            if (ReferenceEquals(value, _payloads[id]))
+                continue;
+            if (kind != RawShapeTokenKind.Constant || !QueryCommand.IsImmutableSqlConstant(value)
+                || !RawShapeToken.StructuralValueEquals(value, _payloads[id]))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Tests whether this stored stream can share storage with a complete candidate stream.</summary>
+    internal bool CanAdopt(PackedShapeTokens candidate)
+        => candidate is not null
+            && CanAdopt(candidate._kinds, candidate._ints, candidate._longs, candidate._payloadIndices, candidate._payloads);
+
     /// <summary>Compares instruction and numeric streams before resolving reference operands.</summary>
     internal bool Matches(PackedShapeTokens other)
     {

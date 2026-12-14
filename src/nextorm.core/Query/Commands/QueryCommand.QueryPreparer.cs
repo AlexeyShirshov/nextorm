@@ -237,45 +237,57 @@ public partial class QueryCommand
 
             using var program = new QueryAnalysis.Builder();
             var writer = program.Writer;
+            writer.BeginLowering(cmd, cancellationToken);
             FromExpression? from = cmd._from ?? cmd._dataContext.GetFrom(srcType, cmd);
             PrepareFrom(from, dontCalculateHash, cancellationToken, cmd);
             from = AttachPrimarySourceLock(cmd, from);
             PrepareJoin(cmd, dontCalculateHash, cancellationToken);
             var complete = PreparedShape.WriteSources(writer, from, cmd._joins, depth: 0);
-            var selectList = PrepareColumns(cmd, dontCalculateHash, srcType, cancellationToken) ?? [];
+            var selectList = PrepareColumns(cmd, dontCalculateHash, srcType, cancellationToken, out var projection) ?? [];
+            if (!projection)
+                complete &= PreparedShape.WriteSelectList(writer, selectList);
+            else
+            {
+                var outer = cmd._exp!.Body is NewExpression or MemberInitExpression
+                    ? cmd._exp.Parameters[0] : null;
+                complete &= PreparedShape.LowerProjection(writer, selectList, outer, cmd);
+            }
             // #148-B D5/A7: reject an unlifted non-nullable value scalar read through a reference
             // navigation, naming the path and result type instead of materializing a silent default.
             NavigationExpansion.ValidateProjectionNullability(cmd, selectList);
-            complete &= PreparedShape.WriteSelectList(writer, selectList);
             var baseCondition = InjectMainSourceFilters(cmd, srcType);
             if (cmd.EffectiveSourcePredicate is not null && baseCondition is not null)
                 baseCondition = CombinePredicates(baseCondition, cmd.EffectiveSourcePredicate);
             else if (cmd.EffectiveSourcePredicate is not null)
                 baseCondition = cmd.EffectiveSourcePredicate;
-            PrepareWhere(cmd, baseCondition, dontCalculateHash, cancellationToken);
-            complete &= writer.WriteExpressionRoot(cmd.PreparedCondition);
-            PreparePreWhere(cmd, dontCalculateHash, cancellationToken);
-            complete &= writer.WriteExpressionRoot(cmd.PreparedPreWhere);
-            PrepareArrayJoin(cmd, cancellationToken);
+            writer.InKeyedPredicateScope = true;
+            complete &= PrepareWhere(writer, cmd, baseCondition, dontCalculateHash);
+            complete &= PreparePreWhere(writer, cmd, dontCalculateHash);
+            writer.InKeyedPredicateScope = false;
+            complete &= PrepareArrayJoin(cmd, writer);
 
-            var groupingList = PrepareGrouping(cmd, dontCalculateHash, cancellationToken) ?? [];
+            var groupingList = PrepareGrouping(cmd, cancellationToken) ?? [];
             complete &= PreparedShape.WriteSelectList(writer, groupingList);
+            if (cmd._having is { } having)
+            {
+                complete &= writer.WritePreparedRoot(having, out var normalized);
+                cmd.PreparedHaving = normalized;
+            }
+            else
+                writer.AddNull();
             var limitByColumns = PrepareLimitBy(cmd, cancellationToken);
             var distinctOnColumns = PrepareDistinctOn(cmd, cancellationToken);
             var perParentPartitionColumns = PreparePerParentPartition(cmd, cancellationToken);
-            PrepareSorting(cmd, selectList, dontCalculateHash, cancellationToken);
-            complete &= PreparedShape.WriteSorting(writer, cmd._sorting);
+            complete &= PrepareSorting(cmd, selectList, writer, cancellationToken);
 
             cmd._union?.PrepareCommand(dontCalculateHash, cancellationToken);
             if (cmd._union is { } union)
                 TransferNestedFilterSkips(union, cmd);
             PrepareCtes(cmd, dontCalculateHash, cancellationToken);
 
-            // A tuple value list renders a parameter/SQL shape that follows the captured collection, but
-            // only the WHERE/PREWHERE shape is folded into the plan key. A tuple membership in HAVING, a
-            // JOIN ON, a SELECT column or a nested subquery is therefore not keyed: flag the command so
-            // the planner suppresses the call-local cache instead of reusing a stale plan.
-            cmd.HasUnkeyedTupleInValues = ScanUnkeyedTupleInValues(cmd);
+            // The unkeyed tuple/SQL plan flags are recorded during the emission above (and in
+            // QueryAnalysis' options/CTE emission) and materialised from the finished analysis
+            // below; there is no separate graph scan on the fresh-preparation path.
 
             cmd._selectList = selectList;
             var preparedColumns = cmd.Prepared;
@@ -285,12 +297,14 @@ public partial class QueryCommand
             preparedColumns.PerParentPartitionColumns = perParentPartitionColumns ?? [];
             cmd._srcType = srcType;
             cmd._from = from;
-            cmd.HasUnkeyedSqlShape = ScanUnkeyedSqlShape(cmd);
             // Cache policy only controls lookup and publication. Local compilation needs the
             // same operation stream and capture slots as a shared plan.
-            preparedColumns.Analysis = new QueryAnalysis(cmd, writer, complete);
+            var analysis = preparedColumns.Analysis = new QueryAnalysis(cmd, writer, complete);
+            cmd.HasUnkeyedTupleInValues = analysis.HasUnkeyedTupleInValues;
+            cmd.HasUnkeyedSqlShape = analysis.HasUnkeyedSqlShape;
             cmd._isPrepared = true;
             cmd.HasEverPrepared = true;
+            QueryIrDiagnostics.OnIrReady(cmd, analysis);
 
 
         }
@@ -300,12 +314,16 @@ public partial class QueryCommand
         /// already-prepared command. An implicit-cache command can be reused with a collection that was
         /// grown or reassigned between executions, so the plan key must follow the current shape or a
         /// stale (wrong parameter count) plan would be reused. When the command was first prepared
-        /// without hashing, the shape is folded in here for the first time.
+        /// without hashing, the shape is folded in here for the first time. The value sites recorded
+        /// at fused lowering are re-evaluated in recording order, without walking the expression tree
+        /// again; commands without recorded sites (clones, rebuilt analyses) keep the tree scan.
         /// </summary>
         internal static void RefreshInValuesShape(QueryCommand cmd)
         {
             if (cmd.PreparedCondition is null && cmd.PreparedPreWhere is null)
                 return;
+
+            var prepared = cmd.Prep;
 
             if (!cmd.ShapeScanned)
             {
@@ -315,26 +333,55 @@ public partial class QueryCommand
                 // in LookupPartitions and would be refused as sitting outside the condition.
                 //
                 // A provider without a row-value constructor must reject a tuple value list here as well,
-                // before its shape is evaluated (same pinned message as the prepare-time preflight).
-                EnsureProviderSupportsTupleInValues(cmd, cmd.PreparedCondition);
-                EnsureProviderSupportsTupleInValues(cmd, cmd.PreparedPreWhere);
+                // before any shape is evaluated (same pinned message as the prepare-time preflight), so
+                // the rejection phase runs for BOTH clauses before either clause is evaluated and no
+                // captured getter of either clause runs before the pinned rejection.
+                EnsureTupleSupported(cmd, prepared is { HasWhereValueSites: true }, prepared?.WhereValueSites, cmd.PreparedCondition);
+                EnsureTupleSupported(cmd, prepared is { HasPreWhereValueSites: true }, prepared?.PreWhereValueSites, cmd.PreparedPreWhere);
                 cmd.LookupPartitions = null;
                 Dictionary<Expression, InValuesPartition>? initial = null;
                 var stable = true;
 
                 if (cmd.PreparedCondition is not null)
                 {
-                    cmd.InValuesShapeHash = InValues.ComputeShapeHash(cmd.PreparedCondition, cmd, out var wherePartitions, out cmd.Prepared.WhereValueListShape, out var whereStable);
-                    cmd.HasTopLevelInValues = cmd.Prepared.WhereValueListShape is not null;
-                    stable &= whereStable;
-                    initial = wherePartitions;
+                    if (prepared is { HasWhereValueSites: true })
+                    {
+                        var whereCollector = EvaluateRecordedSites(cmd, prepared.WhereValueSites);
+                        cmd.InValuesShapeHash = whereCollector?.ShapeHash ?? 0;
+                        cmd.Prepared.WhereValueListShape = whereCollector?.Shape;
+                        cmd.HasTopLevelInValues = whereCollector?.Shape is not null;
+                        if (whereCollector is not null)
+                            stable &= whereCollector.AllValuesStable;
+                        initial = whereCollector?.Partitions;
+                    }
+                    else
+                    {
+                        cmd.InValuesShapeHash = InValues.ComputeShapeHash(cmd.PreparedCondition, cmd, out var wherePartitions, out cmd.Prepared.WhereValueListShape, out var whereStable);
+                        cmd.HasTopLevelInValues = cmd.Prepared.WhereValueListShape is not null;
+                        stable &= whereStable;
+                        initial = wherePartitions;
+                    }
                 }
 
                 if (cmd.PreparedPreWhere is not null)
                 {
-                    cmd.PreWhereShapeHash = InValues.ComputeShapeHash(cmd.PreparedPreWhere, cmd, out var preWherePartitions, out cmd.Prepared.PreWhereValueListShape, out var preStable);
-                    cmd.HasPreWhereInValues = cmd.Prepared.PreWhereValueListShape is not null;
-                    stable &= preStable;
+                    Dictionary<Expression, InValuesPartition>? preWherePartitions;
+                    if (prepared is { HasPreWhereValueSites: true })
+                    {
+                        var preWhereCollector = EvaluateRecordedSites(cmd, prepared.PreWhereValueSites);
+                        cmd.PreWhereShapeHash = preWhereCollector?.ShapeHash ?? 0;
+                        cmd.Prepared.PreWhereValueListShape = preWhereCollector?.Shape;
+                        cmd.HasPreWhereInValues = preWhereCollector?.Shape is not null;
+                        if (preWhereCollector is not null)
+                            stable &= preWhereCollector.AllValuesStable;
+                        preWherePartitions = preWhereCollector?.Partitions;
+                    }
+                    else
+                    {
+                        cmd.PreWhereShapeHash = InValues.ComputeShapeHash(cmd.PreparedPreWhere, cmd, out preWherePartitions, out cmd.Prepared.PreWhereValueListShape, out var preStable);
+                        cmd.HasPreWhereInValues = cmd.Prepared.PreWhereValueListShape is not null;
+                        stable &= preStable;
+                    }
 
                     if (preWherePartitions is { Count: > 0 })
                     {
@@ -362,13 +409,34 @@ public partial class QueryCommand
 
             if (cmd.HasTopLevelInValues && cmd.PreparedCondition is not null)
             {
-                cmd.InValuesShapeHash = InValues.ComputeShapeHash(cmd.PreparedCondition, cmd, out var wherePartitions, out cmd.Prepared.WhereValueListShape, out _);
-                merged = wherePartitions;
+                if (prepared is { HasWhereValueSites: true })
+                {
+                    var whereCollector = EvaluateRecordedSites(cmd, prepared.WhereValueSites);
+                    cmd.InValuesShapeHash = whereCollector?.ShapeHash ?? 0;
+                    cmd.Prepared.WhereValueListShape = whereCollector?.Shape;
+                    merged = whereCollector?.Partitions;
+                }
+                else
+                {
+                    cmd.InValuesShapeHash = InValues.ComputeShapeHash(cmd.PreparedCondition, cmd, out var wherePartitions, out cmd.Prepared.WhereValueListShape, out _);
+                    merged = wherePartitions;
+                }
             }
 
             if (cmd.HasPreWhereInValues && cmd.PreparedPreWhere is not null)
             {
-                cmd.PreWhereShapeHash = InValues.ComputeShapeHash(cmd.PreparedPreWhere, cmd, out var preWherePartitions, out cmd.Prepared.PreWhereValueListShape, out _);
+                Dictionary<Expression, InValuesPartition>? preWherePartitions;
+                if (prepared is { HasPreWhereValueSites: true })
+                {
+                    var preWhereCollector = EvaluateRecordedSites(cmd, prepared.PreWhereValueSites);
+                    cmd.PreWhereShapeHash = preWhereCollector?.ShapeHash ?? 0;
+                    cmd.Prepared.PreWhereValueListShape = preWhereCollector?.Shape;
+                    preWherePartitions = preWhereCollector?.Partitions;
+                }
+                else
+                {
+                    cmd.PreWhereShapeHash = InValues.ComputeShapeHash(cmd.PreparedPreWhere, cmd, out preWherePartitions, out cmd.Prepared.PreWhereValueListShape, out _);
+                }
 
                 if (preWherePartitions is { Count: > 0 })
                 {
@@ -380,6 +448,34 @@ public partial class QueryCommand
             }
 
             cmd.InValuesPartitions = merged;
+        }
+
+        /// <summary>
+        /// Re-evaluates the recorded value sites of one clause for a refresh (no allocation, and no
+        /// collector, when the clause recorded none). Tuple rejection is not repeated here: the
+        /// first-refresh path rejects for both clauses up front, and a tuple site on a rejecting
+        /// provider cannot have survived preparation.
+        /// </summary>
+        private static InValues.ShapeCollector? EvaluateRecordedSites(QueryCommand cmd, InValues.ValueSite[]? sites)
+            => sites is { Length: > 0 }
+                ? InValues.ShapeCollector.EvaluateSites(cmd, sites, rejectTupleInValues: false)
+                : null;
+
+        /// <summary>
+        /// The rejection phase before the first refresh evaluation: recorded sites are checked by
+        /// metadata only (no getter runs); commands without recorded sites keep the whole-tree probe.
+        /// </summary>
+        private static void EnsureTupleSupported(QueryCommand cmd, bool recorded, InValues.ValueSite[]? sites, Expression? condition)
+        {
+            if (recorded)
+            {
+                if (ProviderRejectsTupleInValues(cmd))
+                    InValues.ShapeCollector.ThrowIfTupleValueSite(sites);
+            }
+            else
+            {
+                EnsureProviderSupportsTupleInValues(cmd, condition);
+            }
         }
 
         private static void PrepareFrom(FromExpression? from, bool dontCalculateHash, CancellationToken cancellationToken, QueryCommand owner)
@@ -404,6 +500,21 @@ public partial class QueryCommand
 
             if (from?.Pivot is not null)
                 PrepareFrom(from.Pivot.Inner, dontCalculateHash, cancellationToken, owner);
+
+            // Composed source commands are nested query parts too: prepare their IR with the parent so
+            // no nested command reaches a plan lookup or execution without IR. A deferred bulk-insert
+            // temporary source keeps its deliberate execution-time materialization/authorization step.
+            if (from?.TemporarySource is { Source: { HasDeferredBulkCte: false } temporary } && !temporary.IsPrepared)
+                temporary.PrepareCommand(dontCalculateHash, cancellationToken);
+
+            if (from?.LinqSource is { } linqSource)
+            {
+                if (linqSource.OuterCommand is { IsPrepared: false } outerCommand)
+                    outerCommand.PrepareCommand(dontCalculateHash, cancellationToken);
+
+                if (linqSource.InnerCommand is { IsPrepared: false } innerCommand)
+                    innerCommand.PrepareCommand(dontCalculateHash, cancellationToken);
+            }
         }
 
         /// <summary>
@@ -571,8 +682,10 @@ public partial class QueryCommand
         return Expression.Lambda(body, lambda.Parameters);
     }
 
-    private static SelectExpression[]? PrepareColumns(QueryCommand cmd, bool noHash, Type? srcType, CancellationToken cancellationToken)
+        private static SelectExpression[]? PrepareColumns(QueryCommand cmd, bool noHash, Type? srcType,
+            CancellationToken cancellationToken, out bool projection)
         {
+            projection = false;
             var selectList = cmd._selectList;
             // A reused select list already carries its scalar/row shape. Reset the flag only
             // when preparing a new list or when the caller is ignoring columns altogether.
@@ -767,13 +880,12 @@ public partial class QueryCommand
                             // flattened columns; a scalar-default presence heuristic would turn a present
                             // all-default entity into a missing one.
                             cmd.OneColumn = true;
-                            var directVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
-                            var directSelect = directVisitor.Visit(cmd._exp);
+                            projection = true;
                             var directColumn = new SelectExpression(directItemType)
                             {
                                 Index = 0,
                                 PropertyName = directMemberName,
-                                Expression = directSelect,
+                                Expression = cmd._exp,
                             };
                             selectList = [directColumn];
                         }
@@ -816,21 +928,21 @@ public partial class QueryCommand
 
                         var expanded = new List<SelectExpression>(argsCount);
 
-                        var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
-                        using var outerScope = innerQueryVisitor.PushOuter(cmd._exp.Parameters[0]);
+                        projection = true;
+                        var ctorParameters = ctor.Constructor?.GetParameters();
                         for (var idx = 0; idx < argsCount; idx++)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
 
                             var arg = args[idx];
-                            var ctorParam = ctor.Constructor!.GetParameters()[idx];
+                            var ctorParam = ctorParameters![idx];
 
                             // An entity-typed projection item (for example Right = p.Item2) is expanded
                             // into its mapped scalar columns so the SQL row mapper can read them; the
                             // materializer rebuilds the entity from the group (and produces null when
                             // every column is SQL NULL, i.e. the missing side of an outer join).
                             if (cmd._dataContext!.NeedMapping
-                                && TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, innerQueryVisitor, expanded, cancellationToken))
+                                && TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, null, expanded, cancellationToken))
                                 continue;
 
                             var (durationUnit, durationPrecision) = ResolveDuration(srcMetadata, arg);
@@ -849,7 +961,7 @@ public partial class QueryCommand
                                 MaterializerMember = ctor.Members is { } members && idx < members.Count
                                     ? members[idx] as PropertyInfo
                                     : null,
-                                Expression = innerQueryVisitor.Visit(arg),
+                                Expression = arg,
                                 DurationUnit = durationUnit,
                                 DurationPrecision = durationPrecision,
                                 ProviderType = converter?.ProviderType,
@@ -857,7 +969,6 @@ public partial class QueryCommand
                                 IsLobStreaming = TableAliasAccessors.IsStreaming(arg),
                             };
                             selExp.DefaultOnNull = !selExp.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(arg);
-                            TagWideCountNarrowing(selExp, cmd);
                             expanded.Add(selExp);
                         }
 
@@ -880,8 +991,7 @@ public partial class QueryCommand
                     {
 
                         cmd.OneColumn = true;
-                        var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
-                        var selectExp = innerQueryVisitor.Visit(cmd._exp);
+                        projection = true;
                         var (scalarDurationUnit, scalarDurationPrecision) = ResolveDuration(srcMetadata, cmd._exp.Body);
 
                         // SQL supplies the operand type; the mapper boxes the result after null handling.
@@ -898,7 +1008,7 @@ public partial class QueryCommand
                             // scalar has no member name, so it carries a stable generated output name
                             // instead; a typed CTE declaration aliases it and the consumer references it.
                             PropertyName = (TypeFacts.UnwrapConvert(cmd._exp.Body) as MemberExpression)?.Member.Name,
-                            Expression = selectExp,
+                            Expression = cmd._exp,
                             DurationUnit = scalarDurationUnit,
                             DurationPrecision = scalarDurationPrecision,
                             ProviderType = bodyConverter?.ProviderType,
@@ -916,7 +1026,6 @@ public partial class QueryCommand
                             && (cmd._dataContext as DataContext)?.Dialect is { EnforcesScalarSubqueryCardinality: false })
                             selExp.Expression = WrapSingleScalarCardinalityGuard(selExp.Expression);
                         selExp.DefaultOnNull = !selExp.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(cmd._exp.Body);
-                        TagWideCountNarrowing(selExp, cmd);
                         selectList = [selExp];
                     }
                     else if (cmd._exp.Body is MemberInitExpression init)
@@ -926,8 +1035,7 @@ public partial class QueryCommand
 
                         selectList = new SelectExpression[bindingsCount];
 
-                        var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
-                        using var outerScope = innerQueryVisitor.PushOuter(cmd._exp.Parameters[0]);
+                        projection = true;
                         for (var idx = 0; idx < bindingsCount; idx++)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
@@ -945,7 +1053,7 @@ public partial class QueryCommand
                                 // it from the runtime-typed result type by name. Not PropertyInfo: a
                                 // projected DTO column is not entity-derived.
                                 MaterializerMember = binding.Member as PropertyInfo,
-                                Expression = innerQueryVisitor.Visit(binding.Expression),
+                                Expression = binding.Expression,
                                 DurationUnit = bindingDurationUnit,
                                 DurationPrecision = bindingDurationPrecision,
                                 ProviderType = bindingConverter?.ProviderType,
@@ -953,7 +1061,6 @@ public partial class QueryCommand
                                 IsLobStreaming = TableAliasAccessors.IsStreaming(binding.Expression),
                             };
                             selExp.DefaultOnNull = !selExp.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(binding.Expression);
-                            TagWideCountNarrowing(selExp, cmd);
                             selectList[idx] = selExp;
 
                         }
@@ -3024,29 +3131,35 @@ public partial class QueryCommand
                 => ReferenceEquals(node, target) ? replacement : base.VisitParameter(node);
         }
 
-        private static void PrepareSorting(QueryCommand cmd, SelectExpression[]? selectList, bool noHash, CancellationToken cancellationToken)
+        private static bool PrepareSorting(QueryCommand cmd, SelectExpression[]? selectList, ShapeTokenWriter writer, CancellationToken cancellationToken)
         {
+            var complete = true;
+            writer.AddBool(cmd._sorting is not null);
             if (cmd._sorting is not null)
             {
+                writer.AddCount(cmd._sorting.Length);
                 var sortingSpan = cmd._sorting.AsSpan();
-                var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
 
                 for (var (i, cnt) = (0, cmd._sorting.Length); i < cnt; i++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
                     ref var sort = ref sortingSpan[i];
+                    PreparedShape.WriteSortHeader(writer, in sort);
 
                     if (sort.SortExpression is not null)
                     {
                         var sortExpression = RewriteProjectionSort(cmd, selectList, sort.SortExpression);
-                        sort.PreparedExpression = innerQueryVisitor.Visit(sortExpression);
+                        complete &= writer.WritePreparedRoot(sortExpression, out var normalized);
+                        sort.PreparedExpression = normalized;
                     }
                     else if (!sort.ColumnIndex.HasValue)
                         throw new InvalidOperationException("Expression on column index must be specified");
+                    else
+                        complete &= writer.WriteExpressionRoot(sort.PreparedExpression);
                 }
             }
-
+            return complete;
         }
 
         /// <summary>
@@ -3109,243 +3222,23 @@ public partial class QueryCommand
             if (condition is null || !InValues.ContainsTupleInValues(condition))
                 return;
 
-            if ((cmd._dataContext as DataContext)?.Dialect is { } dialect && dialect.Tuple is null)
+            if (ProviderRejectsTupleInValues(cmd))
                 throw new NotSupportedException(InValues.SqlServerTupleInNotSupportedMessage);
         }
 
         /// <summary>
-        /// Scans every clause whose captured-collection shape is <b>not</b> folded into the plan key for a
-        /// tuple <c>IN</c>/<c>Contains</c> and returns <see langword="true"/> when one exists. The SELECT
-        /// projection, HAVING, JOIN conditions and derived join sources, GROUP BY, ORDER BY, ARRAY JOIN,
-        /// LIMIT BY / DISTINCT ON selectors, named windows, outer references, the FROM
-        /// derived table / PIVOT source, set-operation operands, CTE bodies and recursively referenced
-        /// subqueries are all unkeyed; only WHERE and PREWHERE fold <c>InValuesShapeHash</c> into the key
-        /// and are deliberately excluded. A false positive only forgoes caching (harmless); a false
-        /// negative would reuse a plan rendered for another collection shape (a wrong result).
+        /// Whether the bound dialect has no row-value constructor, so a tuple value list must be
+        /// rejected with the pinned message. The fused initial preparation evaluates this once and
+        /// hands it to the shape collector; the refresh scan keeps the whole-tree probe above.
         /// </summary>
-        private static bool ScanUnkeyedTupleInValues(QueryCommand cmd)
-        {
-            var visited = _unkeyedScanVisited ??= new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance);
-            visited.Clear();
-            try
-            {
-                return ScanUnkeyedTupleInValues(cmd, visited);
-            }
-            finally
-            {
-                visited.Clear();
-            }
-        }
-
-        private static bool ScanUnkeyedTupleInValues(QueryCommand cmd, HashSet<QueryCommand> visited)
-        {
-            if (!visited.Add(cmd))
-                return false;
-
-            if (cmd._exp is { } projection && InValues.ContainsTupleInValues(projection))
-                return true;
-
-            if (cmd._having is { } having && InValues.ContainsTupleInValues(having))
-                return true;
-
-            if (cmd._groupExp is { } grouping && InValues.ContainsTupleInValues(grouping))
-                return true;
-
-            if (cmd._joins is { } joins)
-            {
-                for (var i = 0; i < joins.Length; i++)
-                {
-                    if (joins[i].JoinCondition is { } joinCondition && InValues.ContainsTupleInValues(joinCondition))
-                        return true;
-
-                    if (ScanUnkeyedTupleInFrom(joins[i].From, visited))
-                        return true;
-                }
-            }
-
-            // ORDER BY keys are not shape-keyed: a tuple value list there renders a shape-dependent SQL.
-            if (cmd._sorting is { } sorting)
-            {
-                for (var i = 0; i < sorting.Length; i++)
-                {
-                    if (sorting[i].SortExpression is { } sortExpression && InValues.ContainsTupleInValues(sortExpression))
-                        return true;
-
-                    if (sorting[i].PreparedExpression is { } preparedExpression && InValues.ContainsTupleInValues(preparedExpression))
-                        return true;
-                }
-            }
-
-            // ClickHouse ARRAY JOIN expressions; the prepared array is what the renderer consumes.
-            if (cmd.Prep?.PreparedArrayJoin is { } preparedArrayJoin)
-            {
-                for (var i = 0; i < preparedArrayJoin.Length; i++)
-                {
-                    if (InValues.ContainsTupleInValues(preparedArrayJoin[i]))
-                        return true;
-                }
-            }
-            else if (cmd._arrayJoins is { } arrayJoins)
-            {
-                for (var i = 0; i < arrayJoins.Length; i++)
-                {
-                    if (InValues.ContainsTupleInValues(arrayJoins[i]))
-                        return true;
-                }
-            }
-
-            if (cmd.LimitBy?.Expression is { } limitBy && InValues.ContainsTupleInValues(limitBy))
-                return true;
-
-            if (cmd.DistinctOn?.Expression is { } distinctOn && InValues.ContainsTupleInValues(distinctOn))
-                return true;
-
-            // Named windows (WINDOW ... AS (PARTITION BY ... ORDER BY ...)) are not shape-keyed.
-            if (cmd._windows is { Count: > 0 } windows)
-            {
-                for (var i = 0; i < windows.Count; i++)
-                {
-                    var window = windows[i];
-
-                    for (var p = 0; p < window.PartitionBy.Count; p++)
-                    {
-                        if (InValues.ContainsTupleInValues(window.PartitionBy[p]))
-                            return true;
-                    }
-
-                    for (var o = 0; o < window.OrderBy.Count; o++)
-                    {
-                        if (InValues.ContainsTupleInValues(window.OrderBy[o].Expression))
-                            return true;
-                    }
-                }
-            }
-
-            // Correlated outer references render against this statement and are not shape-keyed.
-            if (cmd._outerRefs is { Count: > 0 } outerRefs)
-            {
-                for (var i = 0; i < outerRefs.Count; i++)
-                {
-                    if (InValues.ContainsTupleInValues(outerRefs[i]))
-                        return true;
-                }
-            }
-
-            // A derived table / PIVOT inner source / TVF argument renders inline in this statement.
-            if (ScanUnkeyedTupleInFrom(cmd._from, visited))
-                return true;
-
-            // A set-operation operand renders with this statement's provider and its own plan key does
-            // not fold the captured-collection shape.
-            if (cmd._union is { } union && ScanUnkeyedTupleInValues(union, visited))
-                return true;
-
-            // Hoisted CTE bodies render in the same statement.
-            if (cmd._ctes is { Count: > 0 } ctes)
-            {
-                for (var i = 0; i < ctes.Count; i++)
-                {
-                    if (ScanUnkeyedTupleInValues(ctes[i].Query, visited))
-                        return true;
-
-                    // A data-modifying CTE body carries the mutation's nested query (the INSERT ... SELECT
-                    // source, the UPDATE/DELETE predicate, or a joined source); it renders inside this
-                    // statement's WITH, so an unkeyed tuple value list there is a false negative. The
-                    // statement is side-effecting and never cached, but the scan stays exhaustive.
-                    if (ctes[i].Mutation is { Source: { } mutationSource } && ScanUnkeyedTupleInValues(mutationSource, visited))
-                        return true;
-                }
-            }
-
-            // A nested subquery (or a correlated apply/CTE body) renders inside this statement, so an
-            // unkeyed tuple value list there also makes this command's cached plan unsafe.
-            if (cmd._referencedQueries is { Count: > 0 } referenced)
-            {
-                for (var i = 0; i < referenced.Count; i++)
-                {
-                    if (ScanUnkeyedTupleInValues(referenced[i], visited))
-                        return true;
-                }
-            }
-
-            return false;
-        }
+        private static bool ProviderRejectsTupleInValues(QueryCommand cmd)
+            => (cmd._dataContext as DataContext)?.Dialect is { } dialect && dialect.Tuple is null;
 
         /// <summary>
-        /// Scans a FROM source's rendered subqueries, commands and arguments for an unkeyed tuple value
-        /// list, recursing through nested sources: a derived table, a PIVOT inner source, a table-valued
-        /// function call, a data-modifying CTE read's column-shape command, a lazy temporary table's
-        /// materialisation source, an in-memory LINQ source's commands and lambdas, and a SQL Server
-        /// <c>xml.nodes()</c> operand. WHERE/PREWHERE nested inside a subquery are still excluded: the
-        /// subquery's own plan key folds that shape, and the derived source's plan key includes it.
-        /// </summary>
-        private static bool ScanUnkeyedTupleInFrom(FromExpression? from, HashSet<QueryCommand> visited)
-        {
-            if (from is null)
-                return false;
-
-            if (from.SubQuery is { } subQuery && ScanUnkeyedTupleInValues(subQuery, visited))
-                return true;
-
-            // A data-modifying CTE read carries the mutation's RETURNING shape command, which supplies the
-            // readable columns of this source and renders through the same statement's WITH.
-            if (from.ColumnShape is { } columnShape && ScanUnkeyedTupleInValues(columnShape, visited))
-                return true;
-
-            // A lazy temporary table renders its source query as CREATE TEMPORARY TABLE ... AS SELECT in
-            // the same batch as this read, so an unkeyed tuple value list there is rendered too.
-            if (from.TemporarySource is { } tempTable && ScanUnkeyedTupleInValues(tempTable.Source, visited))
-                return true;
-
-            // An in-memory LINQ source holds the outer/inner commands and the operator lambdas. The SQL
-            // providers reject the source, but the in-memory provider evaluates the lambdas, so scan all
-            // of them; a false positive only forgoes caching.
-            if (from.LinqSource is { } linqSource)
-            {
-                if (ScanUnkeyedTupleInValues(linqSource.OuterCommand, visited))
-                    return true;
-
-                if (linqSource.InnerCommand is { } innerCommand && ScanUnkeyedTupleInValues(innerCommand, visited))
-                    return true;
-
-                if (linqSource.CollectionSelector is { } collectionSelector && InValues.ContainsTupleInValues(collectionSelector))
-                    return true;
-
-                if (linqSource.ResultSelector is { } resultSelector && InValues.ContainsTupleInValues(resultSelector))
-                    return true;
-
-                if (linqSource.OuterKeySelector is { } outerKeySelector && InValues.ContainsTupleInValues(outerKeySelector))
-                    return true;
-
-                if (linqSource.InnerKeySelector is { } innerKeySelector && InValues.ContainsTupleInValues(innerKeySelector))
-                    return true;
-            }
-
-            // A SQL Server xml.nodes() rowset renders its operand as the correlated XML column expression.
-            if (from.XmlNodes is { } xmlNodes && InValues.ContainsTupleInValues(xmlNodes.Operand))
-                return true;
-
-            if (from.Pivot is { } pivot)
-            {
-                if (pivot.AggregateColumn is { } aggregateColumn && InValues.ContainsTupleInValues(aggregateColumn))
-                    return true;
-
-                if (pivot.ForColumn is { } forColumn && InValues.ContainsTupleInValues(forColumn))
-                    return true;
-
-                if (ScanUnkeyedTupleInFrom(pivot.Inner, visited))
-                    return true;
-            }
-
-            if (from.TableFunction is { } tableFunction && InValues.ContainsTupleInValues(tableFunction.Call))
-                return true;
-
-            return false;
-        }
-
-        /// <summary>
-        /// Scans the rendered query graph for invocation values that affect SQL or its validation
-        /// without changing the plan key.
+        /// Legacy standalone scan kept only for <c>QueryCommand.ReplaceCommand</c>, which swaps a
+        /// shared terminal's referenced query in place (no emission, hence no recorded plan
+        /// flags to recompute from). Fresh preparation records the same facts during emission
+        /// (see <c>ShapeTokenWriter.PlanFlags</c>) and never calls this walk.
         /// </summary>
         internal static bool ScanUnkeyedSqlShape(QueryCommand cmd)
         {
@@ -3580,49 +3473,94 @@ public partial class QueryCommand
             return false;
         }
 
-        private static void PrepareWhere(QueryCommand cmd, LambdaExpression? condition, bool noHash, CancellationToken cancellationToken)
+        private static bool PrepareWhere(ShapeTokenWriter writer, QueryCommand cmd, LambdaExpression? condition, bool noHash)
         {
-            if (condition is not null)
+            if (condition is null)
+                return writer.WriteExpressionRoot(cmd.PreparedCondition);
+
+            // Fused initial preparation: WritePreparedRoot normalises the condition with the
+            // correlated-query visitor and emits the prepared stream in the same traversal (no
+            // separate Visit + ComputeShapeHash pass). Arming the writer before it makes that
+            // traversal record one value-site descriptor per matching emitted node, in the same
+            // pre-order the refresh scan uses; no collection is evaluated during the traversal.
+            // Only after the predicate is finished does the collector evaluate, and its first step
+            // is the tuple provider rejection over every recorded site, so the pinned message wins
+            // over every captured getter and over a tuple node's own evaluation-time failures
+            // (null collection, null entry, arity/nested shapes), and no SQL is ever submitted.
+            // With noHash the collector runs in rejection-only mode at this point: nothing is
+            // evaluated or hashed, exactly as the unfused scan skipped the shape (the refresh folds
+            // it in on first reuse from the recorded sites). A plain WHERE records no site, so no
+            // collector is allocated at all.
+            writer.ArmValueShapeObservation(cmd, ProviderRejectsTupleInValues(cmd), collect: !noHash);
+            InValues.ShapeCollector? collector;
+            bool written;
+            try
             {
-                var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
-                cmd.PreparedCondition = innerQueryVisitor.Visit(condition);
-
-                // Reject a tuple value list on a provider without a row-value constructor before the
-                // shape is evaluated: the pinned message must win over the evaluation-time failures
-                // (null collection, null entry, arity/nested shapes) and no SQL is ever submitted.
-                EnsureProviderSupportsTupleInValues(cmd, cmd.PreparedCondition);
-
-                if (!noHash)
-                {
-                    // The renderer reuses the evaluated partitions even when lookup is disabled.
-                    cmd.InValuesShapeHash = InValues.ComputeShapeHash(cmd.PreparedCondition, cmd, out var partitions, out cmd.Prepared.WhereValueListShape, out var valuesStable);
-                    cmd.InValuesPartitions = partitions;
-                    cmd.HasTopLevelInValues = cmd.Prepared.WhereValueListShape is not null;
-                    cmd.ShapeValuesStable &= valuesStable;
-                }
+                written = writer.WritePreparedRoot(condition, out var normalized);
+                cmd.PreparedCondition = normalized;
+            }
+            finally
+            {
+                collector = writer.DisarmValueShapeObservation();
             }
 
-        }
-
-        private static void PreparePreWhere(QueryCommand cmd, bool noHash, CancellationToken cancellationToken)
-        {
-            if (cmd._preWhere is null)
-                return;
-
-            var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
-            cmd.PreparedPreWhere = innerQueryVisitor.Visit(cmd._preWhere);
-
-            // Same provider-first rejection as WHERE: a tuple value list must be refused before its
-            // shape is evaluated.
-            EnsureProviderSupportsTupleInValues(cmd, cmd.PreparedPreWhere);
+            // Deferred evaluation: the tuple rejection precedes every getter, then (when
+            // collecting) each recorded collection is evaluated once, in recording order.
+            collector?.Evaluate();
+            cmd.Prepared.WhereValueSites = collector?.ToSites();
+            cmd.Prepared.HasWhereValueSites = true;
 
             if (!noHash)
             {
-                cmd.PreWhereShapeHash = InValues.ComputeShapeHash(cmd.PreparedPreWhere, cmd, out var partitions, out cmd.Prepared.PreWhereValueListShape, out var valuesStable);
-                cmd.HasPreWhereInValues = cmd.Prepared.PreWhereValueListShape is not null;
-                cmd.ShapeValuesStable &= valuesStable;
+                // The renderer reuses the evaluated partitions even when lookup is disabled.
+                var shape = collector?.Shape;
+                cmd.InValuesShapeHash = shape?.GetHashCode() ?? 0;
+                cmd.Prepared.WhereValueListShape = shape;
+                cmd.InValuesPartitions = collector?.Partitions;
+                cmd.HasTopLevelInValues = shape is not null;
+                if (collector is not null)
+                    cmd.ShapeValuesStable &= collector.AllValuesStable;
+            }
 
-                if (partitions is { Count: > 0 })
+            return written;
+        }
+
+        private static bool PreparePreWhere(ShapeTokenWriter writer, QueryCommand cmd, bool noHash)
+        {
+            if (cmd._preWhere is null)
+                return writer.WriteExpressionRoot(cmd.PreparedPreWhere);
+
+            // Same fused shape as WHERE (see PrepareWhere): normalisation, stream emission and
+            // value-site recording in one traversal, deferred evaluation after the predicate is
+            // finished (tuple rejection before any getter), with a rejection-only mode when the
+            // scan is skipped. The recorded sites are stored for the first refresh either way.
+            writer.ArmValueShapeObservation(cmd, ProviderRejectsTupleInValues(cmd), collect: !noHash);
+            InValues.ShapeCollector? collector;
+            bool written;
+            try
+            {
+                written = writer.WritePreparedRoot(cmd._preWhere, out var normalized);
+                cmd.PreparedPreWhere = normalized;
+            }
+            finally
+            {
+                collector = writer.DisarmValueShapeObservation();
+            }
+
+            collector?.Evaluate();
+            cmd.Prepared.PreWhereValueSites = collector?.ToSites();
+            cmd.Prepared.HasPreWhereValueSites = true;
+
+            if (!noHash)
+            {
+                var shape = collector?.Shape;
+                cmd.PreWhereShapeHash = shape?.GetHashCode() ?? 0;
+                cmd.Prepared.PreWhereValueListShape = shape;
+                cmd.HasPreWhereInValues = shape is not null;
+                if (collector is not null)
+                    cmd.ShapeValuesStable &= collector.AllValuesStable;
+
+                if (collector?.Partitions is { Count: > 0 } partitions)
                 {
                     cmd.InValuesPartitions ??= new Dictionary<Expression, InValuesPartition>(ReferenceEqualityComparer.Instance);
 
@@ -3630,20 +3568,25 @@ public partial class QueryCommand
                         cmd.InValuesPartitions[key] = value;
                 }
             }
+
+            return written;
         }
 
-        private static void PrepareArrayJoin(QueryCommand cmd, CancellationToken cancellationToken)
+        private static bool PrepareArrayJoin(QueryCommand cmd, ShapeTokenWriter writer)
         {
             if (cmd._arrayJoins is not { Length: > 0 } arrayJoins)
-                return;
+                return PreparedShape.WriteExpressionList(writer, cmd.ArrayJoinExpressions);
 
-            var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
             var prepared = new Expression[arrayJoins.Length];
 
-            for (var (i, cnt) = (0, arrayJoins.Length); i < cnt; i++)
-                prepared[i] = innerQueryVisitor.Visit(arrayJoins[i]);
+            writer.AddBool(true);
+            writer.AddCount(arrayJoins.Length);
+            var complete = true;
+            for (var i = 0; i < arrayJoins.Length; i++)
+                complete &= writer.WritePreparedRoot(arrayJoins[i], out prepared[i]);
 
             cmd.Prepared.PreparedArrayJoin = prepared;
+            return complete;
         }
 
         private static SelectExpression[]? PrepareLimitBy(QueryCommand cmd, CancellationToken cancellationToken)
@@ -3732,14 +3675,13 @@ public partial class QueryCommand
             }
         }
 
-        private static SelectExpression[]? PrepareGrouping(QueryCommand cmd, bool noHash, CancellationToken cancellationToken)
+        private static SelectExpression[]? PrepareGrouping(QueryCommand cmd, CancellationToken cancellationToken)
         {
             var groupingList = cmd.Prep?.GroupingList;
             if (cmd._groupExp is not null && groupingList is null)
             {
-                var columns = BuildKeyColumns(cmd._groupExp, "GROUP BY", cancellationToken);
-                groupingList = columns;
-                            }
+                groupingList = BuildKeyColumns(cmd._groupExp, "GROUP BY", cancellationToken);
+            }
             else if (cmd.EffectiveGroupingKeys is not null && groupingList is null)
             {
                 // D362: generic contribution path (additive). EffectiveGroupingKeys non-null means an
@@ -3760,18 +3702,8 @@ public partial class QueryCommand
                         };
                     }
                     groupingList = columns;
-                                    }
+                }
                 // Global aggregation (empty keys): no GROUP BY list; HAVING renders as global filter.
-            }
-
-            if (cmd._having is not null)
-            {
-                // Run the correlated-query visitor over HAVING just like WHERE: a subquery in the
-                // predicate (correlated on the grouping key or not) then registers its outer references
-                // on this command and renders through the normal select path. The visited form is cached
-                // on the command and preferred by the renderer.
-                var innerQueryVisitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger);
-                cmd.PreparedHaving = innerQueryVisitor.Visit(cmd._having);
             }
 
             return groupingList;

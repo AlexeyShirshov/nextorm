@@ -19,6 +19,28 @@ internal sealed class QueryAnalysis
     internal PackedShapeTokens? Shape { get; }
     internal PackedShapeTokens? Body { get; }
     internal int BodySlots { get; }
+    /// <summary>
+    /// Whether a tuple-valued <c>IN</c>/<c>Contains</c> appears outside this command's keyed
+    /// WHERE/PREWHERE predicate (including folded children and conservatively-unknown
+    /// non-emitted edges), recorded during emission. The preparer materialises it onto the
+    /// command's <c>HasUnkeyedTupleInValues</c> field; a parent folds it in via
+    /// <c>ShapeTokenWriter.ObserveChildAnalysis</c>.
+    /// </summary>
+    internal bool HasUnkeyedTupleInValues { get; }
+    /// <summary>
+    /// Whether SQL or its validation depends on an invocation value absent from this
+    /// command's plan key, with this command as root (its own keyed-predicate scalar value
+    /// lists are shape-keyed there and excluded), recorded during emission.
+    /// </summary>
+    internal bool HasUnkeyedSqlShape { get; }
+    /// <summary>
+    /// Whether a scalar value list was observed inside this command's keyed predicate. It
+    /// does not set <see cref="HasUnkeyedSqlShape"/> for this command as root, but it does
+    /// set a parent command's flag when this command is folded in as a descendant.
+    /// </summary>
+    internal bool HasScalarInValuesInKeyedPredicate { get; }
+    /// <summary>The SQL-shape flag with descendant semantics: <see cref="HasUnkeyedSqlShape"/> plus the keyed-predicate scalar fact.</summary>
+    internal bool HasDescendantUnkeyedSqlShape => HasUnkeyedSqlShape || HasScalarInValuesInKeyedPredicate;
     internal ShapeCapture[] Captures { get; }
     internal object?[] Handles { get; }
     internal MemberExpression[] SlotSources { get; }
@@ -57,12 +79,27 @@ internal sealed class QueryAnalysis
         using var program = new Builder();
         var writer = program.Writer;
         var complete = QueryCommand.PreparedShape.WriteSources(writer, command.From, command.Joins, depth: 0)
-            && QueryCommand.PreparedShape.WriteSelectList(writer, command.SelectList)
-            && writer.WriteExpressionRoot(command.PreparedCondition)
-            && writer.WriteExpressionRoot(command.PreparedPreWhere)
+            && QueryCommand.PreparedShape.WriteSelectList(writer, command.SelectList);
+        if (complete)
+        {
+            // The command's own WHERE/PREWHERE shape is folded into the plan key, so value
+            // lists there are observed in keyed-predicate scope (the fresh-preparation
+            // path sets the same scope around its condition writes).
+            writer.InKeyedPredicateScope = true;
+            complete = writer.WriteExpressionRoot(command.PreparedCondition)
+                && writer.WriteExpressionRoot(command.PreparedPreWhere);
+            writer.InKeyedPredicateScope = false;
+        }
+        complete = complete
+            && QueryCommand.PreparedShape.WriteExpressionList(writer, command.ArrayJoinExpressions)
             && QueryCommand.PreparedShape.WriteSelectList(writer, command.GroupingList)
+            && writer.WriteExpressionRoot(command.PreparedHaving ?? command.Having)
             && QueryCommand.PreparedShape.WriteSorting(writer, command.Sorting);
-        return new QueryAnalysis(command, writer, complete);
+        var analysis = new QueryAnalysis(command, writer, complete);
+        command.HasUnkeyedTupleInValues = analysis.HasUnkeyedTupleInValues;
+        command.HasUnkeyedSqlShape = analysis.HasUnkeyedSqlShape;
+        QueryIrDiagnostics.OnIrReady(command, analysis);
+        return analysis;
     }
 
     internal QueryAnalysis(QueryCommand command, ShapeTokenWriter writer, bool complete)
@@ -90,17 +127,27 @@ internal sealed class QueryAnalysis
         BodySlots = writer.CaptureCount;
         if (complete && (writer.ScanFlags & RawScanFlags.OpaqueExtension) == 0)
         {
-            Body = writer.ToPacked();
+            // The complete instruction stream is still in borrowed storage. Packing it is the
+            // last step of IR emission: hash, captures, handles and slots are completed from the
+            // same writer before the analysis becomes ready. No plan search may run here.
             if (Roots.Ctes is null)
-                Shape = Body;
+                Shape = Body = writer.ToPacked();
             else
             {
+                Body = writer.ToPacked();
                 writer.AddObject(Body);
                 if (QueryCommand.PreparedShape.WriteCtes(writer, Roots.Ctes, depth: 0)
                     && (writer.ScanFlags & RawScanFlags.OpaqueExtension) == 0)
                     Shape = writer.ToPacked();
             }
         }
+        // Captured after the options and CTE emission above, so folded children and the
+        // targeted missing-clause observations are included. An incomplete emission (no
+        // shape: an aborted walk, an opaque extension, or a failed CTE write) is marked
+        // conservatively: the legacy scans read clauses this walk may not have reached.
+        HasUnkeyedTupleInValues = writer.HasUnkeyedTupleInValues || Shape is null;
+        HasUnkeyedSqlShape = writer.HasUnkeyedSqlShape || Shape is null;
+        HasScalarInValuesInKeyedPredicate = writer.HasScalarInValuesInKeyedPredicate;
         Captures = writer.TakeCaptures(0) ?? [];
         _expressions = writer.Roots?.ToArray() ?? [];
         SlotSources = writer.SlotSources.ToArray();

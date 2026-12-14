@@ -497,6 +497,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         object? snapshot = null;
         ctx.BulkCteSnapshots?.TryGetValue(mutation, out snapshot);
         var command = ctx.DeferBulkBodyMaterialization ? mutation.RequirementsCommand : mutation.Materialize(ctx.ExecutionContext, snapshot);
+        command.EnsureAnalysis(CancellationToken.None);
         switch (command)
         {
             case UpdateCommand update:
@@ -1127,10 +1128,13 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         var dynamicAccessEnabled = _context is DataContext { HasEntityAccessPolicy: true };
         var entityAccessEnabled = DataContext.StaticEntityAccessPolicies is { Length: > 0 } || dynamicAccessEnabled;
 
-        // No pre-IR raw/native bypass: every command takes the ordinary preparation route below
-        // (prepare, IR plan-key lookup, then cache hit or miss publication).
-        if (!queryCommand.IsPrepared) queryCommand.PrepareCommand(false, cancellationToken);
-        else queryCommand.RefreshInValuesShape();
+        // No pre-IR raw/native bypass and no plan search during preparation: every command builds its
+        // IR (shape, fingerprint, captures, handles and slots) first; the first factual plan search
+        // happens below, after EnsureAnalysis has completed and emitted IR readiness.
+        if (!queryCommand.IsPrepared)
+            queryCommand.PrepareCommand(false, cancellationToken);
+        else
+            queryCommand.RefreshInValuesShape();
 
         var analysis = queryCommand.EnsureAnalysis();
         ref readonly var ir = ref analysis.Roots;
@@ -1183,6 +1187,38 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             storeInCache = false;
         }
 
+        // First factual plan search of a cacheable preparation. It runs only after IR readiness and
+        // the analysis shape/fingerprint/captures/handles/slots are complete; program match is an
+        // optimization on this post-IR search, never an analysis-time probe.
+        QueryPlanStore.Entry? programMatch = null;
+        var lookupTraced = false;
+        if (storeInCache && queryCommand.Cache && ext is null && !streamingRowsRequested
+            && !queryCommand.HasUnkeyedSqlShape && !queryCommand.HasUnkeyedTupleInValues
+            && analysis.Shape is { } programShape)
+        {
+            var state = queryCommand.Prepared;
+            var previousContext = state.ProbeContext;
+            var previousMatch = state.ProgramMatch;
+            state.ProbeContext = _contextType;
+            state.ProgramMatch = null;
+            try
+            {
+                QueryIrDiagnostics.OnPlanLookup(queryCommand, analysis);
+                lookupTraced = true;
+                programMatch = QueryPlanStore.FindProgram(_contextType, queryCommand, programShape);
+                if (programMatch is not null)
+                {
+                    state.ProgramMatch = programMatch;
+                    queryCommand.CacheStoredPlanKey(programMatch.Plan, null);
+                }
+            }
+            finally
+            {
+                state.ProbeContext = previousContext;
+                state.ProgramMatch = previousMatch;
+            }
+        }
+
         List<Parameter>? renderedParameters = null;
         RenderedSqlPlanShape? renderedShape = null;
         object?[]? boundValues = null;
@@ -1212,7 +1248,23 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 else
                 {
                     var probeStarted = metrics?.Start(QueryPreparationEvents.CacheProbe);
-                    var cacheHit = QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out var storedPlan);
+                    QueryPlan? storedPlan;
+                    bool cacheHit;
+                    if (programMatch is not null && ReferenceEquals(programMatch.Plan, queryPlan))
+                    {
+                        storedPlan = programMatch.Plan;
+                        planCache = programMatch.Holder;
+                        cacheHit = true;
+                    }
+                    else
+                    {
+                        if (!lookupTraced)
+                        {
+                            QueryIrDiagnostics.OnPlanLookup(queryCommand, analysis);
+                            lookupTraced = true;
+                        }
+                        cacheHit = QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out storedPlan);
+                    }
                     if (planCache is DbPreparedQueryCommand<TRow> existing
                         && existing.UsesRawSql != usesRawSql)
                     {
@@ -1421,7 +1473,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
                 var (storedKey, holder) = QueryPlanStore.Set(_contextType, cacheVersion, compiledQuery, out var published);
                 if (published)
+                {
+                    QueryIrDiagnostics.OnPlanPublish(queryCommand);
                     metrics?.Record(QueryPreparationEvents.Publication, null, publishStarted);
+                }
                 queryCommand.CacheStoredPlanKey(storedKey, renderedShape?.Factory.CommandText ?? ext?.ManualSql);
                 if (!ReferenceEquals(holder, compiledQuery))
                 {

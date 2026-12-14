@@ -40,4 +40,8 @@ internal sealed class CreateTableAsCommand : MutationCommand
 
     /// <summary>The statement options.</summary>
     public CreateTableOptions Options { get; }
+
+    /// <inheritdoc/>
+    protected override void PrepareEmbeddedQueries(CancellationToken cancellationToken)
+        => PrepareEmbeddedQuery(Source, cancellationToken);
 }

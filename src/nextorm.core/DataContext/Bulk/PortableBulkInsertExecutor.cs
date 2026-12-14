@@ -21,6 +21,7 @@ internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation, Ent
     public int BulkInsert(BulkInsertCommand command)
     {
         EnsurePortableOptionsSupported(command);
+        command.EnsureAnalysis(CancellationToken.None);
 
         var rows = command.SyncRows
             ?? throw new InvalidOperationException("BulkInsert is synchronous but the source is async; use BulkInsertAsync instead.");
@@ -57,6 +58,7 @@ internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation, Ent
     public async Task<int> BulkInsertAsync(BulkInsertCommand command, CancellationToken cancellationToken)
     {
         EnsurePortableOptionsSupported(command);
+        command.EnsureAnalysis(cancellationToken);
 
         var rows = command.AsyncRows ?? new SyncToAsyncEnumerable<object?[]>(command.SyncRows!);
         var dialect = ResolveDialect(command);
@@ -330,6 +332,7 @@ internal sealed class PortableBulkInsertExecutor(IMutationExecutor mutation, Ent
     /// <returns>The insert command for the batch.</returns>
     internal static InsertCommand BuildBatch(BulkInsertCommand command, List<object?[]> batch, IReadOnlyList<IPropertyMetadata>? returningColumns = null, ISqlDialect? dialect = null)
     {
+        command.EnsureAnalysis(CancellationToken.None);
         var columns = new InsertColumn[command.Columns.Count];
 
         for (var c = 0; c < command.Columns.Count; c++)

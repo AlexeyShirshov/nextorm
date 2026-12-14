@@ -220,4 +220,13 @@ internal sealed class MergeCommand : MutationCommand
     /// <see cref="DynamicColumnsAttribute"/> store. They never participate in the <c>ON</c> match.
     /// </summary>
     public DynamicColumnSet? DynamicColumns { get; }
+
+    /// <inheritdoc/>
+    protected override void PrepareEmbeddedQueries(CancellationToken cancellationToken)
+    {
+        if (Source is { } source)
+            PrepareEmbeddedQuery(source, cancellationToken);
+        if (Registry is { } registry)
+            PrepareEmbeddedQuery(registry, cancellationToken);
+    }
 }
