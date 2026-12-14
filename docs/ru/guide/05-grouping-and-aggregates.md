@@ -453,6 +453,32 @@ var perGroup = dataContext.From<ExtremaEntity>()
 
 См. [Пакет расширений](../advanced/extensions-package.md).
 
+## Единственная экстремальная строка (`MaxBy` / `MinBy`)
+
+Методы `MaxBy` и `MinBy` у [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1.MaxBy``1(System.Linq.Expressions.Expression{System.Func{``0,``1}})) и
+[`QueryCommand<T>`](xref:NextORM.Core.QueryCommand`1.MaxBy``1(System.Linq.Expressions.Expression{System.Func{``0,``1}})) оставляют единственную строку с
+наибольшим или наименьшим ключом и возвращают её как обычный запрос из одной
+строки (пустой, если источник пуст). В отличие от `SelectWhereMax` /
+`SelectWhereMin` с `ExtremeRowTies.One`, победитель полностью определён:
+ключи сравниваются по семантике `Comparer<TKey>.Default` (`null` — наименьший
+ключ), а ничьи разрешаются в пользу первой строки в порядке источника —
+сначала существующая сортировка запроса, затем ключевые колонки
+отображённой сущности для неупорядоченного источника. Штатный LINQ-провайдер
+отображает `Queryable.MaxBy`/`MinBy` (и расширения `MaxByOrDefault` /
+`MinByOrDefault`) на эту операцию; перегрузки с компаратором выбрасывают
+`NotSupportedException`.
+
+```csharp
+var top = dataContext.From<Order>()
+    .Where(o => o.Total > 0)
+    .MaxBy(o => o.Total)
+    .First();
+```
+
+Применение `MaxBy`/`MinBy` к уже постранично ограниченным построителю или
+команде отклоняется: ограничьте постранично результат экстремума либо сначала
+оберните страницу как производный источник.
+
 ## Агрегаты без группировки
 
 Агрегат по всей таблице — это проекция без [`GroupBy`](xref:NextORM.Core.EntityBuilder`1.GroupBy``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})):

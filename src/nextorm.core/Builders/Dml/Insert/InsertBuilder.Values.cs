@@ -282,6 +282,32 @@ public sealed partial class InsertBuilder<TEntity>
         return this;
     }
 
+    /// <summary>
+    /// Writes the rows produced by a native NextORM queryable (<c>INSERT ... SELECT</c>), including a
+    /// directly supplied repository. The mapping selects the target columns by member name exactly like
+    /// <see cref="Values{TSource, TResult}(IEnumerable{TSource}, Expression{Func{TSource, TResult}})"/>,
+    /// but the rows are read by the database rather than the client and no extra standalone
+    /// <c>SELECT</c> is issued for the source: the source is rooted through
+    /// <c>From(source.ToQueryCommand())</c> and mapped in SQL. Unsupported, non-native or
+    /// different-context queryables are rejected before any rows are read. To consume a sequence
+    /// client-side instead, type it as <see cref="System.Collections.Generic.IEnumerable{T}"/> and use
+    /// the collection overload.
+    /// </summary>
+    /// <typeparam name="TSource">The source element type of the query.</typeparam>
+    /// <typeparam name="TResult">The mapping shape: the entity or an anonymous type.</typeparam>
+    /// <param name="source">The native queryable whose rows are inserted.</param>
+    /// <param name="mapping">An object initializer or anonymous type selecting the written columns.</param>
+    /// <returns>This builder, for chaining.</returns>
+    /// <exception cref="ArgumentException">The source is not a native NextORM query, or belongs to a different data context.</exception>
+    /// <exception cref="InvalidOperationException">The builder already uses another values form, or a member is duplicated.</exception>
+    /// <exception cref="NotSupportedException">A member is computed, writes <c>DEFAULT</c>, or the query uses runtime <c>SqlFunctions.Parameter</c> placeholders.</exception>
+    public InsertBuilder<TEntity> Values<TSource, TResult>(IQueryable<TSource> source, Expression<Func<TSource, TResult>> mapping)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(mapping);
+        return Values(_dataContext.From(NativeQueryableSource.RequireCommand(source, _dataContext, nameof(source))), mapping);
+    }
+
 
     /// <summary>
     /// Writes a single scalar value into the entity's only writable column (the one that is neither

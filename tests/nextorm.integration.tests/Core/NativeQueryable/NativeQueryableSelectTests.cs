@@ -83,8 +83,10 @@ public sealed class NativeQueryableSelectTests : ProviderTestSuite
         var root = source.AsQueryable();
         var projection = Queryable.Select(root, row => row.Id);
 
-        FluentActions.Invoking(() => Queryable.Select(root, (row, index) => row.Id + index))
-            .Should().Throw<NotSupportedException>().WithMessage("*non-indexed*");
+        // Issue-511: indexed Select is mapped onto the engine numbering step; an unordered source is
+        // still refused with the typed ordered-source reason when the query is prepared.
+        FluentActions.Invoking(() => Queryable.Select(root, (row, index) => row.Id + index).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*ordered source*");
         var otherRoot = source.AsQueryable();
         FluentActions.Invoking(() => otherRoot.Provider.CreateQuery(projection.Expression))
             .Should().Throw<NotSupportedException>().WithMessage("*directly on its own root*");

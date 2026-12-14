@@ -61,9 +61,13 @@ internal static class JunctionLinkSourceFactory
         ArgumentNullException.ThrowIfNull(childKeyType);
 
         var linkType = GetLinkType(parentKeyType, childKeyType);
-        var metadata = MetadataCache.GetOrAdd(
-            (parentKeyType, childKeyType),
-            static key => BuildMetadata(GetLinkType(key.ParentKey, key.ChildKey)));
+        EntityMetadataStartup.NoteResolution(linkType);
+        using var publicationLock = EntityMetadataStartup.AcquirePublicationLock(linkType, "junction-link", MappingVariant.Default);
+        var metadata = EntityMetadataStartup.ApplyToCandidate(
+            MetadataCache.GetOrAdd(
+                (parentKeyType, childKeyType),
+                static key => BuildMetadata(GetLinkType(key.ParentKey, key.ChildKey))),
+            linkType);
 
         // Republish when the process-wide cache was cleared (or never had the entry): the cached
         // instance is reused, only the registration is redone. The check and the write run under the

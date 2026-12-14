@@ -2287,8 +2287,10 @@ public sealed class NativeQueryableCountTests(ITestOutputHelper output)
             var call = Expression.Call(((MethodCallExpression)count.Body).Method, otherRoot.Expression);
 
             Reject("Count(foreign root)", () => root.Provider.Execute<int>(call), "terminal Queryable operators");
-            Reject("indexed Select", () => Queryable.Select(root, (row, i) => row.Id + i), "non-indexed");
-            Reject("indexed Where", () => Queryable.Where(root, (row, i) => row.Id > i), "non-indexed");
+            // Issue-511: the indexed shapes are mapped; without OrderBy they refuse with the typed
+            // ordered-source reason before any SQL is emitted.
+            Reject("indexed Select without ordering", () => Queryable.Select(root, (row, i) => row.Id + i).ToList(), "ordered source");
+            Reject("indexed Where without ordering", () => Queryable.Where(root, (row, i) => row.Id > i).ToList(), "ordered source");
             Reject("foreign projection", () => otherRoot.Provider.CreateQuery(projection.Expression), "directly on its own root");
             observer.Commands.Should().BeEmpty();
             observer.Initialized.Should().Be(0);

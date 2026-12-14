@@ -91,7 +91,7 @@ public sealed class BoundedDeleteSqliteTests
 
         using (var transaction = ((ITransactionManager)context).BeginTransaction())
         {
-            app.Rows.OrderBy(row => row.Id).Limit(1).Delete().Should().Be(1);
+            app.Rows.Query().OrderBy(row => row.Id).Limit(1).Delete().Should().Be(1);
             app.Rows.Query().IgnoreFilters().OrderBy(row => row.Id).ToList()
                 .Select(row => row.Id).Should().Equal(1, 3);
             app.Rows.MakeDelete().IgnoreFilters().OrderBy(row => row.Id)
@@ -142,7 +142,7 @@ public sealed class BoundedDeleteSqliteTests
         context.From(repo).ToList().Should().HaveCount(2);
         context.From(repo).Join(repo, (left, right) => left.Id == right.Id)
             .Select(pair => pair.Item1.Id).ToList().OrderBy(id => id).Should().Equal(1, 2);
-        context.From(repo.Where(row => row.Id == 2)).ToList()
+        context.From(repo.Query().Where(row => row.Id == 2)).ToList()
             .Select(row => row.Id).Should().Equal(2);
 
         commands.Sql.Should().HaveCount(3);

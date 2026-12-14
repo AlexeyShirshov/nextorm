@@ -82,6 +82,14 @@ internal readonly record struct SqlBuildContext
     internal bool ForceProjectionAliases { get; init; }
 
     /// <summary>
+    /// When <see langword="true"/> the render is inside a keyed set operation branch (#510), so a
+    /// whole-element <c>UNION</c> (distinct) branch renders the explicit <c>UNION DISTINCT</c>
+    /// keyword on ClickHouse, which rejects a bare <c>UNION</c> (Code 558). Scoped to keyed
+    /// branches only: standalone whole-element union rendering is unchanged.
+    /// </summary>
+    internal bool RenderExplicitUnionDistinct { get; init; }
+
+    /// <summary>
     /// When <see langword="true"/> the select list being rendered is a boundary that an enclosing query
     /// addresses by column identifier: a derived subquery/derived table body or a CTAS source projection.
     /// Such a boundary must declare the generated output name (see <see cref="SelectExpression.OutputName"/>)
