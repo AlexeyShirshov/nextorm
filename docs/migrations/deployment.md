@@ -1,26 +1,60 @@
 # Team workflow and CI/CD
 
-## Develop and merge
+When several developers change the C# models of the same application, each can generate a migration from the same JSON snapshot. Different Git branches may then contain migrations with the same version number but different schema changes.
 
-Commit the mapping, generated SQL and snapshot in one change. Maintain one writer per migration set. If two branches produce the same next version, merge the models, retain the already accepted history and regenerate the other branch's unapplied changes against it. Review any custom SQL separately; never resolve the collision by only renaming a snapshot. This is a recommended Git workflow, not an automatic conflict resolver.
+NextORM compares models with the latest snapshot in local history. The generator does not know about changes in other branches. When merging branches, reconcile the migration history; in CI, check that it matches the current models.
 
-Never rewrite a migration already applied to a shared environment. Correct it with a new forward migration. Test the complete history on an empty database and the upgrade path on representative data.
+## Working across branches
 
-## Continuous integration
+Suppose the latest migration in the shared branch is version 3. One developer adds a property to the `Inventory` model and another adds a new entity. Both run `nextorm-migrate` and obtain version 4.
 
-Build the application and run the same factory used in development:
+If the first developer's changes have already been merged, the second developer should:
+
+1. Update from the shared branch and merge the C# model changes.
+2. Retain the accepted version 4 migration and its snapshot. Remove the conflicting SQL file and snapshot from the second branch if they have not been applied in a shared environment.
+3. Build the project and generate again:
+
+   ```shell
+   dotnet build
+   nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+   ```
+
+4. Review the new version 5 migration. It should describe the remaining model change relative to version 4.
+
+If the conflicting migration contains manually authored SQL, review and adapt it separately. Renaming a snapshot file alone does not update the schema it describes.
+
+Include C# model changes, mapping configuration changes (if any), generated SQL and the corresponding JSON snapshot in one Git commit or coordinated pull request. Other developers then receive both the new model and the history the generator uses to determine the next change. This is a recommended workflow, not a CLI requirement.
+
+Do not rewrite migrations already applied in a shared environment. Create a new migration to correct them.
+
+## Check migrations in CI
+
+A developer can change a C# model and forget to run the generator. To prevent releasing such a change without a migration, add a CI check comparing current models with the latest JSON snapshot.
+
+After building the application, run `nextorm-migrate` with `--check`:
 
 ```shell
-nextorm-migrate --assembly path/to/Shop.dll --factory Shop.ShopMigrationFactory --check
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory --check
 ```
 
-0 means no pending model changes, 2 means changes are pending, 1 means an error. The check writes no migration files (directories may be created). It does not verify database drift. Run a separate integration job applying committed SQL with goose.
+Use your project's actual assembly path and factory. The CLI returns these exit codes:
 
-## Deployment and recovery
+| Code | Result |
+|---|---|
+| 0 | No schema changes. |
+| 2 | The model has changed; a migration is needed. |
+| 1 | Generation error. |
 
-Deploy reviewed, immutable SQL from the release artifact using goose and environment-specific connection settings. Do not regenerate in production. Run once per target history with a suitably restricted migration identity; avoid simultaneous deployers. Take backups and test restore before destructive changes. Prefer additive schema changes before deploying application code; remove old columns only after all consumers are updated.
+Configure CI to fail the check on a nonzero exit code. In this mode, the generator does not write migration files, although it may create directories.
 
-If goose fails, inspect the journal, schema and data before retrying. Some engines auto-commit DDL; a failed migration can leave partial changes. Restore or create a reviewed corrective plan rather than marking a version applied blindly. Generated SQL has no Down section: recovery is not automatic. See [manual transitions](model-migrations.md).
+The check compares models with the snapshot, not with a live database. To verify SQL execution, use a separate integration test that applies committed migrations to a test database and verifies upgrading from the previous version.
+
+## Deployment
+
+Generating and applying migrations are separate operations. CI checks model consistency with migration history; deployment uses the reviewed SQL files from the release. Do not regenerate migrations in production.
+
+NextORM does not apply migrations or manage the Goose journal. If deployment fails, recovery depends on the database state and the database engine's behavior. The generator does not automate recovery.
 
 ---
 
