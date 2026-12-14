@@ -3310,7 +3310,7 @@ public class SqlGenerationTests
         SqlOf(ctx, ctx.From(derived)
             .Pivot(PivotAggregate.Sum, x => x.Margin, x => x.Quarter, PivotValue.Create("1"), PivotValue.Create("2"))
             .Select(t => new { Category = t.GetString("category"), Q1 = t.GetNullableDecimal("[1]") }))
-            .Should().Be("select category, [1]\n from (select category, quarter, margin\n from sales\n where (margin > cast(0 as decimal(38, 10)))) as [t1] pivot (sum(margin) for quarter in ([1], [2])) as [t2]");
+            .Should().Be("select category, [1]\n from (select category, quarter, margin\n from sales\n where (margin > cast(0 as decimal(38,18)))) as [t1] pivot (sum(margin) for quarter in ([1], [2])) as [t2]");
     }
 
     [Fact]
@@ -3329,7 +3329,7 @@ public class SqlGenerationTests
         SqlOf(ctx, ctx.From(derived)
             .Pivot(PivotAggregate.Sum, x => x.Margin, x => x.QuarterNum, PivotValue.Create("Q1"))
             .Select(t => new { Category = t.GetString("CategoryName"), Q1 = t.GetNullableDecimal("[Q1]") }))
-            .Should().Be("select CategoryName, [Q1]\n from (select category as [CategoryName], (N'Q'+quarter) as [QuarterNum], (margin * cast(2 as decimal(38, 10))) as [Margin]\n from sales\n where (margin > cast(0 as decimal(38, 10)))) as [t1] pivot (sum([Margin]) for [QuarterNum] in ([Q1])) as [t2]");
+            .Should().Be("select CategoryName, [Q1]\n from (select category as [CategoryName], (N'Q'+quarter) as [QuarterNum], (margin * cast(2 as decimal(38,18))) as [Margin]\n from sales\n where (margin > cast(0 as decimal(38,18)))) as [t1] pivot (sum([Margin]) for [QuarterNum] in ([Q1])) as [t2]");
     }
 
     [Fact]

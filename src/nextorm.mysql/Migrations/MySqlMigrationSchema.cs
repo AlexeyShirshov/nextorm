@@ -5,6 +5,8 @@ namespace NextORM.MySql;
 
 internal static class MySqlMigrationSchema
 {
+    private static readonly MySqlDialect Dialect = MySqlDialect.Instance;
+
     internal static MigrationTable Project(Type type, DataContextBuilder options, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -64,28 +66,10 @@ internal static class MySqlMigrationSchema
             throw new NotSupportedException("MySQL Initial requires identifiers without control characters.");
         if (name.Length > 64 || name.Any(char.IsSurrogate) || name.EndsWith(' '))
             throw new NotSupportedException("MySQL migration identifiers must be at most 64 BMP characters and cannot end with a space.");
-        return "`" + name.Replace("`", "``", StringComparison.Ordinal) + "`";
+        return Dialect.QuoteIdentifier(name);
     }
 
-    private static string StorageType(Type type)
-    {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsEnum)
-            type = Enum.GetUnderlyingType(type);
-        if (type == typeof(byte[])) return "longblob";
-        if (type == typeof(bool)) return "tinyint(1)";
-        if (type == typeof(short) || type == typeof(byte) || type == typeof(sbyte)) return "smallint";
-        if (type == typeof(int) || type == typeof(ushort)) return "int";
-        if (type == typeof(long) || type == typeof(uint)) return "bigint";
-        if (type == typeof(float)) return "float";
-        if (type == typeof(double)) return "double";
-        if (type == typeof(decimal)) return "decimal(65,30)";
-        if (type == typeof(string) || type == typeof(char)) return "text";
-        if (type == typeof(DateOnly)) return "date";
-        if (type == typeof(TimeOnly)) return "time(6)";
-        if (type == typeof(DateTime)) return "datetime(6)";
-        throw new NotSupportedException($"MySQL Initial has no storage mapping for provider type '{type}'.");
-    }
+    private static string StorageType(Type type) => Dialect.MakeColumnType(type);
 }
 
 internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns);

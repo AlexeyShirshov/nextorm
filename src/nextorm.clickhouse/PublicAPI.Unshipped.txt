@@ -28,3 +28,4 @@ override NextORM.ClickHouse.ClickHouseMigrationForeignKey.ToString() -> string!
 static NextORM.ClickHouse.ClickHouseMigrationForeignKey.operator !=(NextORM.ClickHouse.ClickHouseMigrationForeignKey? left, NextORM.ClickHouse.ClickHouseMigrationForeignKey? right) -> bool
 static NextORM.ClickHouse.ClickHouseMigrationForeignKey.operator ==(NextORM.ClickHouse.ClickHouseMigrationForeignKey? left, NextORM.ClickHouse.ClickHouseMigrationForeignKey? right) -> bool
 static NextORM.ClickHouse.ClickHouseMigrationHistory.GenerateWithForeignKey(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.ClickHouse.ClickHouseMigrationForeignKey! foreignKey, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+override NextORM.ClickHouse.ClickHouseDialect.MakeColumnType(System.Type! type) -> string!

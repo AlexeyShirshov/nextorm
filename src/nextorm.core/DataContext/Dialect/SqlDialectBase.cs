@@ -962,6 +962,10 @@ public abstract class SqlDialectBase : ISqlDialect
     public virtual string MakeResultColumnType(Type clrType, bool nullable)
         => MakeTypeName(Nullable.GetUnderlyingType(clrType) ?? clrType);
 
+    /// <inheritdoc/>
+    public virtual string MakeColumnType(Type type)
+        => MakeTypeName(Nullable.GetUnderlyingType(type) ?? type);
+
     /// <summary>Defaults to the plain table alias; PostgreSQL appends the column-definition list.</summary>
     public virtual string MakeTableFunctionAlias(string tableAlias, string? columnDefinitionList, KeywordCase keywordCase = KeywordCase.Lower)
         => MakeTableAlias(tableAlias, keywordCase);

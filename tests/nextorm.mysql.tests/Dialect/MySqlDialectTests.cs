@@ -185,7 +185,7 @@ public class MySqlDialectTests
         Dialect.MakeTypeName(typeof(long)).Should().Be("signed");
         Dialect.MakeTypeName(typeof(uint)).Should().Be("bigint");
         Dialect.MakeTypeName(typeof(double)).Should().Be("double");
-        Dialect.MakeTypeName(typeof(decimal)).Should().Be("decimal");
+        Dialect.MakeTypeName(typeof(decimal)).Should().Be("decimal(65,30)");
         Dialect.MakeTypeName(typeof(DateTime)).Should().Be("datetime");
     }
 

@@ -131,3 +131,5 @@ NextORM.Core.EntityMetadataCandidateBuilder<T>.WithTableName(string! tableName) 
 NextORM.Core.EntityMetadataStartup
 static NextORM.Core.EntityMetadataStartup.Register(System.Action<NextORM.Core.EntityMetadataCandidateBuilder!>! configure) -> void
 static NextORM.Core.EntityMetadataStartup.Register<TEntity>(System.Action<NextORM.Core.EntityMetadataCandidateBuilder<TEntity>!>! configure) -> void
+NextORM.Core.ISqlDialect.MakeColumnType(System.Type! type) -> string!
+virtual NextORM.Core.SqlDialectBase.MakeColumnType(System.Type! type) -> string!

@@ -69,14 +69,16 @@ variables; keep credentials out of the migration history.
 
 ### How providers render the DDL
 
-The dialect classes you use at runtime (`SqliteDialect`, `PostgresDialect`, and so on) render
-query SQL. Migration DDL does not go through them. Each provider package instead contains its own
-migration engine behind its public `*MigrationHistory` entry point:
+The dialect classes you use at runtime (`SqliteDialect`, `PostgresDialect`, and so on) own the
+provider's SQL rendering, including the two pieces migrations reuse: the column storage-type map
+and physical identifier quoting. Each provider package also contains its own migration engine
+behind its public `*MigrationHistory` entry point:
 
 1. **Projection.** The provider reads the same entity metadata your `DataContextBuilder` produces,
-   then maps each property to a storage type and quotes identifiers in its own syntax — for
-   example `"public"."stock"` in PostgreSQL, `` `stock` `` in MySQL and MariaDB, and
-   `[dbo].[stock]` in SQL Server.
+   then maps each property to a storage type through the dialect's column-type map and quotes
+   identifiers with the dialect's quoting — for example `"public"."stock"` in PostgreSQL,
+   `` `stock` `` in MySQL and MariaDB, and `[dbo].[stock]` in SQL Server. Migrations add their own
+   identifier validation (length limits, control characters) on top of that quoting.
 2. **Diff.** The provider compares the projected schema with the latest snapshot, in its own JSON
    format, and chooses the statements for the change (create, add, or — with `removeObjects: true`
    — drop), including its refusals.
@@ -89,6 +91,12 @@ Because projection, diff, and rendering live in the provider, a model change pro
 logical migration everywhere, but the SQL text — and a few supported transitions — depend on the
 provider. Per-provider commands and limits are in
 [Generate migration history](migration-history.md).
+
+The dialect keeps two type maps with different jobs: `MakeTypeName` names types in query casts,
+while `MakeColumnType` names column storage types for DDL. Where they disagree it is about
+cast-only semantics (for example PostgreSQL `uint` casts to `xid` for the `xmin` system column
+but stores as `bigint`); precision-bearing types such as `decimal` use the same definition in
+both, so a cast cannot lose scale against the column type.
 
 ### What the generator refuses
 

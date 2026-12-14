@@ -33,7 +33,7 @@ public class SqlServerDialectTests
     [InlineData(typeof(long), "bigint")]
     [InlineData(typeof(float), "real")]
     [InlineData(typeof(double), "float")]
-    [InlineData(typeof(decimal), "decimal(38, 10)")]
+    [InlineData(typeof(decimal), "decimal(38,18)")]
     [InlineData(typeof(string), "String")]
     public void MakeTypeName_ShouldMapProviderAndFallBackNames(Type type, string expected)
     {

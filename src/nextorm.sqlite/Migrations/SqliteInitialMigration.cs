@@ -7,6 +7,8 @@ namespace NextORM.Sqlite;
 /// <summary>Generates a goose Initial migration and its SQLite schema snapshot without opening a database.</summary>
 public static class SqliteInitialMigration
 {
+    private static readonly SqliteDialect Dialect = SqliteDialect.Instance;
+
     /// <summary>Generates Initial artifacts for one explicitly selected ordinary table on an empty migration history.</summary>
     /// <typeparam name="TEntity">The mapped model to include.</typeparam>
     /// <param name="options">The mapping options used by the application.</param>
@@ -78,27 +80,10 @@ public static class SqliteInitialMigration
     {
         if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsControl))
             throw new NotSupportedException("SQLite Initial requires identifiers without control characters.");
-        return "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+        return Dialect.QuoteIdentifier(name);
     }
 
-    private static string StorageType(Type type)
-    {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsEnum)
-            type = Enum.GetUnderlyingType(type);
-        if (type == typeof(byte[]))
-            return "BLOB";
-        if (type == typeof(bool) || type == typeof(byte) || type == typeof(sbyte) || type == typeof(short)
-            || type == typeof(ushort) || type == typeof(int) || type == typeof(uint) || type == typeof(long))
-            return "INTEGER";
-        if (type == typeof(float) || type == typeof(double))
-            return "REAL";
-        if (type == typeof(string) || type == typeof(char) || type == typeof(decimal) || type == typeof(Guid)
-            || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
-            || type == typeof(DateOnly) || type == typeof(TimeOnly))
-            return "TEXT";
-        throw new NotSupportedException($"SQLite Initial has no storage mapping for provider type '{type}'.");
-    }
+    private static string StorageType(Type type) => Dialect.MakeColumnType(type);
 }
 
 internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns);
