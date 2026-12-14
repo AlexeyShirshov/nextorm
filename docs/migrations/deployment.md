@@ -11,7 +11,7 @@ Never rewrite a migration already applied to a shared environment. Correct it wi
 Build the application and run the same factory used in development:
 
 ```shell
-nextorm-migrate --assembly path/to/Shop.dll --factory MigrationsDesignTime --check
+nextorm-migrate --assembly path/to/Shop.dll --factory Shop.ShopMigrationFactory --check
 ```
 
 0 means no pending model changes, 2 means changes are pending, 1 means an error. The check writes no migration files (directories may be created). It does not verify database drift. Run a separate integration job applying committed SQL with goose.

@@ -12,10 +12,14 @@ dotnet tool install --global nextorm.migrations.tool
 
 Add the following to a new file Models.cs (keep the template Program.cs). Enable nullable reference types in the project.
 
+Create a public, non-abstract class implementing `IMigrationDesignTimeFactory`, with a public parameterless constructor (the implicit constructor is sufficient here). Choose any class name and namespace: `ShopMigrationFactory` and `Shop` below are just examples, not names required by NextORM. The tool loads the type specified by `--factory` and calls `CreateMigrationDesignTime()` to obtain its settings.
+
 ```csharp
 using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 using NextORM.Sqlite;
+
+namespace Shop;
 
 [Table("inventory")]
 public sealed class Inventory
@@ -24,7 +28,7 @@ public sealed class Inventory
     public int Quantity { get; set; }
 }
 
-public sealed class MigrationsDesignTime : IMigrationDesignTimeFactory
+public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
 {
     public MigrationDesignTime CreateMigrationDesignTime() => new(
         new DataContextBuilder().UseSqlite(),
@@ -38,7 +42,7 @@ Build, then run the tool using the actual target framework directory printed by 
 
 ```shell
 dotnet build
-nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory MigrationsDesignTime
+nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory Shop.ShopMigrationFactory
 ```
 
 Review the Initial SQL and matching snapshot in the configured directories. Run:
@@ -46,7 +50,7 @@ Review the Initial SQL and matching snapshot in the configured directories. Run:
 ```shell
 goose -dir migrations/sqlite sqlite3 inventory.db up
 goose -dir migrations/sqlite sqlite3 inventory.db status
-nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory MigrationsDesignTime --check
+nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory Shop.ShopMigrationFactory --check
 ```
 
 The last check should return 0. It checks the snapshot, not inventory.db. Inspect the database schema separately with a SQLite client. Commit the model, factory, SQL and snapshot, not the disposable database. Continue with [daily development](daily.md).
@@ -100,15 +104,15 @@ application:
 <PackageReference Include="nextorm.migrations.design" PrivateAssets="all" />
 ```
 
-Implement `IMigrationDesignTimeFactory` once, in the project that owns the models. The factory is
-a public class with a parameterless constructor; it returns the mapping options, the complete
-target model list, and the provider settings:
+Implement `IMigrationDesignTimeFactory` in the project that owns the models. Give the public, non-abstract factory any name, with a public parameterless constructor. It returns the mapping options, the complete target model list and the provider settings. For example, a PostgreSQL factory can be called `PostgresMigrationFactory` in the `YourApp` namespace:
 
 ```csharp
 using NextORM.Core;
 using NextORM.Postgres;
 
-public sealed class MigrationsDesignTime : IMigrationDesignTimeFactory
+namespace YourApp;
+
+public sealed class PostgresMigrationFactory : IMigrationDesignTimeFactory
 {
     public MigrationDesignTime CreateMigrationDesignTime() => new(
         MakeOptions(),
@@ -128,7 +132,7 @@ settings are resolved from the working directory you run the tool in.
 Run the tool against the built application assembly:
 
 ```shell
-nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesignTime
+nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.PostgresMigrationFactory
 ```
 
 The following options control the run:
@@ -136,7 +140,7 @@ The following options control the run:
 | Option | Meaning |
 |---|---|
 | `--assembly <path>` | Built assembly that contains the factory type. Required. |
-| `--factory <type>` | Full factory type name, including its namespace. Required. |
+| `--factory <type>` | The exact full name of your factory type, including its namespace if declared (e.g. `Shop.ShopMigrationFactory`). Required. |
 | `--check` | Write nothing; exit with code 2 when schema changes are pending. |
 | `--help` | Print the usage line. |
 
@@ -162,7 +166,7 @@ In CI, run the check after building your application, so a model change without 
 migration fails the build:
 
 ```shell
-nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesignTime --check
+nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.PostgresMigrationFactory --check
 ```
 
 ### Apply the migration with goose

@@ -12,10 +12,14 @@ dotnet tool install --global nextorm.migrations.tool
 
 Добавьте файл Models.cs (оставьте Program.cs из шаблона). Включите nullable reference types в проекте.
 
+Создайте публичный неабстрактный класс, реализующий `IMigrationDesignTimeFactory`, с публичным конструктором без параметров (в этом примере достаточно неявного конструктора). Имя класса и пространство имён выбираете вы: `ShopMigrationFactory` и `Shop` ниже — лишь пример, NextORM не требует именно таких имён. Инструмент загружает тип, указанный в параметре `--factory`, и вызывает `CreateMigrationDesignTime()`, чтобы получить настройки.
+
 ```csharp
 using System.ComponentModel.DataAnnotations.Schema;
 using NextORM.Core;
 using NextORM.Sqlite;
+
+namespace Shop;
 
 [Table("inventory")]
 public sealed class Inventory
@@ -24,7 +28,7 @@ public sealed class Inventory
     public int Quantity { get; set; }
 }
 
-public sealed class MigrationsDesignTime : IMigrationDesignTimeFactory
+public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
 {
     public MigrationDesignTime CreateMigrationDesignTime() => new(
         new DataContextBuilder().UseSqlite(),
@@ -38,7 +42,7 @@ public sealed class MigrationsDesignTime : IMigrationDesignTimeFactory
 
 ```shell
 dotnet build
-nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory MigrationsDesignTime
+nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory Shop.ShopMigrationFactory
 ```
 
 Проверьте Initial SQL и соответствующий снимок в указанных каталогах. Выполните:
@@ -46,7 +50,7 @@ nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory MigrationsDesignTime
 ```shell
 goose -dir migrations/sqlite sqlite3 inventory.db up
 goose -dir migrations/sqlite sqlite3 inventory.db status
-nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory MigrationsDesignTime --check
+nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory Shop.ShopMigrationFactory --check
 ```
 
 Последняя команда должна вернуть 0. Она проверяет снимок, а не inventory.db. Реальную схему проверьте отдельно клиентом SQLite. Зафиксируйте модель, фабрику, SQL и снимок, но не тестовую базу. Далее — [повседневная разработка](daily.md).
@@ -102,15 +106,15 @@ dotnet tool update --global nextorm.migrations.tool
 <PackageReference Include="nextorm.migrations.design" PrivateAssets="all" />
 ```
 
-Реализуйте `IMigrationDesignTimeFactory` один раз, в проекте, которому принадлежат модели. Фабрика —
-это публичный класс с конструктором без параметров; она возвращает настройки маппинга, полный
-список целевых моделей и настройки провайдера:
+Реализуйте `IMigrationDesignTimeFactory` в проекте, которому принадлежат модели. Дайте публичной неабстрактной фабрике произвольное имя и публичный конструктор без параметров. Она возвращает настройки маппинга, полный список целевых моделей и настройки провайдера. Например, фабрику для PostgreSQL можно назвать `PostgresMigrationFactory` в пространстве имён `YourApp`:
 
 ```csharp
 using NextORM.Core;
 using NextORM.Postgres;
 
-public sealed class MigrationsDesignTime : IMigrationDesignTimeFactory
+namespace YourApp;
+
+public sealed class PostgresMigrationFactory : IMigrationDesignTimeFactory
 {
     public MigrationDesignTime CreateMigrationDesignTime() => new(
         MakeOptions(),
@@ -130,7 +134,7 @@ public sealed class MigrationsDesignTime : IMigrationDesignTimeFactory
 Запустите тул против собранной сборки приложения:
 
 ```shell
-nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesignTime
+nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.PostgresMigrationFactory
 ```
 
 Следующие параметры управляют запуском:
@@ -138,7 +142,7 @@ nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesig
 | Параметр | Значение |
 |---|---|
 | `--assembly <path>` | Собранная сборка, содержащая тип фабрики. Обязателен. |
-| `--factory <type>` | Полное имя типа фабрики, включая namespace. Обязателен. |
+| `--factory <type>` | Точное полное имя выбранного вами типа фабрики, включая пространство имён, если оно объявлено (например, `Shop.ShopMigrationFactory`). Обязателен. |
 | `--check` | Ничего не записывать; завершиться с кодом 2, когда ожидаются изменения схемы. |
 | `--help` | Напечатать строку использования. |
 
@@ -165,7 +169,7 @@ nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesig
 миграции проваливало сборку:
 
 ```shell
-nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.MigrationsDesignTime --check
+nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.PostgresMigrationFactory --check
 ```
 
 ### Применяйте миграцию через goose

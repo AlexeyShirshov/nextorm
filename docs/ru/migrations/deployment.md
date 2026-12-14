@@ -11,7 +11,7 @@
 Соберите приложение и запустите ту же фабрику, что в разработке:
 
 ```shell
-nextorm-migrate --assembly path/to/Shop.dll --factory MigrationsDesignTime --check
+nextorm-migrate --assembly path/to/Shop.dll --factory Shop.ShopMigrationFactory --check
 ```
 
 0 — нет ожидающих изменений модели, 2 — изменения есть, 1 — ошибка. Проверка не записывает файлы миграций (каталоги могут создаваться). Она не проверяет расхождение реальной базы. Отдельная интеграционная проверка должна применять зафиксированный SQL через goose.
