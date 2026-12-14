@@ -10,7 +10,7 @@ NextORM generates editable SQL migrations from C# models and their effective map
 | Change data, types or constraints | [Advanced scenarios](model-migrations.md) |
 | Work in a team or deploy | [Team workflow and CI/CD](deployment.md) |
 | Multiple providers or shards | [Providers and sharding](providers.md) |
-| Understand a diagnostic or API | [Reference](reference.md) |
+| Resolve a generation error | [Troubleshooting](reference.md) |
 
 ## Three different states
 
