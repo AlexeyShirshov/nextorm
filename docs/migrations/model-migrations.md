@@ -1,33 +1,39 @@
 # Advanced migration scenarios
 
-When a model change is not a plain addition or removal, the generator refuses to emit it because
-the safe SQL depends on your existing data and rules. This page shows how to complete those
-changes as manual migrations: column type changes, nullability tightening, required columns on
-populated tables, ambiguous renames, explicit foreign keys, and bucket (sharded) layouts. Ordinary
-generation — initial migrations, added tables
-and nullable columns, explicit removals — is covered in
-[Schema migrations from C# models](index.md), which explains why migrations come from the model
-and how generation fits together with goose.
+In [daily development](daily.md), you change a C# model, build the project, run `nextorm-migrate`, and apply the generated SQL with Goose. This guide covers changes that require more than that workflow.
 
-Choose the model change or scenario you need from the table below. If `nextorm-migrate` fails, read the diagnostic in the console to identify the affected column or restriction. The table lists scenarios, not verbatim error messages. Some scenarios require a dedicated generator API rather than manual SQL.
+The generator compares the current model mapping with the latest JSON snapshot. It does not inspect database contents, so it cannot choose a value for a new required column or decide how to convert existing values.
 
-For a manual schema migration, write the SQL under the next version, bring the data in line with the new schema, and synchronize the snapshot. Running `nextorm-migrate` again with an unchanged model should report `No schema changes`; a direct generator API call returns `null`.
+## Choose a migration scenario
 
-| Model change or scenario | How to proceed |
+| What you want to do | Example |
 |---|---|
-| Adding a required column to a populated table | [Backfill, then set `NOT NULL`](#add-a-required-column-to-a-populated-postgresql-table) |
-| Changing an existing column's type | [Convert with your own rule](#convert-an-existing-postgresql-text-column-to-integer) |
-| Making a nullable column `NOT NULL` | [Fill `NULL` values first](#make-an-existing-postgresql-text-column-not-null) |
-| Renaming a column looks like drop + add | [Edit the generated SQL to `RENAME`](#review-an-ambiguous-column-rename) |
-| Adding a foreign key to an existing column | [Rebuild, or opt in explicitly](#add-a-foreign-key-to-an-existing-sqlite-column) |
-| Bucket (sharded) model | [Generate for a variant or a shared Initial](#generate-a-migration-for-one-postgresql-bucket) |
+| Add a required column | [PostgreSQL](#add-a-required-column-to-a-populated-postgresql-table) · [SQLite](#add-a-required-column-to-a-populated-sqlite-table) |
+| Change a column type | [Convert text to integer](#convert-an-existing-postgresql-text-column-to-integer) |
+| Disallow NULL | [Set NOT NULL](#make-an-existing-postgresql-text-column-not-null) |
+| Rename a column | [Rename without losing data](#review-an-ambiguous-column-rename) |
+| Add a foreign key | [SQLite](#add-a-foreign-key-to-an-existing-sqlite-column) · [PostgreSQL](#opt-in-to-a-postgresql-foreign-key) |
+| Generate bucket migrations | [PostgreSQL](#generate-a-migration-for-one-postgresql-bucket) |
 
-On this page, pass model types explicitly, as in the basic workflow: supply the same
-`DataContextBuilder` mapping options your application uses, because the provider resolves table and
-column names and converter storage types from that configuration, and pass the full model list for
-the migration set. Keep both history directories for the same set: generation reads local history,
-not the database. If the effective schema is unchanged, the generator returns `null` without
-rewriting history; otherwise save the returned goose SQL and snapshot as a matching pair.
+## Run the generator
+
+For ordinary changes, use the factory from the [quick start](quickstart.md):
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
+Replace the assembly path and factory name with those of your project. If generation fails, read the console diagnostic to identify the unsupported change. The table above lists scenarios, not verbatim errors.
+
+Foreign keys and buckets may require provider-specific methods that the current CLI does not expose. Call these from [your own console program](#write-your-own-generator-program-instead). For example, pass `typeof(Inventory)` and `typeof(AuditEntry)` to the generator method for a set with those two entities. Use the application's `DataContextBuilder` mapping options and include every managed entity: an omitted type may indicate a table removal. Keep a separate SQL and snapshot history for each migration set.
+
+## Synchronize the snapshot after a manual migration
+
+When automatic generation cannot perform a transition, write SQL with the next version number, test it on a test database, and apply it with Goose. A schema change also needs a JSON snapshot of the new model. In the current version, temporarily point generation at empty SQL and snapshot directories, then copy only the JSON snapshot into the original history using the manual migration's filename stem. Do not apply the temporary Initial SQL. Restore the original directories.
+
+Running the CLI again with the unchanged model should report `No schema changes`; a direct generator API call returns `null`. A data-only SQL migration does not need a new schema snapshot.
+
 ## Generate a migration for one PostgreSQL bucket
 
 For a `SchemaPerBucket` mapping, call `GenerateForVariant` with the explicit bucket variant and
@@ -513,8 +519,7 @@ rules as the other providers.
 
 ## Write your own generator program instead
 
-The tool covers ordinary generation. Write your own small console program when you need a
-generator entry point the tool does not expose — explicit foreign-key opt-ins, bucket variants
+The `nextorm-migrate` CLI supports ordinary generation. Use a small console program when you need a generator method the CLI does not expose — explicit foreign-key opt-ins, bucket variants
 and shared bucket Initial migrations, or empty-table generation — or when your pipeline already
 runs a custom generator.
 
@@ -550,11 +555,11 @@ Console.WriteLine($"Generated version {version}: review the SQL, then apply it w
 Build and run the program like any console app; pass `--remove-objects` in a separate run when the
 change is a removal.
 
-Why discover models by hand at all? In your own program you are the tool: if one assembly contains
+To avoid maintaining a model list in your console program, if one assembly contains
 exactly the migration set's models — a dedicated models project, say — scanning it with
 `MigrationModels.Discover` (from the `nextorm.migrations.design` package) saves you maintaining a
 type list that duplicates the assembly contents, and the list cannot drift when models are added.
-That is the whole benefit, and it is narrow: discovery scans only the assemblies you pass,
+Keep these limitations in mind: discovery scans only the assemblies you pass,
 includes every annotated type in them, and needs reflection metadata that trimmed applications
 may not preserve. When an assembly mixes several migration sets, or the set is small, pass the
 types explicitly instead — the dotnet tool's factory always does. The
