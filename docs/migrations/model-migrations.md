@@ -30,7 +30,7 @@ Foreign keys and buckets may require provider-specific methods that the current 
 
 ## Synchronize the snapshot after a manual migration
 
-When automatic generation cannot perform a transition, write SQL with the next version number, test it on a test database, and apply it with Goose. A schema change also needs a JSON snapshot of the new model. In the current version, temporarily point generation at empty SQL and snapshot directories, then copy only the JSON snapshot into the original history using the manual migration's filename stem. Do not apply the temporary Initial SQL. Restore the original directories.
+If `nextorm-migrate` cannot automatically generate SQL for a change to the C# model, write the SQL migration manually and assign it the next version number, test it on a test database, and apply it with Goose. A schema change also needs a JSON snapshot of the new model. In the current version, temporarily point generation at empty SQL and snapshot directories, then copy only the JSON snapshot into the original history using the manual migration's filename stem. Do not apply the temporary Initial SQL. Restore the original directories.
 
 Running the CLI again with the unchanged model should report `No schema changes`; a direct generator API call returns `null`. A data-only SQL migration does not need a new schema snapshot.
 
