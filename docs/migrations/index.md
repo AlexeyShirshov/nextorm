@@ -215,9 +215,12 @@ The following options control the run:
 |---|---|
 | `--assembly <path>` | Built assembly that contains the factory type. Required. |
 | `--factory <type>` | Full factory type name, including its namespace. Optional. Pass it to select one factory when the assembly contains several migration sets; explicit selection keeps the same behavior. |
-| `--dry-run` | Write no SQL or snapshot files; exit with code 2 when schema changes are pending. Missing migration and snapshot directories are still created. |
-| `--snapshot-only` | Write only the target JSON snapshot; write no SQL and do not connect to a database. Targets the unique unpaired top SQL migration, or creates `00000_baseline.snapshot.json` in empty migration and snapshot directories. Cannot be combined with `--dry-run`. |
-| `--version <n>` | Positive goose SQL version for `--snapshot-only`. Optional when exactly one unpaired top SQL migration exists; the selected SQL must still be the top of a valid managed history. |
+| `--dry-run` | Write no SQL or snapshot files; exit with code 2 when schema changes are pending. Ordinary generation still creates missing migration and snapshot directories; sharded modes create no directories or files. |
+| `--snapshot-only` | Write only the target JSON snapshot; write no SQL and do not connect to a database. Targets the unique unpaired top SQL migration, or creates `00000_baseline.snapshot.json` in empty migration and snapshot directories. In ordinary mode cannot be combined with `--dry-run`; in single-bucket variant mode the combination evaluates the snapshot without writing. Shared-initial and mixed-upgrade refuse the mode and the combination. |
+| `--version <n>` | Positive goose SQL version for ordinary `--snapshot-only`. Optional when exactly one unpaired top SQL migration exists; the selected SQL must still be the top of a valid managed history. Not supported with sharded bucket modes. |
+| `--bucket <id>` | Sharded target bucket: a nonnegative 32-bit integer. Also configurable in the factory through `MigrationBucketSettings`. Without `--bucket-mode` it selects single-bucket variant mode. |
+| `--bucket-mode <mode>` | Sharded mode: `variant`, `shared-initial`, or `mixed-upgrade`. Requires a bucket ID. |
+| `--global-migration-directory <path>` | Separate directory for the global SQL stream in `mixed-upgrade` mode. Required there and valid only there. |
 | `--help` | Print usage and factory selection guidance. |
 
 The tool completes in this order:
@@ -227,17 +230,21 @@ The tool completes in this order:
    one eligible factory. Only the selected type is instantiated.
 3. Creates the factory instance and reads the design-time settings.
 4. Creates the migration and snapshot directories when they do not exist. This also happens with
-   `--dry-run`; dry-run writes no SQL or snapshot files. In `--snapshot-only` mode the directories
-   are created only after a successful snapshot computation; failures in that mode write nothing.
+   `--dry-run` in ordinary mode; dry-run writes no SQL or snapshot files. In ordinary
+   `--snapshot-only` mode the directories are created only after a successful snapshot computation;
+   failures in that mode write nothing. Sharded modes create directories only when writing
+   artifacts, create none with `--dry-run`, and roll back a partial set on failure.
 5. Calls the provider generator selected in the settings, with removals when `RemoveObjects` is set.
-   With `--snapshot-only`, it instead computes the full target snapshot without diffing or writing
-   SQL.
+   With sharded settings it selects the single-bucket variant, shared bucket Initial or mixed
+   global/bucket upgrade entry point. With `--snapshot-only`, it instead computes the full target
+   snapshot without diffing or writing SQL.
 6. Writes the pair as `00001_initial.sql` + `00001_initial.snapshot.json` for version 1 without a
    baseline, or `NNNNN_migration.sql` + `NNNNN_migration.snapshot.json` for later versions and for
    the first real diff after a baseline — or reports `No schema changes` and writes nothing when
-   the model matches the latest snapshot. In `--snapshot-only` mode it writes only the snapshot:
-   `<sql-stem>.snapshot.json` for a manual target, or `00000_baseline.snapshot.json` for empty
-   history.
+   the model matches the latest snapshot. Sharded modes use their own deterministic names described
+   in [Sharded (bucket) migrations](#sharded-bucket-migrations). In ordinary `--snapshot-only` mode
+   it writes only the snapshot: `<sql-stem>.snapshot.json` for a manual target, or
+   `00000_baseline.snapshot.json` for empty history.
 
 If factory selection, factory creation, or reading its settings fails, the tool creates no
 migration or snapshot directories or files.
@@ -247,7 +254,7 @@ Exit codes let scripts branch on the outcome:
 | Exit code | Meaning |
 |---|---|
 | 0 | A migration pair or snapshot was written, or the model matches the latest snapshot. |
-| 1 | The run failed: bad arguments, a missing assembly, no eligible factory, an ambiguous or unknown factory, a generator diagnostic, or an invalid/blocked snapshot-only request. Read the message on stderr before retrying. |
+| 1 | The run failed: bad arguments, a missing assembly, no eligible factory, an ambiguous or unknown factory, a generator diagnostic, invalid or conflicting sharded settings, a refused sharded combination or history mismatch, or an invalid/blocked snapshot-only request. Read the message on stderr before retrying. |
 | 2 | `--dry-run` only: schema changes are pending and no SQL or snapshot files were written. |
 
 `--dry-run` is an offline comparison of your C# models with the latest snapshot file, not a
@@ -296,9 +303,14 @@ The snapshot records the **intended target schema** derived from your models and
 options, including provider-specific metadata and supported mapping variants; it does not prove
 that the database matches the model, that manual SQL matches the snapshot, or that SQL was
 applied. Before accepting a baseline, verify the mapping against the real database. Before
-deploying a manual migration, review both the manual SQL and the target snapshot. Outside
-`--snapshot-only`, explicit foreign-key and bucket-variant workflows remain provider library APIs;
-the tool does not expose those specialized entry points.
+deploying a manual migration, review both the manual SQL and the target snapshot. Bucket-variant,
+shared-initial and mixed-upgrade workflows are available through the tool's sharded options (see
+[Sharded (bucket) migrations](#sharded-bucket-migrations)); explicit foreign-key opt-ins and
+empty-table generation remain provider library APIs for custom generator programs. In
+single-bucket variant mode, `--snapshot-only` supports the same baseline and manual-target
+workflows as ordinary history and may be combined with `--dry-run` to evaluate the snapshot
+without writing; shared-initial and mixed-upgrade refuse `--snapshot-only` and the combined flags,
+and `--version` is not supported in sharded bucket modes.
 
 In CI, run the check after building your application, so a model change without a committed
 migration fails the build. If the assembly has a single factory, omit `--factory`; for multiple
@@ -328,6 +340,191 @@ nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.IdentityMigrati
 Keep each set's directories separate; never point both factories at the same migration and
 snapshot directories.
 
+### Sharded (bucket) migrations
+
+For sharded models the tool generates bucket-scoped artifacts directly from the design-time
+factory; no console program or direct provider generator call is needed. Return the same
+`ShardTopology` your application uses in `DataContextBuilder.UseSharding`, and select the sharded
+mode with `MigrationToolSettings.Bucket` and/or the CLI flags below. All three modes work for every
+provider and supported bucket placement listed later in this section, stay offline (no database
+connection, no bucket provisioning, no SQL execution, no goose journal change), and keep the
+ordinary non-sharded path unchanged when no shard settings are present.
+
+| Mode | Factory setting | CLI flags | Models |
+|---|---|---|---|
+| Single-bucket variant | `new MigrationBucketSettings(MigrationBucketMode.Variant, 52)` | `--bucket 52` or `--bucket 52 --bucket-mode variant` | one bucket-local model set |
+| Shared initial | `new MigrationBucketSettings(MigrationBucketMode.SharedInitial, 52)` | `--bucket 52 --bucket-mode shared-initial` | exactly one bucket-local model |
+| Mixed global + bucket upgrade | `new MigrationBucketSettings(MigrationBucketMode.MixedUpgrade, 52, "migrations/ledger-global")` | `--bucket 52 --bucket-mode mixed-upgrade --global-migration-directory migrations/ledger-global` | exactly two models, in order `[globalModel, bucketModel]` |
+
+Complete factory examples for the three modes:
+
+```csharp
+using NextORM.Core;
+using NextORM.Postgres;
+
+public sealed class LedgerVariantDesignTime : IMigrationDesignTimeFactory
+{
+    public MigrationDesignTime CreateMigrationDesignTime() => new(
+        CreateOptions(),
+        [typeof(LedgerEntry)],
+        new MigrationToolSettings(
+            MigrationProviderKind.Postgres, "migrations/ledger", "snapshots/ledger")
+        {
+            Bucket = new MigrationBucketSettings(MigrationBucketMode.Variant, 52),
+        });
+
+    private static DataContextBuilder CreateOptions()
+    {
+        var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
+        topology.AddShard("west", "Host=west;Database=ledger"); // use your application connection strings
+        return new DataContextBuilder().UsePostgres().UseSharding(topology);
+    }
+}
+
+public sealed class LedgerSharedInitialDesignTime : IMigrationDesignTimeFactory
+{
+    public MigrationDesignTime CreateMigrationDesignTime() => new(
+        CreateOptions(),
+        [typeof(LedgerEntry)],
+        new MigrationToolSettings(
+            MigrationProviderKind.Postgres, "migrations/ledger", "snapshots/ledger")
+        {
+            Bucket = new MigrationBucketSettings(MigrationBucketMode.SharedInitial, 52),
+        });
+
+    private static DataContextBuilder CreateOptions()
+    {
+        var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
+        topology.AddShard("west", "Host=west;Database=ledger");
+        return new DataContextBuilder().UsePostgres().UseSharding(topology);
+    }
+}
+
+public sealed class LedgerMixedDesignTime : IMigrationDesignTimeFactory
+{
+    public MigrationDesignTime CreateMigrationDesignTime() => new(
+        CreateOptions(),
+        [typeof(GlobalCategory), typeof(LedgerEntry)],
+        new MigrationToolSettings(
+            MigrationProviderKind.Postgres, "migrations/ledger", "snapshots/ledger")
+        {
+            Bucket = new MigrationBucketSettings(
+                MigrationBucketMode.MixedUpgrade, 52, "migrations/ledger-global"),
+        });
+
+    private static DataContextBuilder CreateOptions()
+    {
+        var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
+        topology.AddShard("west", "Host=west;Database=ledger");
+        return new DataContextBuilder().UsePostgres().UseSharding(topology);
+    }
+}
+```
+
+Use the provider's package (`NextORM.Sqlite`, `NextORM.SqlServer`, `NextORM.MySql`, `NextORM.MariaDb`,
+`NextORM.ClickHouse`) and matching `MigrationProviderKind`; choose `TableSuffix` placement for
+SQLite. Each factory can stand alone; `--factory` is still needed when the assembly contains
+several factories. Every field can also be supplied or repeated by CLI flags. Matching factory and
+CLI values are accepted; conflicting values, a missing bucket ID, a missing mixed global
+directory, a global directory outside mixed mode, wrong model count, or `RemoveObjects` with
+shared-initial or mixed-upgrade fail with exit code 1 and write nothing. No failed or refused run
+falls back to ordinary or another sharded mode.
+
+CLI examples:
+
+```shell
+# Single-bucket variant history for bucket 52
+nextorm-migrate --assembly path/to/YourApp.dll --bucket 52
+# Shared Initial SQL template and snapshot for all buckets
+nextorm-migrate --assembly path/to/YourApp.dll --bucket 52 --bucket-mode shared-initial
+# Additive global + bucket upgrade
+nextorm-migrate --assembly path/to/YourApp.dll --bucket 52 --bucket-mode mixed-upgrade \
+  --global-migration-directory migrations/ledger-global
+```
+
+Deterministic names, versions and unchanged-model behavior:
+
+- **Variant:** `00001_initial.sql` + `00001_initial.snapshot.json` for version 1, then
+  `NNNNN_migration.sql` + `NNNNN_migration.snapshot.json` for later versions and after a manual
+  target in variant snapshot-only history. The SQL targets the concrete bucket. Re-running the
+  unchanged model prints `No schema changes`, exits 0 and rewrites nothing; a changed model writes
+  the next version pair without touching earlier files.
+- **Shared initial:** one `00001_initial.sql` with the provider template (`bucket_${BUCKET}` or the
+  SQLite table-suffix template) and `-- +goose envsub on`, plus one
+  `00001_initial.snapshot.json` containing the template, not a concrete bucket. Re-running the
+  unchanged model for any bucket ID prints `No schema changes`, exits 0 and rewrites nothing; a
+  changed model after Initial fails with exit code 1 and writes nothing. Shared Initial supports
+  only the Initial script (no Down or later migrations) and refuses a baseline snapshot.
+- **Mixed upgrade:** version `previousVersion + 1` writes `NNNNN_mixed.sql` in the global migration
+  directory and in the bucket migration directory, and one `NNNNN_mixed.snapshot.json` in the
+  snapshot directory; existing Initial SQL and snapshot stay byte-identical. Existing history must
+  be valid shared history with paired snapshots (no baseline, orphans or gaps). Both global and
+  bucket models must have additive changes; missing history, a history mismatch, or a change in
+  only one scope fails with exit code 1 and writes nothing. Re-running the unchanged model with
+  both scopes unchanged prints `No schema changes`, exits 0 and leaves every existing artifact
+  byte-identical.
+
+`--dry-run` and `--snapshot-only` combinations:
+
+| Request | Sharded result |
+|---|---|
+| `--dry-run` in any sharded mode | Evaluates the selected mode with the same validation: exit `2` when changes are pending, `0` when the selected variant, shared-initial or mixed-upgrade model is unchanged, `1` on error. Creates no output directories or files, including the global directory. |
+| `--snapshot-only` in variant mode | Supported. Empty migration and snapshot directories write `00000_baseline.snapshot.json`; existing history writes `<sql-stem>.snapshot.json` for the unique unpaired top SQL migration. No SQL is written, earlier history stays unchanged, and existing paired history fails with exit 1. |
+| `--snapshot-only --dry-run` in variant mode | Evaluates the same variant snapshot without writing: exit `2` when the snapshot is pending, `1` on error. Creates no directories or files. |
+| `--snapshot-only` or `--snapshot-only --dry-run` in shared-initial or mixed-upgrade | Explicitly refused with exit 1 before writing; shared Initial requires its SQL template and mixed upgrade requires both SQL streams, so no snapshot-only version is issued and no fallback occurs. |
+| `--version <n>` with a sharded mode | Refused with exit 1; only ordinary `--snapshot-only` accepts explicit snapshot versions. |
+
+Supported bucket layouts and restrictions:
+
+| Provider | Supported bucket layout | Global scope in mixed-upgrade |
+|---|---|---|
+| PostgreSQL | schema `bucket_<id>` (`SchemaPerBucket`) | connection schema (`public`) |
+| SQL Server | schema `bucket_<id>` (`SchemaPerBucket`) | `dbo` |
+| MySQL | database `bucket_<id>` (`SchemaPerBucket`) | connection database |
+| MariaDB | database `bucket_<id>` (`SchemaPerBucket`); separate provider tag in the snapshot | connection database |
+| ClickHouse | database `bucket_<id>` (`SchemaPerBucket`) | connection database |
+| SQLite | table suffix `<table>_<id>` in `main` (`TableSuffix`) | `main` |
+
+Unsupported provider/mode combinations are rejected explicitly without artifacts: SQLite
+`BucketPlacementMode.SchemaPerBucket` is refused for variant, shared-initial and mixed-upgrade
+(configure `TableSuffix`); shared-initial and mixed-upgrade refuse `RemoveObjects`; ClickHouse has
+no physical foreign keys in any mode. Sharded generation never emits a foreign key and preserves
+the cross-shard restriction: a foreign key whose tables land in different bucket databases is
+refused before any artifact is produced by the provider APIs (MySQL and MariaDB cannot cross
+databases; PostgreSQL and SQL Server refuse different shard databases; two schemas on one shard
+database remain valid). Do not add a cross-shard foreign key manually. Explicit foreign-key
+opt-ins and empty-table generation remain custom generator API workflows for a custom program, not
+tool options.
+
+**Connection selection and applying generated SQL.** The tool only writes files; choose the target
+connection yourself and provision each bucket schema, database or table before applying SQL.
+Apply generated `NNNNN_*.sql` files with goose from the same release train. For a variant history,
+keep one migration/snapshot directory pair per bucket and apply its SQL with goose to that
+bucket's schema/database (SQLite: its suffixed table in the database file), using a dedicated
+goose journal (`-table`) when buckets share a database. For a shared Initial or mixed-upgrade
+bucket stream, the SQL uses `${BUCKET}` with `-- +goose envsub on`; validate `BUCKET` as a
+canonical nonnegative 32-bit integer immediately before invoking goose (`envsub` substitutes raw
+text, not a SQL parameter), keep the shared Initial SQL in the bucket migration directory, and use
+one goose journal per bucket over the same migration directory so each bucket has an independent
+history:
+
+```bash
+bucket=${BUCKET-}
+if [[ ! $bucket =~ ^(0|[123456789][0123456789]{0,9})$ ]] ||
+   (( 10#$bucket > 2147483647 )); then
+    printf '%s\n' 'BUCKET must be a canonical nonnegative 32-bit integer' >&2
+    exit 2
+fi
+BUCKET="$bucket" goose -dir "$migration_dir" -table "goose_bucket_${bucket}" up
+```
+
+For mixed-upgrade, apply the global script once from the global directory with a dedicated global
+journal, and apply the bucket script from the bucket migration directory to each provisioned
+bucket with the validated `BUCKET` and that bucket's journal. Do not point one goose journal at
+both directories; keep the target snapshot once in the snapshot directory. Provider-specific apply
+details and the separate custom generator API reference are in
+[Advanced migration scenarios](model-migrations.md#sharded-migrations-with-the-nextorm-migrate-tool).
+
 ### Apply the migration with goose
 
 The tool writes files; goose applies them. Run the command for your provider from the solution directory:
@@ -347,13 +544,15 @@ first. Keep credentials out of the migration history.
 
 ### Know the limits
 
-The tool calls ordinary `Generate` for the provider in its settings, including removals when the
-factory sets `RemoveObjects: true`; `--snapshot-only` computes the same full target projection and
-serialization without diffing or writing SQL. The tool does not expose the specialized generator
-entry points: bucket variants and shared bucket Initial migrations, explicit foreign-key opt-ins,
-and empty-table generation still call the provider APIs from your own code (the provider
-`GenerateSnapshotOnlyForVariant` and `GenerateSnapshotOnlyWithForeignKey` APIs cover the
-corresponding snapshot-only workflows). See
+The tool calls ordinary `Generate` for the provider in its settings when no shard settings are
+configured, including removals when the factory sets `RemoveObjects: true`; `--snapshot-only`
+computes the same full target projection and serialization without diffing or writing SQL. With
+`MigrationToolSettings.Bucket` or the sharded CLI flags it also generates single-bucket variants,
+shared bucket Initial migrations and mixed global/bucket upgrades; `RemoveObjects` is refused in
+shared-initial and mixed-upgrade modes. Explicit foreign-key opt-ins and empty-table generation
+remain custom generator API workflows (the provider `GenerateSnapshotOnlyForVariant` and
+`GenerateSnapshotOnlyWithForeignKey` APIs cover the corresponding snapshot-only workflows), and
+the tool does not expose those specialized entry points. See
 [Write your own generator program instead](model-migrations.md#write-your-own-generator-program-instead)
 in Advanced migration scenarios for a complete console program and those workflows.
 
@@ -466,5 +665,7 @@ procedure is in [Review an ambiguous column rename](model-migrations.md#review-a
 To introduce a foreign key, opt in explicitly with the provider's `GenerateWithForeignKey` API
 instead of `Generate`; see
 [Opt in to a PostgreSQL foreign key](model-migrations.md#opt-in-to-a-postgresql-foreign-key).
-For sharded models, generate per bucket variant or share one Initial across bucket schemas or
-databases; see [Generate a migration for one PostgreSQL bucket](model-migrations.md#generate-a-migration-for-one-postgresql-bucket).
+For sharded models, use the tool's bucket options to generate one bucket's variant history, share
+one Initial across bucket schemas or databases, or produce a mixed global/bucket upgrade; see
+[Sharded (bucket) migrations](#sharded-bucket-migrations) and
+[Sharded migrations with the nextorm-migrate tool](model-migrations.md#sharded-migrations-with-the-nextorm-migrate-tool).

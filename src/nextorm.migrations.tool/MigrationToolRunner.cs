@@ -13,7 +13,7 @@ namespace NextORM.Migrations.Tool;
 internal static class MigrationToolRunner
 {
     private const string Usage =
-        "Usage: nextorm-migrate --assembly <application.dll> [--factory <full type name>] [--dry-run|--snapshot-only [--version <n>]|--help]";
+        "Usage: nextorm-migrate --assembly <application.dll> [--factory <full type name>] [--bucket <id> [--bucket-mode <variant|shared-initial|mixed-upgrade>] [--global-migration-directory <dir>]] [--dry-run|--snapshot-only [--version <n>]|--help]";
 
     private static readonly string Help =
         Usage + Environment.NewLine +
@@ -24,15 +24,26 @@ internal static class MigrationToolRunner
         "                     Pass --factory when the assembly contains several migration sets, for example:" + Environment.NewLine +
         "                     --factory YourApp.BillingMigrationsDesignTime" + Environment.NewLine +
         "  --dry-run          Write no SQL or snapshot files; exit with code 2 when schema changes are pending." + Environment.NewLine +
-        "                     Migration and snapshot directories are still created when missing." + Environment.NewLine +
+        "                     Ordinary generation still creates missing migration and snapshot directories; sharded modes" + Environment.NewLine +
+        "                     create no output directories and write no files." + Environment.NewLine +
         "  --snapshot-only    Write only the JSON snapshot for the current model; write no SQL and do not connect to a database." + Environment.NewLine +
         "                     With existing SQL history, snapshot the unique unpaired SQL migration at the top of the history" + Environment.NewLine +
         "                     as <sql-stem>.snapshot.json, leaving SQL and earlier snapshots unchanged." + Environment.NewLine +
         "                     With empty migration and snapshot directories, write 00000_baseline.snapshot.json as the baseline" + Environment.NewLine +
         "                     for an existing database; normal generation compares against it and starts real diffs at version 1." + Environment.NewLine +
-        "                     Cannot be combined with --dry-run." + Environment.NewLine +
+        "                     Cannot be combined with --dry-run in ordinary mode; with --bucket single-bucket mode it evaluates the" + Environment.NewLine +
+        "                     bucket snapshot without writing. Shared bucket Initial and mixed bucket upgrade modes refuse it." + Environment.NewLine +
         "  --version <n>      Positive goose SQL version to snapshot with --snapshot-only. Optional when exactly one unpaired" + Environment.NewLine +
         "                     SQL migration exists; the target must still be the top of a valid managed history." + Environment.NewLine +
+        "                     Supported only with ordinary --snapshot-only, not with sharded bucket modes." + Environment.NewLine +
+        "  --bucket <id>      Sharded target bucket: a nonnegative 32-bit integer. Also configurable in the design-time factory" + Environment.NewLine +
+        "                     through MigrationBucketSettings. Without --bucket-mode it selects single-bucket variant mode." + Environment.NewLine +
+        "  --bucket-mode <m>  Sharded mode: variant (one bucket history), shared-initial (one shared Initial SQL template and" + Environment.NewLine +
+        "                     snapshot across buckets), or mixed-upgrade (separate global and bucket SQL streams and one target" + Environment.NewLine +
+        "                     snapshot). Requires a bucket ID." + Environment.NewLine +
+        "  --global-migration-directory <path>" + Environment.NewLine +
+        "                     Separate directory for the global SQL stream in mixed-upgrade mode. Required there; valid only" + Environment.NewLine +
+        "                     in that mode." + Environment.NewLine +
         "  --help             Print this help.";
 
     private static readonly HashSet<string> HookedResolvers = new(StringComparer.Ordinal);
@@ -42,6 +53,9 @@ internal static class MigrationToolRunner
         string? assemblyPath = null;
         string? factoryTypeName = null;
         long? snapshotVersion = null;
+        int? cliBucketId = null;
+        MigrationBucketMode? cliBucketMode = null;
+        string? cliGlobalMigrationDirectory = null;
         var dryRun = false;
         var snapshotOnly = false;
 
@@ -60,6 +74,44 @@ internal static class MigrationToolRunner
                     break;
                 case "--snapshot-only":
                     snapshotOnly = true;
+                    break;
+                case "--bucket":
+                    if (i + 1 >= args.Length
+                        || !int.TryParse(args[i + 1], System.Globalization.NumberStyles.None,
+                            System.Globalization.CultureInfo.InvariantCulture, out var parsedBucket))
+                    {
+                        error.WriteLine("--bucket requires a nonnegative 32-bit integer bucket ID.");
+                        return 1;
+                    }
+                    cliBucketId = parsedBucket;
+                    i++;
+                    break;
+                case "--bucket-mode":
+                    if (i + 1 >= args.Length)
+                    {
+                        error.WriteLine("--bucket-mode requires one of: variant, shared-initial, mixed-upgrade.");
+                        return 1;
+                    }
+                    cliBucketMode = args[++i] switch
+                    {
+                        "variant" => MigrationBucketMode.Variant,
+                        "shared-initial" => MigrationBucketMode.SharedInitial,
+                        "mixed-upgrade" => MigrationBucketMode.MixedUpgrade,
+                        _ => null,
+                    };
+                    if (cliBucketMode is null)
+                    {
+                        error.WriteLine("--bucket-mode requires one of: variant, shared-initial, mixed-upgrade.");
+                        return 1;
+                    }
+                    break;
+                case "--global-migration-directory":
+                    if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]))
+                    {
+                        error.WriteLine("--global-migration-directory requires a non-empty directory path.");
+                        return 1;
+                    }
+                    cliGlobalMigrationDirectory = args[++i];
                     break;
                 case "--version" when i + 1 < args.Length:
                     if (!long.TryParse(args[++i], System.Globalization.NumberStyles.None,
@@ -81,11 +133,6 @@ internal static class MigrationToolRunner
             }
         }
 
-        if (dryRun && snapshotOnly)
-        {
-            error.WriteLine("--snapshot-only cannot be combined with --dry-run.");
-            return 1;
-        }
         if (snapshotVersion is not null && !snapshotOnly)
         {
             error.WriteLine("--version can be used only with --snapshot-only.");
@@ -104,6 +151,21 @@ internal static class MigrationToolRunner
             var designTime = LoadFactory(assemblyPath, factoryTypeName);
             var settings = designTime.Settings;
             var models = designTime.Models.ToArray();
+            var bucket = ResolveBucketSettings(
+                settings, cliBucketId, cliBucketMode, cliGlobalMigrationDirectory);
+            if (bucket is not null)
+            {
+                if (snapshotVersion is not null)
+                    throw new InvalidOperationException(
+                        "--version is supported only with ordinary --snapshot-only mode, not with sharded bucket modes.");
+                return ShardedMigrationRunner.Run(designTime, settings, bucket, models, dryRun, snapshotOnly, output);
+            }
+
+            if (dryRun && snapshotOnly)
+            {
+                error.WriteLine("--snapshot-only cannot be combined with --dry-run.");
+                return 1;
+            }
 
             if (snapshotOnly)
             {
@@ -197,6 +259,57 @@ internal static class MigrationToolRunner
             error.WriteLine(Unwrap(ex).Message);
             return 1;
         }
+    }
+
+    private static MigrationBucketSettings? ResolveBucketSettings(
+        MigrationToolSettings settings,
+        int? cliBucketId,
+        MigrationBucketMode? cliBucketMode,
+        string? cliGlobalMigrationDirectory)
+    {
+        var factoryBucket = settings.Bucket;
+        if (factoryBucket is null && cliBucketId is null && cliBucketMode is null && cliGlobalMigrationDirectory is null)
+            return null;
+
+        if (cliBucketMode is not null && factoryBucket is not null && cliBucketMode != factoryBucket.Mode)
+            throw new InvalidOperationException(
+                $"Conflicting sharded settings: the design-time factory selects mode '{factoryBucket.Mode}' but --bucket-mode selects '{cliBucketMode}'.");
+        if (cliBucketId is not null && factoryBucket is not null && cliBucketId != factoryBucket.BucketId)
+            throw new InvalidOperationException(
+                $"Conflicting sharded settings: the design-time factory selects bucket ID {factoryBucket.BucketId} but --bucket selects {cliBucketId}.");
+        if (cliGlobalMigrationDirectory is not null && factoryBucket?.GlobalMigrationDirectory is not null
+            && !string.Equals(cliGlobalMigrationDirectory, factoryBucket.GlobalMigrationDirectory, StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                $"Conflicting sharded settings: the design-time factory selects global migration directory '{factoryBucket.GlobalMigrationDirectory}' but --global-migration-directory selects '{cliGlobalMigrationDirectory}'.");
+
+        var mode = cliBucketMode ?? factoryBucket?.Mode;
+        if (mode is null)
+        {
+            if (cliGlobalMigrationDirectory is not null)
+                throw new InvalidOperationException(
+                    "Settings conflict: --global-migration-directory is valid only with mixed-upgrade mode; pass --bucket-mode mixed-upgrade and --bucket <id>.");
+            mode = MigrationBucketMode.Variant;
+        }
+
+        var bucketId = cliBucketId ?? factoryBucket?.BucketId;
+        if (bucketId is null)
+            throw new InvalidOperationException(
+                $"Sharded mode '{mode}' requires a bucket ID: pass --bucket <id> or set MigrationBucketSettings.BucketId in the design-time factory.");
+
+        var globalDirectory = cliGlobalMigrationDirectory ?? factoryBucket?.GlobalMigrationDirectory;
+        if (mode == MigrationBucketMode.MixedUpgrade)
+        {
+            if (string.IsNullOrWhiteSpace(globalDirectory))
+                throw new InvalidOperationException(
+                    "Mixed bucket upgrade mode requires a separate global migration directory: pass --global-migration-directory <path> or set MigrationBucketSettings.GlobalMigrationDirectory in the design-time factory.");
+        }
+        else if (globalDirectory is not null)
+        {
+            throw new InvalidOperationException(
+                "Settings conflict: a global migration directory is valid only with mixed-upgrade mode.");
+        }
+
+        return new MigrationBucketSettings(mode.Value, bucketId.Value, mode == MigrationBucketMode.MixedUpgrade ? globalDirectory : null);
     }
 
     private static MigrationDesignTime LoadFactory(string assemblyPath, string? factoryTypeName)

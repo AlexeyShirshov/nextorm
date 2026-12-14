@@ -24,7 +24,7 @@ manual SQL and the target snapshot before deploying.
 | Making a nullable column `NOT NULL` | [Fill `NULL` values first](#make-an-existing-postgresql-text-column-not-null) |
 | Renaming a column looks like drop + add | [Edit the generated SQL to `RENAME`](#review-an-ambiguous-column-rename) |
 | Adding a foreign key to an existing column | [Rebuild, or opt in explicitly](#add-a-foreign-key-to-an-existing-sqlite-column) |
-| Bucket (sharded) model | [Generate for a variant or a shared Initial](#generate-a-migration-for-one-postgresql-bucket) |
+| Bucket (sharded) model | [Sharded migrations with the nextorm-migrate tool](#sharded-migrations-with-the-nextorm-migrate-tool) |
 
 On this page, pass model types explicitly, as in the basic workflow: supply the same
 `DataContextBuilder` mapping options your application uses, because the provider resolves table and
@@ -32,7 +32,156 @@ column names and converter storage types from that configuration, and pass the f
 the migration set. Keep both history directories for the same set: generation reads local history,
 not the database. If the effective schema is unchanged, the generator returns `null` without
 rewriting history; otherwise save the returned goose SQL and snapshot as a matching pair.
+
+## Sharded migrations with the nextorm-migrate tool
+
+Use the `nextorm-migrate` dotnet tool for sharded models in all three modes: one bucket variant,
+one shared Initial across buckets, or a mixed global/bucket additive upgrade. No console program or
+direct provider generator call is needed. The factory returns the same `ShardTopology` your
+application uses and selects the mode with `MigrationToolSettings.Bucket` (or the CLI flags).
+Common tool options, exit codes and the full option table are in
+[Schema migrations from C# models](index.md#sharded-bucket-migrations).
+
+| Mode | Factory `MigrationBucketSettings` | CLI | Models |
+|---|---|---|---|
+| Single-bucket variant | `new MigrationBucketSettings(MigrationBucketMode.Variant, 52)` | `--bucket 52` or `--bucket 52 --bucket-mode variant` | one bucket-local model set |
+| Shared initial | `new MigrationBucketSettings(MigrationBucketMode.SharedInitial, 52)` | `--bucket 52 --bucket-mode shared-initial` | exactly one bucket-local model |
+| Mixed global + bucket upgrade | `new MigrationBucketSettings(MigrationBucketMode.MixedUpgrade, 52, "migrations/ledger-global")` | `--bucket 52 --bucket-mode mixed-upgrade --global-migration-directory migrations/ledger-global` | exactly two models, in order `[globalModel, bucketModel]` |
+
+Complete factory example (switch the mode and model list for the other two modes):
+
+```csharp
+using NextORM.Core;
+using NextORM.Postgres;
+
+public sealed class LedgerMigrationsDesignTime : IMigrationDesignTimeFactory
+{
+    public MigrationDesignTime CreateMigrationDesignTime() => new(
+        CreateOptions(),
+        [typeof(LedgerEntry)],
+        new MigrationToolSettings(
+            MigrationProviderKind.Postgres, "migrations/ledger", "snapshots/ledger")
+        {
+            Bucket = new MigrationBucketSettings(MigrationBucketMode.SharedInitial, 52),
+        });
+
+    private static DataContextBuilder CreateOptions()
+    {
+        var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
+        topology.AddShard("west", "Host=west;Database=ledger"); // use your application connection strings
+        return new DataContextBuilder().UsePostgres().UseSharding(topology);
+    }
+}
+```
+
+For mixed-upgrade the same factory returns `[typeof(GlobalCategory), typeof(LedgerEntry)]` and
+sets `Bucket = new MigrationBucketSettings(MigrationBucketMode.MixedUpgrade, 52, "migrations/ledger-global")`;
+for a single-bucket variant it returns `[typeof(LedgerEntry)]` with
+`MigrationBucketMode.Variant, 52`. Use the provider package and `MigrationProviderKind` matching
+your database; on SQLite configure `BucketPlacementMode.TableSuffix`.
+
+CLI examples:
+
+```shell
+nextorm-migrate --assembly path/to/YourApp.dll --bucket 52
+nextorm-migrate --assembly path/to/YourApp.dll --bucket 52 --bucket-mode shared-initial
+nextorm-migrate --assembly path/to/YourApp.dll --bucket 52 --bucket-mode mixed-upgrade \
+  --global-migration-directory migrations/ledger-global
+```
+
+The generator stays offline: it does not connect to a database, provision buckets, execute SQL or
+change goose journals. Factory settings and CLI flags may be used in either configuration route;
+matching values are accepted and conflicting values fail with exit code 1 without writing files.
+An invalid or missing bucket ID, a global directory outside mixed-upgrade mode, wrong model counts
+or `RemoveObjects` with shared-initial or mixed-upgrade also fails with exit code 1 and writes
+nothing; no refusal silently switches modes.
+
+### Deterministic artifacts, versions and combinations
+
+- **Variant:** `00001_initial.sql` + `00001_initial.snapshot.json`, then
+  `NNNNN_migration.sql` + `NNNNN_migration.snapshot.json`; the SQL targets the concrete bucket
+  (`bucket_<id>` schema/database or `<table>_<id>` on SQLite). Re-running the unchanged model prints
+  `No schema changes`, exits 0 and rewrites nothing.
+- **Shared initial:** one `00001_initial.sql` (provider template with `-- +goose envsub on`) and one
+  `00001_initial.snapshot.json` storing the template (`bucket_${BUCKET}` or SQLite table-suffix
+  template), not a concrete bucket. Re-running the unchanged model for any bucket prints
+  `No schema changes`, exits 0 and rewrites nothing; a changed model after Initial fails with exit
+  code 1 and writes nothing. Shared Initial supports only the Initial script, without Down or later
+  migrations, and refuses a baseline snapshot.
+- **Mixed upgrade:** version `previousVersion + 1` writes `NNNNN_mixed.sql` in the global migration
+  directory and in the bucket migration directory plus one `NNNNN_mixed.snapshot.json` in the
+  snapshot directory. Both global and bucket models need additive changes; existing shared history
+  must pair every SQL with its snapshot (no baseline or orphans). Missing history, mapping
+  conflicts, a history mismatch or a change in only one scope fails with exit code 1 and leaves the
+  existing tree byte-identical. Re-running the unchanged model with both scopes unchanged prints
+  `No schema changes`, exits 0 and leaves the existing tree byte-identical.
+- **`--dry-run`** evaluates the selected sharded mode with the same validation and exits `2` when
+  pending, `0` for an unchanged variant, shared-initial or mixed-upgrade model and `1` on error; it
+  creates no output directories or files, including the global directory.
+- **`--snapshot-only`** is supported only in variant mode: empty migration and snapshot directories
+  write `00000_baseline.snapshot.json`; existing history writes `<sql-stem>.snapshot.json` for the
+  unique unpaired top SQL migration. Combined with `--dry-run` it evaluates the snapshot without
+  writing (`2` pending, `1` error). Shared-initial and mixed-upgrade refuse `--snapshot-only` and
+  `--snapshot-only --dry-run` with exit 1 before writing; `--version` is not supported in sharded
+  bucket modes.
+
+### Supported layouts, restrictions and applying SQL
+
+| Provider | Supported bucket layout | Global scope |
+|---|---|---|
+| PostgreSQL | schema `bucket_<id>` (`SchemaPerBucket`) | connection schema (`public`) |
+| SQL Server | schema `bucket_<id>` (`SchemaPerBucket`) | `dbo` |
+| MySQL | database `bucket_<id>` (`SchemaPerBucket`) | connection database |
+| MariaDB | database `bucket_<id>` (`SchemaPerBucket`); own snapshot tag | connection database |
+| ClickHouse | database `bucket_<id>` (`SchemaPerBucket`) | connection database |
+| SQLite | table suffix `<table>_<id>` in `main` (`TableSuffix`) | `main` |
+
+Unsupported combinations are refused without artifacts: SQLite `BucketPlacementMode.SchemaPerBucket`
+is refused in all three modes (use `TableSuffix`); `RemoveObjects` is refused with shared-initial
+and mixed-upgrade; ClickHouse has no physical foreign keys in any mode. The sharded generator does
+not add foreign keys and the cross-shard restriction is preserved: a foreign key whose dependent
+and principal tables land in different bucket databases is refused before any artifact is created
+(MySQL/MariaDB cannot cross databases; PostgreSQL/SQL Server refuse different shard databases,
+while two schemas on one shard database remain valid). Do not add cross-shard keys manually.
+Explicit foreign-key opt-ins and empty-table generation remain custom generator API workflows.
+
+Provision every bucket schema/database/table beforehand and select the target connection yourself;
+the tool writes files only. Apply the generated SQL with goose:
+
+- **Variant:** keep one migration and snapshot directory pair per bucket; apply that bucket's SQL
+  to its provisioned schema/database with goose and a dedicated goose journal (`-table`) per
+  bucket. On SQLite apply the table-suffix SQL to the database file that holds the suffixed tables.
+- **Shared Initial:** keep the shared templated SQL in one migration directory and the snapshot once
+  in the snapshot directory. Validate `BUCKET` as a canonical nonnegative 32-bit integer
+  immediately before each goose invocation (`envsub` interpolates raw text, not a SQL parameter),
+  and give every bucket its own goose journal over the same migration directory:
+
+```bash
+bucket=${BUCKET-}
+if [[ ! $bucket =~ ^(0|[123456789][0123456789]{0,9})$ ]] ||
+   (( 10#$bucket > 2147483647 )); then
+    printf '%s\n' 'BUCKET must be a canonical nonnegative 32-bit integer' >&2
+    exit 2
+fi
+BUCKET="$bucket" goose -dir "$migration_dir" -table "goose_bucket_${bucket}" up
+```
+
+- **Mixed upgrade:** keep the global SQL in its own global migration directory and the bucket SQL
+  in the bucket migration directory; save the shared target snapshot once in the snapshot
+  directory. Apply the global script once with a dedicated global journal, then apply the bucket
+  script to each provisioned bucket with the validated `BUCKET` and per-bucket journals. Never
+  point one goose journal at both directories.
+
+### Custom generator API
+
+The provider API sections below document direct `*MigrationHistory` entry points for custom
+generator programs; they are separate from the tool workflow above and are not needed when you use
+`nextorm-migrate`.
+
 ## Generate a migration for one PostgreSQL bucket
+
+**Custom generator API.** This direct provider call is for a custom generator program; for normal
+tool use, configure the sharded workflow above instead.
 
 For a `SchemaPerBucket` mapping, call `GenerateForVariant` with the explicit bucket variant and
 models belonging to that migration set. Use the same variant and history for initial and later migrations.
@@ -404,6 +553,10 @@ other dialects, automatic foreign-key removal or replacement, or complex transit
 
 ## Share one PostgreSQL Initial across bucket schemas
 
+**Custom generator API.** The sharded provider API sections from here through "Share one SQLite
+Initial across bucket tables" call `*MigrationHistory` directly for custom generator programs; use
+the `nextorm-migrate` tool workflow above for factory and CLI generation.
+
 For one schema-per-bucket model, call `PostgresMigrationHistory.GenerateBucketInitial(options,
 52, migrationDirectory, snapshotDirectory, typeof(LedgerEntry))`. Save the returned SQL and
 snapshot as `1_initial.sql` and `1_initial.snapshot.json` in the respective shared directories.
@@ -517,10 +670,10 @@ rules as the other providers.
 
 ## Write your own generator program instead
 
-The tool covers ordinary generation. Write your own small console program when you need a
-generator entry point the tool does not expose — explicit foreign-key opt-ins, bucket variants
-and shared bucket Initial migrations, or empty-table generation — or when your pipeline already
-runs a custom generator.
+The tool covers ordinary generation and the three sharded bucket workflows (single-bucket
+variant, shared bucket Initial and mixed global/bucket upgrade). Write your own small console
+program when you need a generator entry point the tool does not expose — explicit foreign-key
+opt-ins or empty-table generation — or when your pipeline already runs a custom generator.
 
 Reference the provider package (here `Nextorm.Postgres`) and call its generator directly. Pass the
 same mapping options your application uses and the complete model list, then write the returned
