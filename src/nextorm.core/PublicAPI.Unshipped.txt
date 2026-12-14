@@ -70,3 +70,9 @@
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
 NextORM.Core.MigrationModels
 static NextORM.Core.MigrationModels.Discover(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, params System.Type![]! explicitModels) -> System.Type![]!
+NextORM.Core.EntityBuilder<TEntity>.MaxBy<TKey>(System.Linq.Expressions.Expression<System.Func<TEntity, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.MinBy<TKey>(System.Linq.Expressions.Expression<System.Func<TEntity, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.QueryCommand<TResult>.MaxBy<TKey>(System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.MinBy<TKey>(System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
+static NextORM.Core.NextormQueryableExtensions.MaxByOrDefault<TSource, TKey>(this System.Linq.IQueryable<TSource>! source, System.Linq.Expressions.Expression<System.Func<TSource, TKey>!>! keySelector) -> TSource
+static NextORM.Core.NextormQueryableExtensions.MinByOrDefault<TSource, TKey>(this System.Linq.IQueryable<TSource>! source, System.Linq.Expressions.Expression<System.Func<TSource, TKey>!>! keySelector) -> TSource

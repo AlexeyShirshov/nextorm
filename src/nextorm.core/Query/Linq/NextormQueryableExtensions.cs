@@ -1,8 +1,19 @@
+using System.Linq.Expressions;
+using System.Reflection;
+
 namespace NextORM.Core;
 
 /// <summary>Provides the native NextORM LINQ entry point.</summary>
 public static class NextormQueryableExtensions
 {
+    private static readonly MethodInfo MaxByOrDefaultDefinition =
+        typeof(NextormQueryableExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(method => method.Name == nameof(MaxByOrDefault) && method.IsGenericMethodDefinition);
+
+    private static readonly MethodInfo MinByOrDefaultDefinition =
+        typeof(NextormQueryableExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(method => method.Name == nameof(MinByOrDefault) && method.IsGenericMethodDefinition);
+
     /// <summary>Exposes a mapped NextORM source to the native LINQ provider.</summary>
     /// <typeparam name="TEntity">The source row type.</typeparam>
     /// <param name="source">The mapped NextORM query source.</param>
@@ -40,6 +51,59 @@ public static class NextormQueryableExtensions
             throw new ArgumentException("The query must be a native NextORM query of the requested row type.", nameof(query));
 
         return source.GetCommand();
+    }
+
+    /// <summary>
+    /// Returns the element with the greatest <paramref name="keySelector"/> key, or the default
+    /// element value when the source is empty. This is the empty-tolerant counterpart of
+    /// <see cref="Queryable.MaxBy{TSource, TKey}(System.Linq.IQueryable{TSource}, System.Linq.Expressions.Expression{System.Func{TSource, TKey}})"/>,
+    /// which the native provider maps onto the engine extremum-by-key operation; ties and
+    /// <see langword="null"/> keys follow that operation's pinned semantics
+    /// (<see cref="Comparer{TKey}.Default"/>: <see langword="null"/> is the smallest key).
+    /// </summary>
+    /// <typeparam name="TSource">The source element type.</typeparam>
+    /// <typeparam name="TKey">The key type compared for the extremum.</typeparam>
+    /// <param name="source">The NextORM query source.</param>
+    /// <param name="keySelector">Selects the compared key from each source element.</param>
+    /// <returns>The maximal element, or the default value when the source is empty.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">The source is not a native NextORM query, or the shape cannot be executed.</exception>
+    public static TSource MaxByOrDefault<TSource, TKey>(
+        this IQueryable<TSource> source, Expression<Func<TSource, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        var call = Expression.Call(
+            MaxByOrDefaultDefinition.MakeGenericMethod(typeof(TSource), typeof(TKey)),
+            source.Expression, Expression.Quote(keySelector));
+        return source.Provider.Execute<TSource>(call);
+    }
+
+    /// <summary>
+    /// Returns the element with the smallest <paramref name="keySelector"/> key, or the default
+    /// element value when the source is empty. This is the empty-tolerant counterpart of
+    /// <see cref="Queryable.MinBy{TSource, TKey}(System.Linq.IQueryable{TSource}, System.Linq.Expressions.Expression{System.Func{TSource, TKey}})"/>,
+    /// which the native provider maps onto the engine extremum-by-key operation; ties and
+    /// <see langword="null"/> keys follow that operation's pinned semantics
+    /// (<see cref="Comparer{TKey}.Default"/>: <see langword="null"/> is the smallest key, so a
+    /// <see langword="null"/> key wins).
+    /// </summary>
+    /// <typeparam name="TSource">The source element type.</typeparam>
+    /// <typeparam name="TKey">The key type compared for the extremum.</typeparam>
+    /// <param name="source">The NextORM query source.</param>
+    /// <param name="keySelector">Selects the compared key from each source element.</param>
+    /// <returns>The minimal element, or the default value when the source is empty.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">The source is not a native NextORM query, or the shape cannot be executed.</exception>
+    public static TSource MinByOrDefault<TSource, TKey>(
+        this IQueryable<TSource> source, Expression<Func<TSource, TKey>> keySelector)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        var call = Expression.Call(
+            MinByOrDefaultDefinition.MakeGenericMethod(typeof(TSource), typeof(TKey)),
+            source.Expression, Expression.Quote(keySelector));
+        return source.Provider.Execute<TSource>(call);
     }
 }
 
