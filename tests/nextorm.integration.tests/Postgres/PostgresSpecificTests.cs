@@ -2452,6 +2452,70 @@ public sealed class PostgresSpecificTests : ProviderTestSuite
         }
     }
 
+    [SqlTable("pg_multirange_types")]
+    internal interface IPgMultirangeTypes
+    {
+        [Key]
+        [Column("id")]
+        int Id { get; set; }
+        [Column("m_i4")]
+        Range<int>[] I4 { get; set; }
+        [Column("m_i8")]
+        Range<long>[] I8 { get; set; }
+        [Column("m_num")]
+        Range<decimal>[] Num { get; set; }
+        [Column("m_ts")]
+        Range<DateTime>[] Ts { get; set; }
+        [Column("m_tstz")]
+        Range<DateTimeOffset>[] Tstz { get; set; }
+        [Column("m_date")]
+        Range<DateOnly>[] Dt { get; set; }
+    }
+
+    [Fact]
+    public void Multirange_AllTypes_RoundTrip()
+    {
+        var ctx = _sut.DataProvider;
+        Execute(ctx, "drop table if exists pg_multirange_types");
+        Execute(ctx, "create table pg_multirange_types (id integer primary key, m_i4 int4multirange, m_i8 int8multirange, m_num nummultirange, m_ts tsmultirange, m_tstz tstzmultirange, m_date datemultirange)");
+
+        var tsLower = new DateTime(2023, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        var tsUpper = new DateTime(2023, 1, 2, 0, 0, 0, DateTimeKind.Unspecified);
+        var tstzLower = new DateTimeOffset(2023, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var tstzUpper = new DateTimeOffset(2023, 1, 2, 0, 0, 0, TimeSpan.Zero);
+
+        try
+        {
+            ctx.CreateInsertBuilder<IPgMultirangeTypes>()
+                .Value(x => x.Id, 1)
+                .Value(x => x.I4, new[] { new Range<int>(1, 5), new Range<int>(10, 20) })
+                .Value(x => x.I8, new[] { new Range<long>(1_000_000_000_000L, 2_000_000_000_000L) })
+                .Value(x => x.Num, new[] { new Range<decimal>(1.5m, 2.5m), new Range<decimal>(3.5m, 4.5m) })
+                .Value(x => x.Ts, new[] { new Range<DateTime>(tsLower, tsUpper) })
+                .Value(x => x.Tstz, new[] { new Range<DateTimeOffset>(tstzLower, tstzUpper) })
+                .Value(x => x.Dt, new[] { new Range<DateOnly>(new DateOnly(2023, 1, 1), new DateOnly(2023, 2, 1)), new Range<DateOnly>(new DateOnly(2023, 3, 1), new DateOnly(2023, 4, 1)) })
+                .Insert();
+
+            var row = ctx.From<IPgMultirangeTypes>()
+                .Where(x => x.Id == 1)
+                .Select(x => new { x.I4, x.I8, x.Num, x.Ts, x.Tstz, x.Dt })
+                .First();
+
+            row.I4.Should().Equal(new Range<int>(1, 5), new Range<int>(10, 20));
+            row.I8.Should().Equal(new Range<long>(1_000_000_000_000L, 2_000_000_000_000L));
+            row.Num.Should().Equal(new Range<decimal>(1.5m, 2.5m), new Range<decimal>(3.5m, 4.5m));
+            row.Ts.Should().Equal(new Range<DateTime>(tsLower, tsUpper));
+            row.Tstz.Should().Equal(new Range<DateTimeOffset>(tstzLower, tstzUpper));
+            row.Dt.Should().Equal(
+                new Range<DateOnly>(new DateOnly(2023, 1, 1), new DateOnly(2023, 2, 1)),
+                new Range<DateOnly>(new DateOnly(2023, 3, 1), new DateOnly(2023, 4, 1)));
+        }
+        finally
+        {
+            Execute(ctx, "drop table if exists pg_multirange_types");
+        }
+    }
+
     [Fact]
     public void RangeAggregates_ShouldAggregateRanges()
     {
