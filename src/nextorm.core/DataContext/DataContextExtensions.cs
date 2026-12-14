@@ -314,6 +314,12 @@ public static class DataContextExtensions
 
     internal static IEntityMetadata ResolveMetadata<TEntity>(IDataContext? dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
     {
+        EntityMetadataStartup.NoteResolution(typeof(TEntity));
+        // Serialize the check-build-configure-publish sequence per entity type (the same lock key
+        // the default provider uses), so a fresh mapping is configured exactly once before it is
+        // visible and a cache hit never reruns a startup delegate.
+        using var publicationLock = EntityMetadataStartup.AcquirePublicationLock(typeof(TEntity), "metadata", MappingVariant.Default);
+
         if (dataContext is IContextEntityMetadata local)
         {
             var localMetadata = local.FindMetadata(typeof(TEntity));
@@ -335,7 +341,7 @@ public static class DataContextExtensions
             // never run while the process-wide metadata gate is held.
             var configuredBuilder = new EntityMetadataBuilder<TEntity>();
             configEntity(configuredBuilder);
-            var configured = configuredBuilder.Build();
+            var configured = EntityMetadataStartup.ApplyToCandidate(configuredBuilder.Build(), typeof(TEntity));
 
             EnsureExpectedFiltersPresent(dataContext, typeof(TEntity), configured);
 
@@ -378,6 +384,10 @@ public static class DataContextExtensions
                 configEntity?.Invoke(eb);
                 built = eb.Build();
             }
+
+            // Startup configuration edits the actual candidate after the mapping source built it
+            // and before any cache publication, so the first applicable query already sees it.
+            built = EntityMetadataStartup.ApplyToCandidate(built, typeof(TEntity));
 
             EnsureExpectedFiltersPresent(dataContext, typeof(TEntity), built);
 
@@ -432,6 +442,8 @@ public static class DataContextExtensions
     internal static IEntityMetadata ResolveMetadata(IDataContext? dataContext, Type entityType)
     {
         ArgumentNullException.ThrowIfNull(entityType);
+        EntityMetadataStartup.NoteResolution(entityType);
+        using var publicationLock = EntityMetadataStartup.AcquirePublicationLock(entityType, "tvp", MappingVariant.Default);
 
         if (dataContext is IContextEntityMetadata local && local.FindMetadata(entityType) is { } localMetadata)
         {
@@ -455,7 +467,7 @@ public static class DataContextExtensions
 
         if (GeneratedEntityMetadata.TryGet(entityType, out var generated))
         {
-            var generatedMetadata = generated();
+            var generatedMetadata = EntityMetadataStartup.ApplyToCandidate(generated(), entityType);
             QueryFilterExpectations.EnsureFiltersPresent(dataContext, entityType, generatedMetadata.Filters);
             DataContextCache.TvpMetadata[entityType] = generatedMetadata;
             return generatedMetadata;
@@ -472,6 +484,8 @@ public static class DataContextExtensions
         // path reports exactly the same failure as the strongly typed one.
         metadata = build.Invoke(builder, BindingFlags.DoNotWrapExceptions, null, null, null) as IEntityMetadata
             ?? throw new InvalidOperationException($"Building entity metadata for {entityType.Name} returned no metadata.");
+
+        metadata = EntityMetadataStartup.ApplyToCandidate(metadata, entityType);
 
         // Fail closed before the auto-built (filterless) metadata is cached or returned.
         QueryFilterExpectations.EnsureFiltersPresent(dataContext, entityType, metadata.Filters);
