@@ -104,3 +104,6 @@ model and snapshot as described in [Advanced migration scenarios](model-migratio
 Removals are the opposite default: pass `removeObjects: true` with the remaining models in a
 separate call, and review the data-loss warning above each drop.
 
+---
+
+[← Previous: Providers and sharding](providers.md)
