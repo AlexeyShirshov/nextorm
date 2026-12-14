@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 820" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 880" role="img" aria-labelledby="t d">
 <title id="t">Migration lifecycle</title>
-<desc id="d">NextORM reads the effective C# model and the local migration history: the latest JSON snapshot for the schema diff and SQL filenames for version numbering. After review, the SQL migration and new snapshot are committed together in separate Git directories. Goose applies the SQL history to the database; the committed history is used for the next generation.</desc>
+<desc id="d">NextORM reads the effective C# model and the local migration history: the latest JSON snapshot for the schema diff and SQL filenames for version numbering. After review, the SQL migration and new snapshot are committed together in separate Git directories. Goose applies the SQL history to the database; the committed history is used for the next generation. The tool names the first pair 00001_initial.sql and 00001_initial.snapshot.json, and later pairs such as 00002_migration.sql and 00002_migration.snapshot.json.</desc>
 <defs>
   <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#94a3b8"/></marker>
   <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#7ee0b4"/></marker>
@@ -16,7 +16,7 @@
     .loop { fill: none; stroke: #7ee0b4; stroke-width: 2.2; stroke-dasharray: 7 5; stroke-linejoin: round; marker-end: url(#g); }
   </style>
 </defs>
-<rect width="1120" height="820" rx="16" fill="#0b1220"/>
+<rect width="1120" height="880" rx="16" fill="#0b1220"/>
 <text x="48" y="48" class="title" text-anchor="start">Migration lifecycle</text>
 <!-- Inputs -->
 <rect x="65" y="82" width="410" height="106" rx="12" class="card" style="stroke:#55d6e8"/>
@@ -42,26 +42,30 @@
 <text x="835" y="391" class="step" text-anchor="middle">New JSON snapshot</text>
 <text x="835" y="416" class="note" text-anchor="middle">Target schema after the change</text>
 <!-- Git stores both -->
-<rect x="40" y="482" width="1025" height="152" rx="14" fill="#10251f" stroke="#438568" stroke-width="1.8"/>
+<rect x="40" y="482" width="1025" height="212" rx="14" fill="#10251f" stroke="#438568" stroke-width="1.8"/>
 <text x="552" y="510" class="git" text-anchor="middle">Git repository · commit both files together</text>
-<rect x="65" y="528" width="410" height="76" rx="12" class="card" style="stroke:#438568"/>
+<rect x="65" y="528" width="410" height="136" rx="12" class="card" style="stroke:#438568"/>
 <text x="270" y="558" class="step" text-anchor="middle">SQL migration history</text>
 <text x="270" y="582" class="mono" text-anchor="middle">migrations/&lt;provider&gt;/</text>
-<rect x="615" y="528" width="440" height="76" rx="12" class="card" style="stroke:#438568"/>
+<text x="270" y="610" class="mono" text-anchor="middle">00001_initial.sql</text>
+<text x="270" y="636" class="mono" text-anchor="middle">00002_migration.sql</text>
+<rect x="615" y="528" width="440" height="136" rx="12" class="card" style="stroke:#438568"/>
 <text x="835" y="558" class="step" text-anchor="middle">JSON snapshot history</text>
 <text x="835" y="582" class="mono" text-anchor="middle">snapshots/&lt;provider&gt;/</text>
+<text x="835" y="610" class="mono" text-anchor="middle">00001_initial.snapshot.json</text>
+<text x="835" y="636" class="mono" text-anchor="middle">00002_migration.snapshot.json</text>
 <path class="line" d="M270 440 V528"/>
 <path class="line" d="M835 440 V528"/>
 <!-- Read committed history next time -->
-<path class="loop" d="M1065 566 H1090 V135 H1055"/>
-<text x="1005" y="656" class="note" text-anchor="end">Next generation</text>
-<path d="M1015 651 H1090 V578" fill="none" stroke="#7ee0b4" stroke-width="1.5" stroke-dasharray="4 4"/>
+<path class="loop" d="M1065 596 H1090 V135 H1055"/>
+<text x="1005" y="716" class="note" text-anchor="end">Next generation</text>
+<path d="M1015 711 H1090 V608" fill="none" stroke="#7ee0b4" stroke-width="1.5" stroke-dasharray="4 4"/>
 <!-- Deployment -->
-<path class="line" d="M270 604 V665"/>
-<rect x="65" y="665" width="410" height="52" rx="12" class="card" style="stroke:#55d6e8"/>
-<text x="270" y="697" class="step" text-anchor="middle">Goose · apply pending SQL</text>
-<path class="line" d="M270 717 V746"/>
-<rect x="65" y="746" width="410" height="52" rx="12" class="card" style="stroke:#55d6e8"/>
-<text x="270" y="778" class="step" text-anchor="middle">Database + Goose version journal</text>
-<text x="615" y="688" class="note" text-anchor="start">Goose does not read JSON snapshots.</text>
+<path class="line" d="M270 664 V725"/>
+<rect x="65" y="725" width="410" height="52" rx="12" class="card" style="stroke:#55d6e8"/>
+<text x="270" y="757" class="step" text-anchor="middle">Goose · apply pending SQL</text>
+<path class="line" d="M270 777 V806"/>
+<rect x="65" y="806" width="410" height="52" rx="12" class="card" style="stroke:#55d6e8"/>
+<text x="270" y="838" class="step" text-anchor="middle">Database + Goose version journal</text>
+<text x="615" y="748" class="note" text-anchor="start">Goose does not read JSON snapshots.</text>
 </svg>
