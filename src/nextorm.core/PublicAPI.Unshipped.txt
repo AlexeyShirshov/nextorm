@@ -89,3 +89,13 @@ NextORM.Core.QueryCommand<TResult>.UnionBy<TKey>(NextORM.Core.QueryCommand<TResu
 NextORM.Core.QueryCommand<TResult>.IntersectBy<TKey>(NextORM.Core.QueryCommand<TKey>! otherKeys, System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.ExceptBy<TKey>(NextORM.Core.QueryCommand<TKey>! otherKeys, System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand.SetOperation(NextORM.Core.QueryCommand! queryCommand, NextORM.Core.UnionType unionType, System.Linq.Expressions.LambdaExpression? keySelector, System.Linq.Expressions.LambdaExpression? rightKeySelector) -> void
+NextORM.Core.EntityBuilder<TEntity>.Index() -> NextORM.Core.QueryCommand<NextORM.Core.IndexedRow<TEntity>!>!
+NextORM.Core.EntityBuilder<TEntity>.SelectIndexed<TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, int, TResult>!>! selector) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.EntityBuilder<TEntity>.WhereIndexed(System.Linq.Expressions.Expression<System.Func<TEntity, int, bool>!>! predicate) -> NextORM.Core.QueryCommand<TEntity>!
+NextORM.Core.IndexedRow<T>
+NextORM.Core.IndexedRow<T>.Index.get -> int
+NextORM.Core.IndexedRow<T>.IndexedRow(T item, int index) -> void
+NextORM.Core.IndexedRow<T>.Item.get -> T
+NextORM.Core.QueryCommand<TResult>.Index() -> NextORM.Core.QueryCommand<NextORM.Core.IndexedRow<TResult>!>!
+NextORM.Core.QueryCommand<TResult>.SelectIndexed<TNew>(System.Linq.Expressions.Expression<System.Func<TResult, int, TNew>!>! selector) -> NextORM.Core.QueryCommand<TNew>!
+NextORM.Core.QueryCommand<TResult>.WhereIndexed(System.Linq.Expressions.Expression<System.Func<TResult, int, bool>!>! predicate) -> NextORM.Core.QueryCommand<TResult>!
