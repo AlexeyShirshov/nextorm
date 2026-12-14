@@ -283,14 +283,16 @@ internal static class NativeProjectionRoute
     /// optional filter, an optional grouping key and a projection.
     /// </summary>
     internal static bool IsPlainProjection(QueryCommand command, bool preparedBatchRead = false, bool allowDeferredBatchSource = false)
-        => HasPlainProjectionCore(command, preparedBatchRead, allowDeferredBatchSource)
-            && command.Ctes is not { Count: > 0 }
+        // The strict-only exclusions are plain property reads and come first, so a widened shape (join,
+        // sort, paging, CTE, set operation) skips the shared core's expression visitors entirely.
+        => command.Joins is not { Length: > 0 }
             && command.Sorting is not { Length: > 0 }
-            && command.Joins is not { Length: > 0 }
-            && command.UnionType == UnionType.None
             && command.Paging.Limit == 0
             && command.Paging.Offset == 0
-            && !command.Paging.HasWithTies;
+            && !command.Paging.HasWithTies
+            && command.Ctes is not { Count: > 0 }
+            && command.UnionType == UnionType.None
+            && HasPlainProjectionCore(command, preparedBatchRead, allowDeferredBatchSource);
 
     /// <summary>
     /// Whether a fresh command may lease the raw probe view for a direct holder hit (issue #459 E3):
