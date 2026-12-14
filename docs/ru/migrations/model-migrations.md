@@ -49,9 +49,40 @@
 
 Если требуется сохранить данные, не применяйте автоматически сгенерированное удаление с добавлением. Исправьте миграцию вручную, сохранив сгенерированный снимок целевой схемы, либо используйте описанный выше порядок создания снимка для ручной миграции.
 
-## Специализированные генераторы
+## Напишите собственную программу генерации
 
-Шардированные модели и специальные режимы генерации внешних ключей пока не поддерживаются CLI. Для разработчиков собственных инструментов доступно отдельное [руководство по программному API](generator-api.md).
+Если вы хотите генерировать миграции из C# вместо запуска `nextorm-migrate`, создайте консольный проект, подключите пакет провайдера `Nextorm.Postgres` и добавьте ссылку на проект с моделями `Order` и `Customer`.
+
+В `Program.cs` используйте настройки маппинга своего приложения и полный набор сущностей:
+
+```csharp
+using NextORM.Core;
+using NextORM.Postgres;
+
+var options = new DataContextBuilder().UsePostgres();
+var models = new[] { typeof(Order), typeof(Customer) };
+var removeObjects = args.Contains("--remove-objects");
+
+var next = PostgresMigrationHistory.Generate(
+    options, "migrations/postgres", "snapshots/postgres", removeObjects, models);
+if (next is null)
+{
+    Console.WriteLine("No schema changes.");
+    return;
+}
+
+var (version, sql, snapshot) = next.Value;
+var stem = version == 1 ? "00001_initial" : $"{version:D5}_migration";
+Directory.CreateDirectory("migrations/postgres");
+Directory.CreateDirectory("snapshots/postgres");
+File.WriteAllText($"migrations/postgres/{stem}.sql", sql);
+File.WriteAllText($"snapshots/postgres/{stem}.snapshot.json", snapshot);
+Console.WriteLine($"Generated version {version}: review the SQL, then apply it with goose.");
+```
+
+Запустите программу из каталога проекта командой `dotnet run`. Программа создаёт SQL и JSON-снимок. Если схема не изменилась, файлы не создаются. Для явного разрешения удаления объектов используйте `dotnet run -- --remove-objects`.
+
+CLI пока не поддерживает генерацию миграций шардированных моделей и специальные режимы генерации внешних ключей.
 
 ---
 
