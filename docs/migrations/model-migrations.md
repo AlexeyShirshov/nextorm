@@ -583,3 +583,7 @@ assemblies or include unannotated types. When one assembly contains models from 
 sets, pass the types explicitly instead — and prefer an explicit list in trimmed applications,
 where assembly scanning may not see every type. For a complete console program skeleton, see
 [Write your own generator program instead](#write-your-own-generator-program-instead).
+
+---
+
+[← Previous: Existing databases](existing.md) · [Next: Team workflow and CI/CD →](deployment.md)
