@@ -40,7 +40,7 @@ CREATE TABLE "main"."inventory" (
 
 ### Добавьте сущность
 
-Добавьте вторую модель и передайте оба типа:
+Добавьте класс `AuditEntry` в проект Shop:
 
 ```csharp
 [Table("audit_log")]
@@ -51,7 +51,20 @@ public sealed class AuditEntry
 }
 ```
 
-Обновите список моделей фабрики до `[typeof(Inventory), typeof(AuditEntry)]`, затем выполните:
+Обновите `ShopMigrationFactory`, чтобы она возвращала обе модели:
+
+```csharp
+public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
+{
+    public MigrationDesignTime CreateMigrationDesignTime() => new(
+        new DataContextBuilder().UseSqlite(),
+        [typeof(Inventory), typeof(AuditEntry)],
+        new MigrationToolSettings(MigrationProviderKind.Sqlite,
+            "migrations/sqlite", "snapshots/sqlite"));
+}
+```
+
+Затем выполните:
 
 ```shell
 dotnet build
@@ -102,52 +115,189 @@ ALTER TABLE "main"."inventory" ADD COLUMN "remark" TEXT;
 
 Будут созданы `migrations/sqlite/00003_migration.sql` и `snapshots/sqlite/00003_migration.snapshot.json`.
 
+Следующие сценарии — независимые альтернативы, каждый начинается со состояния после версии 3 (поле `remark` существует, обе модели входят в фабрику). Не выполняйте их последовательно в одной истории.
+
 ### Добавьте обязательное поле в заполненную таблицу
 
-Добавьте новое обязательное свойство и запустите генератор:
+Добавьте обязательное свойство `ReorderLevel` в `Inventory`:
+
+```csharp
+[Table("inventory")]
+public sealed class Inventory
+{
+    [Column("quantity")]
+    public int Quantity { get; set; }
+
+    [Column("remark")]
+    public string? Remark { get; set; }
+
+    [Column("reorder_level")]
+    public int ReorderLevel { get; set; }
+
+}
+```
+
+Оставьте обе модели в фабрике и запустите генерацию:
 
 ```shell
 dotnet build
 nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
 ```
 
-Генератор отклонит изменение, назвав таблицу и колонку:
-значение по умолчанию для существующих строк он не выдумывает. Напишите ручную миграцию, которая добавляет колонку, заполняет её выбранным вами
-значением и затем устанавливает `NOT NULL`, и обновите модель в том же шаге. Пошагово для SQLite
-это разобрано в
-[Добавить обязательную колонку в заполненную таблицу SQLite](model-migrations.md#добавить-обязательную-колонку-в-заполненную-таблицу-sqlite);
-у остальных провайдеров форма та же, свой SQL.
+Генератор завершится с кодом 1 и диагностикой (фрагмент сообщения из реализации):
+
+```text
+Cannot add required column "main"."inventory"."reorder_level" without a value for existing rows.
+```
+
+SQL и снимок не создаются. Генератор не обращается к базе и не знает, есть ли строки. Для этой простой таблицы без зависимостей создайте вручную `migrations/sqlite/00004_migration.sql`. Сделайте резервную копию и остановите запись. В примере значение для старых строк — 10, без постоянного DEFAULT. SQLite требует перестроения таблицы для такого перехода:
+
+```sql
+-- +goose Up
+CREATE TABLE "main"."inventory_new" (
+    "quantity" INTEGER NOT NULL,
+    "remark" TEXT,
+    "reorder_level" INTEGER NOT NULL
+);
+INSERT INTO "main"."inventory_new" ("quantity", "remark", "reorder_level")
+    SELECT "quantity", "remark", 10 FROM "main"."inventory";
+DROP TABLE "main"."inventory";
+ALTER TABLE "main"."inventory_new" RENAME TO "inventory";
+```
+
+Примените SQL через Goose и проверьте сохранность строк и новой колонки. Для синхронизации снимка временно направьте фабрику в два новых пустых каталога, сохранив обе модели и прежний маппинг:
+
+```shell
+goose -dir migrations/sqlite sqlite3 inventory.db up
+```
+
+```csharp
+public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
+{
+    public MigrationDesignTime CreateMigrationDesignTime() => new(
+        new DataContextBuilder().UseSqlite(),
+        [typeof(Inventory), typeof(AuditEntry)],
+        new MigrationToolSettings(MigrationProviderKind.Sqlite,
+            "tmp/migrations/sqlite", "tmp/snapshots/sqlite"));
+}
+```
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
+Скопируйте только `tmp/snapshots/sqlite/00001_initial.snapshot.json` в `snapshots/sqlite/00004_migration.snapshot.json`. Не применяйте временный Initial SQL. Верните исходные каталоги в фабрике и повторите сборку и генерацию: результат — `No schema changes`. Зафиксируйте модель, ручной SQL и новый снимок. Для таблиц с зависимостями см. [подробный сценарий SQLite](model-migrations.md#добавить-обязательную-колонку-в-заполненную-таблицу-sqlite).
 
 ### Удалите поле или сущность
 
-Уберите свойство из модели — или не передавайте сущность в списке моделей — и сгенерируйте с
-`removeObjects: true`, передав только оставшиеся модели. В CLI включите `RemoveObjects: true` в `MigrationToolSettings` фабрики, затем выполните:
+**Удаление колонки.** Уберите свойство `Remark` из `Inventory`:
+
+```csharp
+[Table("inventory")]
+public sealed class Inventory
+{
+    [Column("quantity")]
+    public int Quantity { get; set; }
+
+}
+```
+
+Сохраните обе модели и явно разрешите удаление объектов в фабрике:
+
+```csharp
+public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
+{
+    public MigrationDesignTime CreateMigrationDesignTime() => new(
+        new DataContextBuilder().UseSqlite(),
+        [typeof(Inventory), typeof(AuditEntry)],
+        new MigrationToolSettings(MigrationProviderKind.Sqlite,
+            "migrations/sqlite", "snapshots/sqlite", removeObjects: true));
+}
+```
 
 ```shell
 dotnet build
 nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
 ```
 
-Сгенерированный SQL удаляет колонку или
-таблицу под предупреждением о потере данных. Проверьте предупреждение и сделайте резервную копию
-данных, прежде чем сохранять пару и применять её.
+Сгенерированный SQL:
+
+```sql
+-- +goose Up
+-- WARNING: data loss: dropping column "main"."inventory"."remark".
+ALTER TABLE "main"."inventory" DROP COLUMN "remark";
+```
+
+**Удаление таблицы.** Как отдельную альтернативу оставьте `Inventory` с `Remark` без изменений, удалите `AuditEntry` из набора миграций (можно также удалить класс, если он больше не нужен). В фабрике оставьте только `Inventory`:
+
+```csharp
+public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
+{
+    public MigrationDesignTime CreateMigrationDesignTime() => new(
+        new DataContextBuilder().UseSqlite(),
+        [typeof(Inventory)],
+        new MigrationToolSettings(MigrationProviderKind.Sqlite,
+            "migrations/sqlite", "snapshots/sqlite", removeObjects: true));
+}
+```
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
+Сгенерированный SQL:
+
+```sql
+-- +goose Up
+-- WARNING: data loss: dropping table "main"."audit_log".
+DROP TABLE "main"."audit_log";
+```
+
+В каждом варианте тул создаёт SQL и снимок версии 4. Удаление необратимо для данных: проверьте предупреждение, зависимости и резервную копию перед применением через Goose. Верните `removeObjects` в `false` после завершения.
 
 ### Переименуйте поле
 
-Переименуйте отображаемую колонку с `remark` в `memo`. Генератор не может отличить переименование
-от удаления с добавлением, поэтому с `removeObjects: true` он выдаёт оба оператора с
-предупреждением о потере данных и без `RENAME`. После изменения маппинга и включения `RemoveObjects: true` в фабрике выполните:
+Измените имя отображаемой колонки с `remark` на `memo`, оставив тип свойства прежним:
+
+```csharp
+[Table("inventory")]
+public sealed class Inventory
+{
+    [Column("quantity")]
+    public int Quantity { get; set; }
+
+    [Column("memo")]
+    public string? Remark { get; set; }
+
+}
+```
+
+Оставьте обе модели и включите `removeObjects: true` в фабрике, как в примере удаления колонки. Запустите генерацию:
 
 ```shell
 dotnet build
 nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
 ```
 
-Если изменение — переименование, замените удаление
-и добавление в SQL-файле оператором переименования вашего провайдера, добавьте обратное
-переименование в секцию Down, если вы её ведёте, и сохраните сгенерированный снимок без правок:
-он описывает целевую схему, а не переход к ней. Полная процедура —
-в разделе [Проверьте неоднозначное переименование колонки](model-migrations.md#проверьте-неоднозначное-переименование-колонки).
+Генератор не отличает переименование от удаления с добавлением и выдаёт:
+
+```sql
+-- +goose Up
+-- WARNING: data loss: dropping column "main"."inventory"."remark".
+ALTER TABLE "main"."inventory" DROP COLUMN "remark";
+ALTER TABLE "main"."inventory" ADD COLUMN "memo" TEXT;
+```
+
+Не применяйте этот SQL, если нужно сохранить данные. Замените его секцию Up на:
+
+```sql
+-- +goose Up
+ALTER TABLE "main"."inventory" RENAME COLUMN "remark" TO "memo";
+```
+
+Оставьте сгенерированный JSON-снимок без изменений: он описывает целевую схему. Проверьте SQL и примените через Goose. Верните `removeObjects` в `false`.
 
 ### За пределами добавлений
 
