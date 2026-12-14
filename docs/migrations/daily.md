@@ -302,13 +302,9 @@ ALTER TABLE "main"."inventory" RENAME COLUMN "remark" TO "memo";
 
 Keep the generated JSON snapshot unchanged: it describes the target schema. Review the SQL and apply through Goose. Restore `removeObjects` to `false`.
 
-### Beyond additions
+### CLI limitations
 
-To introduce a foreign key, opt in explicitly with the provider's `GenerateWithForeignKey` API
-instead of `Generate`; see
-[Opt in to a PostgreSQL foreign key](generator-api.md#opt-in-to-a-postgresql-foreign-key).
-For sharded models, generate per bucket variant or share one Initial across bucket schemas or
-databases; see [Generate a migration for one PostgreSQL bucket](generator-api.md#generate-a-migration-for-one-postgresql-bucket).
+Sharded model migrations and dedicated foreign-key generation modes are not yet supported by the CLI. See [generator limitations](model-migrations.md).
 
 ---
 
