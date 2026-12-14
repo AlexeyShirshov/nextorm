@@ -187,7 +187,7 @@ dotnet build
 nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
 ```
 
-Скопируйте только `tmp/snapshots/sqlite/00001_initial.snapshot.json` в `snapshots/sqlite/00004_migration.snapshot.json`. Не применяйте временный Initial SQL. Верните исходные каталоги в фабрике и повторите сборку и генерацию: результат — `No schema changes`. Зафиксируйте модель, ручной SQL и новый снимок. Для таблиц с зависимостями см. [подробный сценарий SQLite](model-migrations.md#добавить-обязательную-колонку-в-заполненную-таблицу-sqlite).
+Скопируйте только `tmp/snapshots/sqlite/00001_initial.snapshot.json` в `snapshots/sqlite/00004_migration.snapshot.json`. Не применяйте временный Initial SQL. Верните исходные каталоги в фабрике и повторите сборку и генерацию: результат — `No schema changes`. Зафиксируйте модель, ручной SQL и новый снимок. См. также [синхронизацию снимков](model-migrations.md#как-сохранить-снимок-после-ручной-миграции).
 
 ### Удалите поле
 
