@@ -306,9 +306,9 @@ Keep the generated JSON snapshot unchanged: it describes the target schema. Revi
 
 To introduce a foreign key, opt in explicitly with the provider's `GenerateWithForeignKey` API
 instead of `Generate`; see
-[Opt in to a PostgreSQL foreign key](model-migrations.md#opt-in-to-a-postgresql-foreign-key).
+[Opt in to a PostgreSQL foreign key](generator-api.md#opt-in-to-a-postgresql-foreign-key).
 For sharded models, generate per bucket variant or share one Initial across bucket schemas or
-databases; see [Generate a migration for one PostgreSQL bucket](model-migrations.md#generate-a-migration-for-one-postgresql-bucket).
+databases; see [Generate a migration for one PostgreSQL bucket](generator-api.md#generate-a-migration-for-one-postgresql-bucket).
 
 ---
 
