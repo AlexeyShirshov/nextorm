@@ -38,12 +38,15 @@ as SQL.
    to text becomes a text column, so the DDL follows the stored shape, not the CLR type.
 3. **Diff against the last snapshot.** The generator reads the latest snapshot paired with the
    SQL files in your snapshot and migration directories, and compares it with the target schema.
-   It does not read the database, so it cannot know whether a table has rows or what values a
-   backfill should use.
+   With no real pairs yet, it compares against the reserved `00000_baseline.snapshot.json` created
+   for an existing database. It does not read the database, so it cannot know whether a table has
+   rows or what values a backfill should use.
 4. **Receive the artifacts.** The result is a `(Version, Sql, Snapshot)` tuple, or `null` when
    the target schema matches the snapshot. Your code — or the dotnet tool below — writes the artifacts as a versioned pair —
    `00002_add_remark.sql` and `00002_add_remark.snapshot.json` — and keeps both files together in
-   source control. An empty history starts at version 1 with an Initial migration.
+   source control. An empty history without a baseline starts at version 1 with an Initial
+   migration; with a baseline snapshot, the first generated real diff and its snapshot start at
+   version 1 without an Initial SQL file.
 5. **Review, then apply with goose.** Read the SQL before you commit and apply it; generated SQL
    is editable text. Apply the committed files separately with `goose up`, using the command for
    your provider from [Apply the migration with goose](#apply-the-migration-with-goose) below.
@@ -57,9 +60,11 @@ is in sync with the model.
 The SQL file is a goose migration. Generated history SQL is forward-only: it contains an
 `-- +goose Up` section and no Down section, so write a Down yourself only if your process requires
 one. The snapshot is a JSON description of the target schema — tables, columns, storage types,
-nullability, and keys — and is the comparison base for the next generation. Keep the snapshot
-unchanged when you edit generated SQL in a way that still produces the target schema, such as the
-rename edit below.
+nullability, keys, and provider-specific metadata or explicitly managed foreign keys — and is the
+comparison base for the next generation. It records the **intended schema** from your models and
+mapping options; it does not prove that an existing database, manual SQL, or applied migration
+matches it. Keep the snapshot unchanged when you edit generated SQL in a way that still produces
+the target schema, such as the rename edit below.
 
 Each migration set — one database or schema scope — uses its own pair of directories for SQL files
 and snapshots, with a single writer. Do not share directories across sets. Goose keeps its own
@@ -211,6 +216,8 @@ The following options control the run:
 | `--assembly <path>` | Built assembly that contains the factory type. Required. |
 | `--factory <type>` | Full factory type name, including its namespace. Optional. Pass it to select one factory when the assembly contains several migration sets; explicit selection keeps the same behavior. |
 | `--dry-run` | Write no SQL or snapshot files; exit with code 2 when schema changes are pending. Missing migration and snapshot directories are still created. |
+| `--snapshot-only` | Write only the target JSON snapshot; write no SQL and do not connect to a database. Targets the unique unpaired top SQL migration, or creates `00000_baseline.snapshot.json` in empty migration and snapshot directories. Cannot be combined with `--dry-run`. |
+| `--version <n>` | Positive goose SQL version for `--snapshot-only`. Optional when exactly one unpaired top SQL migration exists; the selected SQL must still be the top of a valid managed history. |
 | `--help` | Print usage and factory selection guidance. |
 
 The tool completes in this order:
@@ -220,11 +227,17 @@ The tool completes in this order:
    one eligible factory. Only the selected type is instantiated.
 3. Creates the factory instance and reads the design-time settings.
 4. Creates the migration and snapshot directories when they do not exist. This also happens with
-   `--dry-run`; dry-run writes no SQL or snapshot files.
+   `--dry-run`; dry-run writes no SQL or snapshot files. In `--snapshot-only` mode the directories
+   are created only after a successful snapshot computation; failures in that mode write nothing.
 5. Calls the provider generator selected in the settings, with removals when `RemoveObjects` is set.
-6. Writes the pair as `00001_initial.sql` + `00001_initial.snapshot.json` for version 1, or
-   `NNNNN_migration.sql` + `NNNNN_migration.snapshot.json` for later versions — or reports
-   `No schema changes` and writes nothing when the model matches the latest snapshot.
+   With `--snapshot-only`, it instead computes the full target snapshot without diffing or writing
+   SQL.
+6. Writes the pair as `00001_initial.sql` + `00001_initial.snapshot.json` for version 1 without a
+   baseline, or `NNNNN_migration.sql` + `NNNNN_migration.snapshot.json` for later versions and for
+   the first real diff after a baseline — or reports `No schema changes` and writes nothing when
+   the model matches the latest snapshot. In `--snapshot-only` mode it writes only the snapshot:
+   `<sql-stem>.snapshot.json` for a manual target, or `00000_baseline.snapshot.json` for empty
+   history.
 
 If factory selection, factory creation, or reading its settings fails, the tool creates no
 migration or snapshot directories or files.
@@ -233,13 +246,59 @@ Exit codes let scripts branch on the outcome:
 
 | Exit code | Meaning |
 |---|---|
-| 0 | A migration pair was written, or the model matches the latest snapshot. |
-| 1 | The run failed: bad arguments, a missing assembly, no eligible factory, an ambiguous or unknown factory, or a generator diagnostic. Read the message on stderr before retrying. |
+| 0 | A migration pair or snapshot was written, or the model matches the latest snapshot. |
+| 1 | The run failed: bad arguments, a missing assembly, no eligible factory, an ambiguous or unknown factory, a generator diagnostic, or an invalid/blocked snapshot-only request. Read the message on stderr before retrying. |
 | 2 | `--dry-run` only: schema changes are pending and no SQL or snapshot files were written. |
 
 `--dry-run` is an offline comparison of your C# models with the latest snapshot file, not a
 database check. It does not run `goose status`, inspect applied migration versions, connect to a
 database, or validate the actual database schema.
+
+### Snapshot-only: manual SQL and existing databases
+
+`--snapshot-only` writes only the JSON snapshot for your current models and mapping options. It
+does not write SQL, connect to a database, execute SQL, or run goose.
+
+Two workflows share the mode:
+
+- **Manual migration in an existing history.** Keep every earlier migration as a valid SQL and
+  snapshot pair (a recognized baseline may precede them). Add the next manual goose SQL file,
+  update the model mapping, and run:
+
+  ```shell
+  nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only
+  nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only --version 2
+  ```
+
+  The target is the unique unpaired SQL migration at the top of the managed history. The file is
+  named `<full SQL file name without .sql>.snapshot.json`, preserving leading zeros and the
+  suffix (for example `00002_add_priority.snapshot.json`). `--version <n>` selects the positive
+  goose SQL version explicitly; the selected SQL must still be the unpaired top of a valid
+  history. A missing target, multiple unpaired SQL files, duplicate numeric versions, invalid
+  history, an orphan snapshot, or an existing snapshot under either recognized name (`.json` or
+  `.snapshot.json`) fails with exit code 1 and a distinct diagnostic without changing history.
+  The manual SQL and earlier snapshots are not modified. Normal generation then reports
+  `No schema changes`; a later supported change continues after the manual SQL version. Use this
+  instead of generating a temporary Initial snapshot in separate directories and copying it.
+
+- **Baseline for an existing database.** With empty migration and snapshot directories, the same
+  command writes exactly `00000_baseline.snapshot.json`. Its local snapshot version is 0; it is
+  not a goose SQL or applied migration version. Any nonempty history, including an existing
+  baseline snapshot, is rejected without writing. Only this reserved file is recognized by normal
+  generation as the initial pairing exception; arbitrary orphan JSON snapshots remain errors.
+  While no real SQL/snapshot pair exists, normal generation compares the model with the baseline;
+  the first generated real diff and its snapshot receive version 1, without an Initial SQL file.
+  Real migrations after the baseline form SQL/snapshot pairs, with the next version equal to the
+  maximum real SQL version plus one. The complete walkthrough for a populated SQLite database is
+  in [Generate models from an existing database](../getting-started/05-existing-database.md).
+
+The snapshot records the **intended target schema** derived from your models and effective mapping
+options, including provider-specific metadata and supported mapping variants; it does not prove
+that the database matches the model, that manual SQL matches the snapshot, or that SQL was
+applied. Before accepting a baseline, verify the mapping against the real database. Before
+deploying a manual migration, review both the manual SQL and the target snapshot. Outside
+`--snapshot-only`, explicit foreign-key and bucket-variant workflows remain provider library APIs;
+the tool does not expose those specialized entry points.
 
 In CI, run the check after building your application, so a model change without a committed
 migration fails the build. If the assembly has a single factory, omit `--factory`; for multiple
@@ -289,9 +348,12 @@ first. Keep credentials out of the migration history.
 ### Know the limits
 
 The tool calls ordinary `Generate` for the provider in its settings, including removals when the
-factory sets `RemoveObjects: true`. It does not expose the specialized generator entry points:
-bucket variants and shared bucket Initial migrations, explicit foreign-key opt-ins, and
-empty-table generation still call the provider APIs from your own code. See
+factory sets `RemoveObjects: true`; `--snapshot-only` computes the same full target projection and
+serialization without diffing or writing SQL. The tool does not expose the specialized generator
+entry points: bucket variants and shared bucket Initial migrations, explicit foreign-key opt-ins,
+and empty-table generation still call the provider APIs from your own code (the provider
+`GenerateSnapshotOnlyForVariant` and `GenerateSnapshotOnlyWithForeignKey` APIs cover the
+corresponding snapshot-only workflows). See
 [Write your own generator program instead](model-migrations.md#write-your-own-generator-program-instead)
 in Advanced migration scenarios for a complete console program and those workflows.
 
@@ -377,7 +439,8 @@ ALTER TABLE "main"."inventory" ADD COLUMN "remark" TEXT;
 
 Make the new property non-nullable and generation refuses, naming the table and column: it will
 not invent a default for existing rows. Write a manual migration that adds the column, fills it
-with a value you choose, and then enforces `NOT NULL`, and update the model in step. The SQLite
+with a value you choose, and then enforces `NOT NULL`, update the model in step, and write the
+target snapshot with `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only`. The SQLite
 walkthrough is in
 [Add a required column to a populated SQLite table](model-migrations.md#add-a-required-column-to-a-populated-sqlite-table);
 the other providers follow the same shape with their own SQL.

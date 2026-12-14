@@ -13,7 +13,7 @@ namespace NextORM.Migrations.Tool;
 internal static class MigrationToolRunner
 {
     private const string Usage =
-        "Usage: nextorm-migrate --assembly <application.dll> [--factory <full type name>] [--dry-run|--help]";
+        "Usage: nextorm-migrate --assembly <application.dll> [--factory <full type name>] [--dry-run|--snapshot-only [--version <n>]|--help]";
 
     private static readonly string Help =
         Usage + Environment.NewLine +
@@ -25,6 +25,14 @@ internal static class MigrationToolRunner
         "                     --factory YourApp.BillingMigrationsDesignTime" + Environment.NewLine +
         "  --dry-run          Write no SQL or snapshot files; exit with code 2 when schema changes are pending." + Environment.NewLine +
         "                     Migration and snapshot directories are still created when missing." + Environment.NewLine +
+        "  --snapshot-only    Write only the JSON snapshot for the current model; write no SQL and do not connect to a database." + Environment.NewLine +
+        "                     With existing SQL history, snapshot the unique unpaired SQL migration at the top of the history" + Environment.NewLine +
+        "                     as <sql-stem>.snapshot.json, leaving SQL and earlier snapshots unchanged." + Environment.NewLine +
+        "                     With empty migration and snapshot directories, write 00000_baseline.snapshot.json as the baseline" + Environment.NewLine +
+        "                     for an existing database; normal generation compares against it and starts real diffs at version 1." + Environment.NewLine +
+        "                     Cannot be combined with --dry-run." + Environment.NewLine +
+        "  --version <n>      Positive goose SQL version to snapshot with --snapshot-only. Optional when exactly one unpaired" + Environment.NewLine +
+        "                     SQL migration exists; the target must still be the top of a valid managed history." + Environment.NewLine +
         "  --help             Print this help.";
 
     private static readonly HashSet<string> HookedResolvers = new(StringComparer.Ordinal);
@@ -33,7 +41,9 @@ internal static class MigrationToolRunner
     {
         string? assemblyPath = null;
         string? factoryTypeName = null;
+        long? snapshotVersion = null;
         var dryRun = false;
+        var snapshotOnly = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -48,6 +58,19 @@ internal static class MigrationToolRunner
                 case "--dry-run":
                     dryRun = true;
                     break;
+                case "--snapshot-only":
+                    snapshotOnly = true;
+                    break;
+                case "--version" when i + 1 < args.Length:
+                    if (!long.TryParse(args[++i], System.Globalization.NumberStyles.None,
+                            System.Globalization.CultureInfo.InvariantCulture, out var parsedVersion)
+                        || parsedVersion <= 0)
+                    {
+                        error.WriteLine("--version requires a positive integer SQL migration version.");
+                        return 1;
+                    }
+                    snapshotVersion = parsedVersion;
+                    break;
                 case "--help" or "-h":
                     output.WriteLine(Help);
                     return 0;
@@ -56,6 +79,17 @@ internal static class MigrationToolRunner
                     error.WriteLine(Usage);
                     return 1;
             }
+        }
+
+        if (dryRun && snapshotOnly)
+        {
+            error.WriteLine("--snapshot-only cannot be combined with --dry-run.");
+            return 1;
+        }
+        if (snapshotVersion is not null && !snapshotOnly)
+        {
+            error.WriteLine("--version can be used only with --snapshot-only.");
+            return 1;
         }
 
         if (string.IsNullOrWhiteSpace(assemblyPath))
@@ -69,10 +103,54 @@ internal static class MigrationToolRunner
         {
             var designTime = LoadFactory(assemblyPath, factoryTypeName);
             var settings = designTime.Settings;
+            var models = designTime.Models.ToArray();
+
+            if (snapshotOnly)
+            {
+                var target = settings.Provider switch
+                {
+                    MigrationProviderKind.Sqlite => snapshotVersion is { } sqliteVersion
+                        ? SqliteMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, sqliteVersion, models)
+                        : SqliteMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, models),
+                    MigrationProviderKind.Postgres => snapshotVersion is { } postgresVersion
+                        ? PostgresMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, postgresVersion, models)
+                        : PostgresMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, models),
+                    MigrationProviderKind.SqlServer => snapshotVersion is { } sqlServerVersion
+                        ? SqlServerMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, sqlServerVersion, models)
+                        : SqlServerMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, models),
+                    MigrationProviderKind.MySql => snapshotVersion is { } mySqlVersion
+                        ? MySqlMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, mySqlVersion, models)
+                        : MySqlMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, models),
+                    MigrationProviderKind.MariaDb => snapshotVersion is { } mariaDbVersion
+                        ? MariaDbMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, mariaDbVersion, models)
+                        : MariaDbMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, models),
+                    MigrationProviderKind.ClickHouse => snapshotVersion is { } clickHouseVersion
+                        ? ClickHouseMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, clickHouseVersion, models)
+                        : ClickHouseMigrationHistory.GenerateSnapshotOnly(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, models),
+                    _ => throw new InvalidOperationException($"Unsupported migration provider '{settings.Provider}'."),
+                };
+
+                var targetStem = target.FileName.EndsWith(".snapshot.json", StringComparison.Ordinal)
+                    ? target.FileName[..^".snapshot.json".Length]
+                    : target.FileName;
+                var siblingPath = Path.Combine(settings.SnapshotDirectory, targetStem + ".json");
+                if (File.Exists(siblingPath))
+                    throw new InvalidOperationException(
+                        $"Snapshot already exists for SQL migration '{targetStem}': '{Path.GetFileName(siblingPath)}'.");
+
+                Directory.CreateDirectory(settings.MigrationDirectory);
+                Directory.CreateDirectory(settings.SnapshotDirectory);
+                var targetPath = Path.Combine(settings.SnapshotDirectory, target.FileName);
+                WriteNew(targetPath, target.Snapshot);
+                output.WriteLine(target.FileName == "00000_baseline.snapshot.json"
+                    ? $"Created baseline snapshot {targetPath}."
+                    : $"Wrote snapshot for SQL migration {targetPath}.");
+                return 0;
+            }
+
             Directory.CreateDirectory(settings.MigrationDirectory);
             Directory.CreateDirectory(settings.SnapshotDirectory);
 
-            var models = designTime.Models.ToArray();
             var generated = settings.Provider switch
             {
                 MigrationProviderKind.Sqlite => SqliteMigrationHistory.Generate(
@@ -104,7 +182,8 @@ internal static class MigrationToolRunner
                 return 2;
             }
 
-            var stem = migration.Version == 1 ? "00001_initial" : $"{migration.Version:D5}_migration";
+            var hasBaseline = File.Exists(Path.Combine(settings.SnapshotDirectory, "00000_baseline.snapshot.json"));
+            var stem = migration.Version == 1 && !hasBaseline ? "00001_initial" : $"{migration.Version:D5}_migration";
             var sqlPath = Path.Combine(settings.MigrationDirectory, stem + ".sql");
             var snapshotPath = Path.Combine(settings.SnapshotDirectory, stem + ".snapshot.json");
             WriteNew(sqlPath, migration.Sql);

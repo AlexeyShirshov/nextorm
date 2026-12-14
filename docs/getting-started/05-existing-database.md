@@ -89,6 +89,82 @@ schema and writes C# files; it doesn't create or migrate the database.
    dotnet run --project ShopDemo -- "$PWD/ShopDemo/shop.db"
    ```
 
+## Add model migrations to the existing database
+
+To evolve the existing database from C# model changes without replaying the table creation SQL,
+start its migration history with a baseline snapshot instead of an Initial SQL migration.
+
+1. Install the migration tool and add the design-time package to the application:
+
+   ```bash
+   dotnet tool install --global nextorm.migrations.tool
+   dotnet add ShopDemo/ShopDemo.csproj package nextorm.migrations.design
+   ```
+
+2. Add a design-time factory that supplies the same mapping options and the scaffolded model
+   (`ShopDemo/ShopMigrationsDesignTime.cs`):
+
+   ```csharp
+   using NextORM.Core;
+   using ShopDemo.Data;
+
+   public sealed class ShopMigrationsDesignTime : IMigrationDesignTimeFactory
+   {
+       public MigrationDesignTime CreateMigrationDesignTime() => new(
+           new DataContextBuilder().UseSqlite(),
+           [typeof(Products)],
+           new MigrationToolSettings(
+               MigrationProviderKind.Sqlite, "migrations/sqlite", "snapshots/sqlite"));
+   }
+   ```
+
+3. Build the project and create the baseline snapshot with empty migration and snapshot
+   directories:
+
+   ```bash
+   dotnet build ShopDemo
+   mkdir -p migrations/sqlite snapshots/sqlite
+   nextorm-migrate --assembly ShopDemo/bin/Debug/net11.0/ShopDemo.dll --snapshot-only
+   ```
+
+   With a single eligible factory `--factory` is optional. The command writes only
+   `snapshots/sqlite/00000_baseline.snapshot.json`; it generates no SQL, connects to no database,
+   and registers no goose version. The file's version 0 is a local snapshot marker, not a goose
+   SQL version. Verify that the scaffolded mapping matches the real database before accepting
+   the baseline: the snapshot records the **intended schema** and does not prove database
+   equivalence. Running normal generation for the unchanged model reports `No schema changes`:
+
+   ```bash
+   nextorm-migrate --assembly ShopDemo/bin/Debug/net11.0/ShopDemo.dll
+   ```
+
+4. Add a nullable `Description` property to the `Products` mapping, then generate the first real
+   migration:
+
+   ```bash
+   nextorm-migrate --assembly ShopDemo/bin/Debug/net11.0/ShopDemo.dll
+   ```
+
+   The tool writes `migrations/sqlite/00001_migration.sql` and
+   `snapshots/sqlite/00001_migration.snapshot.json`: version 1 is the first real diff, with no
+   Initial SQL file and no pre-registered goose baseline version. Review the SQL and target
+   snapshot, then apply the migration with goose:
+
+   ```bash
+   goose -dir migrations/sqlite sqlite3 ShopDemo/shop.db up
+   ```
+
+   Goose records version 1 in the database; the existing `products` table and its row are
+   preserved and the new nullable column is added. Later supported model changes continue at
+   version 2 and the next numbers after the real SQL history.
+
+For a model change that needs manual SQL (for example a required column or a type change), write
+the next manual goose SQL file, update the mapping, and run
+`nextorm-migrate --assembly ShopDemo/bin/Debug/net11.0/ShopDemo.dll --snapshot-only` (or pass
+`--version <n>`) to write the matching `<sql-stem>.snapshot.json`. The mode writes no SQL and does
+not modify the database; review both the manual SQL and the target snapshot before deploying.
+The tool never runs goose or validates the database schema.
+
 ## Next steps
 
 - To select tables or refresh the model after a schema change, see [Scaffolding providers and

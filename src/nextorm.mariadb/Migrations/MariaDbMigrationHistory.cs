@@ -17,6 +17,73 @@ public static class MariaDbMigrationHistory
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
         => MySqlMigrationHistory.GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, models, mariaDb: true);
 
+    /// <summary>Computes the snapshot-only artifact without writing files.</summary>
+    /// <remarks>Empty migration and snapshot directories produce <c>00000_baseline.snapshot.json</c>.
+    /// Otherwise the target is the unique unpaired SQL migration at the top of the history, and the file name is
+    /// its stem plus <c>.snapshot.json</c>.</remarks>
+    /// <param name="options">The application's effective mapping options.</param>
+    /// <param name="migrationDirectory">The directory of this MariaDB set's goose SQL files; a missing directory is treated as empty.</param>
+    /// <param name="snapshotDirectory">The directory of this set's matching snapshots; a missing directory is treated as empty.</param>
+    /// <param name="models">The full target set of ordinary, non-sharded models.</param>
+    /// <returns>The snapshot file name and complete target snapshot text.</returns>
+    /// <exception cref="InvalidDataException">The history has an invalid or duplicate SQL version, an orphan snapshot, or a gap before the target.</exception>
+    /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
+    /// <exception cref="NotSupportedException">The mapping cannot be represented by the MariaDB migration projection.</exception>
+    public static (string FileName, string Snapshot) GenerateSnapshotOnly(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        => MySqlMigrationHistory.GenerateSnapshotOnlyCore(options, migrationDirectory, snapshotDirectory, null, null, models, mariaDb: true);
+
+    /// <summary>Computes the snapshot-only artifact for one explicit existing SQL version without writing files.</summary>
+    /// <param name="options">The application's effective mapping options.</param>
+    /// <param name="migrationDirectory">The directory of this MariaDB set's goose SQL files.</param>
+    /// <param name="snapshotDirectory">The directory of this set's matching snapshots.</param>
+    /// <param name="version">The positive numeric goose version of the target SQL migration.</param>
+    /// <param name="models">The full target set of ordinary, non-sharded models.</param>
+    /// <returns>The snapshot file name and complete target snapshot text.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="version"/> is not positive.</exception>
+    /// <exception cref="InvalidDataException">The history is invalid.</exception>
+    /// <exception cref="InvalidOperationException">The requested SQL is missing or already has a snapshot.</exception>
+    /// <exception cref="NotSupportedException">The mapping cannot be represented by the MariaDB migration projection.</exception>
+    public static (string FileName, string Snapshot) GenerateSnapshotOnly(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, long version, params Type[] models)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
+        return MySqlMigrationHistory.GenerateSnapshotOnlyCore(options, migrationDirectory, snapshotDirectory, version, null, models, mariaDb: true);
+    }
+
+    /// <summary>Computes the snapshot-only artifact for one explicit mapping variant without writing files.</summary>
+    /// <param name="options">The application's effective mapping options.</param>
+    /// <param name="mappingVariant">The explicit mapping variant used for all selected models.</param>
+    /// <param name="migrationDirectory">The directory of this set's goose SQL files.</param>
+    /// <param name="snapshotDirectory">The directory of this set's matching snapshots.</param>
+    /// <param name="models">The full target set for this history.</param>
+    /// <returns>The snapshot file name and complete target snapshot text.</returns>
+    /// <exception cref="InvalidDataException">The history is invalid.</exception>
+    /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
+    /// <exception cref="NotSupportedException">The mapping cannot be represented by the MariaDB migration projection.</exception>
+    public static (string FileName, string Snapshot) GenerateSnapshotOnlyForVariant(
+        DataContextBuilder options, MappingVariant mappingVariant, string migrationDirectory,
+        string snapshotDirectory, params Type[] models)
+        => MySqlMigrationHistory.GenerateSnapshotOnlyCore(options, migrationDirectory, snapshotDirectory, null, mappingVariant, models, mariaDb: true);
+
+    /// <summary>Computes the snapshot-only artifact while retaining or recording one explicit MariaDB foreign key.</summary>
+    /// <param name="options">The application's effective mapping options.</param>
+    /// <param name="migrationDirectory">The directory of this set's goose SQL files.</param>
+    /// <param name="snapshotDirectory">The directory of this set's matching snapshots.</param>
+    /// <param name="foreignKey">The explicitly managed MariaDB foreign key to record in the target snapshot.</param>
+    /// <param name="models">The full target set of ordinary, non-sharded models.</param>
+    /// <returns>The snapshot file name and complete target snapshot text.</returns>
+    /// <exception cref="InvalidDataException">The history is invalid.</exception>
+    /// <exception cref="InvalidOperationException">The target is missing, ambiguous, already snapshotted, or baseline history is not empty.</exception>
+    /// <exception cref="NotSupportedException">The foreign key or mapping is invalid for the target schema.</exception>
+    public static (string FileName, string Snapshot) GenerateSnapshotOnlyWithForeignKey(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        MySqlMigrationForeignKey foreignKey, params Type[] models)
+    {
+        ArgumentNullException.ThrowIfNull(foreignKey);
+        return MySqlMigrationHistory.GenerateSnapshotOnlyCore(options, migrationDirectory, snapshotDirectory, null, null, models, mariaDb: true, foreignKey);
+    }
+
     /// <summary>Generates the next migration for one explicitly selected mapping variant.</summary>
     /// <remarks>Use a separate history for the bucket schema. The caller provisions the schema
     /// and selects where to apply the SQL; this method does not route or connect to shards.</remarks>

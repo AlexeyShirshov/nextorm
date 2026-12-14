@@ -11,7 +11,11 @@ and how generation fits together with goose.
 
 Find the diagnostic you get in the table. Each row links to the manual procedure for that change.
 Every procedure repeats the same snapshot discipline: write the manual SQL under the next version,
-bring the data in line, then resync the snapshot so the next generation returns `null`.
+bring the data in line, then write the matching target snapshot with `nextorm-migrate --snapshot-only`
+(or the provider `*MigrationHistory.GenerateSnapshotOnly` API) so the next generation returns
+`null`. The snapshot records the **intended target schema** from your models and mapping options;
+it does not prove that the manual SQL matches it or that the migration was applied. Review both the
+manual SQL and the target snapshot before deploying.
 
 | Generator refuses or needs an explicit mode | Manual route |
 |---|---|
@@ -115,7 +119,7 @@ After the backfill, verify that the column contains no `NULL` values. Prevent wr
    ```
 
 2. Apply the file with goose against the same database and migration history. Verify that the column is still `text` and no longer accepts `NULL`. This migration does not repeat the backfill.
-3. Update the model mapping to make the column required. Generate an initial snapshot from the complete updated mapping in empty SQL and snapshot directories, using the same PostgreSQL mapping options. Save only that snapshot in the original snapshot directory, with the same version as the manual schema migration. Do not apply or add the temporary initial SQL to the existing history, and do not replace older snapshots.
+3. Update the model mapping to make the column required. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `PostgresMigrationHistory.GenerateSnapshotOnly` with the same PostgreSQL mapping options) to write the target snapshot for the unpaired manual SQL migration. The manual SQL and earlier snapshots stay unchanged; no temporary Initial SQL is generated. Review the manual SQL and target snapshot before deploying.
 4. Generate against the original directories with the aligned model to confirm that no migration is returned. Keep both manual SQL files in history. A subsequent supported additive change uses the next version and retains the `NOT NULL` constraint.
 
 ## Add a required column to a populated PostgreSQL table
@@ -132,7 +136,7 @@ For an ordinary, non-sharded table, use a manual migration when adding a require
    ```
 
 2. Apply the file with goose against the same database and history. Verify that the existing rows and their previous values remain, and that each row now has `reorder_level = 10`. The column is `integer NOT NULL` and has no server default. Supply a value on future inserts.
-3. Add the required column to the model mapping. Generate an initial snapshot from the complete updated mapping in empty SQL and snapshot directories with the same PostgreSQL options. Copy only that snapshot into the original snapshot directory under the manual migration's version. Keep the earlier SQL files and snapshots; don't apply the temporary initial SQL.
+3. Add the required column to the model mapping. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `PostgresMigrationHistory.GenerateSnapshotOnly` with the same PostgreSQL options) to write the target snapshot under the manual SQL migration's file stem. Keep the earlier SQL files and snapshots untouched; no temporary Initial SQL is generated.
 4. Generate from the original directories with the aligned model. Expect no migration. The next supported additive change uses the next version without adding or filling `reorder_level` again.
 
 ## Convert an existing ClickHouse String column to Int32
@@ -160,7 +164,7 @@ Use a manual goose migration to add a non-key `Int32` column to an ordinary, non
    ```
 
 2. Apply the file with goose. Verify that `reorder_level` is `Int32`, not `Nullable(Int32)`, has no declared default, and contains `10` in every existing row. Compare the row count, original values, and remaining schema with their pre-migration state. Supply the column explicitly in later inserts: omitting it can still use the type's implicit value (`0`), not `10`.
-3. Map `reorder_level` as a required column. Run `ClickHouseMigrationHistory.Generate` with the full updated mapping and the same ClickHouse options in empty SQL and snapshot directories. Copy only the generated snapshot into the original snapshot directory at the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL.
+3. Map `reorder_level` as a required column. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `ClickHouseMigrationHistory.GenerateSnapshotOnly` with the full updated mapping and the same ClickHouse options) to write the target snapshot under the manual migration's file stem. Keep the earlier files untouched; no temporary Initial SQL is generated.
 4. Run generation against the original history with the aligned mapping. Verify that it returns no migration. The next supported additive change should keep the column and its values without recreating it or repeating the backfill.
 
 ## Convert an existing SQL Server nvarchar(max) column to int
@@ -189,7 +193,7 @@ For an ordinary, non-sharded table, use a manual goose migration. NextORM doesn'
    ```
 
 2. Apply the file to the same database with goose. Verify that `reorder_level` is `int NOT NULL`, contains `10` in all existing rows, and has no permanent `DEFAULT`. Verify that the original values and manual foreign key remain intact. Supply a value explicitly in subsequent inserts.
-3. Map `reorder_level` as a required column. Run `SqlServerMigrationHistory.Generate` with the full updated mapping and the same SQL Server options in empty SQL and snapshot directories. Copy only the resulting snapshot to the original snapshot directory under the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL. A foreign key created only in manual SQL remains outside generator management.
+3. Map `reorder_level` as a required column. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `SqlServerMigrationHistory.GenerateSnapshotOnly` with the full updated mapping and the same SQL Server options) to write the target snapshot under the manual migration's file stem. Keep the earlier files untouched; no temporary Initial SQL is generated. A foreign key created only in manual SQL remains outside generator management.
 4. Run generation against the original history with the aligned mapping. It should produce no migration. The next supported additive change continues the history without recreating the column or manual foreign key or repeating the backfill.
 
 ## Add a required column to a populated MySQL table
@@ -209,7 +213,7 @@ Back up the database and pause writes to `stock` until the migration finishes. M
    ```
 
 2. Apply the file with goose to the same database. Verify that all existing rows have `reorder_level = 10`, their previous values and any existing manual foreign key remain intact, and the column has no server default. Supply a value on future inserts.
-3. Map `reorder_level` as a required column. Use `MySqlMigrationHistory.Generate` with the complete updated mapping and the same MySQL options in empty SQL and snapshot directories. Copy only the resulting snapshot to the original snapshot directory under the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL. A foreign key created only in manual SQL stays outside generator management.
+3. Map `reorder_level` as a required column. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `MySqlMigrationHistory.GenerateSnapshotOnly` with the complete updated mapping and the same MySQL options) to write the target snapshot under the manual migration's file stem. Keep the earlier files untouched; no temporary Initial SQL is generated. A foreign key created only in manual SQL stays outside generator management.
 4. Generate against the original history with the aligned mapping. Expect no migration. The next supported additive change uses the next version without recreating the column or manual foreign key or repeating the backfill.
 
 ## Add a required column to a populated MariaDB table
@@ -229,7 +233,7 @@ Back up the database and pause writes to `stock` until the migration finishes. M
    ```
 
 2. Apply the file with goose to the same database. Verify that all existing rows have `reorder_level = 10`, their previous values and any existing manual foreign key remain intact, and the column has no server default. Supply a value on future inserts.
-3. Map `reorder_level` as a required column. Use `MariaDbMigrationHistory.Generate` with the complete updated mapping and the same MariaDB options in empty SQL and snapshot directories. Copy only the resulting snapshot to the original snapshot directory under the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL. A foreign key created only in manual SQL stays outside generator management.
+3. Map `reorder_level` as a required column. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `MariaDbMigrationHistory.GenerateSnapshotOnly` with the complete updated mapping and the same MariaDB options) to write the target snapshot under the manual migration's file stem. Keep the earlier files untouched; no temporary Initial SQL is generated. A foreign key created only in manual SQL stays outside generator management.
 4. Generate against the original history with the aligned mapping. Expect no migration. The next supported additive change uses the next version without recreating the column or manual foreign key or repeating the backfill.
 
 ## Convert an existing MySQL or MariaDB TEXT column to INT
@@ -277,8 +281,8 @@ Before migrating, back up the database and check that every non-null child key m
    ```
 
 2. Apply the manual file with goose against the same database and history. Verify the copied rows, the foreign key metadata, and that `PRAGMA foreign_key_check` returns no rows.
-3. Use `SqliteMigrationHistory.GenerateWithForeignKey` with the full mapping and `new SqliteMigrationForeignKey("fk_owner", "child", "OwnerId", "parent", "Id")` in empty SQL and snapshot directories. Save only the resulting snapshot in the original snapshot directory at the manual migration’s version. Keep the previous versions and do not apply the temporary Initial SQL.
-4. Generate again with the same FK configuration against the original history. The unchanged mapping should produce no migration. Keep the FK configuration for the next supported additive change so the new snapshot retains the relationship.
+3. With the full updated mapping and `new SqliteMigrationForeignKey("fk_owner", "child", "OwnerId", "parent", "Id")`, call `SqliteMigrationHistory.GenerateSnapshotOnlyWithForeignKey(options, migrationDirectory, snapshotDirectory, key, models)` and save the returned snapshot under the manual SQL migration's file stem. Review the manual SQL and target snapshot; earlier versions remain unchanged and no temporary Initial SQL is generated.
+4. Generate again against the original history with the unchanged model. The snapshot records the managed foreign key, so generation should produce no migration; later snapshots retain the relationship.
 
 ## Add a required column to a populated SQLite table
 
@@ -303,8 +307,8 @@ Back up the database and prevent concurrent writes. This example assumes no inbo
    ```
 
 2. Apply the migration with goose to the same database. Verify that `Priority` is `INTEGER NOT NULL` without a default, existing rows have the chosen value, and `PRAGMA foreign_key_check` returns no violations. Future inserts must supply the value.
-3. Add the required property to the mapping. Use `SqliteMigrationHistory.GenerateWithForeignKey` with the full updated mapping and the same FK configuration in empty SQL and snapshot directories. Save only the resulting snapshot in the original history under the manual migration's version. Keep all earlier files and don't apply the temporary Initial SQL.
-4. Generate against the original history. The unchanged mapping should produce no migration. Keep the same FK configuration for the next supported additive change so it retains the column and the FK without repeating the backfill.
+3. Add the required property to the mapping. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `SqliteMigrationHistory.GenerateSnapshotOnly` with the full updated mapping) to write the target snapshot under the manual migration's file stem. The snapshot retains the managed foreign key from the previous snapshot; keep all earlier files and no temporary Initial SQL is generated.
+4. Generate against the original history. The unchanged mapping should produce no migration. Later snapshots retain the column and the FK without repeating the backfill.
 
 ## Opt in to a PostgreSQL foreign key
 
