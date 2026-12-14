@@ -26,18 +26,18 @@ public sealed class MigrationToolTests
     }
 
     [Fact]
-    public void Check_mode_writes_nothing_on_drift_and_passes_when_in_sync()
+    public void Dry_run_mode_writes_nothing_on_drift_and_passes_when_in_sync()
     {
         using var history = new TemporaryHistory();
         history.UseModels(typeof(Inventory));
 
-        var (driftExit, driftStdout, _) = RunTool(checkOnly: true);
+        var (driftExit, driftStdout, _) = RunTool(dryRun: true);
         driftExit.Should().Be(2);
         driftStdout.Should().Contain("pending");
         Directory.GetFiles(history.MigrationDirectory, "*.sql").Should().BeEmpty();
 
         RunTool().exit.Should().Be(0);
-        var (syncExit, syncStdout, _) = RunTool(checkOnly: true);
+        var (syncExit, syncStdout, _) = RunTool(dryRun: true);
         syncExit.Should().Be(0);
         syncStdout.Should().Contain("No schema changes");
         Directory.GetFiles(history.MigrationDirectory, "*.sql").Should().HaveCount(1);
@@ -123,8 +123,81 @@ public sealed class MigrationToolTests
         MigrationToolRunner.Run(["--bogus"], new StringWriter(), new StringWriter()).Should().Be(1);
     }
 
+    [Fact]
+    public void Help_describes_dry_run_without_the_removed_check_option()
+    {
+        var helpOutput = new StringWriter();
+        MigrationToolRunner.Run(["--help"], helpOutput, new StringWriter()).Should().Be(0);
+
+        var help = helpOutput.ToString();
+        help.Should().Contain("--dry-run");
+        help.Should().NotContain("--check");
+    }
+
+    [Fact]
+    public void Dry_run_with_explicit_factory_reports_pending_and_preserves_existing_pair()
+    {
+        using var history = new TemporaryHistory();
+        history.UseModels(typeof(Inventory));
+
+        RunTool().exit.Should().Be(0);
+        var sqlPath = history.Sql("00001_initial.sql");
+        var snapshotPath = history.Snapshot("00001_initial.snapshot.json");
+        var sqlBefore = File.ReadAllBytes(sqlPath);
+        var snapshotBefore = File.ReadAllBytes(snapshotPath);
+
+        var (syncExit, syncStdout, syncStderr) = RunTool(dryRun: true);
+        syncExit.Should().Be(0, syncStderr);
+        syncStdout.Should().Contain("No schema changes");
+        File.ReadAllBytes(sqlPath).Should().Equal(sqlBefore);
+        File.ReadAllBytes(snapshotPath).Should().Equal(snapshotBefore);
+
+        history.UseModels(typeof(Inventory), typeof(AuditEntry));
+        var (driftExit, driftStdout, driftStderr) = RunTool(dryRun: true);
+        driftExit.Should().Be(2, driftStderr);
+        driftStdout.Should().Contain("Schema changes are pending")
+            .And.Contain("version 2")
+            .And.Contain("Run without --dry-run");
+        Directory.GetFiles(history.MigrationDirectory).Should().Equal([sqlPath]);
+        Directory.GetFiles(history.SnapshotDirectory).Should().Equal([snapshotPath]);
+        File.ReadAllBytes(sqlPath).Should().Equal(sqlBefore);
+        File.ReadAllBytes(snapshotPath).Should().Equal(snapshotBefore);
+    }
+
+    [Fact]
+    public void Check_spelling_is_rejected_and_dry_run_errors_exit_with_one()
+    {
+        using var history = new TemporaryHistory();
+        history.UseModels(typeof(Inventory));
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var oldSpellingExit = MigrationToolRunner.Run(
+            [
+                "--assembly", typeof(TestFactory).Assembly.Location,
+                "--factory", typeof(TestFactory).FullName!,
+                "--check",
+            ],
+            stdout,
+            stderr);
+
+        oldSpellingExit.Should().Be(1);
+        stdout.ToString().Should().BeEmpty();
+        stderr.ToString().Should().Contain("Unknown or incomplete argument '--check'");
+        stderr.ToString().Should().Contain("--dry-run");
+        Directory.Exists(history.MigrationDirectory).Should().BeFalse();
+        Directory.Exists(history.SnapshotDirectory).Should().BeFalse();
+
+        var (errorExit, errorStdout, errorStderr) = RunTool(dryRun: true, factoryTypeName: "No.Such.Factory");
+        errorExit.Should().Be(1);
+        errorStdout.Should().BeEmpty();
+        errorStderr.Should().Contain("No.Such.Factory").And.Contain("was not found");
+        Directory.Exists(history.MigrationDirectory).Should().BeFalse();
+        Directory.Exists(history.SnapshotDirectory).Should().BeFalse();
+    }
+
     private static (int exit, string stdout, string stderr) RunTool(
-        bool checkOnly = false, string? factoryTypeName = null, string? assemblyPath = null)
+        bool dryRun = false, string? factoryTypeName = null, string? assemblyPath = null)
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
@@ -133,8 +206,8 @@ public sealed class MigrationToolTests
             "--assembly", assemblyPath ?? typeof(TestFactory).Assembly.Location,
             "--factory", factoryTypeName ?? typeof(TestFactory).FullName!,
         };
-        if (checkOnly)
-            args.Add("--check");
+        if (dryRun)
+            args.Add("--dry-run");
         var exit = MigrationToolRunner.Run(args.ToArray(), stdout, stderr);
         return (exit, stdout.ToString(), stderr.ToString());
     }

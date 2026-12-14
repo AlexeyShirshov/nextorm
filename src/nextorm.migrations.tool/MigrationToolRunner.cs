@@ -13,7 +13,7 @@ namespace NextORM.Migrations.Tool;
 internal static class MigrationToolRunner
 {
     private const string Usage =
-        "Usage: nextorm-migrate --assembly <application.dll> [--factory <full type name>] [--check|--help]";
+        "Usage: nextorm-migrate --assembly <application.dll> [--factory <full type name>] [--dry-run|--help]";
 
     private static readonly string Help =
         Usage + Environment.NewLine +
@@ -23,7 +23,8 @@ internal static class MigrationToolRunner
         "                     class with a public parameterless constructor that implements IMigrationDesignTimeFactory." + Environment.NewLine +
         "                     Pass --factory when the assembly contains several migration sets, for example:" + Environment.NewLine +
         "                     --factory YourApp.BillingMigrationsDesignTime" + Environment.NewLine +
-        "  --check            Write nothing; exit with code 2 when schema changes are pending." + Environment.NewLine +
+        "  --dry-run          Write no SQL or snapshot files; exit with code 2 when schema changes are pending." + Environment.NewLine +
+        "                     Migration and snapshot directories are still created when missing." + Environment.NewLine +
         "  --help             Print this help.";
 
     private static readonly HashSet<string> HookedResolvers = new(StringComparer.Ordinal);
@@ -32,7 +33,7 @@ internal static class MigrationToolRunner
     {
         string? assemblyPath = null;
         string? factoryTypeName = null;
-        var checkOnly = false;
+        var dryRun = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -44,8 +45,8 @@ internal static class MigrationToolRunner
                 case "--factory" when i + 1 < args.Length:
                     factoryTypeName = args[++i];
                     break;
-                case "--check":
-                    checkOnly = true;
+                case "--dry-run":
+                    dryRun = true;
                     break;
                 case "--help" or "-h":
                     output.WriteLine(Help);
@@ -96,10 +97,10 @@ internal static class MigrationToolRunner
             }
 
             var migration = generated.Value;
-            if (checkOnly)
+            if (dryRun)
             {
                 output.WriteLine(
-                    $"Schema changes are pending: version {migration.Version} would be generated. Run without --check to write it.");
+                    $"Schema changes are pending: version {migration.Version} would be generated. Run without --dry-run to write it.");
                 return 2;
             }
 

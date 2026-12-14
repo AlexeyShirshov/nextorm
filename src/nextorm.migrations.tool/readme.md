@@ -8,7 +8,7 @@ schema snapshot pair. Review the SQL, then apply it with goose.
 ```shell
 dotnet tool install --global nextorm.migrations.tool
 nextorm-migrate --assembly path/to/YourApp.dll
-nextorm-migrate --assembly path/to/YourApp.dll --check
+nextorm-migrate --assembly path/to/YourApp.dll --dry-run
 ```
 
 When `--factory` is omitted, the tool selects the single eligible design-time factory in
@@ -25,5 +25,8 @@ nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.IdentityMigrati
 ```
 
 `--assembly` is always required, and explicit `--factory` selection keeps the same behavior as
-before. `--check` writes nothing and exits with code 2 when the model differs from the latest
-snapshot, so CI can verify that the committed history is in sync.
+before. `--dry-run` writes no SQL or snapshot files and exits with code 2 when the model differs
+from the latest snapshot, so CI can verify that the committed history is in sync. It still creates
+missing migration and snapshot directories. Dry-run compares your C# models with the latest
+snapshot file only: it does not run `goose status`, connect to a database, or validate the actual
+database schema or applied migrations.

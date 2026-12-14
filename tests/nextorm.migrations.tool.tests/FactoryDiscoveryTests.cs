@@ -34,7 +34,7 @@ public sealed class FactoryDiscoveryTests
     }
 
     [Fact]
-    public void Check_mode_without_factory_keeps_exit_codes_and_writes_no_files()
+    public void Dry_run_without_factory_keeps_exit_codes_and_writes_no_files()
     {
         using var history = new FixtureDirectories();
         ZebraFactory.MigrationDirectory = history.MigrationDirectory;
@@ -42,17 +42,19 @@ public sealed class FactoryDiscoveryTests
         ZebraFactory.Models = [typeof(SingleFixtureModel)];
         var assembly = FixturePath("nextorm.migrations.tool.fixtures.single.dll");
 
-        var (driftExit, driftStdout, _) = RunTool(assembly, "--check");
+        var (driftExit, driftStdout, _) = RunTool(assembly, "--dry-run");
         driftExit.Should().Be(2);
-        driftStdout.Should().Contain("pending");
+        driftStdout.Should().Contain("Schema changes are pending").And.Contain("Run without --dry-run");
         history.Files().Should().BeEmpty();
+        Directory.Exists(history.MigrationDirectory).Should().BeTrue();
+        Directory.Exists(history.SnapshotDirectory).Should().BeTrue();
 
         var (writeExit, _, _) = RunTool(assembly);
         writeExit.Should().Be(0);
         var filesBefore = history.Files().Order().ToArray();
         filesBefore.Should().HaveCount(2);
 
-        var (syncExit, syncStdout, _) = RunTool(assembly, "--check");
+        var (syncExit, syncStdout, _) = RunTool(assembly, "--dry-run");
         syncExit.Should().Be(0);
         syncStdout.Should().Contain("No schema changes");
         history.Files().Order().Should().Equal(filesBefore);
@@ -156,10 +158,10 @@ public sealed class FactoryDiscoveryTests
         Directory.Exists(history.SnapshotDirectory).Should().BeFalse();
         history.Files().Should().BeEmpty();
 
-        var (checkExit, _, checkStderr) = RunTool(assembly, "--check");
+        var (dryRunExit, _, dryRunStderr) = RunTool(assembly, "--dry-run");
 
-        checkExit.Should().Be(1);
-        checkStderr.Should().Contain("auto factory boom");
+        dryRunExit.Should().Be(1);
+        dryRunStderr.Should().Contain("auto factory boom");
         Directory.Exists(history.MigrationDirectory).Should().BeFalse();
         Directory.Exists(history.SnapshotDirectory).Should().BeFalse();
         history.Files().Should().BeEmpty();
@@ -233,6 +235,8 @@ public sealed class FactoryDiscoveryTests
         var help = helpOutput.ToString();
         help.Should().Contain("--assembly");
         help.Should().Contain("--factory");
+        help.Should().Contain("--dry-run");
+        help.Should().NotContain("--check");
         help.Should().Contain("Optional");
         help.Should().Contain("only eligible");
         help.Should().Contain("--factory YourApp.BillingMigrationsDesignTime");

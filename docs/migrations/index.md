@@ -136,9 +136,9 @@ generated SQL and apply it with goose, as described in the architecture above.
   fluent mappings, converters, naming conventions, and sharding topology live in your code. The
   factory pattern closes that gap: your assembly supplies the exact options your data context
   uses, so the generated DDL cannot silently diverge from the runtime mapping.
-- **A CI gate for drift.** `--check` generates in memory, writes nothing, and exits with code 2
-  when the model differs from the latest snapshot. CI fails when someone changes models without
-  committing the generated migration pair.
+- **A CI gate for drift.** `--dry-run` generates in memory, writes no SQL or snapshot files, and
+  exits with code 2 when the model differs from the latest snapshot. CI fails when someone changes
+  models without committing the generated migration pair.
 
 ### Install the tool
 
@@ -210,7 +210,7 @@ The following options control the run:
 |---|---|
 | `--assembly <path>` | Built assembly that contains the factory type. Required. |
 | `--factory <type>` | Full factory type name, including its namespace. Optional. Pass it to select one factory when the assembly contains several migration sets; explicit selection keeps the same behavior. |
-| `--check` | Write nothing; exit with code 2 when schema changes are pending. |
+| `--dry-run` | Write no SQL or snapshot files; exit with code 2 when schema changes are pending. Missing migration and snapshot directories are still created. |
 | `--help` | Print usage and factory selection guidance. |
 
 The tool completes in this order:
@@ -219,7 +219,8 @@ The tool completes in this order:
 2. Selects the factory: an explicit `--factory` wins; otherwise the assembly must contain exactly
    one eligible factory. Only the selected type is instantiated.
 3. Creates the factory instance and reads the design-time settings.
-4. Creates the migration and snapshot directories when they do not exist.
+4. Creates the migration and snapshot directories when they do not exist. This also happens with
+   `--dry-run`; dry-run writes no SQL or snapshot files.
 5. Calls the provider generator selected in the settings, with removals when `RemoveObjects` is set.
 6. Writes the pair as `00001_initial.sql` + `00001_initial.snapshot.json` for version 1, or
    `NNNNN_migration.sql` + `NNNNN_migration.snapshot.json` for later versions — or reports
@@ -234,14 +235,18 @@ Exit codes let scripts branch on the outcome:
 |---|---|
 | 0 | A migration pair was written, or the model matches the latest snapshot. |
 | 1 | The run failed: bad arguments, a missing assembly, no eligible factory, an ambiguous or unknown factory, or a generator diagnostic. Read the message on stderr before retrying. |
-| 2 | `--check` only: schema changes are pending and no files were written. |
+| 2 | `--dry-run` only: schema changes are pending and no SQL or snapshot files were written. |
+
+`--dry-run` is an offline comparison of your C# models with the latest snapshot file, not a
+database check. It does not run `goose status`, inspect applied migration versions, connect to a
+database, or validate the actual database schema.
 
 In CI, run the check after building your application, so a model change without a committed
 migration fails the build. If the assembly has a single factory, omit `--factory`; for multiple
 migration sets, pass the same `--factory` you use for generation:
 
 ```shell
-nextorm-migrate --assembly path/to/YourApp.dll --check
+nextorm-migrate --assembly path/to/YourApp.dll --dry-run
 ```
 
 ### Multiple migration sets in one assembly
@@ -258,7 +263,7 @@ public sealed class IdentityMigrationsDesignTime : IMigrationDesignTimeFactory {
 
 ```shell
 nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.BillingMigrationsDesignTime
-nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.IdentityMigrationsDesignTime --check
+nextorm-migrate --assembly path/to/YourApp.dll --factory YourApp.IdentityMigrationsDesignTime --dry-run
 ```
 
 Keep each set's directories separate; never point both factories at the same migration and
