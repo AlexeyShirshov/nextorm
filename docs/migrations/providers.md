@@ -10,4 +10,4 @@ The `nextorm-migrate` CLI does not yet support sharded model migrations. Changin
 
 ---
 
-[← Previous: Team workflow and CI/CD](deployment.md) · [Next: Reference and troubleshooting →](reference.md)
+[← Previous: Team workflow and CI/CD](deployment.md) · [Next: Troubleshooting →](reference.md)
