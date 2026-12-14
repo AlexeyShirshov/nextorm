@@ -38,6 +38,8 @@ public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
 }
 ```
 
+## Generate and check the migration
+
 Build, then run the tool using the actual target framework directory printed by the build (replace TFM below).
 
 ```shell
@@ -45,15 +47,34 @@ dotnet build
 nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory Shop.ShopMigrationFactory
 ```
 
-Review the Initial SQL and matching snapshot in the configured directories. Run:
+Review the Initial SQL and its matching JSON snapshot in the configured directories.
+
+Optionally run the following check before applying any SQL:
+
+```shell
+nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory Shop.ShopMigrationFactory --check
+```
+
+The expected exit code is 0: the current model matches the latest snapshot. This is a design-time check, not a database check. It does not connect to a database, execute or validate the SQL against a database, or verify which migrations Goose has applied.
+
+The main use of `--check` is in CI: after building the current model, run it instead of generating files to detect changes that have not been captured in a snapshot. An exit code of 2 means schema changes are pending; 1 means an error. No migration or snapshot files are written (directories may be created). In everyday development, checking immediately after successful generation is optional.
+
+## Apply and verify the migration in the database
+
+Once you have reviewed the SQL, use Goose to apply it to the SQLite database:
 
 ```shell
 goose -dir migrations/sqlite sqlite3 inventory.db up
 goose -dir migrations/sqlite sqlite3 inventory.db status
-nextorm-migrate --assembly bin/Debug/TFM/Shop.dll --factory Shop.ShopMigrationFactory --check
 ```
 
-The last check should return 0. It checks the snapshot, not inventory.db. Inspect the database schema separately with a SQLite client. Commit the model, factory, SQL and snapshot, not the disposable database. Continue with [daily development](daily.md).
+The status command shows which SQL migration versions are recorded as applied in the database. To verify the actual schema, open `inventory.db` in a SQLite client and execute:
+
+```sql
+PRAGMA table_info('inventory');
+```
+
+The result should include the `quantity` column with type `INTEGER` and `notnull = 1`. Goose status alone does not verify the actual schema either. Commit the model, factory, SQL and snapshot, not the disposable database. Continue with [daily development](daily.md).
 
 ## Tool configuration and other providers
 
@@ -77,7 +98,7 @@ generated SQL and apply it with goose, as described in the architecture above.
   fluent mappings, converters, naming conventions, and sharding topology live in your code. The
   factory pattern closes that gap: your assembly supplies the exact options your data context
   uses, so the generated DDL cannot silently diverge from the runtime mapping.
-- **A CI gate for drift.** `--check` generates in memory, writes nothing, and exits with code 2
+- **A CI gate for drift.** `--check` generates in memory, writes no migration or snapshot files, and exits with code 2
   when the model differs from the latest snapshot. CI fails when someone changes models without
   committing the generated migration pair.
 
@@ -141,7 +162,7 @@ The following options control the run:
 |---|---|
 | `--assembly <path>` | Built assembly that contains the factory type. Required. |
 | `--factory <type>` | The exact full name of your factory type, including its namespace if declared (e.g. `Shop.ShopMigrationFactory`). Required. |
-| `--check` | Write nothing; exit with code 2 when schema changes are pending. |
+| `--check` | Write no migration or snapshot files (directories may be created); exit with code 2 when schema changes are pending. |
 | `--help` | Print the usage line. |
 
 The tool completes in this order:
@@ -160,7 +181,7 @@ Exit codes let scripts branch on the outcome:
 |---|---|
 | 0 | A migration pair was written, or the model matches the latest snapshot. |
 | 1 | The run failed: bad arguments, a missing assembly or factory, or a generator diagnostic. Read the message on stderr before retrying. |
-| 2 | `--check` only: schema changes are pending and no files were written. |
+| 2 | `--check` only: schema changes are pending and no migration or snapshot files were written. |
 
 In CI, run the check after building your application, so a model change without a committed
 migration fails the build:
