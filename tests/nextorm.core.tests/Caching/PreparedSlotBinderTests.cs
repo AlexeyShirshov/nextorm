@@ -1,4 +1,6 @@
+using System.Data.Common;
 using System.Linq.Expressions;
+using System.Reflection;
 using FluentAssertions;
 using NextORM.Core;
 
@@ -6,8 +8,8 @@ namespace NextORM.Core.Tests;
 
 /// <summary>
 /// Phase-3c coverage: the normal route's prepared IR key publishes the same capture slots the raw
-/// shape does, and a verified prepared hit binds the current closure values from the probe handles
-/// from the prepared IR slots.
+/// shape does, and a verified prepared hit binds the current closure values through the slots owned
+/// by the hit's own command (never through storage on the shared plan).
 /// </summary>
 [Collection("Query cache controls")]
 public class PreparedSlotBinderTests
@@ -59,7 +61,7 @@ public class PreparedSlotBinderTests
         => x => lookup[x.Id] > 10;
 
     [Fact]
-    public void PreparedIrHit_ShouldBindFreshClosureFromTheProbeHandles()
+    public void PreparedIrHit_ShouldBindFreshClosureThroughItsOwnCommandSlots()
     {
         using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
@@ -84,7 +86,7 @@ public class PreparedSlotBinderTests
         second.Values.Should().Equal([2], "the hit binds the current fresh closure through its capture slot");
         secondHolder.Reads.Should().Be(1, "the captured member is evaluated exactly once");
         QueryPlanner.PreparedSlotBinds.Should().Be(1,
-            "the prepared-IR hit binds from the probe handles");
+            "the prepared-IR hit binds through the hit command's own slots");
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
         InvocationSlotBinder.BindHits.Should().Be(1);
         InvocationSlotBinder.BindHits.Should().Be(1,
@@ -155,7 +157,7 @@ public class PreparedSlotBinderTests
     }
 
     [Fact]
-    public void PreparedIrHit_ShouldRebindNullFromTheProbeHandles()
+    public void PreparedIrHit_ShouldRebindNullThroughItsOwnCommandSlots()
     {
         using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
@@ -187,7 +189,7 @@ public class PreparedSlotBinderTests
     }
 
     [Fact]
-    public void SharedAnyWrapper_ShouldBindTheReferencedCaptureFromTheProbeHandles()
+    public void SharedAnyWrapper_ShouldBindTheReferencedCaptureThroughItsOwnCommandSlots()
     {
         using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
@@ -214,7 +216,7 @@ public class PreparedSlotBinderTests
 
         ReferenceEquals(BoundQueryInvocation<bool>.GetPlan(first), BoundQueryInvocation<bool>.GetPlan(second))
             .Should().BeTrue("the wrapper swaps its referenced query under the same plan");
-        second.Values.Should().Equal([2], "the referenced query's capture is read through its probe slot");
+        second.Values.Should().Equal([2], "the referenced query's capture is read through its own command slot");
         secondHolder.Reads.Should().Be(1);
         QueryPlanner.PreparedSlotBinds.Should().Be(1,
             "the shared Any wrapper is outside the raw route and binds through the prepared key");
@@ -318,7 +320,7 @@ public class PreparedSlotBinderTests
     }
 
     [Fact]
-    public void MemoizedPreparedHit_ShouldReprobeAndBindFromTheFreshHandles()
+    public void MemoizedPreparedHit_ShouldBindFromTheCommandsOwnSlots()
     {
         using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
@@ -341,8 +343,8 @@ public class PreparedSlotBinderTests
         InvocationSlotBinder.ResetCounters();
         InvocationSlotBinder.ResetCounters();
 
-        // The same command matches its memoized plan key by reference. The released handle generation
-        // cannot feed the bind, so the hit re-probes the (unchanged) prepared command before binding.
+        // The same command matches its memoized plan key by reference and binds through the slots its
+        // own analysis captured at preparation, reading the holder's current value.
         var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
             command, false, true, CancellationToken.None);
 
@@ -351,38 +353,336 @@ public class PreparedSlotBinderTests
         second.Values.Should().Equal([5]);
         holder.Reads.Should().Be(1, "the slot binder evaluates the current closure exactly once");
         QueryPlanner.PreparedSlotBinds.Should().Be(1,
-            "the memoized hit re-probes and binds through the slot binder");
+            "the memoized hit binds through the command's own slots via the slot binder");
         QueryPlanner.PreparedSlotRejects.Should().Be(0);
         InvocationSlotBinder.BindHits.Should().Be(1);
         InvocationSlotBinder.BindHits.Should().Be(1);
     }
 
+    // The shared (cached) plan is keyed by shape alone, so it must never carry a command's live
+    // closure receivers: scan every instance field of the plan (and its bases) and require that no
+    // field — nor any element of an array field — is one of the forbidden command-local objects.
+    private static void AssertSharedPlanDoesNotStoreHandles(
+        DbPreparedQueryCommand<int> sharedPlan, params object?[] forbidden)
+    {
+        for (var type = sharedPlan.GetType(); type is not null; type = type.BaseType)
+        {
+            foreach (var field in type.GetFields(
+                         BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly))
+            {
+                var value = field.GetValue(sharedPlan);
+                foreach (var held in forbidden)
+                {
+                    ReferenceEquals(value, held).Should().BeFalse(
+                        $"the shared plan must not store a command-local handle; field {type.Name}.{field.Name} aliases one");
+                }
+
+                if (value is Array array)
+                {
+                    foreach (var held in forbidden)
+                    {
+                        foreach (var element in array)
+                        {
+                            ReferenceEquals(element, held).Should().BeFalse(
+                                $"the shared plan must not store a command-local handle; field {type.Name}.{field.Name} contains one");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     [Fact]
-    public void ProbeHandles_ShouldBelongToTheProbeUntilReleased()
+    public void TwoSimultaneousCommands_ShouldKeepTheirOwnAnalysisSlotsOnOneThread()
     {
         using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
         ctx.PurgeQueryCache();
 
-        var holder = new CountingHolder { Value = 7 };
-        var command = CapturedCommand(ctx, CapturedCondition(holder));
-        command.PrepareCommand(false, CancellationToken.None);
+        var firstHolder = new CountingHolder { Value = 21 };
+        var firstCommand = CapturedCommand(ctx, CapturedCondition(firstHolder));
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            firstCommand, false, true, CancellationToken.None);
+        first.Values.Should().Equal([21]);
+        var firstAnalysis = firstCommand.Prep!.Analysis!;
+        var firstHandle = firstAnalysis.Handles[0];
+        firstAnalysis.Handles.Length.Should().Be(1);
+        firstAnalysis.Captures[0].ClosureType.IsInstanceOfType(firstHandle).Should().BeTrue(
+            "the first command's handle is its live display-class receiver");
 
-        var captures = QueryCommand.PreparedShape.Capture(command, recordCaptures: true)!.Captures!;
-        var plan = new QueryPlan(command, null);
-        plan.TryGetProbeHandles(1, out var handles).Should().BeTrue(
-            "the plan stores the generation of its own probe");
-        handles.Length.Should().Be(1);
-        captures[0].ClosureType.IsInstanceOfType(handles[0]).Should().BeTrue(
-            "the handle is the live display-class receiver of the capture slot");
+        // A second equivalent command is prepared while the first command's analysis is still live
+        // on this thread: with command-owned slots both preparations coexist (a single shared
+        // thread-static handle buffer would have superseded the first).
+        var secondHolder = new CountingHolder { Value = 22 };
+        var secondCommand = CapturedCommand(ctx, CapturedCondition(secondHolder));
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            secondCommand, false, true, CancellationToken.None);
+        second.Values.Should().Equal([22]);
+        var secondAnalysis = secondCommand.Prep!.Analysis!;
+        var secondHandle = secondAnalysis.Handles[0];
 
-        QueryCommand.PreparedShape.ReleaseProbeHandles();
-        plan.TryGetProbeHandles(1, out _).Should().BeFalse(
-            "a released probe must not feed a later hit");
+        var sharedPlan = BoundQueryInvocation<int>.GetPlan(first)!;
+        sharedPlan.Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(second),
+            "equivalent commands share the cached plan; only the capture slots are command-local");
+        AssertSharedPlanDoesNotStoreHandles(sharedPlan,
+            firstAnalysis, secondAnalysis, firstAnalysis.Handles, secondAnalysis.Handles,
+            firstHandle, secondHandle);
+
+        firstCommand.Prep!.Analysis.Should().BeSameAs(firstAnalysis,
+            "preparing a second command on the same thread must not supersede the first command's slots");
+        firstAnalysis.Handles[0].Should().BeSameAs(firstHandle);
+        first.Values.Should().Equal([21], "the first bound values are a snapshot of its own preparation");
+        secondAnalysis.Should().NotBeSameAs(firstAnalysis);
+        ReferenceEquals(secondAnalysis.Handles, firstAnalysis.Handles).Should().BeFalse(
+            "the handle arrays are per-command, never shared");
+        secondHandle.Should().NotBeSameAs(firstHandle,
+            "equivalent captures from different holders have distinct live receivers");
+        secondAnalysis.Handles.Length.Should().Be(1);
+        secondAnalysis.Captures[0].ClosureType.IsInstanceOfType(secondHandle).Should().BeTrue(
+            "the second command's handle is its live display-class receiver");
+
+        firstHolder.Value = 31;
+        firstHolder.Reads = 0;
+        var firstAgain = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            firstCommand, false, true, CancellationToken.None);
+
+        firstAgain.Values.Should().Equal([31],
+            "the first command rebinds from its current holder through its own slots");
+        firstHolder.Reads.Should().Be(1, "the first command's slot reads its holder exactly once");
+        second.Values.Should().Equal([22],
+            "rebinding the first command must not rewrite the second command's bound values");
+        firstCommand.Prep!.Analysis.Should().BeSameAs(firstAnalysis);
+        firstAnalysis.Handles[0].Should().BeSameAs(firstHandle);
+        secondCommand.Prep!.Analysis.Should().BeSameAs(secondAnalysis);
+        secondAnalysis.Handles[0].Should().BeSameAs(secondHandle);
+
+        secondHolder.Value = 32;
+        secondHolder.Reads = 0;
+        var secondAgain = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            secondCommand, false, true, CancellationToken.None);
+
+        secondAgain.Values.Should().Equal([32],
+            "the second command rebinds from its current holder through its own slots");
+        secondHolder.Reads.Should().Be(1, "the second command's slot reads its holder exactly once");
+        firstAgain.Values.Should().Equal([31],
+            "rebinding the second command must not rewrite the first command's bound values");
+        secondCommand.Prep!.Analysis.Should().BeSameAs(secondAnalysis);
+        secondAnalysis.Handles[0].Should().BeSameAs(secondHandle);
+        firstCommand.Prep!.Analysis.Should().BeSameAs(firstAnalysis);
+        firstAnalysis.Handles[0].Should().BeSameAs(firstHandle);
     }
 
     [Fact]
-    public void ProbeHandles_ShouldNotCrossThreads()
+    public void AnalysisSlots_ShouldStayCommandLocalWhenPreparedOnSeparateThreads()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        var firstHolder = new CountingHolder { Value = 41 };
+        var firstCommand = CapturedCommand(ctx, CapturedCondition(firstHolder));
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            firstCommand, false, true, CancellationToken.None);
+        first.Values.Should().Equal([41]);
+        var firstAnalysis = firstCommand.Prep!.Analysis!;
+        var firstHandle = firstAnalysis.Handles[0];
+
+        // An equivalent command is prepared (twice) on another thread, through its own context:
+        // its slots are born and refreshed there and must never alias this thread's command.
+        var secondHolder = new CountingHolder { Value = 42 };
+        BinderTestContext? otherCtx = null;
+        BoundQueryInvocation<int>? crossThread = null;
+        BoundQueryInvocation<int>? crossThreadAgain = null;
+        QueryCommand<int>? crossThreadCommand = null;
+        Exception? crossThreadError = null;
+        var other = new Thread(() =>
+        {
+            try
+            {
+                var threadCtx = new BinderTestContext();
+                otherCtx = threadCtx;
+                _ = threadCtx.From<BinderEntity>();
+                var threadCommand = CapturedCommand(threadCtx, CapturedCondition(secondHolder));
+                crossThreadCommand = threadCommand;
+                crossThread = (BoundQueryInvocation<int>)threadCtx.GetPreparedQueryCommand(
+                    threadCommand, false, true, CancellationToken.None);
+
+                secondHolder.Value = 44;
+                secondHolder.Reads = 0;
+                crossThreadAgain = (BoundQueryInvocation<int>)threadCtx.GetPreparedQueryCommand(
+                    threadCommand, false, true, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                crossThreadError = ex;
+            }
+        });
+        other.Start();
+        other.Join();
+
+        crossThreadError.Should().BeNull(
+            "preparing on another thread must bind through that command's own slots");
+        crossThread.Should().NotBeNull();
+        crossThreadAgain.Should().NotBeNull();
+        crossThreadCommand.Should().NotBeNull();
+        var crossThreadBound = crossThread!;
+        var crossThreadAgainBound = crossThreadAgain!;
+        var crossThreadPreparedCommand = crossThreadCommand!;
+        crossThreadBound.Values.Should().Equal([42]);
+        crossThreadAgainBound.Values.Should().Equal([44],
+            "the other thread's command rebinds its current holder through its own slots");
+        secondHolder.Reads.Should().Be(1, "the other thread's slot reads its holder exactly once");
+
+        var sharedPlan = BoundQueryInvocation<int>.GetPlan(first)!;
+        sharedPlan.Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(crossThreadBound),
+            "both threads resolve to the same shared cached plan");
+        var crossAnalysis = crossThreadPreparedCommand.Prep!.Analysis!;
+        var crossHandle = crossAnalysis.Handles[0];
+        AssertSharedPlanDoesNotStoreHandles(sharedPlan,
+            firstAnalysis, crossAnalysis, firstAnalysis.Handles, crossAnalysis.Handles,
+            firstHandle, crossHandle);
+        crossAnalysis.Should().NotBeSameAs(firstAnalysis,
+            "each thread's command owns its analysis even when the plan is shared");
+        ReferenceEquals(crossAnalysis.Handles, firstAnalysis.Handles).Should().BeFalse(
+            "the handle arrays are per-command, never shared across threads");
+        crossHandle.Should().NotBeSameAs(firstHandle,
+            "a command prepared on another thread never aliases this command's live receiver");
+        crossAnalysis.Handles.Length.Should().Be(1);
+        crossAnalysis.Captures[0].ClosureType.IsInstanceOfType(crossHandle).Should().BeTrue(
+            "the other thread's handle is its live display-class receiver");
+
+        first.Values.Should().Equal([41],
+            "the other thread's preparations must not rewrite this command's bound values");
+        firstCommand.Prep!.Analysis.Should().BeSameAs(firstAnalysis,
+            "the first command keeps its analysis after another thread prepared an equivalent command");
+        firstAnalysis.Handles[0].Should().BeSameAs(firstHandle);
+
+        firstHolder.Value = 43;
+        firstHolder.Reads = 0;
+        var firstAgain = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            firstCommand, false, true, CancellationToken.None);
+
+        firstAgain.Values.Should().Equal([43],
+            "the first command still binds from its own slots after the other thread finished");
+        firstHolder.Reads.Should().Be(1, "the first command's slot reads its holder exactly once");
+        crossThreadAgainBound.Values.Should().Equal([44],
+            "rebinding this command must not rewrite the other thread's bound values");
+        firstCommand.Prep!.Analysis.Should().BeSameAs(firstAnalysis);
+        firstAnalysis.Handles[0].Should().BeSameAs(firstHandle);
+        crossThreadPreparedCommand.Prep!.Analysis.Should().BeSameAs(crossAnalysis);
+        crossAnalysis.Handles[0].Should().BeSameAs(crossHandle);
+
+        otherCtx?.Dispose();
+    }
+
+    [Fact]
+    public void UncachedCapture_ShouldBindOnceAndKeepAnalysisOnTheCommand()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        var holder = new CountingHolder { Value = 11 };
+        var command = CapturedCommand(ctx, CapturedCondition(holder));
+
+        var prepared = ctx.GetPreparedQueryCommand(
+            command, false, false, CancellationToken.None);
+
+        // An uncached preparation has no invocation wrapper: the returned holder is the plan itself,
+        // and because nothing is published the plan retains the live value its one read produced, so
+        // the client-visible bound value is read from the plan's diagnostic command parameters.
+        prepared.Should().BeOfType<DbPreparedQueryCommand<int>>(
+            "an uncached preparation returns the plan itself, with no invocation wrapper to carry its values");
+        prepared.Should().NotBeOfType<BoundQueryInvocation<int>>();
+        var plan = BoundQueryInvocation<int>.GetPlan(prepared)!;
+        plan.Should().BeSameAs(prepared);
+        plan.DbCommand.Parameters.Cast<DbParameter>().Select(parameter => parameter.Value)
+            .Should().Equal([11],
+                "the uncached plan's parameters carry the live value bound from the single read");
+        holder.Reads.Should().Be(1,
+            "the explicitly uncached capture is evaluated exactly once and bound from that one read; inspecting the plan afterwards does not evaluate it again");
+
+        var analysis = command.Prep!.Analysis!;
+        analysis.Handles.Length.Should().Be(1);
+        analysis.Handles[0].Should().NotBeNull();
+        analysis.Captures.Length.Should().Be(1);
+        analysis.Captures[0].ClosureType.IsInstanceOfType(analysis.Handles[0]).Should().BeTrue(
+            "the handle is the live closure receiver for the capture slot");
+    }
+
+    [Fact]
+    public void CachedReusedCommand_ShouldUpdateSlotThroughTheSameAnalysis()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        var holder = new CountingHolder { Value = 4 };
+        var command = CapturedCommand(ctx, CapturedCondition(holder));
+
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            command, false, true, CancellationToken.None);
+        first.Values.Should().Equal([4]);
+
+        var analysis = command.Prep!.Analysis!;
+        var handle = analysis.Handles[0];
+        analysis.Shape.Should().NotBeNull("the cached preparation materialises the packed shape");
+
+        holder.Value = 5;
+        holder.Reads = 0;
+
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            command, false, true, CancellationToken.None);
+
+        second.Values.Should().Equal([5],
+            "mutating the captured receiver refreshes the reused command's slot");
+        holder.Reads.Should().Be(1, "the refreshed slot reads the current receiver exactly once");
+        command.Prep!.Analysis.Should().BeSameAs(analysis,
+            "the reused command keeps its analysis slot across invocations");
+        analysis.Handles[0].Should().BeSameAs(handle,
+            "the slot still reads through the analysis's original live handle");
+    }
+
+    [Fact]
+    public void FreshEquivalentCommand_SharingHolder_ShouldNotShareAnalysisOrHandles()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        var holder = new CountingHolder { Value = 8 };
+        var firstCommand = CapturedCommand(ctx, CapturedCondition(holder));
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            firstCommand, false, true, CancellationToken.None);
+        first.Values.Should().Equal([8]);
+        var firstAnalysis = firstCommand.Prep!.Analysis!;
+
+        holder.Value = 9;
+        holder.Reads = 0;
+
+        var secondCommand = CapturedCommand(ctx, CapturedCondition(holder));
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            secondCommand, false, true, CancellationToken.None);
+
+        second.Values.Should().Equal([9], "both commands capture the same holder instance");
+        holder.Reads.Should().Be(1);
+        ReferenceEquals(BoundQueryInvocation<int>.GetPlan(first), BoundQueryInvocation<int>.GetPlan(second))
+            .Should().BeTrue("equivalent fresh commands share the cached plan");
+
+        var secondAnalysis = secondCommand.Prep!.Analysis!;
+        secondAnalysis.Should().NotBeSameAs(firstAnalysis,
+            "each command owns its analysis even when the plan and holder are shared");
+        ReferenceEquals(secondAnalysis.Handles, firstAnalysis.Handles).Should().BeFalse(
+            "the handle arrays are per-command, never shared");
+        secondAnalysis.Handles.Length.Should().Be(1);
+        secondAnalysis.Handles[0].Should().NotBeSameAs(firstAnalysis.Handles[0],
+            "equivalent captures from a shared holder still have distinct closure receivers");
+        secondAnalysis.Captures.Length.Should().Be(1);
+        secondAnalysis.Captures[0].ClosureType.Should().Be(firstAnalysis.Captures[0].ClosureType);
+    }
+
+    [Fact]
+    public void PublishedCacheClone_ShouldNotCarryAnalysisHandles()
     {
         using var ctx = new BinderTestContext();
         _ = ctx.From<BinderEntity>();
@@ -390,16 +690,31 @@ public class PreparedSlotBinderTests
 
         var holder = new CountingHolder { Value = 3 };
         var command = CapturedCommand(ctx, CapturedCondition(holder));
-        command.PrepareCommand(false, CancellationToken.None);
+        _ = ctx.GetPreparedQueryCommand(command, false, true, CancellationToken.None);
+        command.Prep!.Analysis.Should().NotBeNull();
 
-        var plan = new QueryPlan(command, null);
-        plan.TryGetProbeHandles(1, out _).Should().BeTrue();
+        var clone = command.CloneForCache();
 
-        var otherThreadMatched = true;
-        var other = new Thread(() => otherThreadMatched = plan.TryGetProbeHandles(1, out _));
-        other.Start();
-        other.Join();
-        otherThreadMatched.Should().BeFalse("another thread's probe buffer never feeds this plan");
-        QueryCommand.PreparedShape.ReleaseProbeHandles();
+        clone.Prep?.Analysis.Should().BeNull(
+            "a published cache clone must never retain live closure handles");
+    }
+
+    [Fact]
+    public void ResetPreparation_ShouldDropAnalysisSoHandlesCannotLeak()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        var holder = new CountingHolder { Value = 6 };
+        var command = CapturedCommand(ctx, CapturedCondition(holder));
+        _ = ctx.GetPreparedQueryCommand(command, false, true, CancellationToken.None);
+        command.Prep!.Analysis.Should().NotBeNull();
+
+        command.ResetPreparation();
+
+        command.IsPrepared.Should().BeFalse();
+        command.Prep?.Analysis.Should().BeNull(
+            "reset invalidates the analysis so its live handles cannot leak through the prepared slot");
     }
 }

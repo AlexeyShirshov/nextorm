@@ -146,27 +146,30 @@ public sealed class IrSortingWindowUnionCteDifferentialTests
         mutated.Sql.Should().NotBe(before.Sql, "a fresh capture must see the replacement");
     }
 
-    [Fact]
-    public void RepeatedCapture_ShouldBeReadOnceThroughTheSortingIrPath()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OrderBy_ShouldReadThePreparedSlot(bool cache)
     {
         using var ctx = CreateContext();
-        var probe = new CountingProbe(10);
-        var command = ctx.From<EntityParent>()
+        QueryCommand<int> Build(CountingProbe probe) => ctx.From<EntityParent>()
             .OrderBy(x => x.Id + probe.Threshold)
+            .ThenBy(x => x.Id - probe.Threshold)
             .Select(x => x.Id);
-        command.PrepareCommand(false, TestContext.Current.CancellationToken);
+        var original = new CountingProbe(10);
+        var replacement = new CountingProbe(23);
+        var command = Build(original);
+        var other = Build(replacement);
+        var token = TestContext.Current.CancellationToken;
+        command.PrepareCommand(!cache, token);
+        other.PrepareCommand(!cache, token);
+        other.Prep!.Analysis!.Handles.CopyTo(command.Prep!.Analysis!.Handles, 0);
 
-        var ir = QueryIrCommand.Capture(command);
-
-        probe.Reads = 0;
-        var fromIr = Render(command, ir);
-        probe.Reads.Should().Be(1, "one render evaluates the captured member once, as phase 4a specifies");
-
-        probe.Reads = 0;
-        var fromCommand = Render(command);
-        probe.Reads.Should().Be(1);
-
-        fromIr.Sql.Should().Be(fromCommand.Sql);
+        var rendered = Render(command);
+        rendered.Sql.Should().ContainEquivalentOf("order by");
+        rendered.Parameters.Should().ContainSingle().Which.Value.Should().Be(23);
+        original.Reads.Should().Be(0);
+        replacement.Reads.Should().Be(1);
     }
 
     [Fact]
@@ -203,10 +206,6 @@ public sealed class IrSortingWindowUnionCteDifferentialTests
             }
         }
 
-        internal int Reads
-        {
-            get => _reads;
-            set => _reads = value;
-        }
+        internal int Reads => _reads;
     }
 }

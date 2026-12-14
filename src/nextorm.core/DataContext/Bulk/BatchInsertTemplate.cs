@@ -48,7 +48,7 @@ internal static class BatchInsertTemplate
         var (sql, bindings) = SqlMutationBuilder.MakeInsert(dialect, quoteIdentifiers, naming, command,
             keywordCase, parameterProvider: provider, renderKind: MutationRenderKind.Batch, capture: capture);
         if (bindings.Count == bindingCount && capture.Finalize(sql, bindings) is { } occurrences
-            && BatchTemplateCache.Template.TryCreate(occurrences, bindings, key.Step.Shape, string.Empty, position) is { } candidate)
+            && BatchTemplateCache.Template.TryCreate(occurrences, bindings, [], string.Empty, position, bindingCount) is { } candidate)
         {
             BatchTemplateCache.Set(key, candidate);
         }
@@ -74,44 +74,51 @@ internal static class BatchInsertTemplate
 
         // The row count determines the VALUES layout. For a column with one supported binding type
         // across all rows, store its type and identifier once rather than storing a token per cell.
-        var tokens = new ShapeToken[command.Columns.Count + 1];
-        tokens[0] = new ShapeToken(ShapeTokenKind.Node, command.EntityType, bits: command.RowCount);
-        var hash = new HashCode();
-        hash.Add(tokens[0]);
-        for (var i = 0; i < command.Columns.Count; i++)
+        PackedShapeTokens packed;
+        var writer = ShapeTokenWriter.RentAnalysis();
+        try
         {
-            var column = command.Columns[i];
-            var property = column.Property;
-            if (property.Converter is not null || column.Values.Count != command.RowCount)
+            writer.AddType(command.EntityType);
+            writer.AddInt(command.RowCount);
+            for (var i = 0; i < command.Columns.Count; i++)
             {
-                return null;
-            }
-
-            var firstValue = column.Values[0].Constant;
-            if (firstValue is not (int or long or short or byte or bool or decimal))
-            {
-                return null;
-            }
-
-            var valueType = firstValue.GetType();
-            for (var row = 0; row < command.RowCount; row++)
-            {
-                var value = column.Values[row];
-                if (value.IsDefault || value.IsColumn || value.Constant?.GetType() != valueType)
+                var column = command.Columns[i];
+                var property = column.Property;
+                if (property.Converter is not null || column.Values.Count != command.RowCount)
                 {
                     return null;
                 }
+
+                var firstValue = column.Values[0].Constant;
+                if (firstValue is not (int or long or short or byte or bool or decimal))
+                {
+                    return null;
+                }
+
+                var valueType = firstValue.GetType();
+                for (var row = 0; row < command.RowCount; row++)
+                {
+                    var value = column.Values[row];
+                    if (value.IsDefault || value.IsColumn || value.Constant?.GetType() != valueType)
+                    {
+                        return null;
+                    }
+                }
+
+                writer.AddType(valueType);
+                writer.AddText(property.ColumnName);
+                writer.AddBool(property.IsColumnNameAuto);
             }
 
-            var token = new ShapeToken(ShapeTokenKind.Literal, valueType,
-                property.ColumnName, property.IsColumnNameAuto ? 1 : 0);
-            tokens[i + 1] = token;
-            hash.Add(token);
+            packed = writer.ToPacked();
+        }
+        finally
+        {
+            writer.ReturnAnalysis();
         }
 
         var settings = new BatchTemplateCache.Settings(BatchTemplateCache.Stamp(dialect), null, naming is not null,
             command.TableName, command.TableSchema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Insert);
-        var shape = new ShapeKey(default, tokens, [], hash.ToHashCode());
-        return new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, shape), null, 0);
+        return new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, packed), null, 0);
     }
 }

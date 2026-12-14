@@ -59,7 +59,7 @@ internal static class Issue459CacheMemoryProbe
             {
                 command.PrepareCommand(false, CancellationToken.None);
                 _ = command.GetOrCreatePlanKey(null).GetSqlCacheVersion();
-                _ = QueryCommand.PreparedShape.Capture(command);
+                _ = command.EnsureAnalysis().Shape;
             }
         }
     }
@@ -92,20 +92,18 @@ internal static class Issue459CacheMemoryProbe
     private static (long Bytes, long Tokens, long Ints, long Longs, long Payloads) MeasureShapes(TestDataRepository data)
     {
         var baseline = GC.GetTotalMemory(forceFullCollection: true);
-        var shapes = new List<QueryCommand.PreparedShape>(PlanCount);
+        var shapes = new List<PackedShapeTokens>(PlanCount);
         var commands = BuildCommands(data);
         long tokens = 0, ints = 0, longs = 0, payloads = 0;
         foreach (var command in commands)
         {
             command.PrepareCommand(false, CancellationToken.None);
-            var shape = QueryCommand.PreparedShape.Capture(command)!;
-            if (shape.Packed is { } packed)
-            {
-                tokens += packed.Count;
-                ints += packed.IntCount;
-                longs += packed.LongCount;
-                payloads += packed.PayloadCount;
-            }
+            var shape = command.EnsureAnalysis().Shape ?? throw new InvalidOperationException("Missing IR for a benchmark command.");
+            var size = shape.Measure();
+            tokens += size.Tokens;
+            ints += size.Ints;
+            longs += size.Longs;
+            payloads += size.Payloads;
             shapes.Add(shape);
         }
 
@@ -132,7 +130,7 @@ internal static class Issue459CacheMemoryProbe
             foreach (var command in commands)
             {
                 command.PrepareCommand(false, CancellationToken.None);
-                tokens += QueryCommand.PreparedShape.Capture(command)!.Packed?.Count ?? 0;
+                tokens += command.EnsureAnalysis().Shape!.Measure().Tokens;
             }
 
             result.Add((family, tokens));

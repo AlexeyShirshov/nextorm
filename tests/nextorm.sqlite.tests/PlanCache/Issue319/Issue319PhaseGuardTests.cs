@@ -6,9 +6,10 @@ namespace NextORM.Sqlite.Tests;
 /// <summary>
 /// Issue #319 phase guard: the evaluation contract makes collection a pure raw-description step.
 /// Building any frozen comparison shape must not prepare the command, compute a plan hash or render
-/// SQL, and it must not touch the shared-cache opt-out. These guards pin the "before" side of the
-/// contract; the matching "after" test proves preparation does happen at materialization, so the
-/// guards cannot pass vacuously.
+/// SQL, and it must not touch the shared-cache opt-out or allocate preparation state. These guards
+/// pin the "before" side of the contract; the matching "after" test proves preparation (the
+/// <c>Prep.Analysis</c> IR analysis) does happen at materialization and is reused, not rebuilt, so
+/// the guards cannot pass vacuously.
 /// </summary>
 public class Issue319PhaseGuardTests
 {
@@ -51,14 +52,16 @@ public class Issue319PhaseGuardTests
             shape.Command.IsPrepared.Should().BeFalse($"{shape.Name} collection must not prepare the command");
             shape.Command.HasEverPrepared.Should().BeFalse($"{shape.Name} collection must not have prepared before");
             shape.Command.Cache.Should().BeTrue($"{shape.Name} collection must not disable the shared plan cache");
+            shape.Command.Prep.Should().BeNull($"{shape.Name} collection must not allocate preparation state");
         }
     }
 
     [Fact]
-    public void Materialization_ShouldPrepareAndRenderSql()
+    public void Materialization_ShouldPrepareAnalyzeOnceAndRenderSql()
     {
         using var ctx = SqliteTestContext.Create();
 
+        var sqls = new List<string>();
         foreach (var shape in BuildFrozenShapes(ctx))
         {
             shape.Command.IsPrepared.Should().BeFalse($"{shape.Name} must start unprepared");
@@ -67,7 +70,16 @@ public class Issue319PhaseGuardTests
 
             shape.Command.HasEverPrepared.Should().BeTrue($"{shape.Name} materialization must prepare the command");
             sql.Should().NotBeNullOrWhiteSpace($"{shape.Name} must render SQL on miss");
+            sqls.Add(sql);
+
+            var analysis = shape.Command.Prep!.Analysis;
+            analysis.Should().NotBeNull($"{shape.Name} materialization must analyse the prepared command");
+            analysis!.Shape.Should().NotBeNull($"{shape.Name} must carry its IR shape after materialization");
+            shape.Command.EnsureAnalysis().Should().BeSameAs(analysis,
+                $"{shape.Name} analysis is built once per prepared command and reused, not rebuilt");
         }
+
+        sqls.Should().OnlyHaveUniqueItems("each frozen shape renders its own statement");
     }
 
     [Fact]

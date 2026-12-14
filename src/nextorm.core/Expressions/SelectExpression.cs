@@ -15,17 +15,20 @@ namespace NextORM.Core;
 public sealed class SelectExpression //: IEquatable<SelectExpression>
 {
     private readonly Type _realType;
+    // A provider may attach a converter to a prepared column. Invalidate the owning
+    // analysis without retaining a back-reference to its command on shared columns.
+    internal int Revision { get; private set; }
     //private readonly bool _nullable;
     /// <summary>Whether this column's type is treated as nullable: a class type or <see cref="Nullable{T}"/>.</summary>
     public readonly bool Nullable;
     /// <summary>The zero-based ordinal of the column in the result set.</summary>
-    public int Index { get; set; }
+    public int Index { get; set { field = value; Revision++; } }
     /// <summary>The target property name, or <c>null</c> for a positional projection.</summary>
-    public string? PropertyName { get; set; }
+    public string? PropertyName { get; set { field = value; Revision++; } }
     /// <summary>The expression that produces the value, or <c>null</c> for a plain entity column.</summary>
-    public Expression? Expression { get; set; }
+    public Expression? Expression { get; set { field = value; Revision++; } }
     /// <summary>The CLR type of the value produced.</summary>
-    public Type PropertyType { get; set; }
+    public Type PropertyType { get; set { field = value; Revision++; } }
     internal PropertyInfo? PropertyInfo { get; set; }
 
     internal SelectExpression Copy() => (SelectExpression)MemberwiseClone();
@@ -53,7 +56,7 @@ public sealed class SelectExpression //: IEquatable<SelectExpression>
     /// the provider's column mapper decides whether it applies (see
     /// <see cref="ISqlDialect.SupportsNativeDuration"/>).
     /// </summary>
-    public DurationUnit? DurationUnit { get; set; }
+    public DurationUnit? DurationUnit { get; set { field = value; Revision++; } }
 
     /// <summary>
     /// The fractional-second precision of a native duration type, or zero for the provider default.
@@ -65,7 +68,7 @@ public sealed class SelectExpression //: IEquatable<SelectExpression>
     /// when the property is read as its CLR type. The reader selects its typed accessor from this type
     /// rather than <see cref="PropertyType"/>.
     /// </summary>
-    public Type? ProviderType { get; set; }
+    public Type? ProviderType { get; set { field = value; Revision++; } }
 
     /// <summary>
     /// The CLR type to read before assigning the column to its materializer member, or
@@ -73,13 +76,13 @@ public sealed class SelectExpression //: IEquatable<SelectExpression>
     /// members use this when their public carrier slot is <see cref="object"/> but the source key has
     /// a concrete CLR type; the row mapper reads that type and boxes it for the carrier.
     /// </summary>
-    internal Type? ReaderType { get; set; }
+    internal Type? ReaderType { get; set { field = value; Revision++; } }
 
     /// <summary>
     /// The value converter applied to this column after reading and before materialization, or
     /// <see langword="null"/> when the column is read as-is.
     /// </summary>
-    public IPropertyValueConverter? Converter { get; set; }
+    public IPropertyValueConverter? Converter { get; set { field = value; Revision++; } }
 
     private object? _planConverterIdentity;
 
@@ -101,7 +104,7 @@ public sealed class SelectExpression //: IEquatable<SelectExpression>
     /// must substitute <c>default</c> instead of throwing. Set while the projection is prepared;
     /// read by the provider's column mapper.
     /// </summary>
-    public bool DefaultOnNull { get; internal set; }
+    public bool DefaultOnNull { get; internal set { field = value; Revision++; } }
 
     /// <summary>
     /// Which column of a <see cref="Range{T}"/> pair this expression reads, or
@@ -121,7 +124,7 @@ public sealed class SelectExpression //: IEquatable<SelectExpression>
     /// an entry renders the source's <c>*</c> after the mapped columns; it carries no expression and is
     /// read into the store by the materializer.
     /// </summary>
-    internal bool IsDynamicColumnsStore { get; set; }
+    internal bool IsDynamicColumnsStore { get; set { field = value; Revision++; } }
 
     /// <summary>
     /// True when the column was projected through a streaming named-column accessor
@@ -141,13 +144,13 @@ public sealed class SelectExpression //: IEquatable<SelectExpression>
     /// the plan hash and the mapper signature so a nav-count column never shares a cached mapper with
     /// an ordinary int column.
     /// </summary>
-    internal bool IsWideCountNarrowed { get; set; }
+    internal bool IsWideCountNarrowed { get; set { field = value; Revision++; } }
 
     /// <summary>
     /// The physical column name the mapped property reads, used by the dynamic-columns store to skip
     /// the columns already read into declared members. <see langword="null"/> for a computed column.
     /// </summary>
-    internal string? PhysicalColumnName { get; set; }
+    internal string? PhysicalColumnName { get; set { field = value; Revision++; } }
 
     /// <summary>
     /// The entity-typed projection item this column was expanded from, or <see langword="null"/> for an
@@ -155,7 +158,7 @@ public sealed class SelectExpression //: IEquatable<SelectExpression>
     /// rebuilds into an entity instance (and into <see langword="null"/> when every column of the item
     /// reads as SQL <c>NULL</c>, i.e. the row is on the missing side of an outer join).
     /// </summary>
-    internal ProjectionEntityItem? ProjectionItem { get; set; }
+    internal ProjectionEntityItem? ProjectionItem { get; set { field = value; Revision++; } }
 
     /// <summary>
     /// The stable output identifier of a projection-source column that has no CLR property name (an

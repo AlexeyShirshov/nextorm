@@ -410,21 +410,19 @@ public class CachedPathCharacterizationTests
         values.Should().Equal([5]);
     }
 
-    // The no-cache boundary: a no-cache render has no plan analysis and no render-local slot cache, so
-    // it keeps the historical per-occurrence evaluation. The placeholder is still deduped.
     [Fact]
-    public void RepeatedCapturedMember_OnNoCacheRender_ShouldKeepTheExistingEvaluation()
+    public void RepeatedCapturedMember_OnNoCacheRender_ShouldReadTheSlotOnce()
     {
         using var ctx = SqliteTestContext.Create();
         ctx.PurgeQueryCache();
         var e = ctx.From<IComplexEntity>();
         var probe = new CountingProbe { Value = 5 };
 
-        var prepared = Prepare(ctx,
-            e.Where(x => x.Id > probe.Threshold && x.Id < probe.Threshold).Select(x => x.Id),
-            cache: false);
+        var command = e.Where(x => x.Id > probe.Threshold && x.Id < probe.Threshold).Select(x => x.Id);
+        var prepared = Prepare(ctx, command, cache: false);
 
-        probe.Reads.Should().Be(2, "a no-cache render does not run the plan analysis");
+        command.Prep!.Analysis!.Captures.Should().HaveCount(2);
+        probe.Reads.Should().Be(1, "both occurrences read the same invocation slot even without plan caching");
         prepared.DbCommand.Parameters.Count.Should().Be(1);
         prepared.DbCommand.Parameters[0].Value.Should().Be(5);
     }

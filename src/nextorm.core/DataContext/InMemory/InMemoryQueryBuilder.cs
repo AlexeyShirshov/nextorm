@@ -32,6 +32,7 @@ internal static class InMemoryQueryBuilder
 
         if (!queryCommand.IsPrepared) queryCommand.PrepareCommand(false, cancellationToken);
         else queryCommand.RefreshInValuesShape();
+        var analysis = queryCommand.EnsureAnalysis();
 
         // Raw SQL (WithSql / PrepareFromSql) cannot be rendered by the in-memory provider, which
         // evaluates the expression tree instead. Reject it explicitly rather than silently running the
@@ -60,12 +61,9 @@ internal static class InMemoryQueryBuilder
 
         if (queryCommand.Cache && storeInCache)
         {
-            queryPlan = new QueryPlan(queryCommand, null);
+            queryPlan = new QueryPlan(queryCommand, null, default, null, analysis);
             if (context.CommandIndex.TryGetValue(queryPlan, out var planCache2)) planCache = planCache2 as IPreparedQueryCommand<TResult>;
         }
-
-        // The in-memory route binds no SQL parameters, so the probe's live receivers are never read.
-        QueryCommand.PreparedShape.ReleaseProbeHandles();
 
         if (planCache is null)
         {

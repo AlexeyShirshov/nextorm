@@ -80,10 +80,8 @@ public partial class QueryCommand
                     throw EntityBuilderEagerLoading.PerParentTopNNotSupported();
             }
 
-            // The shape of captured collections (value lists, dictionary lookups) is folded into the plan
-            // key only when the command participates in the plan cache; otherwise a lookup may be rendered
-            // without a shape entry, so it must be evaluated on the fly instead of reusing a stale form.
-            cmd.ShapeScanned = !dontCalculateHash && !cmd._dontCache;
+            // SQL layout depends on collection shape even for execution-local plans.
+            cmd.ShapeScanned = !dontCalculateHash;
             // Provisional: the where/pre-where shape scans below AND in whether every matched value
             // list and lookup collection is stable. A command with no such nodes keeps the stable bit.
             cmd.ShapeValuesStable = cmd.ShapeScanned;
@@ -237,28 +235,36 @@ public partial class QueryCommand
                 cmd.EffectiveRequireDistinct = false;
             }
 
+            using var program = new QueryAnalysis.Builder();
+            var writer = program.Writer;
             FromExpression? from = cmd._from ?? cmd._dataContext.GetFrom(srcType, cmd);
             PrepareFrom(from, dontCalculateHash, cancellationToken, cmd);
             from = AttachPrimarySourceLock(cmd, from);
             PrepareJoin(cmd, dontCalculateHash, cancellationToken);
-            var selectList = PrepareColumns(cmd, dontCalculateHash, srcType, cancellationToken);
+            var complete = PreparedShape.WriteSources(writer, from, cmd._joins, depth: 0);
+            var selectList = PrepareColumns(cmd, dontCalculateHash, srcType, cancellationToken) ?? [];
             // #148-B D5/A7: reject an unlifted non-nullable value scalar read through a reference
             // navigation, naming the path and result type instead of materializing a silent default.
             NavigationExpansion.ValidateProjectionNullability(cmd, selectList);
+            complete &= PreparedShape.WriteSelectList(writer, selectList);
             var baseCondition = InjectMainSourceFilters(cmd, srcType);
             if (cmd.EffectiveSourcePredicate is not null && baseCondition is not null)
                 baseCondition = CombinePredicates(baseCondition, cmd.EffectiveSourcePredicate);
             else if (cmd.EffectiveSourcePredicate is not null)
                 baseCondition = cmd.EffectiveSourcePredicate;
             PrepareWhere(cmd, baseCondition, dontCalculateHash, cancellationToken);
+            complete &= writer.WriteExpressionRoot(cmd.PreparedCondition);
             PreparePreWhere(cmd, dontCalculateHash, cancellationToken);
+            complete &= writer.WriteExpressionRoot(cmd.PreparedPreWhere);
             PrepareArrayJoin(cmd, cancellationToken);
 
-            var groupingList = PrepareGrouping(cmd, dontCalculateHash, cancellationToken);
+            var groupingList = PrepareGrouping(cmd, dontCalculateHash, cancellationToken) ?? [];
+            complete &= PreparedShape.WriteSelectList(writer, groupingList);
             var limitByColumns = PrepareLimitBy(cmd, cancellationToken);
             var distinctOnColumns = PrepareDistinctOn(cmd, cancellationToken);
             var perParentPartitionColumns = PreparePerParentPartition(cmd, cancellationToken);
             PrepareSorting(cmd, selectList, dontCalculateHash, cancellationToken);
+            complete &= PreparedShape.WriteSorting(writer, cmd._sorting);
 
             cmd._union?.PrepareCommand(dontCalculateHash, cancellationToken);
             if (cmd._union is { } union)
@@ -271,15 +277,18 @@ public partial class QueryCommand
             // the planner suppresses the call-local cache instead of reusing a stale plan.
             cmd.HasUnkeyedTupleInValues = ScanUnkeyedTupleInValues(cmd);
 
-            cmd._selectList = selectList ?? [];
+            cmd._selectList = selectList;
             var preparedColumns = cmd.Prepared;
-            preparedColumns.GroupingList = groupingList ?? [];
+            preparedColumns.GroupingList = groupingList;
             preparedColumns.LimitByColumns = limitByColumns ?? [];
             preparedColumns.DistinctOnColumns = distinctOnColumns ?? [];
             preparedColumns.PerParentPartitionColumns = perParentPartitionColumns ?? [];
             cmd._srcType = srcType;
             cmd._from = from;
             cmd.HasUnkeyedSqlShape = ScanUnkeyedSqlShape(cmd);
+            // Cache policy only controls lookup and publication. Local compilation needs the
+            // same operation stream and capture slots as a shared plan.
+            preparedColumns.Analysis = new QueryAnalysis(cmd, writer, complete);
             cmd._isPrepared = true;
             cmd.HasEverPrepared = true;
 
@@ -295,7 +304,7 @@ public partial class QueryCommand
         /// </summary>
         internal static void RefreshInValuesShape(QueryCommand cmd)
         {
-            if (!cmd.Cache || (cmd.PreparedCondition is null && cmd.PreparedPreWhere is null))
+            if (cmd.PreparedCondition is null && cmd.PreparedPreWhere is null)
                 return;
 
             if (!cmd.ShapeScanned)
@@ -662,10 +671,6 @@ public partial class QueryCommand
                         && TryBuildProjectionSelectList(cmd, noHash, cmd.ProjectionType ?? srcType!, cancellationToken, out var identityProjectionColumns))
                     {
                         selectList = identityProjectionColumns;
-                        if (!cmd._dontCache && !noHash)
-                            for (var i = 0; i < identityProjectionColumns.Length; i++) unchecked
-                            {
-                            }
                     }
                     // A scalar (single-column) projection source read as a whole value reuses its one
                     // readable column. The source parameter has no member to resolve, so without this the
@@ -676,9 +681,6 @@ public partial class QueryCommand
                     {
                         cmd.OneColumn = true;
                         selectList = [ProjectionOutputColumn(scalarShape[0])];
-                        if (!cmd._dontCache && !noHash) unchecked
-                        {
-                        }
                     }
                     // A whole-projection (identity) read over a mapped single physical source
                     // (From<T>().Select(x => x)) reuses the ordinary entity column selection and its
@@ -756,9 +758,6 @@ public partial class QueryCommand
                             for (var i = 0; i < selectList.Length; i++)
                             {
                                 selectList[i].Index = i;
-                                if (!cmd._dontCache && !noHash)
-                                {
-                                }
                             }
                         }
                         else
@@ -776,10 +775,6 @@ public partial class QueryCommand
                                 PropertyName = directMemberName,
                                 Expression = directSelect,
                             };
-                            if (!cmd._dontCache && !noHash)
-                            {
-                            }
-
                             selectList = [directColumn];
                         }
                     }
@@ -870,12 +865,6 @@ public partial class QueryCommand
                         for (var i = 0; i < selectList.Length; i++)
                             selectList[i].Index = i;
 
-                        if (!cmd._dontCache && !noHash) unchecked
-                        {
-                            for (var i = 0; i < selectList.Length; i++)
-                            {
-                            }
-                        }
                     }
                     else if (TypeFacts.IsSingleColumnProjection(cmd._exp.Body.Type)
                          // Boxing a scalar changes the CLR result type, not the SQL column shape.
@@ -928,10 +917,6 @@ public partial class QueryCommand
                             selExp.Expression = WrapSingleScalarCardinalityGuard(selExp.Expression);
                         selExp.DefaultOnNull = !selExp.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(cmd._exp.Body);
                         TagWideCountNarrowing(selExp, cmd);
-                        if (!cmd._dontCache && !noHash) unchecked
-                            {
-                            }
-
                         selectList = [selExp];
                     }
                     else if (cmd._exp.Body is MemberInitExpression init)
@@ -971,10 +956,6 @@ public partial class QueryCommand
                             TagWideCountNarrowing(selExp, cmd);
                             selectList[idx] = selExp;
 
-                            if (!cmd._dontCache && !noHash) unchecked
-                                {
-
-                                }
                         }
 
 
@@ -1038,19 +1019,12 @@ public partial class QueryCommand
                         // reuse the shape's one readable column instead of falling into entity mapping.
                         cmd.OneColumn = true;
                         selectList = [ProjectionOutputColumn(scalarIdentityShape[0])];
-                        if (!cmd._dontCache && !noHash) unchecked
-                        {
-                        }
                     }
                     else if (cmd._dataContext!.NeedMapping
                         && (cmd.ProjectionType ?? srcType).IsAssignableTo(typeof(IProjection))
                         && TryBuildProjectionSelectList(cmd, noHash, cmd.ProjectionType ?? srcType, cancellationToken, out var projectionColumns))
                     {
                         selectList = projectionColumns;
-                        if (!cmd._dontCache && !noHash)
-                            for (var i = 0; i < projectionColumns.Length; i++) unchecked
-                            {
-                            }
                     }
                     else if (cmd._dataContext!.NeedMapping)
                     {
@@ -1097,9 +1071,6 @@ public partial class QueryCommand
                             }
 
                             selectList = [scalarPassThrough];
-                            if (!cmd._dontCache && !noHash) unchecked
-                            {
-                            }
                         }
                         else
                         {
@@ -1133,11 +1104,6 @@ public partial class QueryCommand
                                         };
                                         selectList = withStore;
                                     }
-
-                                    if (!cmd._dontCache && !noHash)
-                                        for (var i = 0; i < selectList.Length; i++) unchecked
-                                            {
-                                            }
 
                                     if (contextMetadata is null && selectList.Length > 0)
                                         DataContextCache.SelectListCache[srcType] = selectList;
@@ -1196,14 +1162,6 @@ public partial class QueryCommand
                                         ? "Cannot materialize this derived source without an explicit outer Select: its projected columns cannot be reused safely (row-member expressions require re-translation). Add an outer Select, for example Select(x => x.Id). This restriction applies to anonymous types and DTOs alike."
                                         : "Cannot materialize this source because it has no mapped columns or reusable projection. Use a mapped source or specify an explicit Select with named columns.");
                                 }
-                            }
-                            else if (!cmd._dontCache && !noHash)
-                            {
-                                for (var (i, cnt) = (0, selectList.Length); i < cnt; i++) unchecked
-                                    {
-                                        var selExp = selectList[i];
-
-                                    }
                             }
                         }
                     }
@@ -1264,13 +1222,6 @@ public partial class QueryCommand
             root = captured;
             cmd.OneColumn = false;
 
-            if (!cmd._dontCache && !noHash)
-            {
-                for (var i = 0; i < columns.Length; i++)
-                    unchecked
-                    {
-                    }
-            }
 
             return true;
         }
@@ -3641,19 +3592,14 @@ public partial class QueryCommand
                 // (null collection, null entry, arity/nested shapes) and no SQL is ever submitted.
                 EnsureProviderSupportsTupleInValues(cmd, cmd.PreparedCondition);
 
-                if (!cmd._dontCache && !noHash) unchecked
-                    {
-
-
-                        // A captured collection contributes no shape to the expression hash, so fold the
-                        // evaluated value-list and lookup shape in as well; otherwise a plan built for one
-                        // list length (or dictionary size) would be reused for another. The renderer
-                        // reuses the evaluated partitions.
-                        cmd.InValuesShapeHash = InValues.ComputeShapeHash(cmd.PreparedCondition, cmd, out var partitions, out cmd.Prepared.WhereValueListShape, out var valuesStable);
-                        cmd.InValuesPartitions = partitions;
-                        cmd.HasTopLevelInValues = cmd.Prepared.WhereValueListShape is not null;
-                        cmd.ShapeValuesStable &= valuesStable;
-                    }
+                if (!noHash)
+                {
+                    // The renderer reuses the evaluated partitions even when lookup is disabled.
+                    cmd.InValuesShapeHash = InValues.ComputeShapeHash(cmd.PreparedCondition, cmd, out var partitions, out cmd.Prepared.WhereValueListShape, out var valuesStable);
+                    cmd.InValuesPartitions = partitions;
+                    cmd.HasTopLevelInValues = cmd.Prepared.WhereValueListShape is not null;
+                    cmd.ShapeValuesStable &= valuesStable;
+                }
             }
 
         }
@@ -3670,7 +3616,7 @@ public partial class QueryCommand
             // shape is evaluated.
             EnsureProviderSupportsTupleInValues(cmd, cmd.PreparedPreWhere);
 
-            if (!cmd._dontCache && !noHash)
+            if (!noHash)
             {
                 cmd.PreWhereShapeHash = InValues.ComputeShapeHash(cmd.PreparedPreWhere, cmd, out var partitions, out cmd.Prepared.PreWhereValueListShape, out var valuesStable);
                 cmd.HasPreWhereInValues = cmd.Prepared.PreWhereValueListShape is not null;

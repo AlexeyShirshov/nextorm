@@ -62,9 +62,10 @@ public sealed partial class SqliteSharedPlanBindingTests
                 if (logger is not null)
                 {
                     var replay = Build();
-                    QueryPlanStore.TryGetRaw(context.GetType(), QueryCommand.CaptureRawShape(replay)!,
-                        replay, out var alias).Should().BeTrue();
-                    alias!.Holder.Should().BeSameAs(holder);
+                    var replayInvocation = context.GetPreparedQueryCommand(replay, false, true, token);
+                    replay.Prep!.Analysis.Should().NotBeNull("the replay prepares its own standard IR");
+                    BoundQueryInvocation<int>.GetPlan(replayInvocation).Should().BeSameAs(holder,
+                        "the replay is served by the holder this thread published or adopted");
                 }
                 return (holder, invocation.ToList(context), tap.LastParameters, Environment.CurrentManagedThreadId);
 
@@ -125,16 +126,17 @@ public sealed partial class SqliteSharedPlanBindingTests
         firstTap.LastParameters.Should().Equal((0, "Target", 1));
         secondTap.LastParameters.Should().Equal((0, "Target", 2));
 
-        CheckRawAlias(first, firstFilter);
-        CheckRawAlias(second, secondFilter);
+        CheckStandardHolder(first, firstFilter);
+        CheckStandardHolder(second, secondFilter);
         published!.PeekCommand(firstConnection).Should().NotBeNull().And.NotBeSameAs(published.PeekCommand(secondConnection));
 
-        void CheckRawAlias(SqliteDataContext context, Expression<Func<BindingRow, bool>> filter)
+        void CheckStandardHolder(SqliteDataContext context, Expression<Func<BindingRow, bool>> filter)
         {
             var command = Build(context, filter);
-            var shape = QueryCommand.CaptureRawShape(command)!;
-            QueryPlanStore.TryGetRaw(context.GetType(), shape, command, out var alias).Should().BeTrue();
-            alias!.Holder.Should().BeSameAs(published);
+            var invocation = context.GetPreparedQueryCommand(command, false, true, token);
+            command.Prep!.Analysis.Should().NotBeNull("each fresh command prepares its own standard IR");
+            BoundQueryInvocation<int>.GetPlan(invocation).Should().BeSameAs(published,
+                "a fresh equivalent command resolves to the first published holder");
         }
 
         static Expression<Func<BindingRow, bool>> FilterFor(WhereOwner owner) => row => row.Id == owner.Target;
@@ -211,20 +213,21 @@ public sealed partial class SqliteSharedPlanBindingTests
         var token = TestContext.Current.CancellationToken;
         var preparingThread = Environment.CurrentManagedThreadId;
 
-        var published = QueryPlanStore.NativePublishes;
         var firstQuery = QueryForNativeList(first, 1);
-        firstQuery.ToList().Should().Equal(1);
+        var firstInvocation = first.GetPreparedQueryCommand(firstQuery, false, true, token);
+        firstInvocation.ToList(first).Should().Equal(1);
+        firstQuery.Prep!.Analysis.Should().NotBeNull("the first command prepares its standard IR");
         firstTap.LastParameters.Should().Equal((0, "target", 1));
-        QueryPlanStore.NativePublishes.Should().Be(published + 1);
-        QueryPlanStore.TryGet(first.GetType(), firstQuery.GetOrCreatePlanKey(null), out var stored, out _).Should().BeTrue();
+        QueryPlanStore.TryGet(first.GetType(), firstQuery.GetOrCreatePlanKey(null), out var stored, out _).Should().BeTrue(
+            "the first call publishes its holder in the primary store");
         var holder = (DbPreparedQueryCommand<int>)stored!;
+        BoundQueryInvocation<int>.GetPlan(firstInvocation).Should().BeSameAs(holder);
 
-        var hits = QueryPlanStore.NativeHits;
         var replay = await RunOnDedicatedThread(second, 2).WaitAsync(TimeSpan.FromSeconds(10), token);
         replay.Thread.Should().NotBe(preparingThread);
         replay.Rows.Should().Equal(2);
+        replay.Holder.Should().BeSameAs(holder, "the dedicated-thread call reuses the published holder");
         secondTap.LastParameters.Should().Equal((0, "target", 2));
-        QueryPlanStore.NativeHits.Should().Be(hits + 1);
         var firstCommand = holder.PeekCommand(firstConnection);
         var secondCommand = holder.PeekCommand(secondConnection);
         firstCommand.Should().NotBeNull();
@@ -233,8 +236,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         var continuation = await RunOnDedicatedThread(first, 2).WaitAsync(TimeSpan.FromSeconds(10), token);
         continuation.Thread.Should().NotBe(preparingThread);
         continuation.Rows.Should().Equal(2);
+        continuation.Holder.Should().BeSameAs(holder, "the continuation reuses the published holder on its own thread");
         firstTap.LastParameters.Should().Equal((0, "target", 2));
-        QueryPlanStore.NativeHits.Should().Be(hits + 2);
         holder.PeekCommand(firstConnection).Should().BeSameAs(firstCommand);
 
         var disposedThread = await Task.Factory.StartNew(() =>
@@ -248,11 +251,17 @@ public sealed partial class SqliteSharedPlanBindingTests
         holder.PeekCommand(firstConnection).Should().BeNull();
         holder.PeekCommand(secondConnection).Should().BeSameAs(secondCommand);
 
-        Task<(int Thread, List<int> Rows)> RunOnDedicatedThread(SqliteDataContext context, int target)
+        Task<(int Thread, List<int> Rows, DbPreparedQueryCommand<int>? Holder)> RunOnDedicatedThread(SqliteDataContext context, int target)
         {
             using var flow = ExecutionContext.SuppressFlow();
-            return Task.Factory.StartNew(() => (Environment.CurrentManagedThreadId, QueryForNativeList(context, target).ToList()),
-                token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            return Task.Factory.StartNew(() =>
+            {
+                var query = QueryForNativeList(context, target);
+                var invocation = context.GetPreparedQueryCommand(query, false, true, token);
+                query.Prep!.Analysis.Should().NotBeNull("the dedicated-thread command prepares its own standard IR");
+                return (Environment.CurrentManagedThreadId, invocation.ToList(context),
+                    BoundQueryInvocation<int>.GetPlan(invocation));
+            }, token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
 
         static QueryCommand<int> QueryForNativeList(SqliteDataContext context, int target)

@@ -6,12 +6,12 @@ using NextORM.Core;
 namespace NextORM.Sqlite.Tests;
 
 /// <summary>
-/// I7/M3 native projection route and value-list membership (<c>in</c>/<c>Contains</c>): the rendered
-/// statement follows the collection — its length and its null layout — so
-/// <see cref="NativeProjectionRoute"/> can never publish such a shape into its value-agnostic index.
-/// These tests pin that the probe does not build and discard a shape it can never store, that the
-/// ordinary cached path still answers the current collection (values, length and content replacement,
-/// empty list, composed predicate), and that a publishable shape keeps its native fast path.
+/// Standard-preparation projection route and value-list membership (<c>in</c>/<c>Contains</c>):
+/// the rendered statement follows the collection — its length and its content layout — so the
+/// value-list shape is part of the prepared plan key. These tests pin that equal layouts reuse
+/// one stored holder, different layouts (length, content replacement, inline versus captured)
+/// prepare distinct plans, the ordinary path still answers the current collection, and a
+/// value-free shape keeps its standard reuse.
 /// </summary>
 [Collection("DataContextCache clear")]
 public sealed class Issue319NativeProjectionInValuesTests : IDisposable
@@ -44,7 +44,6 @@ public sealed class Issue319NativeProjectionInValuesTests : IDisposable
         DataContextCache.Clear();
         QueryPlanner.ResetCounters();
         QueryPlanStore.Clear();
-        QueryPlanStore.ResetNativeCounters();
     }
 
     public void Dispose()
@@ -53,18 +52,26 @@ public sealed class Issue319NativeProjectionInValuesTests : IDisposable
         _connection.Dispose();
     }
 
-    // Same call site per helper: every invocation hoists a fresh closure, which is exactly the shape the
-    // native route exists to serve — for a value-free predicate.
+    // Same call site per helper: every invocation hoists a fresh closure, which the standard IR
+    // plan key serves by shape plus capture slots — for a value-free predicate.
     private List<int> Publishable(int id) => _context.From<NativeProjRow>()
         .Where(x => x.Id == id)
         .Select(x => x.Id)
         .ToList();
+
+    private QueryCommand<int> PublishableCommand(int id) => _context.From<NativeProjRow>()
+        .Where(x => x.Id == id)
+        .Select(x => x.Id);
 
     // A captured collection: the expression shape carries the closure access, never the values.
     private List<int> InCaptured(int[] ids) => _context.From<NativeProjRow>()
         .Where(x => SqlFunctions.Sql.@in(x.Id, ids))
         .Select(x => x.Id)
         .ToList();
+
+    private QueryCommand<int> InCommand(int[] ids) => _context.From<NativeProjRow>()
+        .Where(x => SqlFunctions.Sql.@in(x.Id, ids))
+        .Select(x => x.Id);
 
     private Task<List<int>> InCapturedAsync(int[] ids) => _context.From<NativeProjRow>()
         .Where(x => SqlFunctions.Sql.@in(x.Id, ids))
@@ -103,6 +110,11 @@ public sealed class Issue319NativeProjectionInValuesTests : IDisposable
         .Select(x => x.Id)
         .ToList();
 
+    /// <summary>Prepares a command through the standard cached route and returns its stored holder.</summary>
+    private DbPreparedQueryCommand<T> PlanOf<T>(QueryCommand<T> command)
+        => BoundQueryInvocation<T>.GetPlan(
+            _context.GetPreparedQueryCommand(command, false, true, CancellationToken.None))!;
+
     // Independent oracle: the same predicate evaluated directly by the provider.
     private List<int> Oracle(params int[] ids)
     {
@@ -118,23 +130,26 @@ public sealed class Issue319NativeProjectionInValuesTests : IDisposable
     }
 
     [Fact]
-    public void ValueListCommand_ShouldNotProbeTheNativeIndexThatCanNeverStoreIt()
+    public void ValueListShapes_ShouldReuseOnlyEqualLayouts()
     {
         Publishable(2).Should().Equal(2);
-        QueryPlanStore.NativePublishes.Should().BeGreaterThan(0,
-            "the value-free control shape occupies the index, so an IN probe would hash the graph and miss");
-
-        var misses = QueryPlanStore.NativeMisses;
-        var publishes = QueryPlanStore.NativePublishes;
 
         InInline().OrderBy(x => x).Should().Equal(1, 3);
         InCaptured(new[] { 2, 4 }).OrderBy(x => x).Should().Equal(2, 4);
         ContainsInline().OrderBy(x => x).Should().Equal(2, 4);
         ContainsCaptured(new[] { 1, 5 }).OrderBy(x => x).Should().Equal(1, 5);
 
-        QueryPlanStore.NativeMisses.Should().Be(misses,
-            "a value-list statement follows the collection, so Probe.Publish refuses its shape: the probe must not build and discard it");
-        QueryPlanStore.NativePublishes.Should().Be(publishes);
+        // Only the layout, not the current parameter values, identifies a plan.
+        var first = InCommand(new[] { 2, 4 });
+        var firstPlan = PlanOf(first);
+        first.Prep!.WhereValueListShape.Should().NotBeNull("the value-list layout is folded into the plan key");
+
+        PlanOf(InCommand(new[] { 2, 4 })).Should().BeSameAs(firstPlan,
+            "the same length and content is the same plan");
+        PlanOf(InCommand(new[] { 1, 5 })).Should().BeSameAs(firstPlan,
+            "the same non-null layout accepts fresh element values");
+        PlanOf(InCommand(new[] { 1, 2, 5 })).Should().NotBeSameAs(firstPlan,
+            "a longer collection is a different plan");
     }
 
     [Fact]
@@ -145,7 +160,7 @@ public sealed class Issue319NativeProjectionInValuesTests : IDisposable
 
         InCaptured(new[] { 1, 3 }).OrderBy(x => x).Should().Equal(Oracle(1, 3));
         InCaptured(_replaced).OrderBy(x => x).Should().Equal(Oracle(2, 4),
-            "a replaced collection must re-key the plan");
+            "a replaced collection must supply its own values");
         InCaptured(new[] { 1, 2, 5 }).OrderBy(x => x).Should().Equal(Oracle(1, 2, 5),
             "a longer collection must re-key the plan");
         InCaptured([]).Should().BeEmpty("an empty list is an always-false predicate");
@@ -159,55 +174,76 @@ public sealed class Issue319NativeProjectionInValuesTests : IDisposable
 
         ComposedCaptured(new[] { 1, 3, 4 }).OrderBy(x => x).Should().Equal(Oracle(3, 4),
             "a composed value-list predicate keeps C# semantics");
+
+        var oneThree = PlanOf(InCommand(new[] { 1, 3 }));
+        PlanOf(InCommand(_replaced)).Should().BeSameAs(oneThree,
+            "the replacement has the same layout");
+        PlanOf(InCommand(new[] { 1, 2, 5 })).Should().NotBeSameAs(oneThree,
+            "a longer collection re-keys the plan");
+        PlanOf(InCommand(new[] { 1, 3 })).Should().BeSameAs(oneThree,
+            "the same layout still resolves to the same holder");
     }
 
     [Fact]
-    public void PublishableProjection_ShouldKeepItsNativeFastPath()
+    public void PublishableProjection_ShouldReuseTheStandardPreparedPlan()
     {
         Publishable(2).Should().Equal(2);
-        QueryPlanStore.NativePublishes.Should().BeGreaterThan(0, "a value-free shape is publishable");
 
-        var hits = QueryPlanStore.NativeHits;
+        QueryPlanner.ResetCounters();
         Publishable(5).Should().Equal(new[] { 5 }, "the bound value is the current one");
-        QueryPlanStore.NativeHits.Should().BeGreaterThan(hits, "the value-agnostic shape is still served from the index");
-        QueryPlanStore.NativeMisses.Should().Be(0, "neither call is an ineligible probe");
+        QueryPlanner.PreparedSlotBinds.Should().Be(1,
+            "the value-agnostic shape is served from the stored plan, bound per call");
+        QueryPlanner.PreparedSlotRejects.Should().Be(0);
+
+        var plan = PlanOf(PublishableCommand(2));
+        PlanOf(PublishableCommand(5)).Should().BeSameAs(plan,
+            "two fresh closures of one shape share the stored holder");
     }
 
     [Fact]
-    public void PreparedValueListCommand_ShouldKeepTheOrdinaryPath()
+    public void PreparedValueListCommand_ShouldReuseOnlyForEqualLayout()
     {
         var command = _context.From<NativeProjRow>()
             .Where(x => SqlFunctions.Sql.@in(x.Id, new[] { 2, 5 }))
             .Select(x => x.Id);
 
-        command.PrepareCommand(CancellationToken.None);
+        var plan = PlanOf(command);
         command.ToList().OrderBy(x => x).Should().Equal(2, 5);
 
-        QueryPlanStore.NativePublishes.Should().Be(0, "a prepared command never enters the native route");
+        command.Prep!.Analysis.Should().NotBeNull("standard preparation analyses the command");
+        command.Prep!.WhereValueListShape.Should().NotBeNull("the inline layout is folded into the plan key");
+
+        PlanOf(_context.From<NativeProjRow>()
+            .Where(x => SqlFunctions.Sql.@in(x.Id, new[] { 2, 5 }))
+            .Select(x => x.Id)).Should().BeSameAs(plan, "an equal inline layout reuses the holder");
+        PlanOf(InCommand(new[] { 2, 4 })).Should().NotBeSameAs(plan,
+            "a different layout prepares its own plan");
     }
 
-    // An EMPTY inline scalar list in the projection is keyed by the projection graph and renders no
-    // parameters, so the native route must still publish and hit it: the value-list classification is
-    // allowlisted to "captured or tuple" there. Empty on purpose — a non-empty inline list renders
-    // parameters with no captures, which NativeBinder.TryCreate legitimately refuses to map, so it is
-    // not a native shape. The value-list queries run first so a sticky probe mode would surface here.
+    // An EMPTY inline scalar list in the projection renders no parameters and carries no captures,
+    // so the standard route reuses it like any value-free shape. The value-list queries run first
+    // so a sticky layout mode would surface here.
     private List<bool> InlineProjectionList() => _context.From<NativeProjRow>()
         .Select(x => new int[] { }.Contains(x.Id))
         .ToList();
 
     [Fact]
-    public void PublishableInlineProjectionList_ShouldStillPublishAndHit()
+    public void PublishableInlineProjectionList_ShouldReuseTheStandardPreparedPlan()
     {
         InCaptured(new[] { 1, 3 }).OrderBy(x => x).Should().Equal(1, 3);
         InInline().OrderBy(x => x).Should().Equal(1, 3);
 
-        var publishes = QueryPlanStore.NativePublishes;
         InlineProjectionList().Should().HaveCount(5).And.OnlyContain(isMatch => !isMatch);
-        QueryPlanStore.NativePublishes.Should().BeGreaterThan(publishes,
-            "an inline projection list carries no captures, so the shape stays publishable");
+        InlineProjectionList().Should().HaveCount(5).And.OnlyContain(isMatch => !isMatch);
 
-        var hits = QueryPlanStore.NativeHits;
-        InlineProjectionList().Should().HaveCount(5).And.OnlyContain(isMatch => !isMatch);
-        QueryPlanStore.NativeHits.Should().BeGreaterThan(hits, "the second call is served from the index");
+        var command = _context.From<NativeProjRow>()
+            .Select(x => new int[] { }.Contains(x.Id));
+        var plan = PlanOf(command);
+        command.Prep!.Analysis!.Captures.Should().BeEmpty(
+            "an inline projection list carries no captures, so the shape stays reuseable");
+
+        var second = _context.From<NativeProjRow>()
+            .Select(x => new int[] { }.Contains(x.Id));
+        PlanOf(second).Should().BeSameAs(plan, "the second preparation reuses the stored holder");
     }
 }

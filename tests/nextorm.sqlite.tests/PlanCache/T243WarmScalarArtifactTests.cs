@@ -1,6 +1,5 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using System.Data.Common;
 using System.Linq.Expressions;
 using FluentAssertions;
 using NextORM.Core;
@@ -8,15 +7,16 @@ using NextORM.Core;
 namespace NextORM.Sqlite.Tests;
 
 /// <summary>
-/// Correctness safeguards for the T243/D243 warm scalar path (<c>Count</c>/<c>LongCount</c>/member
-/// <c>Sum</c> executed from a context-owned immutable artifact) on SQLite — a real database, because
-/// the path executes the cached plan and must recompute the value on every call.
+/// Correctness safeguards for the scalar terminals (<c>Count</c>/<c>LongCount</c>/member
+/// <c>Sum</c>) on SQLite — a real database, because the prepared plan executes against stored data
+/// and must recompute the value on every call.
 /// <para>
-/// Every test observes the path through behaviour, never through private state: a warm call is a call
-/// that leaves the planner's pre-preparation diagnostics untouched (<see cref="QueryPlanner"/> counts a
-/// publish/reuse/rejection for every fresh command it prepares), so "the fast path ran" and "the
-/// ordinary path ran" are distinguishable without reflecting on the artifact store. The value itself is
-/// always asserted, so a test that proves the fast path is used also proves the value is right.
+/// There is no scalar bypass: every terminal takes the standard preparation route (fresh command,
+/// IR analysis in <c>Prep.Analysis</c>, plan-key lookup, stored-holder execution), binding captured
+/// values from the analysis handles on a hit. Tests therefore observe reuse through the stored
+/// holder (<see cref="BoundQueryInvocation{T}"/> unwrapping) and the slot-bind diagnostics, never
+/// through a bypass counter. The value itself is always asserted, so a test that proves reuse also
+/// proves the value is right.
 /// </para>
 /// </summary>
 [Collection("Query plan cache")]
@@ -65,11 +65,14 @@ public sealed class T243WarmScalarArtifactTests
             db.From<ScalarRowA>().Count().Should().Be(3);
             db.From<ScalarRowA>().LongCount().Should().Be(3L);
 
-            // Warm shape: five more calls prepare nothing at all.
-            ResetPlannerDiagnostics();
+            // Warm shape: five more calls stay correct, and freshly built count commands resolve
+            // to the one stored holder through the standard preparation route.
             for (var i = 0; i < 5; i++)
                 db.From<ScalarRowA>().Count().Should().Be(3);
-            PlannerDiagnostics().Should().Be(0, "a warm supported scalar shape executes the cached plan");
+            var plan = PlanOf(db, CountCommand(db.From<ScalarRowA>()));
+            PlanOf(db, CountCommand(db.From<ScalarRowA>())).Should().BeSameAs(plan,
+                "a warm scalar shape executes the stored prepared plan");
+            plan.CommandText.Should().Contain("d243_scalar_a");
         }
         finally { db.Dispose(); File.Delete(path); }
     }
@@ -85,14 +88,15 @@ public sealed class T243WarmScalarArtifactTests
 
             Execute(db, "insert into d243_scalar_a (id, amount, other) values (4, 40, 400);");
 
-            // No cached result: the fast path executes the plan, so the new row is counted.
+            // No cached result: the stored plan executes against the data, so the new row is counted.
             db.From<ScalarRowA>().Count().Should().Be(4);
             db.From<ScalarRowA>().LongCount().Should().Be(4L);
             db.From<ScalarRowA>().Sum(x => x.Id).Should().Be(10L);
 
-            ResetPlannerDiagnostics();
             db.From<ScalarRowA>().Count().Should().Be(4);
-            PlannerDiagnostics().Should().Be(0, "the shape is warm again after the data change");
+            var plan = PlanOf(db, CountCommand(db.From<ScalarRowA>()));
+            PlanOf(db, CountCommand(db.From<ScalarRowA>())).Should().BeSameAs(plan,
+                "the shape is warm again after the data change");
         }
         finally { db.Dispose(); File.Delete(path); }
     }
@@ -100,7 +104,7 @@ public sealed class T243WarmScalarArtifactTests
     // ------------------------------------------------------------------ Sum
 
     [Fact]
-    public void Sum_InlineAndCachedLambda_ShouldAgreeAndShareOneArtifact()
+    public void Sum_InlineAndCachedLambda_ShouldAgreeAndShareOnePlan()
     {
         var (db, path) = CreateDb();
         try
@@ -108,7 +112,7 @@ public sealed class T243WarmScalarArtifactTests
             Expression<Func<ScalarRowA, long>> cached = x => x.Id;
 
             // A structurally identical but distinct tree: same parameter-rooted member read, no shared
-            // instance. The artifact key holds the MemberInfo, never the expression instance.
+            // instance. The IR plan key holds the shape, never the expression instance.
             var parameter = Expression.Parameter(typeof(ScalarRowA), "row");
             var fresh = Expression.Lambda<Func<ScalarRowA, long>>(
                 Expression.Property(parameter, nameof(ScalarRowA.Id)),
@@ -116,14 +120,17 @@ public sealed class T243WarmScalarArtifactTests
             fresh.Should().NotBeSameAs(cached);
 
             db.From<ScalarRowA>().Sum(fresh).Should().Be(6L);
-
-            ResetPlannerDiagnostics();
             db.From<ScalarRowA>().Sum(cached).Should().Be(6L);
-            PlannerDiagnostics().Should().Be(0, "an equivalent cached lambda hits the artifact the fresh tree warmed");
-
-            ResetPlannerDiagnostics();
             db.From<ScalarRowA>().Sum(fresh).Should().Be(6L);
-            PlannerDiagnostics().Should().Be(0, "the fresh tree hits the same artifact");
+
+            var freshCommand = SumCommand(db, fresh);
+            var freshPlan = PlanOf(db, freshCommand);
+            var cachedCommand = SumCommand(db, cached);
+            PlanOf(db, cachedCommand).Should().BeSameAs(freshPlan,
+                "an equivalent cached lambda resolves to the holder the fresh tree warmed");
+            freshCommand.Prep!.Analysis!.Shape!.Matches(cachedCommand.Prep!.Analysis!.Shape!).Should().BeTrue(
+                "the two trees are one IR shape");
+            freshCommand.Prep!.Analysis!.Captures.Should().BeEmpty("a parameter-rooted member read captures nothing");
         }
         finally { db.Dispose(); File.Delete(path); }
     }
@@ -140,15 +147,18 @@ public sealed class T243WarmScalarArtifactTests
 
             // Nullable member over a mixed set: SQL ignores the NULL row.
             db.From<ScalarRowA>().Sum(x => x.Amount).Should().Be(30);
-            ResetPlannerDiagnostics();
             db.From<ScalarRowA>().Sum(x => x.Amount).Should().Be(30);
-            PlannerDiagnostics().Should().Be(0, "the nullable member is a supported shape too");
+            var amountPlan = PlanOf(db, SumCommand(db, (ScalarRowA x) => x.Amount));
+            PlanOf(db, SumCommand(db, (ScalarRowA x) => x.Amount)).Should().BeSameAs(amountPlan,
+                "the nullable member is a supported shape too");
+            PlanOf(db, SumCommand(db, (ScalarRowA x) => x.Id)).Should().NotBeSameAs(amountPlan,
+                "another summed member is another plan");
 
             // Nullable member over an all-NULL set: the SQL aggregate is NULL, so is the result.
             db.From<NullRow>().Sum(x => x.Amount).Should().BeNull();
-            ResetPlannerDiagnostics();
             db.From<NullRow>().Sum(x => x.Amount).Should().BeNull();
-            PlannerDiagnostics().Should().Be(0);
+            var nullPlan = PlanOf(db, SumCommand<NullRow, int?>(db, x => x.Amount));
+            PlanOf(db, SumCommand<NullRow, int?>(db, x => x.Amount)).Should().BeSameAs(nullPlan);
         }
         finally { db.Dispose(); File.Delete(path); }
     }
@@ -165,18 +175,21 @@ public sealed class T243WarmScalarArtifactTests
             db.From<EmptyRow>().Sum(x => x.Amount).Should().BeNull();
 
             // Second round: the empty-set shape is warm and still returns the defaults.
-            ResetPlannerDiagnostics();
             db.From<EmptyRow>().Count().Should().Be(0);
             db.From<EmptyRow>().LongCount().Should().Be(0L);
             db.From<EmptyRow>().Sum(x => x.Id).Should().Be(0L);
             db.From<EmptyRow>().Sum(x => x.Amount).Should().BeNull();
-            PlannerDiagnostics().Should().Be(0);
+            var countPlan = PlanOf(db, CountCommand(db.From<EmptyRow>()));
+            PlanOf(db, CountCommand(db.From<EmptyRow>())).Should().BeSameAs(countPlan);
+            var sumPlan = PlanOf(db, SumCommand<EmptyRow, long>(db, x => x.Id));
+            PlanOf(db, SumCommand<EmptyRow, long>(db, x => x.Id)).Should().BeSameAs(sumPlan);
+            PlanOf(db, SumCommand<EmptyRow, int?>(db, x => x.Amount)).Should().NotBeSameAs(sumPlan);
         }
         finally { db.Dispose(); File.Delete(path); }
     }
 
     [Fact]
-    public void Sum_WithCapturedClosure_ShouldBeFreshAndFallBack()
+    public void Sum_WithCapturedClosure_ShouldBeFreshAndBindTheCurrentValue()
     {
         var (db, path) = CreateDb();
         try
@@ -184,18 +197,23 @@ public sealed class T243WarmScalarArtifactTests
             var offset = 1L;
             db.From<ScalarRowA>().Sum(x => x.Id + offset).Should().Be(9L);
 
-            // The closure changed between calls: the value must follow it (no stale artifact).
+            // The closure changed between calls: the value must follow it (the hit binds the
+            // current slot value instead of reusing the published one).
             offset = 10L;
             db.From<ScalarRowA>().Sum(x => x.Id + offset).Should().Be(36L);
 
-            ResetPlannerDiagnostics();
+            ResetCounters();
             db.From<ScalarRowA>().Sum(x => x.Id + offset).Should().Be(36L);
-            PlannerDiagnostics().Should().BeGreaterThan(0, "a captured closure is not a supported shape");
+            QueryPlanner.PreparedSlotBinds.Should().Be(1,
+                "a warm hit binds the current closure value from the analysis handles");
+            QueryPlanner.PreparedSlotRejects.Should().Be(0);
 
-            // Composite/conditional selector: correct result, ordinary path.
-            ResetPlannerDiagnostics();
+            // Composite/conditional selector: correct result through the same standard route.
             db.From<ScalarRowA>().Sum(x => x.Id > 1 ? x.Id : 0L).Should().Be(5L);
-            PlannerDiagnostics().Should().BeGreaterThan(0, "a conditional body is not a supported shape");
+            var conditional = SumCommand(db, (ScalarRowA x) => x.Id > 1 ? x.Id : 0L);
+            var conditionalPlan = PlanOf(db, conditional);
+            PlanOf(db, SumCommand(db, (ScalarRowA x) => x.Id > 1 ? x.Id : 0L)).Should().BeSameAs(conditionalPlan);
+            conditional.Prep!.Analysis!.Captures.Should().BeEmpty("a conditional over literals captures nothing");
         }
         finally { db.Dispose(); File.Delete(path); }
     }
@@ -221,6 +239,18 @@ public sealed class T243WarmScalarArtifactTests
             // IgnoreFilters keeps its own meaning: the unfiltered statement, not the warm filtered one.
             db.From<FilterRow>().IgnoreFilters().Count().Should().Be(3);
             db.From<FilterRow>().IgnoreFilters().Sum(x => x.Id).Should().Be(6L);
+
+            // The filter is rendered into the prepared statement and keyed into its plan: the
+            // filtered holder's SQL names the filtered column, the unfiltered one's does not.
+            var filteredCommand = db.From<FilterRow>(cfg => cfg.HasQueryFilter(x => x.Amount != null))
+                .SelectParent(e => SqlFunctions.Sql.count());
+            filteredCommand.SingleRow = true;
+            var filteredPlan = PlanOf(db, filteredCommand);
+            filteredPlan.CommandText.Should().Contain("amount",
+                "the declared filter is part of the prepared statement");
+            var unfilteredPlan = PlanOf(db, CountCommand(db.From<FilterRow>().IgnoreFilters()));
+            unfilteredPlan.Should().NotBeSameAs(filteredPlan);
+            unfilteredPlan.CommandText.Should().NotContain("amount");
         }
         finally { db.Dispose(); File.Delete(path); }
     }
@@ -246,6 +276,15 @@ public sealed class T243WarmScalarArtifactTests
             dbA.From<TenantRow>().Count().Should().Be(2);
             dbA.From<TenantRow>().Sum(x => x.Id).Should().Be(3L);
             dbB.From<TenantRow>().Sum(x => x.Id).Should().Be(7L);
+
+            // Both contexts' prepared statements carry the tenant predicate; the values above are
+            // what differ, resolved per executing context.
+            var planA = PlanOf(dbA, CountCommand(dbA.From<TenantRow>(
+                cfg => cfg.HasQueryFilter((e, c) => e.TenantId == (int)c.Properties[TenantKey]))));
+            var planB = PlanOf(dbB, CountCommand(dbB.From<TenantRow>(
+                cfg => cfg.HasQueryFilter((e, c) => e.TenantId == (int)c.Properties[TenantKey]))));
+            planA.CommandText.Should().Contain("tenant_id");
+            planB.CommandText.Should().Contain("tenant_id");
         }
         finally
         {
@@ -273,58 +312,51 @@ public sealed class T243WarmScalarArtifactTests
             db.From<ScalarRowA>().Count().Should().Be(3);
             db.From<ScalarRowA>().Count().Should().Be(3);
 
-            ResetPlannerDiagnostics();
             db.From<ScalarRowA>().Count().Should().Be(3);
-            PlannerDiagnostics().Should().Be(0, "the cacheable call re-warmed the shape after the disabled window");
+            var plan = PlanOf(db, CountCommand(db.From<ScalarRowA>()));
+            PlanOf(db, CountCommand(db.From<ScalarRowA>())).Should().BeSameAs(plan,
+                "the cacheable call re-warmed the shape after the disabled window");
         }
         finally { db.Dispose(); File.Delete(path); }
     }
 
     [Fact]
-    public void DisablingCacheAfterWarm_ShouldBypassArtifact_AndRestoreFastPath()
+    public void DisablingCacheAfterWarm_ShouldNotServeTheStoredPlan_AndRestoreReuse()
     {
         var (db, path) = CreateDb();
         try
         {
             // Warm the supported shape while the cache is enabled: the first call prepares and publishes
-            // the artifact, every later call executes the warm plan.
+            // the plan, every later call executes the stored holder.
             db.From<ScalarRowA>().Count().Should().Be(3);
             db.From<ScalarRowA>().Count().Should().Be(3);
 
-            var prepared = new PreparedCommandCounter();
-            db.AddInterceptor(prepared);
+            var warmPlan = PlanOf(db, CountCommand(db.From<ScalarRowA>()));
+            PlanOf(db, CountCommand(db.From<ScalarRowA>())).Should().BeSameAs(warmPlan,
+                "the warmed shape resolves to the stored holder");
 
-            // Precondition: the shape really is warm, i.e. the call below builds no command at all.
-            prepared.Reset();
-            db.From<ScalarRowA>().Count().Should().Be(3);
-            prepared.Count.Should().Be(0, "the warmed shape executes from the artifact and prepares nothing");
-
-            // `QueryCacheEnabled` is a live switch: disabling it after the warm-up must stop the artifact
-            // from serving the terminal. The ordinary prepared path builds a command for each uncached
-            // call, so `CommandInitialized` is the public signal that the artifact was NOT used.
+            // `QueryCacheEnabled` is a live switch: disabling it after the warm-up must stop the stored
+            // plan from serving. Each call builds an execution-local holder instead of reusing the warm one.
             db.QueryCacheEnabled = false;
-            prepared.Reset();
+            var disabledFirst = PlanOf(db, CountCommand(db.From<ScalarRowA>()));
+            var disabledSecond = PlanOf(db, CountCommand(db.From<ScalarRowA>()));
+            disabledFirst.Should().NotBeSameAs(warmPlan, "a disabled context does not reuse the warm plan");
+            disabledSecond.Should().NotBeSameAs(disabledFirst,
+                "nothing is cached while the cache is disabled, so every call prepares its own holder");
             db.From<ScalarRowA>().Count().Should().Be(3, "the value is still recomputed correctly");
-            prepared.Count.Should().Be(1, "a disabled context prepares the command instead of executing the warm artifact");
 
-            db.From<ScalarRowA>().Count().Should().Be(3);
-            prepared.Count.Should().Be(2, "nothing is cached while the cache is disabled, so every call prepares");
-
-            // Re-enabling restores the fast path: the plan warmed before the disabled window is still owned
-            // by the store and the artifact serves the terminal again with no preparation.
+            // Re-enabling restores reuse: the plan warmed before the disabled window is still owned
+            // by the store and serves again.
             db.QueryCacheEnabled = true;
-            prepared.Reset();
-            ResetPlannerDiagnostics();
-            db.From<ScalarRowA>().Count().Should().Be(3);
-            prepared.Count.Should().Be(0, "the re-enabled context executes the warm artifact again");
-            PlannerDiagnostics().Should().Be(0, "the re-enabled context did not rebuild the warm shape");
+            PlanOf(db, CountCommand(db.From<ScalarRowA>())).Should().BeSameAs(warmPlan,
+                "the re-enabled context executes the warm plan again");
 
             // No sticky state: the toggle did not permanently disable the cache for later calls.
             db.From<ScalarRowA>().Count().Should().Be(3);
             db.From<ScalarRowA>().Sum(x => x.Id).Should().Be(6L);
-            prepared.Reset();
-            db.From<ScalarRowA>().Sum(x => x.Id).Should().Be(6L);
-            prepared.Count.Should().Be(0, "the shapes warmed after the toggle keep the fast path");
+            var sumPlan = PlanOf(db, SumCommand(db, (ScalarRowA x) => x.Id));
+            PlanOf(db, SumCommand(db, (ScalarRowA x) => x.Id)).Should().BeSameAs(sumPlan,
+                "the shapes warmed after the toggle keep standard reuse");
         }
         finally { db.Dispose(); File.Delete(path); }
     }
@@ -337,7 +369,7 @@ public sealed class T243WarmScalarArtifactTests
         {
             // `QueryCommand.Cache = false` cannot be reached through the fluent terminal today: the
             // terminal builds its own command. The publish guard is therefore exercised at its own
-            // seam, with the same internal API the terminal uses (no reflection, no private state).
+            // standalone seam (no reflection, no private state).
             var command = db.From<ScalarRowA>().SelectParent(e => SqlFunctions.Sql.count());
             command.SingleRow = true;
             command.Cache = false;
@@ -357,27 +389,22 @@ public sealed class T243WarmScalarArtifactTests
     }
 
     [Fact]
-    public void PurgeQueryCache_ShouldDropArtifacts_AndRebuild()
+    public void PurgeQueryCache_ShouldDropPlans_AndRebuild()
     {
         var (db, path) = CreateDb();
         try
         {
             db.From<ScalarRowA>().Count().Should().Be(3);
             db.From<ScalarRowA>().Count().Should().Be(3);
-
-            ResetPlannerDiagnostics();
-            db.From<ScalarRowA>().Count().Should().Be(3);
-            PlannerDiagnostics().Should().Be(0);
+            var before = PlanOf(db, CountCommand(db.From<ScalarRowA>()));
 
             db.PurgeQueryCache();
 
-            ResetPlannerDiagnostics();
             db.From<ScalarRowA>().Count().Should().Be(3, "the result is recomputed after the purge");
-            PlannerDiagnostics().Should().BeGreaterThan(0, "the purged shape is rebuilt from scratch");
-
-            ResetPlannerDiagnostics();
-            db.From<ScalarRowA>().Count().Should().Be(3);
-            PlannerDiagnostics().Should().Be(0, "the rebuilt shape is warm again");
+            var after = PlanOf(db, CountCommand(db.From<ScalarRowA>()));
+            after.Should().NotBeSameAs(before, "the purged shape is rebuilt from scratch");
+            PlanOf(db, CountCommand(db.From<ScalarRowA>())).Should().BeSameAs(after,
+                "the rebuilt shape is warm again");
         }
         finally { db.Dispose(); File.Delete(path); }
     }
@@ -385,32 +412,27 @@ public sealed class T243WarmScalarArtifactTests
     // ------------------------------------------------------------------ capacity / ownership
 
     [Fact]
-    public void SeventeenShapes_ShouldEvictFifo_WithoutBreakingAnyResult()
+    public void SeventeenShapes_ShouldKeepEveryResultCorrectAndReusable()
     {
         var (db, path) = CreateDb();
         try
         {
             // 17 distinct supported shapes: 3 x (Count, LongCount, Sum(Id), Sum(Amount), Sum(Other))
-            // plus (Count, LongCount) of a fourth entity. The store holds 16, so the first is evicted.
+            // plus (Count, LongCount) of a fourth entity. The standard plan store is not a bounded
+            // FIFO any more, so no shape is evicted for another.
+            var countPlan = PlanOf(db, CountCommand(db.From<ScalarRowA>()));
             CallAllShapes(db);
 
-            // The first shape lost its artifact: the next call re-plans, the call after it is warm again.
-            ResetPlannerDiagnostics();
-            db.From<ScalarRowA>().Count().Should().Be(3);
-            PlannerDiagnostics().Should().BeGreaterThan(0, "the oldest entry was evicted by the 17th shape");
-
-            ResetPlannerDiagnostics();
-            db.From<ScalarRowA>().Count().Should().Be(3);
-            PlannerDiagnostics().Should().Be(0);
-
-            // Every shape is still correct after the eviction churn.
+            // Every shape is still correct after the churn, and the first shape still resolves to
+            // its stored holder instead of a neighbour's plan.
             CallAllShapes(db);
+            PlanOf(db, CountCommand(db.From<ScalarRowA>())).Should().BeSameAs(countPlan);
         }
         finally { db.Dispose(); File.Delete(path); }
     }
 
     [Fact]
-    public void TwoContexts_ShouldNotShareArtifacts()
+    public void TwoContexts_ShouldExecuteAgainstOwnData()
     {
         var (dbA, pathA) = CreateDb();
         var (dbB, pathB) = CreateDb();
@@ -422,7 +444,8 @@ public sealed class T243WarmScalarArtifactTests
             dbA.From<ScalarRowA>().Count().Should().Be(3);
             dbA.From<ScalarRowA>().Sum(x => x.Id).Should().Be(6L);
 
-            // Context B must execute against its own data, never reuse A's invocation state.
+            // Context B must execute against its own data, never reuse A's invocation state
+            // (a shared holder would still bind values and run on B's connection).
             dbB.From<ScalarRowA>().Count().Should().Be(4);
             dbB.From<ScalarRowA>().Sum(x => x.Id).Should().Be(10L);
 
@@ -430,10 +453,10 @@ public sealed class T243WarmScalarArtifactTests
             dbA.From<ScalarRowA>().Count().Should().Be(3);
             dbA.From<ScalarRowA>().Sum(x => x.Id).Should().Be(6L);
 
-            // B is warm on its own shape afterwards: no per-call preparation left.
-            ResetPlannerDiagnostics();
+            // B is warm on its own shape afterwards: freshly built commands resolve to one holder.
             dbB.From<ScalarRowA>().Count().Should().Be(4);
-            PlannerDiagnostics().Should().Be(0);
+            var planB = PlanOf(dbB, CountCommand(dbB.From<ScalarRowA>()));
+            PlanOf(dbB, CountCommand(dbB.From<ScalarRowA>())).Should().BeSameAs(planB);
         }
         finally
         {
@@ -474,7 +497,7 @@ public sealed class T243WarmScalarArtifactTests
         try
         {
             // A temp-table source is materialised lazily, so its scalar terminal uses the local
-            // `storeInCache: false` path; the fast path must not reuse anything for it.
+            // `storeInCache: false` path; no stored plan may be reused for it.
             var source = db.From<ScalarRowA>().Select(x => new { x.Id }).AsTempTable();
 
             db.From(source).Count().Should().Be(3);
@@ -525,33 +548,45 @@ public sealed class T243WarmScalarArtifactTests
         command.ExecuteNonQuery();
     }
 
-    /// <summary>Resets the planner's process-wide pre-preparation diagnostics (the `fast path ran` oracle).</summary>
-    private static void ResetPlannerDiagnostics() => QueryPlanner.ResetCounters();
-
-    /// <summary>All pre-preparation diagnostics of a fresh command; zero means no command was prepared.</summary>
-    private static int PlannerDiagnostics()
-        => QueryPlanner.RecipePublishes
-            + QueryPlanner.RecipeReuses
-            + QueryPlanner.RecipeRejections
-            + QueryPlanner.RecipeApplyMismatches;
+    /// <summary>Resets the planner's process-wide preparation diagnostics (slot binds/rejects).</summary>
+    private static void ResetCounters() => QueryPlanner.ResetCounters();
 
     /// <summary>
-    /// Counts <see cref="IQueryInterceptor.CommandInitialized"/> for one context: the planning axis raises
-    /// it once when it builds a query command and never on a cache hit, so the counter tells "the ordinary
-    /// prepared path built a command for this call" from "the warm artifact executed a plan it did not
-    /// build". A public event, unlike the artifact store, which is not observable from a test.
+    /// Builds the same count command the <c>Count</c> terminal prepares
+    /// (<c>SelectParent(Sql.count())</c>, single-row), so plan reuse can be observed through the
+    /// stored holder instead of a bypass counter.
     /// </summary>
-    private sealed class PreparedCommandCounter : IQueryInterceptor
+    private static QueryCommand<int> CountCommand<TEntity>(EntityBuilder<TEntity> builder)
     {
-        private int _count;
-
-        internal int Count => Volatile.Read(ref _count);
-
-        internal void Reset() => Volatile.Write(ref _count, 0);
-
-        public void CommandInitialized(CommandEventData eventData, DbCommand command)
-            => Interlocked.Increment(ref _count);
+        var command = builder.SelectParent(e => SqlFunctions.Sql.count());
+        command.SingleRow = true;
+        return command;
     }
+
+    /// <summary>
+    /// Builds the same sum command the <c>Sum</c> terminal prepares (the
+    /// <c>AggregateCore</c> <c>SelectParent</c> construction over
+    /// <c>CommonFunctions.sum</c>), so sum-plan reuse is observable through the holder.
+    /// </summary>
+    private static QueryCommand<TResult> SumCommand<TEntity, TResult>(SqliteDataContext db, Expression<Func<TEntity, TResult>> exp)
+        where TEntity : class
+    {
+        var command = db.From<TEntity>().SelectParent(Expression.Lambda<Func<TEntity, TResult>>(
+            Expression.Call(CommonFunctions.SQLExpression,
+                CommonFunctions.SumMI.MakeGenericMethod(typeof(TResult)), exp.Body),
+            exp.Parameters));
+        command.SingleRow = true;
+        return command;
+    }
+
+    /// <summary>
+    /// Prepares a command through the standard cached route and returns the stored holder behind
+    /// the prepared invocation: two equivalent fresh commands resolve to the same holder, distinct
+    /// shapes to different ones.
+    /// </summary>
+    private static DbPreparedQueryCommand<TResult> PlanOf<TResult>(SqliteDataContext db, QueryCommand<TResult> command)
+        => BoundQueryInvocation<TResult>.GetPlan(
+            db.GetPreparedQueryCommand(command, false, true, CancellationToken.None))!;
 
     // ------------------------------------------------------------------ entities
 

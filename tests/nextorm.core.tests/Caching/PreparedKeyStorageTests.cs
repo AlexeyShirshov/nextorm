@@ -61,7 +61,7 @@ public sealed class PreparedKeyStorageTests
     }
 
     [Fact]
-    public void ProbeShape_ShouldStreamAgainstTheStoredPackedStream()
+    public void PreparedCommand_ShouldReuseItsProgramForLookup()
     {
         using var ctx = CreateSqlServerContext();
         var storedCommand = Prepare(SimpleShape(ctx));
@@ -70,11 +70,12 @@ public sealed class PreparedKeyStorageTests
         stored.Should().NotBeNull();
         stored!.Packed.Should().NotBeNull("the publication form keeps the packed stream");
 
-        var probe = QueryCommand.PreparedShape.CaptureForProbe(Prepare(SimpleShape(ctx)));
-        probe.Should().NotBeNull();
-        probe!.Packed.Should().BeNull("the warm probe must not materialise a token stream");
-
         var equalCommand = Prepare(SimpleShape(ctx));
+        var analysis = equalCommand.Prep!.Analysis!;
+        var key = equalCommand.GetOrCreatePlanKey(null);
+        key.GetHashCode().Should().Be(analysis.Shape!.Fingerprint);
+        equalCommand.GetOrCreatePlanKey(null).Should().BeSameAs(key);
+        equalCommand.Prep.Analysis.Should().BeSameAs(analysis);
         stored.MatchesCommand(equalCommand).Should().BeTrue(
             "the fresh command stream must match the stored packed stream");
         QueryCommand.PreparedShape.MatchesCommand(stored.Packed!, equalCommand).Should().BeTrue();
@@ -153,5 +154,47 @@ public sealed class PreparedKeyStorageTests
         equal.PreparedComponents = [new TestQueryComponentDescriptor("group", 11)];
         plan.Equals(new QueryPlan(equal, null)).Should().BeTrue(
             "the descriptor token reproduces the legacy component contract");
+    }
+
+    [Fact]
+    public void ParentAnalysis_ShouldRebuildWhenNestedCteBodyIsReprepared()
+    {
+        using var ctx = CreateSqlServerContext();
+        var body = ctx.From<SimpleEntity>().Where(c => c.Id > 1).Select(c => new { c.Id });
+        var command = ctx.With("recent", body)
+            .From("recent")
+            .Join(ctx.From<SimpleEntity>(), (r, s) => r["id"].AsInt == s.Id)
+            .Select(p => p.Item1["id"].AsInt);
+        command.PrepareCommand(false, TestContext.Current.CancellationToken);
+
+        var parentAnalysis = command.Prep!.Analysis!;
+        var bodyAnalysis = body.Prep!.Analysis!;
+        command.EnsureAnalysis().Should().BeSameAs(parentAnalysis,
+            "an unchanged nested preparation keeps the parent analysis");
+
+        body.ResetPreparation();
+        body.PrepareCommand(false, TestContext.Current.CancellationToken);
+        body.Prep!.Analysis.Should().NotBeSameAs(bodyAnalysis);
+
+        var rebuilt = command.EnsureAnalysis();
+        rebuilt.Should().NotBeSameAs(parentAnalysis,
+            "the parent folded the old body stream in; a re-prepared body must invalidate it");
+        command.EnsureAnalysis().Should().BeSameAs(rebuilt,
+            "the rebuilt parent analysis is stable for the new body preparation");
+    }
+
+    [Fact]
+    public void ParentAnalysis_ShouldStayStableForRecursiveCteShape()
+    {
+        using var ctx = CreateSqlServerContext();
+        var anchor = ctx.From<SimpleEntity>().Where(s => s.Id == 1).Select(s => s.Id);
+        var step = ctx.From("nums").Where(t => t["n"].AsInt < 5).Select(t => t["n"].AsInt + 1);
+        var command = ctx.WithRecursive("nums", anchor.UnionAll(step)).From("nums").Select(t => t["n"].AsInt);
+        command.PrepareCommand(false, TestContext.Current.CancellationToken);
+
+        var analysis = command.Prep!.Analysis!;
+        command.EnsureAnalysis().Should().BeSameAs(analysis,
+            "the recursive step reaches the anchor/body graph without a cycle or a spurious rebuild");
+        command.EnsureAnalysis().Should().BeSameAs(analysis);
     }
 }

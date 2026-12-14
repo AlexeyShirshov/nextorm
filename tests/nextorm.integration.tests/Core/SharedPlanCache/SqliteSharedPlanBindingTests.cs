@@ -21,16 +21,32 @@ public sealed partial class SqliteSharedPlanBindingTests
     {
         using var connection = OpenSeededConnection();
         using var context = new SqliteDataContext(connection, new DataContextBuilder());
+        var token = TestContext.Current.CancellationToken;
         var plain = Filter(context, 1);
         plain.Any().Should().BeTrue();
-        var hits = QueryPlanStore.NativeHits;
         plain.Any().Should().BeTrue();
-        QueryPlanStore.NativeHits.Should().Be(hits + 1);
+
+        var plainCommand = Filter(context, 1).AnyCommand();
+        var plainInvocation = context.GetPreparedQueryCommand(plainCommand, false, true, token);
+        plainCommand.Prep!.Analysis.Should().NotBeNull("the plain EXISTS command prepares its standard IR");
+        var plainHolder = BoundQueryInvocation<bool>.GetPlan(plainInvocation);
 
         var filtered = plain.WithComponent(new AdditivePredicateComponent<BindingRow>(BeyondSeededRows));
-        var found = asynchronous ? await filtered.AnyAsync(TestContext.Current.CancellationToken) : filtered.Any();
+        var found = asynchronous ? await filtered.AnyAsync(token) : filtered.Any();
         found.Should().BeFalse("the component excludes both rows from the EXISTS subquery");
-        QueryPlanStore.NativeHits.Should().Be(hits + 1);
+
+        var filteredCommand = Filter(context, 1)
+            .WithComponent(new AdditivePredicateComponent<BindingRow>(BeyondSeededRows)).AnyCommand();
+        var filteredInvocation = context.GetPreparedQueryCommand(filteredCommand, false, true, token);
+        filteredCommand.Prep!.Analysis.Should().NotBeNull();
+        BoundQueryInvocation<bool>.GetPlan(filteredInvocation).Should().NotBeSameAs(plainHolder,
+            "a component-shaped EXISTS graph must not reuse the plain alias holder");
+
+        var plainAgainCommand = Filter(context, 1).AnyCommand();
+        var plainAgainInvocation = context.GetPreparedQueryCommand(plainAgainCommand, false, true, token);
+        plainAgainCommand.Prep!.Analysis.Should().NotBeNull();
+        BoundQueryInvocation<bool>.GetPlan(plainAgainInvocation).Should().BeSameAs(plainHolder,
+            "the plain graph is still served by its published holder after the component-shaped call");
     }
 
     [Fact]
@@ -61,17 +77,29 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
         using var warm = new SqliteDataContext(warmConnection, new DataContextBuilder());
 
+        var warmCommand = Query(warm, 1);
+        var warmInvocation = warm.GetPreparedQueryCommand(warmCommand, false, true, token);
+        var warmHolder = BoundQueryInvocation<int>.GetPlan(warmInvocation);
+        warmInvocation.ToList(warm).Should().Equal(1);
+        warmCommand.Prep!.Analysis.Should().NotBeNull("the warm command prepares its standard IR");
         List(warm, 1).Should().Equal(1);
-        List(warm, 1).Should().Equal(1);
-        var previousHits = QueryPlanStore.NativeHits;
         firstTap.OnInitialized = () => List(second, 2).Should().Equal(2);
 
         var rows = asynchronous ? await ListAsync(first, 1, token) : List(first, 1);
 
+        var firstCommand = Query(first, 1);
+        var firstInvocation = first.GetPreparedQueryCommand(firstCommand, false, true, token);
+        var secondCommand = Query(second, 2);
+        var secondInvocation = second.GetPreparedQueryCommand(secondCommand, false, true, token);
+
         using var assertions = new AssertionScope();
         rows.Should().Equal(1);
-        QueryPlanStore.NativeHits.Should().BeGreaterThanOrEqualTo(previousHits + 2,
-            "both executions must select the warm native plan");
+        firstCommand.Prep!.Analysis.Should().NotBeNull();
+        secondCommand.Prep!.Analysis.Should().NotBeNull();
+        BoundQueryInvocation<int>.GetPlan(firstInvocation).Should().BeSameAs(warmHolder,
+            "the reentered first execution must be served by the warm published holder");
+        BoundQueryInvocation<int>.GetPlan(secondInvocation).Should().BeSameAs(warmHolder,
+            "the nested second execution must be served by the warm published holder");
         firstTap.LastParameters.Should().Equal((0, "target", 1));
         secondTap.LastParameters.Should().Equal((0, "target", 2));
     }
@@ -95,16 +123,28 @@ public sealed partial class SqliteSharedPlanBindingTests
         Filter(first, 1).OrderBy(row => row.Id).Any().Should().BeTrue();
         Filter(second, 1).OrderBy(row => row.Id).Any().Should().BeTrue();
         Filter(warm, 1).Any().Should().BeTrue();
-        var previousHits = QueryPlanStore.NativeHits;
+        var warmCommand = Filter(warm, 1).AnyCommand();
+        var warmInvocation = warm.GetPreparedQueryCommand(warmCommand, false, true, token);
+        var warmHolder = BoundQueryInvocation<bool>.GetPlan(warmInvocation);
+        warmCommand.Prep!.Analysis.Should().NotBeNull("the warm EXISTS command prepares its standard IR");
         firstTap.OnInitialized = () => Filter(second, 3).Any().Should().BeFalse();
 
         var builder = Filter(first, 1);
         var found = asynchronous ? await builder.AnyAsync(token) : builder.Any();
 
+        var firstCommand = Filter(first, 1).AnyCommand();
+        var firstInvocation = first.GetPreparedQueryCommand(firstCommand, false, true, token);
+        var secondCommand = Filter(second, 3).AnyCommand();
+        var secondInvocation = second.GetPreparedQueryCommand(secondCommand, false, true, token);
+
         using var assertions = new AssertionScope();
         found.Should().BeTrue();
-        QueryPlanStore.NativeHits.Should().BeGreaterThanOrEqualTo(previousHits + 2,
-            "both executions must select the warm native plan");
+        firstCommand.Prep!.Analysis.Should().NotBeNull();
+        secondCommand.Prep!.Analysis.Should().NotBeNull();
+        BoundQueryInvocation<bool>.GetPlan(firstInvocation).Should().BeSameAs(warmHolder,
+            "the reentered first execution must be served by the warm published holder");
+        BoundQueryInvocation<bool>.GetPlan(secondInvocation).Should().BeSameAs(warmHolder,
+            "the nested second execution must be served by the warm published holder");
         firstTap.LastParameters.Should().Equal((0, "target", 1));
         secondTap.LastParameters.Should().Equal((0, "target", 3));
     }
@@ -329,8 +369,16 @@ public sealed partial class SqliteSharedPlanBindingTests
         var a = new RawRecipeOwner(0, 3, 1);
         var b = new RawRecipeOwner(0, 3, 2);
         var token = TestContext.Current.CancellationToken;
-        var firstInvocation = first.GetPreparedQueryCommand(Build(first, a), false, true, token);
+        var firstCommand = Build(first, a);
+        var firstShape = QueryCommand.CaptureRawShape(firstCommand)!;
+        var firstInvocation = first.GetPreparedQueryCommand(firstCommand, false, true, token);
         firstInvocation.ToList(first).Should().Equal(1);
+        firstCommand.Prep!.Analysis.Should().NotBeNull("the first command prepares its standard IR");
+
+        // Standalone raw-store primitive: publish the alias explicitly, as the collision cases do,
+        // because executions no longer publish a raw alias on their way to the standard holder.
+        QueryPlanStore.SetRaw(first.GetType(), firstCommand.GetOrCreatePlanKey(null),
+            BoundQueryInvocation<int>.GetPlan(firstInvocation)!, firstShape, firstCommand);
 
         var equivalent = Build(second, a);
         var changed = Build(second, b);
@@ -339,9 +387,12 @@ public sealed partial class SqliteSharedPlanBindingTests
         QueryPlanStore.TryGetRaw(second.GetType(), equivalentShape, equivalent, out var candidate).Should().BeTrue();
         candidate!.Recipe.Should().NotBeSameAs(candidate.Plan.QueryCommand,
             "the comparison-only key must not be used as a prepared recipe");
-        var previousReuses = QueryPlanner.RecipeReuses;
-        second.GetPreparedQueryCommand(equivalent, false, true, token).ToList(second).Should().Equal(1);
-        QueryPlanner.RecipeReuses.Should().BeGreaterThan(previousReuses);
+        var equivalentInvocation = second.GetPreparedQueryCommand(equivalent, false, true, token);
+        equivalentInvocation.ToList(second).Should().Equal(1);
+        equivalent.Prep!.Analysis.Should().NotBeNull();
+        BoundQueryInvocation<int>.GetPlan(equivalentInvocation)
+            .Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(firstInvocation),
+                "the equivalent execution is served by the first published holder");
 
         // A repeated receiver at a different occurrence must not match even inside the same bucket.
         changedShape.Fingerprint = equivalentShape.Fingerprint;
@@ -349,6 +400,7 @@ public sealed partial class SqliteSharedPlanBindingTests
 
         var secondInvocation = second.GetPreparedQueryCommand(changed, false, true, token);
         secondInvocation.ToList(second).Should().Equal(2);
+        changed.Prep!.Analysis.Should().NotBeNull("the changed-receiver command prepares its own standard IR");
         firstTap.LastParameters.Should().Equal((0, "Low", 0), (1, "High", 3), (2, "Target", 1));
         secondTap.LastParameters.Should().Equal((0, "Low", 0), (1, "High", 3), (2, "Target", 2));
         BoundQueryInvocation<int>.GetPlan(secondInvocation).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(firstInvocation));
@@ -521,17 +573,31 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().UseCommandTimeout(7).AddInterceptor(firstTap));
         using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().UseCommandTimeout(19).AddInterceptor(secondTap));
 
-        static List<int> ReadRows(SqliteDataContext context) => context.From<BindingRow>().Select(row => row.Id).ToList();
+        var token = TestContext.Current.CancellationToken;
 
-        ReadRows(first).Should().BeEquivalentTo([1, 2]);
-        ReadRows(second).Should().BeEquivalentTo([1, 2]);
+        static (List<int> Rows, DbPreparedQueryCommand<int>? Holder, QueryCommand<int> Command) ReadRows(
+            SqliteDataContext context, CancellationToken token)
+        {
+            var command = context.From<BindingRow>().Select(row => row.Id);
+            var invocation = context.GetPreparedQueryCommand(command, false, true, token);
+            return (invocation.ToList(context), BoundQueryInvocation<int>.GetPlan(invocation), command);
+        }
+
+        var (firstRows, _, firstCommand) = ReadRows(first, token);
+        var (secondRows, secondHolder, secondCommand) = ReadRows(second, token);
+        firstRows.Should().BeEquivalentTo([1, 2]);
+        secondRows.Should().BeEquivalentTo([1, 2]);
+        firstCommand.Prep!.Analysis.Should().NotBeNull();
+        secondCommand.Prep!.Analysis.Should().NotBeNull();
         firstTap.LastTimeout.Should().Be(7);
         secondTap.LastTimeout.Should().Be(19);
 
-        var previousHits = QueryPlanStore.NativeHits;
-        ReadRows(second).Should().BeEquivalentTo([1, 2]);
-        secondTap.LastTimeout.Should().Be(19);
-        QueryPlanStore.NativeHits.Should().BeGreaterThan(previousHits, "a compatible call still takes the native route");
+        var (repeatedRows, repeatedHolder, repeatedCommand) = ReadRows(second, token);
+        repeatedRows.Should().BeEquivalentTo([1, 2]);
+        repeatedCommand.Prep!.Analysis.Should().NotBeNull();
+        secondTap.LastTimeout.Should().Be(19, "the compatible call still applies its own context timeout");
+        repeatedHolder.Should().BeSameAs(secondHolder,
+            "a compatible call on the same context is served by that context's published holder");
     }
 
     [Fact]
@@ -539,21 +605,35 @@ public sealed partial class SqliteSharedPlanBindingTests
     {
         using var connection = OpenSeededConnection();
         using var context = new SqliteDataContext(connection, new DataContextBuilder());
-        List(context, 1).Should().Equal(1);
-        var previousHits = QueryPlanStore.NativeHits;
-        List(context, 2).Should().Equal(2);
-        QueryPlanStore.NativeHits.Should().BeGreaterThan(previousHits);
+        var token = TestContext.Current.CancellationToken;
+
+        static (DbPreparedQueryCommand<int> Holder, QueryCommand<int> Command) Execute(
+            SqliteDataContext context, int target, CancellationToken token)
+        {
+            var command = Query(context, target);
+            var invocation = context.GetPreparedQueryCommand(command, false, true, token);
+            invocation.ToList(context).Should().Equal(target);
+            return (BoundQueryInvocation<int>.GetPlan(invocation)!, command);
+        }
+
+        var (firstHolder, firstCommand) = Execute(context, 1, token);
+        firstCommand.Prep!.Analysis.Should().NotBeNull();
+        var (warmHolder, warmCommand) = Execute(context, 2, token);
+        warmCommand.Prep!.Analysis.Should().NotBeNull();
+        warmHolder.Should().BeSameAs(firstHolder, "the warm call reuses the published holder");
 
         context.PurgeQueryCache();
         QueryPlanStore.Values.Should().BeEmpty("reading the primary store advances the thread's generation");
-        previousHits = QueryPlanStore.NativeHits;
-        var previousPublishes = QueryPlanStore.NativePublishes;
 
-        List(context, 2).Should().Equal(2);
-        QueryPlanStore.NativeHits.Should().Be(previousHits, "the previous generation's native entry must not serve the query");
-        QueryPlanStore.NativePublishes.Should().BeGreaterThan(previousPublishes, "the first call after clear publishes a replacement");
-        List(context, 1).Should().Equal(1);
-        QueryPlanStore.NativeHits.Should().BeGreaterThan(previousHits, "the replacement is available to the next call");
+        var (replacementHolder, replacementCommand) = Execute(context, 2, token);
+        replacementCommand.Prep!.Analysis.Should().NotBeNull();
+        replacementHolder.Should().NotBeSameAs(firstHolder,
+            "the previous generation's holder must not serve the query after clear");
+        QueryPlanStore.Values.Should().Contain(replacementHolder, "the first call after clear publishes a replacement");
+
+        var (nextHolder, nextCommand) = Execute(context, 1, token);
+        nextCommand.Prep!.Analysis.Should().NotBeNull();
+        nextHolder.Should().BeSameAs(replacementHolder, "the replacement is available to the next call");
     }
 
     private static IAsyncEnumerator<int> OrdinaryStream(SqliteDataContext context, int target, bool withValueList, CancellationToken cancellationToken)

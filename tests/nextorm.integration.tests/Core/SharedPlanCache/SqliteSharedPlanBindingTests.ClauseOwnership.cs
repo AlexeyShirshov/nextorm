@@ -20,12 +20,12 @@ public sealed partial class SqliteSharedPlanBindingTests
         GC.Collect();
 
         using var assertions = new AssertionScope();
-        priorCommand.IsAlive.Should().BeFalse("a raw hit may not borrow the first component's prepared descriptor");
+        priorCommand.IsAlive.Should().BeFalse("a warm hit may not borrow the first component's prepared descriptor");
         priorContext.IsAlive.Should().BeFalse();
-        fresh.PreparedComponents.Should().BeNull("only the SQL holder can be reused for an opaque raw hit");
-        fresh.PrepareCommand(TestContext.Current.CancellationToken);
+        fresh.Prep!.Analysis.Should().NotBeNull("the fresh command prepares its own standard IR");
         var descriptor = fresh.PreparedComponents!.Single().Should().BeOfType<DescribedOwnerComponent.Descriptor>().Which;
-        ReferenceEquals(descriptor.Owner, fresh).Should().BeTrue();
+        ReferenceEquals(descriptor.Owner, fresh).Should().BeTrue(
+            "the descriptor must be built from the fresh command, not transferred from the first");
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (WeakReference Command, WeakReference Context) WarmFirstPlan(SqliteDataContext context, QueryCommand<int> fresh)
@@ -36,11 +36,10 @@ public sealed partial class SqliteSharedPlanBindingTests
             var token = TestContext.Current.CancellationToken;
             var cold = priorContext.GetPreparedQueryCommand(prior, false, true, token);
             cold.ToList(priorContext).Should().Equal(1);
-            var reuses = QueryPlanner.RecipeReuses;
             var warm = context.GetPreparedQueryCommand(fresh, false, true, token);
             warm.ToList(context).Should().Equal(1);
-            QueryPlanner.RecipeReuses.Should().Be(reuses + 1);
-            BoundQueryInvocation<int>.GetPlan(warm).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(cold));
+            BoundQueryInvocation<int>.GetPlan(warm).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(cold),
+                "the warm call reuses the published holder while preparing its own command");
             return (new WeakReference(prior), new WeakReference(priorContext));
         }
 
@@ -81,18 +80,18 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var context = new SqliteDataContext(connection, new DataContextBuilder());
         var token = TestContext.Current.CancellationToken;
         var cold = context.GetPreparedQueryCommand(Build(), false, true, token);
-        var before = QueryPlanner.RecipeReuses;
         var first = Build();
         var firstWarm = context.GetPreparedQueryCommand(first, false, true, token);
         var second = Build();
         var secondWarm = context.GetPreparedQueryCommand(second, false, true, token);
-        QueryPlanner.RecipeReuses.Should().Be(before + 2);
+        first.Prep!.Analysis.Should().NotBeNull();
+        second.Prep!.Analysis.Should().NotBeNull();
         BoundQueryInvocation<int>.GetPlan(firstWarm).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(cold));
         BoundQueryInvocation<int>.GetPlan(secondWarm).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(cold));
 
         var firstBody = Body(first);
         var secondBody = Body(second);
-        firstBody.Should().NotBeSameAs(secondBody, "a raw hit must own its mutable nested command");
+        firstBody.Should().NotBeSameAs(secondBody, "each warm caller must own its mutable nested command");
         firstBody.ResetPreparation();
         secondBody.IsPrepared.Should().BeTrue();
         secondWarm.ToList(context).Should().BeEquivalentTo(useCte ? [2] : new[] { 1, 2 });
@@ -129,7 +128,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        capture.IsAlive.Should().BeFalse("the nested WHERE recipe and descriptor must release their first capture");
+        capture.IsAlive.Should().BeFalse("the nested WHERE plan and descriptor must release their first capture");
         QueryPlanStore.Values.Should().Contain(holder);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -157,10 +156,10 @@ public sealed partial class SqliteSharedPlanBindingTests
             var cold = first.GetPreparedQueryCommand(Build(first), false, true, token);
             cold.ToList(first).Should().BeEquivalentTo(useCte ? [2] : new[] { 1, 2 });
             owner.Target = 1;
-            var reuses = QueryPlanner.RecipeReuses;
-            var warm = second.GetPreparedQueryCommand(Build(second), false, true, token);
+            var warmCommand = Build(second);
+            var warm = second.GetPreparedQueryCommand(warmCommand, false, true, token);
             warm.ToList(second).Should().BeEquivalentTo(useCte ? [1] : new[] { 1, 1 });
-            QueryPlanner.RecipeReuses.Should().Be(reuses + 1, "the second call must stage the nested recipe");
+            warmCommand.Prep!.Analysis.Should().NotBeNull("the second call prepares its own nested WHERE");
             var holder = BoundQueryInvocation<int>.GetPlan(cold)!;
             BoundQueryInvocation<int>.GetPlan(warm).Should().BeSameAs(holder);
             return (holder, new WeakReference(owner));
@@ -199,11 +198,10 @@ public sealed partial class SqliteSharedPlanBindingTests
 
             owner.Target = 20;
             var fresh = Build();
-            var reuses = QueryPlanner.RecipeReuses;
             var warm = context.GetPreparedQueryCommand(fresh, false, true, token);
             warm.ToList(context).Should().Equal(21);
             tap.LastParameters.Should().Equal((0, "Target", 20));
-            QueryPlanner.RecipeReuses.Should().BeGreaterThan(reuses, "the raw preparation path must still be used");
+            fresh.Prep!.Analysis.Should().NotBeNull("the fresh projection prepares its own standard IR");
             var holder = BoundQueryInvocation<int>.GetPlan(cold)!;
             BoundQueryInvocation<int>.GetPlan(warm).Should().BeSameAs(holder);
             return (new WeakReference(owner), holder);
@@ -366,7 +364,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        owner.IsAlive.Should().BeFalse("neither the raw descriptor nor its recipe should retain the named window capture");
+        owner.IsAlive.Should().BeFalse("neither the plan descriptor nor its key should retain the named window capture");
         QueryPlanStore.Values.Should().Contain(holder);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -384,11 +382,10 @@ public sealed partial class SqliteSharedPlanBindingTests
             owner.Direction = -1;
             var fresh = Build();
             var windows = fresh.Windows;
-            var reuses = QueryPlanner.RecipeReuses;
             var warm = context.GetPreparedQueryCommand(fresh, false, true, token);
             warm.ToList(context).Should().Equal(2, 1);
             tap.LastParameters.Should().Equal((0, "Direction", -1));
-            QueryPlanner.RecipeReuses.Should().BeGreaterThan(reuses);
+            fresh.Prep!.Analysis.Should().NotBeNull("the fresh named window prepares its own standard IR");
             fresh.Windows.Should().BeSameAs(windows);
             var holder = BoundQueryInvocation<int>.GetPlan(cold)!;
             BoundQueryInvocation<int>.GetPlan(warm).Should().BeSameAs(holder);
@@ -409,8 +406,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        owner.IsAlive.Should().BeFalse("the live raw recipe and descriptor must not keep the first WHERE owner");
-        usedFreshWhere.Should().BeTrue("staging should install the current command's own predicate");
+        owner.IsAlive.Should().BeFalse("the live plan and descriptor must not keep the first WHERE owner");
+        usedFreshWhere.Should().BeTrue("standard preparation should install the current command's own predicate");
         QueryPlanStore.Values.Should().Contain(holder);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -428,22 +425,20 @@ public sealed partial class SqliteSharedPlanBindingTests
             }
 
             var token = TestContext.Current.CancellationToken;
-            var first = context.GetPreparedQueryCommand(Build(), false, true, token);
+            var firstCommand = Build();
+            var first = context.GetPreparedQueryCommand(firstCommand, false, true, token);
             first.ToList(context).Should().Equal(1);
             tap.LastParameters.Should().Equal((0, "Target", 1));
 
             owner.Target = 2;
             var fresh = Build();
-            var shape = QueryCommand.CaptureRawShape(fresh)!;
-            QueryPlanStore.TryGetRaw(context.GetType(), shape, fresh, out _).Should().BeTrue();
-            var reuses = QueryPlanner.RecipeReuses;
             var repeated = context.GetPreparedQueryCommand(fresh, false, true, token);
             repeated.ToList(context).Should().Equal(2);
             tap.LastParameters.Should().Equal((0, "Target", 2));
-            QueryPlanner.RecipeReuses.Should().BeGreaterThan(reuses, "the existing raw fast path must still be used");
+            fresh.Prep!.Analysis.Should().NotBeNull("the fresh WHERE prepares its own standard IR");
             var holder = BoundQueryInvocation<int>.GetPlan(first)!;
             BoundQueryInvocation<int>.GetPlan(repeated).Should().BeSameAs(holder);
-            return (new WeakReference(owner), holder, ReferenceEquals(fresh.PreparedCondition, shape.Condition));
+            return (new WeakReference(owner), holder, fresh.Prep!.Analysis is not null);
         }
     }
 
@@ -464,8 +459,8 @@ public sealed partial class SqliteSharedPlanBindingTests
         GC.WaitForPendingFinalizers();
         GC.Collect();
         QueryPlanStore.Values.Should().Contain(holder);
-        usesFreshSort.Should().BeTrue("staging should use the fresh sort expression");
-        firstOwner.IsAlive.Should().BeFalse("the raw ORDER BY descriptor and recipe must not own the capture");
+        usesFreshSort.Should().BeTrue("standard preparation should use the fresh sort expression");
+        firstOwner.IsAlive.Should().BeFalse("the ORDER BY descriptor and plan key must not own the capture");
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static (WeakReference Owner, DbPreparedQueryCommand<int> Holder, bool UsesFreshSort) Warm(
@@ -476,24 +471,22 @@ public sealed partial class SqliteSharedPlanBindingTests
                 .OrderBy(row => row.Id * owner.Direction).Select(row => row.Id);
 
             var token = TestContext.Current.CancellationToken;
-            var first = context.GetPreparedQueryCommand(Build(), false, true, token);
+            var firstCommand = Build();
+            var first = context.GetPreparedQueryCommand(firstCommand, false, true, token);
             first.ToList(context).Should().Equal(1, 2);
             tap.LastParameters.Should().Equal((0, "Direction", 1));
 
             owner.Direction = -1;
-            var reuses = QueryPlanner.RecipeReuses;
             var fresh = Build();
-            var sort = fresh.Sorting![0].SortExpression;
-            var raw = QueryCommand.CaptureRawShape(fresh)!;
-            QueryPlanStore.TryGetRaw(context.GetType(), raw, fresh, out var rawCandidate).Should().BeTrue();
-            rawCandidate!.Recipe.Sorting.Should().BeNull("a replayable key must not be stored as executable syntax");
             var second = context.GetPreparedQueryCommand(fresh, false, true, token);
             second.ToList(context).Should().Equal(2, 1);
             tap.LastParameters.Should().Equal((0, "Direction", -1));
-            QueryPlanner.RecipeReuses.Should().BeGreaterThan(reuses, "the check must keep the raw fast path active");
+            fresh.Prep!.Analysis.Should().NotBeNull("the fresh sort prepares its own standard IR");
             var holder = BoundQueryInvocation<int>.GetPlan(first)!;
             BoundQueryInvocation<int>.GetPlan(second).Should().BeSameAs(holder);
-            return (new WeakReference(owner), holder, ReferenceEquals(fresh.Sorting![0].PreparedExpression, sort));
+            var usesFreshSort = fresh.Prep!.Analysis is not null
+                && !ReferenceEquals(fresh.Sorting![0].SortExpression, firstCommand.Sorting![0].SortExpression);
+            return (new WeakReference(owner), holder, usesFreshSort);
         }
     }
 

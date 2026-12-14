@@ -68,22 +68,26 @@ public sealed class RawRecipeComponentIsolationTests
     }
 
     [Fact]
-    public void DescribedComponentReusesTheRecipeAcrossContexts()
+    public void DescribedComponentPreparesEachCommandAndSharesThePlanAcrossContexts()
     {
         var component = new DescribedCountingComponent();
+        DbPreparedQueryCommand<Row>? plan;
 
         using (var first = SqliteTestContext.Create())
         {
-            Sql(first, (QueryCommand<Row>)first.From<Row>().Where(x => x.Id > 0).WithComponent(component));
+            var command = (QueryCommand<Row>)first.From<Row>().Where(x => x.Id > 0).WithComponent(component);
+            plan = BoundQueryInvocation<Row>.GetPlan(first.GetPreparedQueryCommand(command, false, true, CancellationToken.None));
+            plan.Should().NotBeNull();
         }
 
         using (var second = SqliteTestContext.Create())
         {
-            Sql(second, (QueryCommand<Row>)second.From<Row>().Where(x => x.Id > 0).WithComponent(component));
+            var command = (QueryCommand<Row>)second.From<Row>().Where(x => x.Id > 0).WithComponent(component);
+            var invocation = second.GetPreparedQueryCommand(command, false, true, CancellationToken.None);
+            BoundQueryInvocation<Row>.GetPlan(invocation).Should().BeSameAs(plan);
         }
 
-        component.PrepareCount.Should().Be(1,
-            "a component that describes its state lets the raw recipe replay the prepared plan");
+        component.PrepareCount.Should().Be(2, "each fresh command contributes its own descriptor before lookup");
     }
 
     [Fact]

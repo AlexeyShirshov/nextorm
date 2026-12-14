@@ -85,7 +85,7 @@ internal static class Issue319TargetsProbe
         return Task.FromResult(0);
     }
 
-    /// <summary>Runs one arm's stages and reports how the raw-recipe and parameter-recipe paths behaved.</summary>
+    /// <summary>Runs one arm's stages and reports how the prepared-IR and recipe paths behaved.</summary>
     private static IEnumerable<Row> ProbeArm(string arm, Func<IEnumerable<Row>> probe)
     {
         var reuses0 = QueryPlanner.RecipeReuses;
@@ -93,16 +93,13 @@ internal static class Issue319TargetsProbe
         var rejections0 = QueryPlanner.RecipeRejections;
         var mismatches0 = QueryPlanner.RecipeApplyMismatches;
         var fastBinds0 = InvocationSlotBinder.BindHits;
-        var rejects0 = QueryPlanner.PreparedSlotRejects;
-        var nativeHits0 = QueryPlanStore.NativeHits;
-        var nativePublishes0 = QueryPlanStore.NativePublishes;
-        var nativeMisses0 = QueryPlanStore.NativeMisses;
+        var preparedSlotBinds0 = QueryPlanner.PreparedSlotBinds;
+        var preparedSlotRejects0 = QueryPlanner.PreparedSlotRejects;
         var result = probe().ToList();
-        Console.WriteLine($"native[{arm}]: hits={QueryPlanStore.NativeHits - nativeHits0} " +
-            $"publishes={QueryPlanStore.NativePublishes - nativePublishes0} misses={QueryPlanStore.NativeMisses - nativeMisses0}");
+        Console.WriteLine($"prepared[{arm}]: slotBinds={QueryPlanner.PreparedSlotBinds - preparedSlotBinds0} " +
+            $"slotRejects={QueryPlanner.PreparedSlotRejects - preparedSlotRejects0} fastBinds={InvocationSlotBinder.BindHits - fastBinds0}");
         Console.WriteLine($"recipe[{arm}]: reuses={QueryPlanner.RecipeReuses - reuses0} publishes={QueryPlanner.RecipePublishes - publishes0} " +
-            $"rejections={QueryPlanner.RecipeRejections - rejections0} mismatches={QueryPlanner.RecipeApplyMismatches - mismatches0} " +
-            $"fastBinds={InvocationSlotBinder.BindHits - fastBinds0} rejects={QueryPlanner.PreparedSlotRejects - rejects0}");
+            $"rejections={QueryPlanner.RecipeRejections - rejections0} mismatches={QueryPlanner.RecipeApplyMismatches - mismatches0}");
         return result;
     }
 
@@ -271,7 +268,7 @@ internal static class Issue319TargetsProbe
         });
         yield return MeasureOp("Ops", "O_where_filterprobe", () =>
         {
-            // The metadata-only filter probe the native gate runs on every call.
+            // The metadata-only filter probe the prepared route runs on every call.
             for (var i = 0; i < OpIterations; i++)
             {
                 var cmd = ctx.SimpleEntity.Where(e => e.Id == i).Select(e => new { e.Id });
@@ -280,7 +277,7 @@ internal static class Issue319TargetsProbe
         });
         yield return MeasureOp("Ops", "O_where_exec_wrapper", () =>
         {
-            // Exactly the call the native hit makes: the context wrapper with an (empty) params array.
+            // Exactly the call a prepared hit makes: the context wrapper with an (empty) params array.
             var prepared = context.GetPreparedQueryCommand(
                 ctx.SimpleEntity.Where(e => e.Id == 1).Select(e => new { e.Id }), false, true, CancellationToken.None);
             var empty = Array.Empty<object>();

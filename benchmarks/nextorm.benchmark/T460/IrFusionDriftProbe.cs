@@ -163,18 +163,16 @@ internal static class IrFusionDriftProbe
     }
 
     private readonly record struct CounterSnapshot(
-        int NativeHits,
-        int NativeMisses,
-        int NativePublishes,
+        int PreparedSlotBinds,
+        int PreparedSlotRejects,
         int RecipeReuses,
         int RecipePublishes,
         int RecipeRejections,
         int BindHits)
     {
         public static CounterSnapshot Capture() => new(
-            QueryPlanStore.NativeHits,
-            QueryPlanStore.NativeMisses,
-            QueryPlanStore.NativePublishes,
+            QueryPlanner.PreparedSlotBinds,
+            QueryPlanner.PreparedSlotRejects,
             QueryPlanner.RecipeReuses,
             QueryPlanner.RecipePublishes,
             QueryPlanner.RecipeRejections,
@@ -183,8 +181,9 @@ internal static class IrFusionDriftProbe
         public string FormatDelta(string arm)
         {
             var after = Capture();
-            return $"{arm}: nativeHits={after.NativeHits - NativeHits} nativeMisses={after.NativeMisses - NativeMisses} " +
-                   $"nativePublishes={after.NativePublishes - NativePublishes} recipeReuses={after.RecipeReuses - RecipeReuses} " +
+            return $"{arm}: preparedSlotBinds={after.PreparedSlotBinds - PreparedSlotBinds} " +
+                   $"preparedSlotRejects={after.PreparedSlotRejects - PreparedSlotRejects} " +
+                   $"recipeReuses={after.RecipeReuses - RecipeReuses} " +
                    $"recipePublishes={after.RecipePublishes - RecipePublishes} " +
                    $"recipeRejections={after.RecipeRejections - RecipeRejections} bindHits={after.BindHits - BindHits}";
         }

@@ -96,8 +96,8 @@ internal static class T460PreparationStageProbe
 
             var command = T460Queries.Long(repo, n);
             command.PrepareCommand(false, CancellationToken.None);
-            var shape = QueryCommand.PreparedShape.Capture(command);
-            tokenRows.Add((n, shape?.Packed?.Count ?? 0, shape?.Packed?.IntCount ?? 0, shape?.Packed?.LongCount ?? 0, shape?.Packed?.PayloadCount ?? 0, uncachedRows[0].SqlChars));
+            var shape = command.EnsureAnalysis().Shape!.Measure();
+            tokenRows.Add((n, shape.Tokens, shape.Ints, shape.Longs, shape.Payloads, uncachedRows[0].SqlChars));
         }
 
         var sb = new StringBuilder();

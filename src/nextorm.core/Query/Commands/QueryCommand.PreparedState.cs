@@ -6,9 +6,8 @@ namespace NextORM.Core;
 /// Preparation-only state of a <see cref="QueryCommand"/>, held behind a single reference.
 /// </summary>
 /// <remarks>
-/// A fresh fluent command is created for every call; this payload is created only when the command is
-/// actually prepared (a cache miss or an explicit <c>Prepare</c>). Nothing on the warm-hit path writes
-/// it, so a hit never pays for it (issue #319: the collected description must stay compact).
+/// Collection stays lazy. Every newly prepared command owns its analysis, including commands
+/// that reuse a compiled plan and commands executed with plan caching disabled.
 /// <para>
 /// Reads go through <c>Prep?</c> and never allocate: a collected command has no payload and every
 /// member defaults to <c>null</c>/<c>0</c>. Writes go through <c>Prepared</c>, which creates the
@@ -17,6 +16,7 @@ namespace NextORM.Core;
 /// </remarks>
 internal sealed class QueryCommandPreparedState
 {
+    internal QueryAnalysis? Analysis;
     /// <summary>The prepared grouping columns.</summary>
     public SelectExpression[]? GroupingList;
     /// <summary>The prepared <c>LIMIT BY</c> columns.</summary>
@@ -95,4 +95,15 @@ public partial class QueryCommand
 
     /// <summary>The prepared payload without creating it; reads use this and stay allocation-free.</summary>
     internal QueryCommandPreparedState? Prep => _preparedState;
+
+    // Prepared clones, and the shared terminal whose subquery was replaced, can already have
+    // normalised fields but no valid analysis. Never borrow the published plan's receivers.
+    internal QueryAnalysis EnsureAnalysis()
+    {
+        var state = Prepared;
+        if (state.Analysis is { } existing && existing.IsCurrent(this))
+            return existing;
+        _planKey = null;
+        return state.Analysis = QueryAnalysis.Rebuild(this);
+    }
 }

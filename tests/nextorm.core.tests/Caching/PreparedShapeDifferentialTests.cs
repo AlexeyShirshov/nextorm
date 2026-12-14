@@ -27,6 +27,17 @@ public sealed class PreparedShapeDifferentialTests
         left.PrepareCommand(false, TestContext.Current.CancellationToken);
         right.PrepareCommand(false, TestContext.Current.CancellationToken);
         configure?.Invoke(left, right);
+        if (configure is not null)
+        {
+            // Configuring after prepare mutates roots the cached analysis was built from, so drop
+            // the analysis explicitly and let the plans below rebuild from the configured
+            // commands. Analysis = null only: InvalidatePlanKey would also clear
+            // PreparedComponents a configure callback may have just set.
+            if (left.Prep is { } leftPrep)
+                leftPrep.Analysis = null;
+            if (right.Prep is { } rightPrep)
+                rightPrep.Analysis = null;
+        }
 
         var leftShape = QueryCommand.PreparedShape.Capture(left);
         var rightShape = QueryCommand.PreparedShape.Capture(right);
@@ -42,18 +53,20 @@ public sealed class PreparedShapeDifferentialTests
         }
         ir.Should().Be(expected, "the corpus pair must have the expected IR verdict: {0}", detail);
 
-        // Exercise the warm lookup independently of the bucket hash, including unequal pairs.
-        try
-        {
-            QueryCommand.PreparedShape.TryCaptureProbe(right, out _, out var generation).Should().BeTrue();
-            QueryCommand.PreparedShape.TryMatchProbeBuffer(leftShape.Packed!, generation, out var match)
-                .Should().BeTrue();
-            match.Should().Be(expected, "packed-to-probe equality must agree with stored equality: {0}", detail);
-        }
-        finally
-        {
-            QueryCommand.PreparedShape.ReleaseProbeHandles();
-        }
+        // Exercise the actual plan-key comparison on a forced-hash collision, including unequal
+        // pairs: both plans share one frozen hash, so Equals can only be decided by the stored
+        // packed stream against the fresh command's stream, never by the bucket hash. The stored
+        // side goes through GetCacheVersion (the skeleton swap) exactly as a published key does.
+        const int forcedHash = 0x51A7_459;
+        var stored = new QueryPlan(left, null, forcedHash).GetCacheVersion();
+        var fresh = new QueryPlan(right, null, forcedHash);
+
+        stored.HasPreparedKey.Should().BeTrue("the corpus uses representable prepared forms: {0}", detail);
+        fresh.HasPreparedKey.Should().BeTrue("the corpus uses representable prepared forms: {0}", detail);
+        stored.GetHashCode().Should().Be(forcedHash, "the forced hash drives the collision: {0}", detail);
+        fresh.GetHashCode().Should().Be(forcedHash, "the forced hash drives the collision: {0}", detail);
+        stored.Equals(fresh).Should().Be(expected,
+            "stored-vs-fresh plan equality under a forced hash must agree with the IR verdict: {0}", detail);
 
         if (expected)
         {
@@ -338,5 +351,91 @@ public sealed class PreparedShapeDifferentialTests
             .WithCommandTimeout(42);
 
         AssertEqual(Configured(), Configured());
+    }
+
+    // --- named-table source identity ----------------------------------------------------------------
+
+    private static void AssertNamedTableParity(
+        IDataContext ctx,
+        FromExpression left,
+        FromExpression right,
+        bool expected)
+        => AssertParity(SimpleShape(ctx), SimpleShape(ctx), expected, (l, r) =>
+        {
+            l.From = left;
+            r.From = right;
+        });
+
+    [Fact]
+    public void NamedTableSources_ShouldMatchWhenSchemaHintLockAndFlagsAgree()
+    {
+        using var ctx = CreateSqlServerContext();
+
+        AssertNamedTableParity(
+            ctx,
+            new FromExpression("named_table", "sales", isAutoMapped: true, sourceIsInterface: true)
+            {
+                SubQueryHint = "shared",
+                SourceLock = new LockClause(LockMode.Update),
+            },
+            new FromExpression("named_table", "sales", isAutoMapped: true, sourceIsInterface: true)
+            {
+                SubQueryHint = "shared",
+                SourceLock = new LockClause(LockMode.Update),
+            },
+            expected: true);
+        AssertNamedTableParity(
+            ctx,
+            new FromExpression("named_table", SimpleShape(ctx)),
+            new FromExpression("named_table", SimpleShape(ctx)),
+            expected: true);
+    }
+
+    [Fact]
+    public void NamedTableSources_ShouldDistinguishSchemaHintLockAndFlags()
+    {
+        using var ctx = CreateSqlServerContext();
+
+        // Null vs empty: an absent schema/hint contributes no fused token, an empty one still does.
+        AssertNamedTableParity(
+            ctx, new FromExpression("named_table"), new FromExpression("named_table", "", false, false), expected: false);
+        AssertNamedTableParity(
+            ctx, new FromExpression("named_table"), new FromExpression("named_table") { SubQueryHint = "" }, expected: false);
+
+        // The same text in the schema slot and in the hint slot is not the same source.
+        AssertNamedTableParity(
+            ctx,
+            new FromExpression("named_table", "shared", false, false),
+            new FromExpression("named_table") { SubQueryHint = "shared" },
+            expected: false);
+
+        // Each flag is part of the named-table identity on its own.
+        AssertNamedTableParity(
+            ctx,
+            new FromExpression("named_table", null, isAutoMapped: true, sourceIsInterface: false),
+            new FromExpression("named_table", null, isAutoMapped: false, sourceIsInterface: false),
+            expected: false);
+        AssertNamedTableParity(
+            ctx,
+            new FromExpression("named_table", null, isAutoMapped: false, sourceIsInterface: true),
+            new FromExpression("named_table", null, isAutoMapped: false, sourceIsInterface: false),
+            expected: false);
+        AssertNamedTableParity(
+            ctx,
+            new FromExpression("named_table", SimpleShape(ctx)),
+            new FromExpression("named_table"),
+            expected: false);
+
+        // A source lock is part of the identity, by presence and by value.
+        AssertNamedTableParity(
+            ctx,
+            new FromExpression("named_table"),
+            new FromExpression("named_table") { SourceLock = new LockClause(LockMode.Update) },
+            expected: false);
+        AssertNamedTableParity(
+            ctx,
+            new FromExpression("named_table") { SourceLock = new LockClause(LockMode.Update) },
+            new FromExpression("named_table") { SourceLock = new LockClause(LockMode.Share) },
+            expected: false);
     }
 }

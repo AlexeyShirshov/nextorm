@@ -3,18 +3,12 @@ using System.Linq.Expressions;
 namespace NextORM.Core;
 
 /// <summary>
-/// The canonical render roots of one prepared command: the source and join tree, the projection, the
-/// <c>WHERE</c>/<c>PREWHERE</c> predicates, the grouping list, the <c>HAVING</c> resolution roots, the
-/// ordering/window/union/CTE clauses, paging and the provider-specific expression roots. This is the
-/// command-level view of the single prepared-command IR (issue #459): the identity writer serialises
-/// these same roots and every SQL renderer entry point — including the query roots embedded in a DML
-/// statement — translates them, so identity and render cannot diverge on which nodes they read.
+/// Clause metadata and expression roots used during migration of SQL translators to the
+/// instruction stream in <see cref="QueryAnalysis"/>. This view alone is not a compiled program.
 /// </summary>
 /// <remarks>
 /// The view is a value snapshot: capturing it copies the root references only, so it allocates nothing
-/// and the renderer keeps rendering after the command's own fields are replaced (the detached-view
-/// differential tests rely on this). The nodes themselves are the canonical prepared expression graph,
-/// not a second render tree; <c>PackedShapeTokens</c> is that graph's compact serialization.
+/// and the renderer keeps rendering after the command's own fields are replaced.
 /// </remarks>
 internal readonly struct QueryIrCommand
 {

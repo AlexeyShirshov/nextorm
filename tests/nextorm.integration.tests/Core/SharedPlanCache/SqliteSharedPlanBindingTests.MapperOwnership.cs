@@ -58,11 +58,21 @@ public sealed partial class SqliteSharedPlanBindingTests
         using var secondConnection = OpenSeededConnection();
         using var first = new InstanceMapperContext(firstConnection, 40);
         using var second = new InstanceMapperContext(secondConnection, 98);
-        var publishes = QueryPlanStore.NativePublishes;
+        var token = TestContext.Current.CancellationToken;
 
-        Query(first, 1).ToList().Should().Equal(41);
-        Query(second, 2).ToList().Should().Equal(100);
-        QueryPlanStore.NativePublishes.Should().Be(publishes, "a native hit cannot supply the executing context's mapper");
+        var firstCommand = Query(first, 1);
+        var firstInvocation = first.GetPreparedQueryCommand(firstCommand, false, true, token);
+        firstInvocation.ToList(first).Should().Equal(41);
+        firstCommand.Prep!.Analysis.Should().NotBeNull("the first command prepares its standard IR");
+
+        var secondCommand = Query(second, 2);
+        var secondInvocation = second.GetPreparedQueryCommand(secondCommand, false, true, token);
+        secondInvocation.ToList(second).Should().Equal([100],
+            "the executing context's mapper supplies its own accessor, not the first context's");
+        secondCommand.Prep!.Analysis.Should().NotBeNull();
+        BoundQueryInvocation<int>.GetPlan(secondInvocation)
+            .Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(firstInvocation),
+                "the SQL holder is shared even though the row mapper is context-bound");
     }
 
     [Fact]

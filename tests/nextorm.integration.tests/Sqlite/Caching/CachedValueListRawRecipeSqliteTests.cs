@@ -6,9 +6,9 @@ using NextORM.Sqlite;
 namespace NextORM.Integration.Tests;
 
 /// <summary>
-/// The raw-recipe gate for cached value-list commands: a filter value list is never publishable to the
-/// raw recipe store, so the ordinary normalized plan cache and the live results must stay correct while
-/// the captured list changes values and length. Scalar string Contains and ToUpper are not value-list
+/// The cached value-list gate: a filter value list is served by the ordinary normalized plan cache
+/// (every execution prepares its standard IR first), so the live results must stay correct while the
+/// captured list changes values and length. Scalar string Contains and ToUpper are not value-list
 /// memberships and must keep their cached route and values.
 /// </summary>
 public sealed class CachedValueListRawRecipeSqliteTests : IDisposable
@@ -60,10 +60,10 @@ public sealed class CachedValueListRawRecipeSqliteTests : IDisposable
     }
 
     /// <summary>
-    /// The raw-recipe gate returns <see langword="null"/> from the raw fingerprint for a filter value
-    /// list. That decision may only drop the (already refused) raw publication: the ordinary normalized
-    /// plan cache must still store the shape and serve a second, structurally equal command from the
-    /// entry it stored — observable through the store's own lookup and the holder instance identity.
+    /// A filter value list prepares its standard IR like every other command, and the ordinary
+    /// normalized plan cache must store the shape and serve a second, structurally equal command from
+    /// the entry it stored — observable through the command's own analysis and through the store lookup
+    /// returning the same holder instance, while the changed captured minimum binds fresh.
     /// </summary>
     [Fact]
     public void InlineFilterValueList_ShouldKeepTheOrdinaryPlanCacheHit()
@@ -75,6 +75,7 @@ public sealed class CachedValueListRawRecipeSqliteTests : IDisposable
             .Select(x => x.Id);
 
         command.ToList().Should().Equal(1, 3, 10);
+        command.Prep!.Analysis.Should().NotBeNull("the value-list command prepares its standard IR");
 
         QueryPlanStore.TryGet(typeof(SqliteDataContext), command.GetOrCreatePlanKey(null), out var stored, out _)
             .Should().BeTrue("the ordinary plan cache must store a filter value-list shape");
@@ -87,6 +88,7 @@ public sealed class CachedValueListRawRecipeSqliteTests : IDisposable
             .Select(x => x.Id);
 
         next.ToList().Should().Equal(10);
+        next.Prep!.Analysis.Should().NotBeNull("the second value-list command prepares its own standard IR");
 
         QueryPlanStore.TryGet(typeof(SqliteDataContext), next.GetOrCreatePlanKey(null), out var reused, out _)
             .Should().BeTrue();

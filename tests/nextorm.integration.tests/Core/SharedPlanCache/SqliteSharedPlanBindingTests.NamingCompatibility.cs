@@ -36,14 +36,16 @@ public sealed partial class SqliteSharedPlanBindingTests
 
         var secondInvocation = second.GetPreparedQueryCommand(fresh, false, true, token);
         secondInvocation.ToList(second).Should().Equal(99);
+        fresh.Prep!.Analysis.Should().NotBeNull("the incompatible convention prepares its own standard IR");
         rawMatch.Should().BeFalse();
         BoundQueryInvocation<int>.GetPlan(secondInvocation).Should().NotBeSameAs(BoundQueryInvocation<int>.GetPlan(firstInvocation));
 
-        var reuses = QueryPlanner.RecipeReuses;
-        var repeated = compatible.GetPreparedQueryCommand(NamingQuery(compatible), false, true, token);
+        var repeatedCommand = NamingQuery(compatible);
+        var repeated = compatible.GetPreparedQueryCommand(repeatedCommand, false, true, token);
         repeated.ToList(compatible).Should().Equal(41);
-        QueryPlanner.RecipeReuses.Should().BeGreaterThan(reuses);
-        BoundQueryInvocation<int>.GetPlan(repeated).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(firstInvocation));
+        repeatedCommand.Prep!.Analysis.Should().NotBeNull("the compatible command prepares its standard IR");
+        BoundQueryInvocation<int>.GetPlan(repeated).Should().BeSameAs(BoundQueryInvocation<int>.GetPlan(firstInvocation),
+            "the compatible convention is served by the first published holder");
     }
 
     [Theory]
@@ -55,7 +57,7 @@ public sealed partial class SqliteSharedPlanBindingTests
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        convention.IsAlive.Should().BeFalse("neither the normalized key nor the raw recipe may retain a caller's naming convention");
+        convention.IsAlive.Should().BeFalse("the published plan must not retain a caller's naming convention");
         QueryPlanStore.Values.Should().Contain(holder);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -74,11 +76,12 @@ public sealed partial class SqliteSharedPlanBindingTests
             {
                 using var otherConnection = OpenNamingConnection();
                 using var other = CreateNamingContext(otherConnection, convention);
-                var reuses = QueryPlanner.RecipeReuses;
-                var warm = other.GetPreparedQueryCommand(NamingQuery(other), false, true, token);
+                var warmCommand = NamingQuery(other);
+                var warm = other.GetPreparedQueryCommand(warmCommand, false, true, token);
                 warm.ToList(other).Should().Equal(99);
-                QueryPlanner.RecipeReuses.Should().Be(reuses + 1);
-                BoundQueryInvocation<int>.GetPlan(warm).Should().BeSameAs(holder);
+                warmCommand.Prep!.Analysis.Should().NotBeNull();
+                BoundQueryInvocation<int>.GetPlan(warm).Should().BeSameAs(holder,
+                    "the warm call reuses the published holder while preparing its own command");
             }
             return (new WeakReference(convention), holder);
         }

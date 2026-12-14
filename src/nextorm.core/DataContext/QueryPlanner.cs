@@ -32,43 +32,40 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     private readonly ILogger? _queryFilterLogger;
     private readonly Func<CteMutation, SqlBuildContext, string> _renderMutationBody;
 
-    // D201-3 recipe diagnostics: how many pre-preparation candidates were published after a successful
-    // cacheable Set, how many fresh commands actually reused one (staged apply passed validation), and
-    // how many eligible probes were rejected (ineligible graph or staged-key/owner mismatch).
+    // OBSOLETE pre-IR recipe diagnostics: the raw probe/recipe bypass (including its raw-store
+    // publication) was removed, so these counters are never incremented. The fields and the
+    // Recipe* properties below are retained only so existing diagnostic readers keep compiling;
+    // they always read 0. Do not add increments back without restoring a real producer.
     private static int _recipePublishes;
     private static int _recipeReuses;
     private static int _recipeRejections;
     private static int _recipeApplyMismatches;
 
-    // Prepared-IR slot binding coverage: hits whose current closures came from the probe handles, and
-    // hits that carried a binder but could not use the probe buffer (superseded probe, another thread).
-    // A rejected hit is not reused; the caller builds an execution-local command instead.
+    // Count actual slot binds and rejected parameter layouts.
     private static int _preparedSlotBinds;
     private static int _preparedSlotRejects;
 
-    /// <summary>Number of published pre-preparation recipe candidates. Diagnostic only.</summary>
+    /// <summary>Obsolete: pre-IR recipe publication was removed; never incremented, retained for compilation. Diagnostic only.</summary>
     internal static int RecipePublishes => Volatile.Read(ref _recipePublishes);
 
-    /// <summary>Number of fresh commands that reused a recipe candidate. Diagnostic only.</summary>
+    /// <summary>Obsolete: pre-IR recipe reuse was removed; never incremented, retained for compilation. Diagnostic only.</summary>
     internal static int RecipeReuses => Volatile.Read(ref _recipeReuses);
 
-    /// <summary>Number of eligible probes rejected (ineligible graph or staged mismatch). Diagnostic only.</summary>
+    /// <summary>Obsolete: pre-IR recipe probing was removed; never incremented, retained for compilation. Diagnostic only.</summary>
     internal static int RecipeRejections => Volatile.Read(ref _recipeRejections);
 
-    /// <summary>Number of staged applies rejected by the normalized-key/owner validation. Diagnostic only.</summary>
+    /// <summary>Obsolete: staged recipe applies were removed; never incremented, retained for compilation. Diagnostic only.</summary>
     internal static int RecipeApplyMismatches => Volatile.Read(ref _recipeApplyMismatches);
 
-    /// <summary>Number of prepared-IR hits bound from the probe's live capture handles. Diagnostic only.</summary>
+    /// <summary>Number of hits bound from the live command's capture slots.</summary>
     internal static int PreparedSlotBinds => Volatile.Read(ref _preparedSlotBinds);
 
     /// <summary>
-    /// Number of prepared-IR hits that carried a binder but could not read this thread's probe buffer
-    /// (a superseded probe or another thread). The invocation then runs an execution-local command
-    /// instead of reusing the plan. Diagnostic only.
+    /// Number of candidate layouts that could not bind this invocation.
     /// </summary>
     internal static int PreparedSlotRejects => Volatile.Read(ref _preparedSlotRejects);
 
-    /// <summary>Resets the planner's cached-path diagnostic counters to zero. Test seam.</summary>
+    /// <summary>Resets the planner's cached-path diagnostic counters to zero. Test seam. The obsolete Recipe* counters are reset for compatibility; the removed native-route counters are no longer reset here.</summary>
     internal static void ResetCounters()
     {
         Volatile.Write(ref _recipePublishes, 0);
@@ -77,7 +74,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         Volatile.Write(ref _recipeApplyMismatches, 0);
         Volatile.Write(ref _preparedSlotBinds, 0);
         Volatile.Write(ref _preparedSlotRejects, 0);
-        QueryPlanStore.ResetNativeCounters();
     }
 
     internal QueryPlanner(
@@ -125,28 +121,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     private static bool CanRetainPlanSeed(Parameter parameter)
         => parameter.Stable && PreparedCommandFactory.IsShareableSeedValue(parameter.Value);
 
-    /// <summary>
-    /// Whether a plan that needs parameter refresh may join the raw recipe store: only when the raw
-    /// shape carries a captured-closure identity and every refreshed parameter is a captured member.
-    /// A hit on the same closure instance reads the live members and binds their current values, so the
-    /// statement can be reused. A parameter with no captured source (an ambient/static read) has no
-    /// identity key, so such a plan keeps the ordinary route exactly as before.
-    /// </summary>
-    private static bool CanPublishCapturedRecipe(QueryCommand.RawShape shape, List<Parameter>? parameters)
-    {
-        if (shape.Closures is not { Length: > 0 } || parameters is null)
-            return false;
-
-        for (var i = 0; i < parameters.Count; i++)
-        {
-            var parameter = parameters[i];
-            if (IsRuntimeParam(parameter.Name) || CanRetainPlanSeed(parameter)) continue;
-            if (parameter.CapturedKey is null) return false;
-        }
-
-        return true;
-    }
-
     // Renders a standalone SELECT (the source of an INSERT ... SELECT) to SQL plus its parameters, and
     // hoists any CTE the source declares out of the SELECT. A data-modifying CTE must sit at the top
     // level of the statement, so the caller places WithSql before "insert into"; a plain read CTE is
@@ -170,8 +144,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!source.IsPrepared)
             source.PrepareCommand(false, CancellationToken.None);
 
-        // The statement source renders the same canonical CTE root the identity writer serialises.
-        var ir = QueryIrCommand.Capture(source);
+        var analysis = source.EnsureAnalysis();
+        using var values = CapturedValueCache.Enter(new CapturedValueCache(analysis));
+        ref readonly var ir = ref analysis.Roots;
 
         if (DataContext.DisallowRawSql && _context is DataContext context && source.ContainsRawSql(includeUnmappedSqlSources: true))
             context.CheckRawSqlAllowed();
@@ -232,13 +207,87 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         return (withSql, sql!, @params, maxRecursionStmt);
     }
 
+    // Batch-read plain-projection eligibility, inlined from the removed native route's
+    // plain-projection predicate so DescribeBatchRead keeps exactly the same gate without
+    // referencing the native route. Sorting, joins, set operations, paging and CTE presence
+    // are gated here; the shared core gates the remaining command state.
+    private static bool IsPlainBatchReadProjection(QueryCommand command, bool preparedBatchRead, bool allowDeferredBatchSource)
+        => command.Joins is not { Length: > 0 }
+            && command.Sorting is not { Length: > 0 }
+            && command.Paging.Limit == 0
+            && command.Paging.Offset == 0
+            && !command.Paging.HasWithTies
+            && command.Ctes is not { Count: > 0 }
+            && command.UnionType == UnionType.None
+            && HasPlainBatchReadProjectionCore(command, preparedBatchRead, allowDeferredBatchSource);
+
+    private static bool HasPlainBatchReadProjectionCore(QueryCommand command, bool preparedBatchRead, bool allowDeferredBatchSource)
+        => command.ProjectionExpression is not null
+            && (command.EntityType ?? LambdaParameterReader.FirstType(command.ProjectionExpression)) is not null
+            && !command.IsDistinct
+            && !command.Final
+            && command.SampleRatio is null
+            && command.SampleOffset == 0
+            && !command.GroupByWithTotals
+            && command.GroupingType == GroupingType.None
+            && command.GroupingSets is not { Count: > 0 }
+            && command.Settings is not { Count: > 0 }
+            && command.Hints is null
+            && command.Tag is null
+            && command.TableHints is null
+            && command.IndexHints is null
+            && command.TablesInScopeHints is null
+            && command.LimitBy is null
+            && command.DistinctOn is null
+            && command.TableSample is null
+            && command.Temporal is null
+            && command.RowLock is null
+            && command.SourceLockClause is null
+            && command.Having is null
+            && command.PreWhere is null
+            && command.ArrayJoins is not { Length: > 0 }
+            && command.Windows is not { Count: > 0 }
+            && command.NavigationPaths is null or { Count: 0 }
+            && !command.PerParentPaging
+            && !command.PerParentPagingEmbedded
+            && !command.HasPerParentEagerTopN
+            && !command.DocumentMode
+            && !command.IgnoreColumns
+            && !command.SingleRow
+            && (!command.OneColumn || preparedBatchRead)
+            && !command.DefaultOnEmpty
+            && !command.SingleScalar
+            && !command.IdentitySlotAliases
+            && command.EagerLoadMode is null
+            && command.PerParentPartition is null
+            && command.CollectionSlotShape.IsEmpty
+            && command.EagerLoadShape.IsEmpty
+            && command.CollectionSlotCarrier is null
+            && command.ComponentsState.IsEmpty
+            && command.QuoteIdentifiers is null
+            && command.NamingConvention is null
+            && command.KeywordCase is null
+            && command.CommandTimeout is null
+            && IsPlainBatchReadSource(command.From, allowDeferredBatchSource);
+
+    // Whether a source is a plain table/CTE-name source (inlined with the predicate above).
+    private static bool IsPlainBatchReadSource(FromExpression? from, bool allowDeferredBatchSource)
+        => from is null
+            || (from.SubQuery is null
+                && from.ColumnShape is null
+                && from.Pivot is null
+                && from.XmlNodes is null
+                && from.RawSqlSource is null
+                && (from.TemporarySource is null || allowDeferredBatchSource)
+                && from.TableFunction is null
+                && from.TableExpressionOverride is null);
+
     internal BatchTemplateCache.Key? DescribeBatchRead(QueryCommand source,
         IReadOnlyDictionary<string, (QueryCommand? Definition, bool TableVariable)>? batchProducers)
     {
         if (_metadataProvider is not DefaultEntityMetadataProvider || _scopeResolver is not DefaultEntityVariantResolver
             || source is not { Cache: true, MappingVariant: { Key: null }, CustomData: null, GroupBy: null }
-            || !NativeProjectionRoute.IsPlainProjection(source, preparedBatchRead: source.IsPrepared,
-                allowDeferredBatchSource: batchProducers is not null)
+            || !IsPlainBatchReadProjection(source, source.IsPrepared, batchProducers is not null)
             || source.ProjectionExpression is not { Parameters.Count: 1 } projection
             || source.Condition is not (null or LambdaExpression)
             || QueryCommand.HasApplicableFiltersInCommandGraph(source, _context))
@@ -309,48 +358,60 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             return null;
         }
 
-        // Use exact identity for provider-dependent behavior, never a hash alone. The stamps
-        // are detached tokens; the static cache doesn't own the objects from which they came.
+        // Use exact prepared identity for provider-dependent behavior, never a hash alone. The
+        // stamps are detached tokens; the static cache doesn't own the objects from which they
+        // came. The context type keeps the old ShapeHeader partition the prepared shape lacks.
         var settings = new BatchTemplateCache.Settings(
             BatchTemplateCache.Stamp(_dialect()), BatchTemplateCache.Stamp(metadata),
             source.ResolvedNamingConvention is not null, from.Table, from.Schema,
-            from.IsAutoMapped, source.ResolvedQuoteIdentifiers, source.ResolvedKeywordCase);
-        var shape = ShapeIdentity.TryCreate(new ShapeHeader(entityType, source.ResultType, _contextType, 0),
-            condition, null, projection);
-        return shape is null ? null : new BatchTemplateCache.Key(settings, shape);
+            from.IsAutoMapped, source.ResolvedQuoteIdentifiers, source.ResolvedKeywordCase,
+            ContextType: _contextType);
+        var analysis = source.EnsureAnalysis();
+        return analysis.Shape is { } shape ? new BatchTemplateCache.Key(settings, shape) : null;
     }
 
     internal BatchStatement? TryRenderBatchRead(QueryCommand source, DefaultParameterProvider provider, string prefix, BatchTemplateCache.EntryKey key, out bool hit)
     {
         hit = false;
         var dialect = _dialect();
+
+        // A template identity is a prepared shape, so the command must be prepared before any hit
+        // is considered; the prepared analysis then supplies the slots a hit binds without rendering.
+        if (!source.IsPrepared)
+            source.PrepareCommand(false, CancellationToken.None);
+
         if (BatchTemplateCache.TryGet(key, out var template))
         {
-            if (template.SlotCount == 0)
+            // Every hit, including a zero-slot one, is validated against the current prepared
+            // analysis: the exact packed shape must still match the key. A rejection renders
+            // the step through the ordinary path and does not advance the shared provider.
+            var currentAnalysis = source.EnsureAnalysis();
+            if (currentAnalysis.Shape is not { } currentShape || key.Step.PackedShape is not { } currentPacked
+                || !currentShape.Matches(currentPacked))
             {
-                hit = true;
-                return new BatchStatement(template.Format(dialect, []), []);
+                return null;
             }
 
-            // Probe with a private sequence cursor: a rejected shape must not shift names in this
-            // step or any of its siblings. ParamMode evaluates the live expressions without SQL.
-            var cursor = new DefaultParameterProvider { Position = provider.Position };
-            var (_, _, parameters, _) = RenderSource(source, cursor, null, parameterNamePrefix: prefix, paramMode: true);
-            if (template.Matches(parameters, prefix, provider.Position))
+            // Bind from the prepared analysis only: every template slot must read from a live
+            // capture handle, validated before any value is read. Capture slots allocate no
+            // generated names, so a hit (including a zero-slot one) leaves the provider cursor
+            // untouched. Any failure rejects the hit (the caller renders the step itself).
+            if (template.TryBind(currentAnalysis.Captures, currentAnalysis.Handles, prefix) is not { } parameters)
             {
-                provider.Position = cursor.Position;
-                hit = true;
-                return new BatchStatement(template.Format(dialect, parameters), parameters);
+                return null;
             }
 
-            return null;
+            hit = true;
+            return new BatchStatement(template.Format(dialect, parameters), parameters);
         }
 
         var position = provider.Position;
         var capture = new SqlParameterTemplateCapture();
         var (_, sql, bindings, _) = RenderSource(source, provider, null, parameterNamePrefix: prefix, capture: capture);
-        if (capture.Finalize(sql, bindings) is { } occurrences
-            && BatchTemplateCache.Template.TryCreate(occurrences, bindings, key.Step.Shape, prefix, position) is { } candidate)
+        var missAnalysis = source.EnsureAnalysis();
+        if (missAnalysis.Shape is { } missShape && key.Step.PackedShape is { } missPacked && missShape.Matches(missPacked)
+            && capture.Finalize(sql, bindings) is { } occurrences
+            && BatchTemplateCache.Template.TryCreate(occurrences, bindings, missAnalysis.Captures, prefix, position) is { } candidate)
         {
             BatchTemplateCache.Set(key, candidate);
         }
@@ -376,10 +437,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         if (!command.IsPrepared)
             command.PrepareCommand(false, CancellationToken.None);
 
-        // The DML predicate renders the same canonical WHERE root the query identity writer serialises:
-        // the view is captured after preparation and consumed by the core below (issue #459, phase 4b.6).
+        var analysis = command.EnsureAnalysis();
+        using var values = CapturedValueCache.Enter(new CapturedValueCache(analysis));
         return RenderPredicateCore(command, parameterProvider, parameters, parameterNamePrefix, lowering,
-            paramMode, capture, qualifyTarget, QueryIrCommand.Capture(command));
+            paramMode, capture, qualifyTarget, in analysis.Roots);
     }
 
     internal (string Sql, List<Parameter> Parameters) RenderPredicateCore(QueryCommand command, IParameterProvider? parameterProvider,
@@ -795,7 +856,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         // The joined mutation renders the same canonical source/join/WHERE roots the identity writer
         // serialises: one capture feeds both the WITH clause and the joined statement body.
-        var ir = QueryIrCommand.Capture(source);
+        var analysis = source.EnsureAnalysis();
+        using var values = CapturedValueCache.Enter(new CapturedValueCache(analysis));
+        ref readonly var ir = ref analysis.Roots;
 
         var ctx = new SqlBuildContext
         {
@@ -855,7 +918,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         // The joined mutation renders the same canonical source/join/WHERE roots the identity writer
         // serialises: one capture feeds both the WITH clause and the joined statement body.
-        var ir = QueryIrCommand.Capture(source);
+        var analysis = source.EnsureAnalysis();
+        using var values = CapturedValueCache.Enter(new CapturedValueCache(analysis));
+        ref readonly var ir = ref analysis.Roots;
 
         var ctx = new SqlBuildContext
         {
@@ -909,13 +974,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         // unfiltered statement instead. A context with no imported-filter expectations is untouched.
         QueryFilterExpectations.EnsureExpectedFiltersPresent(_context);
 
-        // The render-local captured-value cache (or null for a path that keeps the existing evaluation).
-        // Enter/restore makes the scope correct under a nested render triggered by a captured getter.
-        // A plain no-cache render with no active outer cache takes the default no-op scope, so the cold
-        // path pays only a null check.
-        using var capturedScope = capturedValues is not null || CapturedValueCache.Current is not null
-            ? CapturedValueCache.Enter(capturedValues)
-            : default;
+        // Restore the previous invocation if a captured getter executes another query.
+        using var capturedScope = CapturedValueCache.Enter(capturedValues);
 
         using var activity = paramMode ? null : QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
         using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.SqlRender);
@@ -1059,9 +1119,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         QueryPlan? queryPlan = null;
         IDbCommandHolder? planCache = null;
-        // Whether the lookup reused this command's memoized plan key. Such a key was probed by an
-        // earlier invocation, so a hit that needs invocation values must re-probe the closures.
-        var memoizedPlanKey = false;
 
         var ext = queryCommand.CustomData as RawSqlOverride;
 
@@ -1070,182 +1127,13 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         var dynamicAccessEnabled = _context is DataContext { HasEntityAccessPolicy: true };
         var entityAccessEnabled = DataContext.StaticEntityAccessPolicies is { Length: > 0 } || dynamicAccessEnabled;
 
-        // D201-3 pre-preparation reuse. Verify the fresh descriptor before applying any stored state:
-        // a normalized key built after applying the owner's fields cannot prove they belonged to the caller.
-        // Anything whose raw graph cannot be proved keeps its ordinary route, and the shared terminal command is excluded
-        // by ACTUAL INSTANCE identity of the context's QueryCache.AnyCommand — never by IsPrepared,
-        // TResult or command shape.
-        QueryCommand.RawShape? recipeShape = null;
-        // The verified raw candidate whose prepared state this invocation adopted. Its invocation
-        // binder can fill the values from the probe's closure handles instead of re-walking the staged
-        // prepared expressions, but only while the normalized lookup selects the same holder.
-        QueryPlanStore.RawCandidate? rawHit = null;
-        if (!queryCommand.IsPrepared
-            && !queryCommand.HasEverPrepared
-            && queryCommand.Cache
-            && storeInCache
-            && ext is null
-            && !streamingRowsRequested
-            && !queryCommand.HasDataModifyingCte
-            && !queryCommand.HasTemporarySource()
-            && !IsSharedAnyCommand(queryCommand)
-            // The value-free raw fingerprint describes the command graph, not the mapping variant: a
-            // recipe prepared for one shard would be adopted by a command targeting another shard and
-            // would render the wrong table. Scope-keyed plans keep the ordinary (normalized key) route.
-            && queryCommand.MappingVariant == MappingVariant.Default)
-        {
-            // A global/builder query filter is injected only during preparation and is absent from the
-            // value-free raw shape, so a fresh command whose raw graph resolves ANY applicable filter for
-            // the live context could otherwise adopt a predicate prepared under a different context (a
-            // permissive-to-restrictive transfer leaks rows; the reverse drops the filter). Such a graph is
-            // ineligible: skip the whole raw path and take the ordinary preparation route. Metadata-only —
-            // no user filter function is invoked for the probe.
-            // The probe runs into the single reusable thread-static view, flat commands only (no
-            // descriptor allocation, no clause array clones; nested graphs keep the owned capture).
-            // The lease spans the whole probe decision below and is released — with a full field
-            // reset — from a finally, so the view never retains a closure or context between probes.
-            QueryCommand.RawShape? probeView = null;
-            // A typed source with a column shape cannot pass the plain-source gate. Avoid
-            // scanning its declaration graph for raw reuse; ordinary preparation still validates it.
-            if (queryCommand.From?.ColumnShape is null
-                && !QueryCommand.HasApplicableFiltersInCommandGraph(queryCommand, queryCommand.DataContext))
-            {
-                using var key = QueryActivities.Source.StartActivity(QueryActivities.CacheKey);
-                using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey);
-                probeView = QueryCommand.CaptureRawShapeViewForProbe(queryCommand, out var viewAttempted);
-                // Nested graphs (union/CTE/components), reentrant probes while a view is leased, and
-                // commands outside the plain guards keep the original owned capture route. A widened
-                // view shape (flat join, ordering/paging, simple grouping) leases the view but only a
-                // closure-free probe may serve directly; a captured one falls back to the staged route
-                // below, exactly as before. When the view capture was attempted and returned null,
-                // ineligibility is already proven by that walk — do not repeat it through the owned
-                // capture.
-                if (probeView is null && !viewAttempted)
-                    recipeShape = QueryCommand.CaptureRawShapeForProbe(queryCommand);
-            }
-
-            QueryPlanStore.RawCandidate? rawCandidate = null;
-            bool rawFound = false;
-            if (probeView is not null)
-            {
-                // The whole probe decision — bucket lookup, direct eligibility (including the
-                // ContainsRawSql walk) and any direct bind — runs inside the view lease; the finally
-                // releases and resets the view on every path, exceptional ones included. On a miss
-                // or a staged fallback the borrowed view is converted to the owned descriptor inside
-                // the lease, before preparation can mutate the borrowed arrays in place.
-                try
-                {
-                    rawFound = ProbeRaw(probeView, out rawCandidate);
-                    if (rawFound && rawCandidate is not null && DirectHolder(rawCandidate) is { } direct)
-                    {
-                        // Direct hits need no prepared state on the caller. A type-keyed
-                        // receiver is usable only through its proven, single-field binder.
-                        object?[]? values = null;
-                        var reuse = rawCandidate.Shape.IsDirectlyReusable && !direct.NeedsParamRefresh
-                            && (!probeView.DirectClosureFreeOnly || probeView.Closures is not { Length: > 0 });
-                        if (probeView.StructuralClosureMarkers && direct.NeedsParamRefresh
-                            && rawCandidate.Binder is { HandleCount: 1 } binder
-                            && probeView.Handles is { Length: 1 } handles)
-                        {
-                            values = new object?[direct.DbCommandParams.Count];
-                            reuse = binder.TryBind(handles, values, queryCommand);
-                        }
-                        if (reuse)
-                        {
-                            if (createEnumerator && !direct.StreamingEnabled)
-                                direct.EnableStreaming();
-                            queryCommand.PendingRawSourceFilterSkips = null;
-                            Interlocked.Increment(ref _recipeReuses);
-                            return Complete(BoundQueryInvocation<TRow>.Create(direct, values, null), QueryPreparationOutcome.Hit);
-                        }
-                    }
-
-                    // A structural candidate must never be staged onto another receiver.
-                    if (probeView.StructuralClosureMarkers)
-                        rawFound = false;
-                    // A warm hit transfers the view itself when it borrows nothing; a cold miss
-                    // keeps the cloning conversion, so publication and slot reuse stay unchanged.
-                    recipeShape = rawFound
-                        ? probeView.TryTakeOwnership() ?? probeView.ToOwnedProbeShape()
-                        : probeView.ToOwnedProbeShape();
-                }
-                finally
-                {
-                    QueryCommand.ReleaseRawShapeView();
-                    QueryCommand.RawShape.InvalidateProbeBuffer();
-                }
-            }
-            else if (recipeShape is not null)
-            {
-                rawFound = ProbeRaw(recipeShape, out rawCandidate);
-
-                // Plain set operations and a single plain CTE (proof on the fresh command, the
-                // probe and the published snapshot) serve the holder directly; the matched probe
-                // tree then recycles. Everything else keeps the staged route.
-                var serveDirectly = rawFound && rawCandidate is not null
-                    && ((NativeProjectionRoute.IsPlainSetOperation(queryCommand)
-                            && rawCandidate.Shape.IsDirectlyReusableSetOperation)
-                        || (NativeProjectionRoute.IsPlainSingleCteProjection(queryCommand)
-                            && recipeShape.IsDirectlyReusableSingleCte
-                            && rawCandidate.Shape.IsDirectlyReusableSingleCte));
-                if (serveDirectly && DirectHolder(rawCandidate!) is { NeedsParamRefresh: false } direct)
-                {
-                    if (createEnumerator && !direct.StreamingEnabled)
-                        direct.EnableStreaming();
-                    queryCommand.PendingRawSourceFilterSkips = null;
-                    Interlocked.Increment(ref _recipeReuses);
-                    // Restore independently owned nested prepared bodies only; the outer command
-                    // stays unprepared on a direct hit. Before the owned probe tree recycles.
-                    queryCommand.RestoreNestedPreparedBodiesFrom(rawCandidate!.Recipe, rawCandidate.Shape);
-                    QueryCommand.RawShape.RecycleOwnedProbeShape(recipeShape);
-                    return Complete(BoundQueryInvocation<TRow>.Create(direct, null, null), QueryPreparationOutcome.Hit);
-                }
-            }
-
-            if (probeView is null && recipeShape is null)
-            {
-                Interlocked.Increment(ref _recipeRejections);
-            }
-            else if (rawFound && rawCandidate!.Plan.RequiresWeakOwner)
-            {
-                // An opaque descriptor can own a previous invocation. Verify against a private
-                // copy and use only the holder, as a native hit does. Any path that needs live
-                // prepared state to bind parameters or mapping goes through ordinary preparation.
-                if (rawCandidate.Holder is DbPreparedQueryCommand<TRow>
-                    { NeedsParamRefresh: false, RequiresInvocationMapper: false } opaquePlan)
-                {
-                    var staged = queryCommand.Clone();
-                    rawCandidate.ApplyTo(staged);
-                    if (MatchesRawPlan(staged, rawCandidate.Plan)
-                        && opaquePlan.UsesRawSql == staged.ContainsRawSql(includeUnmappedSqlSources: true)
-                        && (!dynamicAccessEnabled || Equals(opaquePlan.AccessRequirements, EntityAccessRequirements.ForQuery(staged))))
-                    {
-                        if (createEnumerator)
-                            opaquePlan.EnableStreaming();
-                        QueryCommand.PreparedShape.ReleaseProbeHandles();
-                        return Complete(opaquePlan, QueryPreparationOutcome.Hit);
-                    }
-                }
-            }
-            else if (rawFound)
-            {
-                // Discard the adoption if the resulting key does not describe the published owner.
-                var rawGraph = queryCommand.CaptureRawGraph();
-                rawCandidate!.ApplyTo(queryCommand);
-                if (MatchesRawPlan(queryCommand, rawCandidate.Plan))
-                    rawHit = rawCandidate;
-                else
-                    queryCommand.DiscardStagedPreparation(rawGraph);
-            }
-        }
-
-        if (!queryCommand.IsPrepared) queryCommand.PrepareCommand(!storeInCache, cancellationToken);
+        // No pre-IR raw/native bypass: every command takes the ordinary preparation route below
+        // (prepare, IR plan-key lookup, then cache hit or miss publication).
+        if (!queryCommand.IsPrepared) queryCommand.PrepareCommand(false, cancellationToken);
         else queryCommand.RefreshInValuesShape();
 
-        // The canonical projection/WHERE roots are captured once, before the cache lookup. The miss
-        // render and the parameter pass consume this same view, so the SQL pipeline never re-reads
-        // the command's clause fields for the migrated forms (issue #459, phase 4b.2).
-        var ir = new QueryIrCommand(queryCommand);
+        var analysis = queryCommand.EnsureAnalysis();
+        ref readonly var ir = ref analysis.Roots;
 
         // CTE preparation establishes the declaration order that is actually rendered.
         var usesRawSql = queryCommand.ContainsRawSql(includeUnmappedSqlSources: true);
@@ -1298,9 +1186,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         List<Parameter>? renderedParameters = null;
         RenderedSqlPlanShape? renderedShape = null;
         object?[]? boundValues = null;
-        // Captured before the lookup: a mismatch path may clear storeInCache after the probe ran.
-        var probeMayRun = queryCommand.Cache && storeInCache;
-        try
         {
             if (queryCommand.Cache && storeInCache)
             {
@@ -1317,7 +1202,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 }
 
                 var planSql = renderedShape?.Factory.CommandText ?? ext?.ManualSql;
-                queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape, metrics, out memoizedPlanKey);
+                queryPlan = queryCommand.GetOrCreatePlanKey(planSql, renderedShape, metrics, analysis);
                 if (!queryPlan.HasPreparedKey)
                 {
                     // An unrepresentable prepared shape (an opaque extension the renderer rejects) has no
@@ -1356,33 +1241,17 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 }
                 else
                 {
-                    // A memoized key was probed by an earlier invocation and its handles were released.
-                    // Re-probe the same command (its prepared roots are unchanged, or the key would not
-                    // be memoized) so the slot binder can read the current closures. This replaces the
-                    // former full parameter re-render on this path.
-                    var probeGeneration = 0;
-                    if (memoizedPlanKey)
-                        _ = QueryCommand.PreparedShape.TryCaptureProbe(queryCommand, out _, out probeGeneration);
-
-                    boundValues = ReadInvocationValues(queryCommand, queryPlan, hit, rawHit, recipeShape, probeGeneration);
+                    boundValues = ReadInvocationValues(queryCommand, analysis, hit);
                 }
 
                 if (boundValues is null)
                 {
                     // The rendered parameter layout disagrees with this candidate. Build an execution-
-                    // local command rather than using stale values or replacing the published recipe.
+                    // local command rather than using stale values or replacing the published plan.
                     planCache = null;
                     storeInCache = false;
                 }
             }
-        }
-        finally
-        {
-            // The probe's live receivers belong to this invocation only. Clearing them here keeps a
-            // caller closure out of the thread-static buffer and invalidates every plan generation
-            // that still references it. A call that could not probe pays nothing.
-            if (probeMayRun)
-                QueryCommand.PreparedShape.ReleaseProbeHandles();
         }
 
         if (planCache is null)
@@ -1523,7 +1392,8 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
             if (publish)
             {
-                var cacheVersion = queryPlan!.GetSqlCacheVersion(out var preparedCaptures);
+                var cacheVersion = queryPlan!.GetSqlCacheVersion();
+                var preparedCaptures = analysis.Captures;
                 // A hit must be able to bind every refreshed value without rendering the statement
                 // again. A plan whose parameters are not provable, or whose capture-backed slots are
                 // missing from the prepared key, is not stored: this invocation keeps its own values
@@ -1547,7 +1417,7 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 // A shape-stable inline membership array has no capture slot but still needs the binder
                 // to rebuild its own provider array on every hit.
                 if (ext is null && needsParamRefresh && renderedShape is null)
-                    compiledQuery.SetPreparedCaptures(preparedCaptures ?? [], @params);
+                    compiledQuery.SetPreparedCaptures(preparedCaptures, @params);
 
                 var (storedKey, holder) = QueryPlanStore.Set(_contextType, cacheVersion, compiledQuery, out var published);
                 if (published)
@@ -1573,35 +1443,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                     if (createEnumerator)
                         compiledQuery.EnableStreaming();
                 }
-
-                // Publication happens ONLY after ordinary preparation succeeded, the normalized key
-                // was constructed and the cacheable holder was stored through Set. Staging must not
-                // supply the first projection's converter; prepare those projections on the live command.
-                // A plan with refreshed parameters needs the captured closure identities for a raw hit
-                // to read the current values. Captured-collection shapes cannot use that shortcut.
-                if (recipeShape is not null
-                    && !convertedProjection
-                    && (!needsParamRefresh || CanPublishCapturedRecipe(recipeShape, @params))
-                    && queryCommand.InValuesShapeHash == 0
-                    && queryCommand.PreWhereShapeHash == 0
-                    && !queryCommand.HasTopLevelInValues
-                    && !queryCommand.HasPreWhereInValues
-                    && !queryCommand.HasUnkeyedTupleInValues
-                    && !queryCommand.HasUnkeyedSqlShape)
-                {
-                    publishStarted = metrics?.Start(QueryPreparationEvents.Publication);
-                    if (QueryPlanStore.SetRaw(
-                            _contextType, storedKey, compiledQuery, recipeShape, queryCommand,
-                            @params, compiledQuery.DbCommandParams))
-                    {
-                        Interlocked.Increment(ref _recipePublishes);
-                        metrics?.Record(QueryPreparationEvents.Publication, null, publishStarted);
-                    }
-                }
             }
 
             return Complete(BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper),
-                queryPlan is null && recipeShape is null ? QueryPreparationOutcome.Bypass : QueryPreparationOutcome.Miss);
+                queryPlan is null ? QueryPreparationOutcome.Bypass : QueryPreparationOutcome.Miss);
         }
         else
         {
@@ -1636,131 +1481,37 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 ? BuildMap<TRow>(queryCommand, compiledQuery.CommandText, streamingRows, boxed, boxedResultType)
                 : null;
 
-            // Past binding and on this normalized hit only, no publication is possible on this
-            // branch (the miss branch above is the sole SetRaw caller), so the fresh owned probe
-            // tree can return to the bounded thread-local pool — nested union/CTE bodies included.
-            // A published shape and the leased probe view are never recycled: the view already
-            // returned through its lease release, and a published snapshot is a distinct object
-            // this probe only matched against.
-            if (recipeShape is not null)
-                QueryCommand.RawShape.RecycleOwnedProbeShape(recipeShape);
             return Complete(BoundQueryInvocation<TRow>.Create(compiledQuery, boundValues, invocationMapper), QueryPreparationOutcome.Hit);
         }
 
         IPreparedQueryCommand<TRow> Complete(IPreparedQueryCommand<TRow> result, QueryPreparationOutcome outcome)
             => metrics is null ? result : metrics.Complete(result, outcome);
 
-        DbPreparedQueryCommand<TRow>? DirectHolder(QueryPlanStore.RawCandidate candidate)
-            => candidate.Holder is DbPreparedQueryCommand<TRow> holder
-                && !cancellationToken.IsCancellationRequested
-                && !entityAccessEnabled && !candidate.Plan.RequiresWeakOwner
-                && !holder.RequiresInvocationMapper && holder.PendingBatch is null
-                && !sequentialAccess && !suppressLobLocator && !queryCommand.HasDeferredBulkCte
-                && _context is not DataContext { UsesContextBoundColumnMapping: true }
-                && holder.UsesRawSql == queryCommand.ContainsRawSql(includeUnmappedSqlSources: true)
-                ? holder : null;
-
-        bool ProbeRaw(QueryCommand.RawShape shape, out QueryPlanStore.RawCandidate? candidate)
-        {
-            var started = metrics?.Start(QueryPreparationEvents.CacheProbe);
-            var found = QueryPlanStore.TryGetRaw(_contextType, shape, queryCommand, out candidate);
-            metrics?.Record(QueryPreparationEvents.CacheProbe, found ? QueryPreparationOutcome.Hit : QueryPreparationOutcome.Miss, started);
-            return found;
-        }
         (string?, List<Parameter>, SqlParameterTemplateCapture?) MakeSelectInternal(in QueryIrCommand ir)
         {
             var @params = new List<Parameter>();
             var aliasProvider = new DefaultAliasProvider();
             var capture = new SqlParameterTemplateCapture();
-            // One cache per render, shared by every clause and nested statement of this render. Only
-            // the cacheable normal route opts in: parameter extraction, a raw override and a no-cache
-            // render keep their existing per-occurrence evaluation.
-            var renderCapturedValues = ext is null && storeInCache && queryCommand.Cache
-                ? new CapturedValueCache()
-                : null;
+            var renderCapturedValues = new CapturedValueCache(analysis);
             var sql = MakeSelect(queryCommand, false, @params, queryCommand, aliasProvider, sequentialAccess, suppressLobLocator, capture, metrics, deferBulkBodyMaterialization, bulkCteSnapshots, renderCapturedValues, in ir);
             return (sql, @params, capture);
         }
-    }
-
-    private static bool MatchesRawPlan(QueryCommand command, QueryPlan recipePlan)
-    {
-        if (recipePlan.MatchesStagedCommand(command))
-        {
-            command.CacheStoredPlanKey(recipePlan, null);
-            Interlocked.Increment(ref _recipeReuses);
-            return true;
-        }
-
-        var stagedKey = command.GetOrCreatePlanKey(null);
-        var matchesStored = recipePlan.Equals(stagedKey);
-        if (matchesStored || stagedKey.Equals(recipePlan))
-        {
-            // The store uses this same direction of comparison. Remember the verified key so
-            // the normalized lookup does not compare the staged expression graph a second time.
-            if (matchesStored && !recipePlan.RequiresWeakOwner && recipePlan.GetHashCode() == stagedKey.GetHashCode())
-                command.CacheStoredPlanKey(recipePlan, null);
-            Interlocked.Increment(ref _recipeReuses);
-            return true;
-        }
-
-        Interlocked.Increment(ref _recipeRejections);
-        Interlocked.Increment(ref _recipeApplyMismatches);
-        return false;
     }
 
     // The statement's placeholder order is authoritative. A count or binding mismatch rejects this
     // candidate for the current invocation without changing the plan.
     private object?[]? ReadInvocationValues<TResult>(
         QueryCommand queryCommand,
-        QueryPlan? queryPlan,
-        DbPreparedQueryCommand<TResult> compiledQuery,
-        QueryPlanStore.RawCandidate? rawHit,
-        QueryCommand.RawShape? probeShape,
-        int probeGeneration)
+        QueryAnalysis analysis,
+        DbPreparedQueryCommand<TResult> compiledQuery)
     {
         var dbCommandParams = compiledQuery.DbCommandParams;
         var values = new object?[dbCommandParams.Count];
 
-        // A verified raw hit binds from the analysis handles directly: the probe carries the live
-        // closures in capture-slot order, so the values are read exactly once without walking the
-        // staged prepared expressions. Any mismatch falls through to the prepared binder.
-        if (rawHit is { Binder: { } binder }
-            && ReferenceEquals(rawHit.Holder, compiledQuery)
-            && probeShape?.Handles is { } handles
-            && binder.TryBind(handles, values, queryCommand))
-        {
-            return values;
-        }
-
-        // The normal route's prepared IR key publishes the same capture slots. A hit reads the current
-        // closures from the probe that proved the key: the fresh probe of a newly constructed key, or
-        // the re-probe of a memoized key (which no longer carries live handles). A superseded probe
-        // (another query on this thread, another thread) rejects here and the invocation runs an
-        // execution-local command instead of reusing the plan.
+        // Receivers belong to the live command, never to the plan shared across callers.
         if (compiledQuery.TryGetParamBinder(out var preparedBinder))
         {
-            if (preparedBinder!.HandleCount == 0)
-            {
-                // No capture slots: fixed values and shape-stable value lists need no probe.
-                if (preparedBinder.TryBind([], values, queryCommand))
-                {
-                    Interlocked.Increment(ref _preparedSlotBinds);
-                    return values;
-                }
-            }
-            else if (probeGeneration != 0)
-            {
-                if (QueryCommand.PreparedShape.TryReadProbeHandles(probeGeneration, preparedBinder.HandleCount, out var freshHandles)
-                    && preparedBinder.TryBind(freshHandles, values, queryCommand))
-                {
-                    Interlocked.Increment(ref _preparedSlotBinds);
-                    return values;
-                }
-            }
-            else if (queryPlan is not null
-                && queryPlan.TryGetProbeHandles(preparedBinder.HandleCount, out var preparedHandles)
-                && preparedBinder.TryBind(preparedHandles, values, queryCommand))
+            if (preparedBinder!.TryBind(analysis.Handles, values, queryCommand))
             {
                 Interlocked.Increment(ref _preparedSlotBinds);
                 return values;
@@ -1783,20 +1534,6 @@ internal sealed partial class QueryPlanner : IQueryPlanner
     public void ResetPreparation(QueryCommand queryCommand)
     {
         //_clearCache = true;
-    }
-
-    // The shared terminal route (Any/AnyAsync/Count/...) reuses ONE command instance per DataContext
-    // (QueryCache.AnyCommand) and mutates it in place via ReplaceCommand between executions. The
-    // recipe must exclude that ACTUAL instance by identity, never by IsPrepared, TResult, command
-    // shape or a guessed ownership flag. The Lazy value is not forced: if the shared command was
-    // never created it cannot be this command.
-    private bool IsSharedAnyCommand(QueryCommand command)
-    {
-        var anyCommand = _context.AnyCommand;
-        if (anyCommand is null || !anyCommand.IsValueCreated)
-            return false;
-
-        return ReferenceEquals(anyCommand.Value, command);
     }
 
     // A table source is immutable, so one instance can be shared by every query (and cached plan)

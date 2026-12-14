@@ -281,6 +281,11 @@ internal static class MemberTranslator
         if (expression is not MemberExpression { Member: PropertyInfo pi })
             return null;
 
+        return ResolveConverter(visitor, pi);
+    }
+
+    internal static ResolvedConverter? ResolveConverter(BaseExpressionVisitor visitor, PropertyInfo pi)
+    {
         IPropertyMetadata? property = null;
         if (pi.DeclaringType is not null && DataContextCache.Metadata.TryGetValue(pi.DeclaringType, out var byDeclaring))
             property = FindProperty(byDeclaring, pi);
@@ -377,7 +382,7 @@ internal static class MemberTranslator
         return FindProperty(entityType, pi)?.Collation is { Length: > 0 } collation ? collation : null;
     }
 
-    private static string? ResolveRangeColumnsMember(BaseExpressionVisitor visitor, MemberInfo member)
+    internal static string? ResolveRangeColumnsMember(BaseExpressionVisitor visitor, MemberInfo member)
     {
         if (member is not PropertyInfo pi || visitor.EntityType is null)
             return null;
@@ -1091,15 +1096,18 @@ internal static class MemberTranslator
     /// </summary>
     /// <returns><see langword="true"/> when the parameter was rendered as the scalar source's column.</returns>
     internal static bool TryVisitScalarSourceParameter(BaseExpressionVisitor visitor, ParameterExpression node)
+        => TryEmitScalarSource(visitor, node.Type);
+
+    internal static bool TryEmitScalarSource(BaseExpressionVisitor visitor, Type type)
     {
-        if (node.Type != visitor.EntityType)
+        if (type != visitor.EntityType)
             return false;
 
         var (index, shape) = visitor.ColumnsProvider.FindQueryCommand(visitor.EntityType, visitor.IncludeNestedSources);
 
         // Only a projection source (a command registered as a column shape) with exactly one readable
         // column whose type is the row type itself can stand for the bare parameter.
-        if (shape?.SelectList is not { Length: 1 } || shape.SelectList[0].PropertyType != node.Type)
+        if (shape?.SelectList is not { Length: 1 } || shape.SelectList[0].PropertyType != type)
             return false;
 
         var name = shape.SelectList[0].PropertyName ?? shape.SelectList[0].OutputName;

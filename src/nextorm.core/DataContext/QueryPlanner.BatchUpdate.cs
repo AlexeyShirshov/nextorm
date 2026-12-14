@@ -33,19 +33,25 @@ internal sealed partial class QueryPlanner
             return null;
         }
 
+        var (key, occurrenceCount, analysis) = description;
         var position = provider.Position;
-        var (key, occurrenceCount) = description;
-        var parameters = new List<Parameter>(occurrenceCount);
         if (BatchTemplateCache.TryGet(key, out var template))
         {
+            // Known generated SET parameters: allocate their names first (exactly as
+            // the miss render does, so the cursor layout is identical), convert each
+            // constant through its property, and bind the WHERE captures from the
+            // prepared analysis. No predicate render runs on a hit.
             var cursor = new DefaultParameterProvider { Position = position };
-            // Eligible SET values are already provider values. Allocate their names before the WHERE.
-            foreach (var assignment in command.Assignments)
+            var generatedNames = new string[command.Assignments.Count];
+            var generatedValues = new object?[command.Assignments.Count];
+            for (var i = 0; i < command.Assignments.Count; i++)
             {
-                parameters.Add(new Parameter(cursor.GetParamName(), assignment.Constant));
+                var assignment = command.Assignments[i];
+                generatedNames[i] = cursor.GetParamName();
+                generatedValues[i] = DurationStorage.ToParameterValue(assignment.Constant, assignment.Property, dialect);
             }
-            RenderPredicate(command.Source, cursor, parameters, prefix, paramMode: true);
-            if (!template.Matches(parameters, prefix, position))
+
+            if (template.TryBind(analysis.Captures, analysis.Handles, prefix, generatedNames, generatedValues) is not { } parameters)
             {
                 return null;
             }
@@ -55,15 +61,16 @@ internal sealed partial class QueryPlanner
             return new BatchStatement(template.Format(dialect, parameters), parameters);
         }
 
+        var parametersOnMiss = new List<Parameter>(occurrenceCount);
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.SqlRender);
         var capture = new SqlParameterTemplateCapture();
         var lowering = MutationParameterLowering.For(dialect, MutationRenderKind.Batch);
-        var (setSql, _) = RenderAssignments(command, provider, parameters, prefix, lowering, capture);
-        var (whereSql, _) = RenderPredicate(command.Source, provider, parameters, prefix, lowering, capture: capture);
-        var (sql, bindings) = SqlMutationBuilder.MakeUpdate(dialect, quoteIdentifiers, naming, command, setSql, parameters, whereSql,
+        var (setSql, _) = RenderAssignments(command, provider, parametersOnMiss, prefix, lowering, capture);
+        var (whereSql, _) = RenderPredicate(command.Source, provider, parametersOnMiss, prefix, lowering, capture: capture);
+        var (sql, bindings) = SqlMutationBuilder.MakeUpdate(dialect, quoteIdentifiers, naming, command, setSql, parametersOnMiss, whereSql,
             provider, keywordCase, MutationRenderKind.Batch, lowering, metadataProvider: _metadataProvider, capture: capture);
         if (capture.Finalize(sql, bindings) is { } occurrences && occurrences.OccurrenceCount == occurrenceCount
-            && BatchTemplateCache.Template.TryCreate(occurrences, bindings, key.Step.Shape, prefix, position) is { } candidate)
+            && BatchTemplateCache.Template.TryCreate(occurrences, bindings, analysis.Captures, prefix, position, command.Assignments.Count) is { } candidate)
         {
             BatchTemplateCache.Set(key, candidate);
         }
@@ -71,7 +78,7 @@ internal sealed partial class QueryPlanner
         return new BatchStatement(sql, bindings);
     }
 
-    private (BatchTemplateCache.EntryKey Key, int OccurrenceCount)? DescribeBatchUpdate(
+    private (BatchTemplateCache.EntryKey Key, int OccurrenceCount, QueryAnalysis Analysis)? DescribeBatchUpdate(
         UpdateCommand command, ISqlDialect dialect, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
     {
         var assignments = command.Assignments;
@@ -82,27 +89,35 @@ internal sealed partial class QueryPlanner
             return null;
         }
 
-        // Append the ordered SET layout, not the assigned values, to the predicate's shape.
-        var offset = predicate.Shape.Tokens.Length;
-        var tokens = new ShapeToken[offset + assignments.Count];
-        predicate.Shape.Tokens.CopyTo(tokens, 0);
-        var hash = new HashCode();
-        hash.Add(predicate.Shape.Hash);
-        for (var i = 0; i < assignments.Count; i++)
+        // Append the ordered SET layout, not the assigned values, after the
+        // predicate's packed child: per assignment its constant type, column name
+        // and auto-mapped flag, in assignment order.
+        PackedShapeTokens packed;
+        var writer = ShapeTokenWriter.RentAnalysis();
+        try
         {
-            var assignment = assignments[i];
-            var property = assignment.Property;
-            var token = new ShapeToken(ShapeTokenKind.Literal, assignment.Constant!.GetType(),
-                property.ColumnName, property.IsColumnNameAuto ? 1 : 0);
-            tokens[offset + i] = token;
-            hash.Add(token);
+            writer.AddObject(predicate.Packed);
+            for (var i = 0; i < assignments.Count; i++)
+            {
+                var assignment = assignments[i];
+                var property = assignment.Property;
+                writer.AddType(assignment.Constant!.GetType());
+                writer.AddText(property.ColumnName);
+                writer.AddBool(property.IsColumnNameAuto);
+            }
+
+            packed = writer.ToPacked();
+        }
+        finally
+        {
+            writer.ReturnAnalysis();
         }
 
         var settings = new BatchTemplateCache.Settings(BatchTemplateCache.Stamp(dialect), predicate.Metadata,
-            naming is not null, command.TableName, command.TableSchema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Update);
-        var shape = new ShapeKey(predicate.Shape.Header, tokens, predicate.Shape.Captures, hash.ToHashCode());
-        var key = new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, shape), null, 0);
-        return (key, assignments.Count + predicate.Occurrences);
+            naming is not null, command.TableName, command.TableSchema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Update,
+            ContextType: _contextType);
+        var key = new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, packed), null, 0);
+        return (key, assignments.Count + predicate.Occurrences, predicate.Analysis);
     }
 
     private static bool HasDirectBatchUpdateAssignments(IReadOnlyList<UpdateAssignment> assignments)

@@ -11,7 +11,9 @@ namespace NextORM.Extensions.Tests;
 
 /// <summary>
 /// Serialized with the other plan-cache hit assertions: a concurrent <c>PurgeQueryCache</c> on another
-/// xunit thread evicts a raw plan this thread just stored (see <see cref="QueryPlanCacheCollection"/>).
+/// xunit thread evicts a cached plan this thread just stored (see <see cref="QueryPlanCacheCollection"/>).
+/// There is no raw-recipe bypass: every fresh command is prepared (and inferred) exactly once, and its
+/// prepared IR is then matched to the retained cached plan.
 /// </summary>
 [Collection("Query plan cache")]
 public class D362CacheLifecycleBTests
@@ -115,17 +117,34 @@ public class D362CacheLifecycleBTests
         cmd.Cache.Should().Be(before);
     }
 
-    // 3. raw-cache hit: prepare twice yields identical SQL (no re-inference needed)
+    // 3. Same command: repeating preparation of the already-prepared command does not analyze it again
+    //    and yields the identical SQL from the same retained plan. An explicit ResetPreparation discards
+    //    that prepared state, so the next preparation of the same command analyzes it exactly once more.
     [Fact]
     public void RawCacheHit_IdenticalSql()
     {
         using var ctx = new SqliteDataContext("Data Source=:memory:", new DataContextBuilder());
+        SelectGroupDiagnostics.Reset();
         var e = ctx.From<E>();
         var cmd = SelectGroupExtensions.SelectGroup(e, (Expression<Func<E, long>>)(x => x.Id));
-        var sql1 = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
+
+        var firstPlan = Prepare(ctx, cmd);
+        var sql1 = Normalize(firstPlan.SqlStmt ?? string.Empty);
+        cmd.IsPrepared.Should().BeTrue("the fresh command prepares once");
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1, "one analysis for the one preparation of this command");
+
+        var repeatedPlan = Prepare(ctx, cmd);
+        repeatedPlan.Should().BeSameAs(firstPlan, "the same prepared command keeps serving its retained plan");
+        Normalize(repeatedPlan.SqlStmt ?? string.Empty).Should().Be(sql1);
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1,
+            "repeating the same command must not analyze it a second time");
+
         cmd.ResetPreparation();
+        cmd.IsPrepared.Should().BeFalse("ResetPreparation discards the prepared state");
         var sql2 = Normalize(Prepare(ctx, cmd).SqlStmt ?? string.Empty);
         sql1.Should().Be(sql2);
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "after ResetPreparation the same command is analyzed exactly once more");
     }
 
     private sealed class GrpRow
@@ -157,10 +176,9 @@ public class D362CacheLifecycleBTests
         return (connection, ctx);
     }
 
-    // 4. AC6 zero-inference proof: a confirmed warm raw-recipe hit runs the inference visitor once on the
-    //    cold preparation and zero times on the second, execution-verified command. The fixture is
-    //    closure-free, which is exactly what the raw-recipe path requires (a captured value makes the raw
-    //    shape ineligible by design: QueryCommand.QueryPreparer.HasCapturedValue).
+    // 4. Every fresh command prepares (and infers) exactly once; its prepared IR is then matched to the
+    //    retained cached plan. There is no raw-recipe bypass that would skip preparation on the second
+    //    command, so inference runs once per fresh command while both commands share one plan and SQL.
     [Fact]
     public void SelectGroup_WarmRawHit_RunsInferenceOnce()
     {
@@ -169,10 +187,14 @@ public class D362CacheLifecycleBTests
         using var ctxScope = ctx;
         SelectGroupDiagnostics.Reset();
 
-        var cold = ctx.From<Grp>()
-            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() })
-            .ToList();
+        var coldCmd = ctx.From<Grp>()
+            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() });
+        coldCmd.PrepareCommand(CancellationToken.None);
+        coldCmd.IsPrepared.Should().BeTrue("the fresh cold command prepares once");
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1, "the cold preparation runs the inference once");
+        var coldPrepared = ctx.GetPreparedQueryCommand(coldCmd, false, true, CancellationToken.None);
+        var coldPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(coldPrepared);
+        var cold = ctx.ToList(coldPrepared);
         cold.Should().BeEquivalentTo(new[]
         {
             new { Category = (string?)"a", Total = 2 },
@@ -180,12 +202,24 @@ public class D362CacheLifecycleBTests
             new { Category = (string?)null, Total = 1 },
         });
 
-        var warm = ctx.From<Grp>()
-            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() })
-            .ToList();
+        var warmCmd = ctx.From<Grp>()
+            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() });
+        warmCmd.PrepareCommand(CancellationToken.None);
+        warmCmd.IsPrepared.Should().BeTrue(
+            "the second fresh command also prepares once; no raw bypass leaves it unprepared");
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(
-            1, "a confirmed raw-cache hit must run the inference visitor zero times");
+            2, "exactly one inference run per fresh command (cold 1 + warm 1)");
+        var warmPrepared = ctx.GetPreparedQueryCommand(warmCmd, false, true, CancellationToken.None);
+        var warmPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(warmPrepared);
+        warmPlan.Should().BeSameAs(coldPlan, "equivalent prepared IR matches the same retained plan");
+        Normalize(warmPlan.SqlStmt!).Should().Be(Normalize(coldPlan.SqlStmt!),
+            "the shared plan renders identical SQL for both commands");
+        var warm = ctx.ToList(warmPrepared);
         warm.Should().BeEquivalentTo(cold);
+
+        _ = ctx.GetPreparedQueryCommand(warmCmd, false, true, CancellationToken.None);
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "repeating the same prepared command must not analyze it again");
     }
 
     [Fact]
@@ -196,30 +230,47 @@ public class D362CacheLifecycleBTests
         using var ctxScope = ctx;
         SelectGroupDiagnostics.Reset();
 
-        var cold = ctx.From<Grp>()
+        var coldCmd = ctx.From<Grp>()
             .SelectGroupHaving(
                 x => new { x.Category, Total = SqlFunctions.Sql.count() },
-                r => r.Category != null)
-            .ToList();
+                r => r.Category != null);
+        coldCmd.PrepareCommand(CancellationToken.None);
+        coldCmd.IsPrepared.Should().BeTrue("the fresh cold command prepares once");
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1, "the cold preparation runs the inference once");
+        var coldPrepared = ctx.GetPreparedQueryCommand(coldCmd, false, true, CancellationToken.None);
+        var coldPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(coldPrepared);
+        var cold = ctx.ToList(coldPrepared);
         cold.Should().BeEquivalentTo(new[]
         {
             new { Category = (string?)"a", Total = 2 },
             new { Category = (string?)"b", Total = 1 },
         });
 
-        var warm = ctx.From<Grp>()
+        var warmCmd = ctx.From<Grp>()
             .SelectGroupHaving(
                 x => new { x.Category, Total = SqlFunctions.Sql.count() },
-                r => r.Category != null)
-            .ToList();
+                r => r.Category != null);
+        warmCmd.PrepareCommand(CancellationToken.None);
+        warmCmd.IsPrepared.Should().BeTrue(
+            "the second fresh command also prepares once; no raw bypass leaves it unprepared");
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(
-            1, "a confirmed raw-cache hit must run the inference visitor zero times");
+            2, "exactly one inference run per fresh command (cold 1 + warm 1)");
+        var warmPrepared = ctx.GetPreparedQueryCommand(warmCmd, false, true, CancellationToken.None);
+        var warmPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(warmPrepared);
+        warmPlan.Should().BeSameAs(coldPlan, "equivalent prepared IR matches the same retained plan");
+        Normalize(warmPlan.SqlStmt!).Should().Be(Normalize(coldPlan.SqlStmt!),
+            "the shared plan renders identical SQL for both commands");
+        var warm = ctx.ToList(warmPrepared);
         warm.Should().BeEquivalentTo(cold);
+
+        _ = ctx.GetPreparedQueryCommand(warmCmd, false, true, CancellationToken.None);
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "repeating the same prepared command must not analyze it again");
     }
 
-    // 6. Raw-shape matrix: the same shape and closure reuse one prepared command; every distinct shape
-    //    (different literal, condition expression, closure member, operator) is a different key.
+    // 6. Prepared-IR shape matrix: the same shape and closure prepare once per fresh command and then
+    //    match the same retained plan; every distinct shape (different literal, condition expression,
+    //    closure member, operator) builds different IR and must not share a plan.
     [Fact]
     public void RawShape_SameShapeAndClosure_ReusesTheSamePreparedCommand()
     {
@@ -233,12 +284,36 @@ public class D362CacheLifecycleBTests
             .Where(x => x.Amount > min)
             .SelectGroup(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) });
 
-        var first = ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
-        var second = ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        var firstCmd = Build();
+        firstCmd.PrepareCommand(CancellationToken.None);
+        firstCmd.IsPrepared.Should().BeTrue("the first fresh command prepares once");
+        var first = ctx.GetPreparedQueryCommand(firstCmd, false, true, CancellationToken.None);
+        var firstRows = ctx.ToList(first);
 
-        NextORM.Tests.PreparedPlanObservation.GetPlan(second).Should().BeSameAs(NextORM.Tests.PreparedPlanObservation.GetPlan(first),
-            "one raw shape means one prepared plan");
-        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1, "the same shape and closure run inference once");
+        var secondCmd = Build();
+        secondCmd.PrepareCommand(CancellationToken.None);
+        secondCmd.IsPrepared.Should().BeTrue("the second fresh command prepares once");
+        var second = ctx.GetPreparedQueryCommand(secondCmd, false, true, CancellationToken.None);
+        var secondRows = ctx.ToList(second);
+
+        var firstPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(first);
+        var secondPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(second);
+        secondPlan.Should().BeSameAs(firstPlan,
+            "equivalent prepared IR matches one retained plan after each command prepares");
+        Normalize(secondPlan.SqlStmt!).Should().Be(Normalize(firstPlan.SqlStmt!),
+            "the shared plan renders identical SQL for both commands");
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "exactly one inference run per fresh command, even for the same shape and closure");
+        secondRows.Should().BeEquivalentTo(firstRows);
+        firstRows.Should().BeEquivalentTo(new[]
+        {
+            new { Category = (string?)"a", Total = 2 },
+            new { Category = (string?)null, Total = 1 },
+        }, "min = 6 keeps only the 10/20/7 rows on both executions");
+
+        _ = ctx.GetPreparedQueryCommand(secondCmd, false, true, CancellationToken.None);
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "repeating the same prepared command must not analyze it again");
     }
 
     [Fact]
@@ -249,12 +324,35 @@ public class D362CacheLifecycleBTests
         using var ctxScope = ctx;
         SelectGroupDiagnostics.Reset();
 
-        _ = ctx.From<Grp>().Where(x => x.Amount > 6)
-            .SelectGroup(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) }).ToList();
-        _ = ctx.From<Grp>().Where(x => x.Amount > 7)
-            .SelectGroup(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) }).ToList();
+        var firstCmd = ctx.From<Grp>().Where(x => x.Amount > 6)
+            .SelectGroup(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) });
+        firstCmd.PrepareCommand(CancellationToken.None);
+        firstCmd.IsPrepared.Should().BeTrue("the first fresh command prepares once");
+        var firstPrepared = ctx.GetPreparedQueryCommand(firstCmd, false, true, CancellationToken.None);
+        var firstPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(firstPrepared);
+        var firstRows = ctx.ToList(firstPrepared);
 
-        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2, "a different literal is a different raw shape");
+        var secondCmd = ctx.From<Grp>().Where(x => x.Amount > 7)
+            .SelectGroup(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) });
+        secondCmd.PrepareCommand(CancellationToken.None);
+        secondCmd.IsPrepared.Should().BeTrue("the second fresh command prepares once");
+        var secondPrepared = ctx.GetPreparedQueryCommand(secondCmd, false, true, CancellationToken.None);
+        var secondPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(secondPrepared);
+        var secondRows = ctx.ToList(secondPrepared);
+
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "exactly one inference run per fresh command; a different literal is a different prepared IR");
+        secondPlan.Should().NotBeSameAs(firstPlan,
+            "a different literal must not share the first command's retained plan");
+        firstRows.Should().BeEquivalentTo(new[]
+        {
+            new { Category = (string?)"a", Total = 2 },
+            new { Category = (string?)null, Total = 1 },
+        }, "amount > 6 keeps the 10/20/7 rows");
+        secondRows.Should().BeEquivalentTo(new[]
+        {
+            new { Category = (string?)"a", Total = 2 },
+        }, "amount > 7 drops the 7 row");
     }
 
     [Fact]
@@ -265,14 +363,34 @@ public class D362CacheLifecycleBTests
         using var ctxScope = ctx;
         SelectGroupDiagnostics.Reset();
 
-        _ = ctx.From<Grp>()
-            .SelectGroupHaving(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) }, r => r.Category == "a")
-            .ToList();
-        _ = ctx.From<Grp>()
-            .SelectGroupHaving(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) }, r => r.Category == "b")
-            .ToList();
+        var firstCmd = ctx.From<Grp>()
+            .SelectGroupHaving(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) }, r => r.Category == "a");
+        firstCmd.PrepareCommand(CancellationToken.None);
+        firstCmd.IsPrepared.Should().BeTrue("the first fresh command prepares once");
+        var firstPrepared = ctx.GetPreparedQueryCommand(firstCmd, false, true, CancellationToken.None);
+        var firstPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(firstPrepared);
+        var firstRows = ctx.ToList(firstPrepared);
 
-        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2, "a different condition literal is a different raw shape");
+        var secondCmd = ctx.From<Grp>()
+            .SelectGroupHaving(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) }, r => r.Category == "b");
+        secondCmd.PrepareCommand(CancellationToken.None);
+        secondCmd.IsPrepared.Should().BeTrue("the second fresh command prepares once");
+        var secondPrepared = ctx.GetPreparedQueryCommand(secondCmd, false, true, CancellationToken.None);
+        var secondPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(secondPrepared);
+        var secondRows = ctx.ToList(secondPrepared);
+
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "exactly one inference run per fresh command; a different condition literal is a different prepared IR");
+        secondPlan.Should().NotBeSameAs(firstPlan,
+            "a different HAVING condition must not share the first command's retained plan");
+        firstRows.Should().BeEquivalentTo(new[]
+        {
+            new { Category = (string?)"a", Total = 2 },
+        });
+        secondRows.Should().BeEquivalentTo(new[]
+        {
+            new { Category = (string?)"b", Total = 1 },
+        });
     }
 
     [Fact]
@@ -283,14 +401,39 @@ public class D362CacheLifecycleBTests
         using var ctxScope = ctx;
         SelectGroupDiagnostics.Reset();
 
-        _ = ctx.From<Grp>()
-            .SelectGroup(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) })
-            .ToList();
-        _ = ctx.From<Grp>()
-            .SelectGroupHaving(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) }, r => r.Category != null)
-            .ToList();
+        var firstCmd = ctx.From<Grp>()
+            .SelectGroup(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) });
+        firstCmd.PrepareCommand(CancellationToken.None);
+        firstCmd.IsPrepared.Should().BeTrue("the first fresh command prepares once");
+        var firstPrepared = ctx.GetPreparedQueryCommand(firstCmd, false, true, CancellationToken.None);
+        var firstPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(firstPrepared);
+        var firstRows = ctx.ToList(firstPrepared);
 
-        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2, "SelectGroup and SelectGroupHaving carry different component state");
+        var secondCmd = ctx.From<Grp>()
+            .SelectGroupHaving(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) }, r => r.Category != null);
+        secondCmd.PrepareCommand(CancellationToken.None);
+        secondCmd.IsPrepared.Should().BeTrue("the second fresh command prepares once");
+        var secondPrepared = ctx.GetPreparedQueryCommand(secondCmd, false, true, CancellationToken.None);
+        var secondPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(secondPrepared);
+        var secondRows = ctx.ToList(secondPrepared);
+
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "exactly one inference run per fresh command; SelectGroup and SelectGroupHaving carry different component state");
+        secondPlan.Should().NotBeSameAs(firstPlan,
+            "the HAVING operator must not share the plain SelectGroup command's retained plan");
+        Normalize(secondPlan.SqlStmt!).Should().NotBe(Normalize(firstPlan.SqlStmt!),
+            "the HAVING operator renders its own statement");
+        firstRows.Should().BeEquivalentTo(new[]
+        {
+            new { Category = (string?)"a", Total = 2 },
+            new { Category = (string?)"b", Total = 1 },
+            new { Category = (string?)null, Total = 1 },
+        });
+        secondRows.Should().BeEquivalentTo(new[]
+        {
+            new { Category = (string?)"a", Total = 2 },
+            new { Category = (string?)"b", Total = 1 },
+        });
     }
 
     // 7. ResetPreparation re-derives the effective state: the HAVING predicate is not duplicated and
@@ -337,8 +480,9 @@ public class D362CacheLifecycleBTests
     private static int CountOf(string sql, string fragment)
         => Regex.Matches(sql, Regex.Escape(fragment)).Count;
 
-    // 8. Positional parameters (SqlFunctions.Parameter) are part of the shape and bind per execution:
-    //    a warm raw hit runs no inference and the second execution reads the new positional value.
+    // 8. Positional parameters (SqlFunctions.Parameter) are part of the prepared IR and bind per
+    //    execution: each fresh command prepares (and infers) exactly once, matches the same retained
+    //    plan, and the second execution reads the new positional value.
     [Fact]
     public void SelectGroup_PositionalWarmHit_RebindsRows_OneInference()
     {
@@ -351,7 +495,10 @@ public class D362CacheLifecycleBTests
             .Where(x => x.Amount > SqlFunctions.Parameter<int>(0))
             .SelectGroup(x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) });
 
-        var first = Prepare(ctx, Build());
+        var firstCmd = Build();
+        firstCmd.PrepareCommand(CancellationToken.None);
+        firstCmd.IsPrepared.Should().BeTrue("the first fresh command prepares once");
+        var first = Prepare(ctx, firstCmd);
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1, "cold preparation infers once");
         ctx.ToList(first, new object[] { 6 }).Should().BeEquivalentTo(new[]
         {
@@ -359,9 +506,20 @@ public class D362CacheLifecycleBTests
             new { Category = (string?)null, Total = 1 },
         }, "positional value 6 keeps only the rows with amount > 6");
 
-        var second = Prepare(ctx, Build());
-        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1, "the warm raw hit runs no inference");
-        second.Should().BeSameAs(first, "the same shape serves the same prepared command");
+        var secondCmd = Build();
+        secondCmd.PrepareCommand(CancellationToken.None);
+        secondCmd.IsPrepared.Should().BeTrue("the second fresh command prepares once");
+        var second = Prepare(ctx, secondCmd);
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "exactly one inference run per fresh command (cold 1 + warm 1)");
+        second.Should().BeSameAs(first,
+            "equivalent prepared IR matches the same retained plan after the second command prepares");
+        Normalize(second.SqlStmt!).Should().Be(Normalize(first.SqlStmt!),
+            "the shared plan renders identical SQL for both commands");
+
+        _ = Prepare(ctx, secondCmd);
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "repeating the same prepared command must not analyze it again");
 
         ctx.ToList(second, new object[] { 0 }).Should().BeEquivalentTo(new[]
         {
@@ -384,13 +542,27 @@ public class D362CacheLifecycleBTests
                 x => new GrpRow { Category = x.Category, Total = SqlFunctions.Sql.count(x.Id) },
                 r => r.Total > SqlFunctions.Parameter<int>(0));
 
-        var first = Prepare(ctx, Build());
+        var firstCmd = Build();
+        firstCmd.PrepareCommand(CancellationToken.None);
+        firstCmd.IsPrepared.Should().BeTrue("the first fresh command prepares once");
+        var first = Prepare(ctx, firstCmd);
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1, "cold preparation infers once");
         ctx.ToList(first, new object[] { 2 }).Should().BeEmpty("count > 2 filters every group");
 
-        var second = Prepare(ctx, Build());
-        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1, "the warm raw hit runs no inference");
-        second.Should().BeSameAs(first, "the same shape serves the same prepared command");
+        var secondCmd = Build();
+        secondCmd.PrepareCommand(CancellationToken.None);
+        secondCmd.IsPrepared.Should().BeTrue("the second fresh command prepares once");
+        var second = Prepare(ctx, secondCmd);
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "exactly one inference run per fresh command (cold 1 + warm 1)");
+        second.Should().BeSameAs(first,
+            "equivalent prepared IR matches the same retained plan after the second command prepares");
+        Normalize(second.SqlStmt!).Should().Be(Normalize(first.SqlStmt!),
+            "the shared plan renders identical SQL for both commands");
+
+        _ = Prepare(ctx, secondCmd);
+        SelectGroupDiagnostics.AnalyzeCalls.Should().Be(2,
+            "repeating the same prepared command must not analyze it again");
 
         ctx.ToList(second, new object[] { 0 }).Should().BeEquivalentTo(new[]
         {
@@ -400,9 +572,9 @@ public class D362CacheLifecycleBTests
         }, "the HAVING threshold rebinds positionally; the empty stale result is not observed");
     }
 
-    // 5. A captured value in the same closure is a raw-cache hit: the raw shape is keyed by the closure
-    //    identity, so the second command adopts the stored recipe (inference stays 1) and the refreshed
-    //    parameter reads the closure's current value (the rows change).
+    // 5. A changed captured value in the same closure: the second fresh command still prepares (and
+    //    infers) exactly once, its prepared IR (built from the closure slot, not its value) matches the
+    //    same retained plan, and the refreshed parameter reads the closure's current value.
     [Fact]
     public void SelectGroup_ChangedCapturedValue_SameClosure_IsARawHit()
     {
@@ -412,11 +584,15 @@ public class D362CacheLifecycleBTests
         SelectGroupDiagnostics.Reset();
 
         var min = 6;
-        var cold = ctx.From<Grp>()
+        var coldCmd = ctx.From<Grp>()
             .Where(x => x.Amount > min)
-            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() })
-            .ToList();
+            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() });
+        coldCmd.PrepareCommand(CancellationToken.None);
+        coldCmd.IsPrepared.Should().BeTrue("the fresh cold command prepares once");
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1, "the cold preparation runs the inference once");
+        var coldPrepared = ctx.GetPreparedQueryCommand(coldCmd, false, true, CancellationToken.None);
+        var coldPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(coldPrepared);
+        var cold = ctx.ToList(coldPrepared);
         cold.Should().BeEquivalentTo(new[]
         {
             new { Category = (string?)"a", Total = 2 },
@@ -424,18 +600,27 @@ public class D362CacheLifecycleBTests
         });
 
         min = 0;
-        var warm = ctx.From<Grp>()
+        var warmCmd = ctx.From<Grp>()
             .Where(x => x.Amount > min)
-            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() })
-            .ToList();
+            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() });
+        warmCmd.PrepareCommand(CancellationToken.None);
+        warmCmd.IsPrepared.Should().BeTrue(
+            "the second fresh command prepares once; the same closure does not skip preparation");
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(
-            1, "the same closure instance must hit the raw recipe with zero inference runs");
+            2, "exactly one inference run per fresh command, even for the same closure instance");
+        var warmPrepared = ctx.GetPreparedQueryCommand(warmCmd, false, true, CancellationToken.None);
+        var warmPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(warmPrepared);
+        warmPlan.Should().BeSameAs(coldPlan,
+            "the same closure slot builds equivalent prepared IR, so the retained plan is shared");
+        Normalize(warmPlan.SqlStmt!).Should().Be(Normalize(coldPlan.SqlStmt!),
+            "the shared plan renders identical SQL for both commands");
+        var warm = ctx.ToList(warmPrepared);
         warm.Should().BeEquivalentTo(new[]
         {
             new { Category = (string?)"a", Total = 2 },
             new { Category = (string?)"b", Total = 1 },
             new { Category = (string?)null, Total = 1 },
-        }, "the captured parameter must rebind to the new value on the raw hit");
+        }, "the captured parameter must rebind to the new value on the shared plan");
     }
 
     [Fact]
@@ -447,29 +632,42 @@ public class D362CacheLifecycleBTests
         SelectGroupDiagnostics.Reset();
 
         var category = "a";
-        var cold = ctx.From<Grp>()
+        var coldCmd = ctx.From<Grp>()
             .SelectGroupHaving(
                 x => new { x.Category, Total = SqlFunctions.Sql.count() },
-                r => r.Category == category)
-            .ToList();
+                r => r.Category == category);
+        coldCmd.PrepareCommand(CancellationToken.None);
+        coldCmd.IsPrepared.Should().BeTrue("the fresh cold command prepares once");
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1, "the cold preparation runs the inference once");
+        var coldPrepared = ctx.GetPreparedQueryCommand(coldCmd, false, true, CancellationToken.None);
+        var coldPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(coldPrepared);
+        var cold = ctx.ToList(coldPrepared);
         cold.Should().BeEquivalentTo(new[] { new { Category = (string?)"a", Total = 2 } });
 
         category = "b";
-        var warm = ctx.From<Grp>()
+        var warmCmd = ctx.From<Grp>()
             .SelectGroupHaving(
                 x => new { x.Category, Total = SqlFunctions.Sql.count() },
-                r => r.Category == category)
-            .ToList();
+                r => r.Category == category);
+        warmCmd.PrepareCommand(CancellationToken.None);
+        warmCmd.IsPrepared.Should().BeTrue(
+            "the second fresh command prepares once; the same closure does not skip preparation");
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(
-            1, "the same closure instance must hit the raw recipe with zero inference runs");
+            2, "exactly one inference run per fresh command, even for the same closure instance");
+        var warmPrepared = ctx.GetPreparedQueryCommand(warmCmd, false, true, CancellationToken.None);
+        var warmPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(warmPrepared);
+        warmPlan.Should().BeSameAs(coldPlan,
+            "the same closure slot builds equivalent prepared IR, so the retained plan is shared");
+        Normalize(warmPlan.SqlStmt!).Should().Be(Normalize(coldPlan.SqlStmt!),
+            "the shared plan renders identical SQL for both commands");
+        var warm = ctx.ToList(warmPrepared);
         warm.Should().BeEquivalentTo(
             new[] { new { Category = (string?)"b", Total = 1 } },
-            "the captured HAVING parameter must rebind to the new value on the raw hit");
+            "the captured HAVING parameter must rebind to the new value on the shared plan");
     }
 
-    // 6. No false hit: the same closure instance but a different captured member is a different raw
-    //    shape, so the second command prepares (and infers) again.
+    // 6. No false sharing: the same closure instance but a different captured member builds different
+    //    prepared IR, so the second command prepares (and infers) once and does not share the plan.
     [Fact]
     public void SelectGroup_DifferentCapturedMember_IsNotARawHit()
     {
@@ -480,18 +678,28 @@ public class D362CacheLifecycleBTests
 
         var low = 6;
         var high = 0;
-        var first = ctx.From<Grp>()
+        var firstCmd = ctx.From<Grp>()
             .Where(x => x.Amount > low)
-            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() })
-            .ToList();
+            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() });
+        firstCmd.PrepareCommand(CancellationToken.None);
+        firstCmd.IsPrepared.Should().BeTrue("the first fresh command prepares once");
+        var firstPrepared = ctx.GetPreparedQueryCommand(firstCmd, false, true, CancellationToken.None);
+        var firstPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(firstPrepared);
+        var first = ctx.ToList(firstPrepared);
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(1);
 
-        var second = ctx.From<Grp>()
+        var secondCmd = ctx.From<Grp>()
             .Where(x => x.Amount > high)
-            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() })
-            .ToList();
+            .SelectGroup(x => new { x.Category, Total = SqlFunctions.Sql.count() });
+        secondCmd.PrepareCommand(CancellationToken.None);
+        secondCmd.IsPrepared.Should().BeTrue("the second fresh command prepares once");
+        var secondPrepared = ctx.GetPreparedQueryCommand(secondCmd, false, true, CancellationToken.None);
+        var secondPlan = NextORM.Tests.PreparedPlanObservation.GetPlan(secondPrepared);
+        var second = ctx.ToList(secondPrepared);
         SelectGroupDiagnostics.AnalyzeCalls.Should().Be(
-            2, "a different captured member is a different raw shape and must not reuse the first recipe");
+            2, "a different captured member is a different prepared IR and must not share the first plan");
+        secondPlan.Should().NotBeSameAs(firstPlan,
+            "a different captured member must not share the first command's retained plan");
         second.Should().BeEquivalentTo(new[]
         {
             new { Category = (string?)"a", Total = 2 },

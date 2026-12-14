@@ -44,6 +44,7 @@ public partial class QueryCommand
         if (_preparedState is { } prepared)
         {
             var preparedTarget = dst.Prepared;
+            preparedTarget.Analysis = null;
             preparedTarget.GroupingList = prepared.GroupingList;
             preparedTarget.LimitByColumns = prepared.LimitByColumns;
             preparedTarget.DistinctOnColumns = prepared.DistinctOnColumns;
@@ -695,7 +696,7 @@ public partial class QueryCommand
     internal static bool IsImmutableSqlConstant(object? value)
         => value is Type || PreparedCommandFactory.IsShareableSeedValue(value);
 
-    private sealed class SqlKeyExpressionRewriter : ExpressionVisitor
+    internal sealed class SqlKeyExpressionRewriter : ExpressionVisitor
     {
         internal bool Changed { get; set; }
         internal bool RequiresWeakOwner { get; set; }

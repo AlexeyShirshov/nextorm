@@ -15,25 +15,37 @@ internal sealed partial class QueryPlanner
         if (!dialect.SupportsDelete || naming is not (null or SnakeCaseNamingConvention)
             || command is not { Keys: null, BoundedKeys: null, OutputInto: null, ReturningColumns: null, Condition: { } source }
             || command.MappingVariant != MappingVariant.Default
-            || DescribeBatchMutationPredicate(command.EntityType, source, naming, quoteIdentifiers, keywordCase) is not { } predicate)
+            || DescribeBatchMutationPredicate(command.EntityType, source, naming, quoteIdentifiers, keywordCase) is not { } description)
         {
             return null;
         }
 
-        var settings = new BatchTemplateCache.Settings(BatchTemplateCache.Stamp(dialect), predicate.Metadata,
-            naming is not null, command.TableName, command.Schema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Delete);
-        var key = new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, predicate.Shape), null, 0);
+        var settings = new BatchTemplateCache.Settings(BatchTemplateCache.Stamp(dialect), description.Metadata,
+            naming is not null, command.TableName, command.Schema, command.IsTableNameAuto, quoteIdentifiers, keywordCase, SqlStatementType.Delete,
+            ContextType: _contextType);
+        PackedShapeTokens packed;
+        var writer = ShapeTokenWriter.RentAnalysis();
+        try
+        {
+            writer.AddObject(description.Packed);
+            packed = writer.ToPacked();
+        }
+        finally
+        {
+            writer.ReturnAnalysis();
+        }
+
+        var key = new BatchTemplateCache.EntryKey(new BatchTemplateCache.Key(settings, packed), null, 0);
         var position = provider.Position;
         if (BatchTemplateCache.TryGet(key, out var template))
         {
-            var cursor = new DefaultParameterProvider { Position = position };
-            var (_, parameters) = RenderPredicate(source, cursor, null, prefix, paramMode: true);
-            if (!template.Matches(parameters, prefix, position))
+            // Bind from the prepared analysis slots only. Capture parameters allocate
+            // no generated names, so a hit leaves the provider cursor untouched.
+            if (template.TryBind(description.Analysis.Captures, description.Analysis.Handles, prefix) is not { } parameters)
             {
                 return null;
             }
 
-            provider.Position = cursor.Position;
             hit = true;
             return new BatchStatement(template.Format(dialect, parameters), parameters);
         }
@@ -45,8 +57,8 @@ internal sealed partial class QueryPlanner
         var (sql, parametersOnMiss) = SqlMutationBuilder.MakeDelete(dialect, quoteIdentifiers, naming, command, whereSql, bindings,
             keywordCase, provider, MutationRenderKind.Batch, lowering, metadataProvider: _metadataProvider, capture: capture);
         // Captured comparisons can share a slot, but each must emit a placeholder.
-        if (capture.Finalize(sql, parametersOnMiss) is { } occurrences && occurrences.OccurrenceCount == predicate.Occurrences
-            && BatchTemplateCache.Template.TryCreate(occurrences, parametersOnMiss, key.Step.Shape, prefix, position) is { } candidate)
+        if (capture.Finalize(sql, parametersOnMiss) is { } occurrences && occurrences.OccurrenceCount == description.Occurrences
+            && BatchTemplateCache.Template.TryCreate(occurrences, parametersOnMiss, description.Analysis.Captures, prefix, position) is { } candidate)
         {
             BatchTemplateCache.Set(key, candidate);
         }
@@ -54,7 +66,11 @@ internal sealed partial class QueryPlanner
         return new BatchStatement(sql, parametersOnMiss);
     }
 
-    private (object? Metadata, ShapeKey Shape, int Occurrences)? DescribeBatchMutationPredicate(
+    // The predicate's identity is the prepared command's packed shape (the child
+    // stream): entity and route types, mapping variant, result type, source,
+    // projection and the WHERE roots with their capture slots. The context-type
+    // partition the old raw header carried travels in Settings instead.
+    private (object? Metadata, PackedShapeTokens Packed, int Occurrences, QueryAnalysis Analysis)? DescribeBatchMutationPredicate(
         Type entityType, QueryCommand source, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
     {
         if (DescribeBatchMutationSource(entityType, source, naming, quoteIdentifiers, keywordCase) is not { } predicate)
@@ -62,12 +78,17 @@ internal sealed partial class QueryPlanner
             return null;
         }
 
-        var shape = ShapeIdentity.TryCreate(new ShapeHeader(entityType, null, _contextType, 0), predicate.Condition, null, null);
-        return shape is null ? null : (BatchTemplateCache.Stamp(predicate.Metadata), shape, predicate.Occurrences);
+        var analysis = source.EnsureAnalysis();
+        if (analysis.Shape is not { } child)
+        {
+            return null;
+        }
+
+        return (BatchTemplateCache.Stamp(predicate.Metadata), child, predicate.Occurrences, analysis);
     }
 
     // Capture producers use this same proof but key on their freshly rendered SQL, not a predicate template.
-    private (IEntityMetadata Metadata, LambdaExpression Condition, int Occurrences)? DescribeBatchMutationSource(
+    private (IEntityMetadata Metadata, int Occurrences)? DescribeBatchMutationSource(
         Type entityType, QueryCommand source, INamingConvention? naming, bool quoteIdentifiers, KeywordCase keywordCase)
     {
         if (_metadataProvider is not DefaultEntityMetadataProvider || _scopeResolver is not DefaultEntityVariantResolver
@@ -117,7 +138,7 @@ internal sealed partial class QueryPlanner
             return null;
         }
 
-        return (metadata, condition, occurrences);
+        return (metadata, occurrences);
     }
 
     private static int CountBatchMutationComparisons(Type entityType, LambdaExpression predicate, out int occurrences)

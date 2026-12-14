@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
-using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
@@ -11,8 +10,8 @@ namespace NextORM.Core;
 /// </summary>
 /// <remarks>
 /// Lookups compare immutable bucket snapshots. A publication retries if another writer changed its
-/// bucket, so no structural equality callback runs inside a dictionary lock. Clear replaces all
-/// three indices together.
+/// bucket, so no structural equality callback runs inside a dictionary lock. Clear replaces both
+/// indices together.
 /// </remarks>
 internal static class QueryPlanStore
 {
@@ -22,7 +21,6 @@ internal static class QueryPlanStore
     {
         internal readonly ConcurrentDictionary<(Type ContextType, int Hash), Bucket<CandidateReference<Entry>>> Plans = new();
         internal readonly ConcurrentDictionary<int, Bucket<CandidateReference<RawCandidate>>> Raw = new();
-        internal readonly ConcurrentDictionary<int, Bucket<NativeCandidate>> Native = new();
         // Only the live command's memoized key owns the opaque entry, and only that entry owns
         // its raw candidate. Neither hash index roots a caller-owned graph.
         internal readonly ConditionalWeakTable<QueryPlan, Entry> WeakOwners = new();
@@ -85,173 +83,6 @@ internal static class QueryPlanStore
 
         internal void ApplyTo(QueryCommand command) =>
             command.ApplyPreparationFrom(Recipe, Shape);
-    }
-
-    private static int _nativeHits;
-    private static int _nativePublishes;
-    private static int _nativeMisses;
-
-    /// <summary>Number of native shapes served from the index. Diagnostic only.</summary>
-    internal static int NativeHits => Volatile.Read(ref _nativeHits);
-
-    /// <summary>Number of native shapes published after a miss. Diagnostic only.</summary>
-    internal static int NativePublishes => Volatile.Read(ref _nativePublishes);
-
-    /// <summary>Number of native probes that found no candidate. Diagnostic only.</summary>
-    internal static int NativeMisses => Volatile.Read(ref _nativeMisses);
-
-    /// <summary>Resets the native-route diagnostic counters. Test seam.</summary>
-    internal static void ResetNativeCounters()
-    {
-        Volatile.Write(ref _nativeHits, 0);
-        Volatile.Write(ref _nativePublishes, 0);
-        Volatile.Write(ref _nativeMisses, 0);
-    }
-
-    /// <summary>
-    /// Probes the native index for a plan compiled for the given value-agnostic shape. The fresh graph
-    /// is analysed once: its hash indexes the bucket, its canonical tokens prove equality, and its
-    /// closure handles bind the invocation values after a match. A hash collision cannot select a wrong
-    /// plan.
-    /// </summary>
-    /// <param name="header">The non-expression dimensions of the request.</param>
-    /// <param name="root">The fresh expression graph.</param>
-    /// <param name="candidate">The matching candidate, when one was verified.</param>
-    /// <param name="analysis">The analysis that produced the hash, the tokens and the capture handles.</param>
-    /// <param name="metrics">Optional observations owned by the current invocation.</param>
-    /// <returns><see langword="true"/> when an exact structural match was found.</returns>
-    internal static bool TryGetNative(
-        in ShapeHeader header,
-        LambdaExpression? root,
-        out NativeCandidate? candidate,
-        out ShapeIdentity.Analysis analysis,
-        PreparationMetrics? metrics = null)
-    {
-        candidate = null;
-        analysis = default;
-        var index = Volatile.Read(ref _store).Native;
-        if (index.IsEmpty)
-            return false;
-
-        using (QueryActivities.Source.StartActivity(QueryActivities.CacheKey))
-        using (new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey))
-        {
-            analysis = ShapeIdentity.Analyze(header, root);
-            if (!analysis.Success)
-                return false;
-        }
-
-        using var probe = QueryActivities.Source.StartActivity(QueryActivities.CacheProbe);
-        var started = metrics?.Start(QueryPreparationEvents.CacheProbe);
-        if (index.TryGetValue(analysis.Hash, out var bucket))
-        {
-            foreach (var entry in bucket.Entries)
-            {
-                if (!analysis.Matches(entry.Shape))
-                    continue;
-
-                Interlocked.Increment(ref _nativeHits);
-                candidate = entry;
-                metrics?.Record(QueryPreparationEvents.CacheProbe, QueryPreparationOutcome.Hit, started);
-                return true;
-            }
-        }
-
-        analysis.Dispose();
-        analysis = default;
-        Interlocked.Increment(ref _nativeMisses);
-        metrics?.Record(QueryPreparationEvents.CacheProbe, QueryPreparationOutcome.Miss, started);
-        return false;
-    }
-
-    /// <summary>
-    /// Probes the native index for a plan compiled for a three-graph value-agnostic shape (filter,
-    /// grouping key, projection). Same contract as the single-graph overload: one analysis traversal
-    /// produces the hash, the canonical tokens and the capture handles; the tokens prove equality.
-    /// </summary>
-    /// <param name="header">The non-expression dimensions of the request.</param>
-    /// <param name="root0">The fresh filter graph, or <see langword="null"/>.</param>
-    /// <param name="root1">The fresh grouping graph, or <see langword="null"/>.</param>
-    /// <param name="root2">The fresh projection graph, or <see langword="null"/>.</param>
-    /// <param name="candidate">The matching candidate, when one was verified.</param>
-    /// <param name="analysis">The analysis that produced the hash, the tokens and the capture handles.</param>
-    /// <param name="metrics">Optional observations owned by the current invocation.</param>
-    /// <returns><see langword="true"/> when an exact structural match was found.</returns>
-    internal static bool TryGetNative(
-        in ShapeHeader header,
-        LambdaExpression? root0,
-        LambdaExpression? root1,
-        LambdaExpression? root2,
-        out NativeCandidate? candidate,
-        out ShapeIdentity.Analysis analysis,
-        PreparationMetrics? metrics = null)
-    {
-        candidate = null;
-        analysis = default;
-        var index = Volatile.Read(ref _store).Native;
-        if (index.IsEmpty)
-            return false;
-
-        using (QueryActivities.Source.StartActivity(QueryActivities.CacheKey))
-        using (new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey))
-        {
-            analysis = ShapeIdentity.Analyze(header, root0, root1, root2);
-            if (!analysis.Success)
-                return false;
-        }
-
-        using var probe = QueryActivities.Source.StartActivity(QueryActivities.CacheProbe);
-        var started = metrics?.Start(QueryPreparationEvents.CacheProbe);
-        if (index.TryGetValue(analysis.Hash, out var bucket))
-        {
-            foreach (var entry in bucket.Entries)
-            {
-                if (!analysis.Matches(entry.Shape))
-                    continue;
-
-                Interlocked.Increment(ref _nativeHits);
-                candidate = entry;
-                metrics?.Record(QueryPreparationEvents.CacheProbe, QueryPreparationOutcome.Hit, started);
-                return true;
-            }
-        }
-
-        analysis.Dispose();
-        analysis = default;
-        Interlocked.Increment(ref _nativeMisses);
-        metrics?.Record(QueryPreparationEvents.CacheProbe, QueryPreparationOutcome.Miss, started);
-        return false;
-    }
-
-    /// <summary>Publishes the normalized plan's holder under its value-agnostic shape.</summary>
-    /// <param name="contextType">The context type that published the normalized plan.</param>
-    /// <param name="plan">The normalized plan key.</param>
-    /// <param name="shape">The shape the holder was compiled for.</param>
-    /// <param name="holder">The compiled holder.</param>
-    /// <param name="binder">The value binder for the holder's parameters.</param>
-    /// <returns>Whether this call inserted an entry.</returns>
-    internal static bool SetNative(Type contextType, QueryPlan plan, ShapeKey shape, IDbCommandHolder holder, NativeBinder binder)
-    {
-        var store = Volatile.Read(ref _store);
-        if (plan.RequiresWeakOwner || !Owns(store, contextType, plan, holder))
-            return false;
-
-        var bucket = store.Native.GetOrAdd(shape.Hash, static _ => new Bucket<NativeCandidate>());
-        while (true)
-        {
-            var entries = bucket.Entries;
-            foreach (var entry in entries)
-            {
-                if (shape.Header == entry.Shape.Header && shape.Tokens.AsSpan().SequenceEqual(entry.Shape.Tokens))
-                    return false;
-            }
-
-            if (bucket.TryReplace(entries, [.. entries, new NativeCandidate(shape, holder, binder)]))
-            {
-                Interlocked.Increment(ref _nativePublishes);
-                return true;
-            }
-        }
     }
 
     internal static bool TryGet(Type contextType, QueryPlan plan, out IDbCommandHolder? holder, out QueryPlan? storedPlan)
@@ -484,22 +315,6 @@ internal static class QueryPlanStore
     private static Entry? GetOwner(Store store, Type contextType, QueryPlan plan)
         => store.Plans.TryGetValue((contextType, plan.GetHashCode()), out var bucket)
             ? Find(bucket.Entries, plan, identityOnly: true) : null;
-
-    /// <summary>
-    /// One published native candidate: the shape it belongs to, the compiled holder that executes it and
-    /// the binder that refreshes the holder's parameters from the current closures.
-    /// </summary>
-    internal sealed class NativeCandidate(ShapeKey shape, IDbCommandHolder holder, NativeBinder binder)
-    {
-        /// <summary>The published value-agnostic shape.</summary>
-        internal ShapeKey Shape { get; } = shape;
-
-        /// <summary>The compiled holder the native route executes.</summary>
-        internal IDbCommandHolder Holder { get; } = holder;
-
-        /// <summary>The binder for the holder's parameters.</summary>
-        internal NativeBinder Binder { get; } = binder;
-    }
 
     internal static void Clear() => Interlocked.Exchange(ref _store, new Store());
 

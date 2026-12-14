@@ -6,9 +6,10 @@ using NextORM.Core;
 namespace NextORM.Sqlite.Tests;
 
 /// <summary>
-/// I7/M2 native <c>Any</c> route: a value-agnostic shape derived from the builder finds the compiled
-/// holder, binds the current closure values and executes it without building a command, preparing it
-/// or re-rendering the statement. These tests run against a real SQLite database, so a stale binding
+/// Standard-preparation <c>Any</c> route: the terminal prepares the fresh command, analyses it
+/// once (<c>Prep.Analysis</c> carries the IR shape, the capture slots and the closure handles),
+/// resolves the plan key and reuses the stored holder, binding the current closure values from
+/// the analysis handles. These tests run against a real SQLite database, so a stale binding
 /// shows up as a wrong answer rather than as an allocation number.
 /// </summary>
 [Collection("DataContextCache clear")]
@@ -61,33 +62,55 @@ public sealed class Issue319NativeAnyTests : IDisposable
     }
 
     // The same call site, so every invocation hoists a fresh display class: exactly the shape the
-    // normalized plan key cannot reuse and the native route exists to serve.
+    // standard IR plan key serves by shape plus capture slots, bound per call.
     private Task<bool> AnyAsync(int id) => _context.From<NativeAnyRow>().Where(x => x.Id == id).AnyAsync();
 
+    private QueryCommand<int> IdQuery(int id) => _context.From<NativeAnyRow>().Where(x => x.Id == id).Select(x => x.Id);
+
+    private QueryCommand<int> GreaterQuery(int id) => _context.From<NativeAnyRow>().Where(x => x.Id > id).Select(x => x.Id);
+
+    /// <summary>Prepares a command through the standard cached route and returns its stored holder.</summary>
+    private DbPreparedQueryCommand<int> PlanOf(QueryCommand<int> command)
+        => BoundQueryInvocation<int>.GetPlan(
+            _context.GetPreparedQueryCommand(command, false, true, CancellationToken.None))!;
+
     [Fact]
-    public async Task Any_FreshClosurePerCall_ShouldHitTheNativeIndexAndBindTheCurrentValue()
+    public async Task Any_FreshClosurePerCall_ShouldReuseThePreparedPlanAndBindTheCurrentValue()
     {
         (await AnyAsync(2)).Should().BeTrue();
-        QueryPlanStore.NativePublishes.Should().BeGreaterThan(0, "the miss publishes the compiled holder");
 
-        var hits = QueryPlanStore.NativeHits;
+        QueryPlanner.ResetCounters();
         (await AnyAsync(3)).Should().BeTrue();
-        QueryPlanStore.NativeHits.Should().BeGreaterThan(hits, "the second call is answered from the index");
-        QueryPlanStore.NativeMisses.Should().BeLessThan(2, "an equivalent shape must not be probed as a miss again");
+        QueryPlanner.PreparedSlotBinds.Should().Be(1,
+            "the hit binds the current closure value from the fresh analysis handles");
+        QueryPlanner.PreparedSlotRejects.Should().Be(0);
 
         (await AnyAsync(999)).Should().BeFalse("the bound value is the current one, not the published one");
     }
 
     [Fact]
-    public async Task Any_NativeHit_ShouldAnalyzeTheFreshTreeOnce()
+    public void Any_StandardPreparation_ShouldAnalyzeTheFreshTreeOnceAndReuseTheHolder()
     {
-        (await AnyAsync(2)).Should().BeTrue();
+        var first = IdQuery(2);
+        var firstPlan = PlanOf(first);
 
-        ShapeIdentity.ResetWalks();
-        (await AnyAsync(3)).Should().BeTrue();
+        var analysis = first.Prep!.Analysis;
+        analysis.Should().NotBeNull("preparation analyses the fresh tree into shape, captures and handles");
+        first.EnsureAnalysis().Should().BeSameAs(analysis, "the analysis is built once per prepared command");
+        analysis!.Shape.Should().NotBeNull();
+        analysis.Captures.Should().HaveCount(1, "one captured comparison value");
+        analysis.Handles.Should().HaveCount(1);
 
-        ShapeIdentity.Walks.Should().Be(1,
-            "the hash, the structural comparison and the capture slots come from one analysis traversal");
+        var second = IdQuery(3);
+        QueryPlanner.ResetCounters();
+        var secondPlan = PlanOf(second);
+        QueryPlanner.PreparedSlotBinds.Should().Be(1, "the hit binds the second call's own closure");
+        secondPlan.Should().BeSameAs(firstPlan, "an equivalent fresh shape resolves to the stored holder");
+        second.Prep!.Analysis!.Shape!.Matches(analysis.Shape!).Should().BeTrue("both closures are one IR shape");
+        second.Prep!.Analysis!.Handles[0].Should().NotBeSameAs(analysis.Handles[0],
+            "each call carries its own closure handle, never the published one");
+
+        firstPlan.CommandText.Should().Contain("native_any_row");
     }
 
     // The captured nullable value changes the bound value, not the shape.
@@ -98,9 +121,9 @@ public sealed class Issue319NativeAnyTests : IDisposable
     {
         AnyNullable(2).Should().BeTrue();
 
-        var hits = QueryPlanStore.NativeHits;
+        QueryPlanner.ResetCounters();
         AnyNullable(null).Should().BeFalse("a null bound value matches no row through the equality predicate");
-        QueryPlanStore.NativeHits.Should().BeGreaterThan(hits, "null is a value, not a different shape");
+        QueryPlanner.PreparedSlotBinds.Should().Be(1, "null is a value, not a different shape");
 
         AnyNullable(3).Should().BeTrue("the next invocation binds its own value");
     }
@@ -110,7 +133,7 @@ public sealed class Issue319NativeAnyTests : IDisposable
     private bool Any(ValueSource source) => _context.From<NativeAnyRow>().Where(x => x.Id == source.IdValue).Any();
 
     [Fact]
-    public void Any_NativeHit_ShouldReadTheCapturedValueOnce()
+    public void Any_ShouldReadTheCapturedValueOnceOnReuse()
     {
         var source = new ValueSource { Id = 2 };
         Any(source).Should().BeTrue("the first call misses, renders and publishes");
@@ -128,19 +151,18 @@ public sealed class Issue319NativeAnyTests : IDisposable
     public void Any_ShouldAlsoServeTheSynchronousTerminal()
     {
         Any(1).Should().BeTrue();
-        var hits = QueryPlanStore.NativeHits;
 
+        QueryPlanner.ResetCounters();
         Any(999).Should().BeFalse("the bound value is the current one");
-
-        QueryPlanStore.NativeHits.Should().BeGreaterThan(hits);
+        QueryPlanner.PreparedSlotBinds.Should().Be(1);
     }
 
     [Fact]
     public async Task Any_ShouldCreateAndKeepTheSharedAnyCommand()
     {
         // The context-shared Any/Count/All command is observable state (`DataContext.AnyCommand`) and the
-        // other terminals reuse it. A native hit never builds the wrapper, so the first call on a context
-        // must create it and no later hit may replace it or touch its caching policy.
+        // other terminals reuse it. A standard hit never replaces the wrapper, so the first call on a
+        // context must create it and no later hit may replace it or touch its caching policy.
         _context.AnyCommand.Should().BeNull("a fresh context has not built the shared command");
 
         (await AnyAsync(2)).Should().BeTrue();
@@ -149,8 +171,8 @@ public sealed class Issue319NativeAnyTests : IDisposable
         var shared = _context.AnyCommand!.Value;
         (await AnyAsync(3)).Should().BeTrue();
 
-        _context.AnyCommand!.Value.Should().BeSameAs(shared, "a native hit never replaces the shared command");
-        shared.Cache.Should().BeTrue("the native route must not touch the sticky cache flag");
+        _context.AnyCommand!.Value.Should().BeSameAs(shared, "a prepared-plan hit never replaces the shared command");
+        shared.Cache.Should().BeTrue("the standard route must not touch the sticky cache flag");
     }
 
     [Fact]
@@ -163,23 +185,30 @@ public sealed class Issue319NativeAnyTests : IDisposable
 
         greater.Should().BeFalse();
         less.Should().BeFalse();
+
+        var equalPlan = PlanOf(IdQuery(2));
+        PlanOf(GreaterQuery(5)).Should().NotBeSameAs(equalPlan, "a different predicate is a different plan");
     }
 
     [Fact]
-    public async Task Any_Modifier_ShouldKeepTheLegacyRoute()
+    public async Task Any_Modifier_ShouldTakeItsOwnPlan()
     {
         (await AnyAsync(2)).Should().BeTrue();
-        var publishes = QueryPlanStore.NativePublishes;
 
-        // A modifier the native shape does not model (ORDER BY changes the statement) must not be
-        // keyed by it: the legacy route answers and publishes nothing new for that shape.
+        // A modifier the plain shape does not model (ORDER BY changes the statement) is part of the
+        // prepared plan: it must not reuse the unmodified holder.
         var ordered = await _context.From<NativeAnyRow>()
             .Where(x => x.Id == 2)
             .OrderBy(x => x.Id)
             .AnyAsync();
 
         ordered.Should().BeTrue();
-        QueryPlanStore.NativePublishes.Should().Be(publishes,
-            "an ordered Any is not a shape this route proves");
+
+        var plainPlan = PlanOf(IdQuery(2));
+        var orderedPlan = PlanOf(_context.From<NativeAnyRow>()
+            .Where(x => x.Id == 2)
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id));
+        orderedPlan.Should().NotBeSameAs(plainPlan, "an ordered Any prepares its own plan");
     }
 }

@@ -40,19 +40,9 @@ public partial class QueryCommand
 
         private const RawScanFlags RejectedGates = RawScanFlags.OpaqueExtension;
 
-        // The live receivers of the last prepared probe on this thread, in occurrence order. They are
-        // copied out of the rented writer before its walk ends, so the invocation binder can read the
-        // current closures without a second tree traversal. The process-wide unique probe generation
-        // (stored on the probe plan key) lets a hit prove the buffer still belongs to its own probe; a
-        // mismatch keeps the fallback recipe. The buffer is thread-static, so a generation published on
-        // another thread can never address it.
-        [ThreadStatic] private static object?[]? _probeHandleBuffer;
-        [ThreadStatic] private static int _probeHandleCount;
-        [ThreadStatic] private static int _probeHandleGeneration;
-        // Generation of this thread's materialised probe token stream (see RentPreparedMaterialize).
-        // Published together with the handles by the same walk; cleared on release so a remembered
-        // probe generation can never address another probe's tokens.
-        [ThreadStatic] private static int _probeTokenGeneration;
+        // Process-wide monotonic probe generation, retained for the raw primitive only
+        // (RawShape stamps its materialised probe buffer with it); the prepared path carries
+        // no thread-static probe state.
         private static int _probeGenerationCounter;
 
         /// <summary>Captures the prepared shape of <paramref name="cmd"/>, or <see langword="null"/> when a form is not representable.</summary>
@@ -66,6 +56,20 @@ public partial class QueryCommand
         /// <summary>Captures the prepared shape, optionally ignoring the command's own CTE declarations.</summary>
         internal static PreparedShape? Capture(QueryCommand cmd, bool includeCtes, bool recordCaptures)
         {
+            if (cmd.IsPrepared)
+            {
+                var analysis = cmd.EnsureAnalysis();
+                var program = includeCtes ? analysis.Shape : analysis.Body;
+                if (program is null)
+                    return null;
+                var count = includeCtes ? analysis.Captures.Length : analysis.BodySlots;
+                return new PreparedShape
+                {
+                    Packed = program,
+                    Fingerprint = program.Fingerprint,
+                    Captures = recordCaptures && count > 0 ? analysis.Captures[..count] : null
+                };
+            }
             var writer = ShapeTokenWriter.CreatePackedBuild(recordCaptures);
             if (!WriteCommand(writer, cmd, includeCtes, depth: 0)
                 || (writer.ScanFlags & RejectedGates) != 0)
@@ -76,161 +80,9 @@ public partial class QueryCommand
             return new PreparedShape { Packed = packed, Fingerprint = packed.Fingerprint, Captures = captures };
         }
 
-        /// <summary>
-        /// Captures the probe form: the fingerprint is computed in one allocation-free walk and no token
-        /// stream is materialised. A hit streams the fresh command against the stored packed stream.
-        /// </summary>
-        internal static PreparedShape? CaptureForProbe(QueryCommand cmd)
-            => TryComputeProbeFingerprint(cmd, out var fingerprint)
-                ? new PreparedShape { Fingerprint = fingerprint }
-                : null;
-
-        /// <summary>Computes the probe fingerprint without allocating a shape.</summary>
-        internal static bool TryComputeProbeFingerprint(QueryCommand cmd, out int fingerprint)
-            => TryComputeProbeFingerprint(cmd, includeCtes: true, out fingerprint);
-
-        /// <summary>Computes the probe fingerprint, optionally ignoring the command's own CTE declarations.</summary>
-        internal static bool TryComputeProbeFingerprint(QueryCommand cmd, bool includeCtes, out int fingerprint)
-        {
-            fingerprint = 0;
-            if (!cmd.IsPrepared)
-                return false;
-
-            var writer = ShapeTokenWriter.RentPreparedHash();
-            try
-            {
-                if (!WriteCommand(writer, cmd, includeCtes, depth: 0)
-                    || (writer.ScanFlags & RejectedGates) != 0)
-                    return false;
-
-                fingerprint = writer.Hash;
-                return true;
-            }
-            finally
-            {
-                writer.End();
-            }
-        }
-
-        /// <summary>
-        /// Computes the probe fingerprint and records the live captured receivers of the same walk for
-        /// the invocation binder. The handles are published to this thread's probe buffer and the
-        /// returned generation is stored on the probe plan key, so only that probe can read them.
-        /// </summary>
-        /// <param name="cmd">The prepared command to probe.</param>
-        /// <param name="fingerprint">The bucket fingerprint computed by the walk.</param>
-        /// <param name="handleGeneration">The published probe generation, or <c>0</c> for no handles.</param>
-        /// <returns><see langword="true"/> when the command is representable.</returns>
-        internal static bool TryCaptureProbe(
-            QueryCommand cmd, out int fingerprint, out int handleGeneration)
-            => TryCaptureProbe(cmd, includeCtes: true, out fingerprint, out handleGeneration);
-
-        /// <summary>Probe capture with an explicit CTE-inclusion flag.</summary>
-        internal static bool TryCaptureProbe(
-            QueryCommand cmd, bool includeCtes, out int fingerprint, out int handleGeneration)
-        {
-            fingerprint = 0;
-            handleGeneration = 0;
-            if (!cmd.IsPrepared)
-                return false;
-
-            _probeTokenGeneration = 0;
-            var writer = ShapeTokenWriter.RentPreparedMaterialize(recordHandles: true);
-            var captured = false;
-            try
-            {
-                if (!WriteCommand(writer, cmd, includeCtes, depth: 0)
-                    || (writer.ScanFlags & RejectedGates) != 0)
-                    return false;
-
-                fingerprint = writer.Hash;
-                var count = writer.HandleCount;
-                // One generation owns both published buffers of this walk: the live handles and the
-                // materialised token stream the following structural comparison reads instead of
-                // re-walking the graph. A zero-handle probe still publishes its token stream.
-                var generation = NextProbeGeneration();
-                _probeTokenGeneration = generation;
-                handleGeneration = generation;
-                if (count > 0)
-                {
-                    var buffer = _probeHandleBuffer;
-                    if (buffer is null || buffer.Length < count)
-                    {
-                        buffer = new object?[Math.Max(8, count)];
-                        _probeHandleBuffer = buffer;
-                    }
-
-                    writer.CopyHandlesTo(buffer);
-                    _probeHandleCount = count;
-                    _probeHandleGeneration = generation;
-                }
-                else
-                {
-                    // A probe without slots still supersedes an older buffered probe on this thread;
-                    // only the handle buffer is invalidated, the token stream stays this probe's.
-                    ClearProbeHandleBuffer();
-                }
-
-                captured = true;
-                return true;
-            }
-            finally
-            {
-                writer.End();
-                if (!captured)
-                    ReleaseProbeHandles();
-            }
-        }
-
-        /// <summary>
-        /// Reads this thread's probe handles when they still belong to the given generation. A probe
-        /// that was superseded, or that ran on another thread, returns <see langword="false"/> so the
-        /// hit keeps the guarded refresh recipe.
-        /// </summary>
-        internal static bool TryReadProbeHandles(int generation, int count, out ReadOnlySpan<object?> handles)
-        {
-            if (generation != 0
-                && _probeHandleGeneration == generation
-                && _probeHandleCount == count
-                && _probeHandleBuffer is { } buffer)
-            {
-                handles = buffer.AsSpan(0, count);
-                return true;
-            }
-
-            handles = default;
-            return false;
-        }
-
-        /// <summary>
-        /// Drops the last probe's live receivers. Every value is cleared so the thread-static buffer
-        /// never keeps a caller closure alive, and the generation is cleared so a plan key that still
-        /// remembers the released probe cannot read the buffer.
-        /// </summary>
-        internal static void ReleaseProbeHandles()
-        {
-            ClearProbeHandleBuffer();
-            // The materialised token stream retains token payloads (captured receivers included)
-            // only for the structural comparison of the owning preparation; releasing it keeps no
-            // caller closure alive on this thread, and the zero generation stops a remembered
-            // probe generation from addressing another probe's tokens.
-            _probeTokenGeneration = 0;
-            ShapeTokenWriter.ReleaseMaterialized();
-            RawShape.InvalidateProbeBuffer();
-        }
-
-        private static void ClearProbeHandleBuffer()
-        {
-            _probeHandleGeneration = 0;
-            if (_probeHandleCount > 0 && _probeHandleBuffer is { } buffer)
-            {
-                Array.Clear(buffer, 0, _probeHandleCount);
-                _probeHandleCount = 0;
-            }
-        }
-
-        // A process-wide monotonic generation: a value published on one thread can never equal another
-        // thread's current generation, so a memoized key cannot read a foreign thread's buffer.
+        // A process-wide monotonic generation for the raw primitive: a value published on one
+        // thread can never equal another thread's current generation, so a raw probe descriptor
+        // cannot read a foreign thread's materialised buffer.
         internal static int NextProbeGeneration()
         {
             var next = Interlocked.Increment(ref _probeGenerationCounter);
@@ -254,6 +106,11 @@ public partial class QueryCommand
         /// <summary>Streams <paramref name="cmd"/> against a stored packed stream with an explicit CTE-inclusion flag.</summary>
         internal static bool MatchesCommand(PackedShapeTokens packed, QueryCommand cmd, bool includeCtes)
         {
+            if (cmd.IsPrepared)
+            {
+                var analysis = cmd.EnsureAnalysis();
+                return (includeCtes ? analysis.Shape : analysis.Body) is { } program && packed.Matches(program);
+            }
             var writer = ShapeTokenWriter.RentCompare(packed);
             try
             {
@@ -266,36 +123,38 @@ public partial class QueryCommand
             }
         }
 
-        /// <summary>
-        /// Compares a stored packed stream with the probe that owns <paramref name="probeGeneration"/>:
-        /// when this thread's materialised token buffer still belongs to that probe, the comparison
-        /// reads the buffer instead of walking the command again; otherwise it streams as usual.
-        /// </summary>
-        internal static bool MatchesCommand(PackedShapeTokens packed, QueryCommand cmd, int probeGeneration)
-            => TryMatchProbeBuffer(packed, probeGeneration, out var matches)
-                ? matches
-                : MatchesCommand(packed, cmd);
-
-        /// <summary>
-        /// Matches a stored packed stream against this thread's materialised probe tokens when they
-        /// still belong to <paramref name="generation"/>. Returns <see langword="false"/> (and
-        /// <paramref name="matches"/> is meaningless) when the buffer is not this probe's.
-        /// </summary>
-        internal static bool TryMatchProbeBuffer(PackedShapeTokens stored, int generation, out bool matches)
-        {
-            matches = false;
-            if (generation == 0 || _probeTokenGeneration != generation)
-                return false;
-
-            return ShapeTokenWriter.TryMatchMaterialized(stored, out matches);
-        }
-
         internal static bool WriteCommand(ShapeTokenWriter writer, QueryCommand cmd, bool includeCtes, int depth)
         {
-            // The same canonical root view the SQL renderer consumes: identity and render cannot read
-            // different source/join/projection/WHERE/grouping/HAVING nodes (issue #459, phases 4b.2–4b.3).
-            var ir = new QueryIrCommand(cmd);
+            if (writer.BuildingAnalysis && cmd.IsPrepared)
+            {
+                var analysis = cmd.EnsureAnalysis();
+                var child = includeCtes ? analysis.Shape : analysis.Body;
+                if (child is null)
+                    return false;
+                writer.AddChild(cmd, child, analysis, includeCtes ? analysis.Captures.Length : analysis.BodySlots);
+                return true;
+            }
 
+            var ir = new QueryIrCommand(cmd);
+            return WriteRoot(writer, cmd, in ir, includeCtes, depth);
+        }
+
+        internal static bool WriteRoot(ShapeTokenWriter writer, QueryCommand cmd, in QueryIrCommand ir, bool includeCtes, int depth)
+        {
+            return WriteSources(writer, ir.From, ir.Joins, depth)
+                && WriteSelectList(writer, ir.Projection)
+                && writer.WriteExpressionRoot(ir.Where)
+                && writer.WriteExpressionRoot(ir.PreWhere)
+                && WriteSelectList(writer, ir.GroupingList)
+                && WriteSorting(writer, ir.Sorting)
+                && WriteOptions(writer, cmd, in ir, includeCtes, depth);
+        }
+
+        internal static bool WriteSources(ShapeTokenWriter writer, FromExpression? from, JoinExpression[]? joins, int depth)
+            => WriteFrom(writer, from, depth) && WriteJoins(writer, joins, depth);
+
+        internal static bool WriteOptions(ShapeTokenWriter writer, QueryCommand cmd, in QueryIrCommand ir, bool includeCtes, int depth)
+        {
             writer.AddType(cmd.EntityType);
             writer.AddType(cmd.RouteEntityType);
             writer.AddText(cmd.MappingVariant.Key);
@@ -335,8 +194,7 @@ public partial class QueryCommand
                 writer.AddBool(cmd.Final);
                 if (!WriteNullableDouble(writer, cmd.SampleRatio)
                     || !WriteDouble(writer, cmd.SampleOffset)
-                    || !WriteSettings(writer, cmd.Settings)
-                    || !writer.WriteExpressionRoot(ir.PreWhere))
+                    || !WriteSettings(writer, cmd.Settings))
                     return false;
 
                 writer.AddInt(cmd.PreWhereShapeHash);
@@ -370,11 +228,6 @@ public partial class QueryCommand
                 return false;
 
             writer.AddEnum(ir.UnionType);
-
-            if (!WriteFrom(writer, ir.From, depth)
-                || !WriteSelectList(writer, ir.Projection)
-                || !writer.WriteExpressionRoot(ir.Where))
-                return false;
 
             // Omit only absent fields. Empty arrays and lists still have their own frames.
             var values = cmd.Prep?.WhereValueListShape;
@@ -416,10 +269,7 @@ public partial class QueryCommand
                 writer.AddObject(values);
             }
 
-            if ((ir.Joins is not null && !WriteJoins(writer, ir.Joins, depth))
-                || (ir.Sorting is not null && !WriteSorting(writer, ir.Sorting))
-                || (ir.GroupingList is not null && !WriteSelectList(writer, ir.GroupingList))
-                || (ir.Having is not null && !writer.WriteExpressionRoot(ir.Having)))
+            if (ir.Having is not null && !writer.WriteExpressionRoot(ir.Having))
                 return false;
 
             // The set-operation operand is a full plan key of its own: the legacy comparison calls
@@ -647,7 +497,7 @@ public partial class QueryCommand
 
         }
 
-        private static bool WriteSelectList(ShapeTokenWriter writer, SelectExpression[]? selectList)
+        internal static bool WriteSelectList(ShapeTokenWriter writer, SelectExpression[]? selectList)
         {
             // The array comparer treats null and a non-null empty array as different.
             writer.AddBool(selectList is not null);
@@ -733,20 +583,33 @@ public partial class QueryCommand
                 return true;
             }
 
-            writer.AddText(from.SubQueryHint);
-            writer.AddObject(from.SourceLock);
-
-            var hasTable = !string.IsNullOrEmpty(from.Table);
-            writer.AddBool(hasTable);
-            if (hasTable)
+            var table = from.Table;
+            if (!string.IsNullOrEmpty(table))
             {
-                writer.AddText(from.Table);
-                writer.AddText(from.Schema);
-                writer.AddBool(from.IsAutoMapped);
-                writer.AddBool(from.SourceIsInterface);
-                writer.AddBool(from.HasColumnShape);
+                // A scalar marks a named table. Presence bits distinguish null from empty
+                // and keep identical text in the schema and hint slots distinct.
+                var schema = from.Schema;
+                var hint = from.SubQueryHint;
+                var sourceLock = from.SourceLock;
+                writer.AddInt((schema is not null ? 1 : 0)
+                    | (hint is not null ? 1 << 1 : 0)
+                    | (sourceLock is not null ? 1 << 2 : 0)
+                    | (from.IsAutoMapped ? 1 << 3 : 0)
+                    | (from.SourceIsInterface ? 1 << 4 : 0)
+                    | (from.HasColumnShape ? 1 << 5 : 0));
+                writer.AddText(table);
+                if (schema is not null)
+                    writer.AddText(schema);
+                if (hint is not null)
+                    writer.AddText(hint);
+                if (sourceLock is not null)
+                    writer.AddObject(sourceLock);
                 return true;
             }
+
+            writer.AddText(from.SubQueryHint);
+            writer.AddObject(from.SourceLock);
+            writer.AddBool(false);
 
             // Type-only sources are identified by their CLR source type; a named table never reaches
             // this branch (the named-table comparison above ignores SourceType).
@@ -859,7 +722,7 @@ public partial class QueryCommand
             return true;
         }
 
-        private static bool WriteSorting(ShapeTokenWriter writer, Sorting[]? sorting)
+        internal static bool WriteSorting(ShapeTokenWriter writer, Sorting[]? sorting)
         {
             // The array comparer treats null and a non-null empty array as different.
             writer.AddBool(sorting is not null);
@@ -905,7 +768,7 @@ public partial class QueryCommand
                 && WriteFrom(writer, join.From, depth);
         }
 
-        private static bool WriteCtes(ShapeTokenWriter writer, IReadOnlyList<CteDefinition>? ctes, int depth)
+        internal static bool WriteCtes(ShapeTokenWriter writer, IReadOnlyList<CteDefinition>? ctes, int depth)
         {
             writer.AddBool(ctes is not null);
             if (ctes is null)

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace NextORM.Core;
@@ -37,17 +38,31 @@ internal static class BatchTemplateCache
             _entries.Clear();
     }
 
+    // ContextType is set by batch reads and by batch predicate mutations: it keeps the
+    // context partition the old raw ShapeHeader carried, which the prepared packed
+    // shape does not encode. Insert templates leave it null, as their old default
+    // header did.
     internal readonly record struct Settings(
         object? Dialect, object? Metadata, bool SnakeCase, string? Table, string? Schema,
-        bool AutoMapped, bool QuoteIdentifiers, KeywordCase KeywordCase, SqlStatementType Statement = SqlStatementType.Select);
+        bool AutoMapped, bool QuoteIdentifiers, KeywordCase KeywordCase, SqlStatementType Statement = SqlStatementType.Select,
+        Type? ContextType = null);
 
     internal readonly record struct EntryKey(Key Step, BatchReadScope? Scope, int ScopePosition);
 
-    internal readonly struct Key(Settings settings, ShapeKey shape) : IEquatable<Key>
+    // Every batch step (read, insert, update, delete) keys on its prepared packed
+    // shape alone; there is no secondary raw ShapeKey form.
+    internal readonly struct Key : IEquatable<Key>
     {
-        private readonly Settings _settings = settings;
-        private readonly ShapeKey _shape = shape;
-        internal ShapeKey Shape => _shape;
+        private readonly Settings _settings;
+        private readonly PackedShapeTokens? _packed;
+
+        internal Key(Settings settings, PackedShapeTokens packed)
+        {
+            _settings = settings;
+            _packed = packed;
+        }
+
+        internal PackedShapeTokens? PackedShape => _packed;
 
         // A plain mapped table cannot refer to a batch's @variable. A schema-qualified name
         // can also be isolated from temporary tables and views, if the dialect can prove it.
@@ -71,13 +86,19 @@ internal static class BatchTemplateCache
                 && !(_settings.AutoMapped && _settings.SnakeCase) && !comparableTempNames.Contains(table));
         }
 
-        public bool Equals(Key other) => _settings == other._settings && _shape.Hash == other._shape.Hash
-            && _shape.Header == other._shape.Header
-            && _shape.Tokens.AsSpan().SequenceEqual(other._shape.Tokens);
+        public bool Equals(Key other)
+        {
+            if (_settings != other._settings)
+                return false;
+            if (_packed is null || other._packed is null)
+                return _packed is null && other._packed is null;
+
+            return _packed.Matches(other._packed);
+        }
 
         public override bool Equals(object? obj) => obj is Key other && Equals(other);
 
-        public override int GetHashCode() => HashCode.Combine(_settings, _shape.Hash);
+        public override int GetHashCode() => HashCode.Combine(_settings, _packed?.Fingerprint ?? 0);
     }
 
     internal sealed class Template
@@ -85,29 +106,68 @@ internal static class BatchTemplateCache
         private readonly string[] _text;
         private readonly int[] _occurrences;
         private readonly Slot[] _slots;
+        private readonly CaptureDescriptor?[] _captureDescriptors;
+        private readonly int _generatedCount;
 
-        private Template(string[] text, int[] occurrences, Slot[] slots)
+        private Template(string[] text, int[] occurrences, Slot[] slots, CaptureDescriptor?[] captureDescriptors, int generatedCount)
         {
             _text = text;
             _occurrences = occurrences;
             _slots = slots;
+            _captureDescriptors = captureDescriptors;
+            _generatedCount = generatedCount;
         }
 
         internal int SlotCount => _slots.Length;
 
-        internal static Template? TryCreate(SqlParameterTemplate source, List<Parameter> parameters, ShapeKey shape, string prefix, int position)
+        // A capture-only template (batch reads and predicate-only batch deletes): every
+        // rendered parameter binds from one prepared capture slot.
+        internal static Template? TryCreate(SqlParameterTemplate source, List<Parameter> parameters, ShapeCapture[] captures, string prefix, int position)
+            => TryCreateCore(source, parameters, captures, prefix, position, leadingGeneratedSlots: 0);
+
+        // A template whose first parameters are caller-known generated bindings (the
+        // SET list of a batch update, or every VALUES cell of a batch insert) and
+        // whose remaining parameters are prepared capture slots.
+        internal static Template? TryCreate(SqlParameterTemplate source, List<Parameter> parameters, ShapeCapture[] captures, string prefix, int position, int leadingGeneratedSlots)
+            => TryCreateCore(source, parameters, captures, prefix, position, leadingGeneratedSlots);
+
+        private static Template? TryCreateCore(SqlParameterTemplate source, List<Parameter> parameters, ShapeCapture[] captures, string prefix, int position, int leadingGeneratedSlots)
         {
+            if (leadingGeneratedSlots < 0 || leadingGeneratedSlots > parameters.Count)
+                return null;
+
             var slots = new Slot[parameters.Count];
+            var captureDescriptors = new CaptureDescriptor?[parameters.Count];
             for (var i = 0; i < slots.Length; i++)
             {
                 if (Slot.Describe(parameters[i], prefix, position) is not { } slot)
                     return null;
+
+                if (i < leadingGeneratedSlots)
+                {
+                    // Generated slots lead the binding list in allocation order: the
+                    // miss render allocated p{position}, p{position + 1}, ... in order.
+                    if (slot.Capture is not null || slot.GeneratedOffset != i)
+                        return null;
+                }
+                else
+                {
+                    if (slot.Capture is not { } captureName
+                        || !TryResolveCaptureDescriptor(captureName, captures, out var descriptor)
+                        || !RuntimeTypeMatches(slot.ValueType, descriptor.DeclaredValueType))
+                    {
+                        return null;
+                    }
+
+                    captureDescriptors[i] = descriptor;
+                }
+
                 slots[i] = slot;
             }
 
             // Every live field the shape excluded from identity must have a binder. If a renderer
             // evaluated a field away or inlined it into SQL, that shape is not a reusable template.
-            foreach (var capture in shape.Captures)
+            foreach (var capture in captures)
             {
                 var found = false;
                 foreach (var slot in slots)
@@ -133,7 +193,68 @@ internal static class BatchTemplateCache
                 if (!exists)
                     return null;
 
-            return new Template(text, occurrences, slots);
+            return new Template(text, occurrences, slots, captureDescriptors, leadingGeneratedSlots);
+        }
+
+        private static bool RuntimeTypeMatches(Type runtimeType, Type declaredType)
+            => runtimeType == declaredType || Nullable.GetUnderlyingType(declaredType) == runtimeType;
+
+        // Resolves the one proven descriptor behind a capture name. Every same-name
+        // capture in the miss analysis must agree on the closure type, the declared
+        // value type and the identical proven field; any disagreement is ambiguous
+        // and no template is created.
+        private static bool TryResolveCaptureDescriptor(string name, ShapeCapture[] captures, out CaptureDescriptor descriptor)
+        {
+            descriptor = null!;
+            CaptureDescriptor? resolved = null;
+            for (var i = 0; i < captures.Length; i++)
+            {
+                var capture = captures[i];
+                if (!string.Equals(capture.Name, name, StringComparison.Ordinal))
+                    continue;
+
+                if (!IsProvenDirectField(capture, out var field))
+                    return false;
+
+                if (resolved is null)
+                {
+                    resolved = new CaptureDescriptor(capture.ClosureType, capture.ValueType, field);
+                    continue;
+                }
+
+                if (resolved.ClosureType != capture.ClosureType
+                    || resolved.DeclaredValueType != capture.ValueType
+                    || !ReferenceEquals(resolved.Field, field))
+                {
+                    return false;
+                }
+            }
+
+            if (resolved is null)
+                return false;
+
+            descriptor = resolved;
+            return true;
+        }
+
+        // The only capture shape a template may reuse: one non-static field declared
+        // directly on a compiler-generated closure (the direct-capture proof the
+        // batch-read eligibility already requires). Reading it runs no user code, so
+        // a hit never invokes a getter and a rejected hit never re-evaluates one.
+        private static bool IsProvenDirectField(ShapeCapture capture, out FieldInfo field)
+        {
+            field = null!;
+            if (capture.Path is not { Length: 1 } path
+                || path[0] is not FieldInfo { IsStatic: false } candidate
+                || candidate.DeclaringType != capture.ClosureType
+                || candidate.FieldType != capture.ValueType
+                || !capture.ClosureType.IsDefined(typeof(CompilerGeneratedAttribute)))
+            {
+                return false;
+            }
+
+            field = candidate;
+            return true;
         }
 
         internal bool Matches(List<Parameter> parameters, string prefix, int position)
@@ -145,6 +266,133 @@ internal static class BatchTemplateCache
                     return false;
             return true;
         }
+
+        // Binds a capture-only hit from the prepared analysis. A template with
+        // generated slots rejects here (its count does not match the empty caller
+        // arrays); the caller renders normally.
+        internal List<Parameter>? TryBind(ShapeCapture[] captures, object?[] handles, string prefix)
+            => TryBindCore(captures, handles, prefix, [], []);
+
+        // Binds a hit whose leading slots are caller-known generated parameters
+        // (already converted, with names allocated from the caller's cursor in
+        // generated-offset order) and whose remaining slots are capture slots.
+        internal List<Parameter>? TryBind(ShapeCapture[] captures, object?[] handles, string prefix, string[] generatedNames, object?[] generatedValues)
+            => TryBindCore(captures, handles, prefix, generatedNames, generatedValues);
+
+        private List<Parameter>? TryBindCore(
+            ShapeCapture[] captures, object?[] handles, string prefix, string[] generatedNames, object?[] generatedValues)
+        {
+            if (captures.Length != handles.Length
+                || generatedNames.Length != _generatedCount
+                || generatedValues.Length != _generatedCount)
+            {
+                return null;
+            }
+
+            // Phase 1: resolve and validate every slot without reading a captured
+            // value. A same-name capture is usable only when every occurrence has
+            // the exact stored closure type, declared value type and proven field,
+            // reads from the identical receiver instance, and that receiver is an
+            // instance of the closure type. A generated slot is usable only when
+            // the caller supplied its name and a non-null value of the miss-time
+            // runtime type. Any failure rejects the hit before a single value is
+            // read, so the caller's ordinary render stays the first evaluation.
+            var receivers = new object?[_slots.Length];
+            for (var i = 0; i < _slots.Length; i++)
+            {
+                var slot = _slots[i];
+                if (slot.Capture is not { } captureName)
+                {
+                    if (slot.GeneratedOffset < 0
+                        || slot.GeneratedOffset >= generatedValues.Length
+                        || string.IsNullOrEmpty(generatedNames[slot.GeneratedOffset])
+                        || generatedValues[slot.GeneratedOffset] is not { } generatedValue
+                        || generatedValue.GetType() != slot.ValueType)
+                    {
+                        return null;
+                    }
+
+                    continue;
+                }
+
+                if (_captureDescriptors[i] is not { } descriptor)
+                    return null;
+
+                object? receiver = null;
+                var found = false;
+                for (var j = 0; j < captures.Length; j++)
+                {
+                    var capture = captures[j];
+                    if (!string.Equals(capture.Name, captureName, StringComparison.Ordinal))
+                        continue;
+
+                    if (capture.ClosureType != descriptor.ClosureType
+                        || capture.ValueType != descriptor.DeclaredValueType
+                        || capture.Path is not { Length: 1 } path
+                        || !ReferenceEquals(path[0], descriptor.Field)
+                        || handles[j] is not { } handle
+                        || !descriptor.ClosureType.IsInstanceOfType(handle))
+                    {
+                        return null;
+                    }
+
+                    if (!found)
+                    {
+                        receiver = handle;
+                        found = true;
+                        continue;
+                    }
+
+                    // Same-name occurrences on different receiver instances are an
+                    // ambiguous capture: binding by name would guess a value.
+                    if (!ReferenceEquals(receiver, handle))
+                        return null;
+                }
+
+                if (!found)
+                    return null;
+
+                receivers[i] = receiver;
+            }
+
+            // Phase 2: read the proven fields. No getter runs and nothing is
+            // caught: the receiver and field were validated above, so a read
+            // cannot fail through user code. A null or type-changed leaf rejects
+            // the hit; only field reads have happened, so the caller's render is
+            // not a getter retry.
+            var parameters = new List<Parameter>(_slots.Length);
+            for (var i = 0; i < _slots.Length; i++)
+            {
+                var slot = _slots[i];
+                if (slot.Capture is { } captureName)
+                {
+                    var descriptor = _captureDescriptors[i]!;
+                    var value = descriptor.Field.GetValue(receivers[i]);
+                    if (value is null || value.GetType() != slot.ValueType)
+                        return null;
+
+                    parameters.Add(new Parameter(string.Concat(prefix, captureName), value)
+                    {
+                        DbType = slot.DbType,
+                        Precision = slot.Precision,
+                        Scale = slot.Scale,
+                        CaptureName = captureName,
+                    });
+                    continue;
+                }
+
+                parameters.Add(new Parameter(generatedNames[slot.GeneratedOffset], generatedValues[slot.GeneratedOffset]!)
+                {
+                    DbType = slot.DbType,
+                    Precision = slot.Precision,
+                    Scale = slot.Scale,
+                });
+            }
+
+            return parameters;
+        }
+
+        private sealed record CaptureDescriptor(Type ClosureType, Type DeclaredValueType, FieldInfo Field);
 
         internal string Format(ISqlDialect dialect, IReadOnlyList<Parameter> parameters)
         {

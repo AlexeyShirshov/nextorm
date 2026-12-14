@@ -8,12 +8,106 @@ namespace NextORM.Core.Tests;
 /// Phase 4b.2: the projection and the <c>WHERE</c> predicate are rendered from the same canonical IR
 /// root view the identity writer serialises. The corpus proves byte-identical SQL and parameter layout
 /// between the IR view and the command path, and the detached-view test proves the renderer reads the
-/// view rather than the command fields.
+/// view rather than the command fields. The direct compiler test distinguishes the live
+/// slot receiver from the original expression's receiver.
 /// </summary>
 public sealed class IrProjectionWhereDifferentialTests
 {
     private static SqliteDataContext CreateContext()
         => new("Data Source=:memory:", new DataContextBuilder());
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SqlCompiler_ShouldReadTheProgramSlotInsteadOfTheAuthoredClosure(bool cache)
+    {
+        using var ctx = CreateContext();
+        QueryCommand<int> Build(CountingProbe probe) => ctx.From<EntityParent>()
+            .Where(x => x.Id > probe.Threshold && x.Id < probe.Threshold)
+            .Select(x => x.Id + 1);
+        var original = new CountingProbe(10);
+        var replacement = new CountingProbe(23);
+        var command = Build(original);
+        var other = Build(replacement);
+        var token = TestContext.Current.CancellationToken;
+        command.PrepareCommand(!cache, token);
+        other.PrepareCommand(!cache, token);
+        var analysis = command.Prep!.Analysis!;
+        var replacementSlots = other.Prep!.Analysis!.Handles;
+        // Deliberately make the two possible sources disagree. A visitor reading the
+        // authored closure instead of the instruction's slot would return 10.
+        replacementSlots.CopyTo(analysis.Handles, 0);
+        var build = new SqlBuildContext
+        {
+            Dialect = SqliteDialect.Instance,
+            Params = [],
+            ColumnsProvider = new DefaultColumnsProvider(),
+            QueryProvider = command,
+            ParameterProvider = new DefaultParameterProvider(),
+            AliasProvider = new DefaultAliasProvider(),
+        };
+        build.ColumnsProvider.Add(typeof(EntityParent), false);
+        using (CapturedValueCache.Enter(new CapturedValueCache(analysis)))
+        using (var where = build.CreateWhereVisitor(typeof(EntityParent), 0, true))
+        using (var column = build.CreateColumnVisitor(typeof(EntityParent), 0, true))
+        {
+            IrSqlCompiler.TryEmit(where, analysis.Roots.Where!, predicate: true).Should().BeTrue();
+            IrSqlCompiler.TryEmit(column, analysis.Roots.Projection![0].Expression!, predicate: false).Should().BeTrue();
+            where.ToString().Should().ContainEquivalentOf(" and ");
+            column.ToString().Should().Contain(" + 1");
+            build.Params.Should().ContainSingle().Which.Value.Should().Be(23);
+        }
+        original.Reads.Should().Be(0);
+        replacement.Reads.Should().Be(1);
+        var prepared = ctx.GetPreparedQueryCommand(command, false, cache, token);
+        var value = prepared is BoundQueryInvocation<int> bound
+            ? bound.Values![0]
+            : ((DbPreparedQueryCommand<int>)prepared).DbCommand.Parameters[0].Value;
+        value.Should().Be(23);
+        original.Reads.Should().Be(0);
+        replacement.Reads.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SqlCompiler_ShouldEmitPositionalParametersInClauseOrder(bool cache)
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<EntityParent>()
+            .Where(x => SqlFunctions.Parameter<int>(2) < x.Id && x.Id < SqlFunctions.Parameter<int>(0))
+            .Select(x => x.Id + SqlFunctions.Parameter<int>(1));
+        command.PrepareCommand(!cache, TestContext.Current.CancellationToken);
+        var build = new SqlBuildContext
+        {
+            Dialect = SqliteDialect.Instance,
+            Params = [],
+            ColumnsProvider = new DefaultColumnsProvider(),
+            QueryProvider = command,
+            ParameterProvider = new DefaultParameterProvider(),
+            AliasProvider = new DefaultAliasProvider(),
+        };
+        build.ColumnsProvider.Add(typeof(EntityParent), false);
+
+        var analysis = command.Prep!.Analysis!;
+        var condition = analysis.Roots.Where!;
+        var projection = analysis.Roots.Projection![0].Expression!;
+        using var where = build.CreateWhereVisitor(typeof(EntityParent), 0, true);
+        using var column = build.CreateColumnVisitor(typeof(EntityParent), 0, true);
+        IrSqlCompiler.TryEmit(column, projection, predicate: false).Should().BeTrue();
+        IrSqlCompiler.TryEmit(where, condition, predicate: true).Should().BeTrue();
+        build.Params.Select(p => p.Name).Should().Equal(NormParam.GetName(1), NormParam.GetName(2), NormParam.GetName(0));
+        column.NeedAliasForColumn.Should().BeTrue();
+
+        var legacy = build with { Params = [] };
+        using var legacyWhere = legacy.CreateWhereVisitor(typeof(EntityParent), 0, true);
+        using var legacyColumn = legacy.CreateColumnVisitor(typeof(EntityParent), 0, true);
+        legacyColumn.Visit(projection);
+        legacyWhere.VisitCondition(condition);
+        column.ToString().Should().Be(legacyColumn.ToString());
+        where.ToString().Should().Be(legacyWhere.ToString());
+        SerializeParameters(build.Params).Should().Be(SerializeParameters(legacy.Params));
+    }
 
     private static (string Sql, List<Parameter> Parameters) Render(
         QueryCommand command,

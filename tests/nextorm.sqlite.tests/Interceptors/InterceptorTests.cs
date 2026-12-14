@@ -150,7 +150,8 @@ public class InterceptorTests
             var results = receiver.Observations.Where(x => x.Event == QueryPreparationEvents.Result);
             results.Should().ContainSingle().Which.Outcome.Should().Be(QueryPreparationOutcome.Miss);
             receiver.Observations[^1].Elapsed.Should().NotBeNull();
-            receiver.Observations.Count(x => x.Event == QueryPreparationEvents.CacheProbe).Should().BeGreaterThan(1);
+            receiver.Observations.Count(x => x.Event == QueryPreparationEvents.CacheProbe).Should().Be(1,
+                "the prepared IR is the only lookup");
             receiver.Observations.Should().Contain(x => x.Event == QueryPreparationEvents.Publication);
             receiver.Observations.Where(x => x.Event != QueryPreparationEvents.Result)
                 .Should().OnlyContain(x => x.Elapsed == null);

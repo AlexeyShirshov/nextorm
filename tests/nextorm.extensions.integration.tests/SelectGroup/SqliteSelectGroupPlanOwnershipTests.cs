@@ -1,6 +1,5 @@
 using System.Data.Common;
 using System.Linq.Expressions;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using FluentAssertions;
 using FluentAssertions.Execution;
@@ -59,6 +58,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
                 .Where(row => row.Id >= target).ExternalSelectWhereMin(row => row.Id, row => row.Id);
             var token = TestContext.Current.CancellationToken;
             query.PrepareCommand(token);
+            query.IsPrepared.Should().BeTrue("the fresh command prepares once before plan matching");
             var invocation = ctx.GetPreparedQueryCommand(query, false, true, token);
             invocation.ToList(ctx).Should().Equal(target);
             return (query, PreparedPlanObservation.GetPlan(invocation));
@@ -100,8 +100,9 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
                 .WithTag("normalized select group ownership")
                 .SelectGroupHaving(row => row.Id, id => id == owner.Target);
             var token = TestContext.Current.CancellationToken;
-            // Preparing the live shape first excludes raw staging without disabling normalized reuse.
+            // Every fresh command prepares once; its prepared IR is then matched to the retained plan.
             command.PrepareCommand(token);
+            command.IsPrepared.Should().BeTrue("the fresh command prepares once before plan matching");
             var invocation = context.GetPreparedQueryCommand(command, false, true, token);
             invocation.ToList(context).Should().Equal(target);
             return (PreparedPlanObservation.GetPlan(invocation), new WeakReference(command.Components!.Single()),
@@ -120,17 +121,16 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         using var second = new SqliteDataContext(secondConnection, new DataContextBuilder());
 
         var (firstPlan, firstComponent, _) = Execute(first);
-        var before = RecipeReuses();
         var (secondPlan, _, keptFreshComponent) = Execute(second);
-        RecipeReuses().Should().Be(before + 1, "the second command must stage the raw recipe");
-        secondPlan.Should().BeSameAs(firstPlan);
+        secondPlan.Should().BeSameAs(firstPlan,
+            "the second fresh command prepares once and its equivalent IR matches the same retained plan");
 
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
         using var assertions = new AssertionScope();
-        firstComponent.IsAlive.Should().BeFalse("neither the raw shape nor the recipe should own the first component");
-        keptFreshComponent.Should().BeTrue("staging must preserve the current command's component");
+        firstComponent.IsAlive.Should().BeFalse("neither the retained IR shape nor the shared plan should own the first component");
+        keptFreshComponent.Should().BeTrue("preparation must preserve the current command's live component");
         GC.KeepAlive(firstPlan);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -140,7 +140,10 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
                 .WithTag("raw select group ownership")
                 .SelectGroupHaving(row => row.Id, id => id > 1);
             var component = command.Components!.Single();
-            var invocation = context.GetPreparedQueryCommand(command, false, true, TestContext.Current.CancellationToken);
+            var token = TestContext.Current.CancellationToken;
+            command.PrepareCommand(token);
+            command.IsPrepared.Should().BeTrue("the fresh command prepares once before plan matching");
+            var invocation = context.GetPreparedQueryCommand(command, false, true, token);
             invocation.ToList(context).Should().Equal(2);
             return (PreparedPlanObservation.GetPlan(invocation), new WeakReference(component),
                 ReferenceEquals(command.Components!.Single(), component));
@@ -158,15 +161,14 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         using var second = new SqliteDataContext(secondConnection, new DataContextBuilder());
 
         var (firstPlan, owner) = Execute(first);
-        var reuses = RecipeReuses();
         var (secondPlan, _) = Execute(second);
-        secondPlan.Should().BeSameAs(firstPlan);
-        RecipeReuses().Should().Be(reuses + 1);
+        secondPlan.Should().BeSameAs(firstPlan,
+            "the second fresh command prepares once and its equivalent IR matches the same retained plan");
 
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        owner.IsAlive.Should().BeFalse("the component's fallback selector is unused when the command supplies a projection");
+        owner.IsAlive.Should().BeFalse("the component's fallback selector is unused when the command supplies a projection, so the retained IR and plan must not own its capture");
         GC.KeepAlive(firstPlan);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -176,7 +178,10 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
             Expression<Func<GroupRow, int>> fallback = row => row.Id + owner.Target;
             var command = context.From<GroupRow>().WithTag("unused grouping projection")
                 .WithComponent(new SelectGroupComponent<GroupRow>(fallback)).Select(row => row.Id);
-            var invocation = context.GetPreparedQueryCommand(command, false, true, TestContext.Current.CancellationToken);
+            var token = TestContext.Current.CancellationToken;
+            command.PrepareCommand(token);
+            command.IsPrepared.Should().BeTrue("the fresh command prepares once before plan matching");
+            var invocation = context.GetPreparedQueryCommand(command, false, true, token);
             invocation.ToList(context).Should().BeEquivalentTo(new[] { 1, 2 });
             return (PreparedPlanObservation.GetPlan(invocation), new WeakReference(owner));
         }
@@ -201,7 +206,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        capture.IsAlive.Should().BeFalse("neither the raw selector nor the executable recipe should own the HAVING capture");
+        capture.IsAlive.Should().BeFalse("neither the retained IR selector shape nor the shared plan should own the HAVING capture");
         GC.KeepAlive(plan);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -213,21 +218,22 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
                 .WithTag("captured raw select group ownership")
                 .SelectGroupHaving(row => row.Id, id => id == owner.Target);
 
-            var cold = first.GetPreparedQueryCommand(Build(first), false, true, token);
+            var coldCmd = Build(first);
+            coldCmd.PrepareCommand(token);
+            coldCmd.IsPrepared.Should().BeTrue("the cold fresh command prepares once before plan matching");
+            var cold = first.GetPreparedQueryCommand(coldCmd, false, true, token);
             cold.ToList(first).Should().Equal(1);
             owner.Target = 2;
-            var before = RecipeReuses();
-            var warm = second.GetPreparedQueryCommand(Build(second), false, true, token);
+            var warmCmd = Build(second);
+            warmCmd.PrepareCommand(token);
+            warmCmd.IsPrepared.Should().BeTrue("the warm fresh command prepares once before plan matching");
+            var warm = second.GetPreparedQueryCommand(warmCmd, false, true, token);
             warm.ToList(second).Should().Equal(2);
-            RecipeReuses().Should().Be(before + 1, "the second command must stage the raw recipe");
             var plan = PreparedPlanObservation.GetPlan(cold);
             PreparedPlanObservation.GetPlan(warm).Should().BeSameAs(plan);
             return (plan, new WeakReference(owner));
         }
     }
-
-    private static int RecipeReuses() => (int)typeof(DataContext).Assembly.GetType("NextORM.Core.QueryPlanner", throwOnError: true)!
-        .GetProperty("RecipeReuses", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
 
     [Fact]
     public void RawRecipe_ReusesUnionWithoutRetainingTheFirstOperandsComponent()
@@ -240,17 +246,16 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         using var second = new SqliteDataContext(secondConnection, new DataContextBuilder());
 
         var (firstPlan, firstComponent, _) = Execute(first);
-        var before = RecipeReuses();
         var (secondPlan, _, keptFreshComponent) = Execute(second);
-        RecipeReuses().Should().Be(before + 1, "the second command must stage the raw set-operation recipe");
-        secondPlan.Should().BeSameAs(firstPlan);
+        secondPlan.Should().BeSameAs(firstPlan,
+            "the second fresh command prepares once and its equivalent IR matches the same retained plan");
 
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
         using var assertions = new AssertionScope();
-        firstComponent.IsAlive.Should().BeFalse("a nested raw recipe must not own the first operand's component");
-        keptFreshComponent.Should().BeTrue("staging must preserve the component of the current operand");
+        firstComponent.IsAlive.Should().BeFalse("the retained IR plan must not own the first operand's component");
+        keptFreshComponent.Should().BeTrue("preparation must preserve the component of the current operand");
         GC.KeepAlive(firstPlan);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -263,7 +268,11 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
                 .Where(row => row.Id == 1)
                 .Select(row => row.Id)
                 .UnionAll(right);
-            var invocation = context.GetPreparedQueryCommand(command, false, true, TestContext.Current.CancellationToken);
+            var token = TestContext.Current.CancellationToken;
+            command.PrepareCommand(token);
+            command.IsPrepared.Should().BeTrue("the fresh command prepares once before plan matching");
+            right.IsPrepared.Should().BeTrue("the nested operand command prepares as part of the fresh command");
+            var invocation = context.GetPreparedQueryCommand(command, false, true, token);
             invocation.ToList(context).Should().BeEquivalentTo(new[] { 1, 2 });
             return (PreparedPlanObservation.GetPlan(invocation), new WeakReference(component),
                 ReferenceEquals(command.UnionQuery!.Components!.Single(), component));
@@ -283,17 +292,16 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         using var second = new SqliteDataContext(secondConnection, new DataContextBuilder());
 
         var (firstPlan, firstComponent, _) = Execute(first, withSibling);
-        var before = RecipeReuses();
         var (secondPlan, _, keptFreshComponent) = Execute(second, withSibling);
-        RecipeReuses().Should().Be(before + 1, "the second command must stage the raw CTE recipe");
-        secondPlan.Should().BeSameAs(firstPlan);
+        secondPlan.Should().BeSameAs(firstPlan,
+            "the second fresh command prepares once and its equivalent IR matches the same retained plan");
 
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
         using var assertions = new AssertionScope();
-        firstComponent.IsAlive.Should().BeFalse("the raw CTE recipe must not own the first definition's component");
-        keptFreshComponent.Should().BeTrue("staging must preserve the component of the current CTE body");
+        firstComponent.IsAlive.Should().BeFalse("the retained IR plan must not own the first definition's component");
+        keptFreshComponent.Should().BeTrue("preparation must preserve the component of the current CTE body");
         GC.KeepAlive(firstPlan);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -307,7 +315,11 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
                 ? context.With("issue16_other_group", context.From<GroupRow>().Select(row => row.Id)).With(name, body)
                 : context.With(name, body);
             var command = ctes.From(name).Select(row => row["Id"].AsInt);
-            var invocation = context.GetPreparedQueryCommand(command, false, true, TestContext.Current.CancellationToken);
+            var token = TestContext.Current.CancellationToken;
+            command.PrepareCommand(token);
+            command.IsPrepared.Should().BeTrue("the fresh command prepares once before plan matching");
+            body.IsPrepared.Should().BeTrue("the CTE body command prepares as part of the fresh command");
+            var invocation = context.GetPreparedQueryCommand(command, false, true, token);
             invocation.ToList(context).Should().Equal(2);
             var preparedBody = command.Ctes!.Single(definition => definition.Name == name).Query;
             return (PreparedPlanObservation.GetPlan(invocation), new WeakReference(component),
@@ -337,7 +349,7 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        capture.IsAlive.Should().BeFalse("the nested raw selector and recipe must release the HAVING capture");
+        capture.IsAlive.Should().BeFalse("the retained nested IR shape and shared plan must release the HAVING capture");
         GC.KeepAlive(plan);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -346,8 +358,8 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
         {
             var owner = new HavingOwner(2);
             Expression<Func<int, bool>> having = id => id == owner.Target;
-            // Use a separate receiver so the outer WHERE makes the shape eligible for the existing
-            // refresh path without also keeping the nested capture alive.
+            // Use a separate receiver so the outer WHERE binds through the invocation
+            // without also keeping the nested capture alive.
             var (entityFilter, cteFilter) = OuterFilters(new OuterFilter(1, 0));
             var token = TestContext.Current.CancellationToken;
 
@@ -367,13 +379,17 @@ public sealed class SqliteSelectGroupPlanOwnershipTests
                     .UnionAll(body);
             }
 
-            var cold = first.GetPreparedQueryCommand(Build(first), false, true, token);
+            var coldCmd = Build(first);
+            coldCmd.PrepareCommand(token);
+            coldCmd.IsPrepared.Should().BeTrue("the cold fresh command prepares once before plan matching");
+            var cold = first.GetPreparedQueryCommand(coldCmd, false, true, token);
             cold.ToList(first).Should().BeEquivalentTo(useCte ? [2] : new[] { 1, 2 });
             owner.Target = 1;
-            var before = RecipeReuses();
-            var warm = second.GetPreparedQueryCommand(Build(second), false, true, token);
+            var warmCmd = Build(second);
+            warmCmd.PrepareCommand(token);
+            warmCmd.IsPrepared.Should().BeTrue("the warm fresh command prepares once before plan matching");
+            var warm = second.GetPreparedQueryCommand(warmCmd, false, true, token);
             warm.ToList(second).Should().BeEquivalentTo(useCte ? [1] : new[] { 1, 1 });
-            RecipeReuses().Should().Be(before + 1, "the second call must stage the existing nested recipe");
             var plan = PreparedPlanObservation.GetPlan(cold);
             PreparedPlanObservation.GetPlan(warm).Should().BeSameAs(plan);
             return (plan, new WeakReference(owner));

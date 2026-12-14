@@ -30,8 +30,72 @@ internal sealed class PackedShapeTokens
     /// <summary>The bucket fingerprint computed from the same token sequence.</summary>
     internal int Fingerprint { get; }
 
+    // Position of an expression instruction in the parallel streams. Captured while
+    // emitting the root, so a compiler can jump to it without scanning earlier clauses.
+    internal record struct Cursor(int Index, int Ints, int Longs, int Payloads, int Slot)
+    {
+        internal RawShapeToken Next(PackedShapeTokens program)
+        {
+            var ints = Ints;
+            var longs = Longs;
+            var payloads = Payloads;
+            var token = program.Read(Index++, ref ints, ref longs, ref payloads);
+            Ints = ints;
+            Longs = longs;
+            Payloads = payloads;
+            return token;
+        }
+    }
+
+    // A nested command contributes the hash computed by its own preparation. Equality
+    // still descends into the child stream, including on a fingerprint collision.
+    public override int GetHashCode() => Fingerprint;
+    public override bool Equals(object? obj) => obj is PackedShapeTokens other && Matches(other);
+
+    // Detach only payloads that can carry mutable state. The command's slots and live
+    // receivers aren't part of this stream, and need no expression walk on publication.
+    internal PackedShapeTokens ForCache(QueryCommand.SqlKeyExpressionRewriter rewriter)
+    {
+        object?[]? copy = null;
+        for (var i = 1; i < _payloads.Length; i++)
+        {
+            var original = _payloads[i];
+            var detached = original switch
+            {
+                PackedShapeTokens child => child.ForCache(rewriter),
+                ISqlPlanComponentDescriptor descriptor => descriptor.ToSqlPlanKey(rewriter),
+                Array array => array.Clone(),
+                _ => original
+            };
+            if (!ReferenceEquals(original, detached))
+                (copy ??= (object?[])_payloads.Clone())[i] = detached;
+        }
+        return copy is null ? this : new PackedShapeTokens(_kinds, _ints, _longs, _payloadIndices, copy, Fingerprint);
+    }
+
     /// <summary>The number of tokens in the stream.</summary>
     internal int Count => _kinds.Length;
+
+    // Include nested programs in size diagnostics. A child reference is itself a token;
+    // counting only the outer frame would hide the cost of CTEs and set operations.
+    internal (int Tokens, int Ints, int Longs, int Payloads) Measure()
+    {
+        var tokens = Count;
+        var ints = IntCount;
+        var longs = LongCount;
+        var payloads = PayloadCount;
+        foreach (var payload in _payloads)
+        {
+            if (payload is not PackedShapeTokens child)
+                continue;
+            var nested = child.Measure();
+            tokens += nested.Tokens;
+            ints += nested.Ints;
+            longs += nested.Longs;
+            payloads += nested.Payloads;
+        }
+        return (tokens, ints, longs, payloads);
+    }
 
     /// <summary>The number of tokens carrying a small integer payload.</summary>
     internal int IntCount => _ints.Length;
@@ -78,51 +142,35 @@ internal sealed class PackedShapeTokens
         return new RawShapeToken(kind, payload, bits);
     }
 
-    /// <summary>Compares the live probe without reconstructing each stored token.</summary>
-    internal bool MatchesProbe(List<RawShapeToken> tokens)
+    /// <summary>Compares instruction and numeric streams before resolving reference operands.</summary>
+    internal bool Matches(PackedShapeTokens other)
     {
-        if (tokens.Count != Count)
+        if (!_kinds.AsSpan().SequenceEqual(other._kinds)
+            || !_ints.AsSpan().SequenceEqual(other._ints)
+            || !_longs.AsSpan().SequenceEqual(other._longs))
             return false;
 
-        int ints = 0, longs = 0, payloads = 0;
+        var index = 0;
         for (var i = 0; i < _kinds.Length; i++)
         {
-            var token = tokens[i];
             var kind = (RawShapeTokenKind)_kinds[i];
-            if (kind != token.Kind || kind == RawShapeTokenKind.NeverEqual)
-                return false;
-            var bits = KindHasInt(kind) ? _ints[ints++] : KindHasLong(kind) ? _longs[longs++] : 0L;
-            if (bits != token.Bits)
+            if (kind == RawShapeTokenKind.NeverEqual)
                 return false;
             if (!KindHasPayload(kind))
                 continue;
 
-            var payload = _payloads[_payloadIndices[payloads++]];
-            // Component descriptors define their own structural comparison, even for
-            // the same instance. Keep the stored payload on the left for asymmetric Equals.
-            if (kind != RawShapeTokenKind.Descriptor && ReferenceEquals(payload, token.Payload))
+            var left = _payloads[_payloadIndices[index]];
+            var right = other._payloads[other._payloadIndices[index++]];
+            // Never skip a descriptor's equality contract or a NaN inside a shared child.
+            if (left is PackedShapeTokens child && right is PackedShapeTokens candidate)
+            {
+                if (!child.Matches(candidate))
+                    return false;
                 continue;
-            if (!new RawShapeToken(kind, payload, bits).Equals(token))
-                return false;
-        }
-        return true;
-    }
-
-    /// <summary>Compares two stored streams with the token equality of <see cref="RawShapeToken"/>.</summary>
-    internal bool Matches(PackedShapeTokens other)
-    {
-        if (ReferenceEquals(this, other))
-            return true;
-        if (Count != other.Count)
-            return false;
-
-        int leftInt = 0, leftLong = 0, leftPayload = 0;
-        int rightInt = 0, rightLong = 0, rightPayload = 0;
-        for (var i = 0; i < Count; i++)
-        {
-            var left = Read(i, ref leftInt, ref leftLong, ref leftPayload);
-            var right = other.Read(i, ref rightInt, ref rightLong, ref rightPayload);
-            if (!left.Equals(right))
+            }
+            if (kind != RawShapeTokenKind.Descriptor && ReferenceEquals(left, right))
+                continue;
+            if (!new RawShapeToken(kind, left).Equals(new RawShapeToken(kind, right)))
                 return false;
         }
 

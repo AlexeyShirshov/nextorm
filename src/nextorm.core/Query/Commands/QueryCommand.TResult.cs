@@ -339,10 +339,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         if (CollectionSlotCarrier is CollectionSlotCarrier<TResult> carrier)
             return carrier.ToList(@params);
 
-        // I7/M3 native route: a value-agnostic shape derived from this command, the holder the miss
-        // published and the current closure values bound into it. Nothing is fingerprinted, staged,
-        // keyed or looked up on a hit; an ineligible command keeps the legacy path below.
-        var preparedCommand = PrepareListInvocation(@params, CancellationToken.None);
+        var preparedCommand = PrepareListInvocation(CancellationToken.None);
         return _dataContext!.ToList<TResult>(preparedCommand, @params);
     }
     /// <summary>Executes the command asynchronously and materializes every row into a list, using the default cancellation token.</summary>
@@ -359,32 +356,18 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
     private Task<List<TResult>> ToListAsyncCore(CancellationToken cancellationToken, object[] @params)
     {
-        // I7/M3 native route; see ToList.
-        var preparedCommand = PrepareListInvocation(@params, cancellationToken);
+        var preparedCommand = PrepareListInvocation(cancellationToken);
         return _dataContext!.ToListAsync(preparedCommand, @params, cancellationToken);
     }
 
-    private IPreparedQueryCommand<TResult> PrepareListInvocation(ReadOnlySpan<object?> args, CancellationToken token)
+    private IPreparedQueryCommand<TResult> PrepareListInvocation(CancellationToken token)
     {
         if (_dataContext is not DataContext context || context is SourceDataContext)
             return _dataContext!.GetPreparedQueryCommand(this, false, true, token);
 
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
         using var metrics = context.BeginPreparationMetrics();
-        if (NativeProjectionRoute.TryPrepare(this, args, metrics, out var probe) is { } native)
-            return native;
-
-        var prepared = context.PrepareTerminal(this, token, metrics);
-        try
-        {
-            probe.Publish(this, prepared, metrics);
-        }
-        catch
-        {
-            metrics?.SuppressResult();
-            throw;
-        }
-        return prepared;
+        return context.PrepareTerminal(this, token, metrics);
     }
 
     /// <inheritdoc/>

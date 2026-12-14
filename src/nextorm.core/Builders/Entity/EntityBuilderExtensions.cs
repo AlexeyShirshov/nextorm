@@ -504,10 +504,7 @@ public static class EntityBuilderExtensions
     public static bool Any<TEntity>(this EntityBuilder<TEntity> builder, params ReadOnlySpan<object?> @params) => AnyCore(builder, @params);
     private static bool AnyCore<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params)
     {
-        // I7/M2 native route: a value-agnostic shape derived from the builder, the compiled holder the
-        // miss published and the current closure values bound into it. Nothing is built, prepared or
-        // re-rendered on a hit; an ineligible builder keeps the legacy path below.
-        var preparedCommand = PrepareAnyInvocation(builder, @params, CancellationToken.None);
+        var preparedCommand = PrepareAnyInvocation(builder, CancellationToken.None);
         return builder.DataProvider.ExecuteScalar<bool>(preparedCommand, @params, true);
     }
     /// <summary>
@@ -529,12 +526,12 @@ public static class EntityBuilderExtensions
     /// <returns>A task whose result is true if the query matches at least one row; otherwise, false.</returns>
     public static async Task<bool> AnyAsync<TEntity>(this EntityBuilder<TEntity> builder, CancellationToken cancellationToken, params object[] @params)
     {
-        var preparedCommand = PrepareAnyInvocation(builder, @params, cancellationToken);
+        var preparedCommand = PrepareAnyInvocation(builder, cancellationToken);
         return await builder.DataProvider.ExecuteScalar<bool>(preparedCommand, @params, true, cancellationToken).ConfigureAwait(false);
     }
 
     internal static IPreparedQueryCommand<bool> PrepareAnyInvocation<TEntity>(
-        EntityBuilder<TEntity> builder, ReadOnlySpan<object?> args, CancellationToken token)
+        EntityBuilder<TEntity> builder, CancellationToken token)
     {
         var provider = builder.DataProvider;
         if (provider is SourceDataContext source)
@@ -543,8 +540,6 @@ public static class EntityBuilderExtensions
         var context = provider as DataContext;
         using var activity = context is null ? null : QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
         using var metrics = context?.BeginPreparationMetrics();
-        if (NativeAnyRoute.TryPrepare(builder, args, metrics) is { } native)
-            return native;
 
         if (builder.IsShardScoped)
             return PrepareScopedAny(builder, context, metrics);
@@ -552,19 +547,9 @@ public static class EntityBuilderExtensions
         var cmd = builder.ToParentCommand();
         cmd.IgnoreColumns = true;
         var query = GetAnyCommand(provider, cmd);
-        var prepared = context is null
+        return context is null
             ? provider.GetPreparedQueryCommand(query, false, true, token)
             : context.PrepareTerminal(query, token, metrics);
-        try
-        {
-            NativeAnyRoute.Publish(builder, query, prepared, metrics);
-        }
-        catch
-        {
-            metrics?.SuppressResult();
-            throw;
-        }
-        return prepared;
     }
 
     /// <summary>
@@ -2905,170 +2890,38 @@ public static class EntityBuilderExtensions
     }
 
     private static long LongCountCore<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params)
-        => ExecuteScalarArtifactTerminal<TEntity, long, bool>(builder, ScalarTerminal.LongCount, null, @params, false,
-            static (source, _) => source.SelectParent(e => SqlFunctions.Sql.count_big()));
+        => ExecuteScalarTerminal<TEntity, long>(builder, @params,
+            static source => source.SelectParent(e => SqlFunctions.Sql.count_big()));
 
     private static int CountCore<TEntity>(EntityBuilder<TEntity> builder, ReadOnlySpan<object?> @params)
-        => ExecuteScalarArtifactTerminal<TEntity, int, bool>(builder, ScalarTerminal.Count, null, @params, false,
-            static (source, _) => source.SelectParent(e => SqlFunctions.Sql.count()));
+        => ExecuteScalarTerminal<TEntity, int>(builder, @params,
+            static source => source.SelectParent(e => SqlFunctions.Sql.count()));
 
-    private static TResult? ExecuteScalarArtifactTerminal<TEntity, TResult, TState>(
-        EntityBuilder<TEntity> builder, ScalarTerminal terminal, MemberInfo? member, ReadOnlySpan<object?> args,
-        TState state, Func<EntityBuilder<TEntity>, TState, QueryCommand<TResult>> createCommand)
+    private static TResult? ExecuteScalarTerminal<TEntity, TResult>(
+        EntityBuilder<TEntity> builder, ReadOnlySpan<object?> args,
+        Func<EntityBuilder<TEntity>, QueryCommand<TResult>> createCommand)
     {
         var provider = builder.DataProvider;
         var context = provider as DataContext;
         IPreparedQueryCommand<TResult> prepared;
-        ScalarArtifactKey key;
-        QueryCommand<TResult>? publish = null;
         using (context is null ? null : QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare))
         using (var metrics = context?.BeginPreparationMetrics())
         {
-            bool eligible;
-            using (context is null ? null : QueryActivities.Source.StartActivity(QueryActivities.CacheKey))
-            using (new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey))
-                eligible = TryGetScalarArtifactKey<TEntity, TResult>(builder, terminal, member, args, out key, out _);
-            if (eligible && context!.ProbeScalarArtifact<TResult>(key, metrics) is { } cached)
-                prepared = cached;
-            else
-            {
-                var cmd = createCommand(builder, state);
-                cmd.SingleRow = true;
-                prepared = context is null
-                    ? provider.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None)
-                    : context.PrepareTerminal(cmd, CancellationToken.None, metrics);
-                if (eligible)
-                    publish = cmd;
-            }
+            var cmd = createCommand(builder);
+            cmd.SingleRow = true;
+            prepared = context is null
+                ? provider.GetPreparedQueryCommand(cmd, false, true, CancellationToken.None)
+                : context.PrepareTerminal(cmd, CancellationToken.None, metrics);
         }
 
-        var result = provider.ExecuteScalar<TResult>(prepared, args, false);
-        if (publish is not null)
-            context!.PublishScalarArtifact(key, publish);
-        return result;
+        return provider.ExecuteScalar<TResult>(prepared, args, false);
     }
 
     private static TResult? AggregateCore<TEntity, TResult>(EntityBuilder<TEntity> builder, MethodInfo sqlMethod, Expression<Func<TEntity, TResult>> exp, ReadOnlySpan<object?> @params)
     {
-        // Only the plain member Sum is normalized; Avg/Min/Max and the statistical aggregates always
-        // take the ordinary path. A fresh inline lambda and an equivalent cached lambda produce the same
-        // member identity, so both normalize to one artifact.
-        if (ReferenceEquals(sqlMethod, CommonFunctions.SumMI) && TryGetScalarMember(exp, out var member))
-            return ExecuteScalarArtifactTerminal<TEntity, TResult, (MethodInfo Method, Expression<Func<TEntity, TResult>> Selector)>(
-                builder, ScalarTerminal.Sum, member, @params, (sqlMethod, exp),
-                static (source, input) => source.SelectParent(Expression.Lambda<Func<TEntity, TResult>>(
-                    Expression.Call(CommonFunctions.SQLExpression, input.Method.MakeGenericMethod(typeof(TResult)), input.Selector.Body), input.Selector.Parameters)));
-
         var cmd = builder.SelectParent(Expression.Lambda<Func<TEntity, TResult>>(Expression.Call(CommonFunctions.SQLExpression, sqlMethod.MakeGenericMethod(typeof(TResult)), exp.Body), exp.Parameters));
         cmd.SingleRow = true;
         return cmd.ExecuteScalar(@params);
-    }
-
-    /// <summary>
-    /// Recognizes the one <c>Sum</c> selector shape the scalar fast path supports: a single
-    /// <see cref="MemberExpression"/> whose instance expression is exactly the lambda parameter. A
-    /// captured closure, a nested member chain, a conversion, a conditional or any other composite body
-    /// is not proved and keeps the ordinary path.
-    /// </summary>
-    /// <typeparam name="TEntity">The entity type the selector reads.</typeparam>
-    /// <typeparam name="TResult">The selector's result type.</typeparam>
-    /// <param name="selector">The selector supplied to the terminal.</param>
-    /// <param name="member">The normalized member identity, or <see langword="null"/> when the shape is not supported.</param>
-    /// <returns><see langword="true"/> when the selector is a single parameter-rooted member read.</returns>
-    private static bool TryGetScalarMember<TEntity, TResult>(Expression<Func<TEntity, TResult>> selector, out MemberInfo? member)
-    {
-        member = null;
-        if (selector.Parameters.Count != 1)
-            return false;
-
-        if (selector.Body is not MemberExpression { Expression: { } instance } memberExpression)
-            return false;
-
-        if (!ReferenceEquals(instance, selector.Parameters[0]))
-            return false;
-
-        member = memberExpression.Member;
-        return true;
-    }
-
-    /// <summary>
-    /// Computes the normalized key of a supported scalar terminal, or reports that the invocation must
-    /// use the ordinary path. Everything here is a metadata check on the current builder/context — no
-    /// user filter function runs, no command is built and no value is read.
-    /// </summary>
-    /// <typeparam name="TEntity">The aggregated entity type.</typeparam>
-    /// <typeparam name="TResult">The terminal's result type.</typeparam>
-    /// <param name="builder">The receiving builder; it must carry no SQL-affecting modifier.</param>
-    /// <param name="terminal">The terminal being executed.</param>
-    /// <param name="member">The normalized <c>Sum</c> member, or <see langword="null"/> for the count terminals.</param>
-    /// <param name="params">The positional arguments of the invocation; any argument keeps the ordinary path.</param>
-    /// <param name="key">The normalized key when the invocation is supported.</param>
-    /// <param name="context">The SQL context that owns the artifact cache when the invocation is supported.</param>
-    /// <returns><see langword="true"/> when the invocation is a proved plain scalar shape.</returns>
-    private static bool TryGetScalarArtifactKey<TEntity, TResult>(
-        EntityBuilder<TEntity> builder,
-        ScalarTerminal terminal,
-        MemberInfo? member,
-        ReadOnlySpan<object?> @params,
-        out ScalarArtifactKey key,
-        out DataContext? context)
-    {
-        key = default;
-        context = null;
-
-        // Explicit arguments are never part of the static artifact: the ordinary path binds them.
-        if (!@params.IsEmpty)
-            return false;
-
-        // In-memory and any non-SQL context stay on their own executor; the SQL contexts own the cache.
-        if (builder.DataProvider is not DataContext sqlContext || sqlContext is SourceDataContext || !sqlContext.QueryCacheEnabled)
-            return false;
-
-        // The builder must prove that nothing besides the entity source and the terminal projection can
-        // shape the statement.
-        if (!builder.IsPlainScalarScope)
-            return false;
-
-        // A shard-scoped builder aggregates one bucket: its artifact would render that bucket's table names
-        // and run on that bucket's connection. The key holds no scope, so a second bucket would replay the
-        // first bucket's prepared statement; scoped terminals take the ordinary per-call path instead.
-        if (builder.IsShardScoped)
-            return false;
-
-        // Metadata-only applicability probe: a global/builder filter injects a predicate during
-        // preparation, so a filtered entity must never reuse the plain scalar plan. GetFilters never
-        // invokes a user filter function and mirrors the injection's own resolver.
-        if (QueryFilterResolver.GetFilters(typeof(TEntity), builder.FilterScope, sqlContext).Count != 0)
-            return false;
-
-        // The sum member must be one mapped scalar column (nullable included); a navigation, a
-        // range-column pair or an unmapped member keeps the ordinary path and its diagnostics.
-        if (member is not null && !IsMappedScalarMember(sqlContext, typeof(TEntity), member))
-            return false;
-
-        key = new ScalarArtifactKey(typeof(TEntity), typeof(TResult), terminal, member);
-        context = sqlContext;
-        return true;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="member"/> is mapped to exactly one scalar column of <paramref name="entityType"/>.
-    /// </summary>
-    /// <param name="context">The executing context (resolves a configured mapping).</param>
-    /// <param name="entityType">The mapped entity type.</param>
-    /// <param name="member">The member the selector reads.</param>
-    /// <returns><see langword="true"/> when the member is a mapped single-column property.</returns>
-    private static bool IsMappedScalarMember(IDataContext context, Type entityType, MemberInfo member)
-    {
-        var properties = DataContextExtensions.ResolveMetadata(context, entityType).Properties;
-        for (var i = 0; i < properties.Count; i++)
-        {
-            var property = properties[i];
-            if (member.Equals(property.PropertyInfo))
-                return property.RangeColumns is null;
-        }
-
-        return false;
     }
 
     private static Task<TResult?> AggregateAsyncCore<TEntity, TResult>(EntityBuilder<TEntity> builder, MethodInfo sqlMethod, Expression<Func<TEntity, TResult>> exp, CancellationToken cancellationToken, object[] @params)

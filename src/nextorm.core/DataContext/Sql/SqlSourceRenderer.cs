@@ -1564,7 +1564,8 @@ internal static class SqlSourceRenderer
     {
         using var visitor = ctx.CreateWhereVisitor(entityType, dim, dontNeedAlias);
         visitor.PrimaryJoinParameter = primaryJoinParameter;
-        visitor.VisitCondition(condition);
+        if (!IrSqlCompiler.TryEmit(visitor, condition, predicate: true))
+            visitor.VisitCondition(condition);
 
         // In parameter mode nothing is emitted (the walk still collects parameters); otherwise the
         // rendered clause is appended straight into the caller's builder, avoiding a temp string.
@@ -1649,7 +1650,8 @@ internal static class SqlSourceRenderer
         // An ORDER BY expression can reference joined tables, so columns must keep their table alias
         // (otherwise a column name shared by two joined tables is ambiguous).
         using var visitor = ctx.CreateColumnVisitor(entityType, dim, dontNeedAlias);
-        visitor.Visit(sorting);
+        if (!IrSqlCompiler.TryEmit(visitor, sorting, predicate: false))
+            visitor.Visit(sorting);
 
         if (ctx.ParamMode) return string.Empty;
 
@@ -1684,7 +1686,8 @@ internal static class SqlSourceRenderer
             && selExp.Expression is { } selection
             && TypeFacts.IsBoolean(selection.Type)
             && TypeFacts.IsNullSafePredicateRoot(selection);
-        visitor.Visit(selExp.Expression);
+        if (selExp.Expression is not { } expression || !IrSqlCompiler.TryEmit(visitor, expression, predicate: false))
+            visitor.Visit(selExp.Expression);
 
         if (ctx.ParamMode) return (false, string.Empty);
 

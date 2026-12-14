@@ -249,8 +249,13 @@ internal sealed class ShapeTokenWriter
 {
     [ThreadStatic] private static ShapeTokenWriter? _hashWriter;
     [ThreadStatic] private static ShapeTokenWriter? _compareWriter;
-    [ThreadStatic] private static ShapeTokenWriter? _materializeWriter;
     [ThreadStatic] private static ShapeTokenWriter? _rawMaterializeWriter;
+    [ThreadStatic] private static ShapeTokenWriter? _analysisWriter;
+
+    // The one retained-capacity bound for a pooled analysis writer: a build whose any builder grew
+    // past it drops the whole writer on return (the next rent allocates a fresh one at initial sizes)
+    // instead of pinning oversized arrays on the thread for the thread's lifetime.
+    private const int MaxRetainedCapacity = 1024;
 
     private readonly List<RawShapeToken>? _tokens;
     private RawShapeToken[]? _expected;
@@ -291,6 +296,9 @@ internal sealed class ShapeTokenWriter
     // Prepared-command streams (packed build, prepared hash, packed compare) encode a captured
     // QueryCommand recursively instead of gating it; the raw recipe streams keep the gate.
     private bool _preparedStream;
+    // True between RentAnalysis and ReturnAnalysis: ToPacked keeps (and clears) the packed builder
+    // lists for reuse instead of relinquishing them, and ReturnAnalysis pools this writer.
+    private bool _buildingAnalysis;
     private RawExpressionField _field;
     private RawScanFlags _scanFlags;
 
@@ -320,67 +328,6 @@ internal sealed class ShapeTokenWriter
         writer.Begin(expected: null, collect: true, recordCaptures: false);
         return writer;
     }
-
-    /// <summary>
-    /// Rents the hash writer for a prepared-command probe: it evaluates the publishability gates but
-    /// neither collects closure identities nor records capture slots (the prepared key compares
-    /// captured receivers by declared type only).
-    /// </summary>
-    /// <param name="recordHandles">
-    /// Whether the walk records the live constant receivers (the invocation handles) in occurrence
-    /// order. The prepared plan key's binder reads the refreshed values from these handles.
-    /// </param>
-    public static ShapeTokenWriter RentPreparedHash(bool recordHandles = false)
-    {
-        var writer = _hashWriter ??= new ShapeTokenWriter(materialize: false);
-        writer.Begin(expected: null, collect: false, recordCaptures: false, recordHandles);
-        writer._preparedStream = true;
-        writer._gateScan = true;
-        return writer;
-    }
-
-    /// <summary>
-    /// Rents the thread-static materialising writer for a prepared-command probe: the walk computes
-    /// the fingerprint incrementally and retains the emitted tokens in the writer's reused list, so
-    /// the structural comparison that follows can read them instead of walking the graph again.
-    /// The retained list is cleared by the next rent or by <see cref="ReleaseMaterialized"/>.
-    /// </summary>
-    public static ShapeTokenWriter RentPreparedMaterialize(bool recordHandles = false)
-    {
-        var writer = _materializeWriter ??= new ShapeTokenWriter(materialize: true);
-        writer.Begin(expected: null, collect: false, recordCaptures: false, recordHandles);
-        writer._preparedStream = true;
-        writer._gateScan = true;
-        return writer;
-    }
-
-    /// <summary>
-    /// Compares this writer's materialised tokens with a stored packed stream without re-walking
-    /// the source graph. Token equality is the same per-kind comparison the streaming compare uses.
-    /// </summary>
-    public bool MatchesPacked(PackedShapeTokens stored)
-        => _tokens is { } tokens && stored.MatchesProbe(tokens);
-
-    /// <summary>
-    /// Matches a stored packed stream against this thread's last materialised probe tokens.
-    /// Returns <see langword="false"/> when no materialised writer exists on this thread.
-    /// </summary>
-    public static bool TryMatchMaterialized(PackedShapeTokens stored, out bool matches)
-    {
-        matches = false;
-        var writer = _materializeWriter;
-        if (writer is null)
-            return false;
-
-        matches = writer.MatchesPacked(stored);
-        return true;
-    }
-
-    /// <summary>
-    /// Clears this thread's materialised probe tokens, releasing every retained token payload.
-    /// Called when the owning preparation releases its probe handles.
-    /// </summary>
-    public static void ReleaseMaterialized() => _materializeWriter?._tokens?.Clear();
 
     /// <summary>
     /// Rents the thread-static materialising writer for a raw-shape probe walk: closure identities
@@ -426,21 +373,112 @@ internal sealed class ShapeTokenWriter
     /// </param>
     public static ShapeTokenWriter CreatePackedBuild(bool recordCaptures = false)
     {
-        var writer = new ShapeTokenWriter(materialize: false)
-        {
-            _packedKinds = new List<byte>(64),
-            _packedInts = new List<int>(32),
-            _packedLongs = new List<long>(0),
-            // Index 0 is the null payload; the dictionary deduplicates non-null references.
-            _packedPayloads = new List<object?>(32) { null },
-            _packedPayloadIndices = new List<int>(32),
-            _packedPayloadIndex = new Dictionary<object, int>(ReferenceEqualityComparer.Instance),
-        };
+        var writer = new ShapeTokenWriter(materialize: false);
+        writer.ResetPackedBuilders();
         writer.Begin(expected: null, collect: false, recordCaptures, recordHandles: false);
         writer._preparedStream = true;
         writer._gateScan = true;
         return writer;
     }
+
+    /// <summary>Whether this writer is in a rented command-level analysis build (see <see cref="RentAnalysis"/>).</summary>
+    internal bool BuildingAnalysis => _buildingAnalysis;
+    internal readonly record struct ExpressionRoot(Expression Source, PackedShapeTokens.Cursor Start);
+    internal List<ExpressionRoot>? Roots { get; private set; }
+    internal List<(QueryCommand Command, QueryAnalysis Analysis)>? Children { get; private set; }
+    private List<MemberExpression>? _slotSources;
+    internal List<MemberExpression> SlotSources => _slotSources ??= [];
+
+    /// <summary>
+    /// Rents the thread-local reusable packed builder for one command-level preparation analysis:
+    /// no closure identities are collected, but capture slots and live handles are recorded, and the
+    /// walk runs as a prepared, gate-scanning stream. The slot is taken on rent, so a recursive
+    /// (reentrant) rent allocates a distinct writer instead of borrowing the live one's identity;
+    /// <see cref="ReturnAnalysis"/> offers the writer back to the slot. The rented writer's packed
+    /// lists and payload dictionary survive <see cref="ToPacked"/> (cleared, for the next build)
+    /// instead of being relinquished, while the arrays <see cref="ToPacked"/> returns stay immutable
+    /// copies owned by the packed stream.
+    /// </summary>
+    internal static ShapeTokenWriter RentAnalysis()
+    {
+        var writer = _analysisWriter;
+        _analysisWriter = null;
+        if (writer is null)
+            writer = new ShapeTokenWriter(materialize: false);
+
+        writer.ResetPackedBuilders();
+        writer.Begin(expected: null, collect: false, recordCaptures: true, recordHandles: true);
+        writer._preparedStream = true;
+        writer._gateScan = true;
+        writer._keyByReceiverType = false;
+        writer._buildingAnalysis = true;
+        return writer;
+    }
+
+    /// <summary>
+    /// Returns a writer rented by <see cref="RentAnalysis"/> to the thread-local slot. Always clears
+    /// every retained reference first — including on a failed build returned from a finally block — so
+    /// a pooled writer holds no captured payload, handle or capture slot while it waits. Mode flags
+    /// and field state are not reset here: <see cref="Begin"/> re-establishes them on the next rent;
+    /// only <c>_buildingAnalysis</c> is cleared, because it gates re-pooling and <see cref="End"/> routing.
+    /// A writer whose builders grew past <see cref="MaxRetainedCapacity"/> is dropped whole instead of
+    /// pooled, and a second return, or a return while a recursive rent holds the slot, never overwrites it.
+    /// </summary>
+    internal void ReturnAnalysis()
+    {
+        var wasBuildingAnalysis = _buildingAnalysis;
+        _buildingAnalysis = false;
+        _expected = null;
+        _packedExpected = null;
+        ResetPackedBuilders();
+        _tokens?.Clear();
+        _parameters.Clear();
+        _closures.Clear();
+        _handles.Clear();
+        _captures.Clear();
+        _chain.Clear();
+        _slotSources?.Clear();
+        Roots?.Clear();
+        Children?.Clear();
+        if (wasBuildingAnalysis && _analysisWriter is null && !ExceedsRetainedCapacity())
+            _analysisWriter = this;
+    }
+
+    // The one packed builder set: created on a fresh writer and cleared for reuse on a pooled one
+    // and mid-build by ToPacked, which leaves the accumulated captures, handles, slot sources and
+    // roots untouched so a caller can emit QueryAnalysis.Body and then the Shape wrapper over them.
+    // Resets the payload table to its index-0 null entry and the packed cursors to a fresh stream.
+    private void ResetPackedBuilders()
+    {
+        (_packedKinds ??= new List<byte>(64)).Clear();
+        (_packedInts ??= new List<int>(32)).Clear();
+        (_packedLongs ??= new List<long>(0)).Clear();
+        (_packedPayloadIndices ??= new List<int>(32)).Clear();
+        _packedPayloads ??= new List<object?>(32);
+        _packedPayloads.Clear();
+        _packedPayloads.Add(null);
+        (_packedPayloadIndex ??= new Dictionary<object, int>(ReferenceEqualityComparer.Instance)).Clear();
+        _packedIntCursor = 0;
+        _packedLongCursor = 0;
+        _packedPayloadCursor = 0;
+        _cursor = 0;
+    }
+
+    private bool ExceedsRetainedCapacity()
+        => _packedKinds is { Capacity: > MaxRetainedCapacity }
+            || _packedInts is { Capacity: > MaxRetainedCapacity }
+            || _packedLongs is { Capacity: > MaxRetainedCapacity }
+            || _packedPayloadIndices is { Capacity: > MaxRetainedCapacity }
+            || _packedPayloads is { Capacity: > MaxRetainedCapacity }
+            || _packedPayloadIndex is { Capacity: > MaxRetainedCapacity }
+            || _tokens is { Capacity: > MaxRetainedCapacity }
+            || _parameters is { Capacity: > MaxRetainedCapacity }
+            || _closures is { Capacity: > MaxRetainedCapacity }
+            || _handles is { Capacity: > MaxRetainedCapacity }
+            || _captures is { Capacity: > MaxRetainedCapacity }
+            || _chain is { Capacity: > MaxRetainedCapacity }
+            || _slotSources is { Capacity: > MaxRetainedCapacity }
+            || Roots is { Capacity: > MaxRetainedCapacity };
 
     /// <summary>Rents the thread-static allocation-free compare writer for one probe walk.</summary>
     public static ShapeTokenWriter RentCompare(RawShapeToken[] expected)
@@ -505,6 +543,7 @@ internal sealed class ShapeTokenWriter
         _recordHandles = recordHandles;
         _scanOnly = false;
         _preparedStream = false;
+        _buildingAnalysis = false;
         _field = RawExpressionField.Other;
         _scanFlags = RawScanFlags.None;
     }
@@ -512,6 +551,14 @@ internal sealed class ShapeTokenWriter
     /// <summary>Releases the stored stream and parameter references held by a rented writer.</summary>
     public void End()
     {
+        // An analysis writer is pooled by ReturnAnalysis (which keeps its packed builders for reuse);
+        // routing End through it keeps the pooled-slot bookkeeping in one place.
+        if (_buildingAnalysis)
+        {
+            ReturnAnalysis();
+            return;
+        }
+
         var comparing = _expected is not null || _packedExpected is not null;
         _expected = null;
         _packedExpected = null;
@@ -849,6 +896,23 @@ internal sealed class ShapeTokenWriter
     /// <summary>Adds a prepared descriptor, compared and hashed by its structural contract.</summary>
     public void AddDescriptor(IQueryComponentDescriptor value) => Add(RawShapeTokenKind.Descriptor, value);
 
+    /// <summary>
+    /// Folds a child component's already-built packed stream into this stream: emits the child as one
+    /// object token, then appends the child's capture slots and live handles to this writer's, in
+    /// order, so the parent's binder reads them exactly where the child would have recorded them.
+    /// </summary>
+    internal void AddChild(QueryCommand command, PackedShapeTokens child, QueryAnalysis analysis, int count)
+    {
+        (Children ??= []).Add((command, analysis));
+        AddObject(child);
+        for (var i = 0; i < count; i++)
+        {
+            _captures.Add(analysis.Captures[i]);
+            _handles.Add(analysis.Handles[i]);
+            SlotSources.Add(analysis.SlotSources[i]);
+        }
+    }
+
     public void AddSymbolOrNull(object? symbol)
     {
         if (symbol is null)
@@ -860,6 +924,15 @@ internal sealed class ShapeTokenWriter
     public RawShapeToken[] ToArray() => _tokens is null ? [] : _tokens.ToArray();
 
     /// <summary>Materialises the compact packed stream built by this writer.</summary>
+    /// <remarks>
+    /// On a rented analysis writer (<see cref="BuildingAnalysis"/>) the builder lists and payload
+    /// dictionary are reset and kept for the next build instead of being relinquished; the accumulated
+    /// captures, handles, slot sources and roots are left untouched, so a caller can emit
+    /// <c>QueryAnalysis.Body</c> here and then continue into the Shape wrapper over the same captures.
+    /// The arrays handed to the packed stream are copies either way, so a published stream stays
+    /// immutable while the writer is reused. Resetting also resets the fingerprint, so tokens written
+    /// after this call form a fresh stream. Every other writer keeps the relinquishing behaviour.
+    /// </remarks>
     public PackedShapeTokens ToPacked()
     {
         var packed = new PackedShapeTokens(
@@ -869,12 +942,22 @@ internal sealed class ShapeTokenWriter
             _packedPayloadIndices?.ToArray() ?? [],
             _packedPayloads?.ToArray() ?? [],
             _hash.ToHashCode());
-        _packedKinds = null;
-        _packedInts = null;
-        _packedLongs = null;
-        _packedPayloadIndices = null;
-        _packedPayloads = null;
-        _packedPayloadIndex = null;
+        if (_buildingAnalysis)
+        {
+            ResetPackedBuilders();
+            _hash = new XxHash32();
+            _hash.Add(0x459);
+        }
+        else
+        {
+            _packedKinds = null;
+            _packedInts = null;
+            _packedLongs = null;
+            _packedPayloadIndices = null;
+            _packedPayloads = null;
+            _packedPayloadIndex = null;
+        }
+
         return packed;
     }
 
@@ -893,6 +976,12 @@ internal sealed class ShapeTokenWriter
         }
 
         Add(RawShapeTokenKind.ExpressionStart);
+        if (_buildingAnalysis)
+        {
+            var start = new PackedShapeTokens.Cursor(_packedKinds!.Count, _packedInts!.Count,
+                _packedLongs!.Count, _packedPayloadIndices!.Count, _handles.Count);
+            (Roots ??= []).Add(new ExpressionRoot(node, start));
+        }
         if (TryWriteFastRawLambda(node))
         {
             Add(RawShapeTokenKind.ExpressionEnd);
@@ -1191,6 +1280,9 @@ internal sealed class ShapeTokenWriter
 
         if (!_recordCaptures)
             return;
+
+        if (_buildingAnalysis)
+            SlotSources.Add(_chain.Count > 0 ? _chain[0] : innermost);
 
         // The outermost member is the parameter source; the path is applied from the closure down.
         var path = new MemberInfo[_chain.Count + 1];

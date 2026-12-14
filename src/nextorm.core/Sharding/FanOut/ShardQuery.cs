@@ -125,7 +125,7 @@ public sealed class ShardQuery<TEntity>
     /// One value per bucket, in <see cref="Buckets"/> order. The caller decides how to combine them.
     /// </returns>
     public bool[] Any() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
-        static query => query.Any(), static (_, query) => EntityBuilderExtensions.PrepareAnyInvocation(query, [], CancellationToken.None),
+        static query => query.Any(), static (_, query) => EntityBuilderExtensions.PrepareAnyInvocation(query, CancellationToken.None),
         static (context, plan, grant) => context.ReadAuthorizedScalar(plan, grant));
 
     /// <summary>Returns the first row of every bucket.</summary>
@@ -251,6 +251,6 @@ public sealed class ShardQuery<TEntity, TResult>
     /// how to combine them.
     /// </returns>
     public bool[] Any() => ShardQueryExecution.RunTerminal(_source, _buckets, _bucketOwners, _parallelism,
-        static query => query.Any(), static (_, query) => EntityBuilderExtensions.PrepareAnyInvocation(query, [], CancellationToken.None),
+        static query => query.Any(), static (_, query) => EntityBuilderExtensions.PrepareAnyInvocation(query, CancellationToken.None),
         static (context, plan, grant) => context.ReadAuthorizedScalar(plan, grant));
 }

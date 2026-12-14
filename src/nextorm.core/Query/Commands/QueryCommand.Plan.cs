@@ -46,18 +46,10 @@ public partial class QueryCommand
     /// <param name="metrics">Observations owned by the current preparation invocation.</param>
     /// <returns>The plan key to look up or store.</returns>
     internal QueryPlan GetOrCreatePlanKey(string? sql, RenderedSqlPlanShape? renderedShape = null, PreparationMetrics? metrics = null)
-        => GetOrCreatePlanKey(sql, renderedShape, metrics, out _);
+        => GetOrCreatePlanKey(sql, renderedShape, metrics, IsPrepared ? EnsureAnalysis() : null);
 
-    /// <summary>
-    /// Returns this command's plan-cache key and reports whether the memoized key was reused. A reused
-    /// key carries no probe of the current invocation, so a hit that needs invocation values has to
-    /// re-probe the command before the slot binder can read its closures.
-    /// </summary>
-    internal QueryPlan GetOrCreatePlanKey(
-        string? sql,
-        RenderedSqlPlanShape? renderedShape,
-        PreparationMetrics? metrics,
-        out bool memoized)
+    internal QueryPlan GetOrCreatePlanKey(string? sql, RenderedSqlPlanShape? renderedShape,
+        PreparationMetrics? metrics, QueryAnalysis? analysis)
     {
         var rawParameterNames = sql is not null && CustomData is RawSqlOverride raw ? raw.ParameterNames : default;
         if (_planKey is { } plan
@@ -69,14 +61,12 @@ public partial class QueryCommand
             && Equals(_planKeyWhereValueListShape, Prep?.WhereValueListShape)
             && Equals(_planKeyPreWhereValueListShape, Prep?.PreWhereValueListShape))
         {
-            memoized = true;
             return plan;
         }
 
-        memoized = false;
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.CacheKey);
         using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey);
-        var created = new QueryPlan(this, sql, rawParameterNames, renderedShape);
+        var created = new QueryPlan(this, sql, rawParameterNames, renderedShape, analysis);
         CacheStoredPlanKey(created, sql);
         return created;
     }
@@ -111,8 +101,9 @@ public partial class QueryCommand
         // dropped with that key. The component list itself stays attached; the next preparation
         // rebuilds the descriptors, and until then the plan key falls back to the raw component list.
         // The setters would allocate prepared state just to clear it on a fresh clone.
-        if (Prep is not null)
+        if (Prep is { } state)
         {
+            state.Analysis = null;
             PreparedComponents = null;
             ComponentRenderShape = null;
         }

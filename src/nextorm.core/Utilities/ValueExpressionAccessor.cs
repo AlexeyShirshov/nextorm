@@ -17,6 +17,24 @@ internal sealed class ValueExpressionAccessor : ExpressionVisitor
     private bool _canCache = true;
     private List<object?>? _values;
 
+    // A slot already describes the path. Build the reader from its type and symbols only;
+    // neither the key nor the delegate captures the receiver of the current invocation.
+    internal static object? ReadSlot(ShapeCapture capture, object receiver, IQueryRegistry registry)
+    {
+        Expression body = Expression.Convert(Arguments, capture.ClosureType);
+        foreach (var member in capture.Path)
+            body = Expression.MakeMemberAccess(body, member);
+
+        var key = new ExpressionKey(body, registry);
+        var cache = DataContextCache.ExpressionsCache;
+        if (cache.TryGetValue(key, out var cached) && cached is ValueAccessor hit)
+            return hit(receiver);
+
+        var reader = Compile<ValueAccessor>(body);
+        cache[key] = reader;
+        return reader(receiver);
+    }
+
     internal static object? Evaluate(Expression expression, IQueryRegistry registry, ILogger? logger, bool subquery = false)
     {
         if (expression is ConstantExpression constant)

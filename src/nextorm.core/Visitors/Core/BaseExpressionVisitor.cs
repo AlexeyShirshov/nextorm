@@ -910,7 +910,7 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     /// Appends a constant literal (null, string/GUID, or primitive) to the builder. Returns
     /// <see langword="false"/> for values the caller must handle itself (anything non-primitive).
     /// </summary>
-    private bool TryEmitValue(Type t, object? v)
+    internal bool TryEmitValue(Type t, object? v)
     {
         if (v is null)
             _builder!.Append(Kw("null"));

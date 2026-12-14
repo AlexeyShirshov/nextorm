@@ -369,7 +369,10 @@ public sealed class CachedPreparationRecipeTests
     }
 
     // -------------------------------------------------------------------------------------------
-    // T201 D201-3 — specialized top-level preparation reuse (differential + cache-lifetime cases)
+    // T201 D201-3 — standard preparation IR for every command (differential + cache-lifetime cases).
+    // The standalone raw-descriptor primitives below are exercised directly; every execution case
+    // goes through ordinary preparation and asserts the retained IR, the actual shared (or distinct)
+    // plan, the per-invocation values and the SQL — never a shortcut-specific counter.
     // -------------------------------------------------------------------------------------------
 
     private const string SqlServerPlaceholder =
@@ -389,7 +392,72 @@ public sealed class CachedPreparationRecipeTests
     private static void ResetRecipeCache()
     {
         QueryPlanStore.Clear();
-        QueryPlanner.ResetCounters();
+    }
+
+    /// <summary>The SQL text of a retained plan, normalised like <c>PrepareSql</c>.</summary>
+    private static string SqlText<T>(DbPreparedQueryCommand<T> plan)
+        => plan.DbCommand.CommandText.Replace("\r\n", "\n");
+
+    /// <summary>
+    /// The standard preparation IR every prepared command carries: preparation is not skipped for a
+    /// cache hit, a cache-disabled preparation, or any particular shape, so after preparation the
+    /// command always has its analysis (<c>Prep.Analysis</c>) with the live capture handles, the
+    /// capture slots and the packed shape tokens.
+    /// </summary>
+    private static void AssertStandardIr(QueryCommand command)
+    {
+        command.IsPrepared.Should().BeTrue("standard preparation builds IR for every command");
+        command.Prep.Should().NotBeNull("a prepared command carries its preparation payload");
+        var analysis = command.Prep!.Analysis;
+        analysis.Should().NotBeNull("standard preparation records its IR analysis for every command, cacheable or not");
+        analysis!.Handles.Should().NotBeNull();
+        analysis.Captures.Should().NotBeNull();
+        analysis.Shape.Should().NotBeNull("the prepared shape is captured as packed tokens");
+    }
+
+    /// <summary>Asserts two commands built the same standard preparation IR (tokens and capture slots).</summary>
+    private static void AssertSameIr(QueryCommand left, QueryCommand right)
+    {
+        AssertStandardIr(left);
+        AssertStandardIr(right);
+
+        var leftShape = left.Prep!.Analysis!.Shape!;
+        var rightShape = right.Prep!.Analysis!.Shape!;
+        rightShape.Matches(leftShape).Should().BeTrue("equivalent commands build the same standard preparation IR");
+        rightShape.Fingerprint.Should().Be(leftShape.Fingerprint);
+
+        var leftCaptures = left.Prep!.Analysis!.Captures!;
+        var rightCaptures = right.Prep!.Analysis!.Captures!;
+        rightCaptures.Should().HaveCount(leftCaptures.Length);
+        for (var i = 0; i < leftCaptures.Length; i++)
+        {
+            rightCaptures[i].ClosureType.Should().Be(leftCaptures[i].ClosureType);
+            rightCaptures[i].ValueType.Should().Be(leftCaptures[i].ValueType);
+            rightCaptures[i].Name.Should().Be(leftCaptures[i].Name);
+        }
+
+        left.Prep!.Analysis!.Handles.Should().HaveCount(right.Prep!.Analysis!.Handles!.Length);
+    }
+
+    /// <summary>Asserts two commands built different standard preparation IR.</summary>
+    private static void AssertDifferentIr(QueryCommand left, QueryCommand right)
+    {
+        AssertStandardIr(left);
+        AssertStandardIr(right);
+        right.Prep!.Analysis!.Shape!.Matches(left.Prep!.Analysis!.Shape!)
+            .Should().BeFalse("different graphs build different standard preparation IR");
+    }
+
+    private static object?[] HandlesOf(QueryCommand command)
+    {
+        AssertStandardIr(command);
+        return command.Prep!.Analysis!.Handles!;
+    }
+
+    private static ShapeCapture[] CapturesOf(QueryCommand command)
+    {
+        AssertStandardIr(command);
+        return command.Prep!.Analysis!.Captures!;
     }
 
     // --- shape builders (runtime-equivalent forms of the five approved Category B arms) -------------
@@ -607,178 +675,235 @@ public sealed class CachedPreparationRecipeTests
     }
 
     /// <summary>
-    /// The negative case for <see cref="PreparedPlanComparer"/>: it compares only the prepared
-    /// projection/condition/grouping forms, so prepared-form equality can never substitute for raw
-    /// verification. Here the raw descriptor decides, and the recipe must not reuse across a raw
-    /// difference even though the two commands differ only in a raw lambda.
+    /// The negative case for the prepared IR: the token stream is built from the whole prepared
+    /// graph, so a difference that exists only in the raw predicate lambda still produces a
+    /// different IR, a different plan and different SQL — prepared-form equality of the projection
+    /// alone must never share a plan across it.
     /// </summary>
     [Fact]
-    public void Recipe_PreparedFormEqualityCannotMaskARawDifference()
+    public void PreparedIr_DifferentRawPredicate_DoesNotSharePlan()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var first = PrepareSql(ctx, SimpleShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
-        QueryPlanner.RecipeReuses.Should().Be(0);
+        var firstCommand = SimpleShape(ctx);
+        var firstPlan = PrepareCommand(ctx, firstCommand);
+        var first = SqlText(firstPlan);
+        AssertStandardIr(firstCommand);
 
-        // Same prepared shape (same projection/columns), different raw predicate: no hit, and the SQL differs.
-        var other = ctx.From<SimpleEntity>().Where(x => x.Id > 11).Select(x => x.Id);
-        var second = PrepareSql(ctx, other);
+        // Same projection, different predicate: different IR, no shared plan, and the SQL differs.
+        var otherCommand = ctx.From<SimpleEntity>().Where(x => x.Id > 11).Select(x => x.Id);
+        var secondPlan = PrepareCommand(ctx, otherCommand);
+        var second = SqlText(secondPlan);
 
-        QueryPlanner.RecipeReuses.Should().Be(0);
+        AssertStandardIr(otherCommand);
+        AssertDifferentIr(firstCommand, otherCommand);
+        secondPlan.Should().NotBeSameAs(firstPlan,
+            "a different predicate must not reuse the first command's plan");
         second.Should().NotBe(first);
         second.Should().Contain("11");
     }
 
     [Fact]
-    public void Recipe_MissThenHit_ReusesPreparationForAnEquivalentFreshCommand()
+    public void StandardPreparation_EquivalentFreshCommand_SharesPlanAndIr()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var first = PrepareSql(ctx, SimpleShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
-        QueryPlanner.RecipeReuses.Should().Be(0);
+        var firstCommand = SimpleShape(ctx);
+        var firstPlan = PrepareCommand(ctx, firstCommand);
+        var first = SqlText(firstPlan);
+        AssertStandardIr(firstCommand);
 
-        var probeShape = SimpleShape(ctx);
-        var storedShape = QueryCommand.CaptureRawShape(SimpleShape(ctx));
-        var probedShape = QueryCommand.CaptureRawShape(probeShape);
-        probedShape!.Fingerprint.Should().Be(storedShape!.Fingerprint);
-        probedShape.Matches(storedShape, probeShape).Should().BeTrue();
+        var secondCommand = SimpleShape(ctx);
+        var secondPlan = PrepareCommand(ctx, secondCommand);
+        var second = SqlText(secondPlan);
 
-        var second = PrepareSql(ctx, SimpleShape(ctx));
-        QueryPlanner.RecipeApplyMismatches.Should().Be(0);
-        QueryPlanner.RecipeReuses.Should().Be(1);
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        secondPlan.Should().BeSameAs(firstPlan, "an equivalent fresh command reuses the cached plan");
         second.Should().Be(first);
+        SqlText(firstPlan).Should().Be(first, "the retained plan's SQL is not disturbed by the later preparation");
     }
 
     /// <summary>
-    /// A sorted query must reuse its raw recipe like an unsorted one. Preparation fills
-    /// <c>Sorting.PreparedExpression</c> in place, and that field is part of the normalized plan key, so
-    /// a staged apply that left the fresh command's raw sort keys in place would produce a key that
-    /// differs from the stored one and reject the candidate on every call.
+    /// A sorted query shares its plan like an unsorted one. Preparation fills
+    /// <c>Sorting.PreparedExpression</c> in place, and that field is part of the prepared IR, so the
+    /// fresh command's IR must adopt the prepared sort keys — its token stream can never differ
+    /// from the stored one merely because the raw sort keys were left in place.
     /// </summary>
     [Fact]
-    public void Recipe_SortedPageShape_ReusesInsteadOfRejectingTheStagedKey()
+    public void StandardPreparation_SortedPageShape_SharesPlanWithMatchingIr()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var first = PrepareSql(ctx, SortedPageShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        var firstCommand = SortedPageShape(ctx);
+        var firstPlan = PrepareCommand(ctx, firstCommand);
+        var first = SqlText(firstPlan);
+        AssertStandardIr(firstCommand);
 
-        var second = PrepareSql(ctx, SortedPageShape(ctx));
+        var secondCommand = SortedPageShape(ctx);
+        var secondPlan = PrepareCommand(ctx, secondCommand);
+        var second = SqlText(secondPlan);
 
-        QueryPlanner.RecipeReuses.Should().Be(1);
-        QueryPlanner.RecipeApplyMismatches.Should().Be(0,
-            "the staged apply must adopt the prepared sort keys, or the reconciled key can never match");
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        secondPlan.Should().BeSameAs(firstPlan,
+            "the fresh command's IR adopts the prepared sort keys and matches the stored shape");
         second.Should().Be(first);
         second.Should().ContainEquivalentOf("order by").And.ContainEquivalentOf("offset 10");
     }
 
     /// <summary>
-    /// Two same-shaped commands over DIFFERENT named raw sources must never share a plan through the
-    /// raw index: the source identity is part of the descriptor and the source binding/table must be
-    /// compared explicitly, not inferred from the (overwritten) prepared state.
+    /// Two same-shaped commands over DIFFERENT named raw sources must never share a plan: the
+    /// source identity is part of the prepared IR, so the source binding/table is compared from
+    /// the IR itself, not inferred from the (overwritten) prepared state.
     /// </summary>
     [Fact]
-    public void Recipe_DifferentNamedSourcesAreDistinguished()
+    public void StandardPreparation_DifferentNamedSources_HaveDifferentIrAndPlans()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var a1 = PrepareSql(ctx, ctx.From("t201_recipe_a").Select(x => x["id"].AsInt));
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        var aCommand = ctx.From("t201_recipe_a").Select(x => x["id"].AsInt);
+        var aPlan = PrepareCommand(ctx, aCommand);
+        var a1 = SqlText(aPlan);
+        AssertStandardIr(aCommand);
 
-        var b1 = PrepareSql(ctx, ctx.From("t201_recipe_b").Select(x => x["id"].AsInt));
-        QueryPlanner.RecipeReuses.Should().Be(0, "a different named source is a different raw graph");
+        var bCommand = ctx.From("t201_recipe_b").Select(x => x["id"].AsInt);
+        var bPlan = PrepareCommand(ctx, bCommand);
+        var b1 = SqlText(bPlan);
+
+        AssertStandardIr(bCommand);
+        AssertDifferentIr(aCommand, bCommand);
+        bPlan.Should().NotBeSameAs(aPlan, "a different named source is a different prepared graph");
         b1.Should().NotBe(a1);
         b1.Should().Contain("t201_recipe_b");
         a1.Should().Contain("t201_recipe_a");
 
-        // ...and the same source still reuses.
-        PrepareSql(ctx, ctx.From("t201_recipe_a").Select(x => x["id"].AsInt));
-        QueryPlanner.RecipeReuses.Should().Be(1);
+        // ...and the same source still shares its plan and IR.
+        var a2Command = ctx.From("t201_recipe_a").Select(x => x["id"].AsInt);
+        PrepareCommand(ctx, a2Command).Should().BeSameAs(aPlan);
+        AssertSameIr(aCommand, a2Command);
     }
 
     // --- 2. CurrentGraphBinding ----------------------------------------------------------------------
 
     [Fact]
-    public void Recipe_WholeGraphCte_ReusesAndMatchesOrdinaryPreparation()
+    public void StandardPreparation_WholeGraphCte_SharesPlanAndMatchesOrdinaryPreparation()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var first = PrepareSql(ctx, CteShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        var firstCommand = CteShape(ctx);
+        var firstPlan = PrepareCommand(ctx, firstCommand);
+        var first = SqlText(firstPlan);
+        AssertStandardIr(firstCommand);
 
-        var second = PrepareSql(ctx, CteShape(ctx));
-        QueryPlanner.RecipeReuses.Should().Be(1);
+        var secondCommand = CteShape(ctx);
+        var secondPlan = PrepareCommand(ctx, secondCommand);
+        var second = SqlText(secondPlan);
+
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        secondPlan.Should().BeSameAs(firstPlan);
         second.Should().Be(first);
         second.Should().Contain("recent");
         second.Should().StartWith("with");
 
-        // Differential against ordinary preparation of the same shape (no cache).
+        // Differential against ordinary cache-disabled preparation of the same shape: the IR is
+        // still built (and identical), only the plan lookup/publication is skipped.
         using var fresh = CreateSqlServerContext();
-        var ordinary = PrepareSql(fresh, CteShape(fresh), storeInCache: false);
+        var ordinaryCommand = CteShape(fresh);
+        var ordinary = PrepareSql(fresh, ordinaryCommand, storeInCache: false);
+        AssertStandardIr(ordinaryCommand);
+        AssertSameIr(firstCommand, ordinaryCommand);
         ordinary.Should().Be(second);
     }
 
     [Fact]
-    public void Recipe_SinglePlainCte_ServesHolderDirectly()
+    public void StandardPreparation_SinglePlainCte_SharesPlan()
     {
         using var ctx = CreateSqlServerContext();
-        AssertDirect(ctx, () => CteShape(ctx), "recent");
+        AssertStandardReuse(ctx, () => CteShape(ctx), "recent");
     }
 
     [Fact]
-    public void Recipe_RecursiveCte_DoesNotServeHolderDirectly()
+    public void StandardPreparation_RecursiveCte_PreparesEveryCommandAndSharesPlan()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var first = PrepareSql(ctx, RecursiveCteShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        var firstCommand = RecursiveCteShape(ctx);
+        var firstPlan = PrepareCommand(ctx, firstCommand);
+        var first = SqlText(firstPlan);
+        AssertStandardIr(firstCommand);
 
         var command = RecursiveCteShape(ctx);
-        PrepareSql(ctx, command).Should().Be(first);
-        QueryPlanner.RecipeReuses.Should().Be(1, "the recursive shape keeps the staged route");
-        command.IsPrepared.Should().BeTrue("a staged hit adopts prepared state, unlike a direct hit");
+        PrepareCommand(ctx, command).Should().BeSameAs(firstPlan);
+        AssertStandardIr(command);
+        AssertSameIr(firstCommand, command);
+        SqlText(firstPlan).Should().Be(first, "the retained plan is not disturbed by the recursive shape's reuse");
     }
 
     [Fact]
-    public void Recipe_RecursiveCte_ReusesAndMatchesOrdinaryPreparation()
+    public void StandardPreparation_RecursiveCte_SharesPlanAndMatchesOrdinaryPreparation()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var first = PrepareSql(ctx, RecursiveCteShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        var firstCommand = RecursiveCteShape(ctx);
+        var firstPlan = PrepareCommand(ctx, firstCommand);
+        var first = SqlText(firstPlan);
+        AssertStandardIr(firstCommand);
 
-        var second = PrepareSql(ctx, RecursiveCteShape(ctx));
-        QueryPlanner.RecipeReuses.Should().Be(1);
+        var secondCommand = RecursiveCteShape(ctx);
+        var secondPlan = PrepareCommand(ctx, secondCommand);
+        var second = SqlText(secondPlan);
+
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        secondPlan.Should().BeSameAs(firstPlan);
         second.Should().Be(first);
         first.Should().Contain("nums");
+
+        using var fresh = CreateSqlServerContext();
+        var ordinaryCommand = RecursiveCteShape(fresh);
+        PrepareSql(fresh, ordinaryCommand, storeInCache: false).Should().Be(first);
+        AssertStandardIr(ordinaryCommand);
+        AssertSameIr(firstCommand, ordinaryCommand);
     }
 
     [Fact]
-    public void Recipe_SetOperationKindIsPartOfTheRawGraph()
+    public void StandardPreparation_SetOperationKindAndOperandOrder_ArePartOfTheIr()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var except = PrepareSql(ctx, SetOperationShape(ctx, except: true));
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        var exceptCommand = SetOperationShape(ctx, except: true);
+        var exceptPlan = PrepareCommand(ctx, exceptCommand);
+        var except = SqlText(exceptPlan);
+        AssertStandardIr(exceptCommand);
 
-        // Same operands, same order, different set-operation kind: no reuse, different SQL.
-        var intersect = PrepareSql(ctx, SetOperationShape(ctx, except: false));
-        QueryPlanner.RecipeReuses.Should().Be(0);
+        // Same operands, same order, different set-operation kind: different IR, different plan, different SQL.
+        var intersectCommand = SetOperationShape(ctx, except: false);
+        var intersectPlan = PrepareCommand(ctx, intersectCommand);
+        var intersect = SqlText(intersectPlan);
+
+        AssertStandardIr(intersectCommand);
+        AssertDifferentIr(exceptCommand, intersectCommand);
+        intersectPlan.Should().NotBeSameAs(exceptPlan);
         intersect.Should().NotBe(except);
 
         // Operand order matters too.
-        var reversed = PrepareSql(ctx, ReverseSetOperation(ctx));
-        QueryPlanner.RecipeReuses.Should().Be(0);
+        var reversedCommand = ReverseSetOperation(ctx);
+        var reversedPlan = PrepareCommand(ctx, reversedCommand);
+        var reversed = SqlText(reversedPlan);
+
+        AssertStandardIr(reversedCommand);
+        AssertDifferentIr(exceptCommand, reversedCommand);
+        reversedPlan.Should().NotBeSameAs(exceptPlan);
         reversed.Should().NotBe(except);
     }
 
@@ -790,7 +915,7 @@ public sealed class CachedPreparationRecipeTests
     }
 
     [Fact]
-    public void Recipe_SubquerySourceAndForeignNestedCommandsFallBackWithoutEffects()
+    public void StandardPreparation_SubquerySource_PreparesThroughStandardIr()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
@@ -798,50 +923,62 @@ public sealed class CachedPreparationRecipeTests
         var inner = ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => new { x.Id });
         var fromSubquery = ctx.From(inner).Select(t => t.Id);
 
-        var sql = PrepareSql(ctx, fromSubquery);
+        var plan = PrepareCommand(ctx, fromSubquery);
+        var sql = SqlText(plan);
         sql.Should().NotBeNullOrWhiteSpace();
+        // A derived-table source has no provable raw identity (standalone raw primitive), but the
+        // standard preparation IR is still built for the command and matches ordinary preparation.
         QueryCommand.CaptureRawShape(fromSubquery).Should().BeNull("a derived-table source has no provable raw identity");
-        QueryPlanner.RecipePublishes.Should().Be(0);
-        QueryPlanner.RecipeReuses.Should().Be(0);
+        AssertStandardIr(fromSubquery);
+
+        using var fresh = CreateSqlServerContext();
+        var ordinaryInner = fresh.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => new { x.Id });
+        var ordinaryCommand = fresh.From(ordinaryInner).Select(t => t.Id);
+        PrepareSql(fresh, ordinaryCommand, storeInCache: false).Should().Be(sql);
+        AssertStandardIr(ordinaryCommand);
+        AssertSameIr(fromSubquery, ordinaryCommand);
     }
 
     // --- 3. FreshClosureValues -----------------------------------------------------------------------
 
     [Fact]
-    public void Recipe_ChangedClosureValuesAreFresh_NoStaleCapture()
+    public void StandardPreparation_ChangedClosureValuesAreFresh_NoStaleCapture()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
         var threshold = 10;
+        var firstCommand = ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id);
         var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
-            ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id), false, true, CancellationToken.None);
+            firstCommand, false, true, CancellationToken.None);
         first.Values.Should().Equal([10]);
+        AssertStandardIr(firstCommand);
+        CapturesOf(firstCommand).Should().ContainSingle("the captured threshold is one capture slot");
+        HandlesOf(firstCommand).Should().ContainSingle("the slot's source is this call's closure");
 
-        // P5a policy: a closure-bearing graph is a provable raw identity — the shape carries the closure
-        // instances, so a hit is possible only for those very instances and the captured members are read
-        // live. This test still protects FRESHNESS: the reused statement must carry the new value.
-        QueryPlanner.RecipePublishes.Should().Be(1);
-        QueryPlanner.RecipeReuses.Should().Be(0);
-        QueryCommand.CaptureRawShape(ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id))
-            .Should().NotBeNull("the closure identity is a provable raw identity");
-
+        // The shape carries the closure slot, not its value: the same closure instance now reads 99,
+        // so the shared plan must bind the fresh capture — never the stale first value.
         threshold = 99;
+        var secondCommand = ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id);
         var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
-            ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id), false, true, CancellationToken.None);
-        QueryPlanner.RecipeReuses.Should().Be(1, "the same closure instance reuses the published recipe");
-        second.Plan.Should().BeSameAs(first.Plan, "the raw hit serves the published plan");
-        second.Values.Should().Equal([99], "the hit must bind the fresh capture");
+            secondCommand, false, true, CancellationToken.None);
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        HandlesOf(secondCommand)[0].Should().BeSameAs(HandlesOf(firstCommand)[0],
+            "both commands read the same live closure instance through their own slot");
+        second.Plan.Should().BeSameAs(first.Plan, "the same IR serves the same cached plan");
+        second.Values.Should().Equal([99], "the shared plan must bind the fresh capture");
+        first.Values.Should().Equal([10], "the retained first invocation keeps its own values");
     }
 
     /// <summary>
-    /// The warm staged hit transfers the leased probe view itself (no clone). The next probe on this
-    /// thread rents the recycled descriptor, so it must not alias the transferred shape: a different
-    /// raw graph builds its own plan, and the captured graph still binds its fresh value afterwards.
-    /// The negated projection keeps the shape non-structural, which is the transfer-eligible form.
+    /// Ownership across preparations: each command retains its own standard IR and invocation
+    /// values. A different raw graph builds its own IR and plan without aliasing the captured
+    /// graph's retained shape, and the captured graph still binds its fresh value afterwards.
+    /// The negated projection keeps the shape non-trivial.
     /// </summary>
     [Fact]
-    public void Recipe_TransferredProbeView_DoesNotAliasNextProbe()
+    public void StandardPreparation_LaterPreparations_DoNotAliasRetainedIrOrValues()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
@@ -849,55 +986,66 @@ public sealed class CachedPreparationRecipeTests
         QueryCommand<int> CapturedShape()
             => ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => -x.Id);
 
+        var firstCommand = CapturedShape();
         var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
-            CapturedShape(), false, true, CancellationToken.None);
+            firstCommand, false, true, CancellationToken.None);
         first.Values.Should().Equal([10]);
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        AssertStandardIr(firstCommand);
 
         threshold = 99;
+        var secondCommand = CapturedShape();
         var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
-            CapturedShape(), false, true, CancellationToken.None);
-        second.Values.Should().Equal([99], "the warm hit must bind the fresh capture");
-        QueryPlanner.RecipeReuses.Should().Be(1);
+            secondCommand, false, true, CancellationToken.None);
+        second.Values.Should().Equal([99], "the shared plan must bind the fresh capture");
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        second.Plan.Should().BeSameAs(first.Plan);
 
-        var different = PrepareSql(ctx, ctx.From<SimpleEntity>().Where(x => x.Id > 11).Select(x => -x.Id));
-        different.Should().Contain("11");
-        QueryPlanner.RecipeReuses.Should().Be(1, "a different raw graph must not alias the transferred probe");
+        var differentCommand = ctx.From<SimpleEntity>().Where(x => x.Id > 11).Select(x => -x.Id);
+        var differentPlan = PrepareCommand(ctx, differentCommand);
+        SqlText(differentPlan).Should().Contain("11");
+        AssertStandardIr(differentCommand);
+        AssertDifferentIr(firstCommand, differentCommand);
+        differentPlan.Should().NotBeSameAs(first.Plan, "a different graph must not alias the captured graph's plan");
+        AssertSameIr(firstCommand, secondCommand);
 
         threshold = 42;
+        var fourthCommand = CapturedShape();
         var fourth = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
-            CapturedShape(), false, true, CancellationToken.None);
+            fourthCommand, false, true, CancellationToken.None);
         fourth.Values.Should().Equal([42]);
-        QueryPlanner.RecipeReuses.Should().Be(2);
+        fourth.Plan.Should().BeSameAs(first.Plan);
+        AssertSameIr(firstCommand, fourthCommand);
+        second.Values.Should().Equal([99], "a later preparation must not overwrite a retained invocation");
+        first.Values.Should().Equal([10], "a later preparation must not overwrite a retained invocation");
     }
 
     /// <summary>
-    /// Safety boundary of the P5a policy: a plan is published with a captured closure only when every
-    /// refreshed parameter is a captured member (<c>Parameter.CapturedKey</c>), because only those can be
-    /// rebound by reading the same closure instance on a hit. A client-evaluated method call is folded
-    /// into one parameter with no captured key and is re-evaluated on every render, so the plan must stay
-    /// out of the raw store even though the shape carries the closure identity of its argument.
+    /// The folded result belongs to the invocation. Changing a captured input updates the
+    /// parameter without changing the method or the structure of the shared plan.
     /// </summary>
     [Fact]
-    public void Recipe_RefreshParameterWithoutCapturedKey_IsNotPublished()
+    public void StandardPreparation_ClientEvaluatedValue_IsReboundOnTheSharedPlan()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
         var offset = 5;
+        var firstCommand = ctx.From<SimpleEntity>().Where(x => x.Id > ThresholdPlus(offset)).Select(x => x.Id);
         var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
-            ctx.From<SimpleEntity>().Where(x => x.Id > ThresholdPlus(offset)).Select(x => x.Id), false, true, CancellationToken.None);
+            firstCommand, false, true, CancellationToken.None);
         first.Values.Should().Equal([6]);
-        QueryCommand.CaptureRawShape(ctx.From<SimpleEntity>().Where(x => x.Id > ThresholdPlus(offset)).Select(x => x.Id))
-            .Should().NotBeNull("the closure identity alone is a provable raw identity");
-        QueryPlanner.RecipePublishes.Should().Be(
-            0, "a refresh parameter with no captured key cannot be rebound by identity");
+        AssertStandardIr(firstCommand);
 
         offset = 50;
+        var secondCommand = ctx.From<SimpleEntity>().Where(x => x.Id > ThresholdPlus(offset)).Select(x => x.Id);
         var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
-            ctx.From<SimpleEntity>().Where(x => x.Id > ThresholdPlus(offset)).Select(x => x.Id), false, true, CancellationToken.None);
-        second.Values.Should().Equal([51]);
-        QueryPlanner.RecipeReuses.Should().Be(0);
+            secondCommand, false, true, CancellationToken.None);
+        second.Values.Should().Equal([51], "the folded client-evaluated result is re-evaluated for this call");
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        second.Plan.Should().BeSameAs(first.Plan, "the folded parameter is not part of the plan identity");
+        first.Values.Should().Equal([6], "the retained first invocation keeps its own folded value");
     }
 
     /// <summary>A client-evaluated call: folded into one parameter with no captured key.</summary>
@@ -906,55 +1054,73 @@ public sealed class CachedPreparationRecipeTests
     // --- 4. lifetime: Clear and thread hops -----------------------------------------------------------
 
     [Fact]
-    public void Recipe_ClearDropsTheRawIndex()
+    public void StandardPreparation_ClearDropsThePlanCache()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var first = PrepareSql(ctx, SimpleShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
-        PrepareSql(ctx, SimpleShape(ctx));
-        QueryPlanner.RecipeReuses.Should().Be(1, "the second equivalent command reuses");
+        var firstCommand = SimpleShape(ctx);
+        var firstPlan = PrepareCommand(ctx, firstCommand);
+        var first = SqlText(firstPlan);
+        AssertStandardIr(firstCommand);
 
-        // Clear must drop both dictionaries under the one generation transition: no usable alias remains.
+        var secondCommand = SimpleShape(ctx);
+        PrepareCommand(ctx, secondCommand).Should().BeSameAs(firstPlan,
+            "the second equivalent command shares the cached plan");
+        AssertSameIr(firstCommand, secondCommand);
+
+        // Clear drops the cached plan under the one generation transition: the next preparation
+        // recompiles (a distinct plan instance) with identical IR and SQL, then shares again.
         QueryPlanStore.Clear();
-        QueryPlanner.ResetCounters();
 
-        var afterClear = PrepareSql(ctx, SimpleShape(ctx));
-        QueryPlanner.RecipeReuses.Should().Be(0);
-        afterClear.Should().Be(first);
+        var afterClearCommand = SimpleShape(ctx);
+        var afterClearPlan = PrepareCommand(ctx, afterClearCommand);
+        AssertStandardIr(afterClearCommand);
+        AssertSameIr(firstCommand, afterClearCommand);
+        afterClearPlan.Should().NotBeSameAs(firstPlan, "Clear drops the alias; the next preparation recompiles");
+        SqlText(afterClearPlan).Should().Be(first);
+
+        var afterClearSecondCommand = SimpleShape(ctx);
+        PrepareCommand(ctx, afterClearSecondCommand).Should().BeSameAs(afterClearPlan,
+            "the recompiled plan is cached again");
+        AssertSameIr(afterClearCommand, afterClearSecondCommand);
     }
 
     [Fact]
-    public async Task Recipe_ReusesAcrossThreads()
+    public async Task StandardPreparation_SharesPlanAcrossThreads()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var onThisThread = PrepareSql(ctx, SimpleShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        var onThisThreadCommand = SimpleShape(ctx);
+        var onThisThreadPlan = PrepareCommand(ctx, onThisThreadCommand);
+        var onThisThread = SqlText(onThisThreadPlan);
+        AssertStandardIr(onThisThreadCommand);
 
         var token = TestContext.Current.CancellationToken;
-        Task<string> turn;
+        Task<(string Sql, QueryCommand<int> Command, DbPreparedQueryCommand<int> Plan)> turn;
         using (ExecutionContext.SuppressFlow())
         {
             turn = Task.Factory.StartNew(() =>
             {
                 using var other = CreateSqlServerContext();
-                return PrepareSql(other, SimpleShape(other));
+                var command = SimpleShape(other);
+                var plan = PrepareCommand(other, command);
+                return (SqlText(plan), command, plan);
             }, token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
-        var onOtherThread = await turn.WaitAsync(TimeSpan.FromSeconds(10), token);
+        var (onOtherThread, otherCommand, otherPlan) = await turn.WaitAsync(TimeSpan.FromSeconds(10), token);
 
         onOtherThread.Should().Be(onThisThread);
-        QueryPlanner.RecipeReuses.Should().Be(1, "the other thread should reuse the published recipe");
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        AssertStandardIr(otherCommand);
+        AssertSameIr(onThisThreadCommand, otherCommand);
+        otherPlan.Should().BeSameAs(onThisThreadPlan, "the other thread shares the cached plan");
     }
 
     // --- shared AnyCommand route + later cacheable hits ----------------------------------------------
 
     [Fact]
-    public void Recipe_SharedAnyCommandInstanceIsExcluded_AndLaterCacheableQueriesStillHit()
+    public void StandardPreparation_SharedAnyCommandInstance_AndLaterCacheableQueriesSharePlans()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
@@ -963,22 +1129,31 @@ public sealed class CachedPreparationRecipeTests
         var shared = EntityBuilderExtensions.GetAnyCommand(ctx, predicate);
         shared.Should().NotBeNull();
 
+        // The shared AnyCommand instance prepares through the same standard route as any other
+        // command: it carries its own IR analysis after preparation.
         PrepareSql(ctx, shared);
-        QueryPlanner.RecipePublishes.Should().Be(0, "the actual shared instance is excluded by identity");
-        QueryPlanner.RecipeReuses.Should().Be(0);
+        AssertStandardIr(shared!);
 
-        // A later ordinary cacheable query is unaffected.
-        var first = PrepareSql(ctx, SimpleShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
-        var second = PrepareSql(ctx, SimpleShape(ctx));
-        QueryPlanner.RecipeReuses.Should().Be(1);
+        // A later ordinary cacheable query is unaffected and shares its plan normally.
+        var firstCommand = SimpleShape(ctx);
+        var firstPlan = PrepareCommand(ctx, firstCommand);
+        var first = SqlText(firstPlan);
+        AssertStandardIr(firstCommand);
+
+        var secondCommand = SimpleShape(ctx);
+        var secondPlan = PrepareCommand(ctx, secondCommand);
+        var second = SqlText(secondPlan);
+
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        secondPlan.Should().BeSameAs(firstPlan);
         second.Should().Be(first);
     }
 
-    // --- 5. the five Category B arm families are eligible and reuse -----------------------------------
+    // --- 5. the five arm families all prepare through standard IR and share plans ---------------------
 
     [Fact]
-    public void Recipe_AllFiveCategoryBArmShapesAreEligibleAndReuse()
+    public void StandardPreparation_AllFiveArmShapes_SharePlanAndIr()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
@@ -997,22 +1172,27 @@ public sealed class CachedPreparationRecipeTests
             ResetRecipeCache();
             using var armContext = CreateSqlServerContext();
 
-            QueryCommand.CaptureRawShape(build(armContext)).Should().NotBeNull($"{name} must be an eligible raw graph");
+            var firstCommand = build(armContext);
+            var firstPlan = PrepareCommand(armContext, firstCommand);
+            var first = SqlText(firstPlan);
+            AssertStandardIr(firstCommand);
 
-            var first = PrepareSql(armContext, build(armContext));
-            QueryPlanner.RecipePublishes.Should().Be(1, $"{name} publishes a candidate");
+            var secondCommand = build(armContext);
+            var secondPlan = PrepareCommand(armContext, secondCommand);
+            var second = SqlText(secondPlan);
 
-            var second = PrepareSql(armContext, build(armContext));
-            QueryPlanner.RecipeReuses.Should().Be(1, $"{name} actually uses the mechanism");
+            AssertStandardIr(secondCommand);
+            AssertSameIr(firstCommand, secondCommand);
+            secondPlan.Should().BeSameAs(firstPlan, $"{name} shares the cached plan");
             second.Should().Be(first, $"{name} is differential-equal to its ordinary preparation");
         }
     }
 
     // -------------------------------------------------------------------------------------------
-    // CCORR-201 D01 — a global/builder query filter must never be transferred across contexts by the
-    // raw pre-preparation reuse probe (the filter is injected only at preparation and is absent from the
-    // value-free raw descriptor). All cases are differential against ordinary preparation (storeInCache
-    // false), the design's oracle, and check the raw index directly through the planner counters.
+    // CCORR-201 D01 — a global/builder query filter must never be transferred across contexts: the
+    // filter is resolved during preparation, so each context's command builds its own standard IR
+    // carrying its own resolved predicate. All cases are differential against ordinary cache-disabled
+    // preparation (storeInCache false), the design's oracle, and assert the actual plans and IR.
     // -------------------------------------------------------------------------------------------
 
     private const string RecipeFilterKey = "ccorr201_recipe_tenant";
@@ -1097,23 +1277,32 @@ public sealed class CachedPreparationRecipeTests
     }
 
     /// <summary>
-    /// AC01 (permissive -> restrictive). Context 1 resolves a permissive filter and publishes a raw
-    /// candidate; context 2 resolves a restrictive filter for the SAME raw shape. The raw probe must not
-    /// hand context 2 the permissive predicate prepared for context 1.
+    /// AC01 (permissive -> restrictive). Context 1 resolves a permissive filter; context 2 resolves a
+    /// restrictive filter for the same fluent shape. Context 2 builds its own IR with its own
+    /// resolved predicate — it must never inherit the permissive predicate prepared for context 1.
     /// </summary>
     [Fact]
-    public void Recipe_ContextDependentFilterIsNotReused_PermissiveThenRestrictive()
+    public void StandardPreparation_ContextDependentFilter_ResolvesPerContext_PermissiveThenRestrictive()
     {
         ResetRecipeCache();
 
         using var permissive = CreateRecipeContext(1, RegisterContextFilter);
-        PrepareCommand(permissive, CtxShape(permissive));
+        var permissiveCommand = CtxShape(permissive);
+        var permissivePlan = PrepareCommand(permissive, permissiveCommand);
+        AssertStandardIr(permissiveCommand);
 
         using var restrictive = CreateRecipeContext(2, RegisterContextFilter);
-        var reused = PrepareCommand(restrictive, CtxShape(restrictive));
-        var oracle = PrepareCommand(restrictive, CtxShape(restrictive), storeInCache: false);
+        var restrictiveCommand = CtxShape(restrictive);
+        var reused = PrepareCommand(restrictive, restrictiveCommand);
+        var oracleCommand = CtxShape(restrictive);
+        var oracle = PrepareCommand(restrictive, oracleCommand, storeInCache: false);
 
-        QueryPlanner.RecipeReuses.Should().Be(0, "an applicable context-dependent filter makes the raw graph ineligible for reuse");
+        AssertStandardIr(restrictiveCommand);
+        AssertStandardIr(oracleCommand);
+        AssertSameIr(restrictiveCommand, oracleCommand);
+        AssertDifferentIr(permissiveCommand, restrictiveCommand);
+        reused.Should().NotBeSameAs(permissivePlan,
+            "an applicable context-dependent filter is part of the prepared IR, so the contexts cannot share a plan");
         DescribePrepared(reused).Should().Be(DescribePrepared(oracle),
             "the second context must resolve its own filter, never a stale predicate prepared for another context");
         DescribePrepared(reused).Should().Contain("TenantId = 2", "the restrictive context must not inherit the permissive predicate");
@@ -1122,78 +1311,96 @@ public sealed class CachedPreparationRecipeTests
 
     /// <summary>AC01 (reverse ordering: restrictive -> permissive).</summary>
     [Fact]
-    public void Recipe_ContextDependentFilterIsNotReused_RestrictiveThenPermissive()
+    public void StandardPreparation_ContextDependentFilter_ResolvesPerContext_RestrictiveThenPermissive()
     {
         ResetRecipeCache();
 
         using var restrictive = CreateRecipeContext(2, RegisterContextFilter);
-        PrepareCommand(restrictive, CtxShape(restrictive));
+        var restrictiveCommand = CtxShape(restrictive);
+        var restrictivePlan = PrepareCommand(restrictive, restrictiveCommand);
+        AssertStandardIr(restrictiveCommand);
 
         using var permissive = CreateRecipeContext(1, RegisterContextFilter);
-        var reused = PrepareCommand(permissive, CtxShape(permissive));
-        var oracle = PrepareCommand(permissive, CtxShape(permissive), storeInCache: false);
+        var permissiveCommand = CtxShape(permissive);
+        var reused = PrepareCommand(permissive, permissiveCommand);
+        var oracleCommand = CtxShape(permissive);
+        var oracle = PrepareCommand(permissive, oracleCommand, storeInCache: false);
 
-        QueryPlanner.RecipeReuses.Should().Be(0, "an applicable context-dependent filter makes the raw graph ineligible for reuse");
+        AssertStandardIr(permissiveCommand);
+        AssertStandardIr(oracleCommand);
+        AssertSameIr(permissiveCommand, oracleCommand);
+        AssertDifferentIr(restrictiveCommand, permissiveCommand);
+        reused.Should().NotBeSameAs(restrictivePlan,
+            "an applicable context-dependent filter is part of the prepared IR, so the contexts cannot share a plan");
         DescribePrepared(reused).Should().Be(DescribePrepared(oracle));
         DescribePrepared(reused).Should().Contain("TenantId > 0", "the permissive context must not inherit the restrictive predicate");
         DescribePrepared(reused).Should().NotContain("TenantId = 2");
     }
 
     /// <summary>
-    /// AC03. A disabled filter is not applicable metadata: <c>IgnoreFilters()</c> (scope All) is
-    /// filter-free and keeps the raw publish/reuse, and a selective named disable is likewise accepted by
-    /// the eligibility guard (it is not counted as applicable metadata and produces the unfiltered SQL).
-    /// A plain active filter, by contrast, is ineligible.
+    /// AC03. A disabled filter contributes nothing to the prepared graph: <c>IgnoreFilters()</c>
+    /// (scope All) and a selective named disable both produce the unfiltered SQL, identical
+    /// standard IR and a shared plan, even though each <c>IgnoreFilters([key])</c> call builds a
+    /// fresh <see cref="QueryFilterScope"/> instance — the prepared IR records the resolved
+    /// (absent) predicate, not the scope instance. A plain active filter, by contrast, is part of
+    /// the IR and of the SQL.
     /// </summary>
-    /// <remarks>
-    /// The selective named disable does not additionally produce a raw <i>reuse</i>: each
-    /// <c>IgnoreFilters([key])</c> call builds a fresh <see cref="QueryFilterScope"/> instance and
-    /// <c>RawShape.FilterScopeEqual</c> compares scopes with <c>Equals</c>, which is reference identity
-    /// for the (equality-less) scope type. So the two fresh commands are guard-eligible but their raw
-    /// descriptors do not match; the second preparation is served by the ordinary normalized plan cache.
-    /// This is measured behaviour, not a guard rejection — <c>RecipeRejections</c> stays 0.
-    /// </remarks>
     [Fact]
-    public void Recipe_IgnoredOrSelectivelyDisabledFilters_KeepUnfilteredReuse()
+    public void StandardPreparation_IgnoredOrSelectivelyDisabledFilters_KeepUnfilteredIrAndPlan()
     {
         ResetRecipeCache();
         using var ctx = CreateRecipeContext(1, RegisterScopeFilter);
 
-        // scope All: every filter is disabled, so the graph is filter-free and stays raw-eligible.
-        // IgnoreFilters() returns the QueryFilterScope.AllFilters singleton, so both commands share it.
-        var allFirst = PrepareSql(ctx, ScopeShape(ctx, all: true));
-        QueryPlanner.RecipePublishes.Should().Be(1, "an all-disabled scope leaves the graph raw-eligible");
-        var allSecond = PrepareSql(ctx, ScopeShape(ctx, all: true));
-        QueryPlanner.RecipeReuses.Should().Be(1);
+        // scope All: every filter is disabled, so the prepared graph is filter-free.
+        var allFirstCommand = ScopeShape(ctx, all: true);
+        var allFirstPlan = PrepareCommand(ctx, allFirstCommand);
+        var allFirst = SqlText(allFirstPlan);
+        AssertStandardIr(allFirstCommand);
+
+        var allSecondCommand = ScopeShape(ctx, all: true);
+        var allSecondPlan = PrepareCommand(ctx, allSecondCommand);
+        var allSecond = SqlText(allSecondPlan);
+
+        AssertStandardIr(allSecondCommand);
+        AssertSameIr(allFirstCommand, allSecondCommand);
+        allSecondPlan.Should().BeSameAs(allFirstPlan, "an all-disabled scope leaves the graph filter-free and shareable");
         allSecond.Should().Be(allFirst);
         allSecond.Should().NotContain("TenantId", "IgnoreFilters() must leave the predicate out");
 
-        // selective named disable: the only filter is dropped, so the graph is eligible (guard does not
-        // fire) and unfiltered; no raw reuse, because the per-command scope instances are not reference
-        // equal (measured: fpEq=True, Matches=False, guard=False — artifacts/pdca/CCORR-201/rv1/E/e03-named-scope-diag.log).
+        // selective named disable: the only filter is dropped, so the prepared graph is likewise
+        // filter-free; the distinct per-command scope instances contribute nothing to the IR.
         ResetRecipeCache();
-        var namedFirst = PrepareSql(ctx, ScopeShape(ctx, disabledKey: "tenant"));
-        QueryPlanner.RecipePublishes.Should().Be(1, "a selectively disabled filter leaves the graph raw-eligible");
-        var namedSecond = PrepareSql(ctx, ScopeShape(ctx, disabledKey: "tenant"));
-        QueryPlanner.RecipeRejections.Should().Be(0, "the eligibility guard must not fire for a disabled filter");
-        QueryPlanner.RecipeReuses.Should().Be(0, "distinct scope instances make the raw descriptors unequal");
-        QueryPlanner.RecipePublishes.Should().Be(1, "the second preparation is served by the ordinary plan cache, not republished");
+        var namedFirstCommand = ScopeShape(ctx, disabledKey: "tenant");
+        var namedFirstPlan = PrepareCommand(ctx, namedFirstCommand);
+        var namedFirst = SqlText(namedFirstPlan);
+        AssertStandardIr(namedFirstCommand);
+
+        var namedSecondCommand = ScopeShape(ctx, disabledKey: "tenant");
+        var namedSecondPlan = PrepareCommand(ctx, namedSecondCommand);
+        var namedSecond = SqlText(namedSecondPlan);
+
+        AssertStandardIr(namedSecondCommand);
+        AssertSameIr(namedFirstCommand, namedSecondCommand);
+        namedSecondPlan.Should().BeSameAs(namedFirstPlan,
+            "a selectively disabled filter leaves the graph filter-free and shareable");
         namedSecond.Should().Be(namedFirst);
         namedSecond.Should().NotContain("TenantId");
 
-        // control: with the filter active the graph is ineligible.
+        // control: with the filter active its predicate is part of the IR and of the SQL.
         ResetRecipeCache();
-        PrepareSql(ctx, ScopeShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(0);
-        QueryPlanner.RecipeReuses.Should().Be(0);
+        var activeCommand = ScopeShape(ctx);
+        var activeSql = PrepareSql(ctx, activeCommand);
+        AssertStandardIr(activeCommand);
+        activeSql.Should().Contain("TenantId = 1", "an active filter must be resolved into the prepared SQL");
     }
 
     /// <summary>
-    /// AC02 negative. A filter that applies only to a JOIN, a CTE body or a set-operation operand still
-    /// makes the whole graph ineligible — it must not be bypassed by the probe.
+    /// AC02 negative. A filter that applies only to a JOIN, a CTE body or a set-operation operand is
+    /// resolved into the whole graph's prepared IR and SQL — it is never bypassed or left to a
+    /// value-free shortcut. Each case is differential against cache-disabled preparation.
     /// </summary>
     [Fact]
-    public void Recipe_FilterOnlyInJoinCteOrUnionSource_IsNotBypassed()
+    public void StandardPreparation_FilterOnlyInJoinCteOrUnionSource_AppliesInPreparedSql()
     {
         using var ctx = CreateRecipeContext(1, RegisterScopeFilter);
 
@@ -1201,56 +1408,88 @@ public sealed class CachedPreparationRecipeTests
         var joinShape = ctx.From<RecipePlainEntity>()
             .Join(ctx.From<RecipeScopeEntity>(), (a, b) => a.Id == b.Id)
             .Select(p => p.Item1.Id);
-        PrepareSql(ctx, joinShape);
-        QueryPlanner.RecipePublishes.Should().Be(0, "a filter on a joined source must not be bypassed");
-        QueryPlanner.RecipeReuses.Should().Be(0);
+        var joinSql = PrepareSql(ctx, joinShape);
+        AssertStandardIr(joinShape);
+        joinSql.Should().Contain("TenantId = 1", "a filter on a joined source must be resolved into the SQL");
+        var joinOracle = ctx.From<RecipePlainEntity>()
+            .Join(ctx.From<RecipeScopeEntity>(), (a, b) => a.Id == b.Id)
+            .Select(p => p.Item1.Id);
+        PrepareSql(ctx, joinOracle, storeInCache: false).Should().Be(joinSql);
+        AssertSameIr(joinShape, joinOracle);
 
         ResetRecipeCache();
         var cteBody = ctx.From<RecipeScopeEntity>().Where(x => x.Id > 1).Select(x => new { x.Id });
         var cteShape = ctx.With("ccorr201_recipe_cte", cteBody)
             .From("ccorr201_recipe_cte")
             .Select(t => t["id"].AsInt);
-        PrepareSql(ctx, cteShape);
-        QueryPlanner.RecipePublishes.Should().Be(0, "a filter inside a CTE body must not be bypassed");
-        QueryPlanner.RecipeReuses.Should().Be(0);
+        var cteSql = PrepareSql(ctx, cteShape);
+        AssertStandardIr(cteShape);
+        cteSql.Should().Contain("TenantId = 1", "a filter inside a CTE body must be resolved into the SQL");
+        var cteOracleBody = ctx.From<RecipeScopeEntity>().Where(x => x.Id > 1).Select(x => new { x.Id });
+        var cteOracle = ctx.With("ccorr201_recipe_cte", cteOracleBody)
+            .From("ccorr201_recipe_cte")
+            .Select(t => t["id"].AsInt);
+        PrepareSql(ctx, cteOracle, storeInCache: false).Should().Be(cteSql);
+        AssertSameIr(cteShape, cteOracle);
 
         ResetRecipeCache();
         var unionShape = ctx.From<RecipePlainEntity>().Select(x => x.Id)
             .Union(ctx.From<RecipeScopeEntity>().Select(x => x.Id));
-        PrepareSql(ctx, unionShape);
-        QueryPlanner.RecipePublishes.Should().Be(0, "a filter on a set-operation operand must not be bypassed");
-        QueryPlanner.RecipeReuses.Should().Be(0);
+        var unionSql = PrepareSql(ctx, unionShape);
+        AssertStandardIr(unionShape);
+        unionSql.Should().Contain("TenantId = 1", "a filter on a set-operation operand must be resolved into the SQL");
+        var unionOracle = ctx.From<RecipePlainEntity>().Select(x => x.Id)
+            .Union(ctx.From<RecipeScopeEntity>().Select(x => x.Id));
+        PrepareSql(ctx, unionOracle, storeInCache: false).Should().Be(unionSql);
+        AssertSameIr(unionShape, unionOracle);
     }
 
     /// <summary>
-    /// AC02. The eligibility probe is metadata-only: it must not invoke the builder-function filter. The
-    /// invocation count of two cached preparations must equal an independent ordinary-preparation
-    /// reference, and raw reuse must be skipped.
+    /// AC02. Filter resolution is part of the single standard preparation: it must not run as a
+    /// separate metadata probe before preparation. The invocation count of two cached preparations
+    /// must equal an independent cache-disabled preparation reference — exactly once per
+    /// preparation in both routes — and every command carries the same IR (with its resolved
+    /// filter) in both routes.
     /// </summary>
     [Fact]
-    public void Recipe_FilterProbeDoesNotInvokeTheUserFunction()
+    public void StandardPreparation_FilterFunctionRunsOncePerPreparation()
     {
         ResetRecipeCache();
         Volatile.Write(ref _ctxFilterInvocations, 0);
+        QueryCommand<int>[] cachedCommands;
         using (var ctx = CreateRecipeContext(1, RegisterCountingFilter))
         {
-            PrepareCommand(ctx, CounterShape(ctx));
-            PrepareCommand(ctx, CounterShape(ctx));
+            var first = CounterShape(ctx);
+            var firstPlan = PrepareCommand(ctx, first);
+            var second = CounterShape(ctx);
+            var secondPlan = PrepareCommand(ctx, second);
+            secondPlan.Should().BeSameAs(firstPlan, "the filtered shape still shares its cached plan");
+            AssertStandardIr(first);
+            AssertStandardIr(second);
+            AssertSameIr(first, second);
+            SqlText(firstPlan).Should().Contain("TenantId = 1");
+            cachedCommands = [first, second];
         }
         var cached = Volatile.Read(ref _ctxFilterInvocations);
+        cachedCommands.Should().HaveCount(2);
 
         ResetRecipeCache();
         Volatile.Write(ref _ctxFilterInvocations, 0);
         using (var fresh = CreateRecipeContext(1, RegisterCountingFilter))
         {
-            PrepareCommand(fresh, CounterShape(fresh), storeInCache: false);
-            PrepareCommand(fresh, CounterShape(fresh), storeInCache: false);
+            var first = CounterShape(fresh);
+            PrepareCommand(fresh, first, storeInCache: false);
+            AssertStandardIr(first);
+            AssertSameIr(cachedCommands[0], first);
+            var second = CounterShape(fresh);
+            PrepareCommand(fresh, second, storeInCache: false);
+            AssertStandardIr(second);
+            AssertSameIr(cachedCommands[1], second);
         }
         var ordinary = Volatile.Read(ref _ctxFilterInvocations);
 
-        QueryPlanner.RecipeReuses.Should().Be(0, "the filtered graph is ineligible for raw reuse");
-        cached.Should().Be(2, "the filter function runs exactly once per preparation, never for the probe");
-        cached.Should().Be(ordinary, "the eligibility probe must not add an invocation over ordinary preparation");
+        cached.Should().Be(2, "the filter function runs exactly once per preparation, never for a separate probe");
+        cached.Should().Be(ordinary, "standard preparation must not add an invocation over cache-disabled preparation");
     }
 
     private void RegisterCountingFilter(IDataContext ctx)
@@ -1270,24 +1509,23 @@ public sealed class CachedPreparationRecipeTests
         => ctx.From("ccorr201_guard_raw").Select(x => x["id"].AsInt);
 
     /// <summary>
-    /// CCORR-201 D01c. The raw-preparation eligibility guard is defined fail-closed: a source whose
-    /// effective entity type cannot be determined must be reported as filter-bearing, so
+    /// CCORR-201 D01c. The raw-graph filter guard is defined fail-closed: a source whose effective
+    /// entity type cannot be determined must be reported as filter-bearing, so
     /// <c>QueryFilterResolver.GetFilters(null, …)</c> returning an empty list must never be read as
-    /// "no filters". The synthetic raw <c>TableAlias</c> shortcut, by contrast, is a proven filter-free
-    /// shape (it resolves no metadata by design, <c>QueryFilterResolver.cs:33-37</c>) and must keep its
-    /// unfiltered raw publish/reuse.
+    /// "no filters". The synthetic raw <c>TableAlias</c> source, by contrast, is a proven filter-free
+    /// shape (it resolves no metadata by design, <c>QueryFilterResolver.cs:33-37</c>) and prepares
+    /// through the standard route with a shared plan and unfiltered SQL.
     /// </summary>
     /// <remarks>
     /// Reachability is measured, not assumed: on a fresh command <c>_srcType</c> is always <c>null</c>
     /// (it is only assigned during preparation), so <c>RawShape.EntityType</c> is <c>null</c> for every
     /// captured graph and the effective type is taken from the projection parameter — which is always a
     /// concrete type through the public builder surface. The null-entity arm of the guard is therefore a
-    /// defensive (fail-closed) arm; it is closed on the captured descriptor directly. Its planner-level
-    /// consequence — the raw path is skipped and <c>RecipeRejections</c> is incremented instead of a
-    /// publish/reuse — is the branch at <c>QueryPlanner.cs:627-631</c>.
+    /// defensive (fail-closed) arm; it is closed on the captured descriptor directly (standalone raw
+    /// primitive), while the end-to-end behaviour is asserted through the standard preparation IR.
     /// </remarks>
     [Fact]
-    public void Recipe_IndeterminableEntityTypeIsFailClosed_RawTableAliasStaysEligible()
+    public void StandardPreparation_NamedRawSource_SharesPlan_AndIndeterminableTypeStaysFailClosed()
     {
         ResetRecipeCache();
         using var ctx = CreateRecipeContext(1, RegisterScopeFilter);
@@ -1300,40 +1538,52 @@ public sealed class CachedPreparationRecipeTests
         QueryCommand.HasApplicableFiltersInRawGraph(rawShape, ctx).Should().BeFalse(
             "a raw TableAlias source resolves no entity metadata and therefore no filters");
 
-        // End-to-end: the unfiltered reuse is retained (publish then reuse) and the SQL is unchanged.
-        var first = PrepareSql(ctx, GuardRawShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
-        var second = PrepareSql(ctx, GuardRawShape(ctx));
-        QueryPlanner.RecipeRejections.Should().Be(0, "the eligibility guard must not fire for a raw TableAlias source");
-        QueryPlanner.RecipeReuses.Should().Be(1, "an unfiltered raw TableAlias source keeps its reuse");
+        // End-to-end: the unfiltered shape prepares through standard IR, shares its plan, and the
+        // SQL is unchanged.
+        var firstCommand = GuardRawShape(ctx);
+        var firstPlan = PrepareCommand(ctx, firstCommand);
+        var first = SqlText(firstPlan);
+        AssertStandardIr(firstCommand);
+
+        var secondCommand = GuardRawShape(ctx);
+        var secondPlan = PrepareCommand(ctx, secondCommand);
+        var second = SqlText(secondPlan);
+
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        secondPlan.Should().BeSameAs(firstPlan, "an unfiltered named raw source keeps its shared plan");
         second.Should().Be(first);
         second.Should().Contain("ccorr201_guard_raw");
 
         // Fail-closed arm: with no determinable effective entity type the graph is reported
-        // filter-bearing, so the planner skips the raw path entirely and the ordinary preparation route
-        // decides the semantics — never an optimistic reuse of a value-free descriptor.
+        // filter-bearing, so no optimistic reuse of a value-free descriptor is ever derived from it;
+        // standard preparation decides the semantics instead.
         var indeterminable = QueryCommand.CaptureRawShape(GuardRawShape(ctx))!;
         indeterminable.EntityType = null;
         indeterminable.Exp = null;
         QueryCommand.HasApplicableFiltersInRawGraph(indeterminable, ctx).Should().BeTrue(
             "an entity type that cannot be determined must be treated as filter-bearing (fail closed)");
 
-        // The same query still prepares correctly through the ordinary route (differential oracle).
+        // The same query still prepares correctly through the cache-disabled route (differential oracle).
         using var fresh = CreateSqlServerContext();
-        var ordinary = PrepareSql(fresh, GuardRawShape(fresh), storeInCache: false);
+        var ordinaryCommand = GuardRawShape(fresh);
+        var ordinary = PrepareSql(fresh, ordinaryCommand, storeInCache: false);
         ordinary.Should().NotBeNullOrWhiteSpace();
         ordinary.Should().Contain("ccorr201_guard_raw");
+        AssertStandardIr(ordinaryCommand);
+        AssertSameIr(firstCommand, ordinaryCommand);
     }
 
-    // --- Direct raw hit (probe view, no staging, no temporary plan key) ----------------------------
+    // --- Standard preparation: every command is prepared and carries IR; plans are shared by IR ----
 
     /// <summary>
-    /// The Parameter placeholder shape is served by the direct raw hit: the exact token stream
-    /// proves the graph, the compiled holder is returned as-is, and the caller's command is not
-    /// staged into prepared state. A third fresh command reuses the same view slot safely.
+    /// The Parameter placeholder shape prepares like every other command: the exact token stream
+    /// proves the graph, the cached plan is shared, and every caller's command is prepared and
+    /// carries the same IR. A third fresh command reuses the plan safely. A placeholder binds no
+    /// captured value, so its capture slots and handles are empty.
     /// </summary>
     [Fact]
-    public void DirectRawHit_ParameterShape_ServesHolderWithoutPreparingCaller()
+    public void StandardPreparation_ParameterShape_SharesPlanAndPreparesEveryCommand()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
@@ -1343,22 +1593,22 @@ public sealed class CachedPreparationRecipeTests
 
         var firstCommand = Build();
         var first = PrepareCommand(ctx, firstCommand);
-        QueryPlanner.RecipePublishes.Should().Be(1);
-        firstCommand.IsPrepared.Should().BeTrue("the publishing miss prepares its own command ordinarily");
+        AssertStandardIr(firstCommand);
+        CapturesOf(firstCommand).Should().BeEmpty("a parameter placeholder captures no closure value");
+        HandlesOf(firstCommand).Should().BeEmpty();
 
         var secondCommand = Build();
         var second = PrepareCommand(ctx, secondCommand);
-        second.Should().BeSameAs(first, "the direct raw hit serves the published holder");
+        second.Should().BeSameAs(first, "equivalent commands share the cached plan");
         second.DbCommand.CommandText.Should().Be(first.DbCommand.CommandText);
-        secondCommand.IsPrepared.Should().BeFalse(
-            "the direct hit must not stage prepared state (or build a temporary plan key) onto the caller");
-        QueryPlanner.RecipeReuses.Should().Be(1);
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
 
         var thirdCommand = Build();
         var third = PrepareCommand(ctx, thirdCommand);
-        third.Should().BeSameAs(first, "the reused probe view is overwritten cleanly for the next fresh command");
-        thirdCommand.IsPrepared.Should().BeFalse();
-        QueryPlanner.RecipeReuses.Should().Be(2);
+        third.Should().BeSameAs(first, "a third fresh command reuses the same plan");
+        AssertStandardIr(thirdCommand);
+        AssertSameIr(firstCommand, thirdCommand);
     }
 
     [Fact]
@@ -1412,7 +1662,7 @@ public sealed class CachedPreparationRecipeTests
     }
 
     [Fact]
-    public void DirectRawHit_SameReceiver_BindsChangedField()
+    public void StandardPreparation_SameReceiver_BindsChangedFieldThroughSharedPlan()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
@@ -1420,48 +1670,62 @@ public sealed class CachedPreparationRecipeTests
         var threshold = 10;
         QueryCommand<int> Build() => ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id);
 
-        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        var firstCommand = Build();
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(firstCommand, false, true, CancellationToken.None);
         first.Values.Should().Equal([10]);
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        AssertStandardIr(firstCommand);
+        CapturesOf(firstCommand).Should().ContainSingle();
 
         threshold = 99;
         var secondCommand = Build();
         var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
         second.Plan.Should().BeSameAs(first.Plan);
         second.Values.Should().Equal([99]);
-        secondCommand.IsPrepared.Should().BeFalse();
-        QueryPlanner.RecipeReuses.Should().Be(1);
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        HandlesOf(secondCommand)[0].Should().BeSameAs(HandlesOf(firstCommand)[0],
+            "both commands read the same live closure through their own capture slot");
+        first.Values.Should().Equal([10], "the retained first invocation keeps its own value");
     }
 
     /// <summary>
-    /// The view-to-owned conversion on a miss publishes exactly the descriptor the owned probe used
-    /// to publish: a different literal neither matches the first holder nor is served directly, and
-    /// its own ordinary preparation publishes a second candidate.
+    /// A different literal builds different IR: it neither matches nor shares the first command's
+    /// plan, its own ordinary preparation compiles and caches a distinct plan, and a later
+    /// equivalent command shares that second plan.
     /// </summary>
     [Fact]
-    public void DirectRawMiss_DifferentLiteral_DoesNotShareHolderAndPublishesItsOwnCandidate()
+    public void StandardPreparation_DifferentLiteral_BuildsItsOwnPlan()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var first = PrepareSql(ctx, SimpleShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        var firstCommand = SimpleShape(ctx);
+        var firstPlan = PrepareCommand(ctx, firstCommand);
+        var first = SqlText(firstPlan);
+        AssertStandardIr(firstCommand);
 
         var otherCommand = ctx.From<SimpleEntity>().Where(x => x.Id > 11).Select(x => x.Id);
-        var second = PrepareSql(ctx, otherCommand);
+        var secondPlan = PrepareCommand(ctx, otherCommand);
+        var second = SqlText(secondPlan);
         second.Should().NotBe(first);
         second.Should().Contain("11");
-        otherCommand.IsPrepared.Should().BeTrue("a raw miss keeps the ordinary preparation route");
-        QueryPlanner.RecipeReuses.Should().Be(0);
-        QueryPlanner.RecipePublishes.Should().Be(2, "the miss converts the view to an owned descriptor and publishes it");
+        AssertStandardIr(otherCommand);
+        AssertDifferentIr(firstCommand, otherCommand);
+        secondPlan.Should().NotBeSameAs(firstPlan, "a different literal must not share the first plan");
+
+        var repeatCommand = ctx.From<SimpleEntity>().Where(x => x.Id > 11).Select(x => x.Id);
+        PrepareCommand(ctx, repeatCommand).Should().BeSameAs(secondPlan,
+            "the second graph's own preparation is cached and shared");
+        AssertSameIr(otherCommand, repeatCommand);
     }
 
     /// <summary>
-    /// A sorted closure shape still reuses after the view conversion: sorting arrays are borrowed by
-    /// the view and cloned into the owned descriptor before preparation mutates them in place.
+    /// A sorted closure shape shares its plan like an unsorted one: preparation mutates the sort
+    /// keys in place on each command, and each command's IR (built after that preparation) still
+    /// matches, while the captured value is bound fresh per invocation.
     /// </summary>
     [Fact]
-    public void DirectRawHit_SortedClosureShape_StillReusesWithFreshValue()
+    public void StandardPreparation_SortedClosureShape_SharesPlanWithFreshValue()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
@@ -1470,115 +1734,131 @@ public sealed class CachedPreparationRecipeTests
         QueryCommand<int> Build() => ctx.From<SimpleEntity>()
             .Where(x => x.Id > threshold).Select(x => x.Id).OrderBy(x => x).Limit(5);
 
-        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        var firstCommand = Build();
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(firstCommand, false, true, CancellationToken.None);
         first.Values.Should().Equal([10]);
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        AssertStandardIr(firstCommand);
 
         threshold = 42;
-        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
-        QueryPlanner.RecipeReuses.Should().Be(1, "the sorted shape reuses its published candidate");
-        second.Plan.Should().BeSameAs(first.Plan);
+        var secondCommand = Build();
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
+        second.Plan.Should().BeSameAs(first.Plan, "the sorted shape shares its cached plan");
         second.Values.Should().Equal([42]);
         second.Plan.DbCommand.CommandText.Should().Be(first.Plan.DbCommand.CommandText);
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        first.Values.Should().Equal([10], "the retained first invocation keeps its own value");
     }
 
-    // --- E3: widened closure-free direct hits ---
+    // --- E3: widened shapes all prepare through standard IR and share their plans ---
 
-    private static void AssertDirect<T>(IDataContext ctx, Func<QueryCommand<T>> build, string? sqlFragment = null)
+    private static void AssertStandardReuse<T>(IDataContext ctx, Func<QueryCommand<T>> build, string? sqlFragment = null)
     {
         ResetRecipeCache();
         var firstCommand = build();
         var first = PrepareCommand(ctx, firstCommand);
-        QueryPlanner.RecipePublishes.Should().Be(1);
-        firstCommand.IsPrepared.Should().BeTrue();
+        AssertStandardIr(firstCommand);
+
         var secondCommand = build();
         var second = PrepareCommand(ctx, secondCommand);
-        second.Should().BeSameAs(first);
+        second.Should().BeSameAs(first, "equivalent commands share the cached plan");
         if (sqlFragment is not null)
             second.DbCommand.CommandText.Should().ContainEquivalentOf(sqlFragment);
-        secondCommand.IsPrepared.Should().BeFalse("a closure-free direct hit stages nothing onto the caller");
-        var thirdCommand = build();
-        PrepareCommand(ctx, thirdCommand).Should().BeSameAs(first, "probe reuse/recycling must not disturb the published holder");
-        thirdCommand.IsPrepared.Should().BeFalse();
-        QueryPlanner.RecipeReuses.Should().Be(2);
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
 
-        // Proven plain set-operation / single-CTE direct hits restore only the nested body,
-        // independently owned per caller; flat shapes have no nested body to restore.
+        var thirdCommand = build();
+        PrepareCommand(ctx, thirdCommand).Should().BeSameAs(first, "a third fresh command shares the same plan");
+        AssertStandardIr(thirdCommand);
+        AssertSameIr(firstCommand, thirdCommand);
+
+        // Plain set-operation / single-CTE shapes carry a nested body command, independently owned
+        // per caller and prepared with its own IR; flat shapes have no nested body.
         var secondBody = NestedBody(secondCommand);
         var thirdBody = NestedBody(thirdCommand);
         if (secondBody is not null)
         {
-            thirdBody.Should().NotBeNull("both direct callers restore the nested body");
-            secondBody.Should().NotBeSameAs(thirdBody, "a direct hit must own its mutable nested command");
-            secondBody.Should().NotBeSameAs(NestedBody(firstCommand), "a direct hit must not share the first caller's nested command");
-            secondBody.IsPrepared.Should().BeTrue("a direct hit restores the prepared nested body without staging the outer command");
-            thirdBody!.IsPrepared.Should().BeTrue("a direct hit restores the prepared nested body without staging the outer command");
+            thirdBody.Should().NotBeNull("both callers prepare the nested body");
+            secondBody.Should().NotBeSameAs(thirdBody, "each command owns its mutable nested command");
+            secondBody.Should().NotBeSameAs(NestedBody(firstCommand), "a later command must not share the first caller's nested command");
+            AssertStandardIr(secondBody);
+            AssertStandardIr(thirdBody!);
             secondBody.ResetPreparation();
             secondBody.IsPrepared.Should().BeFalse();
-            thirdBody.IsPrepared.Should().BeTrue("resetting one caller's nested body must not reset another's");
+            thirdBody!.IsPrepared.Should().BeTrue("resetting one caller's nested body must not reset another's");
         }
     }
 
     private static QueryCommand? NestedBody(QueryCommand command)
         => command.UnionQuery ?? (command.Ctes is { Count: 1 } ctes ? ctes[0].Query : null);
 
-    private static void AssertStaged<T>(IDataContext ctx, Func<QueryCommand<T>> build)
+    private static void AssertPreparedPlanSharing<T>(IDataContext ctx, Func<QueryCommand<T>> build)
     {
         ResetRecipeCache();
-        var first = PrepareCommand(ctx, build());
+        var firstCommand = build();
+        var first = PrepareCommand(ctx, firstCommand);
+        AssertStandardIr(firstCommand);
+
         var secondCommand = build();
         PrepareCommand(ctx, secondCommand).Should().BeSameAs(first);
-        secondCommand.IsPrepared.Should().BeTrue("outside the direct guard: the staged route prepares the caller");
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
     }
 
-    private static void AssertCapturedStaged(IDataContext ctx, Func<QueryCommand<int>> build, int firstValue, int secondValue, Action change)
+    private static void AssertCapturedStandardReuse(IDataContext ctx, Func<QueryCommand<int>> build, int firstValue, int secondValue, Action change)
     {
         ResetRecipeCache();
-        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(build(), false, true, CancellationToken.None);
+        var firstCommand = build();
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(firstCommand, false, true, CancellationToken.None);
         first.Values.Should().Equal([firstValue]);
+        AssertStandardIr(firstCommand);
+        CapturesOf(firstCommand).Should().ContainSingle("the captured threshold is one capture slot");
+
         change();
         var secondCommand = build();
         var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
         second.Plan.Should().BeSameAs(first.Plan);
-        second.Values.Should().Equal([secondValue]);
-        secondCommand.IsPrepared.Should().BeTrue("captured widened/set shapes keep the staged route");
+        second.Values.Should().Equal([secondValue], "the shared plan binds the fresh capture");
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        first.Values.Should().Equal([firstValue], "the retained first invocation keeps its own value");
     }
 
     [Fact]
-    public void DirectRawHit_WidenedClosureFreeShapes_ServeHolderWithoutPreparingCaller()
+    public void StandardPreparation_WidenedClosureFreeShapes_SharePlanAndIr()
     {
         using var ctx = CreateSqlServerContext();
-        AssertDirect(ctx, () => JoinShape(ctx), "join");
-        AssertDirect(ctx, () => SortedPageShape(ctx), "order by");
-        AssertDirect(ctx, () => GroupCountShape(ctx), "group by");
-        AssertDirect(ctx, () => SetOperationShape(ctx, except: true), "except");
-        AssertDirect(ctx, () => SetOperationShape(ctx, except: false), "intersect");
+        AssertStandardReuse(ctx, () => JoinShape(ctx), "join");
+        AssertStandardReuse(ctx, () => SortedPageShape(ctx), "order by");
+        AssertStandardReuse(ctx, () => GroupCountShape(ctx), "group by");
+        AssertStandardReuse(ctx, () => SetOperationShape(ctx, except: true), "except");
+        AssertStandardReuse(ctx, () => SetOperationShape(ctx, except: false), "intersect");
     }
 
     [Fact]
-    public void DirectRawHit_CapturedWidenedAndSetOperandShapes_KeepStagedRouteWithFreshValues()
+    public void StandardPreparation_CapturedWidenedAndSetOperandShapes_BindFreshValuesThroughSharedPlan()
     {
         using var ctx = CreateSqlServerContext();
         var threshold = 10;
-        AssertCapturedStaged(ctx, () => ctx.From<SimpleEntity>()
+        AssertCapturedStandardReuse(ctx, () => ctx.From<SimpleEntity>()
             .Join<SimpleEntity>((a, b) => a.Id == b.Id && b.Id > threshold).Select(p => p.Item1.Id), 10, 99, () => threshold = 99);
         threshold = 10;
-        AssertCapturedStaged(ctx, () => ctx.From<SimpleEntity>()
+        AssertCapturedStandardReuse(ctx, () => ctx.From<SimpleEntity>()
             .Where(x => x.Id > threshold).Select(x => x.Id).OrderBy(x => x).Limit(5), 10, 42, () => threshold = 42);
         threshold = 0;
-        AssertCapturedStaged(ctx, () => ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id)
+        AssertCapturedStandardReuse(ctx, () => ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id)
             .Except(ctx.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id)), 0, 99, () => threshold = 99);
     }
 
     [Fact]
-    public void DirectHit_NonPlainShapes_KeepTheStagedRoute()
+    public void StandardPreparation_NonPlainShapes_SharePlanAndIr()
     {
         using var ctx = CreateSqlServerContext();
-        AssertStaged(ctx, () => DistinctShape(ctx));
-        AssertStaged(ctx, () => GroupHavingShape(ctx));
-        AssertStaged(ctx, () => ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id)
+        AssertPreparedPlanSharing(ctx, () => DistinctShape(ctx));
+        AssertPreparedPlanSharing(ctx, () => GroupHavingShape(ctx));
+        AssertPreparedPlanSharing(ctx, () => ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id)
             .UnionAll(ctx.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id)));
-        AssertStaged(ctx, () => ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id)
+        AssertPreparedPlanSharing(ctx, () => ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id)
             .Except(ctx.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id).Distinct()));
     }
 
@@ -1628,11 +1908,12 @@ public sealed class CachedPreparationRecipeTests
 
     /// <summary>
     /// Reentrancy: a captured getter that itself prepares a query on the same thread runs while the
-    /// (staged) binder reads the slot. The nested probe runs after the outer view lease was released
-    /// and reset, and the binder's staged handles keep the outer bind correct with the fresh value.
+    /// outer preparation reads the slot. The nested preparation builds its own IR and shares its
+    /// plan, and the outer command's retained handles keep the outer bind correct with the fresh
+    /// value — the nested work must not disturb the outer command's IR, plan or values.
     /// </summary>
     [Fact]
-    public void RawFallback_ReentrantGetter_DuringBind_KeepsOuterBindAndFreshValue()
+    public void StandardPreparation_ReentrantGetter_DuringBind_KeepsOuterBindAndFreshValue()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
@@ -1640,31 +1921,29 @@ public sealed class CachedPreparationRecipeTests
 
         QueryCommand<int> Build() => ctx.From<SimpleEntity>().Where(x => x.Id > holder.Threshold).Select(x => x.Id);
 
-        var publishesBeforeFirst = QueryPlanner.RecipePublishes;
-        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(Build(), false, true, CancellationToken.None);
+        var firstCommand = Build();
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(firstCommand, false, true, CancellationToken.None);
         first.Values.Should().Equal([10]);
-        (QueryPlanner.RecipePublishes - publishesBeforeFirst).Should().Be(2,
-            "the cold outer publish plus the nested literal shape's cold publish from the getter during render");
+        AssertStandardIr(firstCommand);
+        CapturesOf(firstCommand).Should().ContainSingle("the holder property read is one capture slot");
+        holder.NestedSql.Should().NotBeNullOrWhiteSpace("the nested query prepared during the first getter read");
+        holder.NestedSql.Should().Contain("5");
 
         holder.Value = 99;
         holder.NestedSql = null;
         var readsBefore = holder.Reads;
-        var publishesBeforeSecond = QueryPlanner.RecipePublishes;
-        var reusesBeforeSecond = QueryPlanner.RecipeReuses;
         var secondCommand = Build();
         var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
 
         second.Plan.Should().BeSameAs(first.Plan);
         second.Values.Should().Equal([99], "the outer bind reads the fresh value even though the getter ran a nested query");
-        secondCommand.IsPrepared.Should().BeTrue("the replay-transformed shape takes the staged route");
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
         (holder.Reads - readsBefore).Should().Be(1,
-            "the staged binder reads the captured slot exactly once; the nested preparation does not re-read the outer getter");
-        (QueryPlanner.RecipePublishes - publishesBeforeSecond).Should().Be(0,
-            "nested policy: the already-published nested shape is reused inside the getter, never republished");
-        (QueryPlanner.RecipeReuses - reusesBeforeSecond).Should().BeGreaterThan(0,
-            "the outer staged reuse (and the nested reuse inside the getter) engage the recipe reuse path");
+            "the outer preparation reads the captured slot exactly once; the nested preparation does not re-read the outer getter");
         holder.NestedSql.Should().NotBeNullOrWhiteSpace("the nested query prepared correctly during the outer bind");
         holder.NestedSql.Should().Contain("5");
+        first.Values.Should().Equal([10], "the retained first invocation keeps its own value");
     }
 
     /// <summary>One helper call site: every invocation captures a fresh receiver of the same closure type.</summary>
@@ -1672,12 +1951,12 @@ public sealed class CachedPreparationRecipeTests
         => ctx.From<SimpleEntity>().Where(x => x.Id > threshold).Select(x => x.Id);
 
     /// <summary>
-    /// Structural direct hit: two fresh commands over DISTINCT closure receiver instances of the
-    /// same type bind their own values through the published structural alias, without staging
-    /// prepared state onto either caller and without any new publication.
+    /// Two fresh commands over DISTINCT closure receiver instances of the same type build the same
+    /// standard IR and share the plan, while each binds its own receiver's value through its own
+    /// capture slot — and both callers are fully prepared with their own retained IR.
     /// </summary>
     [Fact]
-    public void StructuralDirect_DistinctReceivers_BindCorrectValuesWithoutStaging()
+    public void StandardPreparation_DistinctReceivers_BindCorrectValuesThroughSharedPlan()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
@@ -1685,24 +1964,29 @@ public sealed class CachedPreparationRecipeTests
         var firstCommand = CapturedScalarShape(ctx, 10);
         var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(firstCommand, false, true, CancellationToken.None);
         first.Values.Should().Equal([10]);
-        QueryPlanner.RecipePublishes.Should().Be(1);
+        AssertStandardIr(firstCommand);
+        CapturesOf(firstCommand).Should().ContainSingle();
+        HandlesOf(firstCommand).Should().ContainSingle();
 
-        var publishesBefore = QueryPlanner.RecipePublishes;
-        var reusesBefore = QueryPlanner.RecipeReuses;
         var secondCommand = CapturedScalarShape(ctx, 99);
         var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
-        second.Plan.Should().BeSameAs(first.Plan, "the structural alias serves the published holder");
-        second.Values.Should().Equal([99], "the direct bind reads the second receiver's own field, not the first");
-        secondCommand.IsPrepared.Should().BeFalse("the structural direct hit stages nothing onto the caller");
-        (QueryPlanner.RecipePublishes - publishesBefore).Should().Be(0);
-        (QueryPlanner.RecipeReuses - reusesBefore).Should().Be(1);
+        second.Plan.Should().BeSameAs(first.Plan, "the same IR serves the shared cached plan");
+        second.Values.Should().Equal([99], "the bind reads the second receiver's own field, not the first");
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        HandlesOf(secondCommand)[0].Should().NotBeSameAs(HandlesOf(firstCommand)[0],
+            "each command owns its receiver handle; the distinct receivers are not aliased");
+        ((object)HandlesOf(secondCommand)).Should().NotBeSameAs((object)HandlesOf(firstCommand),
+            "each command retains its own handles array");
 
         var thirdCommand = CapturedScalarShape(ctx, 7);
         var third = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(thirdCommand, false, true, CancellationToken.None);
         third.Plan.Should().BeSameAs(first.Plan);
         third.Values.Should().Equal([7], "each fresh receiver binds its own current field value");
-        second.Values.Should().Equal([99], "a later probe must not overwrite a pending invocation");
-        thirdCommand.IsPrepared.Should().BeFalse();
+        second.Values.Should().Equal([99], "a later preparation must not overwrite a pending invocation");
+        AssertStandardIr(thirdCommand);
+        AssertSameIr(firstCommand, thirdCommand);
+        HandlesOf(thirdCommand)[0].Should().NotBeSameAs(HandlesOf(secondCommand)[0]);
     }
 
     private sealed class ThresholdPropertyHolder
@@ -1714,52 +1998,70 @@ public sealed class CachedPreparationRecipeTests
         => ctx.From<SimpleEntity>().Where(x => x.Id > holder.Threshold).Select(x => x.Id);
 
     /// <summary>
-    /// Negative guard: a captured PROPERTY read (getter, two-level path) is outside the narrow
-    /// proof, so distinct receivers keep the ordinary routes — correct values, no structural reuse.
+    /// A captured PROPERTY read (getter, two-level path) is one capture slot in the standard IR:
+    /// distinct receivers build the same IR and share the plan, while each command binds its own
+    /// receiver's current value through its own handles.
     /// </summary>
     [Fact]
-    public void StructuralDirect_PropertyCapture_DistinctReceiversDoNotReuseStructurally()
+    public void StandardPreparation_PropertyCapture_DistinctReceiversSharePlanWithOwnValues()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
+        var firstHolder = new ThresholdPropertyHolder { Threshold = 10 };
+        var firstCommand = PropertyCapturedShape(ctx, firstHolder);
         var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
-            PropertyCapturedShape(ctx, new ThresholdPropertyHolder { Threshold = 10 }), false, true, CancellationToken.None);
+            firstCommand, false, true, CancellationToken.None);
         first.Values.Should().Equal([10]);
+        AssertStandardIr(firstCommand);
+        CapturesOf(firstCommand).Should().ContainSingle("the property read is one capture slot");
+        HandlesOf(firstCommand).Should().ContainSingle();
 
-        var publishesBefore = QueryPlanner.RecipePublishes;
-        var reusesBefore = QueryPlanner.RecipeReuses;
+        var secondHolder = new ThresholdPropertyHolder { Threshold = 99 };
+        var secondCommand = PropertyCapturedShape(ctx, secondHolder);
         var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
-            PropertyCapturedShape(ctx, new ThresholdPropertyHolder { Threshold = 99 }), false, true, CancellationToken.None);
-        second.Values.Should().Equal([99], "the ordinary route still binds the second receiver's value");
-        (QueryPlanner.RecipeReuses - reusesBefore).Should().Be(0,
-            "a property capture never matches the structural alias and never reuses the raw recipe across instances");
-        (QueryPlanner.RecipePublishes - publishesBefore).Should().Be(0);
+            secondCommand, false, true, CancellationToken.None);
+        second.Values.Should().Equal([99], "the shared plan binds the second receiver's own value");
+        second.Plan.Should().BeSameAs(first.Plan, "the same property-capture IR serves the shared plan");
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        HandlesOf(secondCommand)[0].Should().NotBeSameAs(HandlesOf(firstCommand)[0],
+            "each command owns its receiver handle");
+        first.Values.Should().Equal([10], "the retained first invocation keeps its own value");
     }
 
     private static QueryCommand<int> TwoCapturedScalarsShape(IDataContext ctx, int low, int high)
         => ctx.From<SimpleEntity>().Where(x => x.Id > low && x.Id < high).Select(x => x.Id);
 
     /// <summary>
-    /// Negative guard: two captured scalars (and a compound condition) are outside the narrow
-    /// proof — distinct receivers bind correctly through the ordinary route with no structural reuse.
+    /// Two captured scalars (compound condition) are two capture slots in the standard IR: distinct
+    /// receivers build the same IR and share the plan, while each command binds both of its own
+    /// receivers' current values.
     /// </summary>
     [Fact]
-    public void StructuralDirect_TwoCaptures_DistinctReceiversDoNotReuseStructurally()
+    public void StandardPreparation_TwoCaptures_DistinctReceiversSharePlanWithOwnValues()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
 
-        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(TwoCapturedScalarsShape(ctx, 0, 10), false, true, CancellationToken.None);
+        var firstCommand = TwoCapturedScalarsShape(ctx, 0, 10);
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(firstCommand, false, true, CancellationToken.None);
         first.Values.Should().Equal([0, 10]);
+        AssertStandardIr(firstCommand);
+        CapturesOf(firstCommand).Should().HaveCount(2, "both scalars are capture slots");
+        HandlesOf(firstCommand).Should().HaveCount(2);
 
-        var publishesBefore = QueryPlanner.RecipePublishes;
-        var reusesBefore = QueryPlanner.RecipeReuses;
-        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(TwoCapturedScalarsShape(ctx, 5, 50), false, true, CancellationToken.None);
-        second.Values.Should().Equal([5, 50]);
-        (QueryPlanner.RecipeReuses - reusesBefore).Should().Be(0,
-            "two captures are outside the single-field narrow proof");
-        (QueryPlanner.RecipePublishes - publishesBefore).Should().Be(0);
+        var secondCommand = TwoCapturedScalarsShape(ctx, 5, 50);
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
+        second.Values.Should().Equal([5, 50], "the shared plan binds the second call's own captures");
+        second.Plan.Should().BeSameAs(first.Plan, "the same two-capture IR serves the shared plan");
+        AssertStandardIr(secondCommand);
+        AssertSameIr(firstCommand, secondCommand);
+        HandlesOf(secondCommand)[0].Should().NotBeSameAs(HandlesOf(firstCommand)[0],
+            "each command owns its receiver handles");
+        ((object)HandlesOf(secondCommand)).Should().NotBeSameAs((object)HandlesOf(firstCommand),
+            "each command retains its own handles array");
+        first.Values.Should().Equal([0, 10], "the retained first invocation keeps its own values");
     }
 
     /// <summary>
@@ -1979,35 +2281,54 @@ public sealed class CachedPreparationRecipeTests
         fresh!.Matches(QueryCommand.CaptureRawShape(SetOperationShape(ctx, except: true))!, freshCommand).Should().BeTrue();
     }
 
-    /// <summary>Warm hits recycle only fresh probes: the published snapshot survives them and Clear republishes.</summary>
+    /// <summary>
+    /// Retained shape ownership: the first command's packed IR survives later preparations
+    /// untouched (warm hits build their own IR and share the plan; nothing is recycled into the
+    /// retained snapshot), and after a cache Clear the next preparation recompiles with identical
+    /// IR and SQL and caches its plan again.
+    /// </summary>
     [Fact]
-    public void OwnedProbeRecycling_PublishedSnapshotSurvivesWarmHitsAndClearRepublishes()
+    public void StandardPreparation_RetainedIrSurvivesWarmHits_AndClearRecompiles()
     {
         ResetRecipeCache();
         using var ctx = CreateSqlServerContext();
-        var firstSql = PrepareSql(ctx, CteShape(ctx));
-        QueryPlanner.RecipePublishes.Should().Be(1);
-        var probeCommand = CteShape(ctx);
-        var probe = QueryCommand.CaptureRawShapeForProbe(probeCommand);
-        probe.Should().NotBeNull();
-        QueryPlanStore.TryGetRaw(ctx.GetType(), probe!, probeCommand, out var candidate).Should().BeTrue();
-        var published = candidate!.Shape;
-        published.Tokens.Should().NotBeNull("the published snapshot materialised its stream");
+
+        var firstCommand = CteShape(ctx);
+        var firstPlan = PrepareCommand(ctx, firstCommand);
+        var firstSql = SqlText(firstPlan);
+        AssertStandardIr(firstCommand);
+        var retainedShape = firstCommand.Prep!.Analysis!.Shape!;
+        var retainedFingerprint = retainedShape.Fingerprint;
+
         for (var i = 0; i < 3; i++)
-            PrepareSql(ctx, CteShape(ctx)).Should().Be(firstSql);
-        QueryPlanner.RecipeReuses.Should().Be(3);
-        QueryPlanner.RecipePublishes.Should().Be(1);
-        published.Tokens.Should().NotBeNull("warm hits must never recycle the published snapshot");
-        published.Exp.Should().NotBeNull();
-        var laterProbe = QueryCommand.CaptureRawShapeForProbe(CteShape(ctx));
-        laterProbe.Should().NotBeSameAs(published);
+        {
+            var warmCommand = CteShape(ctx);
+            PrepareCommand(ctx, warmCommand).Should().BeSameAs(firstPlan, "warm hits share the cached plan");
+            AssertStandardIr(warmCommand);
+            AssertSameIr(firstCommand, warmCommand);
+            SqlText(firstPlan).Should().Be(firstSql, "warm hits must never disturb the retained plan");
+        }
+
+        retainedShape.Fingerprint.Should().Be(retainedFingerprint,
+            "the retained packed shape is not recycled or overwritten by warm hits");
+        retainedShape.Matches(retainedShape).Should().BeTrue();
+
+        var laterCommand = CteShape(ctx);
+        PrepareCommand(ctx, laterCommand).Should().BeSameAs(firstPlan);
+        AssertSameIr(firstCommand, laterCommand);
+
         QueryPlanStore.Clear();
-        QueryPlanner.ResetCounters();
-        PrepareSql(ctx, CteShape(ctx)).Should().Be(firstSql);
-        QueryPlanner.RecipeReuses.Should().Be(0, "Clear drops the alias; the next preparation republishes");
-        QueryPlanner.RecipePublishes.Should().Be(1);
-        PrepareSql(ctx, CteShape(ctx)).Should().Be(firstSql);
-        QueryPlanner.RecipeReuses.Should().Be(1);
+        var afterClearCommand = CteShape(ctx);
+        var afterClearPlan = PrepareCommand(ctx, afterClearCommand);
+        AssertStandardIr(afterClearCommand);
+        AssertSameIr(firstCommand, afterClearCommand);
+        afterClearPlan.Should().NotBeSameAs(firstPlan, "Clear drops the alias; the next preparation recompiles");
+        SqlText(afterClearPlan).Should().Be(firstSql);
+
+        var afterClearSecondCommand = CteShape(ctx);
+        PrepareCommand(ctx, afterClearSecondCommand).Should().BeSameAs(afterClearPlan,
+            "the recompiled plan is cached again");
+        AssertSameIr(afterClearCommand, afterClearSecondCommand);
     }
 
     // -------------------------------------------------------------------------------------------

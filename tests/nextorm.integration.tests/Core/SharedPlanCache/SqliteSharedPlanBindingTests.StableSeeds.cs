@@ -53,13 +53,14 @@ public sealed partial class SqliteSharedPlanBindingTests
         SeedBlobs(secondConnection);
         using var first = new SqliteDataContext(firstConnection, new DataContextBuilder().AddInterceptor(firstTap));
         using var second = new SqliteDataContext(secondConnection, new DataContextBuilder().AddInterceptor(secondTap));
-        var slotBindsBefore = QueryPlanner.PreparedSlotBinds;
-        var firstPlan = Execute(first);
-        var secondPlan = Execute(second);
+        var (firstPlan, firstCommand) = Execute(first);
+        var (secondPlan, secondCommand) = Execute(second);
 
-        secondPlan.Should().BeSameAs(firstPlan);
-        QueryPlanner.PreparedSlotBinds.Should().Be(slotBindsBefore + 1,
-            "the second execution is a cache hit whose stable value-list group rebuilds the converted blob");
+        secondPlan.Should().BeSameAs(firstPlan,
+            "the second execution is a cache hit served by the first published holder");
+        firstCommand.Prep!.Analysis.Should().NotBeNull("the first command prepares its standard IR");
+        secondCommand.Prep!.Analysis.Should().NotBeNull(
+            "the second command prepares its own IR so its stable value-list group rebuilds the converted blob");
         firstTap.ParameterName.Should().Be("p0");
         secondTap.ParameterName.Should().Be("p0");
         firstTap.Value.Should().Equal((byte)1);
@@ -68,13 +69,13 @@ public sealed partial class SqliteSharedPlanBindingTests
         firstPlan.ParamSeeds[0].Value.Should().BeNull();
         firstPlan.DbCommandParams[0].Value.Should().Be(DBNull.Value);
 
-        static DbPreparedQueryCommand<int> Execute(SqliteDataContext context)
+        static (DbPreparedQueryCommand<int> Plan, QueryCommand<int> Command) Execute(SqliteDataContext context)
         {
             var query = context.From<BlobSeedRow>()
                 .Where(row => SqlFunctions.Sql.@in(row.Code, new[] { 1 })).Select(row => row.Id);
             var invocation = context.GetStreamingRowsQueryCommand(query, TestContext.Current.CancellationToken);
             invocation.ToList(context).Should().Equal(1);
-            return BoundQueryInvocation<int>.GetPlan(invocation)!;
+            return (BoundQueryInvocation<int>.GetPlan(invocation)!, query);
         }
 
         static void SeedBlobs(SqliteConnection connection)

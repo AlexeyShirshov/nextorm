@@ -159,30 +159,22 @@ internal static class NormSqlTranslator
             _ => -1
         };
 
-        if (paramIdx >= 0)
-        {
-            // Reuse the cached norm_pN table instead of string.Format (same names, no boxing
-            // and no composite-formatting pass on the SQL-build path).
-            var paramName = NormParam.GetName(paramIdx);
-            var parameter = new Parameter(paramName, null);
-            visitor.Params.Add(parameter);
-            if (!visitor.IsParamMode)
-            {
-                // The single emission funnel: identical placeholder text and position, plus the
-                // recorded occurrence. The alias flag stays a render-mode concern.
-                visitor.EmitParameter(parameter);
-                // A projected parameter is addressed by its projected member name (an outer query
-                // re-resolves it, and the native FOR JSON fast-path takes the JSON property name from
-                // the SQL alias), so the select item must carry its exact alias like the scalar and
-                // aggregate translators do. The flag is per-visitor (one fresh visitor per projected
-                // column), so it cannot leak into a WHERE expression or a later column.
-                visitor.NeedAliasForColumn = true;
-            }
-
-            return;
-        }
-        else
+        if (paramIdx < 0)
             throw new NotSupportedException(node.Method.Name);
+
+        EmitPositionalParameter(visitor, paramIdx);
+    }
+
+    internal static void EmitPositionalParameter(BaseExpressionVisitor visitor, int index)
+    {
+        var parameter = new Parameter(NormParam.GetName(index), null);
+        visitor.Params.Add(parameter);
+        if (visitor.IsParamMode)
+            return;
+
+        visitor.EmitParameter(parameter);
+        // A projected parameter must expose its projected member name to outer queries.
+        visitor.NeedAliasForColumn = true;
     }
 
     /// <summary>
