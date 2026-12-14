@@ -26,6 +26,8 @@
           href: guide/39-file-queries.md
         - name: Запросы к сервису OData
           href: guide/40-odata-queries.md
+        - name: Работа с Nextorm в LINQPad
+          href: guide/41-linqpad-driver.md
         - name: Репозитории и контекст приложения
           href: guide/37-repositories.md
         - name: Проекции
