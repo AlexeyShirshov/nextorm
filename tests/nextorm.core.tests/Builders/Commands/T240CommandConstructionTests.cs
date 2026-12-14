@@ -123,6 +123,36 @@ public class T240CommandConstructionTests
         RenderSql(ctx, distinct).Should().Contain("distinct");
     }
 
+    [Fact]
+    public void SetOperation_FreshCloneCarriesNoPreparedPayload()
+    {
+        using var ctx = NewContext();
+        var left = ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id);
+        var right = ctx.From<SimpleEntity>().Where(x => x.Id > 5).Select(x => x.Id);
+
+        left.Except(right).Prep.Should().BeNull(
+            "resetting a fresh clone must not materialise prepared state it does not have (#319)");
+        left.Intersect(right).Prep.Should().BeNull(
+            "resetting a fresh clone must not materialise prepared state it does not have (#319)");
+    }
+
+    [Fact]
+    public void InvalidatePlanKey_PopulatedComponentState_IsClearedInPlace()
+    {
+        using var ctx = NewContext();
+        var command = ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id);
+        command.PreparedComponents = [new TestQueryComponentDescriptor("group", 11)];
+        command.ComponentRenderShape = ctx.From<SimpleEntity>().Select(x => x.Id);
+        var payload = command.Prep;
+        payload.Should().NotBeNull("assigning component state materialises the prepared payload");
+
+        command.InvalidatePlanKey();
+
+        command.PreparedComponents.Should().BeNull("reset drops the descriptors computed under the old key");
+        command.ComponentRenderShape.Should().BeNull("the render-scoped shape is dropped with the key");
+        command.Prep.Should().BeSameAs(payload, "reset clears the payload in place");
+    }
+
     // ---- (d) caller-supplied QueryDefinition arrays stay defensively copied --------------------------
 
     [Fact]

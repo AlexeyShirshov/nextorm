@@ -114,7 +114,6 @@ public partial class QueryCommand
         // The occurrence bindings travel with the outer references so a cached clone keeps the metadata
         // needed to render its markers. They are runtime metadata only: neither is part of the plan key
         // (PreparedPlanComparer reads OuterReferences, never the binding side table).
-        dst.OuterRegistry = OuterRegistry;
 
         dst.ResultType = ResultType;
         dst.Paging = Paging;
@@ -129,9 +128,6 @@ public partial class QueryCommand
         dst.GroupingType = GroupingType;
         dst.GroupingSets = GroupingSets;
         dst.GroupByWithTotals = GroupByWithTotals;
-        // The inferred SelectGroup state is derived at preparation, but `_isPrepared` travels with the
-        dst.LimitBy = LimitBy;
-        dst.DistinctOn = DistinctOn;
         // #368: component state is stored flat; share the immutable component/prepared lists and views,
         // and drop the render-scoped shape on the clone (it belongs to the source instance).
         dst._components = _components;
@@ -143,29 +139,18 @@ public partial class QueryCommand
         dst.PerParentPaging = PerParentPaging;
         dst.PerParentPagingEmbedded = PerParentPagingEmbedded;
         dst.PerParentPartition = PerParentPartition;
-        dst.TableSample = TableSample;
-        dst.Temporal = Temporal;
-        dst.RowLock = RowLock;
-        dst.SourceLockClause = SourceLockClause;
+        if (_rawOptions is not null || dst._rawOptions is not null)
+            CopyRawOptionsTo(dst);
         dst.Final = Final;
         dst.SampleRatio = SampleRatio;
         dst.SampleOffset = SampleOffset;
-        dst.Settings = Settings;
-        dst.NavigationPaths = NavigationPaths;
-        dst.JunctionChildFilter = JunctionChildFilter;
-        dst.NavigationChain = NavigationChain;
         dst.IsWideNavigationCount = IsWideNavigationCount;
         dst._preWhere = _preWhere;
         dst._arrayJoins = _arrayJoins;
         dst._windows = _windows;
         dst.ArrayJoinKind = ArrayJoinKind;
         dst.BindArrayJoinElement = BindArrayJoinElement;
-        dst.TableHints = TableHints;
-        dst.IndexHints = IndexHints;
         dst.IndexHintKind = IndexHintKind;
-        dst.TablesInScopeHints = TablesInScopeHints;
-        dst.ForJsonClause = ForJsonClause;
-        dst.ForXmlClause = ForXmlClause;
 
         // The six lazily-created plan comparers are deliberately not copied: a comparer resolves
         // ReferencedQueries through the command it was constructed with, so sharing one between command
@@ -207,6 +192,27 @@ public partial class QueryCommand
         }
     }
 
+    // Keep the destination's mutable payload private and clear options absent on the source.
+    private void CopyRawOptionsTo(QueryCommand dst)
+    {
+        dst.Settings = Settings;
+        dst.TableHints = TableHints;
+        dst.IndexHints = IndexHints;
+        dst.TablesInScopeHints = TablesInScopeHints;
+        dst.ForJsonClause = ForJsonClause;
+        dst.ForXmlClause = ForXmlClause;
+        dst.TableSample = TableSample;
+        dst.Temporal = Temporal;
+        dst.RowLock = RowLock;
+        dst.SourceLockClause = SourceLockClause;
+        dst.LimitBy = LimitBy;
+        dst.DistinctOn = DistinctOn;
+        dst.NavigationPaths = NavigationPaths;
+        dst.JunctionChildFilter = JunctionChildFilter;
+        dst.NavigationChain = NavigationChain;
+        dst.OuterRegistry = OuterRegistry;
+    }
+
     // Call on a cache key or on a command adopting a cached recipe, never on an ordinary live clone.
     // The descriptors are mutable even when the expression nodes they point at are shared.
     private void CopyPreparedColumns()
@@ -227,14 +233,17 @@ public partial class QueryCommand
     private void CopyClauseCollections()
     {
         _hints = _hints?.ToArray();
-        if (TableHints is { } tableHints)
-            TableHints = tableHints.ToArray();
-        if (IndexHints is { } indexHints)
-            IndexHints = indexHints.ToArray();
-        if (TablesInScopeHints is { } scopeHints)
-            TablesInScopeHints = scopeHints.ToArray();
-        if (Settings is { } settings)
-            Settings = settings.ToArray();
+        if (_rawOptions is not null)
+        {
+            if (TableHints is { } tableHints)
+                TableHints = tableHints.ToArray();
+            if (IndexHints is { } indexHints)
+                IndexHints = indexHints.ToArray();
+            if (TablesInScopeHints is { } scopeHints)
+                TablesInScopeHints = scopeHints.ToArray();
+            if (Settings is { } settings)
+                Settings = settings.ToArray();
+        }
         if (GroupingSets is { } sets)
             GroupingSets = sets.Select(static set => (int[])set.Clone()).ToArray();
         if (_windows is { } windows)

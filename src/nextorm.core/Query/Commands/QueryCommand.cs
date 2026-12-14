@@ -406,17 +406,21 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             clonePrepared.EffectiveRequireDistinct = sourcePrepared.EffectiveRequireDistinct;
         }
         GroupByWithTotals = source.GroupByWithTotals;
-        LimitBy = source.LimitBy;
-        DistinctOn = source.DistinctOn;
-        TableSample = source.TableSample;
-        Temporal = source.Temporal;
-        RowLock = source.RowLock;
-        SourceLockClause = source.SourceLockClause;
         Final = source.Final;
         SampleRatio = source.SampleRatio;
         SampleOffset = source.SampleOffset;
-        Settings = source.Settings;
-        NavigationPaths = source.NavigationPaths;
+        // A fresh destination has no raw options to reset.
+        if (source._rawOptions is not null)
+        {
+            LimitBy = source.LimitBy;
+            DistinctOn = source.DistinctOn;
+            TableSample = source.TableSample;
+            Temporal = source.Temporal;
+            RowLock = source.RowLock;
+            SourceLockClause = source.SourceLockClause;
+            Settings = source.Settings;
+            NavigationPaths = source.NavigationPaths;
+        }
         _preWhere = source._preWhere;
         _arrayJoins = CloneJoinArray(source._arrayJoins);
         _windows = source._windows;
