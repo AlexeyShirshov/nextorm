@@ -27,3 +27,7 @@ For the first generation there is no previous snapshot: NextORM creates the Init
 Generation is offline: no connection, no inspection of actual rows, no automatic application. Goose records applied versions in its own database journal. Commit SQL and snapshots together. Review SQL before deployment; the generated history is forward-only.
 
 Use [Scaffold](../advanced/schema-scaffolding.md) for the opposite direction (database to C#). For unsupported transitions write SQL manually. Automatic index DDL, automatic baseline adoption and resharding are outside the current scope.
+
+---
+
+[Next: Quick start →](quickstart.md)
