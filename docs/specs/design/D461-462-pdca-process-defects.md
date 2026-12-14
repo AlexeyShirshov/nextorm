@@ -1,0 +1,56 @@
+# PDCA process defects — campaign issue-461-462-pginline, step S-461-DIALECT-REUSE (N=6)
+
+Internal spec (not linked from public docs). One section per defect: stable key, symptom,
+root cause, effect on attempts/cycles, evidence pointers, prevention measure.
+
+## `N6-interrupted-do-checkpoint`
+
+- **Symptom:** a resume dispatch stated that no DO candidate existed for step
+  S-461-DIALECT-REUSE (N=6, r=1, n=1/3), but the worktree contained an unrecorded partial
+  candidate from failed prior executor sessions: a core `PrepareSqlQuery` addition and a
+  file move of `PostgresDialect.cs` plus the vector types into `src/nextorm.postgres.sql/`
+  with no project file, accompanied by orphan evidence logs (`build-core-1.log`,
+  `build-core-2.log`, `shipped-lines-candidate.txt`).
+- **Root cause:** two executor sessions terminated with host endpoint errors after writing
+  product files but before recording any DO progress in the campaign status. The next
+  dispatch was composed from the last persisted checkpoint text, which did not (and could
+  not) describe the unrecorded writes.
+- **Effect on attempts/cycles:** none on counters — the partial work was reconciled to the
+  same plan pin, accepted basis and open attempt (n=1/3) and completed there; no attempt
+  was consumed by the interruptions and no step was re-opened or re-pinned. CHECK r1/r2
+  confirmed it supports continuation, not a counter reset, and does not by itself
+  invalidate later outputs. One stale-pointer hazard remained: historical progress rows
+  still read `n=1` while the governing attempt became n=2/3 (reconciled by bookkeeping
+  note, history not rewritten).
+- **Evidence:** `.pdca/issue-461-462-pginline/rv1/N6-S-461-DIALECT-REUSE/observations-N6.md`
+  (Notice, re-anchor section); campaign status step S-461-DIALECT-REUSE DO result and
+  `#### Defect history`; preserved interrupted-run records `build-core-1.log`,
+  `build-core-2.log`, `shipped-lines-candidate.txt` in the same evidence root.
+- **Prevention:** (1) a DO executor records candidate ownership in the status progress log
+  at the first product write of a session (before long build/test sequences), so a host
+  failure leaves a persisted pointer to the partial state; (2) a resume dispatch must be
+  preceded by a `git status`/`git diff --stat` reconciliation against the checkpoint —
+  any pre-existing product diff is a Notice to reconcile, never silently assumed absent;
+  (3) dispatch briefs must not assert "no candidate exists" from checkpoint text alone.
+
+## `N6-run-supervisor-deadline` (evidence tooling)
+
+- **Symptom:** the local supervised-run launcher (`run-supervised.py`, evidence tooling
+  written during attempt 1) checked elapsed time inside its `for line in proc.stdout`
+  loop; a silent hung child blocks the read indefinitely, so `timeout_s=600` was logged
+  but not enforced. Four credited runs established GC settings and short completions, not
+  an enforced wall deadline (CHECK r2, High).
+- **Root cause:** deadline enforcement was coupled to output arrival instead of process
+  lifetime.
+- **Effect:** evidence-only round at n=2/3 (candidate frozen): launcher fixed (reader
+  thread + `proc.wait(timeout)` in the main thread, tree kill on expiry), silent-child
+  termination demonstrated, still-needed runs re-executed under the fixed supervisor. No
+  product attempt consumed.
+- **Evidence:** defective launcher preserved as `run-supervised-r1-defective.py`;
+  CHECK r2 diagnosis (`check-report-N6-r2.md`); fix demonstration
+  `supervisor-silent-demo.log` (silent child terminated at 5.11 s with timeout_s=5);
+  supervised rerun logs at n=2/3.
+- **Prevention:** any future local supervisor must (1) enforce deadlines independent of
+  stdout (wait-with-timeout in the owning thread, reader thread only pumps output) and
+  (2) ship with a silent-child termination demonstration before credited use — a logged
+  deadline is not an enforced deadline.

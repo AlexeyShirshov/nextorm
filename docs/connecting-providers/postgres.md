@@ -637,3 +637,20 @@ var deletedNames = executor.ExecuteDeleteReturning(
 Ownership: the executor opens the engine for its data directory and owns it; disposing the executor disposes the engine. The context you pass only supplies the dialect and planning — it is never connected on this path, so its connection string must still be a valid PostgreSQL string for the planner. PgInline supports one engine lifetime per process: create one executor per process, and a second open after disposal throws until the host restarts ([pginline#80](https://github.com/AlexeyShirshov/pginline/issues/80)).
 
 Out of scope for this slice (refused loudly with `NotSupportedException`, before any data is changed, instead of silently changing meaning): other DML (`DELETE` without an explicit predicate, with `All()`, with `Limit()`/ordering, key-only, or with a join/CTE, upsert/merge, `UPDATE` with a join or without an explicit limiting predicate), multi-row and bulk inserts, `INSERT … SELECT`, `OUTPUT … INTO` and the identity terminals (`ReturningIdentity`/`ReturningKey`), conflict clauses, dynamic columns, and column-reference or value-expression assignments in an update; transactions and savepoints, streaming and LOB columns, batches and temporary sources, `COPY`, procedures, routing variants, and entity-access policies. Column materialization (including a `RETURNING` or written column) does not apply value converters yet. Column materialization covers the integral, floating-point, decimal, boolean, string, Guid, date/time, `byte[]` and `JsonElement` types; a prepared plan is made per call and is not stored in the shared plan cache.
+
+## Forming PostgreSQL SQL without a driver (`nextorm.postgres.sql`)
+
+The PostgreSQL dialect (`PostgresDialect`, the pgvector value types `PgVector`/`PgHalfVector`/`PgSparseVector`/`PgBit`, and the range type names) also ships in `nextorm.postgres.sql`, an Npgsql-free package over `nextorm.core` only. `nextorm.postgres` depends on it, so existing consumers keep the same types and behavior unchanged; the package split only removes the driver from the dependency graph of whoever needs just the SQL. Its `PostgresSqlDataContext` is planning-only: it renders parameterized PostgreSQL statements and never connects.
+
+```csharp
+using var ctx = new PostgresSqlDataContext(new DataContextBuilder().UsePostgresSql());
+
+var prepared = ctx.PrepareSqlQuery(
+    ctx.From<Item>().Where(x => x.Id == 42 && x.Name == "alpha"),
+    CancellationToken.None);
+
+// prepared.Sql        -> parameterized PostgreSQL SELECT text (@name placeholders)
+// prepared.Parameters -> parameter descriptors (name + CLR value) in placeholder order
+```
+
+`PrepareSqlQuery` (on every database context, core API) renders through the context dialect without creating any ADO.NET command or parameter object and without storing anything in the shared plan cache; shapes the neutral planner cannot represent — caller-owned raw SQL, temporary sources, data-modifying or deferred-bulk CTEs, JSON document mode — are refused with `NotSupportedException` instead of being approximated. The planning-only context likewise refuses to connect or create an ADO.NET parameter, loudly and before any I/O: execution against a server stays with `PostgresDataContext` from `nextorm.postgres`. Pass a server version (`UsePostgresSql(builder, version)` or the context constructor) so version-gated SQL forms render only for engines that support them. The dialect's driver-flavored capability flags (Npgsql batching, streaming LOB accessors, stored-procedure mapping) describe the connected provider and are not execution-mode promises of this SQL-only package.

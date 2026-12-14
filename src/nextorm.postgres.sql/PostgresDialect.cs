@@ -231,11 +231,11 @@ public class PostgresDialect : SqlDialectBase
             return vectorTypeName;
 
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Range<>))
-            return PostgresRangeTypes.NameFor(type.GetGenericArguments()[0]);
+            return PostgresRangeTypeNames.NameFor(type.GetGenericArguments()[0]);
 
         if (type.IsArray && type.GetElementType() is { } element
             && element.IsGenericType && element.GetGenericTypeDefinition() == typeof(Range<>))
-            return PostgresRangeTypes.MultirangeNameFor(element.GetGenericArguments()[0]);
+            return PostgresRangeTypeNames.MultirangeNameFor(element.GetGenericArguments()[0]);
 
         return type switch
         {

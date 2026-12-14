@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
+    <!-- The PostgreSQL dialect and vector value types live in the driver-free nextorm.postgres.sql package; this provider builds its connected context on them and flows them to its consumers. -->
+    <ProjectReference Include="..\nextorm.postgres.sql\nextorm.postgres.sql.csproj" />
   </ItemGroup>
 
   <ItemGroup>

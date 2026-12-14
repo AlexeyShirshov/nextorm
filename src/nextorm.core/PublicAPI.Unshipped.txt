@@ -70,3 +70,18 @@
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
 NextORM.Core.MigrationModels
 static NextORM.Core.MigrationModels.Discover(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, params System.Type![]! explicitModels) -> System.Type![]!
+NextORM.Core.PreparedSqlQuery
+NextORM.Core.PreparedSqlQuery.PreparedSqlQuery(string! Sql, System.Collections.Generic.IReadOnlyList<NextORM.Core.Parameter!>! Parameters) -> void
+NextORM.Core.PreparedSqlQuery.Sql.get -> string!
+NextORM.Core.PreparedSqlQuery.Sql.init -> void
+NextORM.Core.PreparedSqlQuery.Parameters.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.Parameter!>!
+NextORM.Core.PreparedSqlQuery.Parameters.init -> void
+override NextORM.Core.PreparedSqlQuery.ToString() -> string!
+override NextORM.Core.PreparedSqlQuery.Equals(object? obj) -> bool
+NextORM.Core.PreparedSqlQuery.Equals(NextORM.Core.PreparedSqlQuery? other) -> bool
+override NextORM.Core.PreparedSqlQuery.GetHashCode() -> int
+NextORM.Core.PreparedSqlQuery.<Clone>$() -> NextORM.Core.PreparedSqlQuery!
+static NextORM.Core.PreparedSqlQuery.operator ==(NextORM.Core.PreparedSqlQuery? left, NextORM.Core.PreparedSqlQuery? right) -> bool
+static NextORM.Core.PreparedSqlQuery.operator !=(NextORM.Core.PreparedSqlQuery? left, NextORM.Core.PreparedSqlQuery? right) -> bool
+NextORM.Core.PreparedSqlQuery.Deconstruct(out string! Sql, out System.Collections.Generic.IReadOnlyList<NextORM.Core.Parameter!>! Parameters) -> void
+NextORM.Core.DataContext.PrepareSqlQuery(NextORM.Core.QueryCommand! queryCommand, System.Threading.CancellationToken cancellationToken) -> NextORM.Core.PreparedSqlQuery!

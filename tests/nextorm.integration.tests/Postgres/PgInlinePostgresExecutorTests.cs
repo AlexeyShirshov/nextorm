@@ -17,7 +17,8 @@ namespace NextORM.Integration.Tests;
 /// parameterized single-table <c>UPDATE … WHERE … RETURNING</c> changes only the rows matching
 /// its predicate and returns the typed value of that same mutation, and a simple parameterized
 /// single-table DELETE … WHERE … RETURNING deletes only the matching row and returns its typed
-/// value. These cases open a
+/// value, and a planning-only PostgreSQL SQL context from <c>nextorm.postgres.sql</c> (no driver)
+/// forms the same parameterized <c>SELECT</c> this executor then runs live. These cases open a
 /// real database, so they live in the integration lane, not in `nextorm.postgres.tests` (which
 /// needs no database). PgInline allows one engine lifetime per process (pginline#80), so every
 /// live case shares the single harness engine; insert cases use fresh ids (44+), update
@@ -637,6 +638,44 @@ public class PgInlinePostgresExecutorTests
 
         act.Should().Throw<ArgumentException>()
             .WithMessage("*PostgreSQL*");
+    }
+
+    [Fact]
+    public void SqlOnlyContext_PrepareSqlQuery_ShouldFormPostgresSelectAndExecutorShouldRunItLive()
+    {
+        var harness = PgInlineHarness.Shared;
+        using var ctx = new PostgresSqlDataContext(new DataContextBuilder());
+
+        var id = 42;
+        var name = "alpha";
+        var prepared = ctx.PrepareSqlQuery(
+            ctx.From<PgInlineItem>().Where(x => x.Id == id && x.Name == name),
+            CancellationToken.None);
+
+        prepared.Sql.Should().Contain("@id").And.Contain("@name");
+        prepared.Parameters.Select(p => p.Value).Should().Equal(42, "alpha");
+
+        var rows = harness.Executor.ToList<PgInlineItem>(
+            ctx, ctx.From<PgInlineItem>().Where(x => x.Id == id && x.Name == name));
+
+        rows.Should().ContainSingle().Which.Should().BeEquivalentTo(new PgInlineItem
+        {
+            Id = 42,
+            Name = "alpha",
+            Price = 12.5m,
+            Active = true,
+        });
+    }
+
+    [Fact]
+    public void SqlOnlyContext_ExecuteQuery_ShouldRefuseByNameBeforeAnyConnection()
+    {
+        using var ctx = new PostgresSqlDataContext(new DataContextBuilder());
+        var query = ctx.From<PgInlineItem>().Where(x => x.Id == 42);
+
+        var act = () => query.ToList();
+
+        act.Should().Throw<NotSupportedException>().WithMessage("*no connection factory*");
     }
 
     /// <summary>

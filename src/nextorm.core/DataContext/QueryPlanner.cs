@@ -36,6 +36,19 @@ internal sealed record NeutralPreparedMutation(
     IReadOnlyList<Parameter> Parameters);
 
 /// <summary>
+/// Public neutral planning result: the rendered SQL text and the planned parameter
+/// descriptors (name + CLR value) of a parameterized query, with no
+/// <see cref="System.Data.Common.DbCommand"/> or <see cref="System.Data.Common.DbParameter"/>
+/// created or read. Produced by <see cref="DataContext.PrepareSqlQuery"/> for consumers that
+/// form SQL outside ADO.NET; the ordinary prepared-command path is unchanged.
+/// </summary>
+/// <param name="Sql">The rendered SQL text with the dialect's named placeholders.</param>
+/// <param name="Parameters">The planned parameter descriptors, in placeholder order.</param>
+public sealed record PreparedSqlQuery(
+    string Sql,
+    IReadOnlyList<Parameter> Parameters);
+
+/// <summary>
 /// Planning axis of a database-backed context: turns a <see cref="QueryCommand{TResult}"/> into a
 /// prepared command (SQL, compiled row mapper, bound parameters) and resolves table sources.
 /// Extracted out of <c>DataContext</c> so the context no longer owns the planning algorithm (SRP).

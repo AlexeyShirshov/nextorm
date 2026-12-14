@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>nextorm.postgres.sql</PackageId>
+    <Title>Nextorm PostgreSQL SQL dialect (no driver)</Title>
+    <Description>PostgreSQL SQL dialect for Nextorm, a zero-SQL ORM for .NET: supplies the PostgreSQL dialect and a planning-only PostgreSQL context that form parameterized PostgreSQL SQL without any ADO.NET driver dependency. Execution against a server stays in the nextorm.postgres package (Npgsql).</Description>
+    <PackageTags>$(PackageTags);postgresql;postgres;sql</PackageTags>
+    <!--
+      Brand-new package: no published baseline exists yet to validate against (the shared
+      1.0.11 baseline fetch fails restore with NU1101), so package validation stays off until
+      the first release creates the baseline; enable it from that release on.
+    -->
+    <EnablePackageValidation>false</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      The full PostgreSQL provider (nextorm.postgres) builds its connected context on this
+      dialect: it consumes the internal vector-type mapping (PostgresVectorTypes) exactly like
+      the dialect's own type-name rendering does.
+    -->
+    <InternalsVisibleTo Include="nextorm.postgres" />
+    <!--
+      The SQL-generation tests render statements through the dialect's internal seams, the same
+      test exposure the PostgreSQL provider project already has.
+    -->
+    <InternalsVisibleTo Include="nextorm.postgres.tests" />
+    <!--
+      The integration suite seeds and probes through the provider's internal seams; the live
+      PgInline SQL-only cases likewise reach the dialect through this exposure.
+    -->
+    <InternalsVisibleTo Include="nextorm.integration.tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="readme.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Public API tracking (issue #53, IF6). Every change to the public surface must be declared in
+      PublicAPI.Unshipped.txt: RS0016 (member missing from the file) and RS0017 (stale entry) are
+      build errors here, because the repository treats warnings as errors everywhere.
+    -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <!-- The Public API snapshot is analyzer-only and is not a DocFX source document. -->
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" Condition="'$(DocFxMetadata)' != 'true'" />
+  </ItemGroup>
+
+</Project>

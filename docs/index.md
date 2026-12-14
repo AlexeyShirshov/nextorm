@@ -168,6 +168,7 @@ To install a provider for your data source, run the corresponding command:
 - `dotnet add package nextorm.sqlite`
 - `dotnet add package nextorm.libsql`
 - `dotnet add package nextorm.postgres`
+- `dotnet add package nextorm.postgres.sql` (PostgreSQL SQL dialect without a driver)
 - `dotnet add package nextorm.mysql`
 - `dotnet add package nextorm.mariadb`
 - `dotnet add package nextorm.clickhouse`

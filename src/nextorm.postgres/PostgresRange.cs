@@ -10,6 +10,8 @@ namespace NextORM.Postgres;
 
 /// <summary>
 /// Resolves the PostgreSQL range type name and the Npgsql parameter type for a CLR bound type.
+/// The driver-free <c>nextorm.postgres.sql</c> package carries the same bound-type-to-name
+/// mapping (<c>PostgresRangeTypeNames</c>) for SQL rendering; keep the two tables in agreement.
 /// </summary>
 internal static class PostgresRangeTypes
 {

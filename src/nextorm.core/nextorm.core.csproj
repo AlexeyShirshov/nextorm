@@ -85,6 +85,8 @@
     <!-- The PostgreSQL provider re-exposes DistinctOn<TResult> as a public extension method over the
          internal construction seam (DistinctOnClause/IsDistinct/Clone). -->
     <InternalsVisibleTo Include="nextorm.postgres" />
+    <!-- The PostgreSQL SQL dialect (nextorm.postgres.sql) overrides the dialect internal hooks and registers its plan identity from its own assembly. -->
+    <InternalsVisibleTo Include="nextorm.postgres.sql" />
     <!-- The SQL Server provider re-exposes Pivot/Unpivot as public extension methods over the internal
          construction seams (PivotExpression/EnsureNoEagerLoadState/typed builder state). -->
     <InternalsVisibleTo Include="nextorm.sqlserver" />

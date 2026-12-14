@@ -1,0 +1,202 @@
+#nullable enable
+NextORM.Postgres.PgBit
+NextORM.Postgres.PgBit.Equals(NextORM.Postgres.PgBit other) -> bool
+NextORM.Postgres.PgBit.Length.get -> int
+NextORM.Postgres.PgBit.PgBit() -> void
+NextORM.Postgres.PgBit.PgBit(System.Collections.Generic.IEnumerable<bool>! bits) -> void
+NextORM.Postgres.PgBit.PgBit(string! bits) -> void
+NextORM.Postgres.PgBit.ToArray() -> bool[]!
+NextORM.Postgres.PgBit.this[int index].get -> bool
+NextORM.Postgres.PgHalfVector
+NextORM.Postgres.PgHalfVector.Dimensions.get -> int
+NextORM.Postgres.PgHalfVector.Equals(NextORM.Postgres.PgHalfVector other) -> bool
+NextORM.Postgres.PgHalfVector.PgHalfVector() -> void
+NextORM.Postgres.PgHalfVector.PgHalfVector(System.Collections.Generic.IEnumerable<System.Half>! values) -> void
+NextORM.Postgres.PgHalfVector.PgHalfVector(System.Collections.Generic.IEnumerable<float>! values) -> void
+NextORM.Postgres.PgHalfVector.ToArray() -> System.Half[]!
+NextORM.Postgres.PgHalfVector.this[int index].get -> System.Half
+NextORM.Postgres.PgSparseVector
+NextORM.Postgres.PgSparseVector.Count.get -> int
+NextORM.Postgres.PgSparseVector.Dimensions.get -> int
+NextORM.Postgres.PgSparseVector.Equals(NextORM.Postgres.PgSparseVector other) -> bool
+NextORM.Postgres.PgSparseVector.Indices.get -> System.ReadOnlyMemory<int>
+NextORM.Postgres.PgSparseVector.PgSparseVector() -> void
+NextORM.Postgres.PgSparseVector.PgSparseVector(System.Collections.Generic.IEnumerable<float>! dense) -> void
+NextORM.Postgres.PgSparseVector.PgSparseVector(int dimensions, System.Collections.Generic.IEnumerable<int>! indices, System.Collections.Generic.IEnumerable<float>! values) -> void
+NextORM.Postgres.PgSparseVector.ToArray() -> float[]!
+NextORM.Postgres.PgSparseVector.Values.get -> System.ReadOnlyMemory<float>
+NextORM.Postgres.PgVector
+NextORM.Postgres.PgVector.Dimensions.get -> int
+NextORM.Postgres.PgVector.Equals(NextORM.Postgres.PgVector other) -> bool
+NextORM.Postgres.PgVector.Normalize() -> NextORM.Postgres.PgVector
+NextORM.Postgres.PgVector.PgVector() -> void
+NextORM.Postgres.PgVector.PgVector(System.Collections.Generic.IEnumerable<float>! values) -> void
+NextORM.Postgres.PgVector.ToArray() -> float[]!
+NextORM.Postgres.PgVector.this[int index].get -> float
+NextORM.Postgres.PostgresDialect
+NextORM.Postgres.PostgresDialect.PostgresDialect() -> void
+NextORM.Postgres.PostgresDialect.PostgresDialect(System.Version? serverVersion) -> void
+override NextORM.Postgres.PgBit.Equals(object? obj) -> bool
+override NextORM.Postgres.PgBit.GetHashCode() -> int
+override NextORM.Postgres.PgBit.ToString() -> string!
+override NextORM.Postgres.PgHalfVector.Equals(object? obj) -> bool
+override NextORM.Postgres.PgHalfVector.GetHashCode() -> int
+override NextORM.Postgres.PgHalfVector.ToString() -> string!
+override NextORM.Postgres.PgSparseVector.Equals(object? obj) -> bool
+override NextORM.Postgres.PgSparseVector.GetHashCode() -> int
+override NextORM.Postgres.PgSparseVector.ToString() -> string!
+override NextORM.Postgres.PgVector.Equals(object? obj) -> bool
+override NextORM.Postgres.PgVector.GetHashCode() -> int
+override NextORM.Postgres.PgVector.ToString() -> string!
+override NextORM.Postgres.PostgresDialect.AggregateFilterStyle.get -> NextORM.Core.AggregateFilterStyle
+override NextORM.Postgres.PostgresDialect.ConcatStringOperator.get -> string!
+override NextORM.Postgres.PostgresDialect.DeleteJoinRequiresUsing.get -> bool
+override NextORM.Postgres.PostgresDialect.DistinctOn.get -> NextORM.Core.IDistinctOnRenderer!
+override NextORM.Postgres.PostgresDialect.Escape(string! keyword) -> string!
+override NextORM.Postgres.PostgresDialect.Iif.get -> NextORM.Core.IIifRenderer!
+override NextORM.Postgres.PostgresDialect.Lock.get -> NextORM.Core.ILockRenderer!
+override NextORM.Postgres.PostgresDialect.MakeAggregate(string! name) -> string!
+override NextORM.Postgres.PostgresDialect.MakeBase64Decode(string! value) -> string!
+override NextORM.Postgres.PostgresDialect.MakeBase64Encode(string! value) -> string!
+override NextORM.Postgres.PostgresDialect.MakeBool(bool v) -> string!
+override NextORM.Postgres.PostgresDialect.MakeCoalesce(string! v1, string! v2) -> string!
+override NextORM.Postgres.PostgresDialect.MakeCollate(string! value, string! collation, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
+override NextORM.Postgres.PostgresDialect.MakeColumnReference(string! name) -> string!
+override NextORM.Postgres.PostgresDialect.MakeCreateTableAsHead(NextORM.Core.CreateTableAsClause clause, NextORM.Core.KeywordCase keywordCase) -> string!
+override NextORM.Postgres.PostgresDialect.MakeCreateTableAsTail(NextORM.Core.CreateTableAsClause clause, NextORM.Core.KeywordCase keywordCase) -> string!
+override NextORM.Postgres.PostgresDialect.MakeCryptGenRandom(string! length) -> string!
+override NextORM.Postgres.PostgresDialect.MakeDateAdd(string! field, string! amount, string! value, bool isDateTimeOffset) -> string!
+override NextORM.Postgres.PostgresDialect.MakeDateDiffBig(string! field, string! start, string! end) -> string!
+override NextORM.Postgres.PostgresDialect.MakeDatePart(string! part, string! value) -> string!
+override NextORM.Postgres.PostgresDialect.MakeDatePart(string! part, string! value, bool isDateTimeOffset) -> string!
+override NextORM.Postgres.PostgresDialect.MakeDateTimeOffsetNow(bool utc) -> string!
+override NextORM.Postgres.PostgresDialect.MakeDeleteJoin(string! target, string! targetAlias, string! fromAndJoins, string! usingSources, string! joinConditions, string? whereSql, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
+override NextORM.Postgres.PostgresDialect.MakeDurationType(NextORM.Core.DurationUnit? unit, int precision = 0) -> string!
+override NextORM.Postgres.PostgresDialect.MakeFullText(string! functionName, string! column, string! search) -> string!
+override NextORM.Postgres.PostgresDialect.MakeIdentityFunction(NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
+override NextORM.Postgres.PostgresDialect.MakeMathFunction(string! name, System.Collections.Generic.IReadOnlyList<string!>! args) -> string!
+override NextORM.Postgres.PostgresDialect.MakeMathFunction(string! name, System.Collections.Generic.IReadOnlyList<string!>! args, System.Collections.Generic.IReadOnlyList<System.Type!>! argTypes) -> string!
+override NextORM.Postgres.PostgresDialect.MakeMergeReturning(System.Collections.Generic.IReadOnlyList<string!>! columns, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
+override NextORM.Postgres.PostgresDialect.MakeOrdinal(string! value, bool ignoreCase) -> string!
+override NextORM.Postgres.PostgresDialect.MakeOverridingSystemValue(NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
+override NextORM.Postgres.PostgresDialect.MakePage(NextORM.Core.Paging paging, System.Text.StringBuilder! sqlBuilder, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> void
+override NextORM.Postgres.PostgresDialect.MakeParam(string! name) -> string!
+override NextORM.Postgres.PostgresDialect.MakeRegexMatch(string! value, string! pattern, bool ignoreCase) -> string!
+override NextORM.Postgres.PostgresDialect.MakeRegexReplace(string! value, string! pattern, string! replacement, bool ignoreCase) -> string!
+override NextORM.Postgres.PostgresDialect.MakeRepeat(string! value, string! count) -> string!
+override NextORM.Postgres.PostgresDialect.MakeStringPosition(string! value, string! substring) -> string!
+override NextORM.Postgres.PostgresDialect.MakeStringReverse(string! value) -> string!
+override NextORM.Postgres.PostgresDialect.MakeStuff(string! value, string! start, string? count, string! newValue) -> string!
+override NextORM.Postgres.PostgresDialect.MakeTableFunctionAlias(string! tableAlias, string? columnDefinitionList, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
+override NextORM.Postgres.PostgresDialect.MakeTypeName(System.Type! type) -> string!
+override NextORM.Postgres.PostgresDialect.NullSafeComparison.get -> NextORM.Core.INullSafeComparisonRenderer?
+override NextORM.Postgres.PostgresDialect.RenderOrderBy(string! expressionSql, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition) -> string!
+override NextORM.Postgres.PostgresDialect.RenderQueryHints(string! sql, System.Collections.Generic.IReadOnlyList<string!>! hints, string? maxRecursionOption, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
+override NextORM.Postgres.PostgresDialect.RequireSubqueryAlias.get -> bool
+override NextORM.Postgres.PostgresDialect.ScalarFunctions.get -> NextORM.Core.IScalarFunctions!
+override NextORM.Postgres.PostgresDialect.SessionInfoFunctions.get -> NextORM.Core.ISessionInfoFunctions!
+override NextORM.Postgres.PostgresDialect.StringFormats.get -> NextORM.Core.IStringFormatFunctions?
+override NextORM.Postgres.PostgresDialect.SupportsApply.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsArrayFunction(string! name) -> bool
+override NextORM.Postgres.PostgresDialect.SupportsArrays.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsBase64Decode.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsBase64Encode.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsBatch.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsBitAggregates.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsBooleanAggregates.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsBulkCopy.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsCollation.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsColumnDefault.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsCreateTableAsSelect.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsCreateTableAsSelectColumnList.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsCreateTableAsSelectIfNotExists.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsCreateTableAsSelectOnCommit.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsCreateTableAsSelectWithNoData.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsCryptGenRandom.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsCryptoFunctions.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsCube.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsDataModifyingCtes.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsDateArithmetic.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsDatePart(string! part) -> bool
+override NextORM.Postgres.PostgresDialect.SupportsDateTimeOffsetTranslation.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsDateTrunc.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsDefaultValues.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsDeleteJoin.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsDeleteJoinReturning.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsExtendedScalarFunctions.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsFullText.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsGreatestLeast.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsGroupingSets.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsIdentityFunction.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsInlineHints.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsIntersectExceptAll.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsJson.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsMergeConditionalBranches.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsMergeDelete.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsMergeDoNothing.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsMergeStatement.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsMergeTargetQualification.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsNamedWindows.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsNativeDuration.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsNthValue.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsNullsOrdering.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsOnConflict.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsOnConflictDoNothing.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsOrderedAggregates.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsOrderedPercentiles.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsOrdinalComparison.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsPercentRankCumeDist.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsPostgresJsonSql.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsQueryHints.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsRandomSeed.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsRangeColumns.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsRanges.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsRawSqlSource.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsRegex.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsRegressionAggregates.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsResultSchema(NextORM.Core.TableFunctionSchema placement) -> bool
+override NextORM.Postgres.PostgresDialect.SupportsReturning.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsRollup.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsSavepoints.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsSequentialAccess.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsStatisticalAggregates.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsStoredProcedures.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsStringArrayAggregates.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsSubQueryHints.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsTableFunction(string! name) -> bool
+override NextORM.Postgres.PostgresDialect.SupportsTableValuedParameters.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsTextSearchFunctions.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsTruncate.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsUpdateJoin.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsUpdateJoinReturning.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsVectorSearch.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsWindowFrameExclusion.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsWindowFrameGroups.get -> bool
+override NextORM.Postgres.PostgresDialect.SupportsWithTies.get -> bool
+override NextORM.Postgres.PostgresDialect.TableSample.get -> NextORM.Core.ITableSampleMethods!
+override NextORM.Postgres.PostgresDialect.Tuple.get -> NextORM.Core.ITupleRenderer?
+override NextORM.Postgres.PostgresDialect.UpdateJoinRequiresFrom.get -> bool
+override NextORM.Postgres.PostgresDialect.UuidGenerators.get -> NextORM.Core.IUuidGenerators!
+override NextORM.Postgres.PostgresDialect.WrapTableFunction(string! name, string! call) -> string!
+override NextORM.Postgres.PostgresDialect.WrapTableFunction(string! name, string! call, System.Collections.Generic.IReadOnlyList<string!>! arguments) -> string!
+static NextORM.Postgres.PgBit.Parse(string! text) -> NextORM.Postgres.PgBit
+static NextORM.Postgres.PgHalfVector.Parse(string! text) -> NextORM.Postgres.PgHalfVector
+static NextORM.Postgres.PgSparseVector.Parse(string! text) -> NextORM.Postgres.PgSparseVector
+static NextORM.Postgres.PgVector.Parse(string! text) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.implicit operator NextORM.Core.Vector!(NextORM.Postgres.PgVector value) -> NextORM.Core.Vector!
+static NextORM.Postgres.PgVector.implicit operator NextORM.Postgres.PgVector(NextORM.Core.Vector! value) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.operator *(NextORM.Postgres.PgVector left, NextORM.Postgres.PgVector right) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.operator *(NextORM.Postgres.PgVector value, float scalar) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.operator *(float scalar, NextORM.Postgres.PgVector value) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.operator +(NextORM.Postgres.PgVector left, NextORM.Postgres.PgVector right) -> NextORM.Postgres.PgVector
+static NextORM.Postgres.PgVector.operator -(NextORM.Postgres.PgVector left, NextORM.Postgres.PgVector right) -> NextORM.Postgres.PgVector
+static readonly NextORM.Postgres.PostgresDialect.Instance -> NextORM.Postgres.PostgresDialect!
+NextORM.Postgres.PostgresSqlDataContext
+NextORM.Postgres.PostgresSqlDataContext.PostgresSqlDataContext(NextORM.Core.DataContextBuilder! optionsBuilder) -> void
+NextORM.Postgres.PostgresSqlDataContext.PostgresSqlDataContext(NextORM.Core.DataContextBuilder! optionsBuilder, System.Version? serverVersion) -> void
+NextORM.Postgres.PostgresSqlDataContextOptionsBuilderExtensions
+override NextORM.Postgres.PostgresSqlDataContext.CreateDbConnection(string? connectionString) -> System.Data.Common.DbConnection!
+override NextORM.Postgres.PostgresSqlDataContext.CreateParam(string! name, object? value) -> System.Data.Common.DbParameter!
+override NextORM.Postgres.PostgresSqlDataContext.Dialect.get -> NextORM.Core.ISqlDialect!
+static NextORM.Postgres.PostgresSqlDataContextOptionsBuilderExtensions.UsePostgresSql(this NextORM.Core.DataContextBuilder! builder) -> NextORM.Core.DataContextBuilder!
+static NextORM.Postgres.PostgresSqlDataContextOptionsBuilderExtensions.UsePostgresSql(this NextORM.Core.DataContextBuilder! builder, System.Version? serverVersion) -> NextORM.Core.DataContextBuilder!
