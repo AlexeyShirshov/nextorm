@@ -18,6 +18,13 @@ public sealed class Inventory
 }
 ```
 
+Соберите проект Shop из быстрого старта и запустите генератор из каталога проекта (для другого TFM укажите фактический путь к сборке):
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
 При пустой истории генерация создаёт версию 1 — начальную миграцию с одним `CREATE TABLE` на
 каждую модель плюс соответствующий снимок:
 
@@ -28,7 +35,7 @@ CREATE TABLE "main"."inventory" (
 );
 ```
 
-Запишите пару как `00001_initial.sql` и `00001_initial.snapshot.json`, проверьте SQL и примените
+Инструмент записывает пару как `00001_initial.sql` и `00001_initial.snapshot.json`, проверьте SQL и примените
 её через `goose -dir migrations/sqlite sqlite3 inventory.db up`.
 
 ### Добавьте сущность
@@ -44,6 +51,13 @@ public sealed class AuditEntry
 }
 ```
 
+Обновите список моделей фабрики до `[typeof(Inventory), typeof(AuditEntry)]`, затем выполните:
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
 Следующая генерация добавляет только новую таблицу и не трогает существующую:
 
 ```sql
@@ -52,6 +66,8 @@ CREATE TABLE "main"."audit_log" (
     "stored_number" INTEGER NOT NULL
 );
 ```
+
+Будут созданы `migrations/sqlite/00002_migration.sql` и `snapshots/sqlite/00002_migration.snapshot.json`.
 
 ### Добавьте nullable-поле
 
@@ -69,6 +85,13 @@ public sealed class Inventory
 }
 ```
 
+Оставьте обе модели в фабрике и снова выполните генерацию:
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
 Генерация создаёт добавление через `ALTER TABLE`; заполнение не нужно, потому что существующие
 строки читаются как `NULL`:
 
@@ -77,9 +100,18 @@ public sealed class Inventory
 ALTER TABLE "main"."inventory" ADD COLUMN "remark" TEXT;
 ```
 
+Будут созданы `migrations/sqlite/00003_migration.sql` и `snapshots/sqlite/00003_migration.snapshot.json`.
+
 ### Добавьте обязательное поле в заполненную таблицу
 
-Сделайте новое свойство не-nullable — и генератор отклонит изменение, назвав таблицу и колонку:
+Добавьте новое обязательное свойство и запустите генератор:
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
+Генератор отклонит изменение, назвав таблицу и колонку:
 значение по умолчанию для существующих строк он не выдумывает. Напишите ручную миграцию, которая добавляет колонку, заполняет её выбранным вами
 значением и затем устанавливает `NOT NULL`, и обновите модель в том же шаге. Пошагово для SQLite
 это разобрано в
@@ -89,7 +121,14 @@ ALTER TABLE "main"."inventory" ADD COLUMN "remark" TEXT;
 ### Удалите поле или сущность
 
 Уберите свойство из модели — или не передавайте сущность в списке моделей — и сгенерируйте с
-`removeObjects: true`, передав только оставшиеся модели. Сгенерированный SQL удаляет колонку или
+`removeObjects: true`, передав только оставшиеся модели. В CLI включите `RemoveObjects: true` в `MigrationToolSettings` фабрики, затем выполните:
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
+Сгенерированный SQL удаляет колонку или
 таблицу под предупреждением о потере данных. Проверьте предупреждение и сделайте резервную копию
 данных, прежде чем сохранять пару и применять её.
 
@@ -97,7 +136,14 @@ ALTER TABLE "main"."inventory" ADD COLUMN "remark" TEXT;
 
 Переименуйте отображаемую колонку с `remark` в `memo`. Генератор не может отличить переименование
 от удаления с добавлением, поэтому с `removeObjects: true` он выдаёт оба оператора с
-предупреждением о потере данных и без `RENAME`. Если изменение — переименование, замените удаление
+предупреждением о потере данных и без `RENAME`. После изменения маппинга и включения `RemoveObjects: true` в фабрике выполните:
+
+```shell
+dotnet build
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+```
+
+Если изменение — переименование, замените удаление
 и добавление в SQL-файле оператором переименования вашего провайдера, добавьте обратное
 переименование в секцию Down, если вы её ведёте, и сохраните сгенерированный снимок без правок:
 он описывает целевую схему, а не переход к ней. Полная процедура —
