@@ -236,7 +236,10 @@ public sealed class CorrectiveRegressionTests : IDisposable
         var tab = new StringWriter();
         var log = new List<string>();
         var interceptor = new SqlTranslationInterceptor(tab, log.Add, showParameterValues: false);
-        interceptor.CommandFailed(default, command, failure);
+        // n=3/3: CommandFailed now throws the sanitized host-facing error after writing sinks.
+        var thrown = Record.Exception(() => interceptor.CommandFailed(default, command, failure));
+        thrown.Should().BeOfType<InvalidOperationException>().Which.Message.Should().NotContain(secret);
+        thrown.InnerException.Should().BeNull("the original exception is never attached to the host-facing error");
 
         tab.ToString().Should().Contain("FAILED:");
         tab.ToString().Should().Contain(nameof(InvalidOperationException));
@@ -248,7 +251,10 @@ public sealed class CorrectiveRegressionTests : IDisposable
         var optInTab = new StringWriter();
         var optInLog = new List<string>();
         var optInInterceptor = new SqlTranslationInterceptor(optInTab, optInLog.Add, showParameterValues: true);
-        optInInterceptor.CommandFailed(default, command, failure);
+        var optInThrown = Record.Exception(() => optInInterceptor.CommandFailed(default, command, failure));
+        optInThrown.Should().BeOfType<InvalidOperationException>().Which.Message.Should().NotContain(secret,
+            "even under the opt-in the host error stays structured; raw text is tab-only");
+        optInThrown.InnerException.Should().BeNull();
 
         optInTab.ToString().Should().Contain(secret, "the explicit opt-in shows the raw failure message in the tab only");
         optInTab.ToString().Should().Contain("boom");

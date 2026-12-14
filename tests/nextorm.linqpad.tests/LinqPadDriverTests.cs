@@ -71,9 +71,11 @@ public sealed class LinqPadDriverTests : IDisposable
         config.Should().NotBeNull();
         config!.DatabaseFile.Should().Be(_dbPath);
 
+        // Step 5: PostgreSQL became a supported provider, so the unsupported-provider
+        // example is now MySQL; the rejection intent is unchanged.
         var act = () => NextormConnectionConfig.TryParse(
-            new XElement("DriverData", new XElement("Provider", "postgres")), null, null);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*postgres*not supported*");
+            new XElement("DriverData", new XElement("Provider", "mysql")), null, null);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*mysql*not supported*");
 
         NextormConnectionConfig.TryParse(new XElement("DriverData"), null, null).Should().BeNull();
     }

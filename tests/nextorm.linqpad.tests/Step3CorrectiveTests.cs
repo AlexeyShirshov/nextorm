@@ -143,14 +143,22 @@ public sealed class Step3CorrectiveTests : IDisposable
 
         var tab = new StringWriter();
         var log = new List<string>();
-        new SqlTranslationInterceptor(tab, log.Add, showParameterValues: false).CommandFailed(default, command, failure);
+        // n=3/3: CommandFailed throws the sanitized host-facing error after writing sinks.
+        var thrown = Record.Exception(() =>
+            new SqlTranslationInterceptor(tab, log.Add, showParameterValues: false).CommandFailed(default, command, failure));
+        thrown.Should().BeOfType<InvalidOperationException>().Which.Message.Should().NotContain(secret);
+        thrown.InnerException.Should().BeNull();
         tab.ToString().Should().NotContain(secret);
         tab.ToString().Should().NotContain("boom");
         string.Join("\n", log).Should().NotContain(secret);
 
         var optInTab = new StringWriter();
         var optInLog = new List<string>();
-        new SqlTranslationInterceptor(optInTab, optInLog.Add, showParameterValues: true).CommandFailed(default, command, failure);
+        var optInThrown = Record.Exception(() =>
+            new SqlTranslationInterceptor(optInTab, optInLog.Add, showParameterValues: true).CommandFailed(default, command, failure));
+        optInThrown.Should().BeOfType<InvalidOperationException>().Which.Message.Should().NotContain(secret,
+            "even under the opt-in the host error stays structured; raw text is tab-only");
+        optInThrown.InnerException.Should().BeNull();
         optInTab.ToString().Should().Contain(secret);
         optInTab.ToString().Should().Contain("boom");
         string.Join("\n", optInLog).Should().NotContain(secret);

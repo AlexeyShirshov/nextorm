@@ -3,7 +3,9 @@ using System.Reflection;
 using LINQPad.Extensibility.DataContext;
 using Microsoft.Data.Sqlite;
 using NextORM.Core;
+using NextORM.Postgres;
 using NextORM.Sqlite;
+using Npgsql;
 
 namespace NextORM.LINQPad;
 
@@ -40,9 +42,11 @@ public sealed class NextormDynamicDriver : DynamicDataContextDriver
         IReadOnlyList<SqliteTableModel> tables;
         try
         {
-            tables = SqliteSchemaReader.Read(config.ConnectionString);
+            tables = config.IsPostgres
+                ? PostgresSchemaReader.Read(config.ConnectionString, config.PostgresSchema)
+                : SqliteSchemaReader.Read(config.ConnectionString);
         }
-        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or NpgsqlException)
         {
             // Schema building is the connection phase for the dynamic driver: an
             // unreachable database must be distinguishable from a query failure.
@@ -54,14 +58,23 @@ public sealed class NextormDynamicDriver : DynamicDataContextDriver
         nameSpace = DynamicContextSourceGenerator.DefaultNamespace;
         typeName = DynamicContextSourceGenerator.ContextTypeName;
 
-        var source = DynamicContextSourceGenerator.Generate(tables, nameSpace);
+        var source = DynamicContextSourceGenerator.Generate(tables, nameSpace, config.IsPostgres);
         var outputPath = GetAssemblyPath(assemblyToBuild);
         var references = new List<string>(GetCoreFxReferenceAssemblies(cxInfo))
         {
             typeof(IDataContext).Assembly.Location,
-            typeof(SqliteDataContext).Assembly.Location,
             typeof(NextormSqliteContextFactory).Assembly.Location,
         };
+        if (config.IsPostgres)
+        {
+            references.Add(typeof(PostgresDataContext).Assembly.Location);
+            references.Add(typeof(NpgsqlConnection).Assembly.Location);
+            references.Add(typeof(NextormPostgresContextFactory).Assembly.Location);
+        }
+        else
+        {
+            references.Add(typeof(SqliteDataContext).Assembly.Location);
+        }
 
         var result = CompileSource(new CompilationInput
         {
@@ -115,7 +128,7 @@ public sealed class NextormDynamicDriver : DynamicDataContextDriver
 
     /// <inheritdoc />
     public override System.Data.Common.DbProviderFactory GetProviderFactory(IConnectionInfo cxInfo)
-        => SqliteFactory.Instance;
+        => NextormDriverSupport.ProviderFactoryFor(cxInfo);
 
     private static string GetAssemblyPath(AssemblyName assemblyToBuild)
     {

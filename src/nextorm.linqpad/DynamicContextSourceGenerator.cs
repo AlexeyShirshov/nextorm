@@ -13,10 +13,17 @@ internal static class DynamicContextSourceGenerator
     internal const string DefaultNamespace = "NextormDynamic";
     internal const string ContextTypeName = "NextormDynamicContext";
 
-    /// <summary>Generates the full source file for the given tables.</summary>
-    /// <param name="tables">The SQLite tables to map.</param>
+    /// <summary>Generates the full source file for the given tables (SQLite factory).</summary>
+    /// <param name="tables">The tables to map.</param>
     /// <param name="nameSpace">The namespace to declare.</param>
     internal static string Generate(IReadOnlyList<SqliteTableModel> tables, string nameSpace)
+        => Generate(tables, nameSpace, postgres: false);
+
+    /// <summary>Generates the full source file for the given tables.</summary>
+    /// <param name="tables">The tables to map.</param>
+    /// <param name="nameSpace">The namespace to declare.</param>
+    /// <param name="postgres">Whether the generated context opens PostgreSQL (true) or SQLite (false).</param>
+    internal static string Generate(IReadOnlyList<SqliteTableModel> tables, string nameSpace, bool postgres)
     {
         var sb = new StringBuilder();
         sb.AppendLine("#nullable enable");
@@ -61,7 +68,9 @@ internal static class DynamicContextSourceGenerator
         sb.AppendLine();
         sb.AppendLine("    public NextormDynamicContext(string connectionString)");
         sb.AppendLine("    {");
-        sb.AppendLine("        _db = NextormSqliteContextFactory.Create(connectionString);");
+        sb.AppendLine(postgres
+            ? "        _db = NextormPostgresContextFactory.Create(connectionString);"
+            : "        _db = NextormSqliteContextFactory.Create(connectionString);");
         sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine("    public IDataContext Db => _db;");
@@ -104,10 +113,15 @@ internal static class DynamicContextSourceGenerator
             || declared.Contains("MONEY", StringComparison.Ordinal))
             baseType = "decimal";
         else if (declared.Contains("DATETIME", StringComparison.Ordinal)
+            || declared.Contains("TIMESTAMP", StringComparison.Ordinal)
             || string.Equals(declared, "DATE", StringComparison.Ordinal)
-            || string.Equals(declared, "TIME", StringComparison.Ordinal))
+            || string.Equals(declared, "TIME", StringComparison.Ordinal)
+            || declared.Contains("TIME WITHOUT TIME ZONE", StringComparison.Ordinal)
+            || declared.Contains("TIME WITH TIME ZONE", StringComparison.Ordinal))
             baseType = "DateTime";
-        else if (declared.Contains("BLOB", StringComparison.Ordinal))
+        else if (declared.Contains("UUID", StringComparison.Ordinal))
+            baseType = "Guid";
+        else if (declared.Contains("BLOB", StringComparison.Ordinal) || declared.Contains("BYTEA", StringComparison.Ordinal))
             baseType = "byte[]";
         else
             baseType = "string";

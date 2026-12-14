@@ -10,10 +10,12 @@ assemblies at runtime.
 
 The driver offers both context modes in one assembly:
 
-- **Dynamic** — the driver reads the SQLite schema and generates a typed
-  context (one entity interface and one `EntityBuilder<T>` property per
-  table); tables, columns and foreign-key relationships appear in Schema
-  Explorer, and you drag a table property into your query.
+- **Dynamic** — the driver reads the configured database schema (SQLite for
+  the verified workflow below; see the matrix for the PostgreSQL status) and
+  generates a typed context (one entity interface and one
+  `EntityBuilder<T>` property per table); tables, columns and foreign-key
+  relationships appear in Schema Explorer, and you drag a table property
+  into your query.
 - **Static** — you point LINQPad at your own context assembly and type; the
   driver passes the configured connection string to the context, shows the
   schema from your entity builders, and disposes the context after the query.
@@ -36,7 +38,7 @@ Not verified, and therefore not claimed as supported:
 | PostgreSQL, dynamic or static mode | Pending coverage — no proof yet; requires an authorized real PostgreSQL endpoint (or explicitly authorized Testcontainers) before any support claim |
 | .NET 10 runtime | Not run — no worker-load evidence on this driver |
 | Other LINQPad versions, other .NET runtimes, macOS/Linux hosts | Not verified |
-| Other providers (SQL Server, MySQL/MariaDB, ClickHouse, …) | Not verified; the connection dialog offers SQLite only and a non-SQLite provider value is rejected with a clear error |
+| Other providers (SQL Server, MySQL/MariaDB, ClickHouse, …) | Not verified; the connection dialog offers a SQLite/PostgreSQL choice — PostgreSQL coverage is pending (above) — and any other provider value is rejected with a clear error |
 | Installation from nuget.org | The package is not published to nuget.org as part of this increment; install the locally built package as described below |
 
 The verified driver package is `Nextorm.LINQPad` 1.0.11, built from
@@ -66,7 +68,7 @@ dialog collects:
 
 | Field | Meaning |
 |---|---|
-| Provider | Fixed to `SQLite` in this increment |
+| Provider | `SQLite` for the verified workflow below. The dialog also offers `PostgreSQL` (a connection-string field and a schema field appear instead of the file/access mode); PostgreSQL support is **pending** (see the matrix) and is not claimed as supported |
 | Database file | Type a path or use **Browse…** |
 | Access mode | `ReadWrite` (open existing database, the default), `ReadOnly`, or `ReadWriteCreate` (create the file if missing) |
 | Connection string | Live preview of the normalized string that will be stored |
@@ -115,7 +117,9 @@ query worker. Then add a connection and choose **Nextorm (static, SQLite)**:
 2. Configure the same SQLite file and access mode as in dynamic mode — the
    driver passes the normalized connection string to your `string`
    constructor, so every configured option (including an explicit
-   `Mode=ReadOnly`) is honored.
+   `Mode=ReadOnly`) is honored. (With `PostgreSQL` selected in the dialog —
+   pending coverage, see the matrix — the normalized PostgreSQL connection
+   string is passed instead.)
 
 Schema Explorer for a static connection lists the tables from your own
 entity builders. The [demo](#reproducible-demo) ships a ready instance of
@@ -213,8 +217,9 @@ connection, and run the same query file — the expected lines are identical.
   supported. PostgreSQL coverage is pending (see the matrix), .NET 10 and
   other hosts/runtimes are unverified — unverified does not mean
   incompatible.
-- **SQLite only, chosen in the dialog.** The provider is fixed to SQLite;
-  there is no provider picker in this increment.
+- **SQLite is the verified provider.** The dialog offers a provider choice
+  (SQLite / PostgreSQL); PostgreSQL coverage is pending and is not claimed
+  as supported — see the matrix above.
 - **Access modes are explicit.** The default opens an existing database and
   never creates a file; creation requires `ReadWriteCreate`. If you supply a
   `file:` URI connection string instead of a file path, set an explicit

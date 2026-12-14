@@ -5,6 +5,7 @@ NextORM.LINQPad.NextormConnectionConfig.DatabaseFile.get -> string!
 NextORM.LINQPad.NextormConnectionConfig.Provider.get -> string!
 NextORM.LINQPad.NextormDynamicDriver
 NextORM.LINQPad.NextormDynamicDriver.NextormDynamicDriver() -> void
+NextORM.LINQPad.NextormPostgresContextFactory
 NextORM.LINQPad.NextormSqliteContextFactory
 NextORM.LINQPad.NextormStaticDriver
 NextORM.LINQPad.NextormStaticDriver.NextormStaticDriver() -> void
@@ -36,5 +37,7 @@ override NextORM.LINQPad.NextormStaticDriver.InitializeContext(LINQPad.Extensibi
 override NextORM.LINQPad.NextormStaticDriver.Name.get -> string!
 override NextORM.LINQPad.NextormStaticDriver.ShowConnectionDialog(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, LINQPad.Extensibility.DataContext.ConnectionDialogOptions! options) -> bool
 override NextORM.LINQPad.NextormStaticDriver.TearDownContext(LINQPad.Extensibility.DataContext.IConnectionInfo! cxInfo, object! context, LINQPad.Extensibility.DataContext.QueryExecutionManager! executionManager, object![]! constructorArguments) -> void
+static NextORM.LINQPad.NextormConnectionConfig.ForPostgres(string! connectionString) -> NextORM.LINQPad.NextormConnectionConfig!
 static NextORM.LINQPad.NextormConnectionConfig.ForSqlite(string! databaseFileOrConnectionString) -> NextORM.LINQPad.NextormConnectionConfig!
+static NextORM.LINQPad.NextormPostgresContextFactory.Create(string! connectionString) -> NextORM.Core.IDataContext!
 static NextORM.LINQPad.NextormSqliteContextFactory.Create(string! connectionStringOrPath) -> NextORM.Core.IDataContext!

@@ -1,13 +1,15 @@
 using System.Xml.Linq;
 using Microsoft.Data.Sqlite;
 using NextORM.Core;
+using NextORM.Postgres;
 using NextORM.Sqlite;
+using Npgsql;
 
 namespace NextORM.LINQPad;
 
 /// <summary>
 /// The provider and connection settings stored in a LINQPad connection for the Nextorm driver.
-/// Only SQLite is supported by this increment; an unknown provider fails with a clear error
+/// SQLite and PostgreSQL are supported; an unknown provider fails with a clear error
 /// instead of being silently treated as SQLite.
 /// </summary>
 /// <remarks>
@@ -25,25 +27,44 @@ namespace NextORM.LINQPad;
 public sealed class NextormConnectionConfig
 {
     internal const string SqliteProvider = "sqlite";
+    internal const string PostgresProvider = "postgres";
+    internal const string DefaultPostgresSchema = "public";
 
-    private NextormConnectionConfig(string databaseFile, string connectionString, bool showParameterValues, SqliteOpenMode openMode)
+    private readonly string _provider;
+
+    private NextormConnectionConfig(string provider, string databaseFile, string connectionString, bool showParameterValues, SqliteOpenMode openMode, string postgresSchema)
     {
+        _provider = provider;
         DatabaseFile = databaseFile;
         ConnectionString = connectionString;
         ShowParameterValues = showParameterValues;
         OpenMode = openMode;
+        PostgresSchema = postgresSchema;
     }
 
-    /// <summary>The provider short name (<c>sqlite</c>).</summary>
-    public string Provider => SqliteProvider;
+    /// <summary>The provider short name (<c>sqlite</c> or <c>postgres</c>).</summary>
+    public string Provider => _provider;
 
-    /// <summary>The SQLite data source (database file path) from the connection settings.</summary>
+    internal bool IsPostgres => string.Equals(_provider, PostgresProvider, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The PostgreSQL schema mapped by this connection (<c>public</c> unless configured
+    /// otherwise). Meaningful only for the PostgreSQL provider.
+    /// </summary>
+    internal string PostgresSchema { get; }
+
+    /// <summary>
+    /// The database identity from the connection settings: the SQLite data source (file
+    /// path), or the PostgreSQL database name.
+    /// </summary>
     public string DatabaseFile { get; }
 
     /// <summary>
-    /// The normalized SQLite connection string: the data source plus every configured option,
-    /// with an explicit <c>Mode=ReadWrite</c> default for file-backed databases that carry no
-    /// mode (open existing; never silently create).
+    /// The normalized connection string for the configured provider. For SQLite: the data
+    /// source plus every configured option, with an explicit <c>Mode=ReadWrite</c> default
+    /// for file-backed databases that carry no mode (open existing; never silently create).
+    /// For PostgreSQL: the <see cref="NpgsqlConnectionStringBuilder"/> normalization of the
+    /// configured PostgreSQL connection string.
     /// </summary>
     public string ConnectionString { get; }
 
@@ -92,7 +113,7 @@ public sealed class NextormConnectionConfig
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var builder = new SqliteConnectionStringBuilder { DataSource = CanonPath(path) };
         ApplyDefaultMode(builder, modeExplicitlyConfigured: false);
-        return new NextormConnectionConfig(builder.DataSource, builder.ToString(), showParameterValues: false, builder.Mode);
+        return new NextormConnectionConfig(SqliteProvider, builder.DataSource, builder.ToString(), showParameterValues: false, builder.Mode, DefaultPostgresSchema);
     }
 
     /// <summary>
@@ -110,7 +131,7 @@ public sealed class NextormConnectionConfig
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var builder = new SqliteConnectionStringBuilder { DataSource = CanonPath(path), Mode = mode };
-        return new NextormConnectionConfig(builder.DataSource, builder.ToString(), showParameterValues, builder.Mode);
+        return new NextormConnectionConfig(SqliteProvider, builder.DataSource, builder.ToString(), showParameterValues, builder.Mode, DefaultPostgresSchema);
     }
 
     /// <summary>
@@ -139,7 +160,55 @@ public sealed class NextormConnectionConfig
             throw new ArgumentException("The SQLite connection string has no 'Data Source' entry.", nameof(connectionString));
 
         ApplyDefaultMode(builder, HasModeKeyword(connectionString));
-        return new NextormConnectionConfig(builder.DataSource, builder.ToString(), showParameterValues: false, builder.Mode);
+        return new NextormConnectionConfig(SqliteProvider, builder.DataSource, builder.ToString(), showParameterValues: false, builder.Mode, DefaultPostgresSchema);
+    }
+
+    /// <summary>
+    /// Creates a config for a PostgreSQL connection string. The connection string follows
+    /// Npgsql syntax (<c>Host=...;Database=...;Username=...;Password=...</c>); every option
+    /// the builder accepts is preserved in <see cref="ConnectionString"/>.
+    /// </summary>
+    /// <param name="connectionString">The PostgreSQL connection string.</param>
+    /// <returns>The parsed config, mapped to the <c>public</c> schema by default.</returns>
+    /// <exception cref="ArgumentException">The string is invalid, carries no database, or carries an unsupported option.</exception>
+    public static NextormConnectionConfig ForPostgres(string connectionString)
+        => FromPostgresConnectionString(connectionString);
+
+    internal static NextormConnectionConfig ForPostgres(string connectionString, string? schema, bool showParameterValues)
+    {
+        var config = FromPostgresConnectionString(connectionString);
+        var normalizedSchema = string.IsNullOrWhiteSpace(schema) ? DefaultPostgresSchema : schema.Trim();
+        return new NextormConnectionConfig(
+            PostgresProvider, config.DatabaseFile, config.ConnectionString,
+            showParameterValues, config.OpenMode, normalizedSchema);
+    }
+
+    /// <summary>
+    /// Creates a config from a PostgreSQL (Npgsql) connection string, preserving every
+    /// option the builder accepts and rejecting unsupported keywords clearly.
+    /// </summary>
+    /// <param name="connectionString">The PostgreSQL connection string.</param>
+    /// <returns>The parsed config.</returns>
+    /// <exception cref="ArgumentException">The string is invalid, carries no database, or carries an unsupported option.</exception>
+    internal static NextormConnectionConfig FromPostgresConnectionString(string connectionString)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        NpgsqlConnectionStringBuilder builder;
+        try
+        {
+            builder = new NpgsqlConnectionStringBuilder(connectionString.Trim());
+        }
+        catch (ArgumentException ex)
+        {
+            // No InnerException: this argument error may reach host-facing surfaces,
+            // which describe it through the sanitized FormatConfigurationError wording.
+            throw new ArgumentException($"Invalid or unsupported PostgreSQL connection string option: {ex.Message}", nameof(connectionString));
+        }
+
+        if (string.IsNullOrWhiteSpace(builder.Database))
+            throw new ArgumentException("The PostgreSQL connection string has no 'Database' entry.", nameof(connectionString));
+
+        return new NextormConnectionConfig(PostgresProvider, builder.Database, builder.ToString(), showParameterValues: false, SqliteOpenMode.ReadWrite, DefaultPostgresSchema);
     }
 
     /// <summary>
@@ -152,16 +221,11 @@ public sealed class NextormConnectionConfig
     /// <param name="customConnectionString">The connection's custom connection string, if any.</param>
     /// <param name="databaseName">The connection's database name, if any.</param>
     /// <returns>The parsed config, or <see langword="null"/> when nothing is configured.</returns>
-    /// <exception cref="InvalidOperationException">A provider other than SQLite is configured, or the opt-in element is not a boolean.</exception>
+    /// <exception cref="InvalidOperationException">An unsupported provider is configured, or the opt-in element is not a boolean.</exception>
     /// <exception cref="ArgumentException">A configured connection string is invalid or carries an unsupported option.</exception>
     internal static NextormConnectionConfig? TryParse(XElement? driverData, string? customConnectionString, string? databaseName)
     {
-        var provider = driverData?.Element("Provider")?.Value?.Trim();
-        if (!string.IsNullOrEmpty(provider) && !string.Equals(provider, SqliteProvider, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException(
-                $"Nextorm LINQPad driver: provider '{provider}' is not supported by this increment; only 'sqlite' is configured.");
-        }
+        var provider = ResolveProvider(driverData?.Element("Provider")?.Value?.Trim());
 
         var showParameterValues = ParseShowParameterValues(driverData);
 
@@ -169,7 +233,12 @@ public sealed class NextormConnectionConfig
         if (string.IsNullOrEmpty(connectionString) && !string.IsNullOrWhiteSpace(customConnectionString))
             connectionString = customConnectionString.Trim();
         if (!string.IsNullOrEmpty(connectionString))
-            return FromConnectionString(connectionString).WithShowParameterValues(showParameterValues);
+        {
+            var parsed = provider == PostgresProvider
+                ? FromPostgresConnectionString(connectionString).WithPostgresSchema(StoredSchema(driverData))
+                : FromConnectionString(connectionString);
+            return parsed.WithShowParameterValues(showParameterValues);
+        }
 
         var path = driverData?.Element("DatabaseFile")?.Value?.Trim();
         if (string.IsNullOrEmpty(path) && !string.IsNullOrWhiteSpace(databaseName))
@@ -177,8 +246,41 @@ public sealed class NextormConnectionConfig
         if (string.IsNullOrEmpty(path))
             return null;
 
+        if (provider == PostgresProvider)
+        {
+            // A PostgreSQL connection cannot be reconstructed from a bare database name:
+            // host, credentials and options live in the connection string the dialog stores.
+            throw new ArgumentException(
+                "The PostgreSQL provider requires a connection string; a bare database name is not enough. Configure the full PostgreSQL connection string in the connection dialog.",
+                nameof(databaseName));
+        }
+
         return ForPath(path).WithShowParameterValues(showParameterValues);
     }
+
+    private static string ResolveProvider(string? provider)
+    {
+        if (string.IsNullOrEmpty(provider) || string.Equals(provider, SqliteProvider, StringComparison.OrdinalIgnoreCase))
+            return SqliteProvider;
+        if (string.Equals(provider, PostgresProvider, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(provider, "postgresql", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(provider, "pg", StringComparison.OrdinalIgnoreCase))
+            return PostgresProvider;
+
+        throw new InvalidOperationException(
+            $"Nextorm LINQPad driver: provider '{provider}' is not supported by this increment; only 'sqlite' and 'postgres' are supported.");
+    }
+
+    private static string StoredSchema(XElement? driverData)
+    {
+        var schema = driverData?.Element("Schema")?.Value?.Trim();
+        return string.IsNullOrWhiteSpace(schema) ? DefaultPostgresSchema : schema;
+    }
+
+    private NextormConnectionConfig WithPostgresSchema(string schema)
+        => string.Equals(PostgresSchema, schema, StringComparison.Ordinal)
+            ? this
+            : new NextormConnectionConfig(_provider, DatabaseFile, ConnectionString, ShowParameterValues, OpenMode, schema);
 
     /// <summary>
     /// Extracts the SQLite data source (file path) from a connection string, or returns the
@@ -212,6 +314,10 @@ public sealed class NextormConnectionConfig
         SetElement(driverData, "Provider", Provider);
         SetElement(driverData, "DatabaseFile", DatabaseFile);
         SetElement(driverData, "ConnectionString", ConnectionString);
+        if (IsPostgres)
+            SetElement(driverData, "Schema", PostgresSchema);
+        else
+            driverData.Element("Schema")?.Remove();
         if (ShowParameterValues)
             SetElement(driverData, "ShowParameterValues", "true");
         else
@@ -230,7 +336,7 @@ public sealed class NextormConnectionConfig
     private NextormConnectionConfig WithShowParameterValues(bool showParameterValues)
         => showParameterValues == ShowParameterValues
             ? this
-            : new NextormConnectionConfig(DatabaseFile, ConnectionString, showParameterValues, OpenMode);
+            : new NextormConnectionConfig(_provider, DatabaseFile, ConnectionString, showParameterValues, OpenMode, PostgresSchema);
 
     private static bool ParseShowParameterValues(XElement? driverData)
     {
@@ -318,6 +424,29 @@ public static class NextormSqliteContextFactory
         var config = NextormConnectionConfig.ForSqlite(connectionStringOrPath);
         var builder = new DataContextBuilder();
         builder.Factory = b => new SqliteDataContext(config.ConnectionString, b);
+        return builder.CreateDataContext();
+    }
+}
+
+/// <summary>
+/// Creates Nextorm PostgreSQL contexts from the connection string the driver passes to a
+/// typed context constructor. Dynamic contexts generated by this driver and static user
+/// contexts share this factory so both modes open the configured PostgreSQL database the
+/// same way, with every configured connection option preserved.
+/// </summary>
+public static class NextormPostgresContextFactory
+{
+    /// <summary>
+    /// Creates a PostgreSQL <see cref="IDataContext"/> for a connection string. The caller
+    /// owns the returned context and must dispose it.
+    /// </summary>
+    /// <param name="connectionString">A PostgreSQL (Npgsql) connection string.</param>
+    /// <returns>The created context.</returns>
+    public static IDataContext Create(string connectionString)
+    {
+        var config = NextormConnectionConfig.ForPostgres(connectionString);
+        var builder = new DataContextBuilder();
+        builder.Factory = b => new PostgresDataContext(config.ConnectionString, b);
         return builder.CreateDataContext();
     }
 }

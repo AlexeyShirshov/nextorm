@@ -73,5 +73,5 @@ public sealed class NextormStaticDriver : StaticDataContextDriver
 
     /// <inheritdoc />
     public override System.Data.Common.DbProviderFactory GetProviderFactory(IConnectionInfo cxInfo)
-        => SqliteFactory.Instance;
+        => NextormDriverSupport.ProviderFactoryFor(cxInfo);
 }

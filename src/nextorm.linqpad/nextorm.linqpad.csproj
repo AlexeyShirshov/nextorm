@@ -10,8 +10,8 @@
     <PackageId>Nextorm.LINQPad</PackageId>
     <AssemblyName>Nextorm.LINQPad</AssemblyName>
     <Title>Nextorm LINQPad data context driver</Title>
-    <Description>Third-party LINQPad driver for Nextorm: dynamic and static data contexts over the public Nextorm API, starting with SQLite on Windows LINQPad 9 / .NET 11.</Description>
-    <PackageTags>$(PackageTags);linqpaddriver;sqlite</PackageTags>
+    <Description>Third-party LINQPad driver for Nextorm: dynamic and static data contexts over the public Nextorm API, with SQLite and PostgreSQL providers on Windows LINQPad 9 / .NET 11.</Description>
+    <PackageTags>$(PackageTags);linqpaddriver;sqlite;postgres;postgresql</PackageTags>
     <!-- New package: no published baseline exists for package validation to compare against. -->
     <EnablePackageValidation>false</EnablePackageValidation>
   </PropertyGroup>
@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
     <ProjectReference Include="..\nextorm.sqlite\nextorm.sqlite.csproj" />
+    <ProjectReference Include="..\nextorm.postgres\nextorm.postgres.csproj" />
   </ItemGroup>
 
   <ItemGroup>

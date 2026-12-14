@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Text;
 using Microsoft.Data.Sqlite;
 using NextORM.Core;
+using Npgsql;
 
 namespace NextORM.LINQPad;
 
@@ -14,7 +15,9 @@ namespace NextORM.LINQPad;
 /// the SQL text are replaced with <c>?</c>, bound parameter values are never shown (names
 /// only), and failures are reported as structured allowlisted information (exception type
 /// plus the numeric SQLite error code when available) — never free-form exception text,
-/// which a SQL-oriented sanitizer cannot reliably redact. Raw values and raw failure
+/// which a SQL-oriented sanitizer cannot reliably redact. The host-facing query error
+/// is likewise sanitized in both settings (<see cref="SanitizedQueryFailure"/> replaces
+/// the provider exception at the executor boundary). Raw values and raw failure
 /// messages appear in the SQL tab only when the connection explicitly opts in
 /// (<c>ShowParameterValues</c> driver-data element); the persisted driver log is sanitized
 /// even then and never receives exception messages.
@@ -31,7 +34,23 @@ internal sealed class SqlTranslationInterceptor(TextWriter writer, Action<string
     public void CommandFailed(CommandEventData eventData, DbCommand command, Exception exception)
     {
         Write(command, exception);
+
+        // The host-facing query error carries only the structured allowlisted
+        // summary in BOTH settings: throwing here replaces the provider exception
+        // at every executor site (the executor rethrows whatever leaves this
+        // callback), so raw provider text reaches the user solely through the
+        // opt-in SQL-tab sink written above — never through the host error, and
+        // never through the persistent log. The original exception is not attached.
+        throw SanitizedQueryFailure(exception);
     }
+
+    /// <summary>
+    /// The sanitized host-facing query error: an <see cref="InvalidOperationException"/>
+    /// whose message is the structured <see cref="FormatFailureSummary"/> only —
+    /// never the original provider exception, in either setting.
+    /// </summary>
+    internal static InvalidOperationException SanitizedQueryFailure(Exception failure)
+        => new($"Nextorm query failed: {FormatFailureSummary(failure)}. The SQL translation tab shows the generated SQL.");
 
     private void Write(DbCommand command, Exception? failure)
     {
@@ -77,6 +96,14 @@ internal sealed class SqlTranslationInterceptor(TextWriter writer, Action<string
     /// </summary>
     internal static string FormatFailureSummary(Exception failure)
     {
+        if (failure is PostgresException postgresException)
+        {
+            var pgPhrase = DescribePostgresSqlState(postgresException.SqlState);
+            return pgPhrase is null
+                ? $"{failure.GetType().Name} (Postgres {postgresException.SqlState})"
+                : $"{failure.GetType().Name} (Postgres {postgresException.SqlState}: {pgPhrase})";
+        }
+
         if (failure is not SqliteException sqliteException)
             return failure.GetType().Name;
 
@@ -85,6 +112,34 @@ internal sealed class SqlTranslationInterceptor(TextWriter writer, Action<string
             ? $"{failure.GetType().Name} (SQLite {sqliteException.SqliteErrorCode})"
             : $"{failure.GetType().Name} (SQLite {sqliteException.SqliteErrorCode}: {phrase})";
     }
+
+    /// <summary>
+    /// Fixed, allowlisted explanation for well-known PostgreSQL SQLSTATE codes, or
+    /// <see langword="null"/> when the code has no established short explanation.
+    /// Phrases are constants — they never embed exception text, values, or credentials.
+    /// </summary>
+    internal static string? DescribePostgresSqlState(string? sqlState) => sqlState switch
+    {
+        "08000" => "connection exception",
+        "08003" => "connection does not exist",
+        "08006" => "connection failure",
+        "08001" => "unable to establish a connection",
+        "28000" => "invalid authorization",
+        "28P01" => "invalid password",
+        "3D000" => "database does not exist",
+        "42501" => "insufficient privilege",
+        "57P03" => "cannot connect now",
+        "53300" => "too many connections",
+        "42P01" => "undefined table",
+        "42703" => "undefined column",
+        "42601" => "syntax error",
+        "23505" => "unique violation",
+        "23503" => "foreign key violation",
+        "23502" => "not-null violation",
+        "22P02" => "invalid input value",
+        "22012" => "division by zero",
+        _ => null,
+    };
 
     /// <summary>
     /// Fixed, allowlisted explanation for well-known SQLite result codes, or

@@ -27,6 +27,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\nextorm.core\nextorm.core.csproj" />
     <ProjectReference Include="..\..\src\nextorm.sqlite\nextorm.sqlite.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.postgres\nextorm.postgres.csproj" />
     <ProjectReference Include="..\..\src\nextorm.linqpad\nextorm.linqpad.csproj" />
   </ItemGroup>
 

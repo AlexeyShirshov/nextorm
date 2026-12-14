@@ -3,6 +3,8 @@ using System.Reflection;
 using LINQPad.Extensibility.DataContext;
 using Microsoft.Data.Sqlite;
 using NextORM.Core;
+using NextORM.Postgres;
+using Npgsql;
 
 namespace NextORM.LINQPad;
 
@@ -21,7 +23,7 @@ internal static class NextormDriverSupport
     {
         var config = ReadConfig(cxInfo)
             ?? throw new InvalidOperationException(
-                $"Nextorm LINQPad driver ({mode}): no SQLite database is configured. Open the connection dialog and choose a database file.");
+                $"Nextorm LINQPad driver ({mode}): no database is configured. Open the connection dialog and choose a database.");
         return config;
     }
 
@@ -39,8 +41,10 @@ internal static class NextormDriverSupport
         {
             var config = ReadConfig(cxInfo);
             return config is null
-                ? $"Nextorm ({mode}) — no SQLite database configured"
-                : $"Nextorm ({mode}, SQLite) — {Path.GetFileName(config.DatabaseFile)}";
+                ? $"Nextorm ({mode}) — no database configured"
+                : config.IsPostgres
+                    ? $"Nextorm ({mode}, PostgreSQL) — {config.DatabaseFile}"
+                    : $"Nextorm ({mode}, SQLite) — {Path.GetFileName(config.DatabaseFile)}";
         }
         catch (Exception ex)
         {
@@ -63,18 +67,24 @@ internal static class NextormDriverSupport
         {
             var provider = ExtractQuotedToken(message);
             return provider is null
-                ? "unsupported provider (only 'sqlite' is supported)"
-                : $"unsupported provider '{provider}' (only 'sqlite' is supported)";
+                ? "unsupported provider (only 'sqlite' and 'postgres' are supported)"
+                : $"unsupported provider '{provider}' (only 'sqlite' and 'postgres' are supported)";
         }
 
         if (message.Contains("ShowParameterValues", StringComparison.Ordinal))
             return "ShowParameterValues is not a valid boolean (use 'true' or 'false')";
 
-        if (message.Contains("no SQLite database is configured", StringComparison.Ordinal))
-            return "no SQLite database is configured";
+        if (message.Contains("no database is configured", StringComparison.Ordinal))
+            return "no database is configured";
 
         if (message.Contains("no 'Data Source' entry", StringComparison.Ordinal))
             return "the connection string has no 'Data Source' entry";
+
+        if (message.Contains("no 'Database' entry", StringComparison.Ordinal))
+            return "the connection string has no 'Database' entry";
+
+        if (message.Contains("requires a connection string", StringComparison.Ordinal))
+            return "PostgreSQL requires a full connection string (a bare database name is not enough)";
 
         if (message.Contains("unsupported", StringComparison.OrdinalIgnoreCase))
         {
@@ -134,6 +144,16 @@ internal static class NextormDriverSupport
     {
         try
         {
+            if (config.IsPostgres)
+            {
+                using var pgConnection = new NpgsqlConnection(config.ConnectionString);
+                pgConnection.Open();
+                using var pgCommand = pgConnection.CreateCommand();
+                pgCommand.CommandText = "SELECT 1";
+                pgCommand.ExecuteScalar();
+                return (true, "connection succeeded");
+            }
+
             using var connection = new SqliteConnection(config.ConnectionString);
             connection.Open();
             using var command = connection.CreateCommand();
@@ -146,6 +166,14 @@ internal static class NextormDriverSupport
             return (false, SqlTranslationInterceptor.FormatFailureSummary(ex));
         }
     }
+
+    internal static string DatabaseKind(NextormConnectionConfig config)
+        => config.IsPostgres ? "PostgreSQL database" : "SQLite database";
+
+    internal static string ConnectionAdvice(NextormConnectionConfig config)
+        => config.IsPostgres
+            ? "Check the PostgreSQL connection string in the connection dialog."
+            : "Check the file path and access mode in the connection dialog.";
 
     /// <summary>
     /// Builds the host-facing connection error. The original exception is NEVER
@@ -169,8 +197,8 @@ internal static class NextormDriverSupport
     /// </summary>
     internal static InvalidOperationException ConnectionFailure(string mode, NextormConnectionConfig config, Exception ex)
         => HostFacingConnectionError(
-            $"Nextorm ({mode}): connection failed — could not open the configured SQLite database '{config.DatabaseFile}'. " +
-            $"{SqlTranslationInterceptor.FormatFailureSummary(ex)}. Check the file path and access mode in the connection dialog.");
+            $"Nextorm ({mode}): connection failed — could not open the configured {DatabaseKind(config)} '{config.DatabaseFile}'. " +
+            $"{SqlTranslationInterceptor.FormatFailureSummary(ex)}. {ConnectionAdvice(config)}");
 
     internal static void InitializeContext(IConnectionInfo cxInfo, object context, QueryExecutionManager executionManager, string mode)
     {
@@ -196,8 +224,8 @@ internal static class NextormDriverSupport
         {
             Log($"InitializeContext({mode}) connection failed: {probe.Summary} database={config.DatabaseFile}");
             throw new InvalidOperationException(
-                $"Nextorm ({mode}): connection failed — could not open the configured SQLite database '{config.DatabaseFile}'. " +
-                $"{probe.Summary}. Check the file path and access mode in the connection dialog.");
+                $"Nextorm ({mode}): connection failed — could not open the configured {DatabaseKind(config)} '{config.DatabaseFile}'. " +
+                $"{probe.Summary}. {ConnectionAdvice(config)}");
         }
 
         var dataContext = FindDataContext(context);
@@ -270,7 +298,8 @@ internal static class NextormDriverSupport
         try
         {
             SqliteConnection.ClearAllPools();
-            Log($"ClearConnectionPools({mode}) cleared SQLite connection pools");
+            NpgsqlConnection.ClearAllPools();
+            Log($"ClearConnectionPools({mode}) cleared SQLite and PostgreSQL connection pools");
             return true;
         }
         catch (Exception ex)
@@ -352,17 +381,42 @@ internal static class NextormDriverSupport
         yield return "Microsoft.Data.Sqlite.dll";
         yield return "SQLitePCLRaw.core.dll";
         yield return "SQLitePCLRaw.provider.e_sqlite3.dll";
+        yield return "nextorm.postgres.dll";
+        yield return "Npgsql.dll";
     }
 
     internal static IEnumerable<string> NamespacesToAdd()
     {
         yield return "NextORM.Core";
         yield return "NextORM.Sqlite";
+        yield return "NextORM.Postgres";
         yield return "NextORM.LINQPad";
     }
 
     internal static DbConnection CreateDbConnection(IConnectionInfo cxInfo, string mode)
-        => new SqliteConnection(RequireConfig(cxInfo, mode).ConnectionString);
+    {
+        var config = RequireConfig(cxInfo, mode);
+        return config.IsPostgres
+            ? new NpgsqlConnection(config.ConnectionString)
+            : new SqliteConnection(config.ConnectionString);
+    }
+
+    internal static DbProviderFactory ProviderFactoryFor(IConnectionInfo cxInfo)
+    {
+        try
+        {
+            return ReadConfig(cxInfo)?.IsPostgres == true
+                ? NpgsqlFactory.Instance
+                : SqliteFactory.Instance;
+        }
+        catch
+        {
+            // The host asks for a factory even for a not-yet-valid connection; the
+            // SQLite factory is the historical default and configuration errors
+            // surface through the connection-phase paths instead.
+            return SqliteFactory.Instance;
+        }
+    }
 
     internal static List<ExplorerItem> BuildSchemaExplorer(IReadOnlyList<SqliteTableModel> tables)
     {
@@ -477,9 +531,12 @@ internal static class NextormDriverSupport
             config = RequireConfig(cxInfo, mode);
             try
             {
-                return BuildSchemaExplorer(SqliteSchemaReader.Read(config.ConnectionString));
+                var tables = config.IsPostgres
+                    ? PostgresSchemaReader.Read(config.ConnectionString, config.PostgresSchema)
+                    : SqliteSchemaReader.Read(config.ConnectionString);
+                return BuildSchemaExplorer(tables);
             }
-            catch (SqliteException ex)
+            catch (Exception ex) when (ex is SqliteException or NpgsqlException)
             {
                 // An unreachable database is a connection failure, not an empty
                 // schema: surface it as such instead of showing no tables.
