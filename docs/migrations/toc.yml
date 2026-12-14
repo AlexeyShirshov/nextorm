@@ -12,5 +12,5 @@
   href: deployment.md
 - name: Providers and sharding
   href: providers.md
-- name: Reference and troubleshooting
+- name: Troubleshooting
   href: reference.md
