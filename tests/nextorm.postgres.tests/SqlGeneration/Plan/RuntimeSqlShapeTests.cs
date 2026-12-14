@@ -4,6 +4,7 @@ using NextORM.Core;
 
 namespace NextORM.Postgres.Tests;
 
+[Collection("Query plan cache")] // Plan identity assertions require an uninterrupted cache lifetime.
 public class RuntimeSqlShapeTests
 {
     [Theory]

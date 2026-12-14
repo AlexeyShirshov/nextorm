@@ -42,6 +42,19 @@ public sealed class PreparedShapeDifferentialTests
         }
         ir.Should().Be(expected, "the corpus pair must have the expected IR verdict: {0}", detail);
 
+        // Exercise the warm lookup independently of the bucket hash, including unequal pairs.
+        try
+        {
+            QueryCommand.PreparedShape.TryCaptureProbe(right, out _, out var generation).Should().BeTrue();
+            QueryCommand.PreparedShape.TryMatchProbeBuffer(leftShape.Packed!, generation, out var match)
+                .Should().BeTrue();
+            match.Should().Be(expected, "packed-to-probe equality must agree with stored equality: {0}", detail);
+        }
+        finally
+        {
+            QueryCommand.PreparedShape.ReleaseProbeHandles();
+        }
+
         if (expected)
         {
             leftShape.Fingerprint.Should().Be(rightShape!.Fingerprint,

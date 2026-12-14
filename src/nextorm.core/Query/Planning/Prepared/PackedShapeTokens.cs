@@ -78,6 +78,36 @@ internal sealed class PackedShapeTokens
         return new RawShapeToken(kind, payload, bits);
     }
 
+    /// <summary>Compares the live probe without reconstructing each stored token.</summary>
+    internal bool MatchesProbe(List<RawShapeToken> tokens)
+    {
+        if (tokens.Count != Count)
+            return false;
+
+        int ints = 0, longs = 0, payloads = 0;
+        for (var i = 0; i < _kinds.Length; i++)
+        {
+            var token = tokens[i];
+            var kind = (RawShapeTokenKind)_kinds[i];
+            if (kind != token.Kind || kind == RawShapeTokenKind.NeverEqual)
+                return false;
+            var bits = KindHasInt(kind) ? _ints[ints++] : KindHasLong(kind) ? _longs[longs++] : 0L;
+            if (bits != token.Bits)
+                return false;
+            if (!KindHasPayload(kind))
+                continue;
+
+            var payload = _payloads[_payloadIndices[payloads++]];
+            // Component descriptors define their own structural comparison, even for
+            // the same instance. Keep the stored payload on the left for asymmetric Equals.
+            if (kind != RawShapeTokenKind.Descriptor && ReferenceEquals(payload, token.Payload))
+                continue;
+            if (!new RawShapeToken(kind, payload, bits).Equals(token))
+                return false;
+        }
+        return true;
+    }
+
     /// <summary>Compares two stored streams with the token equality of <see cref="RawShapeToken"/>.</summary>
     internal bool Matches(PackedShapeTokens other)
     {

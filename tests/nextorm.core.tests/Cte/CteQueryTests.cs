@@ -155,6 +155,23 @@ public class CteQueryTests
     }
 
     [Fact]
+    public void EnsureNoUnhoistedCtes_DeepSourceRequiresTheSameDeclarationInstance()
+    {
+        using var ctx = new InMemoryDataContext();
+        var inner = ctx.With("i", ctx.From<SimpleEntity>().Select(x => new { x.Id }))
+            .From("i").Select(t => new { id = t["id"].AsInt });
+        var other = ctx.With("i", ctx.From<SimpleEntity>().Select(x => new { x.Id }))
+            .From("i").Select(t => new { id = t["id"].AsInt });
+        var root = inner;
+        for (var i = 0; i < 6; i++)
+            root = ctx.From(root).Select(t => new { t.id });
+
+        CteHoister.EnsureNoUnhoistedCtes(root, inner.Ctes!);
+        var act = () => CteHoister.EnsureNoUnhoistedCtes(root, other.Ctes!);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*cannot be hoisted*");
+    }
+
+    [Fact]
     public void EnsureNoUnhoistedCtes_NestedDeclarationOutsideHoistedSet_ShouldThrow()
     {
         using var ctx = new InMemoryDataContext();

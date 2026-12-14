@@ -75,21 +75,34 @@ internal static class CteHoister
     /// <exception cref="InvalidOperationException">A nested declaration is not part of the hoisted set.</exception>
     internal static void EnsureNoUnhoistedCtes(QueryCommand root, IReadOnlyCollection<CteDefinition> hoisted)
     {
-        var known = new HashSet<CteDefinition>(hoisted, ReferenceEqualityComparer.Instance);
-        var visited = new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance);
+        var only = hoisted is IReadOnlyList<CteDefinition> { Count: 1 } list ? list[0] : null;
+        var known = only is null && hoisted.Count != 0
+            ? new HashSet<CteDefinition>(hoisted, ReferenceEqualityComparer.Instance) : null;
+        // A consumer, its anchor and its step fit in three slots. Check the slots
+        // even after spilling so a recursive edge back to the anchor terminates.
+        QueryCommand? first = null, second = null, third = null;
+        HashSet<QueryCommand>? overflow = null;
 
         Walk(root);
 
         void Walk(QueryCommand cmd)
         {
-            if (!visited.Add(cmd))
+            if (ReferenceEquals(cmd, first) || ReferenceEquals(cmd, second) || ReferenceEquals(cmd, third))
+                return;
+            if (first is null)
+                first = cmd;
+            else if (second is null)
+                second = cmd;
+            else if (third is null)
+                third = cmd;
+            else if (!(overflow ??= new HashSet<QueryCommand>(ReferenceEqualityComparer.Instance)).Add(cmd))
                 return;
 
             if (cmd.Ctes is { Count: > 0 } ctes)
             {
                 for (var i = 0; i < ctes.Count; i++)
                 {
-                    if (!known.Contains(ctes[i]))
+                    if (!ReferenceEquals(only, ctes[i]) && known?.Contains(ctes[i]) != true)
                     {
                         throw new InvalidOperationException(
                             $"The common table expression '{ctes[i].Name}' is declared inside a nested source and cannot be hoisted into the top-level WITH. Declare it as a top-level CTE instead.");

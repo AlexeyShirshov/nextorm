@@ -346,22 +346,7 @@ internal sealed class ShapeTokenWriter
     /// the source graph. Token equality is the same per-kind comparison the streaming compare uses.
     /// </summary>
     public bool MatchesPacked(PackedShapeTokens stored)
-    {
-        var tokens = _tokens;
-        if (tokens is null || tokens.Count != stored.Count)
-            return false;
-
-        var intCursor = 0;
-        var longCursor = 0;
-        var payloadCursor = 0;
-        for (var i = 0; i < tokens.Count; i++)
-        {
-            if (!stored.Read(i, ref intCursor, ref longCursor, ref payloadCursor).Equals(tokens[i]))
-                return false;
-        }
-
-        return true;
-    }
+        => _tokens is { } tokens && stored.MatchesProbe(tokens);
 
     /// <summary>
     /// Matches a stored packed stream against this thread's last materialised probe tokens.
@@ -989,12 +974,11 @@ internal sealed class ShapeTokenWriter
             case BinaryExpression binary:
                 if (binary.NodeType == ExpressionType.ArrayIndex)
                     CheckRowDependentLookup(binary);
-                AddSymbolOrNull(binary.Method);
-                AddBool(binary.IsLifted);
-                AddBool(binary.IsLiftedToNull);
+                var conversion = binary.Conversion;
+                WriteOperator(binary.Method, binary.IsLifted, binary.IsLiftedToNull, conversion is not null);
                 return WriteExpression(binary.Left)
                     && WriteExpression(binary.Right)
-                    && WriteExpression(binary.Conversion);
+                    && (conversion is null || WriteExpression(conversion));
 
             case BlockExpression block:
                 return WriteExpressionList(block.Variables)
@@ -1138,9 +1122,7 @@ internal sealed class ShapeTokenWriter
                 return WriteExpression(typeBinary.Expression);
 
             case UnaryExpression unary:
-                AddSymbolOrNull(unary.Method);
-                AddBool(unary.IsLifted);
-                AddBool(unary.IsLiftedToNull);
+                WriteOperator(unary.Method, unary.IsLifted, unary.IsLiftedToNull, false);
                 return WriteExpression(unary.Operand);
 
             default:
@@ -1224,6 +1206,15 @@ internal sealed class ShapeTokenWriter
         {
             _scanFlags |= RawScanFlags.UnpublishableValueList;
         }
+    }
+
+    // Built-in operators normally need only the flags; overloads retain the exact method.
+    private void WriteOperator(MethodInfo? method, bool lifted, bool liftedToNull, bool hasConversion)
+    {
+        AddInt((lifted ? 1 : 0) | (liftedToNull ? 2 : 0)
+            | (method is not null ? 4 : 0) | (hasConversion ? 8 : 0));
+        if (method is not null)
+            Add(RawShapeTokenKind.Symbol, method);
     }
 
     private bool WriteLambda(LambdaExpression lambda)

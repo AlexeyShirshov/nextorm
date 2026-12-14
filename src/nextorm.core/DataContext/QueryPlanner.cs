@@ -1105,7 +1105,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             // The lease spans the whole probe decision below and is released — with a full field
             // reset — from a finally, so the view never retains a closure or context between probes.
             QueryCommand.RawShape? probeView = null;
-            if (!QueryCommand.HasApplicableFiltersInCommandGraph(queryCommand, queryCommand.DataContext))
+            // A typed source with a column shape cannot pass the plain-source gate. Avoid
+            // scanning its declaration graph for raw reuse; ordinary preparation still validates it.
+            if (queryCommand.From?.ColumnShape is null
+                && !QueryCommand.HasApplicableFiltersInCommandGraph(queryCommand, queryCommand.DataContext))
             {
                 using var key = QueryActivities.Source.StartActivity(QueryActivities.CacheKey);
                 using var stage = new PreparationMetrics.Stage(metrics, QueryPreparationEvents.CacheKey);

@@ -376,27 +376,46 @@ public partial class QueryCommand
                 || !writer.WriteExpressionRoot(ir.Where))
                 return false;
 
-            writer.AddInt(cmd.InValuesShapeHash);
-            writer.AddObject(cmd.Prep?.WhereValueListShape);
+            // Omit only absent fields. Empty arrays and lists still have their own frames.
+            var values = cmd.Prep?.WhereValueListShape;
+            var ctes = includeCtes ? ir.Ctes : null;
+            var hints = cmd.Hints;
+            var tag = cmd.Tag;
+            var hasValues = cmd.InValuesShapeHash != 0 || values is not null;
+            writer.AddInt((hasValues ? 1 : 0)
+                | (ir.Joins is not null ? 1 << 1 : 0)
+                | (ir.Sorting is not null ? 1 << 2 : 0)
+                | (ir.GroupingList is not null ? 1 << 3 : 0)
+                | (ir.Having is not null ? 1 << 4 : 0)
+                | (ir.UnionQuery is not null ? 1 << 5 : 0)
+                | (ctes is not null ? 1 << 6 : 0)
+                | (hints is not null ? 1 << 7 : 0)
+                | (tag is not null ? 1 << 8 : 0));
+            if (hasValues)
+            {
+                writer.AddInt(cmd.InValuesShapeHash);
+                writer.AddObject(values);
+            }
 
-            if (!WriteJoins(writer, ir.Joins, depth)
-                || !WriteSorting(writer, ir.Sorting)
-                || !WriteSelectList(writer, ir.GroupingList)
-                || !writer.WriteExpressionRoot(ir.Having))
+            if ((ir.Joins is not null && !WriteJoins(writer, ir.Joins, depth))
+                || (ir.Sorting is not null && !WriteSorting(writer, ir.Sorting))
+                || (ir.GroupingList is not null && !WriteSelectList(writer, ir.GroupingList))
+                || (ir.Having is not null && !writer.WriteExpressionRoot(ir.Having)))
                 return false;
 
             // The set-operation operand is a full plan key of its own: the legacy comparison calls
             // Equals (with CTEs included) for it regardless of the enclosing includeCtes flag.
-            if (!WriteNestedCommand(writer, ir.UnionQuery, includeCtes: true, depth))
+            if (ir.UnionQuery is { } union && !WriteCommand(writer, union, includeCtes: true, depth + 1))
                 return false;
 
-            if (includeCtes && !WriteCtes(writer, ir.Ctes, depth))
+            if (ctes is not null && !WriteCtes(writer, ctes, depth))
                 return false;
 
-            if (!WriteStringList(writer, cmd.Hints))
+            if (hints is not null && !WriteStringList(writer, hints))
                 return false;
 
-            writer.AddText(cmd.Tag);
+            if (tag is not null)
+                writer.AddText(tag);
             writer.AddBool(cmd.ResolvedQuoteIdentifiers);
             writer.AddReference(cmd.PlanNamingIdentity);
             writer.AddEnum(cmd.ResolvedKeywordCase);

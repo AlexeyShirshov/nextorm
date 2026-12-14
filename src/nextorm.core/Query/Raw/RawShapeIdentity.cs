@@ -586,22 +586,24 @@ public partial class QueryCommand
         private static bool WriteJoin(ShapeTokenWriter writer, JoinExpression join)
         {
             writer.WriteJoinHeader(join);
-            var written = writer.WriteExpressionRoot(join.JoinCondition);
+            if (!writer.WriteExpressionRoot(join.JoinCondition))
+                return false;
+            if (join.ApplySource is null)
+            {
+                writer.AddNull();
+                return WriteFrom(writer, join.From);
+            }
             // The legacy closure scan reads only the join condition; the apply source is compared by
             // its expression shape alone, so a capture in it must not change the bucket partition.
             var scope = writer.SuppressCaptures();
             try
             {
-                written = written
-                    && writer.WriteExpressionRoot(join.ApplySource)
-                    && WriteFrom(writer, join.From);
+                return writer.WriteExpressionRoot(join.ApplySource) && WriteFrom(writer, join.From);
             }
             finally
             {
                 writer.RestoreCaptures(scope);
             }
-
-            return written;
         }
 
         private static bool WriteFrom(ShapeTokenWriter writer, FromExpression? from)
@@ -620,18 +622,23 @@ public partial class QueryCommand
                 return false;
 
             writer.WriteSourceOverrides(from);
-            writer.AddText(from.SubQueryHint);
-            writer.AddObject(from.SourceLock);
-
             var hasTable = !string.IsNullOrEmpty(from.Table);
-            writer.AddBool(hasTable);
+            var hint = from.SubQueryHint;
+            var sourceLock = from.SourceLock;
+            writer.AddInt((hasTable ? 1 : 0)
+                | (hint is not null ? 2 : 0)
+                | (sourceLock is not null ? 4 : 0)
+                | (hasTable && from.IsAutoMapped ? 8 : 0)
+                | (hasTable && from.SourceIsInterface ? 16 : 0)
+                | (hasTable && from.HasColumnShape ? 32 : 0));
+            if (hint is not null)
+                writer.AddText(hint);
+            if (sourceLock is not null)
+                writer.AddObject(sourceLock);
             if (hasTable)
             {
                 writer.AddText(from.Table);
                 writer.AddText(from.Schema);
-                writer.AddBool(from.IsAutoMapped);
-                writer.AddBool(from.SourceIsInterface);
-                writer.AddBool(from.HasColumnShape);
                 return true;
             }
 
