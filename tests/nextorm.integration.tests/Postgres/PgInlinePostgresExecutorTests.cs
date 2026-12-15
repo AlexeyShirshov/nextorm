@@ -21,7 +21,8 @@ namespace NextORM.Integration.Tests;
 /// forms the same parameterized <c>SELECT</c> this executor then runs live; and a consumer-owned
 /// native transaction begun on this executor runs the same insert form, with commit persisting it
 /// and rollback (or disposing the handle) undoing it, and the same update form, with commit
-/// persisting the new value and rollback restoring the previous one. These cases open a
+/// persisting the new value and rollback restoring the previous one, and the same delete form,
+/// with commit persisting the deletion and rollback restoring the deleted row. These cases open a
 /// real database, so they live in the integration lane, not in `nextorm.postgres.tests` (which
 /// needs no database). PgInline allows one engine lifetime per process (pginline#80), so every
 /// live case shares the single harness engine; insert cases use fresh ids (44+), update
@@ -1173,6 +1174,115 @@ public class PgInlinePostgresExecutorTests
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 101))
             .Should().ContainSingle().Which.Name.Should().Be("before-101");
+    }
+
+    [Fact]
+    public void TxDelete_Rollback_ShouldRestoreTheDeletedRowAndLeaveNeighboursUntouched()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(102, 'delete-102', 10.2, true), (103, 'neighbour-103', 10.3, true)");
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var targetId = 102;
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == targetId)
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteDeleteReturning(delete, transaction).Should().Equal("delete-102");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var noMatch = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 999)
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteDeleteReturning(noMatch, transaction).Should().BeEmpty();
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = harness.Executor.ToList<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 102 || x.Id == 103), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("neighbour-103");
+
+            transaction.Rollback();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 102 || x.Id == 103))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 102, Name = "delete-102", Price = 10.2m, Active = true },
+                new PgInlineItem { Id = 103, Name = "neighbour-103", Price = 10.3m, Active = true },
+            ]);
+    }
+
+    [Fact]
+    public void TxDelete_Commit_ShouldPersistTheDeletionAndCompletedReuseShouldRefuseByName()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(104, 'delete-104', 10.4, false), (105, 'neighbour-105', 10.5, false)");
+
+        var transaction = harness.Executor.BeginNativeTransaction();
+        using (transaction)
+        {
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 104)
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteDeleteReturning(delete, transaction).Should().Equal("delete-104");
+            transaction.IsCompleted.Should().BeFalse();
+
+            transaction.Commit();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 104 || x.Id == 105))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 105, Name = "neighbour-105", Price = 10.5m, Active = false },
+            ]);
+
+        var reuse = ctx.CreateDeleteBuilder<PgInlineItem>()
+            .Where(x => x.Id == 105)
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteDeleteReturning(reuse, transaction);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*already completed*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 105))
+            .Should().ContainSingle().Which.Name.Should().Be("neighbour-105");
+    }
+
+    [Fact]
+    public void TxDelete_WithoutPredicate_ShouldRefuseByNameBeforeChangingDataAndKeepTheTransactionActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (106, 'before-106', 10.6, true)");
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Returning(x => x.Name);
+
+            var act = () => harness.Executor.ExecuteDeleteReturning(delete, transaction);
+
+            act.Should().Throw<NotSupportedException>().WithMessage("*explicit limiting predicate*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            harness.Executor.ToList<PgInlineItem>(
+                    ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 106), transaction)
+                .Should().ContainSingle().Which.Name.Should().Be("before-106");
+
+            transaction.Rollback();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 106))
+            .Should().ContainSingle().Which.Name.Should().Be("before-106");
     }
 
     /// <summary>
