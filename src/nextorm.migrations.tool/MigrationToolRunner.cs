@@ -12,8 +12,24 @@ namespace NextORM.Migrations.Tool;
 
 internal static class MigrationToolRunner
 {
-    private const string Usage =
-        "Usage: nextorm-migrate --assembly <application.dll> [--factory <full type name>] [--bucket <id> [--bucket-mode <variant|shared-initial|mixed-upgrade>] [--global-migration-directory <dir>]] [--dry-run|--snapshot-only [--version <n>]|--help]";
+    private static readonly string Usage =
+        "Usage:" + Environment.NewLine +
+        "  nextorm-migrate --assembly <application.dll> [--factory <full type name>] [--help]" + Environment.NewLine +
+        "  Ordinary mode:" + Environment.NewLine +
+        "    nextorm-migrate --assembly <application.dll> [--factory <full type name>]" + Environment.NewLine +
+        "        [--dry-run | --snapshot-only [--version <n>]]" + Environment.NewLine +
+        "  Sharded single-bucket variant mode (--bucket <id> [--bucket-mode variant]):" + Environment.NewLine +
+        "    nextorm-migrate --assembly <application.dll> [--factory <full type name>] --bucket <id>" + Environment.NewLine +
+        "        [--bucket-mode variant] [--dry-run] [--snapshot-only]" + Environment.NewLine +
+        "    --dry-run and --snapshot-only are each supported and may be combined to evaluate the bucket" + Environment.NewLine +
+        "    snapshot without writing (exit 2 when changes are pending, 0 when unchanged); --version is not supported." + Environment.NewLine +
+        "  Sharded shared-initial mode:" + Environment.NewLine +
+        "    nextorm-migrate --assembly <application.dll> [--factory <full type name>] --bucket <id>" + Environment.NewLine +
+        "        --bucket-mode shared-initial [--dry-run]" + Environment.NewLine +
+        "  Sharded mixed-upgrade mode:" + Environment.NewLine +
+        "    nextorm-migrate --assembly <application.dll> [--factory <full type name>] --bucket <id>" + Environment.NewLine +
+        "        --bucket-mode mixed-upgrade --global-migration-directory <dir> [--dry-run]" + Environment.NewLine +
+        "  Shared-initial and mixed-upgrade refuse --snapshot-only (alone or with --dry-run) and --version.";
 
     private static readonly string Help =
         Usage + Environment.NewLine +
