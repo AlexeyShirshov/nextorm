@@ -4,7 +4,9 @@
 (OData 4.0 CSDL) from a supplied Nextorm entity model: entity types, properties with their
 EDM types, keys, enum types and declared navigations. It only generates the metadata
 document — it does not host an OData service or process OData queries (to *query* an OData
-service, use the [web provider](../connecting-providers/web.md) instead).
+service, use the [web provider](../connecting-providers/web.md) instead). Generation streams
+the document through an `XmlWriter` straight into a caller-supplied `Stream`, `TextWriter`
+or `XmlWriter` — serving `$metadata` needs no intermediate document string.
 
 ## Install
 
@@ -48,6 +50,27 @@ keyless type gets no entity set (see *Keys* below):
   </edmx:DataServices>
 </edmx:Edmx>
 ```
+
+### Serve `$metadata` from a stream
+
+To serve the document from a web endpoint, pass the response body stream: generation writes
+through an `XmlWriter` directly into it, with no intermediate document string, and leaves the
+stream open (flushed, not closed — it remains the caller's to dispose):
+
+```csharp
+app.MapGet("/$metadata", (HttpContext context) =>
+{
+    context.Response.ContentType = "application/edmx+xml";
+    ODataMetadataGenerator.Generate("MyShop", context.Response.Body, typeof(Order), typeof(Line));
+    return Task.CompletedTask;
+});
+```
+
+The model is fully resolved and validated before the first byte is written, so a model error
+leaves the destination untouched. The same destination overloads exist on `ODataModelBuilder`
+(`Generate(Stream)`, `Generate(TextWriter)`, `Generate(XmlWriter)`); the parameterless
+`Generate()` returning a `string` remains as a convenience for callers that already hold the
+document as text.
 
 ## Supply the model explicitly
 
@@ -120,4 +143,6 @@ Generation fails loudly instead of emitting a wrong document:
 - dynamic-columns stores are not part of a fixed schema and are omitted.
 
 The output is deterministic for a given model: UTF-8 CSDL 4.0 XML with CRLF line endings.
-Generation is a pure function of the supplied model and never queries a database.
+The `Stream` overload writes those UTF-8 bytes directly to the destination; the `string`
+overload returns the same document as text. Generation is a pure function of the supplied
+model and never queries a database.

@@ -1,6 +1,9 @@
 #nullable enable
 NextORM.OData.ODataMetadataGenerator
 static NextORM.OData.ODataMetadataGenerator.Generate(string! namespaceName, params System.Type![]! entityTypes) -> string!
+static NextORM.OData.ODataMetadataGenerator.Generate(string! namespaceName, System.IO.Stream! destination, params System.Type![]! entityTypes) -> void
+static NextORM.OData.ODataMetadataGenerator.Generate(string! namespaceName, System.IO.TextWriter! destination, params System.Type![]! entityTypes) -> void
+static NextORM.OData.ODataMetadataGenerator.Generate(string! namespaceName, System.Xml.XmlWriter! writer, params System.Type![]! entityTypes) -> void
 NextORM.OData.ODataModelBuilder
 NextORM.OData.ODataModelBuilder.ContainerName.get -> string!
 NextORM.OData.ODataModelBuilder.EntityContainer(string! containerName) -> NextORM.OData.ODataModelBuilder!
@@ -9,5 +12,8 @@ NextORM.OData.ODataModelBuilder.Entity(System.Type! entityType, NextORM.Core.IEn
 NextORM.OData.ODataModelBuilder.Entity<T>() -> NextORM.OData.ODataModelBuilder!
 NextORM.OData.ODataModelBuilder.Entity<T>(System.Action<NextORM.Core.EntityMetadataBuilder<T>!>! configure) -> NextORM.OData.ODataModelBuilder!
 NextORM.OData.ODataModelBuilder.Generate() -> string!
+NextORM.OData.ODataModelBuilder.Generate(System.IO.Stream! destination) -> void
+NextORM.OData.ODataModelBuilder.Generate(System.IO.TextWriter! destination) -> void
+NextORM.OData.ODataModelBuilder.Generate(System.Xml.XmlWriter! writer) -> void
 NextORM.OData.ODataModelBuilder.NamespaceName.get -> string!
 NextORM.OData.ODataModelBuilder.ODataModelBuilder(string! namespaceName) -> void

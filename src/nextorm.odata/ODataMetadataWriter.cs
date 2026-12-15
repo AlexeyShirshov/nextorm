@@ -1,110 +1,186 @@
-using System.Globalization;
 using System.Text;
 using System.Xml;
-using System.Xml.Linq;
 
 namespace NextORM.OData;
 
 /// <summary>
-/// Writes a resolved model as an OData 4.0 CSDL document: the
-/// <c>&lt;edmx:Edmx&gt;</c> envelope, one schema with enum types, entity types and the entity
-/// container. Output is UTF-8 with CRLF line endings and two-space indentation, and is a pure
-/// function of the resolved model.
+/// Writes a resolved model as an OData 4.0 CSDL document directly through an
+/// <see cref="XmlWriter"/>: the <c>&lt;edmx:Edmx&gt;</c> envelope, one schema with enum types,
+/// entity types and the entity container. No document tree and no intermediate byte/string
+/// copies are built: elements and attributes stream straight to the caller's destination.
+/// The overloads that create destination writers leave them <c>CloseOutput=false</c> —
+/// the caller's <see cref="Stream"/>/<see cref="TextWriter"/> stays open and remains theirs
+/// to dispose. Output created here is UTF-8 without a BOM, with CRLF line endings and
+/// two-space indentation, and is a pure function of the resolved model.
 /// </summary>
 internal static class ODataMetadataWriter
 {
-    private static readonly XNamespace EdmxNs = "http://docs.oasis-open.org/odata/ns/edmx";
-    private static readonly XNamespace EdmNs = "http://docs.oasis-open.org/odata/ns/edm";
+    private const string EdmxNs = "http://docs.oasis-open.org/odata/ns/edmx";
+    private const string EdmNs = "http://docs.oasis-open.org/odata/ns/edm";
 
-    public static string Write(string namespaceName, string containerName, ODataModelResolver.ResolvedModel model)
+    public static string WriteToString(string namespaceName, string containerName, ODataModelResolver.ResolvedModel model)
     {
-        var schema = new XElement(EdmNs + "Schema", new XAttribute("Namespace", namespaceName));
+        using var textWriter = new Utf8StringWriter();
+        using var writer = XmlWriter.Create(textWriter, CreateSettings(closeOutput: false));
+        Write(writer, namespaceName, containerName, model);
+        return textWriter.ToString();
+    }
+
+    public static void Write(Stream destination, string namespaceName, string containerName, ODataModelResolver.ResolvedModel model)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (!destination.CanWrite)
+            throw new ArgumentException("The destination stream is not writable.", nameof(destination));
+
+        using var writer = XmlWriter.Create(destination, CreateSettings(closeOutput: false));
+        Write(writer, namespaceName, containerName, model);
+    }
+
+    public static void Write(TextWriter destination, string namespaceName, string containerName, ODataModelResolver.ResolvedModel model)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+
+        using var writer = XmlWriter.Create(destination, CreateSettings(closeOutput: false));
+        Write(writer, namespaceName, containerName, model);
+    }
+
+    public static void Write(XmlWriter writer, string namespaceName, string containerName, ODataModelResolver.ResolvedModel model)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        WriteDocument(writer, namespaceName, containerName, model);
+        writer.Flush();
+    }
+
+    private static XmlWriterSettings CreateSettings(bool closeOutput) => new()
+    {
+        Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+        CloseOutput = closeOutput,
+        Indent = true,
+        IndentChars = "  ",
+        OmitXmlDeclaration = false,
+        NewLineChars = "\r\n",
+        NewLineHandling = NewLineHandling.Replace,
+    };
+
+    private static void WriteDocument(XmlWriter writer, string namespaceName, string containerName, ODataModelResolver.ResolvedModel model)
+    {
+        writer.WriteStartDocument();
+        writer.WriteStartElement("edmx", "Edmx", EdmxNs);
+        writer.WriteAttributeString("Version", "4.0");
+        writer.WriteStartElement("edmx", "DataServices", EdmxNs);
+        writer.WriteStartElement("Schema", EdmNs);
+        writer.WriteAttributeString("Namespace", namespaceName);
 
         foreach (var enumPlan in model.Enums)
         {
-            var enumElement = new XElement(EdmNs + "EnumType", new XAttribute("Name", enumPlan.Name));
+            writer.WriteStartElement("EnumType", EdmNs);
+            writer.WriteAttributeString("Name", enumPlan.Name);
             if (enumPlan.IsFlags)
-                enumElement.Add(new XAttribute("IsFlags", "true"));
+                writer.WriteAttributeString("IsFlags", "true");
             foreach (var member in enumPlan.Members)
             {
-                enumElement.Add(new XElement(EdmNs + "Member",
-                    new XAttribute("Name", member.Name),
-                    new XAttribute("Value", member.Value.ToString(CultureInfo.InvariantCulture))));
+                writer.WriteStartElement("Member", EdmNs);
+                writer.WriteAttributeString("Name", member.Name);
+                writer.WriteStartAttribute("Value");
+                writer.WriteValue(member.Value);
+                writer.WriteEndAttribute();
+                writer.WriteEndElement();
             }
-
-            schema.Add(enumElement);
+            writer.WriteEndElement();
         }
 
         foreach (var entity in model.Entities)
         {
-            var entityElement = new XElement(EdmNs + "EntityType", new XAttribute("Name", entity.Name));
+            writer.WriteStartElement("EntityType", EdmNs);
+            writer.WriteAttributeString("Name", entity.Name);
 
-            var keys = entity.Properties.Where(p => p.IsKey).ToList();
-            if (keys.Count > 0)
+            var hasKey = false;
+            foreach (var property in entity.Properties)
             {
-                var keyElement = new XElement(EdmNs + "Key");
-                foreach (var key in keys)
-                    keyElement.Add(new XElement(EdmNs + "PropertyRef", new XAttribute("Name", key.Name)));
-                entityElement.Add(keyElement);
+                if (property.IsKey)
+                {
+                    hasKey = true;
+                    break;
+                }
+            }
+            if (hasKey)
+            {
+                writer.WriteStartElement("Key", EdmNs);
+                foreach (var property in entity.Properties)
+                {
+                    if (!property.IsKey)
+                        continue;
+                    writer.WriteStartElement("PropertyRef", EdmNs);
+                    writer.WriteAttributeString("Name", property.Name);
+                    writer.WriteEndElement();
+                }
+                writer.WriteEndElement();
             }
 
             foreach (var property in entity.Properties)
             {
-                var propertyElement = new XElement(EdmNs + "Property",
-                    new XAttribute("Name", property.Name),
-                    new XAttribute("Type", property.Type),
-                    new XAttribute("Nullable", property.Nullable ? "true" : "false"));
+                writer.WriteStartElement("Property", EdmNs);
+                writer.WriteAttributeString("Name", property.Name);
+                writer.WriteAttributeString("Type", property.Type);
+                writer.WriteAttributeString("Nullable", property.Nullable ? "true" : "false");
                 if (property.Precision is { } precision)
-                    propertyElement.Add(new XAttribute("Precision", precision.ToString(CultureInfo.InvariantCulture)));
+                {
+                    writer.WriteStartAttribute("Precision");
+                    writer.WriteValue(precision);
+                    writer.WriteEndAttribute();
+                }
                 if (property.Scale is { } scale)
-                    propertyElement.Add(new XAttribute("Scale", scale.ToString(CultureInfo.InvariantCulture)));
-                entityElement.Add(propertyElement);
+                {
+                    writer.WriteStartAttribute("Scale");
+                    writer.WriteValue(scale);
+                    writer.WriteEndAttribute();
+                }
+                writer.WriteEndElement();
             }
 
             foreach (var navigation in entity.Navigations)
             {
-                entityElement.Add(new XElement(EdmNs + "NavigationProperty",
-                    new XAttribute("Name", navigation.Name),
-                    new XAttribute("Type", navigation.Type),
-                    new XAttribute("Nullable", navigation.Nullable ? "true" : "false")));
+                writer.WriteStartElement("NavigationProperty", EdmNs);
+                writer.WriteAttributeString("Name", navigation.Name);
+                writer.WriteAttributeString("Type", navigation.Type);
+                writer.WriteAttributeString("Nullable", navigation.Nullable ? "true" : "false");
+                writer.WriteEndElement();
             }
 
-            schema.Add(entityElement);
+            writer.WriteEndElement();
         }
 
-        var container = new XElement(EdmNs + "EntityContainer", new XAttribute("Name", containerName));
+        writer.WriteStartElement("EntityContainer", EdmNs);
+        writer.WriteAttributeString("Name", containerName);
         foreach (var entity in model.Entities)
         {
             // Keyless entity types (EntitySetName is null) get no entity set: an OData
             // entity set requires a keyed type, and no key is invented.
             if (entity.EntitySetName is null)
                 continue;
-            container.Add(new XElement(EdmNs + "EntitySet",
-                new XAttribute("Name", entity.EntitySetName),
-                new XAttribute("EntityType", namespaceName + "." + entity.Name)));
+            writer.WriteStartElement("EntitySet", EdmNs);
+            writer.WriteAttributeString("Name", entity.EntitySetName);
+            writer.WriteStartAttribute("EntityType");
+            writer.WriteString(namespaceName);
+            writer.WriteString(".");
+            writer.WriteString(entity.Name);
+            writer.WriteEndAttribute();
+            writer.WriteEndElement();
         }
+        writer.WriteEndElement();
 
-        schema.Add(container);
+        writer.WriteEndElement();
+        writer.WriteEndElement();
+        writer.WriteEndElement();
+        writer.WriteEndDocument();
+    }
 
-        var document = new XDocument(
-            new XDeclaration("1.0", "utf-8", null),
-            new XElement(EdmxNs + "Edmx",
-                new XAttribute("Version", "4.0"),
-                new XAttribute(XNamespace.Xmlns + "edmx", EdmxNs.ToString()),
-                new XElement(EdmxNs + "DataServices", schema)));
+    // A StringWriter whose Encoding reports UTF-8 (no BOM), so the declaration emitted into
+    // the string matches the byte-stream output instead of StringWriter's default UTF-16.
+    private sealed class Utf8StringWriter : StringWriter
+    {
+        private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
-        var settings = new XmlWriterSettings
-        {
-            Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-            Indent = true,
-            IndentChars = "  ",
-            NewLineChars = "\r\n",
-            NewLineHandling = NewLineHandling.Replace,
-        };
-
-        using var stream = new MemoryStream();
-        using (var writer = XmlWriter.Create(stream, settings))
-            document.Save(writer);
-        return Encoding.UTF8.GetString(stream.ToArray());
+        public override Encoding Encoding => Utf8NoBom;
     }
 }

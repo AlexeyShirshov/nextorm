@@ -1,3 +1,5 @@
+using System.Xml;
+
 namespace NextORM.OData;
 
 /// <summary>
@@ -12,7 +14,7 @@ namespace NextORM.OData;
 /// This builder is the supplied-model entry point of the <c>nextorm.odata</c> package: register
 /// entities by CLR type (resolved through the standard Nextorm metadata), by an explicitly built
 /// <see cref="Core.IEntityMetadata"/>, or through a fluent <c>From&lt;T&gt;</c>-style
-/// <see cref="Core.EntityMetadataBuilder{T}"/> configuration, then call <see cref="Generate"/>.
+/// <see cref="Core.EntityMetadataBuilder{T}"/> configuration, then call <see cref="Generate()"/>.
 /// The builder is a mutable collector and is not thread-safe; generation is a pure function of
 /// the registered model and may be repeated.
 /// </remarks>
@@ -120,7 +122,7 @@ public sealed class ODataModelBuilder
     /// <summary>
     /// Overrides the entity set name of a registered entity type. Without an override the set
     /// name is the mapped table name, or the CLR type name when the mapping declares no table.
-    /// An explicit entity set for a keyless entity type is rejected by <see cref="Generate"/>:
+    /// An explicit entity set for a keyless entity type is rejected by <see cref="Generate()"/>:
     /// an OData entity set requires a keyed type, and no key is invented.
     /// </summary>
     /// <param name="name">The entity set name: a CSDL identifier.</param>
@@ -155,7 +157,65 @@ public sealed class ODataModelBuilder
     public string Generate()
     {
         var model = ODataModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
-        return ODataMetadataWriter.Write(NamespaceName, _containerName, model);
+        return ODataMetadataWriter.WriteToString(NamespaceName, _containerName, model);
+    }
+
+    /// <summary>
+    /// Writes the registered model as an OData 4.0 CSDL document directly to
+    /// <paramref name="destination"/> through an <see cref="XmlWriter"/> — no document string
+    /// is materialized. The model is fully resolved and validated before the first byte is
+    /// written, so a model error leaves the destination untouched. Output is UTF-8 without a
+    /// BOM, with CRLF line endings and two-space indentation. The destination stays open
+    /// (it is flushed, not closed) and remains the caller's to dispose — pass a response
+    /// body stream here when serving <c>$metadata</c> from a web pipeline.
+    /// </summary>
+    /// <param name="destination">The caller-owned stream that receives the document.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="destination"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is not writable.</exception>
+    /// <exception cref="InvalidOperationException">The model is inconsistent; see <see cref="Generate()"/>.</exception>
+    /// <exception cref="NotSupportedException">A mapped property has no OData representation.</exception>
+    public void Generate(Stream destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        var model = ODataModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
+        ODataMetadataWriter.Write(destination, NamespaceName, _containerName, model);
+    }
+
+    /// <summary>
+    /// Writes the registered model as an OData 4.0 CSDL document directly to
+    /// <paramref name="destination"/> through an <see cref="XmlWriter"/>. The model is fully
+    /// resolved and validated before the first character is written, so a model error leaves
+    /// the destination untouched. The declaration and characters follow the destination's
+    /// encoding; indentation is two spaces with CRLF line endings. The destination stays
+    /// open (it is flushed, not closed) and remains the caller's to dispose.
+    /// </summary>
+    /// <param name="destination">The caller-owned writer that receives the document.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="destination"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The model is inconsistent; see <see cref="Generate()"/>.</exception>
+    /// <exception cref="NotSupportedException">A mapped property has no OData representation.</exception>
+    public void Generate(TextWriter destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        var model = ODataModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
+        ODataMetadataWriter.Write(destination, NamespaceName, _containerName, model);
+    }
+
+    /// <summary>
+    /// Writes the registered model as an OData 4.0 CSDL document through the caller's
+    /// <paramref name="writer"/> — the writer's own settings (encoding, indentation, line
+    /// endings, conformance) govern the output. The model is fully resolved and validated
+    /// before the first character is written, so a model error leaves the writer untouched.
+    /// The writer is flushed but not disposed and remains the caller's to dispose.
+    /// </summary>
+    /// <param name="writer">The caller-owned writer that receives the document.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="writer"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The model is inconsistent; see <see cref="Generate()"/>.</exception>
+    /// <exception cref="NotSupportedException">A mapped property has no OData representation.</exception>
+    public void Generate(XmlWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        var model = ODataModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
+        ODataMetadataWriter.Write(writer, NamespaceName, _containerName, model);
     }
 
     internal static Core.IEntityMetadata ResolveMetadata(Type entityType)

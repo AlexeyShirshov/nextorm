@@ -10,13 +10,13 @@ namespace NextORM.OData;
 /// </summary>
 internal static class ODataModelResolver
 {
-    internal sealed record PropertyPlan(string Name, string Type, bool Nullable, bool IsKey, int? Precision, int? Scale);
+    internal readonly record struct PropertyPlan(string Name, string Type, bool Nullable, bool IsKey, int? Precision, int? Scale);
 
-    internal sealed record NavigationPlan(string Name, string Type, bool Nullable);
+    internal readonly record struct NavigationPlan(string Name, string Type, bool Nullable);
 
     internal sealed record EntityPlan(string Name, string? EntitySetName, IReadOnlyList<PropertyPlan> Properties, IReadOnlyList<NavigationPlan> Navigations);
 
-    internal sealed record EnumMemberPlan(string Name, long Value);
+    internal readonly record struct EnumMemberPlan(string Name, long Value);
 
     internal sealed record EnumPlan(string Name, bool IsFlags, IReadOnlyList<EnumMemberPlan> Members);
 
