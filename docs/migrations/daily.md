@@ -1,46 +1,33 @@
 # Daily development
 
-Continue the [quick start](quickstart.md). After every model change, build the project, run the same nextorm-migrate command, inspect both artifacts, apply to a disposable development database, then commit. Keep the entire model list in the factory: omitting an entity is not the same as ignoring it. When adding AuditEntry, add typeof(AuditEntry) to the factory.
+When the model changes, NextORM compares its effective schema with the last snapshot and generates just the next migration. Continue with the Shop project and version 1 from the [quick start](quickstart.md).
 
-## Examples
-
-The examples follow one model set. SQL fragments show the SQLite rendering; other providers render
-the same schema difference in their own dialect.
-
-### Start from an initial model
-
-```csharp
-[Table("inventory")]
-public sealed class Inventory
-{
-    [Column("quantity")]
-    public int Quantity { get; set; }
-}
-```
-
-Build the Shop project from the quick start and run the generator from the project directory (use the actual assembly path if the TFM differs):
+After each change, build and run:
 
 ```shell
 dotnet build
-nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll
 ```
 
-With an empty history, generation produces version 1 — an Initial migration with one
-`CREATE TABLE` per model, plus the matching snapshot:
+Review the generated migration and snapshot, apply the SQL to your development database with Goose, then commit the model and artifacts together.
 
-```sql
--- +goose Up
-CREATE TABLE "main"."inventory" (
-    "quantity" INTEGER NOT NULL
-);
+## Select the models
+
+For a migration set containing all annotated entities in one or more assemblies, return `MigrationModels.Discover([typeof(Inventory).Assembly])` from your factory. The tool includes classes and interfaces directly marked with `[Table]` or `[SqlTable]`, excluding open generics and abstract classes from automatic discovery. It scans only the assemblies you supply, not every loaded assembly.
+
+An ordinary convention-mapped POCO has no table attribute, so it must be included explicitly to avoid treating DTOs as tables. You can combine discovery with explicit models:
+
+```csharp
+MigrationModels.Discover([typeof(Inventory).Assembly], typeof(LegacyItem))
 ```
 
-The tool writes the pair as `00001_initial.sql` and `00001_initial.snapshot.json`, review the SQL, and apply
-it with `goose -dir migrations/sqlite sqlite3 inventory.db up`.
+Here `LegacyItem` is an existing convention-mapped model. The lists are combined without duplicates. If several modules share an assembly but migrate independently, use explicit lists such as `[typeof(Inventory), typeof(AuditEntry)]` in each factory instead. The model list is the complete target set, not just the models that changed.
 
-### Add an entity
+Discovery requires preserved reflection metadata; it is not a NativeAOT-safe assembly scan. For runtime metadata initialization without queries, see [Entities and metadata](../getting-started/03-entities-and-metadata.md).
 
-Add the `AuditEntry` class to the Shop project:
+## Add an entity
+
+Add this class to the Shop project:
 
 ```csharp
 [Table("audit_log")]
@@ -51,260 +38,55 @@ public sealed class AuditEntry
 }
 ```
 
-Update `ShopMigrationFactory` to return both model types:
+The factory from Quick start finds it automatically. With an explicit model list, add `typeof(AuditEntry)` to that list. Build and generate again. Version 2 adds the new table without recreating the inventory table.
+
+## Add a nullable field
+
+Add this property to Inventory:
 
 ```csharp
-public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
-{
-    public MigrationDesignTime CreateMigrationDesignTime() => new(
-        new DataContextBuilder().UseSqlite(),
-        [typeof(Inventory), typeof(AuditEntry)],
-        new MigrationToolSettings(MigrationProviderKind.Sqlite,
-            "migrations/sqlite", "snapshots/sqlite"));
-}
+[Column("remark")]
+public string? Remark { get; set; }
 ```
 
-Then run:
+Build and generate. Version 3 adds the column to the existing table; existing rows can have null values.
 
-```shell
-dotnet build
-nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
-```
+## Add a required field
 
-The next generation adds only the new table and leaves the existing one untouched:
-
-```sql
--- +goose Up
-CREATE TABLE "main"."audit_log" (
-    "stored_number" INTEGER NOT NULL
-);
-```
-
-The tool creates `migrations/sqlite/00002_migration.sql` and `snapshots/sqlite/00002_migration.snapshot.json`.
-
-### Add a nullable field
-
-Add a nullable property to an existing model:
+Unlike a nullable field, adding a required field to an existing table can require values for existing rows. For example, add this property to Inventory:
 
 ```csharp
-[Table("inventory")]
-public sealed class Inventory
-{
-    [Column("quantity")]
-    public int Quantity { get; set; }
-
-    [Column("remark")]
-    public string? Remark { get; set; }
-}
+[Column("reorder_level")]
+public int ReorderLevel { get; set; }
 ```
 
-Keep both models in the factory and run generation again:
+Build and generate. If the generator refuses the change, it reports the table and column; C# initializers do not define a backfill for existing rows. Write the manual migration yourself and use [snapshot-only generation](model-migrations.md#synchronize-the-snapshot-after-a-manual-migration) to record the new schema. The generator will then use that snapshot for the next change.
 
-```shell
-dotnet build
-nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
-```
+The following removal and rename examples are independent alternatives from version 3, not a sequence to execute on the same model.
 
-Generation produces an `ALTER TABLE` addition; no backfill is needed because existing rows read
-as `NULL`:
+## Remove fields or entities
 
-```sql
--- +goose Up
-ALTER TABLE "main"."inventory" ADD COLUMN "remark" TEXT;
-```
+To intentionally remove the remark column, delete the Remark property. To remove the audit table, remove AuditEntry from the migration model set (for discovery, delete its model or switch to a suitable explicit selection).
 
-The tool creates `migrations/sqlite/00003_migration.sql` and `snapshots/sqlite/00003_migration.snapshot.json`.
-
-The following scenarios are independent alternatives, each starting from the state after version 3 (`remark` exists and both models are in the factory). Do not run them sequentially in one history.
-
-### Add a required field to a populated table
-
-Add a required `ReorderLevel` property to `Inventory`:
+Allow intentional schema removals in the factory:
 
 ```csharp
-[Table("inventory")]
-public sealed class Inventory
-{
-    [Column("quantity")]
-    public int Quantity { get; set; }
-
-    [Column("remark")]
-    public string? Remark { get; set; }
-
-    [Column("reorder_level")]
-    public int ReorderLevel { get; set; }
-
-}
+new MigrationToolSettings(MigrationProviderKind.Sqlite,
+    "migrations/sqlite", "snapshots/sqlite", removeObjects: true)
 ```
 
-Keep both models in the factory and run generation:
+Build and generate. Inspect any data-loss warnings before applying; deletion cannot be undone by a snapshot. Restore `removeObjects: false` afterward so the generator refuses future unintended removals.
 
-```shell
-dotnet build
-nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
-```
+## Rename a field
 
-The generator exits with code 1 and a diagnostic (excerpt from the implementation):
-
-```text
-Cannot add required column "main"."inventory"."reorder_level" without a value for existing rows.
-```
-
-No SQL or snapshot is written. The generator does not connect to the database and cannot know whether rows exist. For this simple table without dependencies, manually create `migrations/sqlite/00004_migration.sql`. Back up the database and pause writes. This example chooses 10 for existing rows, with no permanent DEFAULT. SQLite requires a table rebuild for this transition:
-
-```sql
--- +goose Up
-CREATE TABLE "main"."inventory_new" (
-    "quantity" INTEGER NOT NULL,
-    "remark" TEXT,
-    "reorder_level" INTEGER NOT NULL
-);
-INSERT INTO "main"."inventory_new" ("quantity", "remark", "reorder_level")
-    SELECT "quantity", "remark", 10 FROM "main"."inventory";
-DROP TABLE "main"."inventory";
-ALTER TABLE "main"."inventory_new" RENAME TO "inventory";
-```
-
-Apply the SQL through Goose and verify that rows and the new column are correct. To synchronize the snapshot, temporarily point the factory at two new empty directories, retaining both models and the same mapping:
-
-```shell
-goose -dir migrations/sqlite sqlite3 inventory.db up
-```
+Changing only a CLR property name while keeping the same physical column name requires no migration. Changing the mapping from `remark` to `memo` changes the schema:
 
 ```csharp
-public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
-{
-    public MigrationDesignTime CreateMigrationDesignTime() => new(
-        new DataContextBuilder().UseSqlite(),
-        [typeof(Inventory), typeof(AuditEntry)],
-        new MigrationToolSettings(MigrationProviderKind.Sqlite,
-            "tmp/migrations/sqlite", "tmp/snapshots/sqlite"));
-}
+[Column("memo")]
+public string? Remark { get; set; }
 ```
 
-```shell
-dotnet build
-nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
-```
-
-Copy only `tmp/snapshots/sqlite/00001_initial.snapshot.json` to `snapshots/sqlite/00004_migration.snapshot.json`. Do not apply the temporary Initial SQL. Restore the original factory directories and repeat build and generation: the result is `No schema changes`. Commit the model, manual SQL and new snapshot. See also [snapshot synchronization](model-migrations.md#synchronize-the-snapshot-after-a-manual-migration).
-
-### Remove a field
-
-Remove the `Remark` property from `Inventory`:
-
-```csharp
-[Table("inventory")]
-public sealed class Inventory
-{
-    [Column("quantity")]
-    public int Quantity { get; set; }
-}
-```
-
-Keep both models and explicitly enable object removal in the factory:
-
-```csharp
-public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
-{
-    public MigrationDesignTime CreateMigrationDesignTime() => new(
-        new DataContextBuilder().UseSqlite(),
-        [typeof(Inventory), typeof(AuditEntry)],
-        new MigrationToolSettings(MigrationProviderKind.Sqlite,
-            "migrations/sqlite", "snapshots/sqlite", removeObjects: true));
-}
-```
-
-```shell
-dotnet build
-nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
-```
-
-Generated SQL:
-
-```sql
--- +goose Up
--- WARNING: data loss: dropping column "main"."inventory"."remark".
-ALTER TABLE "main"."inventory" DROP COLUMN "remark";
-```
-
-The tool writes `migrations/sqlite/00004_migration.sql` and `snapshots/sqlite/00004_migration.snapshot.json`. Deletion destroys data: review the warning, dependencies and backup before applying through Goose. Restore `removeObjects` to `false` afterwards.
-
-### Remove an entity
-
-This is a separate example starting from the state after migration version 3, independently of the field-removal example. Remove `AuditEntry`, introduced in the “Add an entity” section, from the factory model list. It maps to the `audit_log` table. You can delete the class itself if it is no longer needed. Leave `Inventory` unchanged. Keep only `Inventory` in the factory and enable object removal:
-
-```csharp
-public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
-{
-    public MigrationDesignTime CreateMigrationDesignTime() => new(
-        new DataContextBuilder().UseSqlite(),
-        [typeof(Inventory)],
-        new MigrationToolSettings(MigrationProviderKind.Sqlite,
-            "migrations/sqlite", "snapshots/sqlite", removeObjects: true));
-}
-```
-
-```shell
-dotnet build
-nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
-```
-
-Generated SQL:
-
-```sql
--- +goose Up
--- WARNING: data loss: dropping table "main"."audit_log".
-DROP TABLE "main"."audit_log";
-```
-
-The tool writes `migrations/sqlite/00004_migration.sql` and `snapshots/sqlite/00004_migration.snapshot.json`. Deletion destroys data: review the warning, dependencies and backup before applying through Goose. Restore `removeObjects` to `false` afterwards.
-
-### Rename a field
-
-Change the mapped column name from `remark` to `memo`, keeping the property type unchanged:
-
-```csharp
-[Table("inventory")]
-public sealed class Inventory
-{
-    [Column("quantity")]
-    public int Quantity { get; set; }
-
-    [Column("memo")]
-    public string? Remark { get; set; }
-
-}
-```
-
-Keep both models and set `removeObjects: true` in the factory as in the drop-column example. Run generation:
-
-```shell
-dotnet build
-nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
-```
-
-The generator cannot distinguish a rename from a drop plus an add and produces:
-
-```sql
--- +goose Up
--- WARNING: data loss: dropping column "main"."inventory"."remark".
-ALTER TABLE "main"."inventory" DROP COLUMN "remark";
-ALTER TABLE "main"."inventory" ADD COLUMN "memo" TEXT;
-```
-
-Do not apply this SQL if you need to preserve data. Replace its Up section with:
-
-```sql
--- +goose Up
-ALTER TABLE "main"."inventory" RENAME COLUMN "remark" TO "memo";
-```
-
-Keep the generated JSON snapshot unchanged: it describes the target schema. Review the SQL and apply through Goose. Restore `removeObjects` to `false`.
-
-### CLI limitations
-
-Sharded model migrations and dedicated foreign-key generation modes are not yet supported by the CLI. See [generator limitations](model-migrations.md).
+NextORM cannot infer rename intent. It may report a removed and added column; with removals enabled it may generate a destructive drop and add. Do not apply that SQL if you want to keep the data. Adjust the migration yourself, keeping its generated target snapshot, or use the [manual migration workflow](model-migrations.md).
 
 ---
 

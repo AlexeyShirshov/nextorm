@@ -16,7 +16,7 @@ If the first developer's changes have already been merged, the second developer 
 
    ```shell
    dotnet build
-   nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory
+   nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll
    ```
 
 4. Review the new version 5 migration. It should describe the remaining model change relative to version 4.
@@ -31,14 +31,14 @@ Do not rewrite migrations already applied in a shared environment. Create a new 
 
 A developer can change a C# model and forget to run the generator. To prevent releasing such a change without a migration, add a CI check comparing current models with the latest JSON snapshot.
 
-After building the application, run `nextorm-migrate` with `--check`:
+After building the application, run `nextorm-migrate` with `--dry-run`:
 
 ```shell
 dotnet build
-nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --factory Shop.ShopMigrationFactory --check
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --dry-run
 ```
 
-Use your project's actual assembly path and factory. The CLI returns these exit codes:
+Use your project's actual assembly path; specify `--factory` if there are several factories. The CLI returns these exit codes:
 
 | Code | Result |
 |---|---|
@@ -49,6 +49,8 @@ Use your project's actual assembly path and factory. The CLI returns these exit 
 Configure CI to fail the check on a nonzero exit code. In this mode, the generator does not write migration files, although it may create directories.
 
 The check compares models with the snapshot, not with a live database. To verify SQL execution, use a separate integration test that applies committed migrations to a test database and verifies upgrading from the previous version.
+
+If the application has independent migration sets, run dry-run separately for each factory. For a sharded migration set, include its bucket/mode options; see [Providers and sharding](providers.md).
 
 ## Deployment
 

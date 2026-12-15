@@ -100,4 +100,10 @@ public sealed class MigrationToolSettings
 
     /// <summary>Gets whether generation may emit removal migrations with data-loss warnings.</summary>
     public bool RemoveObjects { get; }
+
+    /// <summary>
+    /// Gets the sharded mode, bucket target and optional global stream directory, or <see langword="null"/>
+    /// for ordinary unsharded generation.
+    /// </summary>
+    public MigrationBucketSettings? Bucket { get; init; }
 }

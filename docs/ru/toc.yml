@@ -222,7 +222,7 @@
       href: migrations/deployment.md
     - name: Провайдеры и шардинг
       href: migrations/providers.md
-    - name: Справочник и диагностика
+    - name: Устранение ошибок
       href: migrations/reference.md
 - name: Дополнительные темы
   items:

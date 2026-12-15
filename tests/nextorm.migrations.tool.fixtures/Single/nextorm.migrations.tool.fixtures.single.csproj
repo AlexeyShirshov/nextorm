@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\nextorm.core\nextorm.core.csproj" />
+    <ProjectReference Include="..\..\..\src\nextorm.migrations.design\nextorm.migrations.design.csproj" />
+  </ItemGroup>
+
+</Project>

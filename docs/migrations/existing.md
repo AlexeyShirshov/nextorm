@@ -1,16 +1,31 @@
 # Adopt migrations in an existing project
 
-If the database already contains tables, do not run a generated Initial against it. NextORM cannot automatically mark an Initial as applied or reconcile the live catalog with a snapshot.
+To start using NextORM Migrations with an existing database, first record the current mapped schema as a baseline. This lets the generator calculate subsequent changes instead of trying to create tables that already exist.
 
-## Existing NextORM mapping
+## Create a baseline
 
-Generate Initial into isolated empty directories, inspect it and compare the intended schema to the real catalog. Test the Initial on a fresh database. Treat this as a candidate baseline, not proof of equivalence. Keep the existing production migration mechanism until a separately reviewed baseline procedure is available.
+1. If you already have NextORM models, use their actual mapping configuration. Otherwise use [Scaffold](../advanced/schema-scaffolding.md) to generate models from the existing database. Review the mapping against the database: table and column names, types, nullability, keys and managed objects.
+2. Install the migration tool and design package, and configure the design-time factory as in [Quick start](quickstart.md). Use new empty migration and snapshot directories for this history.
+3. Build the application and create the snapshot without SQL, using its actual DLL path:
 
-## Database-first or another migration system
+   ```shell
+   dotnet build
+   nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll --snapshot-only
+   ```
 
-Use [Scaffold](../advanced/schema-scaffolding.md) to obtain a mapping, review conversions, defaults, nullability, keys and objects not managed by NextORM. Repeat the comparison above. Do not copy EF Core history into the goose journal or assume matching version numbers mean matching schema.
+The tool writes `00000_baseline.snapshot.json` in the snapshot directory. It creates no Initial SQL and does not register any version in Goose. Version 0 is only the baseline of the generator's local history.
 
-A supported alternative is to begin a new empty database using [quick start](quickstart.md), then migrate data using a separately tested process. Existing database adoption is not an automated feature of 1.1.7.
+## Generate the first real migration
+
+After creating the baseline, ordinary generation returns `No schema changes` until you change the effective schema. For example, add a nullable property to a mapped C# entity, build the project and run:
+
+```shell
+nextorm-migrate --assembly bin/Debug/net11.0/Shop.dll
+```
+
+The tool writes `00001_migration.sql` and `00001_migration.snapshot.json`. Review them and apply the SQL with Goose to the existing database; no dummy Initial or manually registered Goose version is required. For later changes, the next version follows the latest SQL history.
+
+The baseline is a declaration of the intended starting schema, not a comparison with the real database. The tool neither connects to it nor imports the history of another migration system. Choose a new independent history rather than copying old migration version numbers. If a history already exists, use the [manual migration snapshot workflow](model-migrations.md#synchronize-the-snapshot-after-a-manual-migration) instead; a baseline cannot overwrite that history.
 
 ---
 

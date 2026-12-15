@@ -22,11 +22,11 @@ The paths shown are examples: configure them in `MigrationToolSettings`. Generat
 
 For example, `nextorm-migrate` writes `00001_initial.sql` and `00001_initial.snapshot.json` for version 1, then `00002_migration.sql` and `00002_migration.snapshot.json` for version 2. Subsequent generated pairs share the same version and filename stem; the version is padded to at least five digits. Manually authored SQL migrations can use descriptive names and reserve their own version numbers.
 
-For the first generation there is no previous snapshot: NextORM creates the Initial migration and its snapshot. On subsequent runs it compares the effective model with the latest snapshot for this migration set. If the schemas match, it creates no new migration pair. The new snapshot records the target schema, not whether Goose has applied the SQL.
+With an empty history and no baseline snapshot, NextORM creates the Initial migration and its snapshot. On subsequent runs it compares the effective model with the latest snapshot for this migration set. If the schemas match, it creates no new migration pair. The new snapshot records the target schema, not whether Goose has applied the SQL.
 
 Generation is offline: no connection, no inspection of actual rows, no automatic application. Goose records applied versions in its own database journal. Commit SQL and snapshots together. Review SQL before deployment; the generated history is forward-only.
 
-Use [Scaffold](../advanced/schema-scaffolding.md) for the opposite direction (database to C#). For unsupported transitions write SQL manually. Automatic index DDL, automatic baseline adoption and resharding are outside the current scope.
+Use [Scaffold](../advanced/schema-scaffolding.md) for the opposite direction (database to C#). For unsupported transitions write SQL manually. For an existing database, start with a [baseline snapshot](existing.md) instead of Initial SQL. When a manual migration changes the schema, use `--snapshot-only` to record its target model. Automatic index DDL, live schema reconciliation and resharding are outside the current scope.
 
 ---
 

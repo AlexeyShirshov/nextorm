@@ -31,6 +31,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="nextorm.migrations.tool.tests" />
+    <InternalsVisibleTo Include="nextorm.integration.tests" />
   </ItemGroup>
 
   <ItemGroup>
