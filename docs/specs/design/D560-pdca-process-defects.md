@@ -216,6 +216,46 @@ recorded verbatim in the campaign status. Status `#### Defect history` carries k
 - Evidence: status Step 7 `#### DO result` transport-retry re-anchor + corrective re-anchor; `.pdca/issue-560-correlated/rv1/attempts/s07-n1/check-incoming-report-corr.md`; retrospective-s07-r1.md (transfer finding).
 - Prevention: unchanged — reconcile step/attempt/digest from persisted state before any retry write; persist raw CHECK returns (or exact references) separately from condensed summaries; never upgrade a condensation's label to verbatim.
 
+## D560-CAMP-BOOTSTRAP - preparation ready != ready (Step 1)
+
+- Symptom: preparation recorded ready while the publish recipe carried a test-host GC cap into dotnet publish (capped ILC OOM; uncapped success non-qualifying); the qualifying regime (run-B: 8 GiB cap + independent 600s watchdog + receipt fields) was pinned only mid-Step-1 via a CHECK->PLAN revision, and no baseline could be credited during preparation.
+- Root cause: toolchain (publish/ILC) limits and test-host limits conflated at preparation; qualification criteria (cap basis, watchdog independence, receipt fields) not pinned before the first credited run.
+- Effect on attempts/cycles: Step 1 consumed r1 + r2 revisions and one evidence re-gather (n=2/3) to establish a decision-grade baseline; counters preserved, no product credit taken from non-qualifying runs.
+- Evidence: `.pdca/issue-560-correlated/rv1/preparation.md:3,48-50`; status Step 1 (lines 123-131, 688-697 in retrospective citation); retrospective-campaign.md (D560-CAMP-BOOTSTRAP).
+- Prevention: distinguish toolchain vs test-host limits before the first credited run; pin qualification (cap + watchdog + receipt fields) in preparation; unknown regime -> authorized bounded diagnostic, never a purported baseline; no baseline during preparation.
+
+## D560-CAMP-RECOVERY - retry reconstructed state; bookkeeping pointers drifted (Steps 1-7)
+
+- Symptom: interrupted dispatches repeatedly arrived with false premises (step not opened / unknown write outcome) against checkpoint+evidence already open (status:619-623,745-746 and recurrences); Step-1 evidence-only counter drift (D560-INC-02), a stale Step-7 header pointer (n=1/3) fixed only at ACT, and closeout-era competing pointers (closed vs running) recurred; reconciliation time unmeasured.
+- Root cause: retry dispatches composed from intended state rather than a narrow pre-retry read-back; summaries derived from dispatch text instead of persisted continuation/N/r/n/candidate/action-ran facts.
+- Effect on attempts/cycles: no reopen/reset/extra rounds resulted (re-anchoring held every time); cost was executor reconciliation effort per retry, unmeasured.
+- Evidence: status Step 2/3/4/5/7 retry notices + Step 7 corrective re-anchor; retrospective-campaign.md (D560-CAMP-RECOVERY).
+- Prevention: interrupted state-changing dispatch requires one narrow read-back pre-retry (continuation, N/r/n, candidate, action-ran); derive summaries from it; distinguish outcome-recorded/retrospective-pending from ACT-complete; keep post-commit observations out of the live pointer.
+
+## D560-CAMP-HANDOFF - summaries and pins travelled as sources (Steps 1-7)
+
+- Symptom: Step-1 r1 PLAN/CHECK originals absent throughout (status:111-117,133-143); Step-7 incoming CHECK labelled verbatim but condensed (status:627-629,639-641 + check-incoming-report-corr.md); plan-r2 pin recorded in LF form while disk bytes are CRLF, and the recorded pin lost a 10-hex segment (CA299F05F5), detected only at whole-goal transport verification (status:742,753); hop where each degradation occurred unknown.
+- Root cause: condensed summaries and transcribed digests travelled in place of raw returns/exact references; digest byte-mode (raw vs LF-normalized) not labelled at first use; full-digest validation not performed at first handoff.
+- Effect on attempts/cycles: no decision error (dispositions/counts/routing survived; acceptance rested on independently re-readable evidence); transport repairs consumed no revision/counter (recorded both digests).
+- Evidence: status Baseline record pin; `.pdca/issue-560-correlated/rv1/plan-r2.md` raw 9DF956F3... / LF F6A272CA...CA299F05F5...; retrospective-campaign.md (D560-CAMP-HANDOFF).
+- Prevention: persist raw return or exact reference pre-dispatch; label summaries as summaries; compute digests from the artifact in explicit byte mode and validate the full digest at first handoff; missing stays absent; transport repair != revision.
+
+## D560-CAMP-STANDING - boundary read as permission (clarified Steps 1-2, held)
+
+- Symptom: standing merge-at-boundary wording (status:84-85) sat next to the explicit-authorization rule; a clarified reading (status:157) was needed. No unauthorized operation was evidenced at any point.
+- Root cause: trigger language (boundary reached / ref moved) not separated from authorization language (explicit per-merge permission) in standing instructions.
+- Effect on attempts/cycles: none (no merge/rebase/push ever performed; origin-move rule applied as trigger-to-reverify only).
+- Evidence: status:84-85,157; retrospective-campaign.md (D560-CAMP-STANDING).
+- Prevention: separate trigger vs authorization everywhere standing instructions touch git; ref movement prompts decision + re-verification, never grants; do not carry superseded wordings as live.
+
+## D560-CAMP-EVIDENCE-OPS - stand validation after fan-out (Steps 6-7, whole-goal)
+
+- Symptom: 50 deterministic missing-dependency launches retried as readiness (Step 6, ~600s of a 671s driver in scheduled wait); Step-7 disk cleanup deleted historical probe binaries later named for parity reuse; whole-goal re-gather had to distinguish expected-values evidence from required-path evidence (public shapes folded before the changed branch).
+- Root cause: evidence operations validated after fan-out (retry classification by outcome slot, no pre-flight smoke/identity checks, no retention contract for reuse-needed artifacts at step close, scenario-name matching instead of reaching-scenario mapping).
+- Effect on attempts/cycles: Step-6 S560-04 unmet at round-0 (recovered by reconciliation, non-blocking at recheck); Step-7 corrective + whole-goal rounds absorbed stand fixes (isolated caches + dll identity, explicit caps, freed space, branch-bound probes); deleted binaries narrowed rg1/rg2 reuse to equivalence-by-trace (exact gap carried to whole-goal CHECK, which accepted it).
+- Evidence: status:742,749,753-754 (whole-goal citations); attempts/s06-n1/s06-rg1-receipt-reconcile.md; attempts/s07-n1/wholegoal-rg{1,2}/; retrospective-campaign.md (D560-CAMP-EVIDENCE-OPS).
+- Prevention: pre-fan-out smoke per arm (identity/startup/receipt controls; retry only diagnosed transients); pre-freeze map each mandatory behavior to a reaching scenario; at step close retain whole-goal reuse needs with a reclaimable-ID list (neither retain-every-binary nor prescribe CHECK's methods).
+
 ## Closure-blocker note (missing sources)
 
-Complete canonical r1 PLAN and r1 CHECK reports remain absent from executor evidence (transport gap, D560-INC-01). This does not block Step 1, Step 2, Step 3, Step 4, Step 5, Step 6 or Step 7 ACT closure (acceptance rests on r2 contract + preserved evidence), but the r1 restore stays open until the driver forwards exact originals or references. Never reconstruct. (Step 7 ACT retrospective source: `.pdca/issue-560-correlated/rv1/attempts/s07-n1/retrospective-s07-r1.md`; Step 6 ACT retrospective source: `.pdca/issue-560-correlated/rv1/attempts/s06-n1/retrospective-s06-r1.md`; Step 5 ACT retrospective source: `.pdca/issue-560-correlated/rv1/attempts/s05-n1/retrospective-s05-r1.md`; Step 4 source: `.pdca/issue-560-correlated/rv1/attempts/s04-n1/retrospective-s04-r1.md`; Step 3 source: `.pdca/issue-560-correlated/rv1/attempts/s03-n1/retrospective-s03-r1.md`; Step 2 source: `.pdca/issue-560-correlated/rv1/attempts/s02-n1/retrospective-s02-r1.md`.)
+Complete canonical r1 PLAN and r1 CHECK reports remain absent from executor evidence (transport gap, D560-INC-01). This does not block Step 1, Step 2, Step 3, Step 4, Step 5, Step 6, Step 7 or campaign ACT closure (acceptance rests on r2 contract + preserved evidence), but the r1 restore stays open until the driver forwards exact originals or references. Never reconstruct. (Campaign retrospective source: `.pdca/issue-560-correlated/rv1/retrospective-campaign.md`; Step 7 ACT retrospective source: `.pdca/issue-560-correlated/rv1/attempts/s07-n1/retrospective-s07-r1.md`; Step 6 ACT retrospective source: `.pdca/issue-560-correlated/rv1/attempts/s06-n1/retrospective-s06-r1.md`; Step 5 ACT retrospective source: `.pdca/issue-560-correlated/rv1/attempts/s05-n1/retrospective-s05-r1.md`; Step 4 source: `.pdca/issue-560-correlated/rv1/attempts/s04-n1/retrospective-s04-r1.md`; Step 3 source: `.pdca/issue-560-correlated/rv1/attempts/s03-n1/retrospective-s03-r1.md`; Step 2 source: `.pdca/issue-560-correlated/rv1/attempts/s02-n1/retrospective-s02-r1.md`.)
