@@ -29,9 +29,10 @@ as SQL.
 
 1. **Collect the models.** Pass every target entity type explicitly — from your own program, or
    from the design-time factory the dotnet tool loads. The list is the complete migration set;
-   generation assumes nothing about models you did not pass. In your own program you can
-   alternatively let `MigrationModels.Discover` select the annotated types from an assembly that
-   contains exactly the set — see [Advanced migration scenarios](model-migrations.md).
+   generation assumes nothing about models you did not pass. Alternatively let
+   `MigrationModels.Discover` (design-time) or `EntityMetadataModels.Discover` (Core) select the
+   annotated types from an assembly that contains exactly the set; both share one discovery contract
+   and accept explicit unannotated POCO types. See [Advanced migration scenarios](model-migrations.md).
 2. **Project the target schema.** Each model is projected through the same `DataContextBuilder`
    mapping options your application uses at runtime: physical table and column names, keys,
    nullability, and the storage type *after* value conversion. A `long` property with a converter
@@ -189,6 +190,10 @@ public sealed class MigrationsDesignTime : IMigrationDesignTimeFactory
     private static DataContextBuilder MakeOptions() => new DataContextBuilder().UsePostgres();
 }
 ```
+
+The model list can stay explicit — an unannotated POCO passed this way works without attributes or
+registration — or come from `MigrationModels.Discover(...)` when a dedicated assembly contains the
+migration set; discovery uses the same scope contract as Core `EntityMetadataModels` initialization.
 
 Build the project so the tool can load the resulting assembly. Relative directories in the
 settings are resolved from the working directory you run the tool in.

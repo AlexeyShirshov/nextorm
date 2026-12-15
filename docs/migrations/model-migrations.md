@@ -711,10 +711,11 @@ Why discover models by hand at all? In your own program you are the tool: if one
 exactly the migration set's models — a dedicated models project, say — scanning it with
 `MigrationModels.Discover` (from the `nextorm.migrations.design` package) saves you maintaining a
 type list that duplicates the assembly contents, and the list cannot drift when models are added.
-That is the whole benefit, and it is narrow: discovery scans only the assemblies you pass,
-includes every annotated type in them, and needs reflection metadata that trimmed applications
-may not preserve. When an assembly mixes several migration sets, or the set is small, pass the
-types explicitly instead — the dotnet tool's factory always does. The
+The discovery scope contract lives in Core `EntityMetadataModels.Discover` and `MigrationModels.Discover`
+delegates to it, so migration discovery and Core metadata initialization agree on the same set. It
+scans only the assemblies you pass and needs reflection metadata that trimmed applications may not
+preserve. When an assembly mixes several migration sets, or the set is small, pass the types
+explicitly instead — the factory example above does. The
 [snippet below](#discover-models-from-an-assembly-optional)
 shows the call.
 
@@ -734,9 +735,30 @@ var next = SqliteMigrationHistory.Generate(
     applicationMappingOptions, migrationDirectory, snapshotDirectory, false, models);
 ```
 
-Discovery includes closed, non-abstract classes and closed interfaces directly marked with
-`[Table]` or `[SqlTable]`, plus any types you list explicitly. It does not scan referenced
-assemblies or include unannotated types. When one assembly contains models from several migration
-sets, pass the types explicitly instead — and prefer an explicit list in trimmed applications,
-where assembly scanning may not see every type. For a complete console program skeleton, see
+`MigrationModels.Discover` delegates to Core `EntityMetadataModels.Discover`, so both return the same
+deduplicated scope: the types you list explicitly plus closed, non-abstract classes and closed
+interfaces in the supplied assemblies directly marked with `[Table]` or `[SqlTable]`. Open generic,
+abstract and unannotated types are skipped, referenced assemblies are not scanned, and discovery
+never reads the metadata cache. An explicitly listed POCO is included without a table attribute or
+registration, while an unannotated type in a scanned assembly never becomes a model automatically.
+The explicit design-time path is unchanged: `MigrationDesignTime(..., IReadOnlyList<Type> models, ...)`
+and a factory returning `CreateMigrationDesignTime()` keep accepting an explicit POCO list.
+
+Core also initializes metadata for the same scope without a query or database connection:
+
+```csharp
+using NextORM.Core;
+
+var metadata = EntityMetadataModels.Initialize(
+    [typeof(Order).Assembly],
+    typeof(ImportLog));
+```
+
+`Initialize` accepts the assembly scope with explicit types, a model-type list, an optional
+`MappingVariant`, or your `DataContextBuilder` (with an optional explicit variant). It resolves each
+selected type through the ordinary metadata paths, preserving existing published mappings (including
+fluent mappings), generated metadata and startup registrations, and publishes the result in the normal
+cache without extending its lifetime. Both discovery and reflective metadata building require
+preserved reflection metadata: in trimmed or Native AOT applications pass an explicit model list
+whose metadata is preserved. For a complete console program skeleton, see
 [Write your own generator program instead](#write-your-own-generator-program-instead).
