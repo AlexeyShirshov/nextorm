@@ -438,6 +438,31 @@ public class MySqlDialect : SqlDialectBase
     /// <inheritdoc/>
     public override string MakeColumnReference(string name) => Escape(name);
 
+    /// <summary>Renders the MySQL column store type for a mapped property, unwrapping 
+    /// <c>Nullable&lt;T&gt;</c> and enums. This closed map is the single DDL storage-type definition
+    /// for the provider; migration generators delegate here instead of keeping their own copy.</summary>
+    /// <param name="type">The provider (storage) CLR type of the column.</param>
+    /// <returns>The DDL column type name, without nullability decoration.</returns>
+    public override string MakeColumnType(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type.IsEnum)
+            type = Enum.GetUnderlyingType(type);
+        if (type == typeof(byte[])) return "longblob";
+        if (type == typeof(bool)) return "tinyint(1)";
+        if (type == typeof(short) || type == typeof(byte) || type == typeof(sbyte)) return "smallint";
+        if (type == typeof(int) || type == typeof(ushort)) return "int";
+        if (type == typeof(long) || type == typeof(uint)) return "bigint";
+        if (type == typeof(float)) return "float";
+        if (type == typeof(double)) return "double";
+        if (type == typeof(decimal)) return "decimal(65,30)";
+        if (type == typeof(string) || type == typeof(char)) return "text";
+        if (type == typeof(DateOnly)) return "date";
+        if (type == typeof(TimeOnly)) return "time(6)";
+        if (type == typeof(DateTime)) return "datetime(6)";
+        throw new NotSupportedException($"MySQL Initial has no storage mapping for provider type '{type}'.");
+    }
+
     // MySQL's CAST target has its own type names (there is no cast(... as bigint/integer)); the CLR
     // numeric types map onto the signed/unsigned integer targets instead.
     /// <inheritdoc/>
@@ -450,7 +475,7 @@ public class MySqlDialect : SqlDialectBase
         _ when type == typeof(uint) => "bigint",
         _ when type == typeof(float) => "float",
         _ when type == typeof(double) => "double",
-        _ when type == typeof(decimal) => "decimal",
+        _ when type == typeof(decimal) => "decimal(65,30)",
         _ when type == typeof(string) => "char",
         _ when type == typeof(bool) => "signed",
         _ when type == typeof(DateTime) => "datetime",

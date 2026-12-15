@@ -70,7 +70,7 @@ public class T232VariantV05Tests
         var sql = SqlOf(ctx, typed.Where(x => x.Q1 > 0).Select(x => new { x.Category, x.Q1 }));
 
         sql.Should().Contain("from t232_sales_tvf() as [t1] pivot (sum(margin) for quarter in ([1])) as [t2]");
-        sql.Should().Contain("where (t3.[Q1] > cast(0 as decimal(38, 10)))");
+        sql.Should().Contain("where (t3.[Q1] > cast(0 as decimal(38,18)))");
     }
 }
 

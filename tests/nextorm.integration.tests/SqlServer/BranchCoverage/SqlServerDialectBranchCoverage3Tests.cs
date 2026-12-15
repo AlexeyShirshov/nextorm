@@ -361,7 +361,7 @@ public sealed class SqlServerDialectBranchCoverage3Tests : ProviderTestSuite
     /// <summary>
     /// One case per SQL Server renderer/conversion arm: the numeric <c>Convert.ToXxx</c> casts
     /// (<c>MakeTypeName</c>: <c>tinyint</c>, <c>smallint</c>, <c>bigint</c>, <c>real</c>,
-    /// <c>decimal(38, 10)</c>) plus the <c>patindex</c>, <c>soundex</c>, two-argument <c>format</c>
+    /// <c>decimal(38,18)</c>) plus the <c>patindex</c>, <c>soundex</c>, two-argument <c>format</c>
     /// and <c>string_escape</c> arms of <c>SqlServerSpecificFunctions.Render</c>.
     /// </summary>
     [Theory]

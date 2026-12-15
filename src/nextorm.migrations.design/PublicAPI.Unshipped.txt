@@ -1,0 +1,35 @@
+#nullable enable
+NextORM.Core.IMigrationDesignTimeFactory
+NextORM.Core.MigrationBucketMode
+NextORM.Core.MigrationBucketMode.MixedUpgrade = 2 -> NextORM.Core.MigrationBucketMode
+NextORM.Core.MigrationBucketMode.SharedInitial = 1 -> NextORM.Core.MigrationBucketMode
+NextORM.Core.MigrationBucketMode.Variant = 0 -> NextORM.Core.MigrationBucketMode
+NextORM.Core.MigrationBucketSettings
+NextORM.Core.MigrationBucketSettings.BucketId.get -> int
+NextORM.Core.MigrationBucketSettings.GlobalMigrationDirectory.get -> string?
+NextORM.Core.MigrationBucketSettings.MigrationBucketSettings(NextORM.Core.MigrationBucketMode mode, int bucketId, string? globalMigrationDirectory = null) -> void
+NextORM.Core.MigrationBucketSettings.Mode.get -> NextORM.Core.MigrationBucketMode
+NextORM.Core.MigrationToolSettings.Bucket.get -> NextORM.Core.MigrationBucketSettings?
+NextORM.Core.MigrationToolSettings.Bucket.init -> void
+NextORM.Core.IMigrationDesignTimeFactory.CreateMigrationDesignTime() -> NextORM.Core.MigrationDesignTime!
+NextORM.Core.MigrationModels
+NextORM.Core.MigrationDesignTime
+NextORM.Core.MigrationDesignTime.MigrationDesignTime(NextORM.Core.DataContextBuilder! options, System.Collections.Generic.IReadOnlyList<System.Type!>! models, NextORM.Core.MigrationToolSettings! settings) -> void
+NextORM.Core.MigrationDesignTime.Models.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+NextORM.Core.MigrationDesignTime.Options.get -> NextORM.Core.DataContextBuilder!
+NextORM.Core.MigrationDesignTime.Settings.get -> NextORM.Core.MigrationToolSettings!
+NextORM.Core.MigrationProviderKind
+NextORM.Core.MigrationProviderKind.ClickHouse = 5 -> NextORM.Core.MigrationProviderKind
+NextORM.Core.MigrationProviderKind.MariaDb = 4 -> NextORM.Core.MigrationProviderKind
+NextORM.Core.MigrationProviderKind.MySql = 3 -> NextORM.Core.MigrationProviderKind
+NextORM.Core.MigrationProviderKind.Postgres = 1 -> NextORM.Core.MigrationProviderKind
+NextORM.Core.MigrationProviderKind.SqlServer = 2 -> NextORM.Core.MigrationProviderKind
+NextORM.Core.MigrationProviderKind.Sqlite = 0 -> NextORM.Core.MigrationProviderKind
+NextORM.Core.MigrationToolSettings
+NextORM.Core.MigrationToolSettings.MigrationDirectory.get -> string!
+NextORM.Core.MigrationToolSettings.MigrationToolSettings(NextORM.Core.MigrationProviderKind provider, string! migrationDirectory, string! snapshotDirectory, bool removeObjects = false) -> void
+NextORM.Core.MigrationToolSettings.Provider.get -> NextORM.Core.MigrationProviderKind
+NextORM.Core.MigrationToolSettings.RemoveObjects.get -> bool
+NextORM.Core.MigrationToolSettings.SnapshotDirectory.get -> string!
+
+static NextORM.Core.MigrationModels.Discover(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, params System.Type![]! explicitModels) -> System.Type![]!

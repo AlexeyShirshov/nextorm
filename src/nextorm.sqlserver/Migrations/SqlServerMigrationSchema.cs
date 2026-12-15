@@ -6,6 +6,8 @@ namespace NextORM.SqlServer;
 
 internal static class SqlServerMigrationSchema
 {
+    private static readonly SqlServerDialect Dialect = SqlServerDialect.Instance;
+
     internal static MigrationTable Project(Type type, DataContextBuilder options, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -70,7 +72,7 @@ internal static class SqlServerMigrationSchema
             throw new NotSupportedException("SQL Server Initial requires identifiers without control characters.");
         if (name.Length > 128)
             throw new NotSupportedException("SQL Server migration identifiers cannot exceed 128 UTF-16 units.");
-        return "[" + name.Replace("]", "]]", StringComparison.Ordinal) + "]";
+        return Dialect.QuoteIdentifier(name);
     }
 
     // Snapshot types are also emitted into DDL. Accept only the canonical decimal(p,s) spelling.
@@ -102,28 +104,7 @@ internal static class SqlServerMigrationSchema
         return true;
     }
 
-    private static string StorageType(Type type)
-    {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsEnum)
-            type = Enum.GetUnderlyingType(type);
-        if (type == typeof(byte[])) return "varbinary(max)";
-        if (type == typeof(bool)) return "bit";
-        if (type == typeof(byte)) return "tinyint";
-        if (type == typeof(short) || type == typeof(sbyte)) return "smallint";
-        if (type == typeof(int) || type == typeof(ushort)) return "int";
-        if (type == typeof(long) || type == typeof(uint)) return "bigint";
-        if (type == typeof(float)) return "real";
-        if (type == typeof(double)) return "float";
-        if (type == typeof(decimal)) return "decimal(38,18)";
-        if (type == typeof(string) || type == typeof(char)) return "nvarchar(max)";
-        if (type == typeof(Guid)) return "uniqueidentifier";
-        if (type == typeof(DateOnly)) return "date";
-        if (type == typeof(TimeOnly) || type == typeof(TimeSpan)) return "time(7)";
-        if (type == typeof(DateTime)) return "datetime2(7)";
-        if (type == typeof(DateTimeOffset)) return "datetimeoffset(7)";
-        throw new NotSupportedException($"SQL Server Initial has no storage mapping for provider type '{type}'.");
-    }
+    private static string StorageType(Type type) => Dialect.MakeColumnType(type);
 }
 
 internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns);

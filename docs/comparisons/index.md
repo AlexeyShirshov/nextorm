@@ -112,7 +112,9 @@ features and provider limits:
 - **Provider breadth**: fewer providers than linq2db and EF Core (no Oracle, Firebird, DB2, SAP HANA,
   Informix, Sybase or SQL CE).
 
-Nextorm doesn't provide change tracking or migrations. Database-first code
+Nextorm doesn't provide change tracking or a migration runner. It generates
+[schema migrations from C# models](../migrations/index.md) offline as goose SQL files with
+snapshots, and you review and apply them with goose. Database-first code
 generation is available through a separate tool. See [Database-first workflows](capabilities.md#database-first-workflows)
 for the supported inputs and generated code. For runtime boundaries, see
 [Limitations and out-of-scope features](../advanced/limitations.md).
@@ -135,5 +137,5 @@ workload.
 Within the verified NativeAOT surface, Nextorm requires only `PublishAot=true`; EF Core requires a
 compiled model and query precompilation, while Dapper requires the `Dapper.AOT` package and an
 interceptor opt-in. Dapper remains the lightest option for hand-written SQL with object mapping.
-Choose EF Core if your application needs change tracking or integrated migrations. For an existing
+Choose EF Core if your application needs change tracking or ORM-applied migrations. For an existing
 schema, compare which providers and database objects each scaffolder can turn into C#.

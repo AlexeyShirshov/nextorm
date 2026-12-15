@@ -1357,7 +1357,7 @@ namespace NextORM.Core;
         ///   </item>
         ///   <item>
         ///     <description>
-        ///       <c>decimal</c> to <c>decimal(38,10)</c>, <c>bool</c> to <c>bit</c>, and
+        ///       <c>decimal</c> to <c>decimal(38,18)</c>, <c>bool</c> to <c>bit</c>, and
         ///       <see cref="Guid"/> to <c>uniqueidentifier</c>.
         ///     </description>
         ///   </item>

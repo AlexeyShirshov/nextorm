@@ -5,6 +5,8 @@ namespace NextORM.ClickHouse;
 
 internal static class ClickHouseMigrationSchema
 {
+    private static readonly ClickHouseDialect Dialect = ClickHouseDialect.Instance;
+
     internal static MigrationTable Project(Type type, DataContextBuilder options, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -60,32 +62,10 @@ internal static class ClickHouseMigrationSchema
             throw new NotSupportedException("ClickHouse Initial requires identifiers without control characters.");
         if (name.Length > 128)
             throw new NotSupportedException("ClickHouse migration identifiers cannot exceed 128 UTF-16 units.");
-        return "`" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("`", "\\`", StringComparison.Ordinal) + "`";
+        return Dialect.QuoteIdentifier(name);
     }
 
-    private static string StorageType(Type type)
-    {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsEnum)
-            type = Enum.GetUnderlyingType(type);
-        if (type == typeof(sbyte)) return "Int8";
-        if (type == typeof(byte)) return "UInt8";
-        if (type == typeof(short)) return "Int16";
-        if (type == typeof(ushort)) return "UInt16";
-        if (type == typeof(int)) return "Int32";
-        if (type == typeof(uint)) return "UInt32";
-        if (type == typeof(long)) return "Int64";
-        if (type == typeof(ulong)) return "UInt64";
-        if (type == typeof(bool)) return "Bool";
-        if (type == typeof(float)) return "Float32";
-        if (type == typeof(double)) return "Float64";
-        if (type == typeof(decimal)) return "Decimal(38,10)";
-        if (type == typeof(string)) return "String";
-        if (type == typeof(Guid)) return "UUID";
-        if (type == typeof(DateOnly)) return "Date32";
-        if (type == typeof(DateTime)) return "DateTime64(7)";
-        throw new NotSupportedException($"ClickHouse Initial has no storage mapping for provider type '{type}'.");
-    }
+    private static string StorageType(Type type) => Dialect.MakeColumnType(type);
 }
 
 internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns);
