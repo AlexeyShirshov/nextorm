@@ -62,6 +62,10 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 11.0.x
+      # Same exclusion as the Build & test job: the Windows-only LINQPad projects cannot build
+      # their net10.0-windows apphost on this Linux runner (MSB3030) and never run here anyway.
+      - name: Exclude Windows-only LINQPad projects from Linux solution
+        run: dotnet sln nextorm.slnx remove src/nextorm.linqpad/nextorm.linqpad.csproj tests/nextorm.linqpad.tests/nextorm.linqpad.tests.csproj
       - name: Run unit and integration tests
         run: |
           # Match the Build & test selection. The two integration modules share databases.
