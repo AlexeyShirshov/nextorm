@@ -22,15 +22,15 @@ namespace NextORM.LINQPad;
 /// database schema (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB or ClickHouse, per the
 /// connection's provider choice), compiles a typed context (one entity interface and one
 /// <c>EntityBuilder&lt;T&gt;</c> property per table) to the host-requested assembly path, and
-/// returns the Schema Explorer items built from the same schema. The driver entry name keeps
-/// its historical wording; the provider is chosen in the connection dialog.
+/// returns the Schema Explorer items built from the same schema. The provider is chosen in
+/// the connection dialog, so the driver name carries no provider.
 /// </summary>
 public sealed class NextormDynamicDriver : DynamicDataContextDriver
 {
     private const string Mode = "dynamic";
 
     /// <inheritdoc />
-    public override string Name => "Nextorm (dynamic, SQLite)";
+    public override string Name => "Nextorm (dynamic)";
 
     /// <inheritdoc />
     public override string Author => "Alexey Shirshov";

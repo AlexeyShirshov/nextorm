@@ -57,10 +57,10 @@ Not verified, and therefore not claimed as supported:
 
 | Configuration | Status |
 |---|---|
-| .NET 10 runtime | Not run — no worker-load evidence on this driver |
-| Other LINQPad versions, other .NET runtimes, macOS/Linux hosts | Not verified |
+| .NET 10 runtime | The package ships a `net10.0-windows` asset for LINQPad query runtimes on .NET 10, and the driver-path tests run on both TFMs; in-host verification on .NET 10 is still pending, so only the .NET 11.0.1 rows above are claimed as verified |
+| Other LINQPad versions and other .NET runtimes | Not verified |
 | Other providers (for example Valkey) | Not a relational provider: it offers no tables/columns/foreign-key contract, so it is outside this driver's scope; any unsupported provider value is rejected with a clear error |
-| Installation from nuget.org | The package is not published to nuget.org as part of this increment; install the locally built package as described below |
+| macOS and Linux hosts | Not supported by this package: LINQPad on macOS renders connection dialogs written in WPF (via XPF) and this package's lib folders carry the `-windows` suffix, so the driver does not appear there; LINQPad has no Linux edition |
 
 ### Why weren't the other providers supported before?
 
@@ -73,29 +73,27 @@ providers and verifies each one live in both modes (the matrix above); an
 unverified configuration is still not claimed, which is not the same as
 incompatible.
 
-The verified driver package is `Nextorm.LINQPad` 1.0.11, built from
+The verified driver build is `Nextorm.LINQPad` built from
 `src/nextorm.linqpad` in this repository.
 
 ## Install the driver
 
-Build the package from the repository root:
+From nuget.org, in LINQPad:
+
+1. Open LINQPad's driver installer (**More drivers…** on the connections pane), select **Show all drivers**, and search for **Nextorm.LINQPad**.
+2. Install **Nextorm.LINQPad**.
+
+The package ships `net10.0-windows` and `net11.0-windows` assets, so it installs into LINQPad query runtimes on .NET 10 and .NET 11. LINQPad now lists two drivers: **Nextorm (dynamic)** and **Nextorm (static)**.
+
+To install a locally built package instead, pack from the repository root and add the output folder as a NuGet source in LINQPad's **NuGet Settings**:
 
 ```powershell
 dotnet pack src/nextorm.linqpad/nextorm.linqpad.csproj -c Release -o $env:TEMP\nextorm-linqpad-feed
 ```
 
-Then install it into LINQPad:
-
-1. Open LINQPad's driver installer (**More drivers…** on the connections pane).
-2. In **NuGet Settings**, add the output folder above as a package source.
-3. Install **Nextorm.LINQPad** from that source.
-
-LINQPad now lists two drivers: **Nextorm (dynamic, SQLite)** and
-**Nextorm (static, SQLite)**.
-
 ## Dynamic mode: configure a database
 
-Add a connection and choose **Nextorm (dynamic, SQLite)**. The connection
+Add a connection and choose **Nextorm (dynamic)**. The connection
 dialog collects:
 
 | Field | Meaning |
@@ -142,7 +140,7 @@ public class MyDb(string connectionString) : IDisposable
 ```
 
 Only load assemblies you trust: your context code runs inside the LINQPad
-query worker. Then add a connection and choose **Nextorm (static, SQLite)**:
+query worker. Then add a connection and choose **Nextorm (static)**:
 
 1. Select your context assembly and its type name in LINQPad's connection
    dialog.
@@ -251,8 +249,9 @@ connection, and run the same query file — the expected lines are identical.
 ## Limitations
 
 - **Verified scope is the matrix.** Only the matrix rows above are claimed
-  as supported. .NET 10 and other hosts/runtimes are unverified —
-  unverified does not mean incompatible.
+  as supported. The `net10.0-windows` asset is packaged, but in-host
+  verification on a .NET 10 runtime is pending; other hosts/runtimes are
+  unverified — unverified does not mean incompatible.
 - **Read-only access is yours to configure.** SQLite enforces its access
   mode in the dialog. For the server providers every connection-string
   option is preserved as written, so a provider-supported read-only option

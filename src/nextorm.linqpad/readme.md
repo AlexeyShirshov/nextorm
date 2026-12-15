@@ -34,7 +34,7 @@ Customers.Where(c => c.Name.Contains("a"))
 
 ## Requirements
 
-- Windows LINQPad 9 on .NET 11 (the verified host/runtime for this increment).
+- Windows LINQPad 9 with queries on .NET 10 or .NET 11 (verified in-host on .NET 11).
 - A real database: a SQLite file chosen in the connection dialog, or a server
   (PostgreSQL, SQL Server, MySQL, MariaDB, ClickHouse) reached with its full
   connection string.

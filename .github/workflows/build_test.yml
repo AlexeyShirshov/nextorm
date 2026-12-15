@@ -358,6 +358,7 @@ jobs:
             src/nextorm.mysql/nextorm.mysql.csproj \
             src/nextorm.mariadb/nextorm.mariadb.csproj \
             src/nextorm.clickhouse/nextorm.clickhouse.csproj \
+            src/nextorm.linqpad/nextorm.linqpad.csproj \
             src/nextorm.extensions/nextorm.extensions.csproj \
             src/nextorm.entityframeworkcore/nextorm.entityframeworkcore.csproj \
             src/nextorm.edm/nextorm.edm.csproj \

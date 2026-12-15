@@ -8,18 +8,12 @@ and the static context mode, without writing a separate application.
 
 - Windows x64 with LINQPad **9.12.5** (the verified host for this demo) running
   queries on **.NET 11.0.1**.
-- The `Nextorm.LINQPad` driver installed in LINQPad as a third-party driver.
-  The package is built from this repository — it is not published to nuget.org
-  as part of this increment:
-
-  ```powershell
-  dotnet pack src/nextorm.linqpad/nextorm.linqpad.csproj -c Release -o $env:TEMP\nextorm-linqpad-feed
-  ```
-
-  Then, in LINQPad, open the driver installer (**More drivers…**), add the
-  folder above as a NuGet source in **NuGet Settings**, and install
-  **Nextorm.LINQPad**. Two drivers appear: `Nextorm (dynamic, SQLite)` and
-  `Nextorm (static, SQLite)`.
+- The `Nextorm.LINQPad` driver installed in LINQPad as a third-party driver:
+  open the driver installer (**More drivers…**), select **Show all drivers**,
+  search for **Nextorm.LINQPad**, and install it. Two drivers appear:
+  `Nextorm (dynamic)` and `Nextorm (static)`. (Building the package from
+  this repository and adding the output folder as a local NuGet source in
+  **NuGet Settings** works the same way.)
 
 ## Files
 
@@ -37,7 +31,7 @@ query only reads.
 
 ## Dynamic mode
 
-1. Add a connection in LINQPad and choose **Nextorm (dynamic, SQLite)**.
+1. Add a connection in LINQPad and choose **Nextorm (dynamic)**.
 2. In the connection dialog, browse to `nextorm-demo.db`, keep the default
    access mode (`ReadWrite` — open existing database), and click
    **Test connection**, then **OK**.
@@ -66,7 +60,7 @@ query only reads.
    dotnet build examples/nextorm.examples.linqpad/static-context/StaticDemoContext.csproj -c Release
    ```
 
-2. Add a connection in LINQPad and choose **Nextorm (static, SQLite)**. In the
+2. Add a connection in LINQPad and choose **Nextorm (static)**. In the
    connection dialog, select the built `StaticDemoContext.dll` (under
    `static-context/bin/windows/Release/net11.0-windows/`) and the type
    `NextormLinqPadDemo.StaticDemoContext`, then set the same SQLite database

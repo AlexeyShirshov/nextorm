@@ -1,10 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- The product project targets net11.0-windows (WinForms connection dialog), so the test
-         project must target the matching Windows TFM to reference it. -->
-    <TargetFramework>net11.0-windows</TargetFramework>
+    <!-- The product project multi-targets the Windows desktop TFMs (WinForms connection
+         dialog), so the test project targets the same TFMs to reference it and to exercise
+         the driver on both supported LINQPad query runtimes (.NET 10 and .NET 11). -->
+    <!-- Clear the singular host TFM from tests/Directory.Build.props so dispatch uses the plural list. -->
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net10.0-windows;net11.0-windows</TargetFrameworks>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- Allows building (not running) these Windows-targeted tests from a non-Windows host. -->
+    <EnableWindowsTargeting Condition="'$(OS)' != 'Windows_NT'">true</EnableWindowsTargeting>
   </PropertyGroup>
 
   <ItemGroup>

@@ -17,7 +17,7 @@ public sealed class NextormStaticDriver : StaticDataContextDriver
     private const string Mode = "static";
 
     /// <inheritdoc />
-    public override string Name => "Nextorm (static, SQLite)";
+    public override string Name => "Nextorm (static)";
 
     /// <inheritdoc />
     public override string Author => "Alexey Shirshov";

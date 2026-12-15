@@ -1,12 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- The driver runs inside the LINQPad host process on its scoped Windows/.NET 11 host and
-         shows a Windows Forms connection dialog, so it targets the Windows desktop TFM instead
-         of the multi-targeted consumer TFMs inherited from src/Directory.Build.props. -->
-    <TargetFrameworks></TargetFrameworks>
-    <TargetFramework>net11.0-windows</TargetFramework>
+    <!-- The driver runs inside the LINQPad host process and shows a Windows Forms connection
+         dialog, so it targets the Windows desktop versions of the supported consumer TFMs
+         (NextormSupportedTargetFrameworks in the root Directory.Build.props). A driver built
+         for a lower runtime also loads in a higher LINQPad runtime, but not the reverse, so
+         both assets are shipped for LINQPad query runtimes on .NET 10 and .NET 11; runtimes
+         below .NET 10 are out of scope because the provider packages ship no assets there. -->
+    <TargetFrameworks>net10.0-windows;net11.0-windows</TargetFrameworks>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- Allows building/packing this Windows-targeted driver from the Linux publish job. -->
+    <EnableWindowsTargeting Condition="'$(OS)' != 'Windows_NT'">true</EnableWindowsTargeting>
     <PackageId>Nextorm.LINQPad</PackageId>
     <AssemblyName>Nextorm.LINQPad</AssemblyName>
     <Title>Nextorm LINQPad data context driver</Title>
