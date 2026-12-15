@@ -1,8 +1,9 @@
 # D560 — PDCA process defects (#560 campaign)
 
 One file per campaign per repo rule (AGENTS.md §PDCA: process defects get their own spec).
-Source: Step 1 ACT retrospective (`.pdca/issue-560-correlated/rv1/retrospective-s01-r2.md`)
-and Step 2 ACT retrospective (`.pdca/issue-560-correlated/rv1/attempts/s02-n1/retrospective-s02-r1.md`),
+Source: Step 1 ACT retrospective (`.pdca/issue-560-correlated/rv1/retrospective-s01-r2.md`),
+Step 2 ACT retrospective (`.pdca/issue-560-correlated/rv1/attempts/s02-n1/retrospective-s02-r1.md`),
+and Step 3 ACT retrospective (`.pdca/issue-560-correlated/rv1/attempts/s03-n1/retrospective-s03-r1.md`),
 recorded verbatim in the campaign status. Status `#### Defect history` carries keys + link here only.
 
 ## D560-INC-01 — incomplete contract handoff at bootstrap
@@ -69,6 +70,22 @@ recorded verbatim in the campaign status. Status `#### Defect history` carries k
 - Evidence: attempts/s02-n1/run_streamed.py; s02-live-server-parity-rg2.py (--env-file, streamed sanitized receipts, EXPECTED inventory); s02-rg2-inmem-binding.md (feed→cache→loaded sha256 chain, arms distinct); CHECK recheck + acceptance texts.
 - Prevention: evidence readiness before first packet — streaming capture with tree watchdog, credentials never in argv (env-file/env only, scanned logs), explicit expected sets with success/failure/parity counted separately, package/binary identity bound per arm; baseline-compare any ambiguous failure before attributing it to the candidate.
 
+## D560-INC-08 — retry dispatch contradicts persisted state (Step 3 recurrence of D560-INC-05)
+
+- Symptom: the Step 3 opening transport retry claimed the prior executor "errored on host tool_choice before any write; status still Step 2 CLOSED, Step 3 not opened, no counters consumed" and instructed the retry to open Step 3 as first writer. Persisted state refuted it: Step 3 was already open (2026-12-15T12:54:53Z, N=3 r=1 n=1/3) with the candidate implemented and s03-n1 evidence (investigation, probes, inner-loop logs).
+- Root cause: host tool_choice fault killed the predecessor turn; the retry dispatch was composed from the intended (empty) predecessor state, not from a read-back of persisted checkpoint/status. Whether the fault cause is host-side remains unknown (retrospective: "host-fault cause unknown"). Literal follow of the retry risked a duplicate opening / drift; none occurred because the executor reconciled first.
+- Effect on attempts/cycles: none consumed (executor re-anchored on the persisted checkpoint, continued the same open step, counters unchanged, no re-implementation); risk was double-opening Step 3 or discarding valid in-flight candidate/evidence.
+- Evidence: status Step 3 `#### DO result` transport-retry Notice (2026-12-15T13:05:01Z) and progress-log retry line; checkpoint Step 3 opening entry (12:54:53Z); retrospective-s03-r1.md (retry entry).
+- Prevention: a failed dispatch means unknown write state, not confirmed no-write — read the checkpoint/status/git state back first, then open-or-resume exactly as recorded (never rollback-from-fault, never reopen/renumber an open step); distinguish "unknown" from "confirmed no-write" in every retry dispatch.
+
+## D560-INC-09 — condensed CHECK text labelled verbatim (Step 3 recurrence of D560-INC-06)
+
+- Symptom: the Step 3 CHECK accepted report reached the executor as a condensed summary (check-s03-accepted.md:1–2), while the status CHECK record and handoff processing labelled the persisted text "verbatim" (status CHECK-record entry + handoff brief references). The summary omits bases/assessment/limits present in a complete CHECK return; the file is not the raw record. The accepted result itself survived intact (criteria matrix, counts, finding disposition all present in the summary).
+- Root cause: same transport path as D560-INC-01/06 — a condensed text travelled where the exact return (or exact reference to a persisted artefact) should; the "verbatim" label was attached without verifying byte-identity against a persisted raw return. The condensation point in the chain is unknown (retrospective: "condensation point unknown").
+- Effect on attempts/cycles: none on the verdict (CHECK accepted on the summary's complete criteria/counts/finding content; ACT recorded the disposition with the label corrected in the ACT record); the evidence record cannot prove byte-identity with CHECK's raw return.
+- Evidence: `.pdca/issue-560-correlated/rv1/attempts/s03-n1/check-s03-accepted.md:1–2` (persisted forwarded text as received); status Step 3 `#### CHECK record` + `#### ACT record` (verbatim claim + correction); retrospective-s03-r1.md (transport entry).
+- Prevention: preserve the exact CHECK return separately from any summary (persist raw return or exact reference before forwarding); label summaries as summaries, never "verbatim"; if the exact return is unrecoverable, record it as a missing source — never reconstruct or upgrade a summary's label.
+
 ## Closure-blocker note (missing sources)
 
-Complete canonical r1 PLAN and r1 CHECK reports remain absent from executor evidence (transport gap, D560-INC-01). This does not block Step 1 or Step 2 ACT closure (acceptance rests on r2 contract + preserved evidence), but the r1 restore stays open until the driver forwards exact originals or references. Never reconstruct. (Step 2 ACT retrospective source: `.pdca/issue-560-correlated/rv1/attempts/s02-n1/retrospective-s02-r1.md`.)
+Complete canonical r1 PLAN and r1 CHECK reports remain absent from executor evidence (transport gap, D560-INC-01). This does not block Step 1, Step 2 or Step 3 ACT closure (acceptance rests on r2 contract + preserved evidence), but the r1 restore stays open until the driver forwards exact originals or references. Never reconstruct. (Step 3 ACT retrospective source: `.pdca/issue-560-correlated/rv1/attempts/s03-n1/retrospective-s03-r1.md`; Step 2 source: `.pdca/issue-560-correlated/rv1/attempts/s02-n1/retrospective-s02-r1.md`.)
