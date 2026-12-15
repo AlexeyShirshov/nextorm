@@ -1,4 +1,16 @@
 - name: Overview
   href: index.md
+- name: Quick start
+  href: quickstart.md
+- name: Daily development
+  href: daily.md
+- name: Existing databases
+  href: existing.md
 - name: Advanced migration scenarios
   href: model-migrations.md
+- name: Team workflow and CI/CD
+  href: deployment.md
+- name: Providers and sharding
+  href: providers.md
+- name: Troubleshooting
+  href: reference.md
