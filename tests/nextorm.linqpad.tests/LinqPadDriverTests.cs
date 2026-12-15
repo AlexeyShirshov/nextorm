@@ -71,11 +71,12 @@ public sealed class LinqPadDriverTests : IDisposable
         config.Should().NotBeNull();
         config!.DatabaseFile.Should().Be(_dbPath);
 
-        // Step 5: PostgreSQL became a supported provider, so the unsupported-provider
-        // example is now MySQL; the rejection intent is unchanged.
+        // The multi-provider extension: MySQL (and SQL Server, MariaDB, ClickHouse) became
+        // supported providers, so the unsupported-provider example is now valkey — the
+        // non-relational provider the scope excludes; the rejection intent is unchanged.
         var act = () => NextormConnectionConfig.TryParse(
-            new XElement("DriverData", new XElement("Provider", "mysql")), null, null);
-        act.Should().Throw<InvalidOperationException>().WithMessage("*mysql*not supported*");
+            new XElement("DriverData", new XElement("Provider", "valkey")), null, null);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*valkey*not supported*");
 
         NextormConnectionConfig.TryParse(new XElement("DriverData"), null, null).Should().BeNull();
     }

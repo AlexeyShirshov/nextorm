@@ -1,10 +1,17 @@
 using System.Data;
 using System.Reflection;
+using ClickHouse.Driver.ADO;
 using LINQPad.Extensibility.DataContext;
+using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
+using MySqlConnector;
+using NextORM.ClickHouse;
 using NextORM.Core;
+using NextORM.MariaDb;
+using NextORM.MySql;
 using NextORM.Postgres;
 using NextORM.Sqlite;
+using NextORM.SqlServer;
 using Npgsql;
 
 namespace NextORM.LINQPad;
@@ -12,9 +19,11 @@ namespace NextORM.LINQPad;
 /// <summary>
 /// Dynamic LINQPad driver for Nextorm. LINQPad calls
 /// <see cref="GetSchemaAndBuildAssembly"/> in its driver process; the driver reads the configured
-/// SQLite schema, compiles a typed context (one entity interface and one
+/// database schema (SQLite, PostgreSQL, SQL Server, MySQL, MariaDB or ClickHouse, per the
+/// connection's provider choice), compiles a typed context (one entity interface and one
 /// <c>EntityBuilder&lt;T&gt;</c> property per table) to the host-requested assembly path, and
-/// returns the Schema Explorer items built from the same schema.
+/// returns the Schema Explorer items built from the same schema. The driver entry name keeps
+/// its historical wording; the provider is chosen in the connection dialog.
 /// </summary>
 public sealed class NextormDynamicDriver : DynamicDataContextDriver
 {
@@ -42,11 +51,9 @@ public sealed class NextormDynamicDriver : DynamicDataContextDriver
         IReadOnlyList<SqliteTableModel> tables;
         try
         {
-            tables = config.IsPostgres
-                ? PostgresSchemaReader.Read(config.ConnectionString, config.PostgresSchema)
-                : SqliteSchemaReader.Read(config.ConnectionString);
+            tables = NextormDriverSupport.ReadSchema(config);
         }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or NpgsqlException)
+        catch (Exception ex) when (NextormDriverSupport.IsProviderConnectionException(ex))
         {
             // Schema building is the connection phase for the dynamic driver: an
             // unreachable database must be distinguishable from a query failure.
@@ -58,22 +65,43 @@ public sealed class NextormDynamicDriver : DynamicDataContextDriver
         nameSpace = DynamicContextSourceGenerator.DefaultNamespace;
         typeName = DynamicContextSourceGenerator.ContextTypeName;
 
-        var source = DynamicContextSourceGenerator.Generate(tables, nameSpace, config.IsPostgres);
+        var source = DynamicContextSourceGenerator.Generate(tables, nameSpace, config.Provider);
         var outputPath = GetAssemblyPath(assemblyToBuild);
         var references = new List<string>(GetCoreFxReferenceAssemblies(cxInfo))
         {
             typeof(IDataContext).Assembly.Location,
             typeof(NextormSqliteContextFactory).Assembly.Location,
         };
-        if (config.IsPostgres)
+        switch (config.Provider)
         {
-            references.Add(typeof(PostgresDataContext).Assembly.Location);
-            references.Add(typeof(NpgsqlConnection).Assembly.Location);
-            references.Add(typeof(NextormPostgresContextFactory).Assembly.Location);
-        }
-        else
-        {
-            references.Add(typeof(SqliteDataContext).Assembly.Location);
+            case NextormConnectionConfig.PostgresProvider:
+                references.Add(typeof(PostgresDataContext).Assembly.Location);
+                references.Add(typeof(NpgsqlConnection).Assembly.Location);
+                references.Add(typeof(NextormPostgresContextFactory).Assembly.Location);
+                break;
+            case NextormConnectionConfig.SqlServerProvider:
+                references.Add(typeof(SqlServerDataContext).Assembly.Location);
+                references.Add(typeof(SqlConnection).Assembly.Location);
+                references.Add(typeof(NextormSqlServerContextFactory).Assembly.Location);
+                break;
+            case NextormConnectionConfig.MySqlProvider:
+                references.Add(typeof(MySqlDataContext).Assembly.Location);
+                references.Add(typeof(MySqlConnection).Assembly.Location);
+                references.Add(typeof(NextormMySqlContextFactory).Assembly.Location);
+                break;
+            case NextormConnectionConfig.MariaDbProvider:
+                references.Add(typeof(MariaDbDataContext).Assembly.Location);
+                references.Add(typeof(MySqlConnection).Assembly.Location);
+                references.Add(typeof(NextormMariaDbContextFactory).Assembly.Location);
+                break;
+            case NextormConnectionConfig.ClickHouseProvider:
+                references.Add(typeof(ClickHouseDataContext).Assembly.Location);
+                references.Add(typeof(ClickHouseConnection).Assembly.Location);
+                references.Add(typeof(NextormClickHouseContextFactory).Assembly.Location);
+                break;
+            default:
+                references.Add(typeof(SqliteDataContext).Assembly.Location);
+                break;
         }
 
         var result = CompileSource(new CompilationInput

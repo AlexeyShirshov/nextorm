@@ -1,9 +1,12 @@
 using System.Data.Common;
 using System.Reflection;
+using ClickHouse.Driver;
+using ClickHouse.Driver.ADO;
 using LINQPad.Extensibility.DataContext;
+using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
+using MySqlConnector;
 using NextORM.Core;
-using NextORM.Postgres;
 using Npgsql;
 
 namespace NextORM.LINQPad;
@@ -42,9 +45,9 @@ internal static class NextormDriverSupport
             var config = ReadConfig(cxInfo);
             return config is null
                 ? $"Nextorm ({mode}) — no database configured"
-                : config.IsPostgres
-                    ? $"Nextorm ({mode}, PostgreSQL) — {config.DatabaseFile}"
-                    : $"Nextorm ({mode}, SQLite) — {Path.GetFileName(config.DatabaseFile)}";
+                : config.Provider == NextormConnectionConfig.SqliteProvider
+                    ? $"Nextorm ({mode}, SQLite) — {Path.GetFileName(config.DatabaseFile)}"
+                    : $"Nextorm ({mode}, {config.ProviderDisplayName}) — {config.DatabaseFile}";
         }
         catch (Exception ex)
         {
@@ -67,8 +70,8 @@ internal static class NextormDriverSupport
         {
             var provider = ExtractQuotedToken(message);
             return provider is null
-                ? "unsupported provider (only 'sqlite' and 'postgres' are supported)"
-                : $"unsupported provider '{provider}' (only 'sqlite' and 'postgres' are supported)";
+                ? $"unsupported provider (only {NextormConnectionConfig.SupportedProvidersText} are supported)"
+                : $"unsupported provider '{provider}' (only {NextormConnectionConfig.SupportedProvidersText} are supported)";
         }
 
         if (message.Contains("ShowParameterValues", StringComparison.Ordinal))
@@ -84,7 +87,15 @@ internal static class NextormDriverSupport
             return "the connection string has no 'Database' entry";
 
         if (message.Contains("requires a connection string", StringComparison.Ordinal))
-            return "PostgreSQL requires a full connection string (a bare database name is not enough)";
+        {
+            foreach (var displayName in new[] { "PostgreSQL", "SQL Server", "MySQL", "MariaDB", "ClickHouse" })
+            {
+                if (message.Contains($"The {displayName} provider requires a connection string", StringComparison.Ordinal))
+                    return $"{displayName} requires a full connection string (a bare database name is not enough)";
+            }
+
+            return "the provider requires a full connection string (a bare database name is not enough)";
+        }
 
         if (message.Contains("unsupported", StringComparison.OrdinalIgnoreCase))
         {
@@ -144,20 +155,14 @@ internal static class NextormDriverSupport
     {
         try
         {
-            if (config.IsPostgres)
-            {
-                using var pgConnection = new NpgsqlConnection(config.ConnectionString);
-                pgConnection.Open();
-                using var pgCommand = pgConnection.CreateCommand();
-                pgCommand.CommandText = "SELECT 1";
-                pgCommand.ExecuteScalar();
-                return (true, "connection succeeded");
-            }
-
-            using var connection = new SqliteConnection(config.ConnectionString);
+            using var connection = CreateConnection(config);
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT count(*) FROM sqlite_master";
+            // SQLite has no SELECT 1 catalog guarantee issue either way; keep its
+            // historical probe. Every server provider answers SELECT 1.
+            command.CommandText = config.Provider == NextormConnectionConfig.SqliteProvider
+                ? "SELECT count(*) FROM sqlite_master"
+                : "SELECT 1";
             command.ExecuteScalar();
             return (true, "connection succeeded");
         }
@@ -168,12 +173,37 @@ internal static class NextormDriverSupport
     }
 
     internal static string DatabaseKind(NextormConnectionConfig config)
-        => config.IsPostgres ? "PostgreSQL database" : "SQLite database";
+        => $"{config.ProviderDisplayName} database";
 
     internal static string ConnectionAdvice(NextormConnectionConfig config)
-        => config.IsPostgres
-            ? "Check the PostgreSQL connection string in the connection dialog."
-            : "Check the file path and access mode in the connection dialog.";
+        => config.Provider == NextormConnectionConfig.SqliteProvider
+            ? "Check the file path and access mode in the connection dialog."
+            : $"Check the {config.ProviderDisplayName} connection string in the connection dialog.";
+
+    /// <summary>
+    /// Reads the configured database's schema with the provider's catalog reader — the
+    /// single dispatch both the dynamic driver's schema build and the static driver's
+    /// fallback schema use, so the two modes cannot drift apart per provider.
+    /// </summary>
+    internal static IReadOnlyList<SqliteTableModel> ReadSchema(NextormConnectionConfig config)
+        => config.Provider switch
+        {
+            NextormConnectionConfig.PostgresProvider => PostgresSchemaReader.Read(config.ConnectionString, config.Schema),
+            NextormConnectionConfig.SqlServerProvider => SqlServerSchemaReader.Read(config.ConnectionString, config.Schema),
+            NextormConnectionConfig.MySqlProvider => MySqlSchemaReader.Read(config.ConnectionString),
+            NextormConnectionConfig.MariaDbProvider => MySqlSchemaReader.Read(config.ConnectionString),
+            NextormConnectionConfig.ClickHouseProvider => ClickHouseSchemaReader.Read(config.ConnectionString),
+            _ => SqliteSchemaReader.Read(config.ConnectionString),
+        };
+
+    /// <summary>
+    /// True for the provider exceptions that mean "the configured database could not be
+    /// opened/read" (schema-building and connection-probe phase), as opposed to a query
+    /// that ran and failed. ClickHouse reports through its own exception type, which does
+    /// not derive from <see cref="DbException"/> on every driver version.
+    /// </summary>
+    internal static bool IsProviderConnectionException(Exception ex)
+        => ex is DbException or ClickHouseServerException;
 
     /// <summary>
     /// Builds the host-facing connection error. The original exception is NEVER
@@ -255,7 +285,7 @@ internal static class NextormDriverSupport
     /// distinct owned object. Both layers are disposed independently — a wrapper
     /// whose <c>Dispose</c> forgets its inner context (or throws) must not leave
     /// the Nextorm context's connection open. Nextorm disposal is idempotent, so
-    /// disposing both a disposing wrapper and its inner context is safe. SQLite
+    /// disposing both a disposing wrapper and its inner context is safe. Provider
     /// connection pools are cleared afterwards so no pooled handle keeps the
     /// database file alive after the context ends. Failures are logged in the
     /// structured allowlisted form and never escape teardown.
@@ -290,7 +320,7 @@ internal static class NextormDriverSupport
     }
 
     /// <summary>
-    /// Clears the SQLite connection pools (the host calls this when the user picks
+    /// Clears the provider connection pools (the host calls this when the user picks
     /// "Clear all connections" for the connection). Returns whether clearing ran.
     /// </summary>
     internal static bool ClearConnectionPools(string mode)
@@ -299,7 +329,9 @@ internal static class NextormDriverSupport
         {
             SqliteConnection.ClearAllPools();
             NpgsqlConnection.ClearAllPools();
-            Log($"ClearConnectionPools({mode}) cleared SQLite and PostgreSQL connection pools");
+            SqlConnection.ClearAllPools();
+            MySqlConnection.ClearAllPools();
+            Log($"ClearConnectionPools({mode}) cleared provider connection pools");
             return true;
         }
         catch (Exception ex)
@@ -383,6 +415,14 @@ internal static class NextormDriverSupport
         yield return "SQLitePCLRaw.provider.e_sqlite3.dll";
         yield return "nextorm.postgres.dll";
         yield return "Npgsql.dll";
+        yield return "nextorm.sqlserver.dll";
+        yield return "Microsoft.Data.SqlClient.dll";
+        yield return "nextorm.mysql.dll";
+        yield return "MySqlConnector.dll";
+        yield return "nextorm.mariadb.dll";
+        yield return "nextorm.clickhouse.dll";
+        yield return "ClickHouse.Driver.dll";
+        yield return "ClickHouse.Driver.Common.dll";
     }
 
     internal static IEnumerable<string> NamespacesToAdd()
@@ -390,24 +430,40 @@ internal static class NextormDriverSupport
         yield return "NextORM.Core";
         yield return "NextORM.Sqlite";
         yield return "NextORM.Postgres";
+        yield return "NextORM.SqlServer";
+        yield return "NextORM.MySql";
+        yield return "NextORM.MariaDb";
+        yield return "NextORM.ClickHouse";
         yield return "NextORM.LINQPad";
     }
 
     internal static DbConnection CreateDbConnection(IConnectionInfo cxInfo, string mode)
-    {
-        var config = RequireConfig(cxInfo, mode);
-        return config.IsPostgres
-            ? new NpgsqlConnection(config.ConnectionString)
-            : new SqliteConnection(config.ConnectionString);
-    }
+        => CreateConnection(RequireConfig(cxInfo, mode));
+
+    internal static DbConnection CreateConnection(NextormConnectionConfig config)
+        => config.Provider switch
+        {
+            NextormConnectionConfig.PostgresProvider => new NpgsqlConnection(config.ConnectionString),
+            NextormConnectionConfig.SqlServerProvider => new SqlConnection(config.ConnectionString),
+            NextormConnectionConfig.MySqlProvider => new MySqlConnection(config.ConnectionString),
+            NextormConnectionConfig.MariaDbProvider => new MySqlConnection(config.ConnectionString),
+            NextormConnectionConfig.ClickHouseProvider => new ClickHouseConnection(config.ConnectionString),
+            _ => new SqliteConnection(config.ConnectionString),
+        };
 
     internal static DbProviderFactory ProviderFactoryFor(IConnectionInfo cxInfo)
     {
         try
         {
-            return ReadConfig(cxInfo)?.IsPostgres == true
-                ? NpgsqlFactory.Instance
-                : SqliteFactory.Instance;
+            return ReadConfig(cxInfo)?.Provider switch
+            {
+                NextormConnectionConfig.PostgresProvider => NpgsqlFactory.Instance,
+                NextormConnectionConfig.SqlServerProvider => SqlClientFactory.Instance,
+                NextormConnectionConfig.MySqlProvider => MySqlConnectorFactory.Instance,
+                NextormConnectionConfig.MariaDbProvider => MySqlConnectorFactory.Instance,
+                NextormConnectionConfig.ClickHouseProvider => ClickHouseProviderFactory.Instance,
+                _ => SqliteFactory.Instance,
+            };
         }
         catch
         {
@@ -416,6 +472,19 @@ internal static class NextormDriverSupport
             // surface through the connection-phase paths instead.
             return SqliteFactory.Instance;
         }
+    }
+
+    /// <summary>
+    /// Minimal <see cref="DbProviderFactory"/> for ClickHouse connections: ClickHouse.Driver
+    /// ships no provider-factory singleton, so the host's factory-based connection creation
+    /// goes through this one-method factory.
+    /// </summary>
+    private sealed class ClickHouseProviderFactory : DbProviderFactory
+    {
+        internal static readonly ClickHouseProviderFactory Instance = new();
+
+        /// <inheritdoc />
+        public override DbConnection CreateConnection() => new ClickHouseConnection();
     }
 
     internal static List<ExplorerItem> BuildSchemaExplorer(IReadOnlyList<SqliteTableModel> tables)
@@ -531,12 +600,10 @@ internal static class NextormDriverSupport
             config = RequireConfig(cxInfo, mode);
             try
             {
-                var tables = config.IsPostgres
-                    ? PostgresSchemaReader.Read(config.ConnectionString, config.PostgresSchema)
-                    : SqliteSchemaReader.Read(config.ConnectionString);
+                var tables = ReadSchema(config);
                 return BuildSchemaExplorer(tables);
             }
-            catch (Exception ex) when (ex is SqliteException or NpgsqlException)
+            catch (Exception ex) when (IsProviderConnectionException(ex))
             {
                 // An unreachable database is a connection failure, not an empty
                 // schema: surface it as such instead of showing no tables.

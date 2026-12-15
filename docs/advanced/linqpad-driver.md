@@ -10,9 +10,9 @@ assemblies at runtime.
 
 The driver offers both context modes in one assembly:
 
-- **Dynamic** — the driver reads the configured database schema (SQLite for
-  the verified workflow below; see the matrix for the PostgreSQL status) and
-  generates a typed context (one entity interface and one
+- **Dynamic** — the driver reads the configured database schema (the provider
+  you choose in the connection dialog; see the matrix for which providers are
+  verified) and generates a typed context (one entity interface and one
   `EntityBuilder<T>` property per table); tables, columns and foreign-key
   relationships appear in Schema Explorer, and you drag a table property
   into your query.
@@ -22,24 +22,56 @@ The driver offers both context modes in one assembly:
 
 ## Compatibility matrix
 
-Support is claimed only for configurations that were verified end to end.
+Support is claimed only for configurations listed as verified below; the
+verification basis for each mode is stated under the matrix.
 Anything not listed as verified is **not claimed as supported** — that does
 not mean it is incompatible, only that no verified evidence covers it yet.
 
+Verification basis differs by mode. Dynamic rows were verified in
+LINQPad 9.12.5 x64 (LPRun9 on .NET 11) for the host entry point, context
+assembly build and query execution: the host built the typed context
+assembly through the driver's dynamic entry point and executed the queries
+in the host process; they are not claimed as end-to-end host verification. Static rows were verified through the
+driver's static entry points against real databases in an automated harness
+using the LINQPad 9.12.5 runtime assemblies (user-context selection,
+schema, queries and teardown observed there); the LINQPad GUI itself was
+not driven for static mode in this increment, so static rows are not
+claimed as end-to-end host verification.
+
 | Host | Runtime | Provider | Mode | Support |
 |---|---|---|---|---|
-| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | SQLite (real database file, in-process) | Dynamic | **Verified** |
-| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | SQLite (real database file, in-process) | Static | **Verified** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | SQLite (real database file, in-process) | Dynamic | **Verified (in-host)** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | SQLite (real database file, in-process) | Static | **Verified (driver-path)** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | PostgreSQL (real server) | Dynamic | **Verified (in-host)** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | PostgreSQL (real server) | Static | **Verified (driver-path)** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | SQL Server 2022 (real server) | Dynamic | **Verified (in-host)** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | SQL Server 2022 (real server) | Static | **Verified (driver-path)** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | MySQL 8.4 (real server) | Dynamic | **Verified (in-host)** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | MySQL 8.4 (real server) | Static | **Verified (driver-path)** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | MariaDB 11.4 (real server) | Dynamic | **Verified (in-host)** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | MariaDB 11.4 (real server) | Static | **Verified (driver-path)** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | ClickHouse 25.8 (real server) | Dynamic | **Verified (in-host)** |
+| Windows x64, LINQPad 9.12.5 x64 | .NET 11.0.1 | ClickHouse 25.8 (real server) | Static | **Verified (driver-path)** |
 
 Not verified, and therefore not claimed as supported:
 
 | Configuration | Status |
 |---|---|
-| PostgreSQL, dynamic or static mode | Pending coverage — no proof yet; requires an authorized real PostgreSQL endpoint (or explicitly authorized Testcontainers) before any support claim |
 | .NET 10 runtime | Not run — no worker-load evidence on this driver |
 | Other LINQPad versions, other .NET runtimes, macOS/Linux hosts | Not verified |
-| Other providers (SQL Server, MySQL/MariaDB, ClickHouse, …) | Not verified; the connection dialog offers a SQLite/PostgreSQL choice — PostgreSQL coverage is pending (above) — and any other provider value is rejected with a clear error |
+| Other providers (for example Valkey) | Not a relational provider: it offers no tables/columns/foreign-key contract, so it is outside this driver's scope; any unsupported provider value is rejected with a clear error |
 | Installation from nuget.org | The package is not published to nuget.org as part of this increment; install the locally built package as described below |
+
+### Why weren't the other providers supported before?
+
+The earlier boundary was a verification scope, not a NextORM limitation. The
+original driver increment (#463) required live proof of both modes against a
+real database, confirmed at minimum for PostgreSQL and SQLite. SQL Server,
+MySQL, MariaDB and ClickHouse were simply not covered by that proof, so they
+were not claimed as supported. This extension adds the remaining relational
+providers and verifies each one live in both modes (the matrix above); an
+unverified configuration is still not claimed, which is not the same as
+incompatible.
 
 The verified driver package is `Nextorm.LINQPad` 1.0.11, built from
 `src/nextorm.linqpad` in this repository.
@@ -61,14 +93,14 @@ Then install it into LINQPad:
 LINQPad now lists two drivers: **Nextorm (dynamic, SQLite)** and
 **Nextorm (static, SQLite)**.
 
-## Dynamic mode: configure a SQLite database
+## Dynamic mode: configure a database
 
 Add a connection and choose **Nextorm (dynamic, SQLite)**. The connection
 dialog collects:
 
 | Field | Meaning |
 |---|---|
-| Provider | `SQLite` for the verified workflow below. The dialog also offers `PostgreSQL` (a connection-string field and a schema field appear instead of the file/access mode); PostgreSQL support is **pending** (see the matrix) and is not claimed as supported |
+| Provider | `SQLite`, `PostgreSQL`, `SQL Server`, `MySQL`, `MariaDB` or `ClickHouse` (see the matrix). The server providers collect a full connection string instead of the file/access mode; PostgreSQL and SQL Server also collect the schema to map (`public` / `dbo` by default), while MySQL, MariaDB and ClickHouse are scoped by the database named in their connection string |
 | Database file | Type a path or use **Browse…** |
 | Access mode | `ReadWrite` (open existing database, the default), `ReadOnly`, or `ReadWriteCreate` (create the file if missing) |
 | Connection string | Live preview of the normalized string that will be stored |
@@ -114,12 +146,15 @@ query worker. Then add a connection and choose **Nextorm (static, SQLite)**:
 
 1. Select your context assembly and its type name in LINQPad's connection
    dialog.
-2. Configure the same SQLite file and access mode as in dynamic mode — the
+2. Configure the same provider and connection as in dynamic mode — the
    driver passes the normalized connection string to your `string`
    constructor, so every configured option (including an explicit
-   `Mode=ReadOnly`) is honored. (With `PostgreSQL` selected in the dialog —
-   pending coverage, see the matrix — the normalized PostgreSQL connection
-   string is passed instead.)
+   `Mode=ReadOnly` for SQLite) is honored. Use the factory matching your
+   provider in your context (`NextormSqliteContextFactory`,
+   `NextormPostgresContextFactory`, `NextormSqlServerContextFactory`,
+   `NextormMySqlContextFactory`, `NextormMariaDbContextFactory` or
+   `NextormClickHouseContextFactory`); MariaDB is its own provider value
+   even though it shares the MySQL wire protocol.
 
 Schema Explorer for a static connection lists the tables from your own
 entity builders. The [demo](#reproducible-demo) ships a ready instance of
@@ -166,10 +201,12 @@ var joined = Books
 
 Failures are worded so the two cases are distinguishable:
 
-- A **connection failure** (for example a missing database file) is reported
-  as a connection failure with a structured cause — the exception type and
-  the numeric SQLite error code with a fixed explanation (for example
-  `SQLite 14: unable to open database file`).
+- A **connection failure** (for example a missing database file, or an
+  unreachable server) is reported as a connection failure with a structured
+  cause — the exception type and the numeric provider error code with a
+  fixed explanation (for example `SQLite 14: unable to open database file`,
+  or the SQL Server / MySQL-family / PostgreSQL / ClickHouse code for that
+  provider). Credentials and free-form exception text never appear.
 - A **query failure** (for example a write against a `ReadOnly` database, or
   a missing table) surfaces as a query execution failure, with the SQL tab
   showing the sanitized SQL and a structured `FAILED:` line.
@@ -213,13 +250,14 @@ connection, and run the same query file — the expected lines are identical.
 
 ## Limitations
 
-- **Verified scope is narrow.** Only the matrix rows above are claimed as
-  supported. PostgreSQL coverage is pending (see the matrix), .NET 10 and
-  other hosts/runtimes are unverified — unverified does not mean
-  incompatible.
-- **SQLite is the verified provider.** The dialog offers a provider choice
-  (SQLite / PostgreSQL); PostgreSQL coverage is pending and is not claimed
-  as supported — see the matrix above.
+- **Verified scope is the matrix.** Only the matrix rows above are claimed
+  as supported. .NET 10 and other hosts/runtimes are unverified —
+  unverified does not mean incompatible.
+- **Read-only access is yours to configure.** SQLite enforces its access
+  mode in the dialog. For the server providers every connection-string
+  option is preserved as written, so a provider-supported read-only option
+  (for example a read-only application intent or session setting in your
+  connection string) is honored exactly as configured.
 - **Access modes are explicit.** The default opens an existing database and
   never creates a file; creation requires `ReadWriteCreate`. If you supply a
   `file:` URI connection string instead of a file path, set an explicit

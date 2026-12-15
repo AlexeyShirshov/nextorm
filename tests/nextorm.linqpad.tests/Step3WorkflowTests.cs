@@ -80,12 +80,13 @@ public sealed class Step3WorkflowTests : IDisposable
     [Fact]
     public void ConfigurationError_ShouldNameProviderAndKeywordWithoutEchoingValues()
     {
-        // Step 5: PostgreSQL became supported, so the unsupported-provider example is
-        // now MySQL; the keyword-only echo intent is unchanged.
+        // The multi-provider extension: MySQL (and SQL Server, MariaDB, ClickHouse) became
+        // supported, so the unsupported-provider example is now valkey; the keyword-only
+        // echo intent is unchanged.
         var providerError = Record.Exception(() => NextormConnectionConfig.TryParse(
-            new XElement("DriverData", new XElement("Provider", "mysql")), null, null))!;
+            new XElement("DriverData", new XElement("Provider", "valkey")), null, null))!;
         NextormDriverSupport.FormatConfigurationError(providerError)
-            .Should().Be("unsupported provider 'mysql' (only 'sqlite' and 'postgres' are supported)");
+            .Should().Be("unsupported provider 'valkey' (only 'sqlite', 'postgres', 'sqlserver', 'mysql', 'mariadb' and 'clickhouse' are supported)");
 
         const string secret = "synthetic-secret-value-999";
         var keywordError = Record.Exception(() => NextormConnectionConfig.ForSqlite(
