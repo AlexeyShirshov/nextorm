@@ -99,3 +99,34 @@ root cause, effect on attempts/cycles, evidence pointers, prevention measure.
 - **Prevention:** every build attempt (including failed inner-loop iterations) gets its own
   immutable log path under the evidence root (attempt/run suffix); a retry never redirects onto a
   previous attempt's log — the failed output is preserved and the new attempt is a new record.
+
+## `N14-closed-evidence-overwrite` (evidence tooling)
+
+- **Symptom:** during step S-461-TX-SAVEPOINT (N=14) DO evidence generation, the adapted
+  preservation comparator's output path still pointed at the closed N12 log
+  `rv1/N12-S-461-TX-DELETE/preservation-binding-N12-r2.log`; running it overwrote that
+  protected closed-step artifact with N14 comparison output. The path substitution had
+  searched for a forward-slash variant of a backslash path and silently matched nothing.
+- **Root cause:** a copied script's output constant was retargeted by unverified text
+  replacement (no assertion that the replacement matched), and no check compared the output
+  path against the current step's evidence root before writing. The write therefore landed
+  outside the active step's evidence root, in a closed step's protected history.
+- **Effect:** nonblocking for the product (confirmed at CHECK r1, medium severity): no
+  product/test/doc file changed. The overwritten log was restored byte-identically by
+  deterministic regeneration from the committed basis files (the N12 candidate test file is
+  exactly committed `01c6ef99…`) and verified SHA-256
+  `CB430EEFE9DCB1F4BC6507F82DB44838F13FDCDCF17F6F802CD4FCB9447A2CF8`, equal to the value
+  recorded before the incident in N12 `hashes-N12-gather2.txt`. No counters changed
+  (`N=14 r=1 n=1/3`); the incident is recorded in the N14 status DO result, the CHECK r1
+  report and the N14 retrospective input, not only here.
+- **Evidence:** `rv1/N14-S-461-TX-SAVEPOINT/restore-n12-preservation-log.py` (regeneration +
+  hash assertion); `rv1/N14-S-461-TX-SAVEPOINT/hashes-N14-r1.txt` (cross-check line with the
+  restored SHA-256); `rv1/N12-S-461-TX-DELETE/hashes-N12-gather2.txt:3` (pre-incident hash);
+  `rv1/N14-S-461-TX-SAVEPOINT/check-report-N14-r1.md` (finding
+  `N14-closed-evidence-overwrite`, confirmed, nonblocking).
+- **Prevention:** before any evidence-generating script writes output, verify the output
+  path belongs to the current step's evidence root (`.pdca/<task>/rv<k>/N<nn>-<step>/…`) and
+  refuse if it resolves into a closed step's evidence tree; retargeting a copied script's
+  paths requires an asserted replacement (match count == 1) and a post-write hash/status
+  check of neighbouring protected artifacts. A write to closed-step evidence is a
+  process defect even when the bytes are later restored.

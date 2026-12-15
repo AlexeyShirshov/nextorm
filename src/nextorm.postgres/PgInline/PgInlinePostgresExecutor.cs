@@ -85,7 +85,10 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
     /// <see cref="ExecuteUpdateReturning{TEntity, TResult}(UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> and
     /// <see cref="ExecuteDeleteReturning{TEntity, TResult}(DeleteReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>;
     /// while the transaction is active every other entry point refuses loudly instead of implicitly
-    /// joining, auto-committing or ending it.
+    /// joining, auto-committing or ending it. The transaction also supports one named savepoint
+    /// (<see cref="PgInlinePostgresTransaction.CreateSavepoint"/> /
+    /// <see cref="PgInlinePostgresTransaction.RollbackToSavepoint"/>): rolling back to it undoes
+    /// only the work done after it and leaves the transaction active.
     /// </summary>
     /// <returns>The active native transaction handle.</returns>
     /// <exception cref="InvalidOperationException">

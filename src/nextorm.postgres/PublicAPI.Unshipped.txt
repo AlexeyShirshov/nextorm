@@ -47,6 +47,8 @@ NextORM.Postgres.PgInlinePostgresExecutor.ExecuteUpdateReturning<TEntity, TResul
 NextORM.Postgres.PgInlinePostgresExecutor.ExecuteDeleteReturning<TEntity, TResult>(NextORM.Core.DeleteReturningBuilder<TEntity, TResult>! delete, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Collections.Generic.List<TResult>!
 NextORM.Postgres.PgInlinePostgresTransaction
 NextORM.Postgres.PgInlinePostgresTransaction.Commit() -> void
+NextORM.Postgres.PgInlinePostgresTransaction.CreateSavepoint(string! name) -> void
 NextORM.Postgres.PgInlinePostgresTransaction.Dispose() -> void
 NextORM.Postgres.PgInlinePostgresTransaction.IsCompleted.get -> bool
 NextORM.Postgres.PgInlinePostgresTransaction.Rollback() -> void
+NextORM.Postgres.PgInlinePostgresTransaction.RollbackToSavepoint(string! name) -> void

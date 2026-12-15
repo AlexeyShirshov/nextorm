@@ -15,7 +15,9 @@ namespace NextORM.Postgres;
 /// <see cref="PgInlinePostgresExecutor.ExecuteUpdateReturning{TEntity, TResult}(NextORM.Core.UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> and
 /// <see cref="PgInlinePostgresExecutor.ExecuteDeleteReturning{TEntity, TResult}(NextORM.Core.DeleteReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>;
 /// every other executor entry point refuses loudly instead of implicitly joining, auto-committing or
-/// ending it. Disposing the transaction without <see cref="Commit"/> or <see cref="Rollback"/>
+/// ending it. The transaction also supports one named savepoint: <see cref="CreateSavepoint"/>
+/// records it and <see cref="RollbackToSavepoint"/> undoes only the work done after it, leaving the
+/// transaction active. Disposing the transaction without <see cref="Commit"/> or <see cref="Rollback"/>
 /// rolls it back. The handle is not thread-safe, mirroring the underlying session.
 /// </remarks>
 public sealed class PgInlinePostgresTransaction : IDisposable
@@ -23,6 +25,8 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     private readonly PgInlinePostgresExecutor _owner;
     private readonly global::PgInline.PgTransaction _inner;
     private bool _disposed;
+    private string? _savepointName;
+    private bool _savepointRolledBack;
 
     internal PgInlinePostgresTransaction(PgInlinePostgresExecutor owner, global::PgInline.PgTransaction inner)
     {
@@ -44,7 +48,7 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     /// <exception cref="InvalidOperationException">The transaction is already completed.</exception>
     public void Commit()
     {
-        ThrowIfCompleted(nameof(Commit));
+        ThrowIfCompleted("commit");
         try
         {
             _inner.Commit();
@@ -62,7 +66,7 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     /// <exception cref="InvalidOperationException">The transaction is already completed.</exception>
     public void Rollback()
     {
-        ThrowIfCompleted(nameof(Rollback));
+        ThrowIfCompleted("roll back");
         try
         {
             _inner.Rollback();
@@ -71,6 +75,82 @@ public sealed class PgInlinePostgresTransaction : IDisposable
         {
             _owner.EndNativeTransaction(this);
         }
+    }
+
+    /// <summary>
+    /// Creates the one named savepoint this transaction supports, at the current point of the
+    /// work done inside it. A later <see cref="RollbackToSavepoint"/> undoes only the work done
+    /// after this savepoint; the work done before it stays, and the transaction stays active.
+    /// </summary>
+    /// <param name="name">
+    /// The savepoint name: 1–63 characters, starting with a letter or underscore and followed by
+    /// letters, digits, underscores or dollar signs. The same name must be passed to
+    /// <see cref="RollbackToSavepoint"/> to roll back to this savepoint.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="name"/> is <see langword="null"/>, empty, whitespace, or not a valid
+    /// savepoint name (see <paramref name="name"/>).
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The transaction is already completed, or a savepoint was already created in this
+    /// transaction (only one savepoint is supported; there is no release in this slice).
+    /// </exception>
+    public void CreateSavepoint(string name)
+    {
+        ValidateSavepointName(name);
+        ThrowIfCompleted("create a savepoint in");
+
+        if (_savepointName is not null)
+            throw new InvalidOperationException(
+                $"Cannot create savepoint '{name}': the PgInline native transaction already has the " +
+                $"savepoint '{_savepointName}' created (it was created and can be rolled back to at most once); " +
+                "only one savepoint is supported in a transaction.");
+
+        _inner.Savepoint(name);
+        _savepointName = name;
+    }
+
+    /// <summary>
+    /// Rolls the transaction back to the savepoint created by <see cref="CreateSavepoint"/>:
+    /// the work done after the savepoint is undone, the work done before it stays, and the
+    /// transaction remains active — it does not commit or end the transaction. A subsequent
+    /// <see cref="Commit"/> persists only the work done before the savepoint;
+    /// <see cref="Rollback"/> (or disposing the handle) still undoes the whole transaction.
+    /// </summary>
+    /// <param name="name">The exact name passed to <see cref="CreateSavepoint"/>.</param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="name"/> is <see langword="null"/>, empty, whitespace, or not a valid
+    /// savepoint name.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The transaction is already completed, no savepoint was created in it, <paramref name="name"/>
+    /// does not match the created savepoint, or the transaction was already rolled back to its
+    /// savepoint (a repeated rollback-to is not supported).
+    /// </exception>
+    public void RollbackToSavepoint(string name)
+    {
+        ValidateSavepointName(name);
+        ThrowIfCompleted("roll back to a savepoint in");
+
+        if (_savepointName is null)
+            throw new InvalidOperationException(
+                $"Cannot roll back to savepoint '{name}': the PgInline native transaction has no " +
+                "savepoint created; call CreateSavepoint(name) before rolling back to it.");
+
+        if (!string.Equals(name, _savepointName, StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                $"Cannot roll back to savepoint '{name}': it does not match the savepoint " +
+                $"'{_savepointName}' created in this transaction (unknown savepoint name); " +
+                "pass the exact name given to CreateSavepoint.");
+
+        if (_savepointRolledBack)
+            throw new InvalidOperationException(
+                $"Cannot roll back to savepoint '{name}': the transaction was already rolled back " +
+                "to this savepoint; a repeated rollback-to is not supported in this slice. " +
+                "Commit or roll the transaction back instead.");
+
+        _inner.RollbackTo(_savepointName);
+        _savepointRolledBack = true;
     }
 
     /// <summary>
@@ -107,7 +187,21 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     {
         if (IsCompleted)
             throw new InvalidOperationException(
-                $"Cannot {operation.ToLowerInvariant()} the PgInline native transaction: it is already completed " +
+                $"Cannot {operation} the PgInline native transaction: it is already completed " +
                 "(committed, rolled back or disposed). Begin a new transaction for further work.");
+    }
+
+    private static void ValidateSavepointName(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+        var valid = name.Length is >= 1 and <= 63
+            && (char.IsLetter(name[0]) || name[0] == '_')
+            && name.All(static c => char.IsLetterOrDigit(c) || c is '_' or '$');
+        if (!valid)
+            throw new ArgumentException(
+                $"The savepoint name '{name}' is invalid: use 1–63 characters starting with a letter " +
+                "or underscore, followed by letters, digits, underscores or dollar signs.",
+                nameof(name));
     }
 }
