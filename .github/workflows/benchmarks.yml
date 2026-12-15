@@ -75,10 +75,6 @@ jobs:
       - name: Run integration tests on additional database versions
         shell: bash
         run: bash tools/integration/run-versioned-tests.sh "$RUNNER_TEMP/nextorm-test-results"
-      # The exclusion step rewrites the tracked solution file; restore it before the table
-      # steps and create-pull-request, or the bot PR would commit the LINQPad removal and BOM strip.
-      - name: Restore solution file
-        run: git checkout -- nextorm.slnx
       - name: Update the README test summary
         run: |
           python3 tools/integration/update_test_summary.py "$RUNNER_TEMP/nextorm-test-results" \
@@ -184,6 +180,13 @@ jobs:
 
       - name: Verify the tables match the reports
         run: python3 tools/benchmarks/update_benchmark_tables.py --check
+
+      # The exclusion step rewrites the tracked solution file (removes the LINQPad projects, strips
+      # the BOM). update_test_summary.py must still see the filtered solution so its expected test
+      # assemblies match the Linux run, so restore the tracked file only now, right before
+      # create-pull-request stages the working tree.
+      - name: Restore solution file
+        run: git checkout -- nextorm.slnx
 
       - name: Open pull request
         uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
