@@ -1,4 +1,4 @@
-﻿<Solution>
+<Solution>
   <Configurations>
     <Platform Name="Any CPU" />
     <Platform Name="x64" />
@@ -17,7 +17,6 @@
     <Project Path="src/nextorm.clickhouse/nextorm.clickhouse.csproj" />
     <Project Path="src/nextorm.extensions/nextorm.extensions.csproj" />
     <Project Path="src/nextorm.file/nextorm.file.csproj" />
-    <Project Path="src/nextorm.linqpad/nextorm.linqpad.csproj" />
     <Project Path="src/nextorm.migrations.design/nextorm.migrations.design.csproj" />
     <Project Path="src/nextorm.migrations.tool/nextorm.migrations.tool.csproj" />
     <Project Path="src/nextorm.edm/nextorm.edm.csproj" />
@@ -32,7 +31,6 @@
     <Project Path="tests/nextorm.aot.sqlprobe/nextorm.aot.sqlprobe.csproj" />
     <Project Path="tests/nextorm.clickhouse.extensions.tests/nextorm.clickhouse.extensions.tests.csproj" />
     <Project Path="tests/nextorm.clickhouse.tests/nextorm.clickhouse.tests.csproj" />
-    <Project Path="tests/nextorm.linqpad.tests/nextorm.linqpad.tests.csproj" />
     <Project Path="tests/nextorm.migrations.tool.tests/nextorm.migrations.tool.tests.csproj" />
     <Project Path="tests/nextorm.mariadb.tests/nextorm.mariadb.tests.csproj" />
     <Project Path="tests/nextorm.mysql.tests/nextorm.mysql.tests.csproj" />

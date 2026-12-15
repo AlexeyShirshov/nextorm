@@ -1,20 +1,20 @@
 ```
 
 BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-Intel Xeon 6973P-C 3.70GHz, 1 CPU, 4 logical and 2 physical cores
+AMD EPYC 7763 3.08GHz, 1 CPU, 4 logical and 2 physical cores
 .NET SDK 11.0.101
-  [Host] : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  [Host] : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
 
 Job=ShortRun  Toolchain=InProcessEmitToolchain  IterationCount=3  
 LaunchCount=1  WarmupCount=3  
 
 ```
-| Method           | Categories | Mean       | Error       | StdDev   | Gen0   | Gen1   | Allocated  |
-|----------------- |----------- |-----------:|------------:|---------:|-------:|-------:|-----------:|
-| Nextorm_Prepared |            |   363.2 μs |    86.86 μs |  4.76 μs | 0.9766 |      - |   84.38 KB |
-| Nextorm_Cached   | acceptance |   475.4 μs |    36.82 μs |  2.02 μs | 1.9531 |      - |  175.81 KB |
-| Dapper           |            |   556.7 μs |    40.06 μs |  2.20 μs | 0.9766 |      - |  138.29 KB |
-| Linq2Db_Compiled |            |   622.1 μs |   124.43 μs |  6.82 μs | 1.9531 |      - |  232.82 KB |
-| Linq2Db          |            |   884.5 μs |   465.60 μs | 25.52 μs | 3.9063 |      - |  400.01 KB |
-| EFCore_Compiled  |            | 2,059.0 μs | 1,489.87 μs | 81.67 μs | 7.8125 | 5.8594 |  763.29 KB |
-| EFCore           |            | 2,459.2 μs |   532.11 μs | 29.17 μs | 7.8125 |      - | 1163.34 KB |
+| Method           | Categories | Mean       | Error        | StdDev      | Gen0    | Gen1    | Allocated  |
+|----------------- |----------- |-----------:|-------------:|------------:|--------:|--------:|-----------:|
+| Nextorm_Prepared |            |   961.5 μs |    225.37 μs |    12.35 μs |  4.8828 |       - |   84.38 KB |
+| Nextorm_Cached   | acceptance | 1,249.9 μs |     71.68 μs |     3.93 μs |  9.7656 |       - |  175.81 KB |
+| Dapper           |            | 1,415.8 μs |    103.56 μs |     5.68 μs |  7.8125 |       - |  138.29 KB |
+| Linq2Db_Compiled |            | 1,556.3 μs |    140.09 μs |     7.68 μs | 13.6719 |       - |  232.82 KB |
+| Linq2Db          |            | 2,581.6 μs |    411.54 μs |    22.56 μs | 23.4375 |       - |  400.02 KB |
+| EFCore_Compiled  |            | 3,755.6 μs |    670.86 μs |    36.77 μs | 42.9688 | 19.5313 |   763.3 KB |
+| EFCore           |            | 7,349.2 μs | 31,286.38 μs | 1,714.91 μs | 62.5000 | 31.2500 | 1163.44 KB |
