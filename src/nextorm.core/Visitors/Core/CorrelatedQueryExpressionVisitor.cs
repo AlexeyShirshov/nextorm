@@ -1951,6 +1951,11 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                 return Visit(lambdaExpression.Body);
             else if (!_forPrepare && typeof(IQueryRegistry).IsAssignableTo(exp.Type))
             {
+                // The replacement delegate Func<_entityType, visitedBody.Type> cannot be named
+                // statically (both types are runtime values here), so the inferring overload is
+                // retained at this place: closing Func<,> at run time would merely relocate the
+                // dynamic-code diagnostic, and a statically-known wrapper would change the
+                // delegate/parameter contract this override returns.
                 return Expression.Lambda(Visit(lambdaExpression.Body), Expression.Parameter(_entityType!));
             }
             else if (_forPrepare)
@@ -1966,7 +1971,17 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                     // A predicate lambda whose whole body is a correlated subquery (`Where(exists(...))`)
                     // is normalised to a real boolean predicate as well, so the in-memory condition path
                     // binds the subquery instead of ignoring the condition.
-                    return Expression.Lambda(NormalizePredicateOperand(Visit(lambdaExpression.Body)!), exp);
+                    var visitedBody = NormalizePredicateOperand(Visit(lambdaExpression.Body)!);
+                    // Close the lambda over the node's own delegate type (T is statically known in
+                    // this generic override) instead of letting inference create it at run time:
+                    // the inferring overload requires dynamic code, the generic one does not. A
+                    // visited body whose type is not assignable to the declared return (a whole-body
+                    // subquery placeholder lambda, whose type is Func<IQueryRegistry, …>) is routed
+                    // through object to the declared return — the same two-conversion shape
+                    // TypedScalarPlaceholder builds and the SQL renderer walks down to the index.
+                    if (!lambdaExpression.ReturnType.IsAssignableFrom(visitedBody.Type))
+                        visitedBody = Expression.Convert(Expression.Convert(visitedBody, typeof(object)), lambdaExpression.ReturnType);
+                    return Expression.Lambda<T>(visitedBody, exp);
                 }
                 finally
                 {
