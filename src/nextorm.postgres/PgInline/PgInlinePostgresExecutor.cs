@@ -27,8 +27,9 @@ namespace NextORM.Postgres;
 /// routing are not part of it, and a query, insert, update or delete that needs one of them (a non-default mapping
 /// variant, an open context transaction, entity-access policies) is refused loudly instead of
 /// silently running somewhere else. One consumer-owned local synchronous native transaction is
-/// supported for the insert form only (<see cref="BeginNativeTransaction"/> +
-/// <see cref="ExecuteInsertReturning{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>);
+/// supported for the insert and query forms (<see cref="BeginNativeTransaction"/> +
+/// <see cref="ExecuteInsertReturning{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> +
+/// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>);
 /// while it is active every other entry point refuses loudly instead of implicitly joining,
 /// auto-committing or ending it. Planning on this path is per call and ADO-free (the statement
 /// is rendered neutrally without storing it in the shared plan cache), so no cache semantics are
@@ -75,9 +76,10 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
     /// PgInline session, with the provider default isolation. The returned handle owns the outcome:
     /// <see cref="PgInlinePostgresTransaction.Commit"/> persists the work done inside it and
     /// <see cref="PgInlinePostgresTransaction.Rollback"/> (or disposing the handle) undoes it; after
-    /// either normal ending the session accepts further supported work. Only the insert form runs
-    /// inside it, through
-    /// <see cref="ExecuteInsertReturning{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>;
+    /// either normal ending the session accepts further supported work. The insert and query forms
+    /// run inside it, through
+    /// <see cref="ExecuteInsertReturning{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>
+    /// and <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>;
     /// while the transaction is active every other entry point refuses loudly instead of implicitly
     /// joining, auto-committing or ending it.
     /// </summary>
@@ -112,7 +114,7 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
             throw new NotSupportedException(
                 $"The PgInline {operation} path does not run while a native transaction is active on this " +
                 "executor and will not implicitly join, auto-commit or end it; commit or roll the active " +
-                "transaction back first, or use the transactional insert overload inside it.");
+                "transaction back first, or use a transactional overload (insert or query) inside it.");
     }
 
     /// <summary>
@@ -166,6 +168,129 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
         var result = _engine.Query(sql, pgParameters);
 
         var mapper = BuildMapper<TResult>(neutral.SelectList, neutral.OneColumn);
+        var rows = new List<TResult>(result.Rows.Count);
+        for (var rowIndex = 0; rowIndex < result.Rows.Count; rowIndex++)
+            rows.Add(mapper(new PgInlineBufferedRow(result, rowIndex)));
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Executes <paramref name="query"/> exactly as
+    /// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult})"/>, but inside the
+    /// consumer-owned native transaction <paramref name="transaction"/>: the statement runs on that
+    /// transaction's PgInline session, so it sees the state created by the transactional insert in
+    /// the same still-open transaction (including its uncommitted rows) before any commit. Reading
+    /// does not end the transaction; nothing is persisted until the consumer commits, and rolling
+    /// the transaction back undoes both the insert and what the query saw. All of the
+    /// non-transactional overload's pre-read refusals apply unchanged; the row mapper is validated
+    /// before dispatch, so an unsupported projection refuses before any database I/O of this call.
+    /// </summary>
+    /// <typeparam name="TResult">The materialised row type.</typeparam>
+    /// <param name="context">A PostgreSQL context supplying the dialect and planning; it is never connected on this path.</param>
+    /// <param name="query">The prepared-on-call fluent query command (for example the result of a <c>Where(...)</c> builder chain).</param>
+    /// <param name="transaction">The active native transaction begun on this executor.</param>
+    /// <returns>Every result row visible inside the transaction, materialised in result-set order.</returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="context"/> does not use a PostgreSQL dialect, or
+    /// <paramref name="transaction"/> belongs to a different executor.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="transaction"/> is already completed or is not this executor's active transaction.
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// The query or context needs a facility outside this slice (a JOIN/multi-source, WITH/CTE,
+    /// UNION/set-operation, array-join or derived/subquery source shape, a routing variant, an
+    /// open ADO.NET transaction or external enlistment, entity-access policies, or a
+    /// column/parameter type with no PgInline mapping). The refusal happens before any database
+    /// I/O of this call and does not change the active transaction's outcome.
+    /// </exception>
+    public List<TResult> ToList<TResult>(
+        IDataContext context,
+        QueryCommand<TResult> query,
+        PgInlinePostgresTransaction transaction)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        if (!ReferenceEquals(transaction.Owner, this))
+            throw new ArgumentException(
+                "The supplied native transaction belongs to a different PgInlinePostgresExecutor; begin the " +
+                "transaction on the executor that runs the query.", nameof(transaction));
+
+        if (transaction.IsCompleted)
+            throw new InvalidOperationException(
+                "The supplied native transaction is already completed (committed, rolled back or disposed); " +
+                "begin a new transaction for further work.");
+
+        if (!ReferenceEquals(_activeNativeTransaction, transaction))
+            throw new InvalidOperationException(
+                "The supplied native transaction is not this executor's active transaction; only the " +
+                "transaction returned by BeginNativeTransaction() on this executor runs the query.");
+
+        if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect)
+            throw new ArgumentException(
+                "The PgInline query path requires a database context whose dialect is PostgreSQL; the supplied context renders a different dialect or is not a database context.",
+                nameof(context));
+
+        if (query.MappingVariant != MappingVariant.Default)
+            throw new NotSupportedException(
+                "The PgInline query path does not route mapping variants yet; execute the query under the default variant.");
+
+        if (context is ITransactionManager transactionManager && transactionManager.CurrentTransaction is not null)
+            throw new NotSupportedException(
+                "The PgInline query path does not join an open ADO.NET transaction; commit or roll it back first. " +
+                "The native-transaction overload does not accept an open ADO.NET transaction either.");
+
+        if (dataContextDialect.HasEntityAccessPolicy || DataContext.StaticEntityAccessPolicies is { Length: > 0 })
+            throw new NotSupportedException(
+                "The PgInline query path does not evaluate entity-access policies yet and refuses to bypass them silently.");
+
+        // Neutral planning: the planner renders the statement and the parameter descriptors
+        // (name + CLR value) without constructing any DbCommand/DbParameter — the ADO-free
+        // representation this path requires (issue #461, criterion 461.2).
+        var neutral = dataContextDialect.PrepareNeutralQuery(query, CancellationToken.None);
+
+        // Transactional shape boundary: this entry runs a simple parameterized SELECT from ONE
+        // ordinary table only. Planning above is in-memory rendering with no database I/O yet, so
+        // refusing the shapes below still precedes dispatch; the prepared command now carries its
+        // final Joins/Ctes/Source state. The non-transactional entry keeps its wider accepted
+        // behavior unchanged.
+        if (query.Joins is { Length: > 0 })
+            throw new NotSupportedException(
+                "The PgInline transactional query path executes a simple single-table SELECT only and refuses JOIN/multi-source queries (including self-joins) before dispatch; run a single-table query inside the transaction instead.");
+
+        if (query.Ctes is { Count: > 0 })
+            throw new NotSupportedException(
+                "The PgInline transactional query path executes a simple single-table SELECT only and refuses WITH/CTE queries (including read-only CTEs) before dispatch; run a direct single-table query inside the transaction instead.");
+
+        if (query.UnionQuery is not null)
+            throw new NotSupportedException(
+                "The PgInline transactional query path executes a simple single-table SELECT only and refuses UNION/set-operation queries before dispatch; run a single-table query inside the transaction instead.");
+
+        if (query.ArrayJoins is { Length: > 0 })
+            throw new NotSupportedException(
+                "The PgInline transactional query path executes a simple single-table SELECT only and refuses array-join queries before dispatch; run a single-table query inside the transaction instead.");
+
+        var from = query.From;
+        if (from is null || from.SubQuery is not null || from.TableFunction is not null || from.Pivot is not null
+            || from.TemporarySource is not null || from.HasColumnShape || from.RawSqlSource is not null
+            || from.DerivedFragment is not null || from.LinqSource is not null || from.XmlNodes is not null)
+            throw new NotSupportedException(
+                "The PgInline transactional query path requires one ordinary table as its source and refuses derived-table, subquery, CTE, temporary, table-function and other non-table sources before dispatch; run a direct single-table query inside the transaction instead.");
+
+        var (names, pgParameters) = ConvertParameters(neutral.Parameters);
+
+        var sql = PgInlineSqlTranslator.Translate(neutral.Sql, names);
+
+        // Build (and thereby validate) the row mapper BEFORE dispatching the read: every mapped
+        // rejection branch (LOB-streaming, converter, unmapped column type) refuses this call
+        // before any database I/O, and the active transaction is left unchanged.
+        var mapper = BuildMapper<TResult>(neutral.SelectList, neutral.OneColumn);
+
+        var result = transaction.Inner.Query(sql, pgParameters);
         var rows = new List<TResult>(result.Rows.Count);
         for (var rowIndex = 0; rowIndex < result.Rows.Count; rowIndex++)
             rows.Add(mapper(new PgInlineBufferedRow(result, rowIndex)));

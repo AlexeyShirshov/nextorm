@@ -899,6 +899,165 @@ public class PgInlinePostgresExecutorTests
             .Should().BeEmpty();
     }
 
+    [Fact]
+    public void TxSelect_SeesOwnInsertBeforeCommit_AndRollbackUndoesIt()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 92, Name = "tx-select-92", Price = 9.2m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("tx-select-92");
+
+            var seen = harness.Executor.ToList<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 92), transaction);
+
+            seen.Should().ContainSingle().Which.Should().BeEquivalentTo(new PgInlineItem
+            {
+                Id = 92,
+                Name = "tx-select-92",
+                Price = 9.2m,
+                Active = true,
+            });
+            transaction.IsCompleted.Should().BeFalse();
+
+            var unseen = harness.Executor.ToList<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 999), transaction);
+
+            unseen.Should().BeEmpty();
+            transaction.IsCompleted.Should().BeFalse();
+
+            transaction.Rollback();
+
+            transaction.IsCompleted.Should().BeTrue();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 92))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TxSelect_Commit_ShouldPersistTheRowAndLeaveTheSessionUsable()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 93, Name = "tx-select-93", Price = 9.3m, Active = false })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("tx-select-93");
+
+            harness.Executor.ToList<PgInlineItem>(
+                    ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 93), transaction)
+                .Should().ContainSingle().Which.Name.Should().Be("tx-select-93");
+
+            transaction.Commit();
+
+            transaction.IsCompleted.Should().BeTrue();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 93))
+            .Should().ContainSingle().Which.Name.Should().Be("tx-select-93");
+    }
+
+    [Fact]
+    public void TxSelect_CompletedTransaction_ShouldRefuseByNameBeforeReading()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var transaction = harness.Executor.BeginNativeTransaction();
+        using (transaction)
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 94, Name = "tx-select-94", Price = 9.4m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("tx-select-94");
+            transaction.Commit();
+        }
+
+        var act = () => harness.Executor.ToList<PgInlineItem>(
+            ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 94), transaction);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*already completed*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 94))
+            .Should().ContainSingle().Which.Name.Should().Be("tx-select-94");
+    }
+
+    [Fact]
+    public void TxSelect_Join_ShouldRefuseByNameBeforeDispatchAndKeepTheTransactionActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 95, Name = "tx-join-95", Price = 9.5m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("tx-join-95");
+
+            var joined = ctx.From<PgInlineItem>()
+                .Join<PgInlineJoinItem>((a, b) => a.Id == b.Id)
+                .Where(p => p.Item1.Id == 95)
+                .Select(p => p.Item1.Id);
+
+            var act = () => harness.Executor.ToList<int>(ctx, joined, transaction);
+
+            act.Should().Throw<NotSupportedException>().WithMessage("*JOIN/multi-source*before dispatch*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 95), transaction)
+                .Should().ContainSingle().Which.Name.Should().Be("tx-join-95");
+
+            transaction.Commit();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 95))
+            .Should().ContainSingle().Which.Name.Should().Be("tx-join-95");
+    }
+
+    [Fact]
+    public void TxSelect_ReadOnlyCte_ShouldRefuseByNameBeforeDispatchAndKeepTheTransactionActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 96, Name = "tx-cte-96", Price = 9.6m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("tx-cte-96");
+
+            var cte = ctx.From<PgInlineItem>().Where(x => x.Id == 96).Select(x => new { x.Id }).AsCte("tx_cte96");
+
+            var act = () => harness.Executor.ToList<int>(ctx, ctx.From(cte).Select(r => r.Id), transaction);
+
+            act.Should().Throw<NotSupportedException>().WithMessage("*WITH/CTE*before dispatch*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 96), transaction)
+                .Should().ContainSingle().Which.Name.Should().Be("tx-cte-96");
+
+            transaction.Rollback();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 96))
+            .Should().BeEmpty();
+    }
+
     /// <summary>
     /// The one engine lifetime this test process is allowed (pginline#80): created once, seeded
     /// once, never disposed in-process. Sharing the seeded table between cases is sound: read
@@ -956,6 +1115,23 @@ public class PgInlinePostgresExecutorTests
 
     [SqlTable("pginline_items")]
     private sealed class PgInlineItem
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("name")]
+        public string Name { get; set; } = string.Empty;
+
+        [Column("price")]
+        public decimal Price { get; set; }
+
+        [Column("active")]
+        public bool Active { get; set; }
+    }
+
+    [SqlTable("pginline_items")]
+    private sealed class PgInlineJoinItem
     {
         [Key]
         [Column("id")]

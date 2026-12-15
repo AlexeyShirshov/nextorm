@@ -78,3 +78,24 @@ root cause, effect on attempts/cycles, evidence pointers, prevention measure.
   present whole, brief fields present, end marker last, line count/hash recorded, verification log
   persisted) before DO returns; (3) a checker refusal for an incomplete packet is a packaging
   defect, never a product finding and never an attempt.
+
+## `N10-scratch-build-log-overwrite` (evidence tooling)
+
+- **Symptom:** during step S-461-TX-SELECT (N=10) evidence gather round 2/2, the first build of
+  the scratch probe (`probes10`, exit 1, CS1503 wrong generic argument in probe source, never
+  executed) was redirected to `probe10-build-r2.log`; the corrected rebuild reused the same log
+  path, overwriting the failed attempt's primary output. The failure survives only as a transcript
+  note and the round-2 observation text.
+- **Root cause:** build-retry reused one log path instead of a fresh per-attempt log under the
+  evidence root; no preservation step ran between the failed and corrected builds.
+- **Effect:** nonblocking process deviation (confirmed at CHECK r3). That failed run is **not
+  credited** as evidence; no counters changed (`N=10 r=1 n=1/3` during the gather); the corrected
+  build (exit 0) and the supervised runs it produced are unaffected. Recorded here per the
+  campaign process-defect rule; preserved in the status DO result, not only in this spec.
+- **Evidence:** `rv1/N10-S-461-TX-SELECT/guards-round2-observation-N10.md` (build-history note);
+  `rv1/N10-S-461-TX-SELECT/check-report-N10-r3.md` (nonblocking process deviation);
+  `probe10-build-r2.log` SHA-256 `AAC65C4478958B8132D67506006602CF35A0C2804FA785B08842F46B6CE3B989`
+  (corrected exit-0 build only).
+- **Prevention:** every build attempt (including failed inner-loop iterations) gets its own
+  immutable log path under the evidence root (attempt/run suffix); a retry never redirects onto a
+  previous attempt's log — the failed output is preserved and the new attempt is a new record.

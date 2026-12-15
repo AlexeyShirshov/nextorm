@@ -42,6 +42,7 @@ NextORM.Postgres.PgInlinePostgresExecutor.Dispose() -> void
 NextORM.Postgres.PgInlinePostgresExecutor.DisposeAsync() -> System.Threading.Tasks.ValueTask
 NextORM.Postgres.PgInlinePostgresExecutor.BeginNativeTransaction() -> NextORM.Postgres.PgInlinePostgresTransaction!
 NextORM.Postgres.PgInlinePostgresExecutor.ExecuteInsertReturning<TEntity, TResult>(NextORM.Core.InsertReturningBuilder<TEntity, TResult>! insert, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Collections.Generic.List<TResult>!
+NextORM.Postgres.PgInlinePostgresExecutor.ToList<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Collections.Generic.List<TResult>!
 NextORM.Postgres.PgInlinePostgresTransaction
 NextORM.Postgres.PgInlinePostgresTransaction.Commit() -> void
 NextORM.Postgres.PgInlinePostgresTransaction.Dispose() -> void
