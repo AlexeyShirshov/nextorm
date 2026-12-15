@@ -1,7 +1,8 @@
 # D560 — PDCA process defects (#560 campaign)
 
 One file per campaign per repo rule (AGENTS.md §PDCA: process defects get their own spec).
-Source: Step 1 ACT retrospective (`.pdca/issue-560-correlated/rv1/retrospective-s01-r2.md`),
+Source: Step 1 ACT retrospective (`.pdca/issue-560-correlated/rv1/retrospective-s01-r2.md`)
+and Step 2 ACT retrospective (`.pdca/issue-560-correlated/rv1/attempts/s02-n1/retrospective-s02-r1.md`),
 recorded verbatim in the campaign status. Status `#### Defect history` carries keys + link here only.
 
 ## D560-INC-01 — incomplete contract handoff at bootstrap
@@ -36,6 +37,38 @@ recorded verbatim in the campaign status. Status `#### Defect history` carries k
 - Evidence: status Checkpoint primary-verification entry + campaign Constraints line (never push/merge/rebase) vs boundary merge clause.
 - Prevention: separate one-time authorizations from standing policy; ref movement is a trigger to re-verify authorization with the planner, not permission itself. Clarified at ACT close: merge/rebase never without explicit per-merge authorization.
 
+## D560-INC-05 — retry dispatch contradicts persisted state (Step 2 recurrences)
+
+- Symptom: two Step 2 retry dispatches claimed the predecessor executor had errored "before any write / no Step 2 opened" and instructed the retry to open Step 2 as first writer. Persisted state refuted both: Step 2 was already open (2026-12-15T11:38:51Z, N=2 r=1 n=1/3) with candidate edits and s02-n1 evidence; in the second retry the full round-1 re-gather was already complete.
+- Root cause: host tool_choice faults killed predecessor turns; the retry dispatch was composed from the intended (empty) predecessor state, not from a read-back of persisted checkpoint/status. "Unknown whether writes happened" was stated as "confirmed no writes".
+- Effect on attempts/cycles: none consumed (executor re-anchored, resumed missing work only, no counters reset, no duplicate opening); risk was double-opening the step or discarding valid in-flight evidence.
+- Evidence: status Step 2 `#### DO result` re-anchor Notice (2026-12-15T11:49:11Z) and progress-log retry line; retrospective-s02-r1.md (retry re-anchor entry).
+- Prevention: before any retry/recovery dispatch, read back checkpoint + status + git state;-open conditionally on persisted state; distinguish "unknown" from "confirmed no-write"; resume only missing work; never reopen/renumber an open step.
+
+## D560-INC-06 — CHECK report transport degraded to summaries (Step 2 recurrence of D560-INC-01)
+
+- Symptom: all three Step 2 CHECK reports arrived at the executor as driver-condensed summaries labelled "forwarded unchanged/verbatim"; complete originals were not persisted in evidence_root before forwarding.
+- Root cause: same transport path as D560-INC-01 — summaries travel where exact references/raw returns should; the "verbatim" label was not verified against a persisted artefact.
+- Effect: executor persisted the forwarded texts as received (check-incoming-report-rg1.md, check-incoming-report-rg1-recheck.md, check-s02-accepted.md) and judged scope from them; no verdict depended on missing text this step, but the record cannot prove byte-identity with CHECK's returns.
+- Evidence: status Step 2 `#### CHECK record` (three entries, each noting verbatim-persisted forwarded text); retrospective-s02-r1.md (report-transport entry).
+- Prevention: persist the raw CHECK return (or exact reference to a complete persisted artefact) BEFORE forwarding; label summaries as summaries; never call a digest "verbatim".
+
+## D560-INC-07 — competing continuation pointers at step close (Step 2 recurrence of D560-INC-03)
+
+- Symptom: at Step 2 ACT time the status simultaneously held a stale header phase (`Phase: DO`) and Step-2 seed text, a checkpoint awaiting retrospective, and an ACT record pending — two live continuation points for a fresh reader.
+- Root cause: boundary fields updated across turns/sections (opening skeleton, checkpoint, ACT record) without one reconciling write, same mechanism as D560-INC-03.
+- Effect: continuation ambiguity until ACT close reconciled it; no wrong dispatch resulted.
+- Evidence: status lines cited in retrospective-s02-r1.md (campaign header, checkpoint section, Step 2 current state).
+- Prevention: at every boundary/close, update phase + blockers + continuation/seed in ONE writer pass; derive secondary pointers from the single record; mark superseded pointers as history.
+
+## S02 evidence-readiness (Step 2 evidence defects, resolved rounds 1–2)
+
+- Symptom: (a) round-0 logs captured via communicate-buffering helper (no streaming, immediate-process-only kill); (b) round-1 server driver buffered/discarded child output, put generated DB passwords in `wslc.exe` argv despite an env-only claim, counted identical FAIL pairs as MATCH, enforced no exits/inventory; (c) inmem receipts did not identify loaded package contents per arm.
+- Root cause: capture/credential/counting mechanics were added ad hoc per probe instead of being fixed contract-level (streaming helper, env-file credentials, explicit inventory + separate counts, sha256 package binding) before the first packet.
+- Effect: two evidence-only rounds (no product change, no counters consumed); top-level exit codes proved not to be oracles (verdicts rested on rows/counts/child statuses); no third-party credential disclosure established.
+- Evidence: attempts/s02-n1/run_streamed.py; s02-live-server-parity-rg2.py (--env-file, streamed sanitized receipts, EXPECTED inventory); s02-rg2-inmem-binding.md (feed→cache→loaded sha256 chain, arms distinct); CHECK recheck + acceptance texts.
+- Prevention: evidence readiness before first packet — streaming capture with tree watchdog, credentials never in argv (env-file/env only, scanned logs), explicit expected sets with success/failure/parity counted separately, package/binary identity bound per arm; baseline-compare any ambiguous failure before attributing it to the candidate.
+
 ## Closure-blocker note (missing sources)
 
-Complete canonical r1 PLAN and r1 CHECK reports remain absent from executor evidence (transport gap, D560-INC-01). This does not block Step 1 ACT closure (acceptance rests on r2 contract + preserved evidence), but the r1 restore stays open until the driver forwards exact originals or references. Never reconstruct.
+Complete canonical r1 PLAN and r1 CHECK reports remain absent from executor evidence (transport gap, D560-INC-01). This does not block Step 1 or Step 2 ACT closure (acceptance rests on r2 contract + preserved evidence), but the r1 restore stays open until the driver forwards exact originals or references. Never reconstruct. (Step 2 ACT retrospective source: `.pdca/issue-560-correlated/rv1/attempts/s02-n1/retrospective-s02-r1.md`.)
