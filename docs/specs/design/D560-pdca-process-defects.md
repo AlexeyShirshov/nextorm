@@ -104,6 +104,38 @@ recorded verbatim in the campaign status. Status `#### Defect history` carries k
 - Evidence: `attempts/s04-n1/s04-test-host-envelope.md` (pre-rerun basis); `s04-rg1-core-tests.log` / `s04-rg1-sqlite-tests.log` (600s headers, rc=0).
 - Prevention: record each run envelope's basis before launch and keep publish limits and test-host limits as separate recorded decisions (watchdog value + heap cap + why); never carry a raised watchdog/cap into receipts without that basis; rerun only selectors lacking qualified receipts.
 
+## S05-C4-EXEC-PERF - changed-path perf measured after first candidate cleared (Step 5)
+
+- Symptom: the Step 5 round-0 candidate (C4 object outer key + ValueEquals) cleared unit tests and the standard benchmark suite in its first packet, but no exact-path perf measurement existed; CHECK round-1 probing then found a reproducible warm-exec regression on the changed in-memory reference-prefix path (~1.4-1.5x time, ~13.5x allocations vs Step-4 baseline, per-evaluation FK boxing over ~1e6 evaluations).
+- Root cause: verification timing - the changed expression's consumers/modes (per-row predicate evaluation count) were not mapped and measured against a bounded baseline before the first qualified round; the standard acceptance suite contains no reference-prefix shape, so its green result could not see per-evaluation costs.
+- Effect: one evidence-only round (exact-path perf probe, no attempt consumed) + one corrective product attempt (n=1/3 -> n=2/3: C4 restored to Step-4 baseline, increment moved to C2, retested at baseline cost) + one extra qualified round. The rejected candidate and all its evidence were preserved (no erasure).
+- Evidence: `.pdca/issue-560-correlated/rv1/attempts/s05-n1/s05-rg1-perf-{cand-jit,cand-jit2,base-jit}.log`; corrective retest `s05-corr-inmem-perf-cand-jit.log` (warm 17.320ms/1,915,224B vs baseline 17.703ms/1,915,736B); retrospective-s05-r1.md (S05-C4-EXEC-PERF entry).
+- Prevention: map the changed expression to its consumers/modes BEFORE the qualified round; when a change sits on a per-row/per-evaluation path, gather a bounded exact-path baseline measurement in the first packet (prep/exec/allocations separated); treat a nearby-suite green result as no evidence for the changed path's hot loop.
+
+## S05-C2-SQLITE-M2M-PARITY - harness green without changed-lowering coverage (Step 5 corrective recurrence of D560-INC-10)
+
+- Symptom: the corrective packet's SQLite harness passed 1/1, but its recorded M2M case exercises LoadWith eager loading, not the changed junction-existence lowering (BuildJunctionChildExistence with the new Exp shape); D4/T251 covered JIT execution + SQL generation on all providers, but no SQLite NativeAOT execution of the changed path existed.
+- Root cause: same mechanism as D560-INC-10 - scenario-name similarity (M2M) substituted for lowering-path mapping (which code path builds/renders the junction existence predicate per provider/mode).
+- Effect: one evidence-only round (no attempt consumed): bounded same-feed SQLite probe (candidate NativeAOT == candidate JIT == Step-4 JIT byte-identical on 6 M2M outcomes incl. dangling junction, duplicates preserved).
+- Evidence: `.pdca/issue-560-correlated/rv1/attempts/s05-n1/s05-corr-sqlite-m2m-{cand-jit,cand-native,base-jit}.log`; receipts `s05-corr-rg1-receipts-and-summary.md`; retrospective-s05-r1.md (S05-C2-SQLITE-M2M-PARITY entry).
+- Prevention: map parity evidence by provider AND lowering path (which builder emits the changed predicate, in which mode), not by scenario name; prefer one small distinguishing fixture that demonstrably traverses the changed lowering (per-case values incl. negative/dangling cases) over broad green suites that may not reach it.
+
+## D560-INC-08 - recurrence (Step 5 transport retry)
+
+- Symptom: the Step 5 opening transport retry claimed the prior executor had errored pre-write / Step 5 not opened / no counters consumed. Persisted state refuted it: Step 5 was open (2026-12-15T14:03:59Z, N=5 r=1 n=1/3) with the candidate frozen and ONE qualified round + experiment evidence present under attempts/s05-n1/.
+- Root cause: same as D560-INC-08 - retry dispatch composed from intended empty state rather than a checkpoint read-back; host-fault generation cause unknown (retrospective: "stale premise established, generation unknown").
+- Effect on attempts/cycles: none consumed (executor re-anchored on the persisted checkpoint, continued the same open step, no reopen/renumber/second qualified round).
+- Evidence: status Step 5 `#### DO result` transport-retry Notice (2026-12-15T14:20:22Z); retrospective-s05-r1.md (D560-INC-08 entry).
+- Prevention: unchanged from D560-INC-08 - read checkpoint/status/git state back before any retry open; distinguish unknown write state from confirmed no-write.
+
+## S05-CHECK-REPORT-FIDELITY - condensed CHECK text labelled verbatim (Step 5 recurrence of D560-INC-06/09 family)
+
+- Symptom: status recorded verbatim-persisted claims for Step 5 CHECK texts (status Step 5 #### CHECK record, lines ~456-458 in the retrospective's citation) while the stored forwarded text (check-incoming-report-corr-rg1.md:1-3) is condensed: blocker + required probe preserved, full matrix/reasoning not; the final accepted CHECK likewise arrived summarized with no standalone raw reference. No decision error resulted (dispositions and counts were preserved in each summary).
+- Root cause: same transport path as D560-INC-01/06/09 - condensed summaries travelled where exact returns or exact references should; the "verbatim" label was not verified against a persisted raw artefact.
+- Effect: the evidence record cannot prove byte-identity with CHECK's raw returns for those rounds; acceptance itself rested on complete criteria/counts dispositions in the summaries plus independently re-readable evidence logs.
+- Evidence: `.pdca/issue-560-correlated/rv1/attempts/s05-n1/check-incoming-report-corr-rg1.md:1-3`; status Step 5 `#### CHECK record`; retrospective-s05-r1.md (S05-CHECK-REPORT-FIDELITY entry).
+- Prevention: unchanged from D560-INC-06/09 - persist raw CHECK returns (or exact references) before forwarding; label summaries as summaries; record missing originals as missing, never reconstruct or upgrade a label.
+
 ## Closure-blocker note (missing sources)
 
-Complete canonical r1 PLAN and r1 CHECK reports remain absent from executor evidence (transport gap, D560-INC-01). This does not block Step 1, Step 2, Step 3 or Step 4 ACT closure (acceptance rests on r2 contract + preserved evidence), but the r1 restore stays open until the driver forwards exact originals or references. Never reconstruct. (Step 4 ACT retrospective source: `.pdca/issue-560-correlated/rv1/attempts/s04-n1/retrospective-s04-r1.md`; Step 3 source: `.pdca/issue-560-correlated/rv1/attempts/s03-n1/retrospective-s03-r1.md`; Step 2 source: `.pdca/issue-560-correlated/rv1/attempts/s02-n1/retrospective-s02-r1.md`.)
+Complete canonical r1 PLAN and r1 CHECK reports remain absent from executor evidence (transport gap, D560-INC-01). This does not block Step 1, Step 2, Step 3, Step 4 or Step 5 ACT closure (acceptance rests on r2 contract + preserved evidence), but the r1 restore stays open until the driver forwards exact originals or references. Never reconstruct. (Step 5 ACT retrospective source: `.pdca/issue-560-correlated/rv1/attempts/s05-n1/retrospective-s05-r1.md`; Step 4 source: `.pdca/issue-560-correlated/rv1/attempts/s04-n1/retrospective-s04-r1.md`; Step 3 source: `.pdca/issue-560-correlated/rv1/attempts/s03-n1/retrospective-s03-r1.md`; Step 2 source: `.pdca/issue-560-correlated/rv1/attempts/s02-n1/retrospective-s02-r1.md`.)
