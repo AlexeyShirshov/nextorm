@@ -54,3 +54,27 @@ root cause, effect on attempts/cycles, evidence pointers, prevention measure.
   stdout (wait-with-timeout in the owning thread, reader thread only pumps output) and
   (2) ship with a silent-child termination demonstration before credited use — a logged
   deadline is not an enforced deadline.
+
+
+## `N9-handoff-brief-omission` (handoff packaging)
+
+- **Symptom:** the ready CHECK handoff for Step S-461-TX-INSERT (`check-handoff-N9-r1.md`) was
+  incomplete: it contained the inline contracts (941 lines to EOF) but neither the cycle-specific
+  dispatch brief nor the `<!-- end CHECK handoff -->` end marker, so `pdca-check` correctly refused
+  to start. The brief existed only in a separate file (`check-handoff-brief-N9-r1.md`).
+- **Root cause:** the DO-side assembler concatenated only the contract blocks into the handoff file;
+  the brief was written as a sibling artefact and never concatenated, and no end marker was emitted.
+  No read-back verification of the assembled packet ran before the DO return.
+- **Effect:** one lost CHECK dispatch (packet rebuilt at the same path with the brief appended and
+  the contracts preserved byte-for-byte; verification log `handoff-verify-N9-r1.log` 15/15 PASS).
+  No product impact; counters `N=9 r=1 n=1/3` unchanged; not an attempt.
+- **Evidence:** `.pdca/issue-461-462-pginline/rv1/N9-S-461-TX-INSERT/check-report-N9-r1.md`
+  (handoff finding, `confirmed`/fixed); `handoff-verify-N9-r1.log` SHA-256
+  `FAE7AC978711678DB993224A755CAC7849E333CEF835A5AA6C557D7B6DBF96A3`; campaign status step
+  S-461-TX-INSERT DO result (packaging-defect note) and shared progress log.
+- **Prevention:** (1) the executor's handoff assembler must append the complete cycle brief and the
+  `<!-- end CHECK handoff -->` marker into the same file it returns as the ready handoff — a sibling
+  brief file is not a handoff; (2) every ready handoff is read back to EOF and verified (contract
+  present whole, brief fields present, end marker last, line count/hash recorded, verification log
+  persisted) before DO returns; (3) a checker refusal for an incomplete packet is a packaging
+  defect, never a product finding and never an attempt.

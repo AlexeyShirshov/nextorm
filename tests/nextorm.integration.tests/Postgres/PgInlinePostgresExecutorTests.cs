@@ -18,12 +18,14 @@ namespace NextORM.Integration.Tests;
 /// its predicate and returns the typed value of that same mutation, and a simple parameterized
 /// single-table DELETE … WHERE … RETURNING deletes only the matching row and returns its typed
 /// value, and a planning-only PostgreSQL SQL context from <c>nextorm.postgres.sql</c> (no driver)
-/// forms the same parameterized <c>SELECT</c> this executor then runs live. These cases open a
+/// forms the same parameterized <c>SELECT</c> this executor then runs live; and a consumer-owned
+/// native transaction begun on this executor runs the same insert form, with commit persisting it
+/// and rollback (or disposing the handle) undoing it. These cases open a
 /// real database, so they live in the integration lane, not in `nextorm.postgres.tests` (which
 /// needs no database). PgInline allows one engine lifetime per process (pginline#80), so every
 /// live case shares the single harness engine; insert cases use fresh ids (44+), update
-/// cases fresh ids (60+) and delete cases fresh ids (70+), and filter by id, so case order
-/// does not matter.
+/// cases fresh ids (60+), delete cases fresh ids (70+) and transaction cases fresh ids (80+),
+/// and filter by id, so case order does not matter.
 /// </summary>
 public class PgInlinePostgresExecutorTests
 {
@@ -676,6 +678,225 @@ public class PgInlinePostgresExecutorTests
         var act = () => query.ToList();
 
         act.Should().Throw<NotSupportedException>().WithMessage("*no connection factory*");
+    }
+
+    [Fact]
+    public void TxInsert_Commit_ShouldPersistTheRowAndReturnTheTypedReturningValue()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using var transaction = harness.Executor.BeginNativeTransaction();
+        transaction.IsCompleted.Should().BeFalse();
+
+        var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 80, Name = "tx-committed", Price = 8m, Active = true })
+            .Returning(x => x.Name);
+
+        var names = harness.Executor.ExecuteInsertReturning(insert, transaction);
+
+        names.Should().Equal("tx-committed");
+        transaction.IsCompleted.Should().BeFalse();
+
+        transaction.Commit();
+
+        transaction.IsCompleted.Should().BeTrue();
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 80))
+            .Should().ContainSingle().Which.Name.Should().Be("tx-committed");
+    }
+
+    [Fact]
+    public void TxInsert_Rollback_ShouldUndoTheRowAndLeaveTheSessionUsable()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 81, Name = "tx-rolledback", Price = 8.1m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("tx-rolledback");
+
+            transaction.Rollback();
+
+            transaction.IsCompleted.Should().BeTrue();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 81))
+            .Should().BeEmpty();
+
+        var after = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 82, Name = "after-rollback", Price = 8.2m, Active = true })
+            .Returning(x => x.Name);
+
+        harness.Executor.ExecuteInsertReturning(after).Should().Equal("after-rollback");
+    }
+
+    [Fact]
+    public void Tx_BeginWhileActive_ShouldRefuseByNameAndLeaveTheActiveTransactionUnchanged()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 83, Name = "tx-nested", Price = 8.3m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("tx-nested");
+
+            var act = () => harness.Executor.BeginNativeTransaction();
+
+            act.Should().Throw<InvalidOperationException>().WithMessage("*already active*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            transaction.Rollback();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 83))
+            .Should().BeEmpty();
+
+        var committed = harness.Executor.BeginNativeTransaction();
+        using (committed)
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 84, Name = "tx-after-nested-refusal", Price = 8.4m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, committed).Should().Equal("tx-after-nested-refusal");
+            committed.Commit();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 84))
+            .Should().ContainSingle().Which.Name.Should().Be("tx-after-nested-refusal");
+    }
+
+    [Fact]
+    public void Tx_OutsideCallsWhileActive_ShouldRefuseByNameWithoutEndingOrCommittingTheTransaction()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 85, Name = "tx-owner-work", Price = 8.5m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("tx-owner-work");
+
+            var outsideInsert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 86, Name = "outside-86", Price = 8.6m, Active = true })
+                .Returning(x => x.Name);
+
+            var insertAct = () => harness.Executor.ExecuteInsertReturning(outsideInsert);
+            insertAct.Should().Throw<NotSupportedException>()
+                .WithMessage("*does not run while a native transaction is active*");
+
+            var queryAct = () => harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 85));
+            queryAct.Should().Throw<NotSupportedException>()
+                .WithMessage("*does not run while a native transaction is active*");
+
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "changed-outside")
+                .Where(x => x.Id == 85)
+                .Returning(x => x.Name);
+
+            var updateAct = () => harness.Executor.ExecuteUpdateReturning(update);
+            updateAct.Should().Throw<NotSupportedException>()
+                .WithMessage("*does not run while a native transaction is active*");
+
+            transaction.IsCompleted.Should().BeFalse();
+            var nestedAct = () => harness.Executor.BeginNativeTransaction();
+            nestedAct.Should().Throw<InvalidOperationException>().WithMessage("*already active*");
+
+            transaction.Commit();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 85 || x.Id == 86))
+            .Should().ContainSingle().Which.Name.Should().Be("tx-owner-work");
+    }
+
+    [Fact]
+    public void TxInsert_UnsupportedShape_ShouldRefuseByNameBeforeWritingAndKeepTheTransactionActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var multiRow = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values([
+                    new PgInlineItem { Id = 87, Name = "tx-multi-87", Price = 8.7m, Active = true },
+                    new PgInlineItem { Id = 88, Name = "tx-multi-88", Price = 8.8m, Active = true },
+                ])
+                .Returning(x => x.Name);
+
+            var act = () => harness.Executor.ExecuteInsertReturning(multiRow, transaction);
+
+            act.Should().Throw<NotSupportedException>().WithMessage("*single-row*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            transaction.Rollback();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 87 || x.Id == 88))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Tx_CommittedTransactionReuse_ShouldRefuseByNameBeforeWriting()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var transaction = harness.Executor.BeginNativeTransaction();
+        using (transaction)
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 89, Name = "tx-committed-89", Price = 8.9m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("tx-committed-89");
+            transaction.Commit();
+        }
+
+        var reuse = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 90, Name = "tx-reused-90", Price = 9m, Active = true })
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteInsertReturning(reuse, transaction);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*already completed*");
+
+        var commitAct = () => transaction.Commit();
+        commitAct.Should().Throw<InvalidOperationException>().WithMessage("*already completed*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 90))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Tx_DisposeWithoutEnding_ShouldRollBackTheInsert()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var transaction = harness.Executor.BeginNativeTransaction();
+        var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 91, Name = "tx-disposed-91", Price = 9.1m, Active = true })
+            .Returning(x => x.Name);
+
+        harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("tx-disposed-91");
+
+        transaction.Dispose();
+
+        transaction.IsCompleted.Should().BeTrue();
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 91))
+            .Should().BeEmpty();
     }
 
     /// <summary>
