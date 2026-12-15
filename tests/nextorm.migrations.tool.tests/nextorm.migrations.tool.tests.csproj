@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio">
@@ -19,6 +20,10 @@
     <ProjectReference Include="..\..\src\nextorm.migrations.design\nextorm.migrations.design.csproj" />
     <ProjectReference Include="..\..\src\nextorm.sqlite\nextorm.sqlite.csproj" />
     <ProjectReference Include="..\..\src\nextorm.migrations.tool\nextorm.migrations.tool.csproj" />
+    <ProjectReference Include="..\nextorm.migrations.tool.fixtures\Single\nextorm.migrations.tool.fixtures.single.csproj" />
+    <ProjectReference Include="..\nextorm.migrations.tool.fixtures\Multiple\nextorm.migrations.tool.fixtures.multiple.csproj" />
+    <ProjectReference Include="..\nextorm.migrations.tool.fixtures\None\nextorm.migrations.tool.fixtures.none.csproj" />
+    <ProjectReference Include="..\nextorm.migrations.tool.fixtures\Throwing\nextorm.migrations.tool.fixtures.throwing.csproj" />
   </ItemGroup>
 
 </Project>

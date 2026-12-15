@@ -10,3 +10,20 @@ next goose SQL file and schema snapshot pair.
 
 Reference this package with `PrivateAssets=all` in the project that contains the factory, so it
 stays a design-time-only dependency and never ships in the runtime application.
+
+For sharded models, return the application's `ShardTopology` in the options and set
+`MigrationToolSettings.Bucket` to a `MigrationBucketSettings`:
+
+```csharp
+var settings = new MigrationToolSettings(
+    MigrationProviderKind.Postgres, "migrations/ledger", "snapshots/ledger")
+{
+    Bucket = new MigrationBucketSettings(
+        MigrationBucketMode.MixedUpgrade, 52, "migrations/ledger-global"),
+};
+```
+
+`MigrationBucketMode.Variant` generates one bucket history, `SharedInitial` one shared Initial SQL
+template and snapshot, and `MixedUpgrade` separate global and bucket SQL streams plus one target
+snapshot. The `nextorm-migrate` CLI can supply or repeat the same values with `--bucket`,
+`--bucket-mode` and `--global-migration-directory`; conflicting values fail with exit code 1.
