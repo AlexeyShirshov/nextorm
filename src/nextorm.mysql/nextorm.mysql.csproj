@@ -21,6 +21,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="nextorm.mysql.tests" />
     <InternalsVisibleTo Include="nextorm.mariadb.tests" />
+    <InternalsVisibleTo Include="nextorm.mariadb" />
   </ItemGroup>
 
   <ItemGroup>

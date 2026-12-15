@@ -3,11 +3,11 @@
 Use this reference to select a generator, configure its output, or regenerate models after a
 database schema change. [`Nextorm.Scaffold`](https://www.nuget.org/packages/Nextorm.Scaffold) is a
 .NET tool for Linux x64, separate from the `nextorm.extensions` query-operator NuGet package.
-Version `1.0.0` requires glibc 2.38 or later.
+Current builds require glibc 2.38 or later.
 Run it with `dotnet-nextorm scaffold`. For installation and a first query, see
 [Generate models from an existing database](../getting-started/05-existing-database.md).
 The internal `Nextorm.Scaffolding` project lives in the
-[`nextorm.extensions` repository](https://github.com/AlexeyShirshov/nextorm.extensions).
+[`nextorm.extensions` repository](https://github.com/AlexeyShirshov/nextorm.extensions). For offline migrations generated from the model, see [Schema migrations from C# models](../migrations/index.md).
 
 ## Database coverage
 

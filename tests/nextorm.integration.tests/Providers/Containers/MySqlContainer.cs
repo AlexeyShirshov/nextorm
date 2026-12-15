@@ -1,3 +1,4 @@
+using MySqlConnector;
 using Testcontainers.MySql;
 
 namespace NextORM.Integration.Tests;
@@ -102,6 +103,7 @@ internal static class MySqlContainer
 
                 _container = container;
                 _connectionString = container.GetConnectionString();
+                GrantAllPrivilegesToContainerUser(_connectionString);
             }
             catch (Exception exception)
             {
@@ -115,6 +117,35 @@ internal static class MySqlContainer
                 // their fast path, so it must not be set before _connectionString/_failure are.
                 _resolved = true;
             }
+        }
+    }
+
+    // The owned container's regular user ('mysql') holds privileges only on its default
+    // database, so suite scenarios that create/drop whole databases (the sharded-migration
+    // live tests) are denied. Grant it full privileges once as root (the builder's default
+    // password is also the container root password). Best effort: the remaining suite does
+    // not need the grant, so a failure here must not mark the container unavailable.
+    private static void GrantAllPrivilegesToContainerUser(string connectionString)
+    {
+        try
+        {
+            var builder = new MySqlConnectionStringBuilder(connectionString)
+            {
+                Database = string.Empty,
+                UserID = "root",
+                Password = "mysql",
+                Pooling = false,
+            };
+            using var connection = new MySqlConnection(builder.ConnectionString);
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "GRANT ALL PRIVILEGES ON *.* TO 'mysql'@'%' WITH GRANT OPTION; FLUSH PRIVILEGES;";
+            command.ExecuteNonQuery();
+        }
+        catch
+        {
+            // Best effort only; see the comment above.
         }
     }
 

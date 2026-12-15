@@ -228,12 +228,46 @@ internal static class NormSqlTranslator
         // A component can supply an operand at render time. Closed operands use typed value slots;
         // unusual registry expressions evaluate locally so their bindings cannot cross callers.
         if (!operand.Has<ParameterExpression>())
-            return (QueryCommand)ValueExpressionAccessor.Evaluate(operand, registry, visitor.Logger, subquery: true)!;
+            return ConvertSubqueryOperand(
+                ValueExpressionAccessor.Evaluate(operand, registry, visitor.Logger, subquery: true), operand.Type, visitor);
 
         var parameters = new ReplaceConstantsExpressionVisitor(registry);
         var body = parameters.Visit(operand);
         var accessor = Expression.Lambda(body, parameters.Params.Select(static pair => pair.Item1)).Compile();
-        return (QueryCommand)accessor.DynamicInvoke(parameters.Params.Select(static pair => pair.Item2).ToArray())!;
+        return ConvertSubqueryOperand(
+            accessor.DynamicInvoke(parameters.Params.Select(static pair => pair.Item2).ToArray()), operand.Type, visitor);
+    }
+
+    /// <summary>
+    /// Resolves an evaluated subquery operand to its command: a <see cref="QueryCommand"/> operand is
+    /// used as-is, while a native <see cref="IQueryable{T}"/> operand (the server-side source overload)
+    /// is exported through its native command, rejecting non-native or different-context queryables
+    /// before any rows are read.
+    /// </summary>
+    private static QueryCommand ConvertSubqueryOperand(object? value, Type operandType, BaseExpressionVisitor visitor)
+    {
+        if (value is QueryCommand command)
+            return command;
+
+        var elementType = GetQueryableElementType(operandType);
+        var expectedContext = (visitor.QueryProvider as QueryCommand)?.DataContext;
+        return NativeQueryableSource.RequireCommand(value!, elementType, expectedContext, "source");
+    }
+
+    private static Type GetQueryableElementType(Type type)
+    {
+        if (type.IsGenericType
+            && (type.GetGenericTypeDefinition() == typeof(IQueryable<>)
+                || type.GetGenericTypeDefinition() == typeof(IOrderedQueryable<>)))
+            return type.GetGenericArguments()[0];
+
+        foreach (var iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IQueryable<>))
+                return iface.GetGenericArguments()[0];
+        }
+
+        throw new ArgumentException("The queryable source must be a native NextORM query of the requested row type.", "source");
     }
 
     private static void TranslateNormSql(BaseExpressionVisitor visitor, MethodCallExpression node)
@@ -317,7 +351,8 @@ internal static class NormSqlTranslator
             || node.Method.Name == nameof(CommonFunctions.not_in)
             || node.Method.Name == nameof(CommonFunctions.inUntyped)
             || node.Method.Name == nameof(ClickHouseFunctions.global_in))
-            && node.Arguments is [Expression parExp, Expression cmdExp] && cmdExp.Type.IsAssignableTo(typeof(QueryCommand)))
+            && node.Arguments is [Expression parExp, Expression cmdExp]
+            && (cmdExp.Type.IsAssignableTo(typeof(QueryCommand)) || InValues.IsQueryableSource(node)))
         {
             var globalIn = node.Method.Name == nameof(ClickHouseFunctions.global_in);
             var negated = node.Method.Name == nameof(CommonFunctions.not_in);
@@ -351,7 +386,8 @@ internal static class NormSqlTranslator
             || node.Method.Name == nameof(CommonFunctions.not_in)
             || node.Method.Name == nameof(ClickHouseFunctions.global_in))
             && node.Arguments is [Expression inColumnExp, Expression inValuesExp]
-            && !inValuesExp.Type.IsAssignableTo(typeof(QueryCommand)))
+            && !inValuesExp.Type.IsAssignableTo(typeof(QueryCommand))
+            && !InValues.IsQueryableSource(node))
         {
             var globalIn = node.Method.Name == nameof(ClickHouseFunctions.global_in);
             if (globalIn && !visitor.Dialect.SupportsGlobalPredicates)
@@ -406,6 +442,12 @@ internal static class NormSqlTranslator
 
             if (countFilter is not null)
             {
+                if (!visitor.IsParamMode) visitor.Builder!.Append('*');
+            }
+            else if (node.Arguments is [ConstantExpression { Value: object?[] { Length: 0 } }])
+            {
+                // The correlated aggregate-terminal rewriter emits the empty params array as a
+                // constant; it is the same count(*) shape as the empty NewArrayInit below.
                 if (!visitor.IsParamMode) visitor.Builder!.Append('*');
             }
             else if (node.Arguments is [NewArrayExpression newArray])//ReadOnlyCollection<Expression> args

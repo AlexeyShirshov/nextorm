@@ -27,6 +27,26 @@ without requiring an entity class.
 * **Data source providers** — SQL providers for SQLite, libSQL, SQL Server, PostgreSQL, MySQL,
   MariaDB, and ClickHouse; document operations for MongoDB; read-only queries for Valkey Search,
   local CSV and Excel files, and OData v4 services; and a built-in in-memory provider.
+* **Code-first migrations** — generate reviewable goose SQL migrations and snapshots offline from
+  mapped C# models with [`nextorm.migrations.design`](https://www.nuget.org/packages/nextorm.migrations.design)
+  and the `nextorm-migrate` tool from
+  [`nextorm.migrations.tool`](https://www.nuget.org/packages/nextorm.migrations.tool)
+  (`--dry-run`, `--snapshot-only`, sharded buckets); no database connection is needed to generate
+  them, and you apply the SQL with goose. See
+  [Schema migrations from C# models](https://alexeyshirshov.github.io/nextorm/migrations/).
+* **LINQ expressions** — [query through standard `Queryable` operators](https://alexeyshirshov.github.io/nextorm/guide/41-linq-provider.html)
+  with `AsQueryable()` (repositories are `IQueryable<T>` sources too): filtering, projections,
+  joins, grouping and set operations execute as Nextorm query commands, and unsupported shapes are
+  refused instead of falling back to LINQ to Objects.
+* **OData v4** — [query OData services](https://alexeyshirshov.github.io/nextorm/guide/40-odata.html)
+  with the same query API via [`nextorm.odata`](https://www.nuget.org/packages/nextorm.odata):
+  filters, projections, paging, navigation expansions and search are sent to the service. Generate
+  models from `$metadata` with [`nextorm.edm`](https://www.nuget.org/packages/nextorm.edm).
+* **LINQPad driver** — explore and query databases from
+  [LINQPad](https://alexeyshirshov.github.io/nextorm/advanced/linqpad-driver.html) with
+  [`Nextorm.LINQPad`](https://www.nuget.org/packages/Nextorm.LINQPad) in dynamic (schema-generated)
+  and static (your own context) modes, for SQLite, PostgreSQL, SQL Server, MySQL, MariaDB and
+  ClickHouse.
 * **PostgreSQL 19** — use [`INSERT … ON CONFLICT DO SELECT`](https://alexeyshirshov.github.io/nextorm/guide/17-insert-statement.html#postgresql-19-insert-or-return-an-existing-row)
   to insert or return an existing row, set `IGNORE NULLS` or `RESPECT NULLS` on supported
   window functions, and export JSON with native `COPY`.
@@ -68,9 +88,13 @@ Choose a provider package for your data source:
 | [`nextorm.mongodb`](https://www.nuget.org/packages/nextorm.mongodb) | [MongoDB](https://alexeyshirshov.github.io/nextorm/connecting-providers/mongodb.html): basic document operations | [`MongoDB.Driver`](https://www.nuget.org/packages/MongoDB.Driver) |
 | [`nextorm.valkey`](https://www.nuget.org/packages/nextorm.valkey) | [Valkey](https://alexeyshirshov.github.io/nextorm/connecting-providers/valkey.html): read through an existing Search index | [`Valkey.Glide`](https://www.nuget.org/packages/Valkey.Glide) |
 | [`nextorm.file`](https://www.nuget.org/packages/nextorm.file) | [Files](https://alexeyshirshov.github.io/nextorm/connecting-providers/file.html): read local CSV and Excel worksheets | No external driver |
-| [`nextorm.web`](https://www.nuget.org/packages/nextorm.web) | [OData v4](https://alexeyshirshov.github.io/nextorm/connecting-providers/web.html): read from a web service | [`Microsoft.OData.Core`](https://www.nuget.org/packages/Microsoft.OData.Core) |
+| [`nextorm.odata`](https://www.nuget.org/packages/nextorm.odata) | [OData v4](https://alexeyshirshov.github.io/nextorm/connecting-providers/odata.html): read from an OData v4 service | [`Microsoft.OData.Core`](https://www.nuget.org/packages/Microsoft.OData.Core) |
+| [`nextorm.edm`](https://www.nuget.org/packages/nextorm.edm) | [OData `$metadata`](https://alexeyshirshov.github.io/nextorm/advanced/edm-metadata-package.html): generate `$metadata` from mapped types with `EdmModelBuilder`/`EdmMetadataGenerator` | — |
+| [`nextorm.migrations.design`](https://www.nuget.org/packages/nextorm.migrations.design) | [Code-first migrations](https://alexeyshirshov.github.io/nextorm/migrations/): design-time discovery of models and factories, migration generation from C# models | — |
+| [`nextorm.migrations.tool`](https://www.nuget.org/packages/nextorm.migrations.tool) | [`nextorm-migrate`](https://alexeyshirshov.github.io/nextorm/migrations/) dotnet tool: generate goose SQL migrations and snapshots offline | — |
 | [`nextorm.extensions`](https://www.nuget.org/packages/nextorm.extensions) | [Query components](https://alexeyshirshov.github.io/nextorm/advanced/extensions-package.html): `SelectWhereMin`/`SelectWhereMax`, `SelectGroup`/`SelectGroupHaving` | — |
 | [`nextorm.entityframeworkcore`](https://www.nuget.org/packages/nextorm.entityframeworkcore) | [EF Core integration](https://alexeyshirshov.github.io/nextorm/advanced/integration-efcore.html): `db.CreateNextOrmContext()` over an existing `DbContext` | [`Microsoft.EntityFrameworkCore.Relational`](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore.Relational) |
+| [`Nextorm.LINQPad`](https://www.nuget.org/packages/Nextorm.LINQPad) | [LINQPad driver](https://alexeyshirshov.github.io/nextorm/advanced/linqpad-driver.html): dynamic and static data contexts for all relational providers | LINQPad host |
 
 ## Quick start
 

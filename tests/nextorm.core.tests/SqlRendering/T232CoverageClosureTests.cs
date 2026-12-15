@@ -132,7 +132,7 @@ public class T232CoverageClosureTests
         sql.Should().Be(
             "select [1] as [Q1]\n" +
             " from t232_sales pivot (sum([margin]) for [quarter] in ([1])) as [t1]\n" +
-            " where (t1.[1] > cast(0 as decimal(38, 10)))");
+            " where (t1.[1] > cast(0 as decimal(38,18)))");
     }
 
     // ------------------------------------------------------------------ QueryPreparer: pass-through

@@ -26,9 +26,8 @@ description: "nextorm overlay for the global `pdca-dotnet` cycle: project implem
 
 ## Хостовые dotnet-скиллы
 
-Общий контракт `pdca`/`pdca-dotnet` не называет хостовых скиллов и специалистов: для nextorm их объявляет
-этот оверлей. Канонический источник таблицы — `nextorm/AGENTS.md §.NET skills routing`; здесь её копия.
-Подключай скилл по сигналу задачи (до PLAN), а не все сразу:
+Для каждой .NET-задачи выбери из таблицы только нужные скиллы. В PDCA сделай это до PLAN.
+Зарегистрированные скиллы загружай инструментом `skill`:
 
 | Task signal | Skills |
 |---|---|

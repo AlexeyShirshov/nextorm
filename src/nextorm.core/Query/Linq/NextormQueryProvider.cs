@@ -77,6 +77,9 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         if (IsRoot(expression))
             return Root;
 
+        if (expression is MethodCallExpression indexCall && IsOperator(indexCall, IndexDefinition))
+            return CreateIndexQueryBoxed(indexCall);
+
         if (_rootCommand is null && expression is MethodCallExpression filter && IsOwnedFilter(filter))
             return new RootQuery(this, filter);
 
@@ -93,6 +96,9 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
     {
         if (IsRoot(expression) && Root is IQueryable<TResult> root)
             return root;
+
+        if (expression is MethodCallExpression indexCall && IsOperator(indexCall, IndexDefinition))
+            return CreateIndexQuery<TResult>(indexCall);
 
         if (_rootCommand is null && expression is MethodCallExpression filter && IsOwnedFilter(filter))
         {
@@ -127,6 +133,14 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             if (terminal != RowTerminal.None)
                 return ExecuteUntypedRow(call, terminal);
 
+            if (IsExtremeBy(call, out var extremeIsMax, out var extremeOrDefault))
+            {
+                if (call.Arguments.Count == 3)
+                    throw ExtremeByComparerNotSupported(call);
+
+                return ExecuteExtremeByBoxed(call, extremeIsMax, extremeOrDefault);
+            }
+
             if (IsAggregate(call))
                 return ExecuteAggregate(call);
         }
@@ -151,6 +165,19 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
             var terminal = GetRowTerminal(call);
             if (terminal != RowTerminal.None && call.Type == typeof(TResult))
                 return ExecuteRow<TResult>(call, terminal)!;
+
+            if (IsExtremeBy(call, out var extremeIsMax, out var extremeOrDefault))
+            {
+                if (call.Arguments.Count == 3)
+                    throw ExtremeByComparerNotSupported(call);
+
+                if (call.Type == typeof(TResult)
+                    || (extremeOrDefault && Nullable.GetUnderlyingType(typeof(TResult)) == call.Type))
+            {
+                var result = ExecuteExtremeByBoxed(call, extremeIsMax, extremeOrDefault);
+                return result is null && extremeOrDefault ? default! : (TResult)result!;
+            }
+            }
 
             if (call.Type == typeof(TResult) && IsAggregate(call))
                 return (TResult)ExecuteAggregate(call)!;
@@ -250,14 +277,16 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
     }
 
     private static NotSupportedException UnsupportedShape() =>
-        new("NextORM IQueryable supports non-indexed Queryable.Select directly on its own root "
-            + "or after non-indexed Queryable.Where operators on that root, optionally followed by Distinct, ordering, or paging.");
+        new("NextORM IQueryable supports Queryable.Select directly on its own root "
+            + "or after Queryable.Where operators on that root, optionally followed by Distinct, ordering, or paging; other shapes are not supported.");
 
     private static bool IsCommand(MethodCallExpression call) =>
-        IsOperator(call, SelectDefinition) || IsOperator(call, OfTypeDefinition) || IsOperator(call, CastDefinition)
+        IsOperator(call, SelectDefinition) || IsOperator(call, SelectIndexedDefinition)
+        || IsOperator(call, OfTypeDefinition) || IsOperator(call, CastDefinition)
+        || IsOperator(call, IndexDefinition)
         || IsOperator(call, DistinctDefinition) || IsCountBy(call) || IsDistinctBy(call) || IsOrdering(call)
         || IsOperator(call, SkipDefinition) || IsOperator(call, TakeDefinition) || IsOperator(call, TakeRangeDefinition)
-        || IsOperator(call, WhereDefinition)
+        || IsOperator(call, WhereDefinition) || IsOperator(call, WhereIndexedDefinition)
         || IsJoin(call) || IsGroupResult(call)
         || IsOperator(call, ReverseDefinition) || IsCollectionOperator(call) || IsStandaloneDefaultIfEmpty(call)
         || GetSetOperation(call) != UnionType.None;
@@ -273,7 +302,12 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
 
     private static Type GetCommandElementType(MethodCallExpression call)
     {
+        if (IsOperator(call, IndexDefinition))
+            return call.Type;
+
         var types = call.Method.GetGenericArguments();
+        if (IsOperator(call, SelectIndexedDefinition))
+            return types[1];
         if (IsJoin(call) || IsOperator(call, GroupJoinDefinition))
             return types[3];
         if (IsGroupResult(call))
@@ -357,8 +391,14 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
         if (IsOperator(call, OfTypeDefinition) || IsOperator(call, CastDefinition))
             return TranslateTypeSelection<TResult>(call, out isEmpty);
 
-        if (IsOperator(call, WhereDefinition))
+        if (IsOperator(call, WhereDefinition) || IsOperator(call, WhereIndexedDefinition))
+        {
+            if (GetLambda(call.Arguments[1]) is { } whereLambda
+                && (whereLambda.Parameters.Count == 2 || IsIndexCall(call.Arguments[0])))
+                return TranslateIndexedFilter<TResult>(call, whereLambda, out isEmpty);
+
             return TranslateProjectedFilter<TResult>(call, out isEmpty);
+        }
 
         if (IsCountBy(call) || IsDistinctBy(call))
             return TranslateKeyOperator<TResult>(call, out isEmpty);
@@ -418,7 +458,11 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
 
         var setOperation = GetSetOperation(call);
         if (setOperation != UnionType.None)
+        {
+            if (setOperation is UnionType.UnionBy or UnionType.IntersectBy or UnionType.ExceptBy)
+                return TranslateKeyedSetOperation<TResult>(call, setOperation, out isEmpty);
             return TranslateSetOperation<TResult>(call, setOperation, out isEmpty);
+        }
 
         return TranslateProjection<TResult>(call, out isEmpty);
     }
@@ -815,6 +859,13 @@ internal sealed partial class NextormQueryProvider<TEntity> : INextormQueryProvi
     private QueryCommand<TResult> TranslateProjection<TResult>(MethodCallExpression call, out bool isEmpty)
     {
         isEmpty = false;
+        if (GetLambda(call.Arguments[1]) is { Parameters.Count: 2 } indexedSelector
+            && indexedSelector.Parameters[1].Type == typeof(int))
+            return TranslateIndexedProjection<TResult>(call, indexedSelector, out isEmpty);
+
+        if (IsIndexCall(call.Arguments[0]) && call.Arguments[0] is MethodCallExpression indexSource)
+            return TranslateIndexedProjectionOverIndex<TResult>(call, indexSource, out isEmpty);
+
         if (call.Arguments[0] is MethodCallExpression grouping && IsGrouping(grouping))
             return TranslateGroupProjection<TResult>(grouping, call);
 

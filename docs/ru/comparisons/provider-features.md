@@ -39,7 +39,7 @@
 | [MongoDB](../connecting-providers/mongodb.md) | yes (базовые операции с документами) | no |
 | [Valkey Search](../connecting-providers/valkey.md) | yes (только чтение через существующий индекс) | no |
 | [Локальные файлы CSV и XLSX](../connecting-providers/file.md) | yes (только чтение) | no |
-| [OData v4](../connecting-providers/web.md) | yes (только чтение) | no |
+| [OData v4](../connecting-providers/odata.md) | yes (только чтение) | no |
 | In-memory object context | yes | no |
 | Oracle, Firebird, DB2, SAP HANA, Informix, Sybase, Access, SQL CE, DuckDB, Ydb | no | yes |
 | **Итого** | 12 / 0 / 1 | 7 / 0 / 6 |

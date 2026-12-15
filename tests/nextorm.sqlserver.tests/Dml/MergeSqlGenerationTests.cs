@@ -178,6 +178,22 @@ public class MergeSqlGenerationTests
     }
 
     [Fact]
+    public void FullMerge_QueryableSource_ShouldRenderUsingSelect()
+    {
+        // #521: a native IQueryable source selects the new overload and feeds the same
+        // MERGE query-source route without an extra standalone SELECT or client materialization.
+        using var ctx = SqlServerTestContext.Create();
+
+        ctx.CreateMergeBuilder<IMergeEntity>()
+            .Using(ctx.From<IMergeEntity>().AsQueryable())
+            .OnKeys()
+            .WhenMatched().ThenUpdate()
+            .WhenNotMatched().ThenInsert()
+            .ToSql()
+            .Should().Be("merge into merge_entity as target using (select id, name, age, total\n from merge_entity) as source on target.id = source.id when matched then update set target.name = source.name, target.age = source.age when not matched then insert (id, name, age) values (source.id, source.name, source.age);");
+    }
+
+    [Fact]
     public void FullMerge_QuerySource_WithoutBranches_ShouldThrow()
     {
         using var ctx = SqlServerTestContext.Create();

@@ -1,0 +1,1 @@
+{"Provider":"postgresql","Tables":[{"Schema":"public","Table":"scaffold_items","Columns":[{"Name":"id","Type":"integer","Nullable":false,"Key":true},{"Name":"note","Type":"text","Nullable":true,"Key":false}]}]}

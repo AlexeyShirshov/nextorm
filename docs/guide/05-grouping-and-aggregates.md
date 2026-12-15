@@ -452,6 +452,30 @@ The projection overloads apply the projection to each selected row.
 
 See [Extensions package](../advanced/extensions-package.md).
 
+## The single extremal row (`MaxBy` / `MinBy`)
+
+`MaxBy` and `MinBy` on [`EntityBuilder<T>`](xref:NextORM.Core.EntityBuilder`1.MaxBy``1(System.Linq.Expressions.Expression{System.Func{``0,``1}})) and
+[`QueryCommand<T>`](xref:NextORM.Core.QueryCommand`1.MaxBy``1(System.Linq.Expressions.Expression{System.Func{``0,``1}})) keep the single row whose key is
+greatest or smallest and return it as a normal one-row query (empty when the
+source is empty). Unlike `SelectWhereMax`/`SelectWhereMin` with
+`ExtremeRowTies.One`, the winner is fully pinned: keys compare with
+`Comparer<TKey>.Default` semantics (`null` is the smallest key), and ties
+resolve to the first row in source order — the query's existing ordering
+first, then the mapped key columns for an unordered source. The native LINQ
+provider maps `Queryable.MaxBy`/`MinBy` (and the `MaxByOrDefault` /
+`MinByOrDefault` extensions) onto this operation; the comparer overloads
+throw `NotSupportedException`.
+
+```csharp
+var top = dataContext.From<Order>()
+    .Where(o => o.Total > 0)
+    .MaxBy(o => o.Total)
+    .First();
+```
+
+Applying `MaxBy`/`MinBy` to an already paged builder or command is rejected:
+page the extremal result instead, or wrap the page as a derived source first.
+
 ## Aggregates without grouping
 
 An aggregate over the whole table is a projection without [`GroupBy`](xref:NextORM.Core.EntityBuilder`1.GroupBy``1(System.Linq.Expressions.Expression{System.Func{`0,``0}})):

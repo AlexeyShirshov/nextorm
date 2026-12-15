@@ -14,6 +14,30 @@ public sealed class SqliteDialect : SqlDialectBase
     /// <summary>Creates the SQLite dialect.</summary>
     public SqliteDialect() => PlanDialectIdentity.Register(this, typeof(SqliteDialect));
 
+    /// <summary>Renders the SQLite column store type for a mapped property, unwrapping 
+    /// <c>Nullable&lt;T&gt;</c> and enums. This closed map is the single DDL storage-type definition
+    /// for the provider; migration generators delegate here instead of keeping their own copy.</summary>
+    /// <param name="type">The provider (storage) CLR type of the column.</param>
+    /// <returns>The DDL column type name, without nullability decoration.</returns>
+    public override string MakeColumnType(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type.IsEnum)
+            type = Enum.GetUnderlyingType(type);
+        if (type == typeof(byte[]))
+            return "BLOB";
+        if (type == typeof(bool) || type == typeof(byte) || type == typeof(sbyte) || type == typeof(short)
+            || type == typeof(ushort) || type == typeof(int) || type == typeof(uint) || type == typeof(long))
+            return "INTEGER";
+        if (type == typeof(float) || type == typeof(double))
+            return "REAL";
+        if (type == typeof(string) || type == typeof(char) || type == typeof(decimal) || type == typeof(Guid)
+            || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
+            || type == typeof(DateOnly) || type == typeof(TimeOnly))
+            return "TEXT";
+        throw new NotSupportedException($"SQLite Initial has no storage mapping for provider type '{type}'.");
+    }
+
     internal override string TemporaryViewSchema => "temp";
 
     internal override bool IsBatchReadSchemaIsolatedFromTemporarySources(string schema)

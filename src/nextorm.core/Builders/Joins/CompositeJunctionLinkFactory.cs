@@ -32,7 +32,16 @@ internal static class CompositeJunctionLinkFactory
     /// </summary>
     internal sealed class CarrierInfo
     {
-        internal CarrierInfo(Type linkType, PropertyInfo[] parentKeys, PropertyInfo[] childKeys, PropertyInfo occurrence)
+        // The link-type contract its consumers need is exactly a public parameterless constructor:
+        // BuildCompositeSource instantiates the carrier through Expression.New(Type). Both carrier
+        // shapes provide it — the emitted type declares an implicit public constructor and every
+        // static carrier declares one explicitly — so the requirement rides on the property (and the
+        // constructor parameter feeding it) instead of being lost at this boundary (IL2072).
+        internal CarrierInfo(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type linkType,
+            PropertyInfo[] parentKeys,
+            PropertyInfo[] childKeys,
+            PropertyInfo occurrence)
         {
             LinkType = linkType;
             ParentKeys = parentKeys;
@@ -40,7 +49,8 @@ internal static class CompositeJunctionLinkFactory
             Occurrence = occurrence;
         }
 
-        /// <summary>The closed flat carrier type.</summary>
+        /// <summary>The closed flat carrier type, carrying a public parameterless constructor.</summary>
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
         internal Type LinkType { get; }
 
         /// <summary>The carrier's parent-component properties, in declared junction order.</summary>
@@ -131,13 +141,20 @@ internal static class CompositeJunctionLinkFactory
     /// <summary>(Re)publishes the carrier metadata, e.g. after a <see cref="DataContextCache.Clear"/>.</summary>
     internal static void Publish(CarrierInfo carrier)
     {
-        if (!DataContextCache.Metadata.TryGetValue(carrier.LinkType, out var registered) || registered is null)
+        EntityMetadataStartup.NoteResolution(carrier.LinkType);
+        using var publicationLock = EntityMetadataStartup.AcquirePublicationLock(carrier.LinkType, "junction-carrier", MappingVariant.Default);
+        if (DataContextCache.Metadata.TryGetValue(carrier.LinkType, out var registered) && registered is not null)
+            return;
+
+        // Build and configure outside the process-wide registration gate: the startup delegate is
+        // user code and must never run while that gate is held. The per-publication lock keeps this
+        // candidate single, and the gated recheck below preserves any concurrently published entry.
+        var metadata = EntityMetadataStartup.ApplyToCandidate(BuildMetadata(carrier.LinkType), carrier.LinkType);
+
+        lock (DataContextCache.MetadataRegistrationGate)
         {
-            lock (DataContextCache.MetadataRegistrationGate)
-            {
-                if (!DataContextCache.Metadata.ContainsKey(carrier.LinkType))
-                    DataContextCache.Metadata[carrier.LinkType] = BuildMetadata(carrier.LinkType);
-            }
+            if (!DataContextCache.Metadata.ContainsKey(carrier.LinkType))
+                DataContextCache.Metadata[carrier.LinkType] = metadata;
         }
     }
 

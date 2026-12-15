@@ -442,7 +442,12 @@ select t1.id
 
 ## `IN` и `Contains`
 
-`SqlFunctions.Sql.@in` принимает колонку плюс `QueryCommand<T>`, `IEnumerable<T>` или `params T[]`:
+`SqlFunctions.Sql.@in` принимает колонку плюс `QueryCommand<T>`, нативный `IQueryable<T>`
+(включая репозиторий), `IEnumerable<T>` или `params T[]`: статический тип источника
+определяет маршрут — queryable становится SQL-подзапросом без лишнего отдельного `SELECT`
+для источника, а коллекция — клиентским списком значений. Тот же объект, типизированный
+как `IEnumerable<T>` (например, через `AsEnumerable()`, который сам по себе строки не
+читает), остаётся на клиентском маршруте; рантайм-продвижения между ними нет:
 
 ```csharp
 var values = new long[] { 1, 3, 10 };

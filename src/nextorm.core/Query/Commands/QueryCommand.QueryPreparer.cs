@@ -290,6 +290,7 @@ public partial class QueryCommand
             cmd._union?.PrepareCommand(dontCalculateHash, cancellationToken);
             if (cmd._union is { } union)
                 TransferNestedFilterSkips(union, cmd);
+            var (setKeyColumns, setRightKeyColumns) = PrepareSetKeyColumns(cmd, selectList, cancellationToken);
             PrepareCtes(cmd, dontCalculateHash, cancellationToken);
             PrepareHints(cmd, dontCalculateHash);
 
@@ -304,6 +305,8 @@ public partial class QueryCommand
             preparedColumns.GroupingList = groupingList ?? [];
             preparedColumns.LimitByColumns = limitByColumns ?? [];
             preparedColumns.DistinctOnColumns = distinctOnColumns ?? [];
+            preparedColumns.SetKeyColumns = setKeyColumns ?? [];
+            preparedColumns.SetRightKeyColumns = setRightKeyColumns ?? [];
             preparedColumns.PerParentPartitionColumns = perParentPartitionColumns ?? [];
             cmd._srcType = srcType;
             cmd._from = from;
@@ -329,6 +332,10 @@ public partial class QueryCommand
                     // identity, so a freshly built command chain produced a different hash than the
                     // cached plan and every set operation missed the plan cache.
                     h = h * 13 + cmd.GetQueryPlanEqualityComparer().GetHashCode(cmd._union);
+                    if (cmd._setKeySelector is { } setKeySelector)
+                        h = h * 13 + cmd.GetExpressionPlanEqualityComparer().GetHashCode(setKeySelector);
+                    if (cmd._setRightKeySelector is { } setRightKeySelector)
+                        h = h * 13 + cmd.GetExpressionPlanEqualityComparer().GetHashCode(setRightKeySelector);
                     cmd.UnionPlanHash = h;
                 }
             }
@@ -3777,6 +3784,12 @@ public partial class QueryCommand
             if (cmd.DistinctOn?.Expression is { } distinctOn && InValues.ContainsTupleInValues(distinctOn))
                 return true;
 
+            if (cmd._setKeySelector is { } setKeySelector && InValues.ContainsTupleInValues(setKeySelector))
+                return true;
+
+            if (cmd._setRightKeySelector is { } setRightKeySelector && InValues.ContainsTupleInValues(setRightKeySelector))
+                return true;
+
             // Named windows (WINDOW ... AS (PARTITION BY ... ORDER BY ...)) are not shape-keyed.
             if (cmd._windows is { Count: > 0 } windows)
             {
@@ -4014,6 +4027,12 @@ public partial class QueryCommand
                 return true;
 
             if (cmd.DistinctOn?.Expression is { } distinctOn && InValues.ContainsUnkeyedSqlShape(distinctOn))
+                return true;
+
+            if (cmd._setKeySelector is { } setKeySelector && InValues.ContainsUnkeyedSqlShape(setKeySelector))
+                return true;
+
+            if (cmd._setRightKeySelector is { } setRightKeySelector && InValues.ContainsUnkeyedSqlShape(setRightKeySelector))
                 return true;
 
             if (cmd.PerParentPartition is { } partition && InValues.ContainsUnkeyedSqlShape(partition))
@@ -4260,6 +4279,84 @@ public partial class QueryCommand
                 columns = BuildKeyColumns(distinctOn.Expression, "DISTINCT ON", cancellationToken);
 
             return columns;
+        }
+
+        /// <summary>
+        /// Prepares the key columns of a keyed set operation (#510): the left key selector composed
+        /// against this command and the right key selector (or, for a key-projection operand, the
+        /// right operand's own select list) composed against the second operand. Both sides must
+        /// produce the same number of key columns.
+        /// </summary>
+        private static (SelectExpression[]? Left, SelectExpression[]? Right) PrepareSetKeyColumns(
+            QueryCommand cmd, SelectExpression[]? selectList, CancellationToken cancellationToken)
+        {
+            if (cmd._unionType is not (UnionType.UnionBy or UnionType.IntersectBy or UnionType.ExceptBy))
+                return (null, null);
+
+            if (cmd._setKeySelector is null)
+                throw new NotSupportedException($"The {cmd._unionType} set operation requires a key selector.");
+
+            var left = BuildSetKeyColumns(cmd, cmd._setKeySelector, selectList, cancellationToken);
+
+            var right = cmd._setRightKeySelector is not null
+                ? BuildSetKeyColumns(cmd._union!, cmd._setRightKeySelector, cmd._union!.SelectList, cancellationToken)
+                : cmd._union!.SelectList;
+
+            if (right is null || right.Length == 0)
+                throw new NotSupportedException(
+                    $"The {cmd._unionType} set operation requires the second operand to project its keys.");
+
+            if (left.Length != right.Length)
+                throw new NotSupportedException(
+                    $"The {cmd._unionType} set operation requires both sides to produce the same number of key columns (left: {left.Length}, right: {right.Length}).");
+
+            return (left, right);
+        }
+
+        private static SelectExpression[] BuildSetKeyColumns(
+            QueryCommand cmd, LambdaExpression keySelector, SelectExpression[]? selectList, CancellationToken cancellationToken)
+        {
+            var composed = ComposeSetKeyLambda(cmd, keySelector, selectList);
+            var columns = BuildKeyColumns(composed, "keyed set operation key", cancellationToken);
+            for (var i = 0; i < columns.Length; i++)
+            {
+                columns[i].PropertyName = $"__nextorm_k{i}";
+                columns[i].OutputName = null;
+            }
+
+            return columns;
+        }
+
+        /// <summary>
+        /// Rewrites a key selector written over the projected result type into one over the branch's
+        /// source type, mirroring <see cref="RewriteProjectionSort"/>: a member of the projection
+        /// resolves to the expression that produced the already-selected column. A selector already
+        /// over the source type (or a command without a projection) is returned unchanged.
+        /// </summary>
+        private static LambdaExpression ComposeSetKeyLambda(
+            QueryCommand cmd, LambdaExpression keySelector, SelectExpression[]? selectList)
+        {
+            if (cmd._exp is not { Parameters.Count: 1 } projection || keySelector.Parameters.Count != 1)
+                return keySelector;
+
+            var keyParameter = keySelector.Parameters[0];
+            if (keyParameter.Type == projection.Parameters[0].Type)
+                return keySelector;
+
+            Expression body;
+            if (RawMapperFactory.IsScalarType(keyParameter.Type)
+                && selectList is [{ Expression: { } item, PropertyType: var itemType }]
+                && itemType == keyParameter.Type)
+            {
+                var value = item is LambdaExpression column ? column.Body : item;
+                body = JoinIntoSpecHelpers.ReplaceParameter(keySelector.Body, keyParameter, value);
+            }
+            else
+            {
+                body = new ProjectionSortRewriter(keyParameter, selectList ?? [], projection.Parameters[0]).Visit(keySelector.Body);
+            }
+
+            return Expression.Lambda(body, projection.Parameters[0]);
         }
 
         /// <summary>
@@ -4540,6 +4637,7 @@ public partial class QueryCommand
         internal FromExpression.EntityBinding? FromBinding;
         // Nested command nodes (raw, captured before preparation).
         internal UnionType UnionType;
+        internal LambdaExpression? SetKeySelector, SetRightKeySelector;
         internal RawShape? Union;
         internal CteShape[]? Ctes;
         // A lookup borrows the fresh command's components. A published graph stores only their
@@ -4826,6 +4924,7 @@ public partial class QueryCommand
             if (!exp.Equals(Exp, other.Exp) || !exp.Equals(Condition, other.Condition)) return false;
             if (!exp.Equals(Group, other.Group) || !exp.Equals(Having, other.Having)) return false;
             if (!exp.Equals(PreWhere, other.PreWhere) || !exp.Equals(PerParentPartition, other.PerParentPartition)) return false;
+            if (!exp.Equals(SetKeySelector, other.SetKeySelector) || !exp.Equals(SetRightKeySelector, other.SetRightKeySelector)) return false;
             if (!LambdaArraysEqual(ArrayJoins, other.ArrayJoins, exp)) return false;
 
             if (!RawSortingEqual(Sorting, other.Sorting, exp)) return false;
@@ -5154,6 +5253,8 @@ public partial class QueryCommand
             FromTable = cmd._from?.Table,
             FromBinding = cmd._from?.SourceBinding,
             UnionType = cmd._unionType,
+            SetKeySelector = cmd._setKeySelector,
+            SetRightKeySelector = cmd._setRightKeySelector,
             Union = union,
             Ctes = ctes,
             Components = components,
@@ -5482,6 +5583,8 @@ public partial class QueryCommand
             Scan(cmd.PerParentPartition);
             Scan(cmd.LimitBy?.Expression);
             Scan(cmd.DistinctOn?.Expression);
+            Scan(cmd._setKeySelector);
+            Scan(cmd._setRightKeySelector);
 
             if (cmd._arrayJoins is { Length: > 0 } arrayJoins)
             {
@@ -5867,6 +5970,8 @@ public partial class QueryCommand
             }
 
             hash.Add((int)cmd._unionType);
+            AddLambda(ref hash, cmd._setKeySelector, exp);
+            AddLambda(ref hash, cmd._setRightKeySelector, exp);
             if (cmd._ctes is { Count: > 0 } cteDeclarations)
             {
                 hash.Add(cteDeclarations.Count);

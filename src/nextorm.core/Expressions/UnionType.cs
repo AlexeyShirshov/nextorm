@@ -20,5 +20,11 @@ public enum UnionType
     /// <summary><c>EXCEPT</c>: distinct rows from the first query that are absent from the second.</summary>
     Except = 5,
     /// <summary><c>EXCEPT ALL</c>: rows from the first query absent from the second, preserving duplicates.</summary>
-    ExceptAll = 6
+    ExceptAll = 6,
+    /// <summary>Keyed union (<c>UnionBy</c>): distinct-by-key rows from both queries; the first occurrence of each key wins, left side first.</summary>
+    UnionBy = 7,
+    /// <summary>Keyed intersect (<c>IntersectBy</c>): first-occurrence rows of the first query whose key appears in the second query's keys.</summary>
+    IntersectBy = 8,
+    /// <summary>Keyed except (<c>ExceptBy</c>): first-occurrence rows of the first query whose key does not appear in the second query's keys.</summary>
+    ExceptBy = 9
 }

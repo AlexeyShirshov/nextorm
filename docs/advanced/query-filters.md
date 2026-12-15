@@ -112,6 +112,26 @@ With a key, the same slot rules apply: repeating the key replaces the earlier fi
 
 `AllowMultiple = true` means several `[QueryFilter]` attributes can be placed on one type; anonymous attributes are combined with `and` just like repeated fluent calls.
 
+## Process-wide startup registration
+
+`EntityMetadataStartup` configures candidate mappings before their first publication, without a
+`DataContext` and without a `From<T>(cfg)` call. Register at application startup:
+
+```csharp
+EntityMetadataStartup.Register<Document>(mapping =>
+    mapping.HasQueryFilter(document => !document.IsDeleted));
+```
+
+The delegate receives the actual candidate mapping through a restricted builder: it can add or
+replace global query filters and set the table name/schema; every other mapping detail — properties,
+relationships, dynamic-columns store and provider metadata — is preserved. The delegate runs exactly
+once per entity mapping's first publication — normal first resolution, EF Core import, the
+generated-mapping registration route, mapping variants and rebuilds — and never on a cache hit.
+Registration is startup-only: it must happen before the first metadata resolution in the process, and
+a later registration throws `InvalidOperationException` with the reason. Multiple delegates run in
+registration order; registering the same scope again replaces the earlier delegate. Without any
+registration, metadata resolution behaves exactly as before.
+
 ## Reading the executing context
 
 A filter whose lambda takes `IDataContext` reads the value from the context at execution time:

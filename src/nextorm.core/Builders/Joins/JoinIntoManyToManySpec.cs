@@ -214,17 +214,22 @@ internal sealed class JoinIntoManyToManySpec<TEntity, TChild> : IJoinIntoSpec<TE
         }
         else
         {
-            LinkEntityType = JunctionLinkSourceFactory.GetLinkType(
+            // GetLinkType's return carries the preservation contract (public properties + parameterless
+            // constructor) its consumers need; keep it on this local for the GetProperty lookups below
+            // instead of reading it back through the unannotated LinkEntityType property, which would
+            // strip the requirement (IL2075).
+            var linkType = JunctionLinkSourceFactory.GetLinkType(
                 JunctionParentForeignKeys[0].PropertyType,
                 JunctionChildForeignKeys[0].PropertyType);
-            LinkParentKeyProperties = [LinkEntityType.GetProperty(nameof(JoinIntoLink<object, object>.ParentKey))!];
-            LinkChildKeyProperties = [LinkEntityType.GetProperty(nameof(JoinIntoLink<object, object>.ChildKey))!];
+            LinkEntityType = linkType;
+            LinkParentKeyProperties = [linkType.GetProperty(nameof(JoinIntoLink<object, object>.ParentKey))!];
+            LinkChildKeyProperties = [linkType.GetProperty(nameof(JoinIntoLink<object, object>.ChildKey))!];
 
             if (isSql)
             {
                 LinkParentKey = BuildGetter(LinkParentKeyProperties[0]);
                 LinkChildKey = BuildGetter(LinkChildKeyProperties[0]);
-                LinkOccurrence = BuildGetter(LinkEntityType.GetProperty(nameof(JoinIntoLink<object, object>.Occurrence))!);
+                LinkOccurrence = BuildGetter(linkType.GetProperty(nameof(JoinIntoLink<object, object>.Occurrence))!);
             }
             else
             {

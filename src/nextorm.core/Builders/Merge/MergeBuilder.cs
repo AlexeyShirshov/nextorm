@@ -266,6 +266,25 @@ public sealed partial class MergeBuilder<TEntity>
         return Using(source.ToCommand());
     }
 
+    /// <summary>
+    /// Uses a native NextORM queryable as the server-side query source
+    /// (<c>MERGE ... USING (&lt;select&gt;) AS source</c>), including a directly supplied repository.
+    /// The queryable is fed to the existing full-<c>MERGE</c> query-source route without enumeration or
+    /// an extra standalone <c>SELECT</c>; the full-<c>MERGE</c> vs key-upsert restrictions, source and
+    /// target filters and permission checks of the <see cref="Using(QueryCommand{TEntity})"/> route are
+    /// preserved. Only the full-<c>MERGE</c> branch form is supported for a query source.
+    /// </summary>
+    /// <param name="source">The native queryable supplying the source rows.</param>
+    /// <returns>This builder, for chaining.</returns>
+    /// <exception cref="ArgumentException">The source is not a native NextORM query, or belongs to a different data context.</exception>
+    /// <exception cref="InvalidOperationException">The source was already specified.</exception>
+    [OverloadResolutionPriority(1)]
+    public MergeBuilder<TEntity> Using(IQueryable<TEntity> source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return Using(NativeQueryableSource.RequireCommand(source, _dataContext, nameof(source)));
+    }
+
     /// <summary>Uses a server-side query command as the source rows.</summary>
     /// <param name="source">The entity query command supplying the source rows.</param>
     /// <returns>This builder, for chaining.</returns>

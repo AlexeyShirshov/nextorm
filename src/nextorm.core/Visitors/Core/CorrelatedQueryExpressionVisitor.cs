@@ -239,9 +239,16 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                 || node.Method.Name == nameof(CommonFunctions.not_in)
                 || node.Method.Name == nameof(CommonFunctions.inUntyped)
                 || node.Method.Name == nameof(ClickHouseFunctions.global_in))
-                && node.Arguments is [Expression propExp, Expression cmdExp] && cmdExp.Type.IsAssignableTo(typeof(QueryCommand)))
+                && node.Arguments is [Expression propExp, Expression cmdExp]
+                && (cmdExp.Type.IsAssignableTo(typeof(QueryCommand)) || InValues.IsQueryableSource(node)))
             {
-                QueryCommand cmd = GetQueryCommand(cmdExp);
+                // The IQueryable<T> source overload is a server-side subquery exactly like the
+                // QueryCommand overload: resolve it to its native command (rejecting non-native or
+                // different-context queryables before any rows are read) and rewrite the call to the
+                // QueryCommand overload over the registry, so every downstream translator sees the
+                // established subquery form. A value-list (IEnumerable<T>) call never reaches here.
+                var isQueryableSource = !cmdExp.Type.IsAssignableTo(typeof(QueryCommand)) && InValues.IsQueryableSource(node);
+                QueryCommand cmd = isQueryableSource ? GetQueryableCommand(cmdExp) : GetQueryCommand(cmdExp);
 
                 if (!_forPrepare)
                 {
@@ -265,8 +272,22 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                     //var replace = new ReplaceArgumentVisitor(0, (IQueryRegistry queryProvider) => queryProvider.ReferencedColumns[idx]);
                     //node.Arguments[0]=(Expression)(IQueryRegistry queryProvider) => queryProvider.ReferencedColumns[idx];
                     var p = Expression.Parameter(typeof(IQueryRegistry));
+                    var rewrittenMethod = node.Method;
+                    var rewrittenType = cmdExp.Type;
+                    if (isQueryableSource)
+                    {
+                        var elementType = node.Method.GetGenericArguments()[0];
+                        rewrittenMethod = typeof(CommonFunctions).GetMethods()
+                            .Single(m => m.Name == node.Method.Name && m.IsGenericMethodDefinition
+                                && m.GetParameters().Length == 2
+                                && m.GetParameters()[1].ParameterType.IsGenericType
+                                && m.GetParameters()[1].ParameterType.GetGenericTypeDefinition() == typeof(QueryCommand<>))
+                            .MakeGenericMethod(elementType);
+                        rewrittenType = typeof(QueryCommand<>).MakeGenericType(elementType);
+                    }
+
                     var lambda = Expression.Lambda(
-                        Expression.Call(node.Object, node.Method,
+                        Expression.Call(node.Object, rewrittenMethod,
                             propExp,
                             Expression.Convert(
                                 Expression.Property(
@@ -274,7 +295,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                                     , ItemPI
                                     , Expression.Constant(idx)
                                 )
-                            , cmdExp.Type
+                            , rewrittenType
                             )
                         )
                         , p
@@ -1605,6 +1626,101 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         }
 
         return cmd;
+    }
+
+    /// <summary>
+    /// Resolves a server-side <see cref="IQueryable{T}"/> source operand to its native command, mirroring
+    /// <see cref="GetQueryCommand"/>: captured constants become typed slots, members of a pushed outer
+    /// parameter become outer-reference markers (inlined when the body carries markers or a nested
+    /// subquery, so the resulting command keeps its closure members for its own preparation), and the
+    /// evaluated native query is exported through <see cref="INextormCommandQuery{T}"/>. Non-native and
+    /// different-context queryables are rejected before any rows are read.
+    /// </summary>
+    private QueryCommand GetQueryableCommand(Expression exp)
+    {
+        var elementType = GetQueryableElementType(exp.Type);
+        var expectedContext = (_queryProvider as QueryCommand)?.DataContext;
+
+        QueryCommand Require(Expression source)
+            => NativeQueryableSource.RequireCommand(
+                ValueExpressionAccessor.Evaluate(source, _queryProvider, _logger, subquery: true)!,
+                elementType, expectedContext, "source");
+
+        QueryCommand CompileAndRequire(Expression body)
+        {
+            // Compile the (constant-inlined) expression directly instead of going through the shared
+            // accessor cache: a body carrying outer-reference markers is registry-relative and must
+            // not be shared across outer commands (mirrors GetQueryCommand).
+            var queryableType = typeof(IQueryable<>).MakeGenericType(elementType);
+            var delegateType = typeof(Func<>).MakeGenericType(queryableType);
+            var query = Expression.Lambda(delegateType, body).Compile().DynamicInvoke();
+            return NativeQueryableSource.RequireCommand(query!, elementType, expectedContext, "source");
+        }
+
+        // A constant or a member chain rooted in a constant cannot reference an outer row.
+        var receiver = exp;
+        while (receiver is MemberExpression { Expression: { } owner })
+            receiver = owner;
+        if (receiver is ConstantExpression)
+            return Require(exp);
+
+        var registry = (_queryProvider as QueryCommand)?.RootRegistry ?? _queryProvider;
+
+        QueryCommand cmd;
+        var predVisitor = new PredicateExpressionVisitor<int>((node, storeValue) => node is IndexExpression idxExp
+            && idxExp.Object is MemberExpression propExp && propExp.Member == ReferencedQueriesPI && propExp.Expression is ParameterExpression && node.Type.IsAssignableTo(typeof(IQueryRegistry))
+            && idxExp.Arguments is [ConstantExpression c] && c.Value is int idx && storeValue(idx)
+        );
+        predVisitor.Visit(exp);
+
+        if (predVisitor.Result)
+        {
+            cmd = registry.ReferencedQueries[predVisitor.Value];
+            NativeQueryableSource.RequireSameContext(cmd, expectedContext, "source");
+        }
+        else
+        {
+            var constRepl = new ReplaceConstantsExpressionVisitor(NormalizationParameters(exp), _queryProvider);
+            var body = constRepl.Visit(exp);
+
+            if (constRepl.Params.Count > 0)
+            {
+                if (ContainsOuterRefMarker(body) || ContainsSubqueryExpression(body))
+                {
+                    var inlinedBody = new ReplaceParametersByValueVisitor(constRepl.Params).Visit(body);
+                    cmd = CompileAndRequire(inlinedBody);
+                    cmd.OuterRegistry = _queryProvider;
+                }
+                else
+                {
+                    cmd = Require(exp);
+                }
+            }
+            else
+            {
+                cmd = CompileAndRequire(body);
+                if (ContainsOuterRefMarker(body) || ContainsSubqueryExpression(body))
+                    cmd.OuterRegistry = _queryProvider;
+            }
+        }
+
+        return cmd;
+    }
+
+    private static Type GetQueryableElementType(Type type)
+    {
+        if (type.IsGenericType
+            && (type.GetGenericTypeDefinition() == typeof(IQueryable<>)
+                || type.GetGenericTypeDefinition() == typeof(IOrderedQueryable<>)))
+            return type.GetGenericArguments()[0];
+
+        foreach (var iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IQueryable<>))
+                return iface.GetGenericArguments()[0];
+        }
+
+        throw new ArgumentException("The queryable source must be a native NextORM query of the requested row type.", "source");
     }
 
     /// <summary>

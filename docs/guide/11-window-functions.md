@@ -414,6 +414,50 @@ member is refused by every provider — it never aliases the continuous form.
 | ClickHouse | `OVER` support, named windows and `GROUPS`; no `EXCLUDE`; aliases backtick-quoted. |
 | In-memory | Not applicable: window functions are rendered by the SQL dialects and are not part of the in-memory provider. |
 
+## Positional numbering
+
+`Index()` turns an ordered source into a numbered sequence: each row carries its 1-based position over
+the source's final ordering. `SelectIndexed`/`WhereIndexed` expose that position to a projection or
+predicate; the engine renders it as `row_number() over (order by ...)` over a derived source.
+
+```csharp
+var numbered = ctx.From<Invoice>().OrderBy(i => i.DueDate).Index().ToList();
+// numbered[0].Item is the first invoice; numbered[0].Index == 1
+
+// Page before numbering: the page is the logical sequence, so it is renumbered from 1.
+var pageFirst = ctx.From<Invoice>().OrderBy(i => i.DueDate).Page(3, 2)
+    .SelectIndexed((i, position) => new { i.Id, Position = position }).ToList();
+// ids 3,4,5 -> positions 1,2,3
+
+// Page after numbering: the positions stay those of the full ordered sequence.
+var pageLast = ctx.From<Invoice>().OrderBy(i => i.DueDate).Index().Page(3, 2).ToList();
+// ids 3,4,5 -> positions 3,4,5
+```
+
+The numbering point is the operator's place in the logical sequence the caller wrote: `OrderBy` must
+already be applied, and `Skip`/`Take` or a set operation applied before the numbering step is part of
+the numbered sequence, so paging before `Index()` numbers the page from 1. Paging applied after
+numbering keeps the assigned positions.
+
+Set operations follow the same placement rule: a whole-element set-operation result that is ordered
+before the numbering step is the numbered sequence and is numbered as a whole; the tested case is
+`left.Union(right).OrderBy(...).Index()`. The numbering engine adds no set-operation support of its
+own: a command shape that still carries a set operation at the numbering command boundary is refused
+with a typed `NotSupportedException` and a reason, as are the other unsupported shapes below. Do not
+infer arbitrary set-operation composition from the union case.
+
+An empty source yields no rows; the first row of a non-empty source is always 1. An unordered source is
+refused with `NotSupportedException`: without `ORDER BY` a row has no defined position. The step is available on the fluent builder
+(`EntityBuilder<TEntity>.Index()`, `SelectIndexed(...)`, `WhereIndexed(...)`) and on an entity
+`QueryCommand`. The in-memory provider is not supported, and shapes the derived source
+cannot express (grouping, joins, `DISTINCT`, an explicit NULL placement or string comparison on an
+order key) are refused with a reason.
+
+The native LINQ provider maps indexed `Queryable.Select`, indexed `Queryable.Where` and
+`Queryable.Index()` onto the engine step. The CLR operators are 0-based, so the provider reports
+`enginePosition - 1`: `Index()` returns the `(int Index, T Item)` tuple with a 0-based index, and the
+indexed overloads receive a 0-based `i`.
+
 ## See also
 
 * [Grouping and aggregates](05-grouping-and-aggregates.md) - the scalar aggregates that `_over` variants shadow.
