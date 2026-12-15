@@ -27,6 +27,26 @@ without requiring an entity class.
 * **Data source providers** — SQL providers for SQLite, libSQL, SQL Server, PostgreSQL, MySQL,
   MariaDB, and ClickHouse; document operations for MongoDB; read-only queries for Valkey Search,
   local CSV and Excel files, and OData v4 services; and a built-in in-memory provider.
+* **Code-first migrations** — generate reviewable goose SQL migrations and snapshots offline from
+  mapped C# models with [`nextorm.migrations.design`](https://www.nuget.org/packages/nextorm.migrations.design)
+  and the `nextorm-migrate` tool from
+  [`nextorm.migrations.tool`](https://www.nuget.org/packages/nextorm.migrations.tool)
+  (`--dry-run`, `--snapshot-only`, sharded buckets); no database connection is needed to generate
+  them, and you apply the SQL with goose. See
+  [Schema migrations from C# models](https://alexeyshirshov.github.io/nextorm/migrations/).
+* **LINQ expressions** — [query through standard `Queryable` operators](https://alexeyshirshov.github.io/nextorm/guide/41-linq-provider.html)
+  with `AsQueryable()` (repositories are `IQueryable<T>` sources too): filtering, projections,
+  joins, grouping and set operations execute as Nextorm query commands, and unsupported shapes are
+  refused instead of falling back to LINQ to Objects.
+* **OData v4** — [query OData services](https://alexeyshirshov.github.io/nextorm/guide/40-odata.html)
+  with the same query API via [`nextorm.odata`](https://www.nuget.org/packages/nextorm.odata):
+  filters, projections, paging, navigation expansions and search are sent to the service. Generate
+  models from `$metadata` with [`nextorm.edm`](https://www.nuget.org/packages/nextorm.edm).
+* **LINQPad driver** — explore and query databases from
+  [LINQPad](https://alexeyshirshov.github.io/nextorm/advanced/linqpad-driver.html) with
+  [`Nextorm.LINQPad`](https://www.nuget.org/packages/Nextorm.LINQPad) in dynamic (schema-generated)
+  and static (your own context) modes, for SQLite, PostgreSQL, SQL Server, MySQL, MariaDB and
+  ClickHouse.
 * **PostgreSQL 19** — use [`INSERT … ON CONFLICT DO SELECT`](https://alexeyshirshov.github.io/nextorm/guide/17-insert-statement.html#postgresql-19-insert-or-return-an-existing-row)
   to insert or return an existing row, set `IGNORE NULLS` or `RESPECT NULLS` on supported
   window functions, and export JSON with native `COPY`.
