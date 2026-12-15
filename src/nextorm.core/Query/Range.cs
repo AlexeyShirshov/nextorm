@@ -23,7 +23,7 @@ namespace NextORM.Core;
 /// The bound type: <see cref="int"/>, <see cref="long"/>, <see cref="decimal"/>,
 /// <see cref="System.DateTime"/>, <see cref="System.DateTimeOffset"/> or <see cref="System.DateOnly"/>.
 /// </typeparam>
-public readonly struct Range<T> : IEquatable<Range<T>>
+public readonly struct Range<T> : IEquatable<Range<T>>, IRangeAccessor
     where T : struct, IComparable<T>
 {
     /// <summary>
@@ -121,6 +121,20 @@ public readonly struct Range<T> : IEquatable<Range<T>>
     /// <summary>Whether this is the empty range (PostgreSQL <c>isempty</c>, the <c>'empty'</c> literal).</summary>
     public bool IsEmpty => _isEmpty || IsUninitialized;
 
+    object? IRangeAccessor.LowerBound => Lower;
+
+    object? IRangeAccessor.UpperBound => Upper;
+
+    bool IRangeAccessor.LowerInclusive => LowerInclusive;
+
+    bool IRangeAccessor.UpperInclusive => UpperInclusive;
+
+    bool IRangeAccessor.LowerInfinite => LowerInfinite;
+
+    bool IRangeAccessor.UpperInfinite => UpperInfinite;
+
+    bool IRangeAccessor.IsEmpty => IsEmpty;
+
     private bool IsUninitialized => Lower is null && Upper is null && !_lowerInfinite && !_upperInfinite;
 
     /// <summary>The empty range: it contains no point and overlaps nothing.</summary>
@@ -189,4 +203,35 @@ public readonly struct Range<T> : IEquatable<Range<T>>
             : string.Create(CultureInfo.InvariantCulture, $"{Upper.GetValueOrDefault()}") + (UpperInclusive ? "]" : ")");
         return lower + "," + upper;
     }
+}
+
+/// <summary>
+/// Internal, bound-type-erased view of a <see cref="Range{T}"/> value. The range-columns translator
+/// reads a captured constant range through this interface instead of reflecting over
+/// <see cref="Range{T}"/> members, so the path stays trim/AOT-safe for every supported bound type
+/// without closing a generic helper over the runtime bound type. Implementations are explicit, so
+/// this internal contract adds no public member to <see cref="Range{T}"/>.
+/// </summary>
+internal interface IRangeAccessor
+{
+    /// <summary>The lower bound boxed as <see cref="object"/>, or <see langword="null"/> when unbounded or empty.</summary>
+    object? LowerBound { get; }
+
+    /// <summary>The upper bound boxed as <see cref="object"/>, or <see langword="null"/> when unbounded or empty.</summary>
+    object? UpperBound { get; }
+
+    /// <summary>Whether the lower bound is part of the range.</summary>
+    bool LowerInclusive { get; }
+
+    /// <summary>Whether the upper bound is part of the range.</summary>
+    bool UpperInclusive { get; }
+
+    /// <summary>Whether the lower side is unbounded.</summary>
+    bool LowerInfinite { get; }
+
+    /// <summary>Whether the upper side is unbounded.</summary>
+    bool UpperInfinite { get; }
+
+    /// <summary>Whether this is the empty range.</summary>
+    bool IsEmpty { get; }
 }

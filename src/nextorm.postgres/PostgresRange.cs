@@ -77,7 +77,6 @@ internal static class PostgresRangeTypes
 internal static class PostgresRange
 {
     private static readonly ConcurrentDictionary<Type, Func<object, object>> Converters = new();
-    private static readonly ConcurrentDictionary<Type, Func<object, object>> MultirangeConverters = new();
 
     /// <summary>Converts a boxed <see cref="Range{T}"/> to the matching boxed <c>NpgsqlRange&lt;T&gt;</c>.</summary>
     /// <param name="range">The boxed provider-agnostic range.</param>
@@ -95,8 +94,29 @@ internal static class PostgresRange
     public static object ToDriverMultirange(object ranges)
     {
         var boundType = ranges.GetType().GetElementType()!.GetGenericArguments()[0];
-        var converter = MultirangeConverters.GetOrAdd(boundType, static type => BuildMultirangeConverter(type));
-        return converter(ranges);
+
+        // The multirange bound types are exactly the PostgreSQL multirange types enumerated in
+        // PostgresRangeTypes (int4multirange, int8multirange, nummultirange, tsmultirange,
+        // tstzmultirange, datemultirange). Each enumerated form takes a statically closed route
+        // through the typed ToDriver<T>(Range<T>[]) overload, whose native code exists in every
+        // image that references the dispatch, so no generic type or method is constructed at
+        // run time for those shapes. Bound types outside the enumerated table never produced a
+        // parameter through CreateParam: it resolved MultirangeDbTypeFor(boundType) after the
+        // conversion and threw NotSupportedException there, so validating here preserves that
+        // observable refusal (same exception type and message) without a reflective fallback
+        // that could never succeed through the public route.
+        _ = PostgresRangeTypes.MultirangeDbTypeFor(boundType);
+
+        return boundType switch
+        {
+            _ when boundType == typeof(int) => (object)ToDriver<int>((Range<int>[])ranges),
+            _ when boundType == typeof(long) => (object)ToDriver<long>((Range<long>[])ranges),
+            _ when boundType == typeof(decimal) => (object)ToDriver<decimal>((Range<decimal>[])ranges),
+            _ when boundType == typeof(DateTime) => (object)ToDriver<DateTime>((Range<DateTime>[])ranges),
+            _ when boundType == typeof(DateTimeOffset) => (object)ToDriver<DateTimeOffset>((Range<DateTimeOffset>[])ranges),
+            _ when boundType == typeof(DateOnly) => (object)ToDriver<DateOnly>((Range<DateOnly>[])ranges),
+            _ => throw new InvalidOperationException("Unreachable: the bound type was validated against the enumerated multirange types above.")
+        };
     }
 
     /// <summary>Converts a provider-agnostic multirange to the driver range array.</summary>
@@ -160,20 +180,6 @@ internal static class PostgresRange
 
         var parameter = Expression.Parameter(typeof(object));
         var call = Expression.Call(generic, Expression.Convert(parameter, rangeType));
-        var body = Expression.Convert(call, typeof(object));
-        return Expression.Lambda<Func<object, object>>(body, parameter).Compile();
-    }
-
-    private static Func<object, object> BuildMultirangeConverter(Type boundType)
-    {
-        var generic = typeof(PostgresRange).GetMethods(BindingFlags.Static | BindingFlags.Public)
-            .Single(method => method.Name == nameof(ToDriver) && method.IsGenericMethodDefinition
-                && method.GetParameters()[0].ParameterType.IsArray)
-            .MakeGenericMethod(boundType);
-        var arrayType = typeof(Range<>).MakeGenericType(boundType).MakeArrayType();
-
-        var parameter = Expression.Parameter(typeof(object));
-        var call = Expression.Call(generic, Expression.Convert(parameter, arrayType));
         var body = Expression.Convert(call, typeof(object));
         return Expression.Lambda<Func<object, object>>(body, parameter).Compile();
     }

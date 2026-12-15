@@ -37,6 +37,7 @@ internal sealed class InMemoryGroupAggregateVisitor<TEntity> : ExpressionVisitor
             {
                 // count() is emitted as a single empty-array argument for the params array.
                 NewArrayExpression { Expressions.Count: 0 } => null,
+                ConstantExpression { Value: object?[] { Length: 0 } } => null,
                 NewArrayExpression { Expressions.Count: 1 } array => array.Expressions[0],
                 NewArrayExpression => throw new NotSupportedException($"Aggregate '{node.Method.Name}' over multiple properties is not supported by the in-memory provider."),
                 var arg => arg,
