@@ -17,7 +17,7 @@
    инструмент .NET:
 
    ```bash
-   dotnet tool install --global Nextorm.Scaffold --version 1.1.6
+   dotnet tool install --global Nextorm.Scaffold
    ```
 
    Если после установки Bash не находит `dotnet-nextorm`, добавьте `$HOME/.dotnet/tools` в `PATH`.

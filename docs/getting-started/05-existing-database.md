@@ -17,7 +17,7 @@ schema and writes C# files; it doesn't create or migrate the database.
    .NET tool:
 
    ```bash
-   dotnet tool install --global Nextorm.Scaffold --version 1.1.6
+   dotnet tool install --global Nextorm.Scaffold
    ```
 
    If Bash can't find `dotnet-nextorm` after installation, add `$HOME/.dotnet/tools` to `PATH`.
