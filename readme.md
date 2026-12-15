@@ -89,8 +89,12 @@ Choose a provider package for your data source:
 | [`nextorm.valkey`](https://www.nuget.org/packages/nextorm.valkey) | [Valkey](https://alexeyshirshov.github.io/nextorm/connecting-providers/valkey.html): read through an existing Search index | [`Valkey.Glide`](https://www.nuget.org/packages/Valkey.Glide) |
 | [`nextorm.file`](https://www.nuget.org/packages/nextorm.file) | [Files](https://alexeyshirshov.github.io/nextorm/connecting-providers/file.html): read local CSV and Excel worksheets | No external driver |
 | [`nextorm.odata`](https://www.nuget.org/packages/nextorm.odata) | [OData v4](https://alexeyshirshov.github.io/nextorm/connecting-providers/odata.html): read from an OData v4 service | [`Microsoft.OData.Core`](https://www.nuget.org/packages/Microsoft.OData.Core) |
+| [`nextorm.edm`](https://www.nuget.org/packages/nextorm.edm) | [OData `$metadata`](https://alexeyshirshov.github.io/nextorm/advanced/edm-metadata-package.html): generate `$metadata` from mapped types with `EdmModelBuilder`/`EdmMetadataGenerator` | — |
+| [`nextorm.migrations.design`](https://www.nuget.org/packages/nextorm.migrations.design) | [Code-first migrations](https://alexeyshirshov.github.io/nextorm/migrations/): design-time discovery of models and factories, migration generation from C# models | — |
+| [`nextorm.migrations.tool`](https://www.nuget.org/packages/nextorm.migrations.tool) | [`nextorm-migrate`](https://alexeyshirshov.github.io/nextorm/migrations/) dotnet tool: generate goose SQL migrations and snapshots offline | — |
 | [`nextorm.extensions`](https://www.nuget.org/packages/nextorm.extensions) | [Query components](https://alexeyshirshov.github.io/nextorm/advanced/extensions-package.html): `SelectWhereMin`/`SelectWhereMax`, `SelectGroup`/`SelectGroupHaving` | — |
 | [`nextorm.entityframeworkcore`](https://www.nuget.org/packages/nextorm.entityframeworkcore) | [EF Core integration](https://alexeyshirshov.github.io/nextorm/advanced/integration-efcore.html): `db.CreateNextOrmContext()` over an existing `DbContext` | [`Microsoft.EntityFrameworkCore.Relational`](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore.Relational) |
+| [`Nextorm.LINQPad`](https://www.nuget.org/packages/Nextorm.LINQPad) | [LINQPad driver](https://alexeyshirshov.github.io/nextorm/advanced/linqpad-driver.html): dynamic and static data contexts for all relational providers | LINQPad host |
 
 ## Quick start
 
