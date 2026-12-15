@@ -23,12 +23,13 @@ namespace NextORM.Integration.Tests;
 /// and rollback (or disposing the handle) undoing it, and the same update form, with commit
 /// persisting the new value and rollback restoring the previous one, and the same delete form,
 /// with commit persisting the deletion and rollback restoring the deleted row, and one named savepoint
-/// in the same transaction, with rollback-to undoing only the post-savepoint work. These cases open a
+/// in the same transaction, with rollback-to undoing only the post-savepoint work and release removing
+/// the savepoint without undoing or committing anything. These cases open a
 /// real database, so they live in the integration lane, not in `nextorm.postgres.tests` (which
 /// needs no database). PgInline allows one engine lifetime per process (pginline#80), so every
 /// live case shares the single harness engine; insert cases use fresh ids (44+), update
-/// cases fresh ids (60+), delete cases fresh ids (70+) and transaction cases fresh ids (80+; savepoint 120+),
-/// and filter by id, so case order does not matter.
+/// cases fresh ids (60+), delete cases fresh ids (70+) and transaction cases fresh ids (80+; savepoint 120+,
+/// savepoint release 130+), and filter by id, so case order does not matter.
 /// </summary>
 public class PgInlinePostgresExecutorTests
 {
@@ -1486,6 +1487,292 @@ public class PgInlinePostgresExecutorTests
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 129))
             .Should().ContainSingle().Which.Name.Should().Be("completed-sp-129");
+    }
+
+    [Fact]
+    public void TxSavepointRelease_Release_ShouldKeepBeforeAndAfterInsertsAndStayActiveUntilCommit()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var before = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 130, Name = "before-rel-130", Price = 13m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(before, transaction).Should().Equal("before-rel-130");
+
+            transaction.CreateSavepoint("sp_rel_130");
+
+            var after = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 131, Name = "after-rel-131", Price = 13.1m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(after, transaction).Should().Equal("after-rel-131");
+
+            transaction.ReleaseSavepoint("sp_rel_130");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var afterRelease = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 132, Name = "after-release-132", Price = 13.2m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(afterRelease, transaction).Should().Equal("after-release-132");
+
+            harness.Executor.ToList<PgInlineItem>(
+                    ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 130 || x.Id == 131 || x.Id == 132), transaction)
+                .Should().BeEquivalentTo([
+                    new PgInlineItem { Id = 130, Name = "before-rel-130", Price = 13m, Active = true },
+                    new PgInlineItem { Id = 131, Name = "after-rel-131", Price = 13.1m, Active = true },
+                    new PgInlineItem { Id = 132, Name = "after-release-132", Price = 13.2m, Active = true },
+                ]);
+
+            transaction.Commit();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 130 || x.Id == 131 || x.Id == 132))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 130, Name = "before-rel-130", Price = 13m, Active = true },
+                new PgInlineItem { Id = 131, Name = "after-rel-131", Price = 13.1m, Active = true },
+                new PgInlineItem { Id = 132, Name = "after-release-132", Price = 13.2m, Active = true },
+            ]);
+
+        var usable = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 133, Name = "after-rel-commit-133", Price = 13.3m, Active = true })
+            .Returning(x => x.Name);
+
+        harness.Executor.ExecuteInsertReturning(usable).Should().Equal("after-rel-commit-133");
+    }
+
+    [Fact]
+    public void TxSavepointRelease_ReleaseThenRollback_ShouldDiscardBeforeAndAfterInserts()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var before = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 134, Name = "rel-rollback-134", Price = 13.4m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(before, transaction).Should().Equal("rel-rollback-134");
+
+            transaction.CreateSavepoint("sp_rel_rollback");
+
+            var after = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 135, Name = "rel-rollback-after-135", Price = 13.5m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(after, transaction).Should().Equal("rel-rollback-after-135");
+
+            transaction.ReleaseSavepoint("sp_rel_rollback");
+            transaction.IsCompleted.Should().BeFalse();
+
+            transaction.Rollback();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 134 || x.Id == 135))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TxSavepointRelease_DisposeAfterRelease_ShouldDiscardBeforeAndAfterInserts()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var before = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 136, Name = "rel-dispose-136", Price = 13.6m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(before, transaction).Should().Equal("rel-dispose-136");
+
+            transaction.CreateSavepoint("sp_rel_dispose");
+
+            var after = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 137, Name = "rel-dispose-after-137", Price = 13.7m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(after, transaction).Should().Equal("rel-dispose-after-137");
+
+            transaction.ReleaseSavepoint("sp_rel_dispose");
+            transaction.IsCompleted.Should().BeFalse();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 136 || x.Id == 137))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TxSavepointRelease_InvalidAndAfterReleaseCalls_ShouldRefuseByNameWithoutChangingDataOrEndingTheTransaction()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var before = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 138, Name = "rel-guard-138", Price = 13.8m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(before, transaction).Should().Equal("rel-guard-138");
+
+            var releaseBeforeCreate = () => transaction.ReleaseSavepoint("sp_missing");
+            releaseBeforeCreate.Should().Throw<InvalidOperationException>()
+                .WithMessage("*has no savepoint created*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var nullName = () => transaction.ReleaseSavepoint(null!);
+            nullName.Should().Throw<ArgumentNullException>().WithParameterName("name");
+
+            var emptyName = () => transaction.ReleaseSavepoint("");
+            emptyName.Should().Throw<ArgumentException>().WithParameterName("name");
+
+            var hyphenName = () => transaction.ReleaseSavepoint("bad-name");
+            hyphenName.Should().Throw<ArgumentException>().WithMessage("*savepoint name*is invalid*");
+
+            var digitName = () => transaction.ReleaseSavepoint("1abc");
+            digitName.Should().Throw<ArgumentException>().WithParameterName("name");
+
+            var longName = () => transaction.ReleaseSavepoint(new string('a', 64));
+            longName.Should().Throw<ArgumentException>().WithMessage("*savepoint name*is invalid*");
+
+            transaction.CreateSavepoint("sp_rel_guard");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var unknownRelease = () => transaction.ReleaseSavepoint("sp_other");
+            unknownRelease.Should().Throw<InvalidOperationException>()
+                .WithMessage("*does not match*unknown savepoint name*");
+
+            var caseOnlyRelease = () => transaction.ReleaseSavepoint("SP_REL_GUARD");
+            caseOnlyRelease.Should().Throw<InvalidOperationException>()
+                .WithMessage("*does not match*unknown savepoint name*");
+
+            var after = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 139, Name = "rel-guard-after-139", Price = 13.9m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(after, transaction).Should().Equal("rel-guard-after-139");
+
+            transaction.ReleaseSavepoint("sp_rel_guard");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var repeatedRelease = () => transaction.ReleaseSavepoint("sp_rel_guard");
+            repeatedRelease.Should().Throw<InvalidOperationException>()
+                .WithMessage("*already released*repeated release*");
+
+            var rollbackToReleased = () => transaction.RollbackToSavepoint("sp_rel_guard");
+            rollbackToReleased.Should().Throw<InvalidOperationException>()
+                .WithMessage("*already released*cannot be rolled back to*");
+
+            var createAfterRelease = () => transaction.CreateSavepoint("sp_second_rel");
+            createAfterRelease.Should().Throw<InvalidOperationException>()
+                .WithMessage("*only one savepoint*");
+
+            transaction.IsCompleted.Should().BeFalse();
+
+            var afterRelease = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 140, Name = "rel-guard-after-release-140", Price = 14m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(afterRelease, transaction).Should().Equal("rel-guard-after-release-140");
+
+            harness.Executor.ToList<PgInlineItem>(
+                    ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 138 || x.Id == 139 || x.Id == 140), transaction)
+                .Should().BeEquivalentTo([
+                    new PgInlineItem { Id = 138, Name = "rel-guard-138", Price = 13.8m, Active = true },
+                    new PgInlineItem { Id = 139, Name = "rel-guard-after-139", Price = 13.9m, Active = true },
+                    new PgInlineItem { Id = 140, Name = "rel-guard-after-release-140", Price = 14m, Active = true },
+                ]);
+
+            transaction.Commit();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 138 || x.Id == 139 || x.Id == 140))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 138, Name = "rel-guard-138", Price = 13.8m, Active = true },
+                new PgInlineItem { Id = 139, Name = "rel-guard-after-139", Price = 13.9m, Active = true },
+                new PgInlineItem { Id = 140, Name = "rel-guard-after-release-140", Price = 14m, Active = true },
+            ]);
+    }
+
+    [Fact]
+    public void TxSavepointRelease_AfterRollbackTo_ShouldRefuseReleaseByNameAndStayActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var before = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 141, Name = "rel-after-rb-141", Price = 14.1m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(before, transaction).Should().Equal("rel-after-rb-141");
+
+            transaction.CreateSavepoint("sp_rel_after_rb");
+
+            var after = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 142, Name = "rel-after-rb-after-142", Price = 14.2m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(after, transaction).Should().Equal("rel-after-rb-after-142");
+
+            transaction.RollbackToSavepoint("sp_rel_after_rb");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var releaseAfterRollback = () => transaction.ReleaseSavepoint("sp_rel_after_rb");
+            releaseAfterRollback.Should().Throw<InvalidOperationException>()
+                .WithMessage("*already rolled back*releasing a savepoint after a rollback-to*");
+
+            transaction.IsCompleted.Should().BeFalse();
+
+            harness.Executor.ToList<PgInlineItem>(
+                    ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 141 || x.Id == 142), transaction)
+                .Should().ContainSingle().Which.Name.Should().Be("rel-after-rb-141");
+
+            transaction.Commit();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 141 || x.Id == 142))
+            .Should().ContainSingle().Which.Name.Should().Be("rel-after-rb-141");
+    }
+
+    [Fact]
+    public void TxSavepointRelease_CompletedTransaction_ShouldRefuseReleaseCreateAndRollbackToByName()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var transaction = harness.Executor.BeginNativeTransaction();
+        using (transaction)
+        {
+            var before = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 143, Name = "rel-completed-143", Price = 14.3m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(before, transaction).Should().Equal("rel-completed-143");
+
+            transaction.CreateSavepoint("sp_rel_done");
+            transaction.ReleaseSavepoint("sp_rel_done");
+            transaction.Commit();
+        }
+
+        var releaseAct = () => transaction.ReleaseSavepoint("sp_rel_done");
+        releaseAct.Should().Throw<InvalidOperationException>().WithMessage("*already completed*");
+
+        var rollbackAct = () => transaction.RollbackToSavepoint("sp_rel_done");
+        rollbackAct.Should().Throw<InvalidOperationException>().WithMessage("*already completed*");
+
+        var createAct = () => transaction.CreateSavepoint("sp_rel_new");
+        createAct.Should().Throw<InvalidOperationException>().WithMessage("*already completed*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 143))
+            .Should().ContainSingle().Which.Name.Should().Be("rel-completed-143");
     }
 
     /// <summary>

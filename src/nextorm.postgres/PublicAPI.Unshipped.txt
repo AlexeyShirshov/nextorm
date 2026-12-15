@@ -50,5 +50,6 @@ NextORM.Postgres.PgInlinePostgresTransaction.Commit() -> void
 NextORM.Postgres.PgInlinePostgresTransaction.CreateSavepoint(string! name) -> void
 NextORM.Postgres.PgInlinePostgresTransaction.Dispose() -> void
 NextORM.Postgres.PgInlinePostgresTransaction.IsCompleted.get -> bool
+NextORM.Postgres.PgInlinePostgresTransaction.ReleaseSavepoint(string! name) -> void
 NextORM.Postgres.PgInlinePostgresTransaction.Rollback() -> void
 NextORM.Postgres.PgInlinePostgresTransaction.RollbackToSavepoint(string! name) -> void
