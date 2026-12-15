@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Linq.Expressions;
 using NextORM.Core;
 
 namespace NextORM.AotScenarios;
@@ -39,8 +41,37 @@ public static partial class AotScenarioCatalog
         new("raw-sql-mapping", RawRowMapping),
         new("dml-builders", DmlBuilders),
         new("bulk-insert", BulkInsert),
-        new("many-to-many-load-with", ManyToManyLoadWith)
+        new("many-to-many-load-with", ManyToManyLoadWith),
+        new("order-by-after-projection", OrderByAfterProjection)
     ];
+
+    /// <summary>
+    /// #535: an ORDER BY written over the projected result type triggers the unified traversal's
+    /// projected-sort rewrite (the sort lambda parameter type differs from the source projection
+    /// parameter type). The scenario asserts the rewrite actually ran and returns the ordered rows.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The scenario intentionally builds the anonymous projection expression-tree shape; the native run asserts the projection-sort rewrite branch was entered and the ordered rows match.")]
+    private static object? OrderByAfterProjection(IDataContext context)
+    {
+        var command = context.From<AotComplexEntity>()
+            .Select(entity => new { entity.Id, entity.String })
+            .OrderByDescending(projected => projected.Id);
+        var rows = command.ToList();
+        var sorting = command.Sorting;
+        if (sorting is not { Length: > 0 }
+            || sorting[0].SortExpression is not LambdaExpression source
+            || sorting[0].PreparedExpression is not LambdaExpression prepared
+            || source.Parameters[0].Type == prepared.Parameters[0].Type
+            || prepared.Parameters[0].Type != typeof(AotComplexEntity))
+        {
+            throw new InvalidOperationException("The projection-sort rewrite branch was not entered.");
+        }
+        if (!rows.Select(row => row.Id).SequenceEqual(new long[] { 3, 2, 1 }))
+            throw new InvalidOperationException("The projected ORDER BY rows are not in descending id order.");
+
+        return $"branch=entered;source_sort_param={source.Parameters[0].Type.Name};prepared_sort_param={prepared.Parameters[0].Type.Name};rows={string.Join(";", rows.Select(row => $"{row.Id}:{row.String ?? "null"}"))}";
+    }
 
     private static object? Paging(IDataContext context)
         => string.Join(",", context.From<AotSimpleEntity>()

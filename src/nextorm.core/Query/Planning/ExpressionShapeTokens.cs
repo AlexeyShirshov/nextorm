@@ -79,6 +79,13 @@ internal enum RawShapeTokenKind : byte
     /// <c>Bits</c>). Distinct from <see cref="RawShapeTokenKind.FastLambdaComparison"/>: a positional
     /// parameter is never equal to a literal. Never in prepared packed streams.</summary>
     FastLambdaLiteralComparison,
+    /// <summary>An authored subtree already consumed by an applied child's preparation (#535 cycle 2):
+    /// the parent emission reuses that ownership instead of visiting the subtree again. The payload is the
+    /// subtree root type and the bits its node type; the child's own emission carries the discriminating
+    /// clause tokens.</summary>
+    AppliedChildConsumed,
+    /// <summary>A navigation alias, identified by its CLR type and ordinal in this command.</summary>
+    NavigationParameter,
 }
 
 /// <summary>
@@ -446,7 +453,12 @@ internal sealed partial class ShapeTokenWriter
     {
         var wasBuildingAnalysis = _buildingAnalysis;
         _lowering?.Reset();
+        _installedAliases = null;
         _buildingAnalysis = false;
+        _unifiedTraversalActive = false;
+        TraversalClause = "expression";
+        _traversedRoots?.Clear();
+        ClearOuterSlices();
         _expected = null;
         _packedExpected = null;
         ResetPackedBuilders();
@@ -1133,6 +1145,24 @@ internal sealed partial class ShapeTokenWriter
             return true;
         }
 
+        if (_unifiedTraversalActive && _lowering is not null)
+        {
+            Add(RawShapeTokenKind.ExpressionStart);
+            if (_buildingAnalysis)
+            {
+                var unifiedStart = new PackedShapeTokens.Cursor(_packedKinds!.Count, _packedInts!.Count,
+                    _packedLongs!.Count, _packedPayloadIndices!.Count, _handles.Count);
+                (Roots ??= []).Add(new ExpressionRoot(node, unifiedStart));
+            }
+            RecordTraversalRoot(node);
+
+            var unified = _lowering.LowerRawRoot(node, TraversalClause);
+            if (unified is null)
+                return false;
+            Add(RawShapeTokenKind.ExpressionEnd);
+            return _lowering.Complete;
+        }
+
         Add(RawShapeTokenKind.ExpressionStart);
         if (_buildingAnalysis)
         {
@@ -1406,7 +1436,11 @@ internal sealed partial class ShapeTokenWriter
                     && WriteMemberList(@new.Members);
 
             case ParameterExpression parameter:
-                Add(RawShapeTokenKind.Parameter, parameter.Type);
+                var ordinal = _buildingAnalysis ? NavigationAliasOrdinal(parameter) : -1;
+                if (ordinal >= 0)
+                    Add(RawShapeTokenKind.NavigationParameter, parameter.Type, ordinal);
+                else
+                    Add(RawShapeTokenKind.Parameter, parameter.Type);
                 return true;
 
             case RuntimeVariablesExpression runtimeVariables:

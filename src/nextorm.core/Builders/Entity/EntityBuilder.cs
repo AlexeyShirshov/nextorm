@@ -847,11 +847,23 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         // chain terminated by ToList()/ToArray()). They are recognized and validated here — before preparation can
         // reach the ordinary navigation-projection refusal — and bound to an entity carrier that keeps the public
         // projected type while executing the entity graph.
-        CollectionSlotBinder.TryBind(
-            this,
-            exp,
-            cmd,
-            _group is not null || GroupingType != NextORM.Core.GroupingType.None || GroupingSets is { Count: > 0 } || GroupByWithTotals);
+        if (CollectionSlotBinder.DeferForAppliedChild.Value)
+        {
+            // #535 cycle2 n=2: applied child built inside PrepareJoin — defer slot recognition into
+            // the child's lowering traversal (fused recognizer) instead of walking the projection here.
+            var deferredState = cmd.Prepared;
+            deferredState.DeferredSlotProjection = exp;
+            deferredState.DeferredSlotGroupingComposed =
+                _group is not null || GroupingType != NextORM.Core.GroupingType.None || GroupingSets is { Count: > 0 } || GroupByWithTotals;
+        }
+        else
+        {
+            CollectionSlotBinder.TryBind(
+                this,
+                exp,
+                cmd,
+                _group is not null || GroupingType != NextORM.Core.GroupingType.None || GroupingSets is { Count: > 0 } || GroupByWithTotals);
+        }
 
         return cmd;
     }

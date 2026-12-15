@@ -208,7 +208,7 @@ internal static class NavigationPathResolver
     }
 
     /// <summary>Snapshots one relationship into a resolved hop with its full ordered key components.</summary>
-    private static ResolvedNavigationHop ResolveHop(IRelationshipMetadata relationship)
+    internal static ResolvedNavigationHop ResolveHop(IRelationshipMetadata relationship)
     {
         // The navigation is non-null for every relationship returned by FindRelationship (it matched by
         // navigation member).

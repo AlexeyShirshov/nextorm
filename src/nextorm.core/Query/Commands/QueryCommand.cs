@@ -519,12 +519,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
             NavigationPaths = NavigationPaths,
         };
     /// <summary>
-    /// Applies the reference-navigation expansion performed at the start of preparation (#148-B D3):
-    /// installs the rewritten lambdas and appends the injected navigation <c>LEFT JOIN</c>s after the
-    /// command's declared joins. Preparation-local; the rewrite is idempotent so a re-preparation sees
-    /// no navigation access and does not append duplicates.
-    /// </summary>
-    /// <summary>
     /// The joined parameters injected by a reference-navigation expansion, each mapped to its
     /// human-readable navigation path (#148-B D5). Preparation-local: set by
     /// <see cref="NavigationExpansion"/> and read by the projection-nullability check and the provider
@@ -588,27 +582,6 @@ public partial class QueryCommand : IQueryRegistry, ICloneable
     /// part of the plan key (the command's own projection/ResultType already describes the shape).
     /// </summary>
     internal bool IsWideNavigationCount { get; set; }
-
-    internal void ApplyNavigationExpansion(
-        LambdaExpression? projection,
-        LambdaExpression? condition,
-        LambdaExpression? having,
-        LambdaExpression? group,
-        LambdaExpression? preWhere,
-        Sorting[]? sorting,
-        JoinExpression[] navigationJoins)
-    {
-        ArgumentNullException.ThrowIfNull(navigationJoins);
-
-        if (projection is not null) _exp = projection;
-        if (condition is not null) _condition = condition;
-        if (having is not null) _having = having;
-        if (group is not null) _groupExp = group;
-        if (preWhere is not null) _preWhere = preWhere;
-        if (sorting is not null) _sorting = sorting;
-
-        _joins = _joins is { Length: > 0 } existing ? [.. existing, .. navigationJoins] : navigationJoins;
-    }
 
     /// <summary>The logger that receives command-preparation diagnostics, or <c>null</c> when logging is disabled.</summary>
     public ILogger? Logger { get; }

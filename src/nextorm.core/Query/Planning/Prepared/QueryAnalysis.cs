@@ -176,8 +176,27 @@ internal sealed class QueryAnalysis
             // lists there are observed in keyed-predicate scope (the fresh-preparation
             // path sets the same scope around its condition writes).
             writer.InKeyedPredicateScope = true;
-            complete = writer.WriteExpressionRoot(command.PreparedCondition)
-                && writer.WriteExpressionRoot(command.PreparedPreWhere);
+            QueryCommand.QueryPreparer.ArmRebuildValueSites(writer, command);
+            try
+            {
+                complete = writer.WriteExpressionRoot(command.PreparedCondition);
+            }
+            finally
+            {
+                QueryCommand.QueryPreparer.FinishRebuildValueSites(writer, command, where: true);
+            }
+            if (complete)
+            {
+                QueryCommand.QueryPreparer.ArmRebuildValueSites(writer, command);
+                try
+                {
+                    complete = writer.WriteExpressionRoot(command.PreparedPreWhere);
+                }
+                finally
+                {
+                    QueryCommand.QueryPreparer.FinishRebuildValueSites(writer, command, where: false);
+                }
+            }
             writer.InKeyedPredicateScope = false;
         }
         complete = complete

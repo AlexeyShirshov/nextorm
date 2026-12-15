@@ -56,6 +56,12 @@ public partial class QueryCommand
             preparedTarget.PreWhereShapeHash = prepared.PreWhereShapeHash;
             preparedTarget.WhereValueListShape = prepared.WhereValueListShape;
             preparedTarget.PreWhereValueListShape = prepared.PreWhereValueListShape;
+            // Live copies share the same predicate nodes, hence the same value sites.
+            // A detached key cannot retain those nodes or their closure instances.
+            preparedTarget.WhereValueSites = copyAll ? prepared.WhereValueSites : null;
+            preparedTarget.PreWhereValueSites = copyAll ? prepared.PreWhereValueSites : null;
+            preparedTarget.HasWhereValueSites = copyAll && prepared.HasWhereValueSites;
+            preparedTarget.HasPreWhereValueSites = copyAll && prepared.HasPreWhereValueSites;
             preparedTarget.HasTopLevelInValues = prepared.HasTopLevelInValues;
             preparedTarget.HasPreWhereInValues = prepared.HasPreWhereInValues;
             // The normalized key needs the shape tokens, not the entries evaluated for execution.

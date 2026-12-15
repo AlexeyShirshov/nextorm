@@ -5,21 +5,10 @@ using System.Text;
 namespace NextORM.Core;
 
 /// <summary>
-/// The reference-navigation normalization pass (#148-B D3): scans a command's lambdas for
-/// navigation-member accesses rooted at the query source parameter, injects one <c>LEFT JOIN</c> per
-/// unique declared reference path and rewrites each access to the joined alias.
+/// Resolves navigation operands during lowering. One preparation owns the alias registry;
+/// resolving a member never starts another traversal of its enclosing clause.
 /// </summary>
 /// <remarks>
-/// <para>
-/// Detection and hop identities come from <see cref="NavigationPathResolver"/> over the process-wide
-/// configured, CLR-type-keyed metadata (<see cref="DataContextExtensions.ResolveMetadata(IDataContext?, Type)"/>);
-/// the pass never writes, seeds or clears a metadata cache.
-/// </para>
-/// <para>
-/// The rewrite is idempotent: once a navigation access is replaced by a joined parameter, a later
-/// scan no longer recognizes it (its root is not the source parameter), so re-preparing a command does
-/// not duplicate joins.
-/// </para>
 /// <para>
 /// Occurrence identity (#148-B R2.2): each injected join carries its joined parameter on
 /// <see cref="JoinExpression.SourceParameter"/>, and the columns provider binds aliases by that
@@ -36,18 +25,11 @@ namespace NextORM.Core;
 /// </remarks>
 internal static class NavigationExpansion
 {
-    /// <summary>
-    /// Expands reference navigations in <paramref name="cmd"/> using <paramref name="srcType"/> as the
-    /// main source type. Called at the very start of preparation, before FROM/JOIN/columns/WHERE.
-    /// </summary>
-    internal static void Expand(QueryCommand cmd, Type srcType)
+    internal static ExpansionState? Begin(QueryCommand cmd, Type srcType)
     {
-        ArgumentNullException.ThrowIfNull(cmd);
-        ArgumentNullException.ThrowIfNull(srcType);
-
         // An untyped raw source (TableAlias) has no mapped entity to navigate from.
         if (srcType == typeof(TableAlias))
-            return;
+            return null;
 
         // #148-B D6: the in-memory provider cannot materialize the SQL LEFT JOINs this pass injects.
         // It resolves declared navigations to metadata-based correlated subqueries at
@@ -55,78 +37,17 @@ internal static class NavigationExpansion
         // InMemoryCorrelatedSubqueryRewriter). The collection terminals and the adapter are left
         // untouched here either way, so only the reference rewrite differs.
         if (cmd.DataContext is InMemoryDataContext)
-            return;
+            return null;
 
-        // Iteration 14 proposal 3: a root whose entity metadata is already known and declares no
-        // relationship cannot produce a navigation path, so building the expansion state, rewriting every
-        // lambda and allocating the join registries would be pure overhead. Only the side-effect-free
-        // cache entry is consulted; an absent/unknown type falls through to the ordinary pass below,
-        // which resolves (and may auto-build) metadata exactly as before, so the pass can never miss a
-        // navigation below a subquery or join.
+        // Skip the alias registry only for a known, relationship-free source.
         if (DataContextCache.Metadata.TryGetValue(srcType, out var knownMetadata)
             && !string.IsNullOrEmpty(knownMetadata.TableName)
             && knownMetadata.Relationships.Count == 0)
         {
-            return;
+            return null;
         }
 
-        var state = new ExpansionState(cmd, srcType);
-
-        var projection = Rewrite(state, cmd.ProjectionExpression);
-        var condition = Rewrite(state, cmd.Condition as LambdaExpression);
-        var having = Rewrite(state, cmd.Having);
-        var group = Rewrite(state, cmd.GroupBy);
-        var preWhere = Rewrite(state, cmd.PreWhere);
-        var sorting = RewriteSorting(state, cmd.Sorting);
-
-        if (!state.HasNavigation)
-            return;
-
-        // The joined parameters and their navigation paths are needed later: the projection-nullability
-        // check (A7) and the provider outer-join null settings (ClickHouse join_use_nulls) both run off
-        // this map. Set before the lambdas/joins are installed so a preparation that throws mid-way does
-        // not leave a half-annotated command.
-        cmd.NavigationPaths = state.NavigationPaths;
-
-        cmd.ApplyNavigationExpansion(projection, condition, having, group, preWhere, sorting, state.JoinExpressions);
-    }
-
-    /// <summary>
-    /// Fails closed when a projection materializes an unlifted non-nullable value scalar read through a
-    /// reference navigation (#148-B A7): an absent principal yields SQL <c>NULL</c>, which the non-nullable
-    /// result type cannot represent, so the silent column-default (or a raw reader error) is replaced with
-    /// a diagnostic that names the navigation path and the result type. A nullable lift
-    /// (<c>(int?)nav.Age</c>), a coalesce (<c>... ?? 0</c>) and a bool predicate projection are permitted.
-    /// </summary>
-    internal static void ValidateProjectionNullability(QueryCommand cmd, SelectExpression[]? selectList)
-    {
-        var paths = cmd.NavigationPaths;
-        if (paths is not { Count: > 0 } || selectList is null)
-            return;
-
-        for (var i = 0; i < selectList.Length; i++)
-        {
-            var column = selectList[i];
-            if (column.ProjectionItem is not null
-                || column.Nullable
-                || column.Expression is null
-                || !column.PropertyType.IsValueType
-                // A bool projection is a null-compensated predicate (SQL NULL -> false), so a navigation
-                // scalar underneath it is not materialized as the scalar itself.
-                || column.PropertyType == typeof(bool))
-                continue;
-
-            var visitor = new NavigationNullabilityVisitor(paths);
-            visitor.Visit(column.Expression);
-            if (visitor.Path is null)
-                continue;
-
-            throw new QueryPreparationException(
-                $"The navigation scalar '{visitor.Path}.{visitor.Member}' is projected as the non-nullable type " +
-                $"'{column.PropertyType}', but an absent principal yields SQL NULL, which cannot be stored in that type. " +
-                $"Project it as a nullable value (for example '(int?)navigation.{visitor.Member}') or provide an explicit " +
-                $"default (for example 'navigation.{visitor.Member} ?? 0').");
-        }
+        return new ExpansionState(cmd, srcType);
     }
 
     /// <summary>
@@ -209,96 +130,10 @@ internal static class NavigationExpansion
         return null;
     }
 
-    /// <summary>
-    /// Walks a projected expression and reports the first navigation scalar that is materialized without
-    /// a nullable lift or coalesce. A nullable <c>Convert</c> and the left side of a <c>Coalesce</c> are
-    /// treated as compensated, so the supported lifted and coalesced forms are not rejected.
-    /// </summary>
-    private sealed class NavigationNullabilityVisitor(IReadOnlyDictionary<ParameterExpression, string> paths) : ExpressionVisitor
-    {
-        private int _compensated;
-
-        internal string? Path { get; private set; }
-
-        internal string? Member { get; private set; }
-
-        protected override Expression VisitUnary(UnaryExpression node)
-        {
-            if (node.NodeType == ExpressionType.Convert && Nullable.GetUnderlyingType(node.Type) is not null)
-            {
-                _compensated++;
-                Visit(node.Operand);
-                _compensated--;
-                return node;
-            }
-
-            return base.VisitUnary(node);
-        }
-
-        protected override Expression VisitBinary(BinaryExpression node)
-        {
-            if (node.NodeType == ExpressionType.Coalesce)
-            {
-                _compensated++;
-                Visit(node.Left);
-                _compensated--;
-                Visit(node.Right);
-                return node;
-            }
-
-            return base.VisitBinary(node);
-        }
-
-        protected override Expression VisitMember(MemberExpression node)
-        {
-            if (Path is null
-                && _compensated == 0
-                && node.Expression is ParameterExpression parameter
-                && paths.TryGetValue(parameter, out var path)
-                && node.Type.IsValueType
-                && Nullable.GetUnderlyingType(node.Type) is null)
-            {
-                Path = path;
-                Member = node.Member.Name;
-                return node;
-            }
-
-            return base.VisitMember(node);
-        }
-    }
-
-    private static LambdaExpression? Rewrite(ExpansionState state, LambdaExpression? lambda)
-        => lambda is null ? null : state.RewriteLambda(lambda);
-
-    private static Sorting[]? RewriteSorting(ExpansionState state, Sorting[]? sorting)
-    {
-        if (sorting is null)
-            return null;
-
-        Sorting[]? result = null;
-        for (var i = 0; i < sorting.Length; i++)
-        {
-            var sort = sorting[i];
-            if (sort.SortExpression is not LambdaExpression { Parameters.Count: 1 } lambda)
-                continue;
-
-            var rewritten = state.RewriteLambda(lambda);
-            if (ReferenceEquals(rewritten, lambda))
-                continue;
-
-            result ??= (Sorting[])sorting.Clone();
-            var replacement = new Sorting(rewritten) { Direction = sort.Direction };
-            result[i] = replacement;
-        }
-
-        return result;
-    }
-
     /// <summary>Per-preparation expansion state: the join registry and the collision set.</summary>
-    private sealed class ExpansionState
+    internal sealed class ExpansionState
     {
         private readonly QueryCommand _command;
-        private readonly Type _srcType;
         // D4: the join registry, its ordered entries and the parameter->path map are created on the
         // first write. A query whose lambdas navigate nothing (or whose navigations all fail to
         // resolve) never pays for three empty containers.
@@ -309,13 +144,15 @@ internal static class NavigationExpansion
         internal ExpansionState(QueryCommand command, Type srcType)
         {
             _command = command;
-            _srcType = srcType;
+            ArgumentNullException.ThrowIfNull(srcType);
             ScopeIdentity = command;
-            // #148-B R2.2: same-typed sources (a self-reference, a second reference path to the same
-            // type, or a user join of that type) are no longer rejected here. Alias resolution binds each
-            // injected join by its occurrence parameter (JoinExpression.SourceParameter), so distinct
-            // occurrences stay distinct.
+            // A re-prepared command may already own aliases referenced by prepared columns.
+            // Reuse those parameters without mutating the registry shared with a live clone.
+            if (command.NavigationPaths is { Count: > 0 } paths)
+                _paths = new(paths);
         }
+
+        internal Binding? Bind(ParameterExpression? root) => root is null ? null : new(this, root);
 
         internal object ScopeIdentity { get; }
 
@@ -338,34 +175,18 @@ internal static class NavigationExpansion
         /// <summary>Maps each joined parameter to the display form of the path it was created for.</summary>
         internal IReadOnlyDictionary<ParameterExpression, string>? NavigationPaths => _paths;
 
-        /// <summary>Whether <paramref name="parameter"/> denotes a navigation join alias.</summary>
-        internal bool IsJoinedParameter(ParameterExpression parameter)
+        internal int NewAliasOrdinal(ParameterExpression parameter)
         {
-            if (_joins is not { } joins)
-                return false;
-
-            for (var i = 0; i < joins.Count; i++)
-            {
-                if (ReferenceEquals(joins[i].Parameter, parameter))
-                    return true;
-            }
-
-            return false;
-        }
-
-        internal LambdaExpression RewriteLambda(LambdaExpression lambda)
-        {
-            if (lambda.Parameters.Count == 0)
-                return lambda;
-
-            var visitor = new RewriteVisitor(this, lambda.Parameters[0]);
-            var rewritten = (LambdaExpression)visitor.Visit(lambda);
-            return rewritten;
+            if (_joins is not null)
+                for (var i = 0; i < _joins.Count; i++)
+                    if (ReferenceEquals(_joins[i].Parameter, parameter))
+                        return i;
+            return -1;
         }
 
         /// <summary>The joined parameter for the resolved path, creating the joins if needed.</summary>
         internal ParameterExpression GetOrCreate(ResolvedNavigationPath path)
-            => GetOrCreate(path.Hops, path.Hops.Count, path.Hops);
+            => GetOrCreate(path.Hops, path.Hops.Count);
 
         /// <summary>
         /// #148-B D-R3-5-SQL: expands only the declared reference prefix of a path whose final hop is a
@@ -384,21 +205,16 @@ internal static class NavigationExpansion
                     "it cannot correlate a subquery on a joined source. Query the collection from its own " +
                     "source or use an explicit join.");
 
-            var prefixCount = path.Hops.Count - 1;
-            var prefix = new ResolvedNavigationHop[prefixCount];
-            for (var i = 0; i < prefixCount; i++)
-                prefix[i] = path.Hops[i];
-
-            return GetOrCreate(prefix, prefixCount, prefix);
+            return GetOrCreate(path.Hops, path.Hops.Count - 1);
         }
 
         private ParameterExpression GetOrCreate(
             IReadOnlyList<ResolvedNavigationHop> hops,
-            int hopCount,
-            IReadOnlyList<ResolvedNavigationHop>? recordedPath)
+            int hopCount)
         {
             JoinEntry? previous = null;
             var key = string.Empty;
+            var display = hops[0].DeclaringType.Name;
 
             for (var i = 0; i < hopCount; i++)
             {
@@ -409,11 +225,32 @@ internal static class NavigationExpansion
                         "implicit collection navigation is not supported yet (use an explicit join).");
 
                 key = key.Length == 0 ? HopKey(hop) : key + ">" + HopKey(hop);
+                display += "." + hop.Navigation.Name;
 
                 if (_byKey is not null && _byKey.TryGetValue(key, out var existing))
                 {
                     previous = existing;
                     continue;
+                }
+
+                if (_command.Joins is { } installed && _paths is not null)
+                {
+                    existing = null;
+                    foreach (var join in installed)
+                    {
+                        if (join.SourceParameter is { } alias && alias.Type == hop.RelatedType
+                            && _paths.TryGetValue(alias, out var path) && path == display)
+                        {
+                            existing = new JoinEntry(join, alias);
+                            (_byKey ??= new(StringComparer.Ordinal))[key] = existing;
+                            break;
+                        }
+                    }
+                    if (existing is not null)
+                    {
+                        previous = existing;
+                        continue;
+                    }
                 }
 
                 // #148-B R2.2 occurrence identity: the left side of every non-first hop is the previous
@@ -423,7 +260,7 @@ internal static class NavigationExpansion
                 var leftParameter = previous is null
                     ? Expression.Parameter(hop.DeclaringType, "navigationLeft")
                     : previous.Parameter;
-                var rightParameter = Expression.Parameter(hop.RelatedType, "navigation" + (_joins?.Count ?? 0));
+                var rightParameter = Expression.Parameter(hop.RelatedType, "navigation" + (_paths?.Count ?? 0));
 
                 var (leftKeys, rightKeys) = hop.Direction == NavigationDirection.DependentToPrincipal
                     ? (hop.PrimaryLeg.ForeignKeys, hop.PrimaryLeg.PrincipalKeys)
@@ -466,36 +303,17 @@ internal static class NavigationExpansion
 
                 (_byKey ??= new(StringComparer.Ordinal))[key] = entry;
                 (_joins ??= []).Add(entry);
+                (_paths ??= [])[rightParameter] = display;
+                // Correlated collection terminals need their prefix alias immediately.
+                _command.NavigationPaths = _paths;
                 previous = entry;
             }
-
-            if (recordedPath is not null)
-                (_paths ??= [])[previous!.Parameter] = DisplayPath(recordedPath);
 
             return previous!.Parameter;
         }
 
-    /// <summary>
-    /// Renders a resolved navigation chain for diagnostics, e.g. <c>NavChild.Parent.Profile</c>.
-    /// </summary>
-    private static string DisplayPath(IReadOnlyList<ResolvedNavigationHop> hops)
-        {
-            var builder = new StringBuilder();
-            for (var i = 0; i < hops.Count; i++)
-            {
-                if (i == 0)
-                    builder.Append(hops[i].DeclaringType.Name).Append('.');
-
-                builder.Append(hops[i].Navigation.Name);
-                if (i < hops.Count - 1)
-                    builder.Append('.');
-            }
-
-            return builder.ToString();
-        }
-
         /// <summary>Builds the presence predicate for <c>nav == null</c> / <c>nav != null</c>.</summary>
-        internal Expression BuildPresence(ResolvedNavigationPath path, bool isNull)
+        internal Expression BuildPresence(ResolvedNavigationPath path, bool isNull, IQueryRegistry? outerRegistry)
         {
             var parameter = GetOrCreate(path);
             var hop = path.FinalHop!;
@@ -508,7 +326,9 @@ internal static class NavigationExpansion
             Expression? presence = null;
             for (var component = 0; component < keyProperties.Count; component++)
             {
-                var key = Expression.Property(parameter, keyProperties[component].PropertyInfo);
+                Expression key = Expression.Property(parameter, keyProperties[component].PropertyInfo);
+                if (outerRegistry is not null)
+                    key = OuterReference.Create(outerRegistry, key);
 
                 var nullableType = key.Type.IsValueType && Nullable.GetUnderlyingType(key.Type) is null
                     ? typeof(Nullable<>).MakeGenericType(key.Type)
@@ -540,12 +360,7 @@ internal static class NavigationExpansion
         internal ParameterExpression Parameter { get; } = parameter;
     }
 
-    /// <summary>
-    /// Rewrites the navigation-member accesses of one lambda: a pure declared-reference chain becomes
-    /// the joined parameter; a null comparison over such a chain becomes a principal/dependent key
-    /// presence test.
-    /// </summary>
-    private sealed class RewriteVisitor(ExpansionState state, ParameterExpression root) : ExpressionVisitor
+    internal sealed class Binding(ExpansionState state, ParameterExpression root)
     {
         // D4: a supported collection terminal is not expanded here. It is lowered to a correlated
         // subquery by CorrelatedQueryExpressionVisitor once FROM/JOIN/columns are prepared, so this
@@ -555,7 +370,7 @@ internal static class NavigationExpansion
         // #148-B D-R3-6-SQL: the supported reference-adapter terminals.
         private static readonly string[] AdapterTerminals = ["Any", "Count", "LongCount"];
 
-        protected override Expression VisitMember(MemberExpression node)
+        internal Expression? BindMember(MemberExpression node)
         {
             // The Count property of a declared collection is a supported terminal too; leave it for the
             // correlated visitor instead of expanding (and rejecting) the collection hop. A collection
@@ -576,13 +391,15 @@ internal static class NavigationExpansion
                 return node;
             }
 
-            if (TryResolve(node, out var path))
+            if (node.Member is PropertyInfo property && node.Expression is { } receiver
+                && (ReferenceEquals(receiver, root) || receiver is MemberExpression)
+                && FindRelationship(receiver.Type, property) is not null && TryResolve(node, out var path))
                 return state.GetOrCreate(path);
 
-            return base.VisitMember(node);
+            return null;
         }
 
-        protected override Expression VisitMethodCall(MethodCallExpression node)
+        internal Expression? BindCall(MethodCallExpression node)
         {
             // #148-B D-R3-6-SQL: a reference-navigation AsEntityBuilder terminal is normalized to the
             // whole-reference access (the injected LEFT JOIN and its null semantics). The collection
@@ -616,7 +433,7 @@ internal static class NavigationExpansion
                     $"'{receiver}' is a reference navigation.");
             }
 
-            return base.VisitMethodCall(node);
+            return null;
         }
 
         /// <summary>
@@ -644,7 +461,7 @@ internal static class NavigationExpansion
                 || path.FinalHop is not { IsCollection: false })
                 return false;
 
-            var presence = state.BuildPresence(path, isNull: false);
+            var presence = state.BuildPresence(path, isNull: false, outerRegistry: null);
             result = node.Method.Name switch
             {
                 "Any" => presence,
@@ -677,69 +494,23 @@ internal static class NavigationExpansion
             return true;
         }
 
-        protected override Expression VisitBinary(BinaryExpression node)
-        {
-            if (node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
-                && TryGetNullComparison(node, out var path))
-            {
-                return state.BuildPresence(path, node.NodeType == ExpressionType.Equal);
-            }
-
-            var rewritten = base.VisitBinary(node);
-
-            // #148-B R2.5 / A5: a navigation-derived value is NULL when the principal row is absent
-            // (LEFT JOIN). SQL's `<>` on NULL is UNKNOWN, so `navigation.Name != 'x'` would silently
-            // drop the absent rows; the design requires them to be included (`IS NULL OR <>`).
-            if (rewritten is BinaryExpression { NodeType: ExpressionType.NotEqual } notEqual)
-            {
-                var navigationOperand = FindJoinedOperand(notEqual.Left) ?? FindJoinedOperand(notEqual.Right);
-                if (navigationOperand is not null)
-                    return CompensateAbsent(notEqual, navigationOperand);
-            }
-
-            return rewritten;
-        }
-
-        protected override Expression VisitUnary(UnaryExpression node)
-        {
-            // #148-B R2.5 / A5: `!(navigation.Name == 'x')` must include the absent rows exactly like
-            // `navigation.Name != 'x'`. A presence check (`navigation == null`) is handled on the
-            // binary path and must not be compensated again.
-            if (node.NodeType == ExpressionType.Not
-                && node.Operand is BinaryExpression { NodeType: ExpressionType.Equal } comparison
-                && !TryGetNullComparison(comparison, out _))
-            {
-                var rewritten = (BinaryExpression)Visit(comparison);
-                var negated = Expression.Not(rewritten);
-
-                var navigationOperand = FindJoinedOperand(rewritten.Left) ?? FindJoinedOperand(rewritten.Right);
-                return navigationOperand is null ? negated : CompensateAbsent(negated, navigationOperand);
-            }
-
-            return base.VisitUnary(node);
-        }
-
         /// <summary>
-        /// Returns the operand when it is a member access (possibly a lifted nullable convert) rooted at
-        /// a navigation join alias, so a NULL check can be added for the absent principal.
+        /// Resolve only a member operand. Its comparison and the null guard can both use
+        /// the bound operand, without ever sending the original operand down two branches.
         /// </summary>
-        private Expression? FindJoinedOperand(Expression expression)
+        internal Expression? BindScalar(Expression expression)
         {
-            var unwrapped = TypeFacts.UnwrapConvert(expression);
-            if (unwrapped is not MemberExpression member)
+            if (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert)
+                return BindScalar(convert.Operand) is { } value ? convert.Update(value) : null;
+            if (expression is not MemberExpression { Expression: MemberExpression owner } member)
                 return null;
-
-            Expression? current = member;
-            while (current is MemberExpression { Expression: { } inner })
-                current = inner;
-
-            return current is ParameterExpression parameter && state.IsJoinedParameter(parameter)
-                ? unwrapped
-                : null;
+            if (TryResolve(owner, out var path) && path.FinalHop is { IsCollection: false })
+                return member.Update(state.GetOrCreate(path));
+            return BindScalar(owner) is { } bound ? member.Update(bound) : null;
         }
 
         /// <summary>Builds <c>operand IS NULL OR expression</c> so an absent principal qualifies.</summary>
-        private static Expression CompensateAbsent(Expression expression, Expression operand)
+        internal static Expression CompensateAbsent(Expression expression, Expression operand)
         {
             Expression nullable = operand;
             if (operand.Type.IsValueType && Nullable.GetUnderlyingType(operand.Type) is null)
@@ -750,16 +521,13 @@ internal static class NavigationExpansion
                 expression);
         }
 
-        private bool TryGetNullComparison(BinaryExpression node, out ResolvedNavigationPath path)
+        internal Expression? BindPresence(BinaryExpression node, IQueryRegistry? outerRegistry)
         {
-            if (node.Left is ConstantExpression { Value: null })
-                return TryResolve(node.Right, out path);
-
-            if (node.Right is ConstantExpression { Value: null })
-                return TryResolve(node.Left, out path);
-
-            path = null!;
-            return false;
+            var operand = node.Left is ConstantExpression { Value: null } ? node.Right
+                : node.Right is ConstantExpression { Value: null } ? node.Left : null;
+            return operand is not null && TryResolve(operand, out var path)
+                ? state.BuildPresence(path, node.NodeType == ExpressionType.Equal, outerRegistry)
+                : null;
         }
 
         /// <summary>Resolves a pure declared-navigation member chain rooted at the lambda parameter.</summary>
@@ -780,68 +548,34 @@ internal static class NavigationExpansion
         if (expression is not MemberExpression member)
             return false;
 
-        // D4: validate the chain before allocating the member list. A non-property member or a chain
-        // that is not rooted at the parameter is a negative path, so it must allocate nothing.
-        if (!IsPureMemberChain(member, root, out var memberCount))
+        // Descend to the lexical root once. Resolve each hop on the way back, without
+        // rebuilding a MemberExpression chain and sending it through another resolver.
+        List<ResolvedNavigationHop>? hops = null;
+        if (!TryCollectHops(member, root, ref hops))
             return false;
 
-        var members = new List<PropertyInfo>(memberCount);
-        var node = member;
-        while (true)
-        {
-            members.Add((PropertyInfo)node.Member);
-            if (node.Expression is MemberExpression inner)
-            {
-                node = inner;
-                continue;
-            }
-
-            break;
-        }
-
-        members.Reverse();
-
-        var type = root.Type;
-        for (var i = 0; i < members.Count; i++)
-        {
-            var relationship = FindRelationship(type, members[i]);
-            if (relationship is null)
-                return false;
-
-            type = relationship.RelatedType;
-        }
-
-        Expression navigationExpression = root;
-        for (var i = 0; i < members.Count; i++)
-            navigationExpression = Expression.Property(navigationExpression, members[i]);
-
-        var scope = new NavigationResolutionScope(
-            scopeIdentity,
-            [new NavigationSourceBinding(scopeIdentity, root, root, root.Type)]);
-
-        path = NavigationPathResolver.Resolve(navigationExpression, scope);
+        path = new ResolvedNavigationPath(scopeIdentity, new NavigationSourceBinding(scopeIdentity, root, root, root.Type), hops!);
         return true;
     }
 
-    /// <summary>
-    /// Walks a member chain, proving every step is a <see cref="PropertyInfo"/> access and that the
-    /// chain is rooted at <paramref name="root"/>, without allocating. On success
-    /// <paramref name="count"/> is the number of member accesses in the chain.
-    /// </summary>
-    private static bool IsPureMemberChain(MemberExpression member, ParameterExpression root, out int count)
+    private static bool TryCollectHops(MemberExpression member, ParameterExpression root,
+        ref List<ResolvedNavigationHop>? hops)
     {
-        count = 0;
-        Expression? current = member;
-        while (current is MemberExpression { Expression: { } inner } node)
+        if (member.Member is not PropertyInfo property)
+            return false;
+        var type = root.Type;
+        if (!ReferenceEquals(member.Expression, root))
         {
-            if (node.Member is not PropertyInfo)
+            if (member.Expression is not MemberExpression owner || !TryCollectHops(owner, root, ref hops))
                 return false;
-
-            count++;
-            current = inner;
+            if (hops![^1].IsCollection)
+                return false;
+            type = hops[^1].RelatedType;
         }
-
-        return current is ParameterExpression parameter && ReferenceEquals(parameter, root);
+        if (FindRelationship(type, property) is not { } relationship)
+            return false;
+        (hops ??= []).Add(NavigationPathResolver.ResolveHop(relationship));
+        return true;
     }
 
     private static IRelationshipMetadata? FindRelationship(Type entityType, PropertyInfo member)

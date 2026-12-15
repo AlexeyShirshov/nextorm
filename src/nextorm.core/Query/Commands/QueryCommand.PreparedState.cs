@@ -52,10 +52,14 @@ internal sealed class QueryCommandPreparedState
     public InValues.ValueSite[]? WhereValueSites;
     /// <summary>Whether fused lowering recorded the WHERE value sites (even when there were none).</summary>
     public bool HasWhereValueSites;
+    /// <summary>The prepared evaluator/stability plan for <see cref="WhereValueSites"/>.</summary>
+    public InValuesRefreshRuntime? WhereValueRuntime;
     /// <summary>The value-site descriptors recorded at fused lowering for <see cref="PreparedPreWhere"/>.</summary>
     public InValues.ValueSite[]? PreWhereValueSites;
     /// <summary>Whether fused lowering recorded the PREWHERE value sites (even when there were none).</summary>
     public bool HasPreWhereValueSites;
+    /// <summary>The prepared evaluator/stability plan for <see cref="PreWhereValueSites"/>.</summary>
+    public InValuesRefreshRuntime? PreWhereValueRuntime;
     /// <summary>The evaluated value-list partitions keyed by collection expression.</summary>
     public Dictionary<Expression, InValuesPartition>? InValuesPartitions;
     /// <summary>The evaluated lookup partitions keyed by index expression.</summary>
@@ -78,6 +82,40 @@ internal sealed class QueryCommandPreparedState
     public List<OuterReferenceBinding?>? OuterRefBindings;
     /// <summary>The APPLY left-row owners currently being prepared.</summary>
     public List<(ParameterExpression Owner, int Slots)>? ApplyLeftOwners;
+    /// <summary>
+    /// Per-clause visit counts recorded during applied children's own preparations, transferred for
+    /// the duration of the parent's source emission only (#535 cycle2 n=2: segment-recorded ownership
+    /// replaces the separate alignment walks). Never copied to clones.
+    /// </summary>
+    /// <summary>Per-clause counts of authored instances visited by applied children during their preparation.</summary>
+    internal Dictionary<Expression, string>? AppliedChildSegmentRoots;
+    internal Dictionary<string, Dictionary<Expression, int>>? AppliedChildSegmentCounts;
+    /// <summary>Distinct recorded instances per clause, in recording order (tracked-slice lookup without walks).</summary>
+    internal Dictionary<string, List<Expression>>? AppliedChildSegmentInstances;
+    /// <summary>This command's own recorded per-clause visit counts (self-recording target).</summary>
+    internal Dictionary<string, Dictionary<Expression, int>>? RecordedSegmentCounts;
+    /// <summary>This command's own recorded distinct instances per clause (self-recording target).</summary>
+    internal Dictionary<string, List<Expression>>? RecordedSegmentInstances;
+    /// <summary>This command's own recorded clause roots (authored instances, transferred to the parent).</summary>
+    internal Dictionary<Expression, string>? RecordedSegmentRoots;
+    /// <summary>Whether this (applied-child) command's preparation records its clause visits for the parent.</summary>
+    internal bool RecordAppliedChildVisits;
+    /// <summary>
+    /// The applied source's outer parameter for an applied child (#535 cycle2 n=3): entered as an outer
+    /// parameter in the child's lowering normalizer so outer references in its clause lambdas are
+    /// rewritten during the child's single lowering traversal instead of a construction walk.
+    /// </summary>
+    internal ParameterExpression[]? AppliedOuterParameters;
+    // Transferred to the child's lowering scope at entry, never retained by the resulting plan.
+    internal NavigationExpansion.Binding? OuterNavigation;
+    /// <summary>
+    /// Deferred collection-slot recognition for an applied child built inside <c>PrepareJoin</c>: the
+    /// projection is not walked by the recognizer at construction; candidates are admitted during the
+    /// child's own lowering traversal instead (#535 cycle2 n=2, fused recognizer).
+    /// </summary>
+    internal LambdaExpression? DeferredSlotProjection;
+    /// <summary>Whether the deferred projection was composed with grouping at builder time.</summary>
+    internal bool DeferredSlotGroupingComposed;
     /// <summary>The runtime result type a boxed wrapper command materializes for.</summary>
     public Type? BoxedResultType;
     /// <summary>The effective grouping keys contributed by a preparation descriptor.</summary>

@@ -10,10 +10,10 @@ public partial class QueryCommand
     private static LambdaExpression CombinePredicates(LambdaExpression left, LambdaExpression right)
     {
         var param = left.Parameters.Count > 0 ? left.Parameters[0] : right.Parameters[0];
-        var leftBody = left.Parameters.Count > 0
+        var leftBody = left.Parameters.Count > 0 && !ReferenceEquals(left.Parameters[0], param)
             ? new ParameterReplacer(left.Parameters[0], param).Visit(left.Body)
             : left.Body;
-        var rightBody = right.Parameters.Count > 0
+        var rightBody = right.Parameters.Count > 0 && !ReferenceEquals(right.Parameters[0], param)
             ? new ParameterReplacer(right.Parameters[0], param).Visit(right.Body)
             : right.Body;
         var combined = Expression.AndAlso(leftBody!, rightBody!);
@@ -105,15 +105,6 @@ public partial class QueryCommand
 
                 srcType = cmd._exp.Parameters[0].Type;
             }
-
-            // #148-B D3: normalize declared reference-navigation member access into LEFT JOINs before
-            // FROM/JOIN/columns/WHERE are prepared. Idempotent: a rewritten command finds no navigation
-            // access on re-preparation.
-            NavigationExpansion.Expand(cmd, srcType);
-            // #148-B D5: a provider whose outer join fills the unmatched side with defaults (ClickHouse)
-            // needs its query-local null-producing setting; inject it before the SQL is built and reject a
-            // conflicting explicit setting. No-op for every other provider.
-            NavigationExpansion.ApplyProviderOuterJoinNullSettings(cmd);
 
             if (cmd.Components is { Count: > 0 } components)
             {
@@ -237,37 +228,56 @@ public partial class QueryCommand
 
             using var program = new QueryAnalysis.Builder();
             var writer = program.Writer;
+            var navigation = NavigationExpansion.Begin(cmd, srcType);
+            writer.Navigation = navigation;
             writer.BeginLowering(cmd, cancellationToken);
             FromExpression? from = cmd._from ?? cmd._dataContext.GetFrom(srcType, cmd);
             PrepareFrom(from, dontCalculateHash, cancellationToken, cmd);
             from = AttachPrimarySourceLock(cmd, from);
             PrepareJoin(cmd, dontCalculateHash, cancellationToken);
+            writer.TrackOuterSlices(cmd.OuterReferences);
+            writer.TraversalClause = "sources";
             var complete = PreparedShape.WriteSources(writer, from, cmd._joins, depth: 0);
-            var selectList = PrepareColumns(cmd, dontCalculateHash, srcType, cancellationToken, out var projection) ?? [];
+            if (cmd.Prep is { } prepState)
+            {
+                prepState.AppliedChildSegmentRoots = null;
+                prepState.AppliedChildSegmentCounts = null;
+                prepState.AppliedChildSegmentInstances = null;
+            }
+            writer.TraversalClause = "select";
+            var selectList = PrepareColumns(cmd, dontCalculateHash, srcType, cancellationToken, writer, out var projection) ?? [];
             if (!projection)
                 complete &= PreparedShape.WriteSelectList(writer, selectList);
             else
             {
-                var outer = cmd._exp!.Body is NewExpression or MemberInitExpression
+                var outer = cmd._exp!.Body is NewExpression or MemberInitExpression || cmd.JsonShape is not null
                     ? cmd._exp.Parameters[0] : null;
-                complete &= PreparedShape.LowerProjection(writer, selectList, outer, cmd);
+                ReportProjectionWrapperVisits(writer, cmd, selectList);
+                complete &= PreparedShape.LowerColumns(writer, selectList, outer, projection: true);
+                ReportProjectionParameterVisits(writer, cmd, selectList);
             }
-            // #148-B D5/A7: reject an unlifted non-nullable value scalar read through a reference
-            // navigation, naming the path and result type instead of materializing a silent default.
-            NavigationExpansion.ValidateProjectionNullability(cmd, selectList);
             var baseCondition = InjectMainSourceFilters(cmd, srcType);
             if (cmd.EffectiveSourcePredicate is not null && baseCondition is not null)
                 baseCondition = CombinePredicates(baseCondition, cmd.EffectiveSourcePredicate);
             else if (cmd.EffectiveSourcePredicate is not null)
                 baseCondition = cmd.EffectiveSourcePredicate;
             writer.InKeyedPredicateScope = true;
+            writer.TraversalClause = "where";
             complete &= PrepareWhere(writer, cmd, baseCondition, dontCalculateHash);
+            writer.TraversalClause = "prewhere";
             complete &= PreparePreWhere(writer, cmd, dontCalculateHash);
             writer.InKeyedPredicateScope = false;
+            writer.TraversalClause = "arrayjoin";
             complete &= PrepareArrayJoin(cmd, writer);
 
             var groupingList = PrepareGrouping(cmd, cancellationToken) ?? [];
-            complete &= PreparedShape.WriteSelectList(writer, groupingList);
+            writer.TraversalClause = "group";
+            ReportGroupingWrapperVisits(writer, cmd);
+            complete &= navigation is not null && cmd._groupExp is { Parameters.Count: > 0 } group
+                ? PreparedShape.LowerColumns(writer, groupingList, group.Parameters[0], projection: false)
+                : PreparedShape.WriteSelectList(writer, groupingList);
+            ReportGroupingParameterVisits(writer, cmd);
+            writer.TraversalClause = "having";
             if (cmd._having is { } having)
             {
                 complete &= writer.WritePreparedRoot(having, out var normalized);
@@ -279,6 +289,20 @@ public partial class QueryCommand
             var distinctOnColumns = PrepareDistinctOn(cmd, cancellationToken);
             var perParentPartitionColumns = PreparePerParentPartition(cmd, cancellationToken);
             complete &= PrepareSorting(cmd, selectList, writer, cancellationToken);
+            // Implicit sources are discovered by the same walk as the scalar instructions.
+            // Only their generated ON clauses remain to be prepared; user joins are complete.
+            if (navigation is { HasNavigation: true })
+            {
+                var first = cmd._joins?.Length ?? 0;
+                var added = navigation.JoinExpressions;
+                for (var i = 0; i < added.Length; i++)
+                {
+                    PrepareFrom(added[i].From, dontCalculateHash, cancellationToken, cmd);
+                    InjectJoinFilters(cmd, added[i], first + i + 1);
+                }
+                cmd._joins = first == 0 ? added : [.. cmd._joins!, .. added];
+            }
+            NavigationExpansion.ApplyProviderOuterJoinNullSettings(cmd);
 
             cmd._union?.PrepareCommand(dontCalculateHash, cancellationToken);
             if (cmd._union is { } union)
@@ -498,13 +522,14 @@ public partial class QueryCommand
                 {
                     if (prepared is { HasWhereValueSites: true })
                     {
-                        var whereCollector = EvaluateRecordedSites(cmd, prepared.WhereValueSites);
-                        cmd.InValuesShapeHash = whereCollector?.ShapeHash ?? 0;
-                        cmd.Prepared.WhereValueListShape = whereCollector?.Shape;
-                        cmd.HasTopLevelInValues = whereCollector?.Shape is not null;
-                        if (whereCollector is not null)
-                            stable &= whereCollector.AllValuesStable;
-                        initial = whereCollector?.Partitions;
+                        var result = EvaluateRecordedSites(cmd, prepared, prepared.WhereValueSites, ref prepared.WhereValueRuntime);
+                        cmd.InValuesShapeHash = result?.ShapeHash ?? 0;
+                        cmd.Prepared.WhereValueListShape = result?.Shape;
+                        cmd.HasTopLevelInValues = result?.Shape is not null;
+                        if (result is not null)
+                            stable &= result.AllValuesStable;
+                        initial = result?.Partitions;
+                        MergeLookupPartitions(cmd, result?.LookupPartitions);
                     }
                     else
                     {
@@ -520,13 +545,14 @@ public partial class QueryCommand
                     Dictionary<Expression, InValuesPartition>? preWherePartitions;
                     if (prepared is { HasPreWhereValueSites: true })
                     {
-                        var preWhereCollector = EvaluateRecordedSites(cmd, prepared.PreWhereValueSites);
-                        cmd.PreWhereShapeHash = preWhereCollector?.ShapeHash ?? 0;
-                        cmd.Prepared.PreWhereValueListShape = preWhereCollector?.Shape;
-                        cmd.HasPreWhereInValues = preWhereCollector?.Shape is not null;
-                        if (preWhereCollector is not null)
-                            stable &= preWhereCollector.AllValuesStable;
-                        preWherePartitions = preWhereCollector?.Partitions;
+                        var result = EvaluateRecordedSites(cmd, prepared, prepared.PreWhereValueSites, ref prepared.PreWhereValueRuntime);
+                        cmd.PreWhereShapeHash = result?.ShapeHash ?? 0;
+                        cmd.Prepared.PreWhereValueListShape = result?.Shape;
+                        cmd.HasPreWhereInValues = result?.Shape is not null;
+                        if (result is not null)
+                            stable &= result.AllValuesStable;
+                        preWherePartitions = result?.Partitions;
+                        MergeLookupPartitions(cmd, result?.LookupPartitions);
                     }
                     else
                     {
@@ -563,10 +589,11 @@ public partial class QueryCommand
             {
                 if (prepared is { HasWhereValueSites: true })
                 {
-                    var whereCollector = EvaluateRecordedSites(cmd, prepared.WhereValueSites);
-                    cmd.InValuesShapeHash = whereCollector?.ShapeHash ?? 0;
-                    cmd.Prepared.WhereValueListShape = whereCollector?.Shape;
-                    merged = whereCollector?.Partitions;
+                    var result = EvaluateRecordedSites(cmd, prepared, prepared.WhereValueSites, ref prepared.WhereValueRuntime);
+                    cmd.InValuesShapeHash = result?.ShapeHash ?? 0;
+                    cmd.Prepared.WhereValueListShape = result?.Shape;
+                    merged = result?.Partitions;
+                    MergeLookupPartitions(cmd, result?.LookupPartitions);
                 }
                 else
                 {
@@ -580,10 +607,11 @@ public partial class QueryCommand
                 Dictionary<Expression, InValuesPartition>? preWherePartitions;
                 if (prepared is { HasPreWhereValueSites: true })
                 {
-                    var preWhereCollector = EvaluateRecordedSites(cmd, prepared.PreWhereValueSites);
-                    cmd.PreWhereShapeHash = preWhereCollector?.ShapeHash ?? 0;
-                    cmd.Prepared.PreWhereValueListShape = preWhereCollector?.Shape;
-                    preWherePartitions = preWhereCollector?.Partitions;
+                    var result = EvaluateRecordedSites(cmd, prepared, prepared.PreWhereValueSites, ref prepared.PreWhereValueRuntime);
+                    cmd.PreWhereShapeHash = result?.ShapeHash ?? 0;
+                    cmd.Prepared.PreWhereValueListShape = result?.Shape;
+                    preWherePartitions = result?.Partitions;
+                    MergeLookupPartitions(cmd, result?.LookupPartitions);
                 }
                 else
                 {
@@ -603,15 +631,52 @@ public partial class QueryCommand
         }
 
         /// <summary>
-        /// Re-evaluates the recorded value sites of one clause for a refresh (no allocation, and no
-        /// collector, when the clause recorded none). Tuple rejection is not repeated here: the
-        /// first-refresh path rejects for both clauses up front, and a tuple site on a rejecting
-        /// provider cannot have survived preparation.
+        /// Re-evaluates the recorded value sites of one clause for a refresh through their prepared
+        /// evaluator (no expression-tree read when the runtime exists; built once for legacy commands
+        /// without a current IR). Tuple rejection is not repeated here: the first-refresh path rejects
+        /// for both clauses up front, and a tuple site on a rejecting provider cannot have survived
+        /// preparation.
         /// </summary>
-        private static InValues.ShapeCollector? EvaluateRecordedSites(QueryCommand cmd, InValues.ValueSite[]? sites)
-            => sites is { Length: > 0 }
-                ? InValues.ShapeCollector.EvaluateSites(cmd, sites, rejectTupleInValues: false)
-                : null;
+        private static InValuesRefreshRuntime.Result? EvaluateRecordedSites(
+            QueryCommand cmd, QueryCommandPreparedState prepared, InValues.ValueSite[]? sites, ref InValuesRefreshRuntime? runtime)
+        {
+            var active = InValuesRefreshRuntime.EvaluateOrBuild(cmd, sites, ref runtime);
+            return active?.Evaluate(rejectTupleInValues: false);
+        }
+
+        private static void MergeLookupPartitions(QueryCommand cmd, Dictionary<Expression, List<LookupEntry>>? lookups)
+        {
+            if (lookups is not { Count: > 0 })
+                return;
+
+            cmd.LookupPartitions ??= new Dictionary<Expression, List<LookupEntry>>(ReferenceEqualityComparer.Instance);
+            foreach (var (key, value) in lookups)
+                cmd.LookupPartitions[key] = value;
+        }
+
+        // Rebuild writes already-normalised prepared expressions: record their value sites during
+        // that same emission walk so the rebuilt analysis is a current IR whose refresh never needs
+        // to fall back to an expression-tree scan.
+        internal static void ArmRebuildValueSites(ShapeTokenWriter writer, QueryCommand cmd)
+            => writer.ArmValueShapeObservation(cmd, ProviderRejectsTupleInValues(cmd), collect: false);
+
+        internal static void FinishRebuildValueSites(ShapeTokenWriter writer, QueryCommand cmd, bool where)
+        {
+            var collector = writer.DisarmValueShapeObservation();
+            var sites = collector?.ToSites();
+            if (where)
+            {
+                cmd.Prepared.WhereValueSites = sites;
+                cmd.Prepared.HasWhereValueSites = true;
+                cmd.Prepared.WhereValueRuntime = InValuesRefreshRuntime.Build(cmd, sites);
+            }
+            else
+            {
+                cmd.Prepared.PreWhereValueSites = sites;
+                cmd.Prepared.HasPreWhereValueSites = true;
+                cmd.Prepared.PreWhereValueRuntime = InValuesRefreshRuntime.Build(cmd, sites);
+            }
+        }
 
         /// <summary>
         /// The rejection phase before the first refresh evaluation: recorded sites are checked by
@@ -835,7 +900,7 @@ public partial class QueryCommand
     }
 
         private static SelectExpression[]? PrepareColumns(QueryCommand cmd, bool noHash, Type? srcType,
-            CancellationToken cancellationToken, out bool projection)
+            CancellationToken cancellationToken, ShapeTokenWriter writer, out bool projection)
         {
             projection = false;
             var selectList = cmd._selectList;
@@ -867,9 +932,10 @@ public partial class QueryCommand
                     // command for the JSON layer; ordinary preparation is untouched when the projection is
                     // flat or the command was not prepared by the JSON terminal.
                     if (cmd.JsonShapeMode
-                        && TryPrepareJsonShapeColumns(cmd, noHash, srcMetadata, cancellationToken, out var jsonRoot, out var jsonColumns))
+                        && TryPrepareJsonShapeColumns(cmd, writer, srcMetadata, cancellationToken, out var jsonRoot, out var jsonColumns))
                     {
                         cmd.JsonShape = jsonRoot;
+                        projection = true;
                         return jsonColumns;
                     }
 
@@ -1094,7 +1160,7 @@ public partial class QueryCommand
                             // materializer rebuilds the entity from the group (and produces null when
                             // every column is SQL NULL, i.e. the missing side of an outer join).
                             if (cmd._dataContext!.NeedMapping
-                                && TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, null, expanded, cancellationToken))
+                                && TryExpandEntityItem(ctorParam.ParameterType, arg, idx, null, writer, expanded, cancellationToken))
                                 continue;
 
                             var (durationUnit, durationPrecision) = ResolveDuration(srcMetadata, arg);
@@ -1442,7 +1508,7 @@ public partial class QueryCommand
         /// </summary>
         private static bool TryPrepareJsonShapeColumns(
             QueryCommand cmd,
-            bool noHash,
+            ShapeTokenWriter writer,
             IEntityMetadata? srcMetadata,
             CancellationToken cancellationToken,
             [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out JsonShapeNode? root,
@@ -1467,10 +1533,7 @@ public partial class QueryCommand
                 return false;
 
             var lowered = new List<SelectExpression>();
-            var visitor = new CorrelatedQueryExpressionVisitor(cmd._dataContext!, cmd, cancellationToken, cmd._dataContext!.Logger) { ProjectionMode = true };
-            using var outerScope = visitor.PushOuter(expression.Parameters[0]);
-
-            var captured = BuildJsonShapeNode(cmd, visitor, srcMetadata, body, body.Type, name: null, slot: null, member: null, lowered, cancellationToken);
+            var captured = BuildJsonShapeNode(cmd, writer, srcMetadata, body, body.Type, name: null, slot: null, member: null, lowered, cancellationToken);
 
             for (var i = 0; i < lowered.Count; i++)
                 lowered[i].Index = i;
@@ -1550,7 +1613,7 @@ public partial class QueryCommand
 
         private static JsonShapeNode BuildJsonShapeNode(
             QueryCommand cmd,
-            CorrelatedQueryExpressionVisitor visitor,
+            ShapeTokenWriter writer,
             IEntityMetadata? srcMetadata,
             Expression expression,
             Type declaredType,
@@ -1564,14 +1627,14 @@ public partial class QueryCommand
             var unwrapped = TypeFacts.UnwrapConvert(expression);
 
             if (unwrapped is NewExpression ctor)
-                return BuildJsonObjectNode(cmd, visitor, srcMetadata, ctor, name, slot, member, lowered, cancellationToken);
+                return BuildJsonObjectNode(cmd, writer, srcMetadata, ctor, name, slot, member, lowered, cancellationToken);
 
             if (unwrapped is MemberInitExpression init)
-                return BuildJsonObjectNode(cmd, visitor, srcMetadata, init, name, slot, member, lowered, cancellationToken);
+                return BuildJsonObjectNode(cmd, writer, srcMetadata, init, name, slot, member, lowered, cancellationToken);
 
             if (unwrapped is ConditionalExpression conditional
                 && TryGetConditionalConstruction(conditional, out var constructionArm, out var constructionIsTrue))
-                return BuildJsonConditionalNode(cmd, visitor, srcMetadata, conditional, constructionArm, constructionIsTrue, name, slot, member, lowered, cancellationToken);
+                return BuildJsonConditionalNode(cmd, writer, srcMetadata, conditional, constructionArm, constructionIsTrue, name, slot, member, lowered, cancellationToken);
 
             var valueType = Nullable.GetUnderlyingType(declaredType) ?? declaredType;
 
@@ -1580,7 +1643,7 @@ public partial class QueryCommand
             if (IsJsonMappedEntity(cmd, valueType))
             {
                 var start = lowered.Count;
-                if (TryExpandEntityItem(valueType, raw, slot ?? 0, member as PropertyInfo, visitor, lowered, cancellationToken))
+                if (TryExpandEntityItem(valueType, raw, slot ?? 0, member as PropertyInfo, writer, lowered, cancellationToken))
                 {
                     var count = lowered.Count - start;
                     var members = new JsonShapeNode[count];
@@ -1600,7 +1663,7 @@ public partial class QueryCommand
                 }
             }
 
-            var loweredColumn = AppendJsonLeafColumn(cmd, visitor, srcMetadata, raw, declaredType, name, lowered);
+            var loweredColumn = AppendJsonLeafColumn(cmd, writer, srcMetadata, raw, declaredType, name, lowered);
             var binding = new JsonShapeBinding(loweredColumn.Index, loweredColumn.Nullable, loweredColumn.DefaultOnNull);
 
             if (valueType != typeof(byte[]) && valueType.IsArray)
@@ -1614,7 +1677,7 @@ public partial class QueryCommand
 
         private static JsonShapeNode BuildJsonObjectNode(
             QueryCommand cmd,
-            CorrelatedQueryExpressionVisitor visitor,
+            ShapeTokenWriter writer,
             IEntityMetadata? srcMetadata,
             NewExpression ctor,
             string? name,
@@ -1631,7 +1694,7 @@ public partial class QueryCommand
                 cancellationToken.ThrowIfCancellationRequested();
                 var parameter = ctor.Constructor!.GetParameters()[i];
                 var memberName = ResolveJsonResultMemberName(ctor.Type, parameter.Name!);
-                members[i] = BuildJsonShapeNode(cmd, visitor, srcMetadata, arguments[i], parameter.ParameterType, memberName, i, null, lowered, cancellationToken);
+                members[i] = BuildJsonShapeNode(cmd, writer, srcMetadata, arguments[i], parameter.ParameterType, memberName, i, null, lowered, cancellationToken);
             }
 
             return JsonShapeNode.Object(name, ctor.Type, members, JsonShapePresence.Always, slot, member);
@@ -1639,7 +1702,7 @@ public partial class QueryCommand
 
         private static JsonShapeNode BuildJsonObjectNode(
             QueryCommand cmd,
-            CorrelatedQueryExpressionVisitor visitor,
+            ShapeTokenWriter writer,
             IEntityMetadata? srcMetadata,
             MemberInitExpression init,
             string? name,
@@ -1666,7 +1729,7 @@ public partial class QueryCommand
                     _ => assignment.Expression.Type,
                 };
 
-                members[i] = BuildJsonShapeNode(cmd, visitor, srcMetadata, assignment.Expression, declaredType, assignment.Member.Name, i, assignment.Member, lowered, cancellationToken);
+                members[i] = BuildJsonShapeNode(cmd, writer, srcMetadata, assignment.Expression, declaredType, assignment.Member.Name, i, assignment.Member, lowered, cancellationToken);
             }
 
             return JsonShapeNode.Object(name, init.Type, members, JsonShapePresence.Always, slot, member);
@@ -1732,7 +1795,7 @@ public partial class QueryCommand
         /// </summary>
         private static JsonShapeNode BuildJsonConditionalNode(
             QueryCommand cmd,
-            CorrelatedQueryExpressionVisitor visitor,
+            ShapeTokenWriter writer,
             IEntityMetadata? srcMetadata,
             ConditionalExpression conditional,
             Expression construction,
@@ -1743,13 +1806,13 @@ public partial class QueryCommand
             List<SelectExpression> lowered,
             CancellationToken cancellationToken)
         {
-            var objectNode = BuildJsonShapeNode(cmd, visitor, srcMetadata, construction, construction.Type, name, slot, member, lowered, cancellationToken);
+            var objectNode = BuildJsonShapeNode(cmd, writer, srcMetadata, construction, construction.Type, name, slot, member, lowered, cancellationToken);
 
             if (objectNode.Kind != JsonShapeNodeKind.Object)
                 throw new NotSupportedException(
                     "A JSON conditional construction arm must be an object construction (new or member-init).");
 
-            var sentinelOrdinal = AppendJsonConditionalSentinel(cmd, visitor, srcMetadata, conditional.Test, constructionIsTrue, lowered);
+            var sentinelOrdinal = AppendJsonConditionalSentinel(cmd, writer, srcMetadata, conditional.Test, constructionIsTrue, lowered);
             return JsonShapeNode.Object(
                 objectNode.Name,
                 objectNode.DeclaredType,
@@ -1761,7 +1824,7 @@ public partial class QueryCommand
 
         private static int AppendJsonConditionalSentinel(
             QueryCommand cmd,
-            CorrelatedQueryExpressionVisitor visitor,
+            ShapeTokenWriter writer,
             IEntityMetadata? srcMetadata,
             Expression predicate,
             bool constructionIsTrue,
@@ -1777,13 +1840,13 @@ public partial class QueryCommand
                 constructionIsTrue ? nonNull : nullValue,
                 constructionIsTrue ? nullValue : nonNull);
 
-            var column = AppendJsonLeafColumn(cmd, visitor, srcMetadata, sentinel, typeof(string), propertyName: null, lowered);
+            var column = AppendJsonLeafColumn(cmd, writer, srcMetadata, sentinel, typeof(string), propertyName: null, lowered);
             return column.Index;
         }
 
         private static SelectExpression AppendJsonLeafColumn(
             QueryCommand cmd,
-            CorrelatedQueryExpressionVisitor visitor,
+            ShapeTokenWriter writer,
             IEntityMetadata? srcMetadata,
             Expression expression,
             Type declaredType,
@@ -1797,7 +1860,7 @@ public partial class QueryCommand
             {
                 Index = lowered.Count,
                 PropertyName = propertyName,
-                Expression = visitor.Visit(expression),
+                Expression = expression,
                 DurationUnit = durationUnit,
                 DurationPrecision = durationPrecision,
                 ProviderType = converter?.ProviderType,
@@ -1805,7 +1868,6 @@ public partial class QueryCommand
                 IsLobStreaming = TableAliasAccessors.IsStreaming(expression),
             };
             column.DefaultOnNull = !column.Nullable && CorrelatedQueryExpressionVisitor.IsOrDefaultScalar(expression);
-            TagWideCountNarrowing(column, cmd);
             lowered.Add(column);
             return column;
         }
@@ -2340,7 +2402,7 @@ public partial class QueryCommand
             Expression itemExpression,
             int slot,
             PropertyInfo? member,
-            CorrelatedQueryExpressionVisitor? visitor,
+            ShapeTokenWriter? writer,
             List<SelectExpression> output,
             CancellationToken cancellationToken,
             bool reRoot = true,
@@ -2348,6 +2410,9 @@ public partial class QueryCommand
         {
             if (!DataContextCache.Metadata.TryGetValue(itemType, out var metadata) || metadata.Properties.Count == 0)
                 return false;
+
+            if (writer is not null)
+                itemExpression = writer.BindEntityItem(itemExpression);
 
             var (columns, _) = EntitySelectListBuilder.Build(itemType, metadata, cancellationToken);
 
@@ -2388,9 +2453,6 @@ public partial class QueryCommand
                         null => null,
                     };
                 }
-
-                if (visitor is not null)
-                    column.Expression = visitor.Visit(column.Expression!);
 
                 column.ProjectionItem = group;
                 output.Add(column);
@@ -2637,7 +2699,21 @@ public partial class QueryCommand
                             }
                             else
                             {
-                                var applyCommand = applyVisitor.BuildQueryCommand(applySource.Body);
+                                // #535 cycle2 n=2: slot recognition for the applied child is deferred
+                                // into the child's own lowering traversal (fused recognizer) instead of
+                                // a separate recognizer walk at construction inside this fresh interval.
+                                var previousDefer = CollectionSlotBinder.DeferForAppliedChild.Value;
+                                CollectionSlotBinder.DeferForAppliedChild.Value = true;
+                                QueryCommand applyCommand;
+                                try
+                                {
+                                    applyCommand = applyVisitor.BuildQueryCommand(applySource.Body);
+                                }
+                                finally
+                                {
+                                    CollectionSlotBinder.DeferForAppliedChild.Value = previousDefer;
+                                }
+
                                 if (join.JoinType == JoinType.Cross)
                                 {
                                     // The factory-only builder has no query operations. Keep its function
@@ -2648,8 +2724,17 @@ public partial class QueryCommand
                                 }
                                 else
                                 {
+                                    applyCommand.Prepared.RecordAppliedChildVisits = true;
+                                    applyCommand.Prepared.AppliedOuterParameters = [applySource.Parameters[0]];
                                     if (!applyCommand.IsPrepared)
                                         applyCommand.PrepareCommand(noHash, cancellationToken);
+                                    // The child was the first traversal owner of its clause subtrees
+                                    // (its condition/projection can share instances with the
+                                    // ApplySource tree). Its preparation recorded the authored
+                                    // instances it visited per clause; transfer that ownership so the
+                                    // parent's source emission reuses it segment-by-segment instead
+                                    // of visiting those edges a second time.
+                                    TransferAppliedChildSegments(cmd, applyCommand);
                                     TransferNestedFilterSkips(applyCommand, cmd);
                                     join.SetFrom(new FromExpression(applyCommand));
                                 }
@@ -2669,6 +2754,70 @@ public partial class QueryCommand
                 }
             }
 
+        }
+
+        // Merges the applied child's segment-recorded ownership (recorded during the child's own
+        // single preparation traversal — no separate alignment walks over the authored tree) into
+        // the parent's emission-scoped segment state (#535 cycle2 n=2).
+        private static void TransferAppliedChildSegments(QueryCommand cmd, QueryCommand child)
+        {
+            var childState = child.Prep;
+            var state = cmd.Prepared;
+
+            if (childState?.RecordedSegmentCounts is null)
+                return;
+
+            state.AppliedChildSegmentRoots ??= new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
+            // Authored clause roots from the child's clause properties (instances shared with the
+            // parent's ApplySource tree): segment entry points for parameter-declaration marks.
+            void AddAuthoredRoot(Expression? root, string clause)
+            {
+                if (root is not null)
+                    state.AppliedChildSegmentRoots.TryAdd(root, clause);
+            }
+
+            AddAuthoredRoot(child.Condition, "where");
+            AddAuthoredRoot(child.PreWhere, "prewhere");
+            AddAuthoredRoot(child.ProjectionExpression, "select");
+            AddAuthoredRoot(child.GroupBy, "group");
+            AddAuthoredRoot(child.Having, "having");
+            if (child.LimitBy?.Expression is { } limitByExpression)
+                AddAuthoredRoot(limitByExpression, "limitby");
+            if (child.DistinctOn?.Expression is { } distinctOnExpression)
+                AddAuthoredRoot(distinctOnExpression, "distincton");
+            if (child.Sorting is not null)
+            {
+                foreach (var sort in child.Sorting)
+                    AddAuthoredRoot(sort.SortExpression, "order");
+            }
+
+            state.AppliedChildSegmentCounts ??= new Dictionary<string, Dictionary<Expression, int>>(StringComparer.Ordinal);
+            state.AppliedChildSegmentInstances ??= new Dictionary<string, List<Expression>>(StringComparer.Ordinal);
+            foreach (var (clause, byNode) in childState.RecordedSegmentCounts)
+            {
+                if (!state.AppliedChildSegmentCounts.TryGetValue(clause, out var target))
+                    state.AppliedChildSegmentCounts[clause] = target = new Dictionary<Expression, int>(ReferenceEqualityComparer.Instance);
+                foreach (var (node, count) in byNode)
+                    target[node] = target.GetValueOrDefault(node) + count;
+            }
+
+            if (childState.RecordedSegmentInstances is not null)
+            {
+                foreach (var (clause, instances) in childState.RecordedSegmentInstances)
+                {
+                    if (!state.AppliedChildSegmentInstances.TryGetValue(clause, out var target))
+                        state.AppliedChildSegmentInstances[clause] = target = [];
+                    foreach (var node in instances)
+                    {
+                        if (!target.Contains(node))
+                            target.Add(node);
+                    }
+                }
+            }
+
+            childState.RecordedSegmentCounts = null;
+            childState.RecordedSegmentInstances = null;
+            childState.RecordAppliedChildVisits = false;
         }
 
         private static LambdaExpression? InjectMainSourceFilters(QueryCommand cmd, Type srcType)
@@ -3283,8 +3432,61 @@ public partial class QueryCommand
                 => ReferenceEquals(node, target) ? replacement : base.VisitParameter(node);
         }
 
+        private static bool IsProjectionDecomposed(QueryCommand cmd, SelectExpression[] selectList)
+        {
+            if (cmd._exp is not { } lambda)
+                return false;
+
+            for (var i = 0; i < selectList.Length; i++)
+                if (ReferenceEquals(selectList[i].Expression, lambda))
+                    return false;
+
+            return lambda.Body is NewExpression or MemberInitExpression;
+        }
+
+        private static void ReportProjectionWrapperVisits(ShapeTokenWriter writer, QueryCommand cmd, SelectExpression[] selectList)
+        {
+            if (!IsProjectionDecomposed(cmd, selectList))
+                return;
+
+            var lambda = cmd._exp!;
+            writer.ReportNodeVisit(writer.TraversalClause, lambda);
+            writer.ReportNodeVisit(writer.TraversalClause, lambda.Body);
+            if (lambda.Body is MemberInitExpression init)
+                writer.ReportNodeVisit(writer.TraversalClause, init.NewExpression);
+        }
+
+        private static void ReportProjectionParameterVisits(ShapeTokenWriter writer, QueryCommand cmd, SelectExpression[] selectList)
+        {
+            if (!IsProjectionDecomposed(cmd, selectList))
+                return;
+
+            foreach (var parameter in cmd._exp!.Parameters)
+                writer.ReportNodeVisit(writer.TraversalClause, parameter);
+        }
+
+        private static void ReportGroupingWrapperVisits(ShapeTokenWriter writer, QueryCommand cmd)
+        {
+            if (cmd._groupExp is not { } lambda)
+                return;
+
+            writer.ReportNodeVisit(writer.TraversalClause, lambda);
+            if (lambda.Body is NewExpression ctor && !TypeFacts.IsSingleColumnProjection(ctor.Type))
+                writer.ReportNodeVisit(writer.TraversalClause, lambda.Body);
+        }
+
+        private static void ReportGroupingParameterVisits(ShapeTokenWriter writer, QueryCommand cmd)
+        {
+            if (cmd._groupExp is not { } lambda)
+                return;
+
+            foreach (var parameter in lambda.Parameters)
+                writer.ReportNodeVisit(writer.TraversalClause, parameter);
+        }
+
         private static bool PrepareSorting(QueryCommand cmd, SelectExpression[]? selectList, ShapeTokenWriter writer, CancellationToken cancellationToken)
         {
+            writer.TraversalClause = "order";
             var complete = true;
             writer.AddBool(cmd._sorting is not null);
             if (cmd._sorting is not null)
@@ -3301,8 +3503,7 @@ public partial class QueryCommand
 
                     if (sort.SortExpression is not null)
                     {
-                        var sortExpression = RewriteProjectionSort(cmd, selectList, sort.SortExpression);
-                        complete &= writer.WritePreparedRoot(sortExpression, out var normalized);
+                        complete &= writer.WriteSortPreparedRoot(cmd, selectList, sort.SortExpression, out var normalized);
                         sort.PreparedExpression = normalized;
                     }
                     else if (!sort.ColumnIndex.HasValue)
@@ -3312,54 +3513,6 @@ public partial class QueryCommand
                 }
             }
             return complete;
-        }
-
-        /// <summary>
-        /// Rewrites an <c>ORDER BY</c> expression written over the projected result type into one over
-        /// the source type, so a member of the projection resolves to the expression that produced the
-        /// already-selected column (for example <c>x.Cnt</c> becomes the aggregate call). An expression
-        /// already over the source type is returned unchanged, as is any expression when the command has
-        /// no projection or the projection is not available.
-        /// </summary>
-        private static Expression RewriteProjectionSort(QueryCommand cmd, SelectExpression[]? selectList, Expression sortExpression)
-        {
-            if (cmd._exp is not { Parameters.Count: 1 } projection || selectList is null)
-                return sortExpression;
-
-            if (sortExpression is not LambdaExpression { Parameters.Count: 1 } lambda)
-                return sortExpression;
-
-            var sortParam = lambda.Parameters[0];
-            if (sortParam.Type == projection.Parameters[0].Type)
-                return sortExpression;
-
-            var body = new ProjectionSortRewriter(sortParam, selectList).Visit(lambda.Body);
-            return Expression.Lambda(body, projection.Parameters[0]);
-        }
-
-        /// <summary>
-        /// Replaces a member access on the projected result parameter by the projection expression that
-        /// produces the same column. A member that is not part of the projection is rejected, because it
-        /// cannot be rendered against the source.
-        /// </summary>
-        private sealed class ProjectionSortRewriter(ParameterExpression sortParameter, SelectExpression[] selectList) : ExpressionVisitor
-        {
-            protected override Expression VisitMember(MemberExpression node)
-            {
-                if (ReferenceEquals(node.Expression, sortParameter))
-                {
-                    for (var (i, cnt) = (0, selectList.Length); i < cnt; i++)
-                    {
-                        var item = selectList[i];
-                        if (string.Equals(item.PropertyName, node.Member.Name, StringComparison.Ordinal) && item.Expression is not null)
-                            return item.Expression is LambdaExpression projection ? projection.Body : item.Expression;
-                    }
-
-                    throw new QueryPreparationException($"The ORDER BY member '{node.Member.Name}' is not part of the projection.");
-                }
-
-                return base.VisitMember(node);
-            }
         }
 
         /// <summary>
@@ -3631,18 +3784,10 @@ public partial class QueryCommand
                 return writer.WriteExpressionRoot(cmd.PreparedCondition);
 
             // Fused initial preparation: WritePreparedRoot normalises the condition with the
-            // correlated-query visitor and emits the prepared stream in the same traversal (no
-            // separate Visit + ComputeShapeHash pass). Arming the writer before it makes that
-            // traversal record one value-site descriptor per matching emitted node, in the same
-            // pre-order the refresh scan uses; no collection is evaluated during the traversal.
-            // Only after the predicate is finished does the collector evaluate, and its first step
-            // is the tuple provider rejection over every recorded site, so the pinned message wins
-            // over every captured getter and over a tuple node's own evaluation-time failures
-            // (null collection, null entry, arity/nested shapes), and no SQL is ever submitted.
-            // With noHash the collector runs in rejection-only mode at this point: nothing is
-            // evaluated or hashed, exactly as the unfused scan skipped the shape (the refresh folds
-            // it in on first reuse from the recorded sites). A plain WHERE records no site, so no
-            // collector is allocated at all.
+            // correlated-query visitor, emits the prepared stream, records slots and value sites in
+            // the same recursive traversal (no separate Visit + ComputeShapeHash pass). Arming the
+            // writer makes that traversal record one value-site descriptor per matching emitted node
+            // in pre-order; no collection is evaluated during the traversal.
             writer.ArmValueShapeObservation(cmd, ProviderRejectsTupleInValues(cmd), collect: !noHash);
             InValues.ShapeCollector? collector;
             bool written;
@@ -3656,22 +3801,29 @@ public partial class QueryCommand
                 collector = writer.DisarmValueShapeObservation();
             }
 
-            // Deferred evaluation: the tuple rejection precedes every getter, then (when
-            // collecting) each recorded collection is evaluated once, in recording order.
-            collector?.Evaluate();
-            cmd.Prepared.WhereValueSites = collector?.ToSites();
+            var sites = collector?.ToSites();
+            cmd.Prepared.WhereValueSites = sites;
             cmd.Prepared.HasWhereValueSites = true;
+            var runtime = InValuesRefreshRuntime.Build(cmd, sites);
+            cmd.Prepared.WhereValueRuntime = runtime;
+
+            // Deferred evaluation: the tuple rejection precedes every getter, then (when
+            // collecting) each recorded collection is read through its prepared accessor.
+            if (ProviderRejectsTupleInValues(cmd))
+                InValues.ShapeCollector.ThrowIfTupleValueSite(sites);
+            var evaluated = noHash ? null : runtime?.Evaluate(rejectTupleInValues: false, seedLegacyCache: true);
 
             if (!noHash)
             {
                 // The renderer reuses the evaluated partitions even when lookup is disabled.
-                var shape = collector?.Shape;
-                cmd.InValuesShapeHash = shape?.GetHashCode() ?? 0;
+                var shape = evaluated?.Shape;
+                cmd.InValuesShapeHash = evaluated?.ShapeHash ?? 0;
                 cmd.Prepared.WhereValueListShape = shape;
-                cmd.InValuesPartitions = collector?.Partitions;
+                cmd.InValuesPartitions = evaluated?.Partitions;
+                cmd.LookupPartitions = evaluated?.LookupPartitions;
                 cmd.HasTopLevelInValues = shape is not null;
-                if (collector is not null)
-                    cmd.ShapeValuesStable &= collector.AllValuesStable;
+                if (evaluated is not null)
+                    cmd.ShapeValuesStable &= evaluated.AllValuesStable;
             }
 
             return written;
@@ -3685,7 +3837,8 @@ public partial class QueryCommand
             // Same fused shape as WHERE (see PrepareWhere): normalisation, stream emission and
             // value-site recording in one traversal, deferred evaluation after the predicate is
             // finished (tuple rejection before any getter), with a rejection-only mode when the
-            // scan is skipped. The recorded sites are stored for the first refresh either way.
+            // scan is skipped. The recorded sites and their prepared evaluators are stored for the
+            // first refresh either way.
             writer.ArmValueShapeObservation(cmd, ProviderRejectsTupleInValues(cmd), collect: !noHash);
             InValues.ShapeCollector? collector;
             bool written;
@@ -3699,25 +3852,38 @@ public partial class QueryCommand
                 collector = writer.DisarmValueShapeObservation();
             }
 
-            collector?.Evaluate();
-            cmd.Prepared.PreWhereValueSites = collector?.ToSites();
+            var sites = collector?.ToSites();
+            cmd.Prepared.PreWhereValueSites = sites;
             cmd.Prepared.HasPreWhereValueSites = true;
+            var runtime = InValuesRefreshRuntime.Build(cmd, sites);
+            cmd.Prepared.PreWhereValueRuntime = runtime;
+
+            if (ProviderRejectsTupleInValues(cmd))
+                InValues.ShapeCollector.ThrowIfTupleValueSite(sites);
+            var evaluated = noHash ? null : runtime?.Evaluate(rejectTupleInValues: false, seedLegacyCache: true);
 
             if (!noHash)
             {
-                var shape = collector?.Shape;
-                cmd.PreWhereShapeHash = shape?.GetHashCode() ?? 0;
+                var shape = evaluated?.Shape;
+                cmd.PreWhereShapeHash = evaluated?.ShapeHash ?? 0;
                 cmd.Prepared.PreWhereValueListShape = shape;
                 cmd.HasPreWhereInValues = shape is not null;
-                if (collector is not null)
-                    cmd.ShapeValuesStable &= collector.AllValuesStable;
+                if (evaluated is not null)
+                    cmd.ShapeValuesStable &= evaluated.AllValuesStable;
 
-                if (collector?.Partitions is { Count: > 0 } partitions)
+                if (evaluated?.Partitions is { Count: > 0 } partitions)
                 {
                     cmd.InValuesPartitions ??= new Dictionary<Expression, InValuesPartition>(ReferenceEqualityComparer.Instance);
 
                     foreach (var (key, value) in partitions)
                         cmd.InValuesPartitions[key] = value;
+                }
+
+                if (evaluated?.LookupPartitions is { Count: > 0 } lookups)
+                {
+                    cmd.LookupPartitions ??= new Dictionary<Expression, List<LookupEntry>>(ReferenceEqualityComparer.Instance);
+                    foreach (var (key, value) in lookups)
+                        cmd.LookupPartitions[key] = value;
                 }
             }
 
@@ -3859,17 +4025,6 @@ public partial class QueryCommand
             }
 
             return groupingList;
-        }
-
-        /// <summary>
-        /// D4: tags a materialized <see cref="int"/> column that derives from a wide navigation count,
-        /// using the shared provenance test. The three projection shapes (constructor/tuple, single
-        /// column, member-init) must agree, so they all call this one helper.
-        /// </summary>
-        private static void TagWideCountNarrowing(SelectExpression selExp, QueryCommand cmd)
-        {
-            selExp.IsWideCountNarrowed = selExp.PropertyType == typeof(int)
-                && CorrelatedQueryExpressionVisitor.ContainsNavigationCountNarrowing(selExp.Expression, cmd);
         }
 
     }

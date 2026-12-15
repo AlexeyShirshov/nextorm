@@ -54,11 +54,15 @@ internal readonly struct InValuesPartition
 /// <para>
 /// The SQL text and parameter layout of an <c>in</c> predicate depend on the number of values and on
 /// whether the collection contains a null, but a captured collection contributes none of that to the
-/// expression-tree plan key (the closure member access is shape independent). <see cref="ComputeShapeHash"/>
-/// walks the prepared condition, evaluates every value list once, and folds that shape into
-/// <see cref="QueryCommand.InValuesShapeHash"/> so the plan cache key distinguishes different lengths.
-/// The evaluated partitions are handed to the renderer so the collection is not read twice during a
-/// single build.
+/// expression-tree plan key (the closure member access is shape independent). During the initial
+/// preparation the shape token writer feeds every normalised node to a <see cref="ShapeCollector"/>
+/// while it emits the prepared stream, which only records value-site descriptors; the collections
+/// are evaluated after the predicate is finished (so an unsupported tuple is rejected before any
+/// captured getter runs), and the per-execution refresh re-evaluates the recorded descriptors
+/// instead of walking the expression tree again. Both evaluate every value list once
+/// and fold that shape into <see cref="QueryCommand.InValuesShapeHash"/> so the plan cache key
+/// distinguishes different lengths. The evaluated partitions are handed to the renderer so the
+/// collection is not read twice during a single build.
 /// </para>
 /// </summary>
 internal static class InValues
@@ -582,90 +586,400 @@ internal static class InValues
     {
         var visitor = new ShapeVisitor(command);
         visitor.Visit(condition);
+        visitor.Finish();
         partitions = visitor.Partitions;
         valuesStable = visitor.AllValuesStable;
         shape = visitor.Tokens is { } tokens ? new InValuesShape(tokens) : null;
         return shape?.GetHashCode() ?? 0;
     }
 
-    private sealed class ShapeVisitor(QueryCommand command) : ExpressionVisitor
+    /// <summary>
+    /// One captured-collection site recorded at fused lowering: a value-list membership node or a
+    /// query-indexed lookup, with the NORMALISED collection expression (and, for a lookup, the
+    /// normalised node the renderer keys <see cref="QueryCommand.LookupPartitions"/> by). The
+    /// per-execution refresh re-evaluates these descriptors in recording order instead of walking
+    /// the prepared condition again, so the shape follows the current captured values.
+    /// </summary>
+    internal readonly struct ValueSite
+    {
+        /// <summary>Whether the site is a query-indexed lookup rather than a value list.</summary>
+        internal readonly bool IsLookup;
+        /// <summary>The normalised lookup node (the partition key), or <see langword="null"/> for a value list.</summary>
+        internal readonly Expression? Node;
+        /// <summary>The normalised collection expression to evaluate.</summary>
+        internal readonly Expression Collection;
+        /// <summary>The value-list element type, or <see langword="null"/> for a lookup.</summary>
+        internal readonly Type? ElementType;
+        /// <summary>Whether the value list is tuple-valued (metadata only, known before evaluation).</summary>
+        internal readonly bool IsTuple;
+
+        internal ValueSite(bool isLookup, Expression? node, Expression collection, Type? elementType, bool isTuple)
+        {
+            IsLookup = isLookup;
+            Node = node;
+            Collection = collection;
+            ElementType = elementType;
+            IsTuple = isTuple;
+        }
+    }
+
+    /// <summary>
+    /// Per-root recorder/evaluator of the captured-collection shapes of one prepared condition.
+    /// During the fused WHERE/PREWHERE preparation the shape token writer reserves a slot for every
+    /// binary, method-call and index node <em>before</em> the lowering visitor descends (pre-order,
+    /// exactly the former refresh-walk order) and completes the slot with the normalised node after
+    /// the visitor's <c>Update</c>, so partitions key on the node instances the prepared condition
+    /// actually contains. Recording never evaluates a collection: <see cref="Evaluate"/> runs only
+    /// after the predicate is finished, and its tuple-rejection scan precedes every evaluation, so
+    /// an unsupported tuple is rejected before any captured getter runs. The recorded
+    /// <see cref="ValueSite"/> descriptors are stored on the command and re-evaluated by the refresh
+    /// (<see cref="EvaluateSites"/>); the <see cref="ShapeVisitor"/> walk remains only as the
+    /// fallback for commands without recorded descriptors (clones, rebuilt analyses). Both paths
+    /// share <see cref="EvaluateSite"/>, so token order, partitions and the stability bit agree.
+    /// </summary>
+    internal sealed class ShapeCollector
     {
         private enum ShapeKind { Scalar, Tuple, Lookup }
 
+        private struct Slot
+        {
+            public Expression Source;
+            public ValueSite Site;
+        }
+
+        private readonly QueryCommand _command;
+        private readonly bool _rejectTupleInValues;
+        private readonly bool _collect;
+        private List<Slot>? _slots;
+        private InValuesShape? _shape;
+        private bool _shapeCreated;
+
+        internal ShapeCollector(QueryCommand command, bool rejectTupleInValues = false, bool collect = true)
+        {
+            _command = command;
+            _rejectTupleInValues = rejectTupleInValues;
+            _collect = collect;
+        }
+
+        /// <summary>The evaluated value-list partitions keyed by collection expression, or <c>null</c>.</summary>
         public Dictionary<Expression, InValuesPartition>? Partitions { get; private set; }
+
+        /// <summary>Whether every matched value list and lookup collection is shape-stable.</summary>
         public bool AllValuesStable { get; private set; } = true;
+
+        /// <summary>The ordered shape tokens collected so far, allocated lazily on the first match.</summary>
         public List<int>? Tokens { get; private set; }
 
-        protected override Expression VisitMethodCall(MethodCallExpression node)
+        /// <summary>The exact, value-free collection shape, or <c>null</c> when no node matched.</summary>
+        public InValuesShape? Shape
         {
-            if (TryGetArguments(node, out _, out var valuesExp, out var elementType, out _))
+            get
             {
-                if (!IsStableValueExpression(valuesExp)) AllValuesStable = false;
-
-                var partition = EvaluatePartition(valuesExp, command, elementType);
-                Partitions ??= new Dictionary<Expression, InValuesPartition>(ReferenceEqualityComparer.Instance);
-                Partitions[valuesExp] = partition;
-
-                // A tuple value list is shaped by its arity, row count and per-cell null layout (never by
-                // the runtime values), so two collections that produce the same SQL share a plan while a
-                // changed null layout re-keys it.
-                var tokens = Tokens ??= [];
-                if (partition.Tuple is { } tuple)
+                if (!_shapeCreated)
                 {
-                    tokens.Add((int)ShapeKind.Tuple);
-                    tokens.Add(tuple.Arity);
-                    tokens.Add(tuple.Rows.Count);
-                    for (var r = 0; r < tuple.Rows.Count; r++)
-                    {
-                        var row = tuple.Rows[r];
-                        for (var c = 0; c < row.Length; c++)
-                            tokens.Add(row[c] is null ? 1 : 0);
-                    }
+                    _shapeCreated = true;
+                    _shape = Tokens is { } tokens ? new InValuesShape(tokens) : null;
                 }
-                else
+
+                return _shape;
+            }
+        }
+
+        /// <summary>The shape hash, or <c>0</c> when nothing matched (the <see cref="ComputeShapeHash"/> return).</summary>
+        public int ShapeHash => Shape?.GetHashCode() ?? 0;
+
+        /// <summary>
+        /// Cheap metadata pre-filter used before a collector is allocated at all: only a value-list
+        /// method (<c>in</c>/<c>Contains</c> family), a <c>get_Item</c> call, an index node or an
+        /// array-index binary can become a value site, so a plain WHERE (comparisons and scalar
+        /// calls) never allocates a collector or a slot list.
+        /// </summary>
+        internal static bool IsPotentialValueSite(Expression node)
+            => node switch
+            {
+                MethodCallExpression call => IsAnyValueListSource(call) || call.Method.Name == "get_Item",
+                IndexExpression _ => true,
+                BinaryExpression { NodeType: ExpressionType.ArrayIndex } _ => true,
+                _ => false,
+            };
+
+        /// <summary>
+        /// Reserves the next pre-order slot for <paramref name="node"/> and tentatively describes it
+        /// from the node as seen before lowering updates it. Returns the slot index, or -1 when the
+        /// node is not a value site (no slot is allocated then). The caller completes the slot with
+        /// the normalised node via <see cref="Complete"/>; a slot that is never completed (an
+        /// unsupported subtree) keeps its tentative description and its position.
+        /// </summary>
+        internal int Reserve(Expression node)
+        {
+            if (!TryDescribe(node, out var site))
+                return -1;
+
+            var slots = _slots ??= new List<Slot>(4);
+            slots.Add(new Slot { Source = node, Site = site });
+            return slots.Count - 1;
+        }
+
+        /// <summary>
+        /// Completes a reserved slot with the normalised node returned by lowering's <c>Update</c>:
+        /// when the node instance changed, the descriptor is re-extracted from the normalised node
+        /// (corrected collection expression and lookup partition key), or the slot is deactivated
+        /// when the normalised node is no longer a value site. An unchanged instance keeps the
+        /// tentative description without re-classifying.
+        /// </summary>
+        internal void Complete(int slot, Expression normalizedNode)
+        {
+            var slots = _slots;
+            if (slots is null || (uint)slot >= (uint)slots.Count)
+                return;
+
+            var entry = slots[slot];
+            if (ReferenceEquals(entry.Source, normalizedNode))
+                return;
+
+            entry.Source = normalizedNode;
+            entry.Site = TryDescribe(normalizedNode, out var site) ? site : default;
+            slots[slot] = entry;
+        }
+
+        /// <summary>
+        /// Records one already-normalised node (the refresh-walk fallback): the node is final, so
+        /// reserving it completes it. Evaluation is deferred to <see cref="Evaluate"/>.
+        /// </summary>
+        public void Observe(Expression node) => Reserve(node);
+
+        /// <summary>
+        /// Snapshots the recorded descriptors in recording order, skipping deactivated slots, or
+        /// <c>null</c> when no active site was recorded.
+        /// </summary>
+        internal ValueSite[]? ToSites()
+        {
+            var slots = _slots;
+            if (slots is null)
+                return null;
+
+            var count = 0;
+            foreach (var slot in slots)
+            {
+                if (slot.Site.Collection is not null)
+                    count++;
+            }
+
+            if (count == 0)
+                return null;
+
+            var sites = new ValueSite[count];
+            var index = 0;
+            foreach (var slot in slots)
+            {
+                if (slot.Site.Collection is not null)
+                    sites[index++] = slot.Site;
+            }
+
+            return sites;
+        }
+
+        /// <summary>
+        /// Throws the pinned unsupported-tuple rejection when <paramref name="sites"/> contains a
+        /// tuple value list. Metadata only: no collection is evaluated.
+        /// </summary>
+        internal static void ThrowIfTupleValueSite(ValueSite[]? sites)
+        {
+            if (sites is null)
+                return;
+
+            foreach (var site in sites)
+            {
+                if (!site.IsLookup && site.IsTuple)
+                    throw new NotSupportedException(SqlServerTupleInNotSupportedMessage);
+            }
+        }
+
+        /// <summary>
+        /// Evaluates the recorded sites for a per-execution refresh and returns the collector holding
+        /// the partitions, shape and stability bit. The tuple scan runs before any evaluation when
+        /// <paramref name="rejectTupleInValues"/> is set.
+        /// </summary>
+        internal static ShapeCollector EvaluateSites(QueryCommand command, ValueSite[] sites, bool rejectTupleInValues)
+        {
+            if (rejectTupleInValues)
+                ThrowIfTupleValueSite(sites);
+            var collector = new ShapeCollector(command, rejectTupleInValues, collect: true);
+            foreach (var site in sites)
+                collector.EvaluateSite(site);
+            return collector;
+        }
+
+        /// <summary>
+        /// Runs after recording is finished: first the unsupported-tuple rejection over every
+        /// recorded site (before any captured getter runs), then — when collecting — the evaluation
+        /// of every site in recording order. In rejection-only mode nothing is evaluated.
+        /// </summary>
+        internal void Evaluate()
+        {
+            if (_slots is null)
+                return;
+
+            if (_rejectTupleInValues)
+            {
+                foreach (var slot in _slots)
                 {
-                    tokens.Add((int)ShapeKind.Scalar);
-                    tokens.Add(partition.NonNull.Count);
-                    tokens.Add(partition.HasNull ? 1 : 0);
+                    if (slot.Site.Collection is not null && !slot.Site.IsLookup && slot.Site.IsTuple)
+                        throw new NotSupportedException(SqlServerTupleInNotSupportedMessage);
                 }
             }
 
-            CheckLookup(node);
-            return base.VisitMethodCall(node);
+            if (!_collect)
+                return;
+
+            foreach (var slot in _slots)
+            {
+                if (slot.Site.Collection is not null)
+                    EvaluateSite(slot.Site);
+            }
         }
 
-        protected override Expression VisitIndex(IndexExpression node)
+        private static bool TryDescribe(Expression node, out ValueSite site)
         {
-            CheckLookup(node);
-            return base.VisitIndex(node);
+            // The former observer order on one node: the value-list handling first, then the lookup
+            // handling. (The two recognizers are disjoint by method name/index shape, so at most one
+            // descriptor is produced per node.)
+            switch (node)
+            {
+                case MethodCallExpression call:
+                    return TryDescribeValueList(call, out site) || TryDescribeLookup(call, out site);
+
+                case IndexExpression index:
+                    return TryDescribeLookup(index, out site);
+
+                case BinaryExpression binary when binary.NodeType == ExpressionType.ArrayIndex:
+                    return TryDescribeLookup(binary, out site);
+
+                default:
+                    site = default;
+                    return false;
+            }
         }
 
-        protected override Expression VisitBinary(BinaryExpression node)
+        private static bool TryDescribeValueList(MethodCallExpression node, out ValueSite site)
         {
-            if (node.NodeType == ExpressionType.ArrayIndex)
-                CheckLookup(node);
+            site = default;
+            if (!TryGetArguments(node, out _, out var valuesExp, out var elementType, out _))
+                return false;
 
-            return base.VisitBinary(node);
+            site = new ValueSite(
+                isLookup: false,
+                node: null,
+                collection: valuesExp,
+                elementType: elementType,
+                isTuple: TypeFacts.IsTupleFamily(elementType));
+            return true;
         }
 
         // A captured collection indexed by a query expression (dict[column]) is rendered as a CASE whose
         // branch count depends on the collection, so its entry count has to travel in the plan key
         // exactly like an in-list length. Only a query-dependent key needs this: a constant key is
         // folded to a parameter and its shape is already in the expression tree.
-        private void CheckLookup(Expression node)
+        private static bool TryDescribeLookup(Expression node, out ValueSite site)
         {
+            site = default;
             if (!DictionaryLookup.TryGetLookup(node, out var collectionExp, out var keyExp)
                 || !keyExp.Has<ParameterExpression>())
+                return false;
+
+            site = new ValueSite(
+                isLookup: true,
+                node: node,
+                collection: collectionExp,
+                elementType: null,
+                isTuple: false);
+            return true;
+        }
+
+        private void EvaluateSite(in ValueSite site)
+        {
+            if (site.IsLookup)
+            {
+                if (!IsStableValueExpression(site.Collection))
+                    AllValuesStable = false;
+
+                var entries = DictionaryLookup.Evaluate(site.Collection, _command);
+                if (site.Node is { } lookupNode)
+                {
+                    _command.LookupPartitions ??= new Dictionary<Expression, List<LookupEntry>>(ReferenceEqualityComparer.Instance);
+                    _command.LookupPartitions[lookupNode] = entries;
+                }
+
+                var tokens = Tokens ??= [];
+                tokens.Add((int)ShapeKind.Lookup);
+                tokens.Add(entries.Count);
                 return;
+            }
 
-            if (!IsStableValueExpression(collectionExp)) AllValuesStable = false;
+            if (!IsStableValueExpression(site.Collection))
+                AllValuesStable = false;
 
-            var entries = DictionaryLookup.Evaluate(collectionExp, command);
-            command.LookupPartitions ??= new Dictionary<Expression, List<LookupEntry>>(ReferenceEqualityComparer.Instance);
-            command.LookupPartitions[node] = entries;
-            var tokens = Tokens ??= [];
-            tokens.Add((int)ShapeKind.Lookup);
-            tokens.Add(entries.Count);
+            var partition = EvaluatePartition(site.Collection, _command, site.ElementType);
+            Partitions ??= new Dictionary<Expression, InValuesPartition>(ReferenceEqualityComparer.Instance);
+            Partitions[site.Collection] = partition;
+
+            // A tuple value list is shaped by its arity, row count and per-cell null layout (never by
+            // the runtime values), so two collections that produce the same SQL share a plan while a
+            // changed null layout re-keys it.
+            var valueTokens = Tokens ??= [];
+            if (partition.Tuple is { } tuple)
+            {
+                valueTokens.Add((int)ShapeKind.Tuple);
+                valueTokens.Add(tuple.Arity);
+                valueTokens.Add(tuple.Rows.Count);
+                for (var r = 0; r < tuple.Rows.Count; r++)
+                {
+                    var row = tuple.Rows[r];
+                    for (var c = 0; c < row.Length; c++)
+                        valueTokens.Add(row[c] is null ? 1 : 0);
+                }
+            }
+            else
+            {
+                valueTokens.Add((int)ShapeKind.Scalar);
+                valueTokens.Add(partition.NonNull.Count);
+                valueTokens.Add(partition.HasNull ? 1 : 0);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The fallback refresh scan for commands without recorded value sites: feeds every node of an
+    /// already-prepared condition to a <see cref="ShapeCollector"/> in expression-visitor pre-order
+    /// (recording only; <see cref="ShapeCollector.Evaluate"/> runs at <see cref="Finish"/>).
+    /// </summary>
+    private sealed class ShapeVisitor(QueryCommand command) : ExpressionVisitor
+    {
+        private readonly ShapeCollector _collector = new(command);
+
+        public Dictionary<Expression, InValuesPartition>? Partitions => _collector.Partitions;
+        public bool AllValuesStable => _collector.AllValuesStable;
+        public List<int>? Tokens => _collector.Tokens;
+
+        /// <summary>Deferred-evaluates every recorded site in recording (pre-order) sequence.</summary>
+        public void Finish() => _collector.Evaluate();
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            _collector.Observe(node);
+            return base.VisitMethodCall(node);
+        }
+
+        protected override Expression VisitIndex(IndexExpression node)
+        {
+            _collector.Observe(node);
+            return base.VisitIndex(node);
+        }
+
+        protected override Expression VisitBinary(BinaryExpression node)
+        {
+            _collector.Observe(node);
+            return base.VisitBinary(node);
         }
     }
 

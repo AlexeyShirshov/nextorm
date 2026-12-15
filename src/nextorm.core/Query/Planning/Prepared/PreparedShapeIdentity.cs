@@ -145,16 +145,32 @@ public partial class QueryCommand
                 && WriteSelectList(writer, ir.Projection)
                 && writer.WriteExpressionRoot(ir.Where)
                 && writer.WriteExpressionRoot(ir.PreWhere)
+                && WriteExpressionList(writer, ir.ArrayJoinExpressions)
                 && WriteSelectList(writer, ir.GroupingList)
+                && writer.WriteExpressionRoot(ir.PreparedHaving ?? ir.Having)
                 && WriteSorting(writer, ir.Sorting)
                 && WriteOptions(writer, cmd, in ir, includeCtes, depth);
         }
 
         internal static bool WriteSources(ShapeTokenWriter writer, FromExpression? from, JoinExpression[]? joins, int depth)
-            => WriteFrom(writer, from, depth) && WriteJoins(writer, joins, depth);
+        {
+            writer.RegisterInstalledAliases(joins);
+            return WriteFrom(writer, from, depth) && WriteJoins(writer, joins, depth);
+        }
 
         internal static bool WriteOptions(ShapeTokenWriter writer, QueryCommand cmd, in QueryIrCommand ir, bool includeCtes, int depth)
         {
+            // Navigation joins become known while lowering clauses. Emit this suffix here
+            // for both fresh and rebuilt programs, never by rescanning the projection.
+            var explicitCount = ExplicitJoinCount(ir.Joins);
+            if (ir.Joins is { } joins && explicitCount < joins.Length)
+            {
+                writer.TraversalClause = "sources";
+                writer.AddCount(joins.Length - explicitCount);
+                for (var i = explicitCount; i < joins.Length; i++)
+                    if (!WriteJoin(writer, joins[i], depth))
+                        return false;
+            }
             writer.AddType(cmd.EntityType);
             writer.AddType(cmd.RouteEntityType);
             writer.AddText(cmd.MappingVariant.Key);
@@ -201,8 +217,6 @@ public partial class QueryCommand
                 writer.AddObject(cmd.Prep?.PreWhereValueListShape);
                 writer.AddEnum(ir.ArrayJoinKind);
                 writer.AddBool(ir.BindArrayJoinElement);
-                if (!WriteExpressionList(writer, ir.ArrayJoinExpressions))
-                    return false;
 
                 writer.AddEnum(cmd.GroupingType);
                 if (!WriteGroupingSets(writer, cmd.GroupingSets)
@@ -224,8 +238,18 @@ public partial class QueryCommand
                 writer.AddInt(ir.Paging.Limit);
                 writer.AddInt(ir.Paging.Offset);
             }
-            if (ir.PerParentPaging && !writer.WriteExpressionRoot(ir.PerParentPartition))
-                return false;
+            if (ir.PerParentPaging)
+            {
+                // Only the SQL-shape scan ever inspected this clause; keep the tuple
+                // observation suppressed so the emitted flag stays exact.
+                var suppressTuple = writer.SuppressTupleObservation;
+                writer.SuppressTupleObservation = true;
+                writer.TraversalClause = "perparent";
+                var written = writer.WriteExpressionRoot(ir.PerParentPartition);
+                writer.SuppressTupleObservation = suppressTuple;
+                if (!written)
+                    return false;
+            }
 
             writer.AddEnum(ir.UnionType);
 
@@ -269,9 +293,6 @@ public partial class QueryCommand
                 writer.AddObject(values);
             }
 
-            if (ir.Having is not null && !writer.WriteExpressionRoot(ir.Having))
-                return false;
-
             // The set-operation operand is a full plan key of its own: the legacy comparison calls
             // Equals (with CTEs included) for it regardless of the enclosing includeCtes flag.
             if (ir.UnionQuery is { } union && !WriteCommand(writer, union, includeCtes: true, depth + 1))
@@ -299,12 +320,103 @@ public partial class QueryCommand
             if (!slotShape.IsEmpty)
                 WriteParts(writer, slotShape.Parts);
 
+            writer.TraversalClause = "components";
             if (!WriteComponents(writer, cmd)
-                || (referenced is not null && !WriteReferencedQueries(writer, referenced, depth))
-                || (outerRefs is not null && !WriteExpressionItems(writer, outerRefs)))
+                || (referenced is not null && !WriteReferencedQueries(writer, referenced, depth)))
                 return false;
+            writer.TraversalClause = "outerrefs";
+            if (outerRefs is not null)
+            {
+                // The registry keeps the producing occurrence itself (OuterRefMarker.Create registers
+                // the original expression, then builds the typed marker). Replay that occurrence's
+                // recorded token slice here instead of recursively visiting the registered
+                // expression a second time; an expression never visited by this writer (no slice)
+                // is walked here as its first visit. Section and index semantics are preserved.
+                writer.AddCount(outerRefs.Count);
+                foreach (var outerRef in outerRefs)
+                {
+                    if (writer.TryWriteOuterSlice(outerRef))
+                        continue;
+                    if (!writer.WriteExpressionRoot(outerRef))
+                        return false;
+                }
+            }
 
+            ObserveMissingOptions(writer, in ir);
             return true;
+        }
+
+        // Clauses and edges the canonical stream does not serialise are observed through the same
+        // single traversal (#535): component HAVING/grouping contributions and the prepared HAVING
+        // form, the per-parent partition when paging is off, data-modifying CTE sources
+        // (WriteCtes emits the mutation by reference only), and the FROM edges WriteFrom serialises
+        // by reference or not at all (column-shape / temporary-table / LINQ sources and the
+        // table-function call). Nested commands are folded through their analysis; an unprepared
+        // one is marked unknown by the writer instead of being walked here.
+        private static void ObserveMissingOptions(ShapeTokenWriter writer, in QueryIrCommand ir)
+        {
+            if (!writer.BuildingAnalysis)
+                return;
+
+            if (ir.EffectiveHaving is { } effectiveHaving && !writer.HasTraversedRoot(effectiveHaving))
+                writer.VisitOnly(effectiveHaving, "effectivehaving", sqlOnly: true);
+
+            if (!ir.PerParentPaging && ir.PerParentPartition is { } partition && !writer.HasTraversedRoot(partition))
+                writer.VisitOnly(partition, "perparent", sqlOnly: true);
+
+            ObserveMissingFrom(writer, ir.From);
+
+            if (ir.Joins is not null)
+            {
+                for (var i = 0; i < ir.Joins.Length; i++)
+                    ObserveMissingFrom(writer, ir.Joins[i].From);
+            }
+
+            if (ir.Ctes is not null)
+            {
+                for (var i = 0; i < ir.Ctes.Count; i++)
+                {
+                    if (ir.Ctes[i].Mutation?.Source is { } mutationSource)
+                        writer.ObservePlanChild(mutationSource);
+                }
+            }
+        }
+
+        private static void ObserveMissingFrom(ShapeTokenWriter writer, FromExpression? from)
+        {
+            // Only the pivot chain is walked: every other nested source is either emitted
+            // as a child (derived table, pivot inner commands) or terminal here.
+            while (from is not null)
+            {
+                if (from.ColumnShape is { } columnShape)
+                    writer.ObservePlanChild(columnShape);
+
+                if (from.TemporarySource is { } temporarySource)
+                    writer.ObservePlanChild(temporarySource.Source);
+
+                if (from.LinqSource is { } linqSource)
+                {
+                    writer.ObservePlanChild(linqSource.OuterCommand);
+                    writer.ObservePlanChild(linqSource.InnerCommand);
+                    if (linqSource.CollectionSelector is { } collectionSelector)
+                        writer.VisitOnly(collectionSelector, "linqsource", sqlOnly: false);
+                    if (linqSource.ResultSelector is { } resultSelector)
+                        writer.VisitOnly(resultSelector, "linqsource", sqlOnly: false);
+                    if (linqSource.OuterKeySelector is { } outerKeySelector)
+                        writer.VisitOnly(outerKeySelector, "linqsource", sqlOnly: false);
+                    if (linqSource.InnerKeySelector is { } innerKeySelector)
+                        writer.VisitOnly(innerKeySelector, "linqsource", sqlOnly: false);
+                }
+
+                if (from.TableFunction is { } tableFunction
+                    && tableFunction.ApproximateTopK is { } topK
+                    && !writer.HasTraversedRoot(topK))
+                {
+                    writer.VisitOnly(topK, "sources", sqlOnly: false);
+                }
+
+                from = from.Pivot?.Inner;
+            }
         }
 
         private static bool WriteLimitBy(ShapeTokenWriter writer, LimitByClause? limitBy)
@@ -315,13 +427,18 @@ public partial class QueryCommand
 
             writer.AddInt(limitBy.Limit);
             writer.AddInt(limitBy.Offset);
+            writer.TraversalClause = "limitby";
             return writer.WriteExpressionRoot(limitBy.Expression);
         }
 
         private static bool WriteDistinctOn(ShapeTokenWriter writer, DistinctOnClause? distinctOn)
         {
             writer.AddBool(distinctOn is not null);
-            return distinctOn is null || writer.WriteExpressionRoot(distinctOn.Expression);
+            if (distinctOn is null)
+                return true;
+
+            writer.TraversalClause = "distincton";
+            return writer.WriteExpressionRoot(distinctOn.Expression);
         }
 
         private static bool WriteWindows(ShapeTokenWriter writer, IReadOnlyList<WindowDefinition>? windows)
@@ -331,6 +448,7 @@ public partial class QueryCommand
             if (windows is null)
                 return true;
 
+            writer.TraversalClause = "windows";
             writer.AddCount(windows.Count);
             for (var i = 0; i < windows.Count; i++)
             {
@@ -468,7 +586,7 @@ public partial class QueryCommand
             return true;
         }
 
-        private static bool WriteExpressionList(ShapeTokenWriter writer, IReadOnlyList<Expression>? values)
+        internal static bool WriteExpressionList(ShapeTokenWriter writer, IReadOnlyList<Expression>? values)
         {
             writer.AddBool(values is not null);
             return values is null || WriteExpressionItems(writer, values);
@@ -514,12 +632,49 @@ public partial class QueryCommand
             return true;
         }
 
+        internal static bool LowerColumns(ShapeTokenWriter writer, SelectExpression[] columns,
+            ParameterExpression? outer, bool projection)
+        {
+            writer.AddBool(true);
+            writer.AddCount(columns.Length);
+            var complete = true;
+            foreach (var column in columns)
+            {
+                writer.AddBool(true);
+                if (column.Expression is { } source)
+                {
+                    complete &= writer.WritePreparedRoot(source, out var normalized, projection, outer);
+                    if (normalized != source)
+                        column.Expression = normalized;
+                    if (projection)
+                    {
+                        writer.CompleteProjectionColumn(column);
+                        writer.RecordProjectionColumn(column);
+                    }
+                }
+                else
+                    writer.AddNull();
+                WriteColumnMetadata(writer, column);
+            }
+            return complete;
+        }
+
         private static bool WriteSelectExpression(ShapeTokenWriter writer, SelectExpression? select)
         {
             writer.AddBool(select is not null);
             if (select is null)
                 return true;
 
+            if (!writer.WriteExpressionRoot(select.Expression))
+                return false;
+            if (writer.TraversalClause == "select")
+                writer.RecordProjectionColumn(select);
+            WriteColumnMetadata(writer, select);
+            return true;
+        }
+
+        private static void WriteColumnMetadata(ShapeTokenWriter writer, SelectExpression select)
+        {
             writer.AddInt(select.Index);
             writer.AddType(select.PropertyType);
             writer.AddText(select.PropertyName);
@@ -556,7 +711,6 @@ public partial class QueryCommand
                 writer.AddObject(item.Member);
             }
 
-            return writer.WriteExpressionRoot(select.Expression);
         }
 
         private static bool WriteFrom(ShapeTokenWriter writer, FromExpression? from, int depth)
@@ -658,6 +812,15 @@ public partial class QueryCommand
 
         private static bool WriteTableFunction(ShapeTokenWriter writer, TableFunctionExpression function)
         {
+            if (writer.BuildingAnalysis)
+            {
+                // The factory call root and its receiver are source occurrences too; the argument
+                // subtrees are visited by the same traversal in the loop below.
+                writer.ObserveTraversalRoot("sources", function.Call, sqlOnly: false);
+                if (function.Call.Object is { } receiver && !writer.HasTraversedRoot(receiver))
+                    writer.VisitOnly(receiver, "sources", sqlOnly: false);
+            }
+
             writer.AddText(function.Name);
             writer.AddText(function.Schema);
             writer.AddText(function.WithClause);
@@ -722,6 +885,13 @@ public partial class QueryCommand
             return true;
         }
 
+        internal static void WriteSortHeader(ShapeTokenWriter writer, in Sorting sort)
+        {
+            writer.AddEnum(sort.Direction);
+            writer.AddEnum(sort.NullsPosition);
+            writer.AddNullableInt(sort.ColumnIndex);
+        }
+
         internal static bool WriteSorting(ShapeTokenWriter writer, Sorting[]? sorting)
         {
             // The array comparer treats null and a non-null empty array as different.
@@ -733,9 +903,7 @@ public partial class QueryCommand
             for (var i = 0; i < sorting.Length; i++)
             {
                 ref readonly var sort = ref sorting[i];
-                writer.AddEnum(sort.Direction);
-                writer.AddEnum(sort.NullsPosition);
-                writer.AddNullableInt(sort.ColumnIndex);
+                WriteSortHeader(writer, in sort);
                 if (!writer.WriteExpressionRoot(sort.PreparedExpression))
                     return false;
             }
@@ -743,16 +911,26 @@ public partial class QueryCommand
             return true;
         }
 
+        private static int ExplicitJoinCount(JoinExpression[]? joins)
+        {
+            var count = joins?.Length ?? 0;
+            while (count > 0 && joins![count - 1].SourceParameter is not null)
+                count--;
+            return count;
+        }
+
         private static bool WriteJoins(ShapeTokenWriter writer, JoinExpression[]? joins, int depth)
         {
-            writer.AddBool(joins is not null);
-            if (joins is null)
+            var count = ExplicitJoinCount(joins);
+            var present = joins is not null && (joins.Length == 0 || count > 0);
+            writer.AddBool(present);
+            if (!present)
                 return true;
 
-            writer.AddCount(joins.Length);
-            for (var i = 0; i < joins.Length; i++)
+            writer.AddCount(count);
+            for (var i = 0; i < count; i++)
             {
-                if (!WriteJoin(writer, joins[i], depth))
+                if (!WriteJoin(writer, joins![i], depth))
                     return false;
             }
 
@@ -763,9 +941,11 @@ public partial class QueryCommand
         {
             writer.WriteJoinHeader(join);
 
-            return writer.WriteExpressionRoot(join.JoinCondition)
-                && writer.WriteExpressionRoot(join.ApplySource)
-                && WriteFrom(writer, join.From, depth);
+            if (!writer.WriteExpressionRoot(join.JoinCondition)
+                || !writer.WriteExpressionRoot(join.ApplySource))
+                return false;
+
+            return WriteFrom(writer, join.From, depth);
         }
 
         internal static bool WriteCtes(ShapeTokenWriter writer, IReadOnlyList<CteDefinition>? ctes, int depth)

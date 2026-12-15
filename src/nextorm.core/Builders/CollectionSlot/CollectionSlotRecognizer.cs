@@ -48,6 +48,15 @@ internal static class CollectionSlotRecognizer
         if (projection.Body is not (NewExpression or MemberInitExpression))
             return null;
 
+        // #535 cycle 2: a projection whose top-level components cannot be slot candidates by type and
+        // rooting is an ordinary scalar projection and is recognized without walking its nodes at all
+        // (no separate recognizer pass over the projection on the fresh-preparation path, including an
+        // applied child constructed inside PrepareJoin). Anything that could be a direct/adapter/
+        // reference slot, a malformed rooted-navigation slot or an inline child projection carrying a
+        // slot still goes through the full recognition below with identical refusals.
+        if (!MayContainSlot(projection, dataProvider))
+            return null;
+
         var root = projection.Parameters[0];
         var state = default(RecognitionState);
 
@@ -61,6 +70,87 @@ internal static class CollectionSlotRecognizer
         // must not change. The carrier and its cardinality guard are projection-scoped to projections that
         // actually ask for a per-parent collection.
         return new CollectionSlotRecognition { Slots = slots, Nodes = state.Nodes! };
+    }
+
+    /// <summary>
+    /// Type-only candidate gate over the projection's top-level components: inspects each component's
+    /// declared type and, for member chains, its rooting and declared relationship metadata — never its
+    /// descendants. Returns <see langword="true"/> whenever a component could be a slot candidate (or a
+    /// malformed rooted-navigation slot, or an inline child projection that may carry one), so the full
+    /// recognition keeps the exact refusal behavior for those shapes.
+    /// </summary>
+    private static bool MayContainSlot<TEntity, TResult>(
+        Expression<Func<TEntity, TResult>> projection,
+        IDataContext dataProvider)
+    {
+        var root = projection.Parameters[0];
+        switch (projection.Body)
+        {
+            case NewExpression creation:
+                for (var i = 0; i < creation.Arguments.Count; i++)
+                {
+                    if (MayBeSlotCandidate(creation.Arguments[i], root, typeof(TEntity), dataProvider))
+                        return true;
+                }
+
+                return false;
+
+            case MemberInitExpression init:
+                foreach (var binding in init.Bindings)
+                {
+                    if (binding is MemberAssignment assignment
+                        && MayBeSlotCandidate(assignment.Expression, root, typeof(TEntity), dataProvider))
+                        return true;
+                }
+
+                return false;
+
+            default:
+                return true;
+        }
+    }
+
+    private static bool MayBeSlotCandidate(
+        Expression expression,
+        ParameterExpression root,
+        Type parentType,
+        IDataContext dataProvider)
+    {
+        // An inline child projection can itself carry a slot (the full recognition refuses it by name).
+        if (expression is NewExpression or MemberInitExpression)
+            return true;
+
+        // A direct navigation, an adapter chain and every malformed rooted-navigation shape all surface
+        // as a collection-typed component.
+        if (TryGetCollectionElement(expression.Type, out _))
+            return true;
+
+        // A reference slot is a direct member read rooted at the parameter whose member is a declared
+        // navigation; the chain links are followed without visiting any other node.
+        if (expression is MemberExpression)
+        {
+            Expression? current = expression;
+            var innermost = expression;
+            while (innermost is MemberExpression innermostMember)
+                innermost = innermostMember.Expression;
+
+            if (!ReferenceEquals(innermost, root))
+                return false;
+
+            while (current is MemberExpression member)
+            {
+                if (member.Member is PropertyInfo property
+                    && RelationshipKindOf(
+                        dataProvider,
+                        property.DeclaringType ?? parentType,
+                        property) is not null)
+                    return true;
+
+                current = member.Expression;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -464,7 +554,7 @@ internal static class CollectionSlotRecognizer
         return false;
     }
 
-    private static bool TryGetCollectionElement(Type type, out Type elementType)
+    internal static bool TryGetCollectionElement(Type type, out Type elementType)
     {
         elementType = null!;
 

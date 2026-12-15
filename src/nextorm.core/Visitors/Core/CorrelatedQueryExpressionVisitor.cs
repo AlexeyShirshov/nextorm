@@ -45,8 +45,16 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// makes the predicate false) rather than a materialization failure.
     /// </summary>
     internal bool ProjectionMode { get; set; }
+    internal NavigationExpansion.Binding? Navigation { get; set; }
 
-    private bool IsInMemory => _forPrepare && _dataProvider is InMemoryDataContext;
+    internal bool IsInMemory => _forPrepare && _dataProvider is InMemoryDataContext;
+
+    internal void EnterCompensation() => _compensated++;
+    internal void ExitCompensation() => _compensated--;
+    internal void EnterLambda(ParameterExpression parameter) => (_outerParams ??= []).Push(parameter);
+    internal void ExitLambda() => _outerParams!.Pop();
+
+    internal static MethodInfo StringConcat => ConcatMI;
 
     //private ParameterExpression? _p;
 
@@ -161,6 +169,10 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     //     }
     /// <inheritdoc/>
     protected override Expression VisitMethodCall(MethodCallExpression node)
+        => LowerCall(node) ?? base.VisitMethodCall(node);
+
+    // Null means the operator is unchanged and the caller owns the child traversal.
+    internal Expression? LowerCall(MethodCallExpression node)
     {
         if (node.Method.DeclaringType == typeof(CommonFunctions)
             || node.Method.DeclaringType == typeof(ClickHouseFunctions))
@@ -340,7 +352,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
             }
         }
 
-        return base.VisitMethodCall(node);
+        return null;
     }
 
     /// <summary>
@@ -420,6 +432,9 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// count (same command as the <c>Count()</c> terminal), preserving the checked Int32 narrowing.
     /// </summary>
     protected override Expression VisitMember(MemberExpression node)
+        => LowerMember(node) ?? base.VisitMember(node);
+
+    internal Expression? LowerMember(MemberExpression node)
     {
         if (_forPrepare
             && node.Member.Name == "Count"
@@ -446,7 +461,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                 "direct collection access and LINQ composition are not supported by the in-memory provider.");
         }
 
-        return base.VisitMember(node);
+        return null;
     }
 
     /// <summary>
@@ -1433,6 +1448,11 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     {
         public bool Found { get; private set; }
 
+        protected override Expression VisitUnary(UnaryExpression node)
+            => CollectionSlotBinder.DeferForAppliedChild.Value && node.NodeType == ExpressionType.Quote
+                ? node
+                : base.VisitUnary(node);
+
         protected override Expression VisitNew(NewExpression node)
         {
             if (node.Type == typeof(OuterRefMarker))
@@ -1458,6 +1478,11 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     private sealed class NestedSubqueryDetector : ExpressionVisitor
     {
         public bool Found { get; private set; }
+
+        protected override Expression VisitUnary(UnaryExpression node)
+            => CollectionSlotBinder.DeferForAppliedChild.Value && node.NodeType == ExpressionType.Quote
+                ? node
+                : base.VisitUnary(node);
 
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
@@ -1508,6 +1533,197 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     private static Expression AsCommandExpression(Expression builder)
         => Expression.Property(Expression.Convert(builder, typeof(IQueryCommandSource)), CommandPI);
 
+    /// <summary>
+    /// Constant replacer for applied-child construction (#535 cycle2 n=3): quoted clause lambdas are
+    /// returned untouched (their bodies are read exactly once, by the child's own lowering traversal,
+    /// which also performs the outer-reference rewriting via the applied outer parameter). Only the
+    /// builder-chain skeleton outside lambdas is rewritten here.
+    /// </summary>
+    private sealed class AppliedChildConstantReplacer(
+        IEnumerable<ParameterExpression>? outerParams,
+        IQueryRegistry queryProvider) : ReplaceConstantsExpressionVisitor(outerParams, queryProvider)
+    {
+        protected override Expression VisitUnary(UnaryExpression node)
+            // The quoted lambda passes through as a constant expression object: the compiled body
+            // delegate hands the authored lambda itself to the builder without ever binding or
+            // walking its body (free outer references inside it are rewritten later, during the
+            // child's single lowering traversal).
+            => node.NodeType == ExpressionType.Quote
+                ? Expression.Constant(node.Operand)
+                : base.VisitUnary(node);
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            // Quote arguments become lambda constants directly (no dispatch into the lambda or
+            // even onto the Quote node); every other argument is visited as before.
+            var instance = Visit(node.Object);
+            Expression[]? changed = null;
+            for (var i = 0; i < node.Arguments.Count; i++)
+            {
+                var argument = node.Arguments[i];
+                var next = argument is UnaryExpression { NodeType: ExpressionType.Quote, Operand: { } quoted }
+                    ? Expression.Constant(quoted)
+                    : Visit(argument);
+                if (!ReferenceEquals(next, argument))
+                    (changed ??= node.Arguments.ToArray())[i] = next;
+            }
+
+            return changed is null && ReferenceEquals(instance, node.Object)
+                ? node
+                : node.Update(instance, (System.Collections.Generic.IEnumerable<Expression>?)changed ?? node.Arguments);
+        }
+
+        protected override Expression<T> VisitLambda<T>(Expression<T> node)
+            => node;
+    }
+
+    // Manual builder-chain fold for applied-child construction (#535 cycle2 n=3): walks the call
+    // spine by property links only (no ExpressionVisitor dispatch into any node), replaces quoted
+    // lambda arguments with constant expression objects, and compiles the rebuilt chain. Every
+    // other argument/receiver passes through untouched. Returns false (caller falls back to the
+    // rewriting path) for shapes the fold cannot rebuild or compile.
+    // Table-valued-function factory lambda: direct outer members in its arguments become outer
+    // markers (registered on this visitor's registry) so the TVF lowerer binds them without any
+    // walk over the lambda body (#535 cycle2 n=3). Returns null for shapes it does not transform.
+    private LambdaExpression? TryTransformTableFunctionLambda(LambdaExpression lambda)
+    {
+        if (lambda.Body is not MethodCallExpression call
+            || !call.Method.ReturnType.IsGenericType
+            || call.Method.ReturnType.GetGenericTypeDefinition() != typeof(TvfEntityBuilder<>))
+            return lambda;
+
+        var arguments = call.Arguments.ToArray();
+        for (var i = 0; i < arguments.Length; i++)
+        {
+            if (arguments[i] is MemberExpression member
+                && member.Expression is ParameterExpression parameter
+                && _outerParams is not null
+                && _outerParams.Contains(parameter))
+            {
+                arguments[i] = OuterReference.Create(_queryProvider, member);
+            }
+            else if (arguments[i] is ParameterExpression)
+            {
+                return null;
+            }
+        }
+
+        var rebuiltCall = Expression.Call(call.Object, call.Method, arguments);
+        return Expression.Lambda(lambda.Type, rebuiltCall, lambda.Parameters);
+    }
+
+    private bool TryBuildAppliedChildManually(Expression exp, out QueryCommand cmd)
+    {
+        cmd = null!;
+        var calls = new List<MethodCallExpression>();
+        var spineViaFirstArgument = new List<bool>();
+        Expression? spine = exp;
+        while (spine is UnaryExpression { NodeType: ExpressionType.Convert } topConvert)
+            spine = topConvert.Operand;
+        while (spine is MethodCallExpression call)
+        {
+            calls.Add(call);
+            if (call.Object is not null)
+            {
+                spineViaFirstArgument.Add(false);
+                spine = call.Object;
+            }
+            else if (call.Arguments.Count > 0 && call.Arguments[0] is MethodCallExpression)
+            {
+                spineViaFirstArgument.Add(true);
+                spine = call.Arguments[0];
+            }
+            else
+            {
+                spineViaFirstArgument.Add(false);
+                spine = null;
+            }
+        }
+
+        if (calls.Count == 0)
+            return false;
+
+        try
+        {
+            Expression? result = spine;
+            for (var i = calls.Count - 1; i >= 0; i--)
+            {
+                var call = calls[i];
+                var arguments = call.Arguments.ToArray();
+                for (var a = 0; a < arguments.Length; a++)
+                {
+                    if (spineViaFirstArgument[i] && a == 0 && result is not null)
+                        arguments[a] = result;
+                    else if (arguments[a] is UnaryExpression { NodeType: ExpressionType.Quote, Operand: LambdaExpression quoted })
+                        arguments[a] = Expression.Constant(TryTransformTableFunctionLambda(quoted) ?? quoted);
+                }
+
+                result = call.Update(call.Object is null ? null : result, arguments);
+            }
+
+            if (result is null)
+                return false;
+
+            var built = Expression.Lambda<Func<object>>(Expression.Convert(result, typeof(object))).Compile()();
+            cmd = built switch
+            {
+                QueryCommand queryCommand => queryCommand,
+                IQueryCommandSource source => source.Command,
+                _ => null!,
+            };
+            if (cmd is null)
+                return false;
+
+            cmd.OuterRegistry ??= _queryProvider;
+            if (_outerParams is { Count: > 0 })
+            {
+                cmd.Prepared.AppliedOuterParameters = [.. _outerParams];
+                cmd.Prepared.OuterNavigation = Navigation;
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private bool TryBuildCapturedOperand(Expression exp, out QueryCommand cmd)
+    {
+        cmd = null!;
+        Expression? current = exp;
+        var hasConvert = false;
+        while (true)
+        {
+            if (current is UnaryExpression { NodeType: ExpressionType.Convert } convert)
+            {
+                hasConvert = true;
+                current = convert.Operand;
+            }
+            else if (current is MemberExpression { Expression: { } owner })
+                current = owner;
+            else
+                break;
+        }
+
+        if (!hasConvert || current is not ConstantExpression)
+            return false;
+
+        var built = ValueExpressionAccessor.Evaluate(exp, _queryProvider, _logger, subquery: true);
+        cmd = built switch
+        {
+            QueryCommand queryCommand => queryCommand,
+            IQueryCommandSource source => source.Command,
+            _ => (QueryCommand)built!,
+        };
+
+        cmd.OuterRegistry ??= _queryProvider;
+        if (_outerParams is { Count: > 0 })
+            cmd.Prepared.AppliedOuterParameters = [.. _outerParams];
+
+        return true;
+    }
+
     private QueryCommand GetQueryCommand(Expression exp)
     {
         // A constant or a member chain rooted in a constant cannot reference an outer row.
@@ -1517,6 +1733,30 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
             receiver = owner;
         if (receiver is ConstantExpression)
             return (QueryCommand)ValueExpressionAccessor.Evaluate(exp, _queryProvider, _logger, subquery: true)!;
+
+        // #535 cycle3 n=2: captured-operand handler, selected before the fold/fallback sequence.
+        // The shortcut above stops at a Convert and the manual fold below declines a captured
+        // member (not a method-call spine), so Convert(Member(constant)) bodies fell into the
+        // rewriting fallback (a construction walk) and parent lowering then read the skeleton a
+        // second time. The handler processes conversion+member exactly once by evaluating the
+        // ORIGINAL expression (conversion semantics, evaluation order and exceptions preserved;
+        // the original expression is never retried once invocation begins). No visitor ever walks
+        // the skeleton at construction; the parent's single sources-segment lowering pass (the
+        // same pass PreparedShapeIdentity.WriteJoin consumes via WriteExpressionRoot) is then its
+        // only visitor entry, exactly as for fold-built applied children.
+        if (TryBuildCapturedOperand(exp, out var capturedCmd))
+            return capturedCmd;
+
+        // #535 cycle2 n=3: applied-child construction from PrepareJoin builds the child by a
+        // property-only fold of the builder call chain (quoted clause lambdas pass through as
+        // constant expression objects; no visitor ever traverses a clause lambda body here, so
+        // every authored position is read exactly once — by the child's own lowering traversal).
+        if (TryBuildAppliedChildManually(exp, out var manualCmd))
+            return manualCmd;
+
+        // Manual fold declined: restore the rewriting path exactly (construction walks resume).
+        if (CollectionSlotBinder.DeferForAppliedChild.Value)
+            CollectionSlotBinder.DeferForAppliedChild.Value = false;
 
         // Nested commands resolve ReferencedQueries/OuterReferences against the root registry, so a
         // marker registered by an ancestor scope (correlation depth > 1) is looked up there too. A
@@ -1530,7 +1770,12 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
             && idxExp.Object is MemberExpression propExp && propExp.Member == ReferencedQueriesPI && propExp.Expression is ParameterExpression && exp.Type.IsAssignableTo(typeof(IQueryRegistry))
             && idxExp.Arguments is [ConstantExpression c] && c.Value is int idx && storeValue(idx)
         );
-        predVisitor.Visit(exp);
+        // #535 cycle2 n=3: applied-child construction from PrepareJoin reads clause lambdas by
+        // reference only (see AppliedChildConstantReplacer) — the registry-index search does not
+        // descend into them either; authored bodies carry no pre-registered indexes there, and
+        // indexes created later by lowering normalization are found on those paths (flag off).
+        if (!CollectionSlotBinder.DeferForAppliedChild.Value)
+            predVisitor.Visit(exp);
 
         if (predVisitor.Result)
         {
@@ -1538,7 +1783,9 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         }
         else
         {
-            var constRepl = new ReplaceConstantsExpressionVisitor(NormalizationParameters(exp), _queryProvider);
+            var constRepl = CollectionSlotBinder.DeferForAppliedChild.Value
+                ? new AppliedChildConstantReplacer(NormalizationParameters(exp), _queryProvider)
+                : new ReplaceConstantsExpressionVisitor(NormalizationParameters(exp), _queryProvider);
             var body = constRepl.Visit(exp);
 
             if (constRepl.Params.Count > 0)
@@ -1553,7 +1800,12 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                 // the projection keeps its closure members (which the subquery visitor must still
                 // recognise when this command itself is prepared), instead of free parameters it cannot
                 // resolve (see ReplaceParametersByValueVisitor).
-                if (ContainsOuterRefMarker(body) || ContainsSubqueryExpression(body))
+                // #535 cycle2 n=3: under the applied-child defer flag the transformed body already
+                // carries clause lambdas as constants (never walked), so it compiles as-is after
+                // skeleton parameter inlining; the Evaluate path would recompile the authored body
+                // with its free outer parameter inside quoted lambdas and fail to bind.
+                if (CollectionSlotBinder.DeferForAppliedChild.Value
+                    || ContainsOuterRefMarker(body) || ContainsSubqueryExpression(body))
                 {
                     var inlinedBody = new ReplaceParametersByValueVisitor(constRepl.Params).Visit(body);
                     var d = Expression.Lambda<Func<QueryCommand>>(inlinedBody).Compile();
@@ -1795,7 +2047,7 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// boolean subquery is the only shape that can appear inside a logical operator, so every other
     /// expression passes through unchanged.
     /// </summary>
-    private Expression NormalizePredicateOperand(Expression expression)
+    internal Expression NormalizePredicateOperand(Expression expression)
     {
         if (expression is LambdaExpression { Parameters: [ParameterExpression parameter], ReturnType: var returnType } lambda
             && parameter.Type == typeof(IQueryRegistry)
@@ -1847,8 +2099,11 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// <inheritdoc/>
     protected override Expression VisitBinary(BinaryExpression node)
     {
-        Expression? leftNode = null;
-        Expression? rightNode = null;
+        return LowerNavigationComparison(node) ?? VisitOperator(node);
+    }
+
+    internal Expression? LowerNavigationComparison(BinaryExpression node)
+    {
 
         // #148-B D6/A4: in memory, `reference == null` / `reference != null` is a metadata-based
         // correlated existence check on the principal key, so a dangling foreign key reads as absent
@@ -1872,6 +2127,13 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
             return VisitAlignedReferenceComparison(node);
         }
 
+        return null;
+    }
+
+    private Expression VisitOperator(BinaryExpression node)
+    {
+        Expression? leftNode = null;
+        Expression? rightNode = null;
         // A `??` on the left compensates the missing-principal NULL, so an unlifted non-nullable value
         // scalar underneath it is not rejected by the A7 guard.
         if (node.NodeType == ExpressionType.Coalesce && IsInMemory)
@@ -1943,6 +2205,15 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
             var comparisonLeft = Visit(node.Left)!;
             var comparisonRight = Visit(node.Right)!;
 
+            ValidateComparison(node, comparisonLeft, comparisonRight);
+            return node.Update(comparisonLeft, node.Conversion, comparisonRight);
+        }
+
+        return base.VisitBinary(node);
+    }
+
+    internal static void ValidateComparison(BinaryExpression node, Expression comparisonLeft, Expression comparisonRight)
+    {
             if (IsRegistryQueryPlaceholder(comparisonLeft) || IsRegistryQueryPlaceholder(comparisonRight))
             {
                 var terminal = TerminalName(node.Left) ?? TerminalName(node.Right) ?? "<unknown>";
@@ -1952,10 +2223,6 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                     + "aggregate terminals Count, Min, Max, Avg, Sum, Stdev, Stdevp, Var and Varp can be composed in a comparison.");
             }
 
-            return node.Update(comparisonLeft, node.Conversion, comparisonRight);
-        }
-
-        return base.VisitBinary(node);
     }
 
     /// <summary>

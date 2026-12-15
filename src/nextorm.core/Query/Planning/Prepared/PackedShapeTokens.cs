@@ -111,7 +111,8 @@ internal sealed class PackedShapeTokens
 
     /// <summary>Whether this token kind carries a small integer value.</summary>
     internal static bool KindHasInt(RawShapeTokenKind kind)
-        => kind is RawShapeTokenKind.Node or RawShapeTokenKind.Count or RawShapeTokenKind.Scalar;
+        => kind is RawShapeTokenKind.Node or RawShapeTokenKind.Count or RawShapeTokenKind.Scalar
+            or RawShapeTokenKind.AppliedChildConsumed or RawShapeTokenKind.NavigationParameter;
 
     /// <summary>Whether this token kind carries a 64-bit value.</summary>
     internal static bool KindHasLong(RawShapeTokenKind kind)
@@ -123,7 +124,7 @@ internal sealed class PackedShapeTokens
             or RawShapeTokenKind.Symbol or RawShapeTokenKind.Parameter or RawShapeTokenKind.Text
             or RawShapeTokenKind.TextIgnoreCase or RawShapeTokenKind.Type or RawShapeTokenKind.Object
             or RawShapeTokenKind.Reference or RawShapeTokenKind.EqualityReference
-            or RawShapeTokenKind.Descriptor;
+            or RawShapeTokenKind.Descriptor or RawShapeTokenKind.AppliedChildConsumed or RawShapeTokenKind.NavigationParameter;
 
     /// <summary>
     /// Reads the token at <paramref name="index"/>, advancing the per-stream cursors. The caller passes

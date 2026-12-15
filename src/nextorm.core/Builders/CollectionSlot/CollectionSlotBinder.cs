@@ -37,6 +37,14 @@ internal abstract class CollectionSlotCarrier<TResult> : CollectionSlotCarrier
 internal static class CollectionSlotBinder
 {
     /// <summary>
+    /// Set only around applied-child construction inside <c>PrepareJoin</c> (#535 cycle2 n=2): the
+    /// builder <c>Select</c> then skips the recognizer walk entirely and defers slot admission to the
+    /// child's own lowering traversal, so the fresh-preparation interval contains no separate
+    /// recognizer traversal for the applied child.
+    /// </summary>
+    internal static readonly AsyncLocal<bool> DeferForAppliedChild = new();
+
+    /// <summary>
     /// Recognizes and binds the slots of <paramref name="projection"/>, or leaves the command untouched when it
     /// carries none. Every refusal is raised here, before any SQL is built and before any plan entry exists.
     /// </summary>
@@ -125,6 +133,9 @@ internal static class CollectionSlotBinder
     /// exist, declare the cardinality the slot asks for, point at the slot's element type, and carry a many-to-many
     /// page only where a parent partition exists. Nothing is built or cached here.
     /// </summary>
+    internal static void ValidateDeferredSlot(IDataContext provider, CollectionSlotDescriptor slot)
+        => ValidateSlot(provider, slot);
+
     private static void ValidateSlot(IDataContext provider, CollectionSlotDescriptor slot)
     {
         _ = InvokeAfterBinding(
