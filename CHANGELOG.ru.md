@@ -23,10 +23,9 @@ LINQPad для всех шести реляционных провайдеров
 - **Репозитории — нативные источники `IQueryable<T>` (breaking).**
   `IRepository<TEntity>` теперь расширяет `IQueryable<TEntity>`, поэтому
   LINQ-операторы выполняются напрямую над репозиторием. Синхронные
-  стартовые расширения и стартеры `CreateInsertBuilder`/
-  `CreateUpdateBuilder`/`CreateDeleteBuilder`/`CreateMergeBuilder`/
-  `CreateTruncateBuilder` на `IDataContext` удалены; создавайте
-  DML-билдеры из репозитория через `MakeInsert()`/`MakeUpdate()`/
+  стартовые расширения на репозиториях удалены; выполняйте запросы
+  напрямую над репозиторием через LINQ-операторы, а DML-билдеры
+  создавайте из него через `MakeInsert()` / `MakeUpdate()` /
   `MakeDelete()`. См. [Репозитории](docs/ru/guide/37-repositories.md)
   ([#521](https://github.com/AlexeyShirshov/nextorm/issues/521)).
 - **Устаревший API экстремальных строк удалён (breaking).**

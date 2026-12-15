@@ -21,11 +21,10 @@ LINQPad driver targets `net10.0-windows` and `net11.0-windows`.
   ([#470](https://github.com/AlexeyShirshov/nextorm/issues/470)).
 - **Repositories are native `IQueryable<T>` sources (breaking).**
   `IRepository<TEntity>` now extends `IQueryable<TEntity>`, so LINQ
-  operators run directly on a repository. The sync starter extensions and
-  the `IDataContext` `CreateInsertBuilder`/`CreateUpdateBuilder`/
-  `CreateDeleteBuilder`/`CreateMergeBuilder`/`CreateTruncateBuilder`
-  starters are removed; create DML builders from the repository with
-  `MakeInsert()`/`MakeUpdate()`/`MakeDelete()` instead. See
+  operators run directly on a repository. The sync starter extensions on
+  repositories are removed; query the repository directly with LINQ
+  operators and create DML builders from it with `MakeInsert()` /
+  `MakeUpdate()` / `MakeDelete()`. See
   [Repositories](docs/guide/37-repositories.md)
   ([#521](https://github.com/AlexeyShirshov/nextorm/issues/521)).
 - **Legacy extreme-row API removed (breaking).** `SelectWhereMaxOld` and
