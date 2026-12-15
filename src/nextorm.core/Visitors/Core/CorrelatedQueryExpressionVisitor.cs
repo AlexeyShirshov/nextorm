@@ -974,9 +974,17 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     /// </summary>
     private QueryCommand BuildCollectionCountCommand(Type sourceType, LambdaExpression condition, JunctionChildFilter? childFilter = null)
     {
-        var body = Expression.Call(CommonFunctions.SQLExpression, CountBigMI, Expression.NewArrayInit(typeof(object)));
+        // The empty params array is a compile-time constant (count(*) over every row):
+        // Expression.Constant carries it directly, so no NewArrayInit node is built at run time.
+        // The count-shape consumers (NormSqlTranslator, the in-memory grouping fold and
+        // SourceDataContext.IsCount) accept this constant shape alongside the NewArrayInit shape
+        // (AggregateTerminalRewriter precedent). The projection delegate is named statically as
+        // Func<object,long>: the count_big(*) body references no parameter, and the command's
+        // SrcType (below) carries the source entity type, so the object-typed projection
+        // parameter changes no binding. The condition keeps its source-typed parameter.
+        var body = Expression.Call(CommonFunctions.SQLExpression, CountBigMI, Expression.Constant(Array.Empty<object>(), typeof(object[])));
         var scalar = WideCountNarrowing.ForLongCount(body);
-        var projection = Expression.Lambda(scalar, condition.Parameters);
+        var projection = Expression.Lambda<Func<object, long>>(scalar, Expression.Parameter(typeof(object), condition.Parameters[0].Name));
 
         var command = ((IDataContext)_dataProvider).CreateCommand(typeof(long), new QueryDefinition
         {
@@ -1101,6 +1109,11 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                 $"default (for example 'navigation.{member} ?? 0').");
         }
 
+        // Retained at this place (Step 4): Nullable<scalarType> is built from a runtime Type, so
+        // closing typeof(Nullable<>) here is the only complete-domain route — an enumerated
+        // scalar switch would either narrow the domain (enum/custom-struct trailing scalars have
+        // no statically nameable form) or retain this same call as its fallback, relocating the
+        // diagnostic with no credit.
         var resultType = scalarType.IsValueType && Nullable.GetUnderlyingType(scalarType) is null
             ? typeof(Nullable<>).MakeGenericType(scalarType)
             : scalarType;
@@ -1127,6 +1140,12 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         if (resultType != body.Type)
             body = Expression.Convert(body, resultType);
 
+        // The inferring Lambda is retained at this place: the replacement delegate
+        // Func<principalType, resultType> is built from two runtime Type values and cannot be
+        // named statically in this non-generic visitor. An object-parameter Func<object,object?>
+        // variant was counterproven in the Step 4 inner loop (InMemoryRowMaterializer casts the
+        // prepared projection to Expression<Func<TEntity,TResult>>; 4 in-memory reference-scalar
+        // tests fail with InvalidCastException on the object delegate).
         var projection = Expression.Lambda(body, navigation);
         var cmd = ((IDataContext)_dataProvider).CreateCommand(resultType, new QueryDefinition
         {
