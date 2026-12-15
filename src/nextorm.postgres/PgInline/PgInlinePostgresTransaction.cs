@@ -10,9 +10,9 @@ namespace NextORM.Postgres;
 /// The transaction runs on the executor's single PgInline session with the provider default
 /// isolation (<c>ReadCommitted</c>, not read-only), inside one engine lifetime. While it is active,
 /// the supported executor operations are
-/// <see cref="PgInlinePostgresExecutor.ExecuteInsertReturning{TEntity, TResult}(NextORM.Core.InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>
-/// and
-/// <see cref="PgInlinePostgresExecutor.ToList{TResult}(NextORM.Core.IDataContext, NextORM.Core.QueryCommand{TResult}, PgInlinePostgresTransaction)"/>;
+/// <see cref="PgInlinePostgresExecutor.ExecuteInsertReturning{TEntity, TResult}(NextORM.Core.InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>,
+/// <see cref="PgInlinePostgresExecutor.ToList{TResult}(NextORM.Core.IDataContext, NextORM.Core.QueryCommand{TResult}, PgInlinePostgresTransaction)"/> and
+/// <see cref="PgInlinePostgresExecutor.ExecuteUpdateReturning{TEntity, TResult}(NextORM.Core.UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>;
 /// every other executor entry point refuses loudly instead of implicitly joining, auto-committing or
 /// ending it. Disposing the transaction without <see cref="Commit"/> or <see cref="Rollback"/>
 /// rolls it back. The handle is not thread-safe, mirroring the underlying session.

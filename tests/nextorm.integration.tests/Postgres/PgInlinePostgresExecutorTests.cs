@@ -20,7 +20,8 @@ namespace NextORM.Integration.Tests;
 /// value, and a planning-only PostgreSQL SQL context from <c>nextorm.postgres.sql</c> (no driver)
 /// forms the same parameterized <c>SELECT</c> this executor then runs live; and a consumer-owned
 /// native transaction begun on this executor runs the same insert form, with commit persisting it
-/// and rollback (or disposing the handle) undoing it. These cases open a
+/// and rollback (or disposing the handle) undoing it, and the same update form, with commit
+/// persisting the new value and rollback restoring the previous one. These cases open a
 /// real database, so they live in the integration lane, not in `nextorm.postgres.tests` (which
 /// needs no database). PgInline allows one engine lifetime per process (pginline#80), so every
 /// live case shares the single harness engine; insert cases use fresh ids (44+), update
@@ -1056,6 +1057,122 @@ public class PgInlinePostgresExecutorTests
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 96))
             .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TxUpdate_Rollback_ShouldRestoreThePreviousValueAndLeaveNeighboursUntouched()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(97, 'before-97', 9.7, true), (98, 'neighbour-98', 9.8, true)");
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var targetId = 97;
+            var newName = "tx-after-97";
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, newName)
+                .Where(x => x.Id == targetId)
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteUpdateReturning(update, transaction).Should().Equal("tx-after-97");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var noMatch = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "never-999")
+                .Where(x => x.Id == 999)
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteUpdateReturning(noMatch, transaction).Should().BeEmpty();
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = harness.Executor.ToList<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 97), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("tx-after-97");
+
+            transaction.Rollback();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 97 || x.Id == 98))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 97, Name = "before-97", Price = 9.7m, Active = true },
+                new PgInlineItem { Id = 98, Name = "neighbour-98", Price = 9.8m, Active = true },
+            ]);
+    }
+
+    [Fact]
+    public void TxUpdate_Commit_ShouldPersistTheNewValueAndCompletedReuseShouldRefuseByName()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(99, 'before-99', 9.9, false), (100, 'neighbour-100', 10, false)");
+
+        var transaction = harness.Executor.BeginNativeTransaction();
+        using (transaction)
+        {
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "tx-after-99")
+                .Where(x => x.Id == 99)
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteUpdateReturning(update, transaction).Should().Equal("tx-after-99");
+            transaction.IsCompleted.Should().BeFalse();
+
+            transaction.Commit();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 99 || x.Id == 100))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 99, Name = "tx-after-99", Price = 9.9m, Active = false },
+                new PgInlineItem { Id = 100, Name = "neighbour-100", Price = 10m, Active = false },
+            ]);
+
+        var reuse = ctx.CreateUpdateBuilder<PgInlineItem>()
+            .Set(x => x.Name, "never-reused")
+            .Where(x => x.Id == 99)
+            .Returning(x => x.Name);
+
+        var act = () => harness.Executor.ExecuteUpdateReturning(reuse, transaction);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*already completed*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 99))
+            .Should().ContainSingle().Which.Name.Should().Be("tx-after-99");
+    }
+
+    [Fact]
+    public void TxUpdate_WithoutPredicate_ShouldRefuseByNameBeforeChangingDataAndKeepTheTransactionActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (101, 'before-101', 10.1, true)");
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "never-101")
+                .Returning(x => x.Name);
+
+            var act = () => harness.Executor.ExecuteUpdateReturning(update, transaction);
+
+            act.Should().Throw<NotSupportedException>().WithMessage("*explicit limiting predicate*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            harness.Executor.ToList<PgInlineItem>(
+                    ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 101), transaction)
+                .Should().ContainSingle().Which.Name.Should().Be("before-101");
+
+            transaction.Rollback();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 101))
+            .Should().ContainSingle().Which.Name.Should().Be("before-101");
     }
 
     /// <summary>

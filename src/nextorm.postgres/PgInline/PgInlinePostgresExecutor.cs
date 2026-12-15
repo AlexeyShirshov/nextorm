@@ -27,9 +27,10 @@ namespace NextORM.Postgres;
 /// routing are not part of it, and a query, insert, update or delete that needs one of them (a non-default mapping
 /// variant, an open context transaction, entity-access policies) is refused loudly instead of
 /// silently running somewhere else. One consumer-owned local synchronous native transaction is
-/// supported for the insert and query forms (<see cref="BeginNativeTransaction"/> +
+/// supported for the insert, query and update forms (<see cref="BeginNativeTransaction"/> +
 /// <see cref="ExecuteInsertReturning{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> +
-/// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>);
+/// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/> +
+/// <see cref="ExecuteUpdateReturning{TEntity, TResult}(UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>);
 /// while it is active every other entry point refuses loudly instead of implicitly joining,
 /// auto-committing or ending it. Planning on this path is per call and ADO-free (the statement
 /// is rendered neutrally without storing it in the shared plan cache), so no cache semantics are
@@ -76,10 +77,11 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
     /// PgInline session, with the provider default isolation. The returned handle owns the outcome:
     /// <see cref="PgInlinePostgresTransaction.Commit"/> persists the work done inside it and
     /// <see cref="PgInlinePostgresTransaction.Rollback"/> (or disposing the handle) undoes it; after
-    /// either normal ending the session accepts further supported work. The insert and query forms
+    /// either normal ending the session accepts further supported work. The insert, query and update forms
     /// run inside it, through
-    /// <see cref="ExecuteInsertReturning{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>
-    /// and <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/>;
+    /// <see cref="ExecuteInsertReturning{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>,
+    /// <see cref="ToList{TResult}(IDataContext, QueryCommand{TResult}, PgInlinePostgresTransaction)"/> and
+    /// <see cref="ExecuteUpdateReturning{TEntity, TResult}(UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>;
     /// while the transaction is active every other entry point refuses loudly instead of implicitly
     /// joining, auto-committing or ending it.
     /// </summary>
@@ -114,7 +116,7 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
             throw new NotSupportedException(
                 $"The PgInline {operation} path does not run while a native transaction is active on this " +
                 "executor and will not implicitly join, auto-commit or end it; commit or roll the active " +
-                "transaction back first, or use a transactional overload (insert or query) inside it.");
+                "transaction back first, or use a transactional overload (insert, query or update) inside it.");
     }
 
     /// <summary>
@@ -495,6 +497,66 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(update);
         ThrowIfNativeTransactionActive("UPDATE … RETURNING");
 
+        return ExecuteUpdateReturningCore(update, nativeTransaction: null);
+    }
+
+    /// <summary>
+    /// Executes the same simple parameterized single-table <c>UPDATE … WHERE … RETURNING</c> as
+    /// <see cref="ExecuteUpdateReturning{TEntity, TResult}(UpdateReturningBuilder{TEntity, TResult})"/>,
+    /// but inside the consumer-owned native transaction <paramref name="transaction"/>: the
+    /// statement runs on that transaction's PgInline session, only rows matching the explicit
+    /// predicate are changed, and the returned rows are materialised from that same mutation.
+    /// Updating does not end the transaction; nothing is persisted until the consumer commits, and
+    /// rolling the transaction back (or disposing its handle) undoes the update. All of the
+    /// non-transactional overload's pre-write refusals apply unchanged, before any data is changed.
+    /// </summary>
+    /// <typeparam name="TEntity">The updated entity type.</typeparam>
+    /// <typeparam name="TResult">The materialised returned-row type.</typeparam>
+    /// <param name="update">The returning update builder; its context supplies the dialect and planning and is never connected on this path.</param>
+    /// <param name="transaction">The active native transaction begun on this executor.</param>
+    /// <returns>The rows returned by the update's <c>RETURNING</c> clause, materialised in result-set order.</returns>
+    /// <exception cref="ArgumentException">
+    /// The builder's context does not use a PostgreSQL dialect, or <paramref name="transaction"/>
+    /// belongs to a different executor.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="transaction"/> is already completed or is not this executor's active transaction.
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// The update or context needs a facility outside this slice (the same refusals as the
+    /// non-transactional overload). The refusal happens before any data is changed and does not
+    /// change the active transaction's outcome.
+    /// </exception>
+    public List<TResult> ExecuteUpdateReturning<TEntity, TResult>(
+        UpdateReturningBuilder<TEntity, TResult> update,
+        PgInlinePostgresTransaction transaction)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(update);
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        if (!ReferenceEquals(transaction.Owner, this))
+            throw new ArgumentException(
+                "The supplied native transaction belongs to a different PgInlinePostgresExecutor; begin the " +
+                "transaction on the executor that runs the update.", nameof(transaction));
+
+        if (transaction.IsCompleted)
+            throw new InvalidOperationException(
+                "The supplied native transaction is already completed (committed, rolled back or disposed); " +
+                "begin a new transaction for further work.");
+
+        if (!ReferenceEquals(_activeNativeTransaction, transaction))
+            throw new InvalidOperationException(
+                "The supplied native transaction is not this executor's active transaction; only the " +
+                "transaction returned by BeginNativeTransaction() on this executor runs the update.");
+
+        return ExecuteUpdateReturningCore(update, transaction);
+    }
+
+    private List<TResult> ExecuteUpdateReturningCore<TEntity, TResult>(
+        UpdateReturningBuilder<TEntity, TResult> update,
+        PgInlinePostgresTransaction? nativeTransaction)
+    {
         var context = update.DataContext;
         if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect)
             throw new ArgumentException(
@@ -557,7 +619,7 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
         if (context is ITransactionManager transactionManager && transactionManager.CurrentTransaction is not null)
             throw new NotSupportedException(
                 "The PgInline UPDATE … RETURNING path does not join an open ADO.NET transaction; commit or roll it back first. " +
-                "Transactional updates are outside this slice.");
+                "The native-transaction overload does not accept an open ADO.NET transaction either.");
 
         if (dataContextDialect.HasEntityAccessPolicy || DataContext.StaticEntityAccessPolicies is { Length: > 0 })
             throw new NotSupportedException(
@@ -574,7 +636,9 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
         // refuse the update before any data changes, never after the write.
         var mapper = BuildMapper<TResult>(update.ReturningSelectList, update.ReturningOneColumn);
 
-        var result = _engine.Query(sql, pgParameters);
+        var result = nativeTransaction is null
+            ? _engine.Query(sql, pgParameters)
+            : nativeTransaction.Inner.Query(sql, pgParameters);
         var rows = new List<TResult>(result.Rows.Count);
         for (var rowIndex = 0; rowIndex < result.Rows.Count; rowIndex++)
             rows.Add(mapper(new PgInlineBufferedRow(result, rowIndex)));
