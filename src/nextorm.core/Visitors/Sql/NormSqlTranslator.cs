@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using Microsoft.Extensions.Logging;
 
@@ -233,9 +234,359 @@ internal static class NormSqlTranslator
 
         var parameters = new ReplaceConstantsExpressionVisitor(registry);
         var body = parameters.Visit(operand);
-        var accessor = Expression.Lambda(body, parameters.Params.Select(static pair => pair.Item1)).Compile();
-        return ConvertSubqueryOperand(
-            accessor.DynamicInvoke(parameters.Params.Select(static pair => pair.Item2).ToArray()), operand.Type, visitor);
+        // Inline the captured values (the CorrelatedQueryExpressionVisitor precedent) so the
+        // unusual registry expression is a closed tree evaluated locally for this caller. The
+        // closed tree is interpreted where its node shapes are plain value reads; shapes the
+        // interpreter does not cover fall back to a statically typed compiled accessor. Neither
+        // route uses the inferring Lambda overload and neither crosses callers through a cache.
+        var inlined = new ReplaceParametersByValueVisitor(parameters.Params).Visit(body);
+        return ConvertSubqueryOperand(EvaluateOperand(inlined), operand.Type, visitor);
+    }
+
+    /// <summary>
+    /// Restores the values captured by <see cref="ReplaceConstantsExpressionVisitor"/> as constants,
+    /// so the resulting tree is closed and can be evaluated for the current caller only.
+    /// </summary>
+    private sealed class ReplaceParametersByValueVisitor(List<(ParameterExpression Parameter, object? Value)> parameters) : ExpressionVisitor
+    {
+        // Parameters declared by a lambda inside the operand keep their binding: replacing their
+        // declaration (or a bound occurrence) with a constant would break the lambda's shape.
+        private readonly HashSet<ParameterExpression> _declared = new(ReferenceEqualityComparer.Instance);
+
+        protected override Expression VisitLambda<TDelegate>(Expression<TDelegate> node)
+        {
+            var added = new List<ParameterExpression>();
+            foreach (var parameter in node.Parameters)
+            {
+                if (_declared.Add(parameter))
+                    added.Add(parameter);
+            }
+
+            var result = base.VisitLambda(node);
+            foreach (var parameter in added)
+                _declared.Remove(parameter);
+            return result;
+        }
+
+        protected override Expression VisitParameter(ParameterExpression node)
+        {
+            if (_declared.Contains(node))
+                return base.VisitParameter(node);
+
+            for (var (i, count) = (0, parameters.Count); i < count; i++)
+            {
+                var (parameter, value) = parameters[i];
+                if (ReferenceEquals(parameter, node))
+                    return Expression.Constant(value, node.Type);
+            }
+
+            return base.VisitParameter(node);
+        }
+    }
+
+    /// <summary>Signals a node shape the closed-operand interpreter does not cover; the caller falls back to a compiled accessor.</summary>
+    private sealed class UnsupportedOperandShapeException : Exception;
+
+    private static object? EvaluateOperand(Expression expression)
+    {
+        try
+        {
+            return InterpretClosed(expression);
+        }
+        catch (UnsupportedOperandShapeException)
+        {
+            return Expression.Lambda<Func<object?>>(Expression.Convert(expression, typeof(object))).Compile()();
+        }
+    }
+
+    /// <summary>
+    /// Interprets a closed operand tree (constants and captured values already inlined) without
+    /// compiling it, so the render-time registry shapes stay usable where dynamic code generation
+    /// is unavailable. Only plain value-read shapes are covered; anything else raises
+    /// <see cref="UnsupportedOperandShapeException"/> and the caller uses the compiled route,
+    /// preserving the previous evaluation semantics for those shapes.
+    /// </summary>
+    private static object? InterpretClosed(Expression node)
+    {
+        switch (node)
+        {
+            case ConstantExpression constant:
+                return constant.Value;
+
+            case DefaultExpression defaultValue:
+                // A value-type default has no plain value read here; the compiled route evaluates it.
+                if (defaultValue.Type.IsValueType && Nullable.GetUnderlyingType(defaultValue.Type) is null)
+                    throw new UnsupportedOperandShapeException();
+                return null;
+
+            case ParameterExpression:
+                throw new UnsupportedOperandShapeException();
+
+            case MemberExpression member:
+            {
+                var target = member.Expression is null ? null : InterpretClosed(member.Expression);
+                return member.Member switch
+                {
+                    FieldInfo field => field.GetValue(target),
+                    PropertyInfo property when property.GetIndexParameters().Length == 0 => property.GetValue(target),
+                    _ => throw new UnsupportedOperandShapeException()
+                };
+            }
+
+            case MethodCallExpression call:
+            {
+                var target = call.Object is null ? null : InterpretClosed(call.Object);
+                var arguments = new object?[call.Arguments.Count];
+                for (var i = 0; i < arguments.Length; i++)
+                    arguments[i] = InterpretClosed(call.Arguments[i]);
+                try
+                {
+                    return call.Method.Invoke(target, arguments);
+                }
+                catch (TargetInvocationException ex) when (ex.InnerException is not null)
+                {
+                    ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                    throw;
+                }
+            }
+
+            case UnaryExpression unary:
+                switch (unary.NodeType)
+                {
+                    case ExpressionType.Convert:
+                    case ExpressionType.ConvertChecked:
+                        if (unary.Method is not null)
+                            throw new UnsupportedOperandShapeException();
+                        return ConvertOperandValue(InterpretClosed(unary.Operand), unary.Type);
+                    case ExpressionType.TypeAs:
+                    {
+                        var value = InterpretClosed(unary.Operand);
+                        return value is not null && unary.Type.IsInstanceOfType(value) ? value : null;
+                    }
+                    case ExpressionType.Not:
+                    {
+                        var operand = InterpretClosed(unary.Operand);
+                        if (operand is null)
+                            throw new UnsupportedOperandShapeException();
+                        return operand is not true;
+                    }
+                    case ExpressionType.Negate:
+                    case ExpressionType.NegateChecked:
+                        return NegateOperandValue(InterpretClosed(unary.Operand), unary.Type);
+                    case ExpressionType.ArrayLength:
+                        return ConvertOperandValue(((Array)InterpretClosed(unary.Operand)!).Length, unary.Type);
+                    default:
+                        throw new UnsupportedOperandShapeException();
+                }
+
+            case BinaryExpression binary:
+                switch (binary.NodeType)
+                {
+                    case ExpressionType.AndAlso:
+                    {
+                        var left = InterpretClosed(binary.Left);
+                        if (left is null)
+                            throw new UnsupportedOperandShapeException();
+                        if (left is not true)
+                            return false;
+                        var right = InterpretClosed(binary.Right);
+                        if (right is null)
+                            throw new UnsupportedOperandShapeException();
+                        return right is true;
+                    }
+                    case ExpressionType.OrElse:
+                    {
+                        var left = InterpretClosed(binary.Left);
+                        if (left is null)
+                            throw new UnsupportedOperandShapeException();
+                        if (left is true)
+                            return true;
+                        var right = InterpretClosed(binary.Right);
+                        if (right is null)
+                            throw new UnsupportedOperandShapeException();
+                        return right is true;
+                    }
+                    case ExpressionType.ArrayIndex:
+                        return ((Array)InterpretClosed(binary.Left)!).GetValue(Convert.ToInt32(InterpretClosed(binary.Right)));
+                    case ExpressionType.Equal:
+                    case ExpressionType.NotEqual:
+                    {
+                        // A user-defined equality operator is not reproduced by object.Equals; keep those on the compiled route.
+                        if (binary.Method is not null)
+                            throw new UnsupportedOperandShapeException();
+                        var equal = Equals(InterpretClosed(binary.Left), InterpretClosed(binary.Right));
+                        return binary.NodeType == ExpressionType.Equal ? equal : !equal;
+                    }
+                    case ExpressionType.Add:
+                    case ExpressionType.AddChecked:
+                    case ExpressionType.Subtract:
+                    case ExpressionType.SubtractChecked:
+                    case ExpressionType.Multiply:
+                    case ExpressionType.MultiplyChecked:
+                    case ExpressionType.Divide:
+                    case ExpressionType.Modulo:
+                        return ArithmeticOperandValue(binary.NodeType, InterpretClosed(binary.Left), InterpretClosed(binary.Right), binary.Type);
+                    default:
+                        throw new UnsupportedOperandShapeException();
+                }
+
+            case ConditionalExpression conditional:
+            {
+                var test = InterpretClosed(conditional.Test);
+                if (test is null)
+                    throw new UnsupportedOperandShapeException();
+                return test is true
+                    ? InterpretClosed(conditional.IfTrue)
+                    : InterpretClosed(conditional.IfFalse);
+            }
+
+            case IndexExpression index:
+            {
+                var target = index.Object is null ? null : InterpretClosed(index.Object);
+                var arguments = new object?[index.Arguments.Count];
+                for (var i = 0; i < arguments.Length; i++)
+                    arguments[i] = InterpretClosed(index.Arguments[i]);
+                if (index.Indexer is not null)
+                    return index.Indexer.GetValue(target, arguments);
+                if (target is Array array && arguments.Length == 1)
+                    return array.GetValue(Convert.ToInt32(arguments[0]));
+                if (target is System.Collections.IList list && arguments.Length == 1)
+                    return list[Convert.ToInt32(arguments[0])];
+                throw new UnsupportedOperandShapeException();
+            }
+
+            case NewExpression creation:
+            {
+                // A parameterless struct construction has no plain value read here; the compiled route evaluates it.
+                if (creation.Constructor is null)
+                    throw new UnsupportedOperandShapeException();
+                var arguments = new object?[creation.Arguments.Count];
+                for (var i = 0; i < arguments.Length; i++)
+                    arguments[i] = InterpretClosed(creation.Arguments[i]);
+                return creation.Constructor.Invoke(arguments);
+            }
+
+            case NewArrayExpression newArray:
+            {
+                var elementType = newArray.Type.GetElementType()!;
+                if (newArray.NodeType == ExpressionType.NewArrayInit)
+                {
+                    var array = Array.CreateInstance(elementType, newArray.Expressions.Count);
+                    for (var i = 0; i < newArray.Expressions.Count; i++)
+                        array.SetValue(InterpretClosed(newArray.Expressions[i]), i);
+                    return array;
+                }
+
+                // Sized array creation without initializers has no plain value read here; the compiled route evaluates it.
+                throw new UnsupportedOperandShapeException();
+            }
+
+            case TypeBinaryExpression typeTest:
+            {
+                var value = InterpretClosed(typeTest.Expression);
+                return typeTest.TypeOperand.IsInstanceOfType(value);
+            }
+
+            default:
+                throw new UnsupportedOperandShapeException();
+        }
+    }
+
+    private static object? ConvertOperandValue(object? value, Type targetType)
+    {
+        if (value is null)
+        {
+            // Unboxing null to a non-nullable value type throws in compiled code; keep that shape on the compiled route.
+            if (targetType.IsValueType && Nullable.GetUnderlyingType(targetType) is null)
+                throw new UnsupportedOperandShapeException();
+            return null;
+        }
+
+        if (targetType.IsInstanceOfType(value))
+            return value;
+
+        var underlying = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (underlying.IsEnum)
+            return Enum.ToObject(underlying, value);
+
+        try
+        {
+            return Convert.ChangeType(value, underlying);
+        }
+        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
+        {
+            throw new UnsupportedOperandShapeException();
+        }
+    }
+
+    private static object? NegateOperandValue(object? value, Type resultType)
+    {
+        if (value is null)
+            throw new UnsupportedOperandShapeException();
+
+        object result = value switch
+        {
+            double d => -d,
+            float f => -(double)f,
+            decimal m => -m,
+            _ => -Convert.ToInt64(value)
+        };
+        return ConvertOperandValue(result, resultType);
+    }
+
+    private static object? ArithmeticOperandValue(ExpressionType kind, object? left, object? right, Type resultType)
+    {
+        if (left is null || right is null)
+            throw new UnsupportedOperandShapeException();
+
+        if (kind is ExpressionType.Add or ExpressionType.AddChecked && left is string leftText && right is string rightText)
+            return ConvertOperandValue(leftText + rightText, resultType);
+
+        object result;
+        if (left is double or float || right is double or float)
+        {
+            var l = Convert.ToDouble(left);
+            var r = Convert.ToDouble(right);
+            result = kind switch
+            {
+                ExpressionType.Add or ExpressionType.AddChecked => l + r,
+                ExpressionType.Subtract or ExpressionType.SubtractChecked => l - r,
+                ExpressionType.Multiply or ExpressionType.MultiplyChecked => l * r,
+                ExpressionType.Divide => l / r,
+                ExpressionType.Modulo => l % r,
+                _ => throw new UnsupportedOperandShapeException()
+            };
+        }
+        else if (left is decimal || right is decimal)
+        {
+            var l = Convert.ToDecimal(left);
+            var r = Convert.ToDecimal(right);
+            result = kind switch
+            {
+                ExpressionType.Add or ExpressionType.AddChecked => l + r,
+                ExpressionType.Subtract or ExpressionType.SubtractChecked => l - r,
+                ExpressionType.Multiply or ExpressionType.MultiplyChecked => l * r,
+                ExpressionType.Divide => l / r,
+                ExpressionType.Modulo => l % r,
+                _ => throw new UnsupportedOperandShapeException()
+            };
+        }
+        else
+        {
+            var l = Convert.ToInt64(left);
+            var r = Convert.ToInt64(right);
+            result = kind switch
+            {
+                ExpressionType.Add or ExpressionType.AddChecked => l + r,
+                ExpressionType.Subtract or ExpressionType.SubtractChecked => l - r,
+                ExpressionType.Multiply or ExpressionType.MultiplyChecked => l * r,
+                ExpressionType.Divide => l / r,
+                ExpressionType.Modulo => l % r,
+                _ => throw new UnsupportedOperandShapeException()
+            };
+        }
+
+        return ConvertOperandValue(result, resultType);
     }
 
     /// <summary>
