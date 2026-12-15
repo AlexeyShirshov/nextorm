@@ -10,8 +10,8 @@
     <PackageId>Nextorm.LINQPad</PackageId>
     <AssemblyName>Nextorm.LINQPad</AssemblyName>
     <Title>Nextorm LINQPad data context driver</Title>
-    <Description>Third-party LINQPad driver for Nextorm: dynamic and static data contexts over the public Nextorm API, with SQLite and PostgreSQL providers on Windows LINQPad 9 / .NET 11.</Description>
-    <PackageTags>$(PackageTags);linqpaddriver;sqlite;postgres;postgresql</PackageTags>
+    <Description>Third-party LINQPad driver for Nextorm: dynamic and static data contexts over the public Nextorm API, with SQLite, PostgreSQL, SQL Server, MySQL, MariaDB and ClickHouse providers on Windows LINQPad 9 / .NET 11.</Description>
+    <PackageTags>$(PackageTags);linqpaddriver;sqlite;postgres;postgresql;sqlserver;mssql;mysql;mariadb;clickhouse</PackageTags>
     <!-- New package: no published baseline exists for package validation to compare against. -->
     <EnablePackageValidation>false</EnablePackageValidation>
   </PropertyGroup>
@@ -20,6 +20,10 @@
     <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
     <ProjectReference Include="..\nextorm.sqlite\nextorm.sqlite.csproj" />
     <ProjectReference Include="..\nextorm.postgres\nextorm.postgres.csproj" />
+    <ProjectReference Include="..\nextorm.sqlserver\nextorm.sqlserver.csproj" />
+    <ProjectReference Include="..\nextorm.mysql\nextorm.mysql.csproj" />
+    <ProjectReference Include="..\nextorm.mariadb\nextorm.mariadb.csproj" />
+    <ProjectReference Include="..\nextorm.clickhouse\nextorm.clickhouse.csproj" />
   </ItemGroup>
 
   <ItemGroup>

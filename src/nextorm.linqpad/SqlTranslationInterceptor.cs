@@ -1,6 +1,9 @@
 using System.Data.Common;
 using System.Text;
+using ClickHouse.Driver;
+using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
+using MySqlConnector;
 using NextORM.Core;
 using Npgsql;
 
@@ -104,6 +107,25 @@ internal sealed class SqlTranslationInterceptor(TextWriter writer, Action<string
                 : $"{failure.GetType().Name} (Postgres {postgresException.SqlState}: {pgPhrase})";
         }
 
+        if (failure is SqlException sqlException)
+        {
+            var sqlPhrase = DescribeSqlServerError(sqlException.Number);
+            return sqlPhrase is null
+                ? $"{failure.GetType().Name} (SQL Server {sqlException.Number})"
+                : $"{failure.GetType().Name} (SQL Server {sqlException.Number}: {sqlPhrase})";
+        }
+
+        if (failure is MySqlException mySqlException)
+        {
+            var mySqlPhrase = DescribeMySqlError(mySqlException.Number);
+            return mySqlPhrase is null
+                ? $"{failure.GetType().Name} (MySQL {mySqlException.Number})"
+                : $"{failure.GetType().Name} (MySQL {mySqlException.Number}: {mySqlPhrase})";
+        }
+
+        if (failure is ClickHouseServerException clickHouseException)
+            return $"{failure.GetType().Name} (ClickHouse {clickHouseException.ErrorCode})";
+
         if (failure is not SqliteException sqliteException)
             return failure.GetType().Name;
 
@@ -142,6 +164,41 @@ internal sealed class SqlTranslationInterceptor(TextWriter writer, Action<string
     };
 
     /// <summary>
+    /// Fixed, allowlisted explanation for well-known SQL Server error numbers, or
+    /// <see langword="null"/> when the code has no established short explanation.
+    /// Phrases are constants — they never embed exception text, values, or credentials.
+    /// </summary>
+    internal static string? DescribeSqlServerError(int errorNumber) => errorNumber switch
+    {
+        207 => "invalid column name",
+        208 => "invalid object name",
+        547 => "constraint violation",
+        1205 => "deadlock victim",
+        2601 => "unique index violation",
+        2627 => "unique constraint violation",
+        4060 => "cannot open database requested",
+        18456 => "login failed",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Fixed, allowlisted explanation for well-known MySQL-family server error codes, or
+    /// <see langword="null"/> when the code has no established short explanation.
+    /// Phrases are constants — they never embed exception text, values, or credentials.
+    /// MariaDB speaks the same wire protocol and raises the same exception type, so its
+    /// failures carry the MySQL code wording here.
+    /// </summary>
+    internal static string? DescribeMySqlError(int errorNumber) => errorNumber switch
+    {
+        1045 => "access denied",
+        1049 => "unknown database",
+        1054 => "unknown column",
+        1062 => "duplicate entry",
+        1146 => "table does not exist",
+        _ => null,
+    };
+
+    /// <summary>
     /// Fixed, allowlisted explanation for well-known SQLite result codes, or
     /// <see langword="null"/> when the code has no established short explanation.
     /// Phrases are constants — they never embed exception text, paths, or values.
@@ -163,7 +220,7 @@ internal sealed class SqlTranslationInterceptor(TextWriter writer, Action<string
     /// <summary>
     /// Replaces literal values in SQL text with <c>?</c>: single-quoted string literals
     /// (honoring the doubled-quote escape), blob literals, and standalone numeric literals.
-    /// Quoted identifiers (<c>"..."</c>, <c>[...]</c>) and single-quoted aliases immediately
+    /// Quoted identifiers (<c>"..."</c>, <c>[...]</c>, <c>`...`</c>) and single-quoted aliases immediately
     /// following <c>AS</c> are schema names, not values, and are kept verbatim. Parameter
     /// placeholders (<c>$name</c>, <c>@name</c>) and identifiers containing digits are untouched.
     /// </summary>
@@ -179,8 +236,9 @@ internal sealed class SqlTranslationInterceptor(TextWriter writer, Action<string
         {
             var ch = sql[i];
 
-            // Quoted identifiers: copy verbatim.
-            if (ch is '"' or '[')
+            // Quoted identifiers: copy verbatim. Backticks are the MySQL-family and
+            // ClickHouse identifier quoting, alongside "..." and SQL Server [...].
+            if (ch is '"' or '[' or '`')
             {
                 var end = SkipQuoted(sql, i, ch);
                 sb.Append(sql, i, end - i);

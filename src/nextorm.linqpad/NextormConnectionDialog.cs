@@ -3,11 +3,13 @@ using Microsoft.Data.Sqlite;
 namespace NextORM.LINQPad;
 
 /// <summary>
-/// Windows Forms connection dialog. The user selects the provider (SQLite or
-/// PostgreSQL); SQLite collects the database file (typed or browsed) and the access
-/// mode (open existing / read-only / create if missing), while PostgreSQL collects the
-/// full connection string and the schema to map. Both share the SQL-tab opt-in. A saved
-/// configuration seeds every control, so editing a connection never silently widens
+/// Windows Forms connection dialog. The user selects the provider (SQLite, PostgreSQL,
+/// SQL Server, MySQL, MariaDB or ClickHouse); SQLite collects the database file (typed or
+/// browsed) and the access mode (open existing / read-only / create if missing), while the
+/// server providers collect the full connection string — PostgreSQL and SQL Server also
+/// collect the schema to map (the MySQL-family and ClickHouse catalogs are scoped by the
+/// database named in their connection string). All providers share the SQL-tab opt-in. A
+/// saved configuration seeds every control, so editing a connection never silently widens
 /// its restriction or drops its opt-in. Layout is docked/table-based (no absolute
 /// positioning) so the dialog stays usable under the host's high-DPI awareness.
 /// </summary>
@@ -17,8 +19,10 @@ internal sealed class NextormConnectionDialog : Form
     private readonly TextBox _fileTextBox = new();
     private readonly Button _browseButton = new() { Text = "Browse...", AutoSize = true };
     private readonly ComboBox _modeComboBox = new();
-    private readonly TextBox _pgConnectionStringTextBox = new();
-    private readonly TextBox _pgSchemaTextBox = new();
+    private readonly Label _serverLabel = new();
+    private readonly TextBox _serverConnectionStringTextBox = new();
+    private readonly Label _schemaLabel = new();
+    private readonly TextBox _schemaTextBox = new();
     private readonly TextBox _connectionStringTextBox = new();
     private readonly CheckBox _showParameterValuesCheckBox = new();
 
@@ -48,14 +52,14 @@ internal sealed class NextormConnectionDialog : Form
         var providerLabel = new Label { Text = "Provider:", AutoSize = true, Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
         _providerComboBox.Dock = DockStyle.Fill;
         _providerComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
-        _providerComboBox.Items.AddRange(["SQLite", "PostgreSQL"]);
-        _providerComboBox.SelectedIndex = current?.IsPostgres == true ? 1 : 0;
+        _providerComboBox.Items.AddRange(["SQLite", "PostgreSQL", "SQL Server", "MySQL", "MariaDB", "ClickHouse"]);
+        _providerComboBox.SelectedIndex = ProviderIndexFor(current);
         _providerComboBox.SelectedIndexChanged += (_, _) => OnProviderChanged();
         layout.Controls.Add(providerLabel, 0, 0);
         layout.Controls.Add(_providerComboBox, 1, 0);
 
         var fileLabel = new Label { Text = "Database file:", AutoSize = true, Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
-        _fileTextBox.Text = current is { IsPostgres: false } ? current.DatabaseFile : string.Empty;
+        _fileTextBox.Text = current is { Provider: NextormConnectionConfig.SqliteProvider } ? current.DatabaseFile : string.Empty;
         _fileTextBox.Dock = DockStyle.Fill;
         _fileTextBox.TextChanged += (_, _) => UpdateConnectionStringPreview();
         _browseButton.Click += OnBrowse;
@@ -72,7 +76,7 @@ internal sealed class NextormConnectionDialog : Form
             "ReadOnly — open read-only",
             "ReadWriteCreate — create if missing",
         ]);
-        _modeComboBox.SelectedIndex = (current is { IsPostgres: false } ? current.OpenMode : SqliteOpenMode.ReadWrite) switch
+        _modeComboBox.SelectedIndex = (current is { Provider: NextormConnectionConfig.SqliteProvider } ? current.OpenMode : SqliteOpenMode.ReadWrite) switch
         {
             SqliteOpenMode.ReadOnly => 1,
             SqliteOpenMode.ReadWriteCreate => 2,
@@ -83,20 +87,27 @@ internal sealed class NextormConnectionDialog : Form
         layout.Controls.Add(modeLabel, 0, 2);
         layout.Controls.Add(_modeComboBox, 1, 2);
 
-        var pgLabel = new Label { Text = "PostgreSQL connection string:", AutoSize = true, Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
-        _pgConnectionStringTextBox.Text = current is { IsPostgres: true } ? current.ConnectionString : string.Empty;
-        _pgConnectionStringTextBox.Dock = DockStyle.Fill;
-        _pgConnectionStringTextBox.PlaceholderText = "Host=localhost;Port=5432;Database=mydb;Username=user;Password=...";
-        _pgConnectionStringTextBox.TextChanged += (_, _) => UpdateConnectionStringPreview();
-        layout.Controls.Add(pgLabel, 0, 3);
-        layout.Controls.Add(_pgConnectionStringTextBox, 1, 3);
+        _serverLabel.Text = "Connection string:";
+        _serverLabel.AutoSize = true;
+        _serverLabel.Dock = DockStyle.Fill;
+        _serverLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+        _serverConnectionStringTextBox.Text = current is not null && current.Provider != NextormConnectionConfig.SqliteProvider ? current.ConnectionString : string.Empty;
+        _serverConnectionStringTextBox.Dock = DockStyle.Fill;
+        _serverConnectionStringTextBox.TextChanged += (_, _) => UpdateConnectionStringPreview();
+        layout.Controls.Add(_serverLabel, 0, 3);
+        layout.Controls.Add(_serverConnectionStringTextBox, 1, 3);
 
-        var schemaLabel = new Label { Text = "Schema:", AutoSize = true, Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
-        _pgSchemaTextBox.Text = current is { IsPostgres: true } ? current.PostgresSchema : NextormConnectionConfig.DefaultPostgresSchema;
-        _pgSchemaTextBox.Dock = DockStyle.Fill;
-        _pgSchemaTextBox.TextChanged += (_, _) => UpdateConnectionStringPreview();
-        layout.Controls.Add(schemaLabel, 0, 4);
-        layout.Controls.Add(_pgSchemaTextBox, 1, 4);
+        _schemaLabel.Text = "Schema:";
+        _schemaLabel.AutoSize = true;
+        _schemaLabel.Dock = DockStyle.Fill;
+        _schemaLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+        _schemaTextBox.Text = current is { Provider: NextormConnectionConfig.PostgresProvider or NextormConnectionConfig.SqlServerProvider }
+            ? current.Schema
+            : DefaultSchemaForIndex(_providerComboBox.SelectedIndex);
+        _schemaTextBox.Dock = DockStyle.Fill;
+        _schemaTextBox.TextChanged += (_, _) => UpdateConnectionStringPreview();
+        layout.Controls.Add(_schemaLabel, 0, 4);
+        layout.Controls.Add(_schemaTextBox, 1, 4);
 
         var previewLabel = new Label { Text = "Connection string:", AutoSize = true, Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
         _connectionStringTextBox.Dock = DockStyle.Fill;
@@ -134,15 +145,21 @@ internal sealed class NextormConnectionDialog : Form
         OnProviderChanged();
     }
 
-    internal bool IsPostgresSelected => _providerComboBox.SelectedIndex == 1;
+    private int SelectedProviderIndex => _providerComboBox.SelectedIndex;
+
+    internal bool IsServerSelected => SelectedProviderIndex != 0;
+
+    private bool IsSchemaSelected => SelectedProviderIndex is 1 or 2;
+
+    private string SelectedDisplayName => DisplayNameForIndex(SelectedProviderIndex);
 
     internal string DatabaseFile => _fileTextBox.Text.Trim();
 
-    internal string PostgresConnectionString => _pgConnectionStringTextBox.Text.Trim();
+    internal string ServerConnectionString => _serverConnectionStringTextBox.Text.Trim();
 
-    internal string PostgresSchema => string.IsNullOrWhiteSpace(_pgSchemaTextBox.Text)
-        ? NextormConnectionConfig.DefaultPostgresSchema
-        : _pgSchemaTextBox.Text.Trim();
+    internal string Schema => string.IsNullOrWhiteSpace(_schemaTextBox.Text)
+        ? DefaultSchemaForIndex(SelectedProviderIndex)
+        : _schemaTextBox.Text.Trim();
 
     /// <summary>The access mode selected in the dialog (SQLite only).</summary>
     internal SqliteOpenMode SelectedMode => _modeComboBox.SelectedIndex switch
@@ -153,17 +170,61 @@ internal sealed class NextormConnectionDialog : Form
     };
 
     /// <summary>The configuration exactly as chosen in the dialog (mode/schema and opt-in preserved).</summary>
-    internal NextormConnectionConfig Config => IsPostgresSelected
-        ? NextormConnectionConfig.ForPostgres(PostgresConnectionString, PostgresSchema, _showParameterValuesCheckBox.Checked)
-        : NextormConnectionConfig.ForPath(DatabaseFile, SelectedMode, _showParameterValuesCheckBox.Checked);
+    internal NextormConnectionConfig Config => SelectedProviderIndex switch
+    {
+        1 => NextormConnectionConfig.ForPostgres(ServerConnectionString, Schema, _showParameterValuesCheckBox.Checked),
+        2 => NextormConnectionConfig.ForSqlServer(ServerConnectionString, Schema, _showParameterValuesCheckBox.Checked),
+        3 => NextormConnectionConfig.ForMySql(ServerConnectionString, _showParameterValuesCheckBox.Checked),
+        4 => NextormConnectionConfig.ForMariaDb(ServerConnectionString, _showParameterValuesCheckBox.Checked),
+        5 => NextormConnectionConfig.ForClickHouse(ServerConnectionString, _showParameterValuesCheckBox.Checked),
+        _ => NextormConnectionConfig.ForPath(DatabaseFile, SelectedMode, _showParameterValuesCheckBox.Checked),
+    };
+
+    private static int ProviderIndexFor(NextormConnectionConfig? current) => current?.Provider switch
+    {
+        NextormConnectionConfig.PostgresProvider => 1,
+        NextormConnectionConfig.SqlServerProvider => 2,
+        NextormConnectionConfig.MySqlProvider => 3,
+        NextormConnectionConfig.MariaDbProvider => 4,
+        NextormConnectionConfig.ClickHouseProvider => 5,
+        _ => 0,
+    };
+
+    private static string DisplayNameForIndex(int index) => index switch
+    {
+        1 => "PostgreSQL",
+        2 => "SQL Server",
+        3 => "MySQL",
+        4 => "MariaDB",
+        5 => "ClickHouse",
+        _ => "SQLite",
+    };
+
+    private static string PlaceholderForIndex(int index) => index switch
+    {
+        1 => "Host=localhost;Port=5432;Database=mydb;Username=user;Password=...",
+        2 => "Server=localhost;Database=mydb;User Id=sa;Password=...;TrustServerCertificate=True",
+        3 or 4 => "Server=localhost;Database=mydb;User ID=user;Password=...",
+        5 => "Host=localhost;Port=8123;Database=default;Username=default;Password=...",
+        _ => string.Empty,
+    };
+
+    private static string DefaultSchemaForIndex(int index) => index switch
+    {
+        2 => NextormConnectionConfig.DefaultSqlServerSchema,
+        _ => NextormConnectionConfig.DefaultPostgresSchema,
+    };
 
     private void OnProviderChanged()
     {
-        _fileTextBox.Enabled = !IsPostgresSelected;
-        _browseButton.Enabled = !IsPostgresSelected;
-        _modeComboBox.Enabled = !IsPostgresSelected;
-        _pgConnectionStringTextBox.Enabled = IsPostgresSelected;
-        _pgSchemaTextBox.Enabled = IsPostgresSelected;
+        _fileTextBox.Enabled = !IsServerSelected;
+        _browseButton.Enabled = !IsServerSelected;
+        _modeComboBox.Enabled = !IsServerSelected;
+        _serverConnectionStringTextBox.Enabled = IsServerSelected;
+        _serverConnectionStringTextBox.PlaceholderText = PlaceholderForIndex(SelectedProviderIndex);
+        _serverLabel.Text = $"{SelectedDisplayName} connection string:";
+        _schemaLabel.Visible = IsSchemaSelected;
+        _schemaTextBox.Visible = IsSchemaSelected;
         UpdateConnectionStringPreview();
     }
 
@@ -180,13 +241,13 @@ internal sealed class NextormConnectionDialog : Form
 
     private void OnTestConnection(object? sender, EventArgs e)
     {
-        if (IsPostgresSelected && string.IsNullOrWhiteSpace(PostgresConnectionString))
+        if (IsServerSelected && string.IsNullOrWhiteSpace(ServerConnectionString))
         {
-            MessageBox.Show(this, "Enter a PostgreSQL connection string first.", "Nextorm connection", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, $"Enter a {SelectedDisplayName} connection string first.", "Nextorm connection", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
-        if (!IsPostgresSelected && string.IsNullOrWhiteSpace(DatabaseFile))
+        if (!IsServerSelected && string.IsNullOrWhiteSpace(DatabaseFile))
         {
             MessageBox.Show(this, "Choose a SQLite database file first.", "Nextorm connection", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
@@ -212,7 +273,7 @@ internal sealed class NextormConnectionDialog : Form
         MessageBox.Show(
             this,
             succeeded
-                ? IsPostgresSelected
+                ? IsServerSelected
                     ? "Connection succeeded."
                     : $"Connection succeeded: opened '{DatabaseFile}'."
                 : $"Connection failed: {summary}. Check the connection settings, then try again.",
@@ -223,11 +284,11 @@ internal sealed class NextormConnectionDialog : Form
 
     private void OnOk(object? sender, EventArgs e)
     {
-        if (IsPostgresSelected)
+        if (IsServerSelected)
         {
-            if (string.IsNullOrWhiteSpace(PostgresConnectionString))
+            if (string.IsNullOrWhiteSpace(ServerConnectionString))
             {
-                MessageBox.Show(this, "Enter a PostgreSQL connection string first.", "Nextorm connection", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, $"Enter a {SelectedDisplayName} connection string first.", "Nextorm connection", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 DialogResult = DialogResult.None;
                 return;
             }
@@ -280,9 +341,9 @@ internal sealed class NextormConnectionDialog : Form
 
     private void UpdateConnectionStringPreview()
     {
-        if (IsPostgresSelected)
+        if (IsServerSelected)
         {
-            if (string.IsNullOrWhiteSpace(PostgresConnectionString))
+            if (string.IsNullOrWhiteSpace(ServerConnectionString))
             {
                 _connectionStringTextBox.Text = string.Empty;
                 return;
@@ -294,7 +355,7 @@ internal sealed class NextormConnectionDialog : Form
             }
             catch (ArgumentException)
             {
-                _connectionStringTextBox.Text = PostgresConnectionString;
+                _connectionStringTextBox.Text = ServerConnectionString;
             }
 
             return;

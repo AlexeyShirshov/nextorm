@@ -24,7 +24,22 @@ internal static class DynamicContextSourceGenerator
     /// <param name="nameSpace">The namespace to declare.</param>
     /// <param name="postgres">Whether the generated context opens PostgreSQL (true) or SQLite (false).</param>
     internal static string Generate(IReadOnlyList<SqliteTableModel> tables, string nameSpace, bool postgres)
+        => Generate(tables, nameSpace, postgres ? NextormConnectionConfig.PostgresProvider : NextormConnectionConfig.SqliteProvider);
+
+    /// <summary>
+    /// Generates the full source file for the given tables and provider. The generated
+    /// context opens its database through the provider's shared context factory
+    /// (<c>NextormSqliteContextFactory</c>, <c>NextormPostgresContextFactory</c>,
+    /// <c>NextormSqlServerContextFactory</c>, <c>NextormMySqlContextFactory</c>,
+    /// <c>NextormMariaDbContextFactory</c> or <c>NextormClickHouseContextFactory</c>), so
+    /// dynamic and static modes open the configured database the same way.
+    /// </summary>
+    /// <param name="tables">The tables to map.</param>
+    /// <param name="nameSpace">The namespace to declare.</param>
+    /// <param name="provider">The provider short name (see <see cref="FactoryNameFor"/>).</param>
+    internal static string Generate(IReadOnlyList<SqliteTableModel> tables, string nameSpace, string provider)
     {
+        var factoryName = FactoryNameFor(provider);
         var sb = new StringBuilder();
         sb.AppendLine("#nullable enable");
         sb.AppendLine("using System;");
@@ -68,9 +83,7 @@ internal static class DynamicContextSourceGenerator
         sb.AppendLine();
         sb.AppendLine("    public NextormDynamicContext(string connectionString)");
         sb.AppendLine("    {");
-        sb.AppendLine(postgres
-            ? "        _db = NextormPostgresContextFactory.Create(connectionString);"
-            : "        _db = NextormSqliteContextFactory.Create(connectionString);");
+        sb.AppendLine($"        _db = {factoryName}.Create(connectionString);");
         sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine("    public IDataContext Db => _db;");
@@ -86,6 +99,23 @@ internal static class DynamicContextSourceGenerator
         return sb.ToString();
     }
 
+    /// <summary>The shared context-factory class the generated context uses for a provider.</summary>
+    /// <param name="provider">The provider short name.</param>
+    /// <returns>The factory class name in the <c>NextORM.LINQPad</c> namespace.</returns>
+    /// <exception cref="ArgumentException">The provider is not one of the six supported providers.</exception>
+    internal static string FactoryNameFor(string provider) => provider switch
+    {
+        NextormConnectionConfig.SqliteProvider => "NextormSqliteContextFactory",
+        NextormConnectionConfig.PostgresProvider => "NextormPostgresContextFactory",
+        NextormConnectionConfig.SqlServerProvider => "NextormSqlServerContextFactory",
+        NextormConnectionConfig.MySqlProvider => "NextormMySqlContextFactory",
+        NextormConnectionConfig.MariaDbProvider => "NextormMariaDbContextFactory",
+        NextormConnectionConfig.ClickHouseProvider => "NextormClickHouseContextFactory",
+        _ => throw new ArgumentException(
+            $"Nextorm LINQPad driver: provider '{provider}' is not supported; only {NextormConnectionConfig.SupportedProvidersText} are supported.",
+            nameof(provider)),
+    };
+
     /// <summary>The entity interface name for a table (<c>customers</c> becomes <c>ICustomer</c>).</summary>
     internal static string EntityInterfaceName(string tableName) => "I" + Singularize(PascalCase(tableName));
 
@@ -97,10 +127,25 @@ internal static class DynamicContextSourceGenerator
 
     private static string ClrType(SqliteColumnModel column)
     {
-        var declared = column.DeclaredType.ToUpperInvariant();
+        var declared = column.DeclaredType.ToUpperInvariant().Trim();
         var nullable = !column.NotNull && column.PrimaryKeyOrdinal == 0;
         string baseType;
-        if (declared.Contains("INT", StringComparison.Ordinal))
+        if (string.Equals(declared, "BIT", StringComparison.Ordinal)
+            || declared.StartsWith("BIT(", StringComparison.Ordinal)
+            || string.Equals(declared, "TINYINT(1)", StringComparison.Ordinal))
+            baseType = "bool";
+        else if (declared.Contains("UINT64", StringComparison.Ordinal))
+            // ClickHouse UInt64 must stay ulong: the driver materializes UInt64 values,
+            // and a long property fails the cast (checked before the INT rule below,
+            // which "UINT64" would otherwise match).
+            baseType = "ulong";
+        else if (declared.Contains("UINT32", StringComparison.Ordinal))
+            baseType = "uint";
+        else if (declared.Contains("UINT16", StringComparison.Ordinal))
+            baseType = "ushort";
+        else if (declared.Contains("UINT8", StringComparison.Ordinal))
+            baseType = "byte";
+        else if (declared.Contains("INT", StringComparison.Ordinal))
             baseType = "long";
         else if (declared.Contains("BOOL", StringComparison.Ordinal))
             baseType = "bool";
@@ -114,14 +159,18 @@ internal static class DynamicContextSourceGenerator
             baseType = "decimal";
         else if (declared.Contains("DATETIME", StringComparison.Ordinal)
             || declared.Contains("TIMESTAMP", StringComparison.Ordinal)
-            || string.Equals(declared, "DATE", StringComparison.Ordinal)
+            || declared.StartsWith("DATE", StringComparison.Ordinal)
             || string.Equals(declared, "TIME", StringComparison.Ordinal)
             || declared.Contains("TIME WITHOUT TIME ZONE", StringComparison.Ordinal)
             || declared.Contains("TIME WITH TIME ZONE", StringComparison.Ordinal))
             baseType = "DateTime";
-        else if (declared.Contains("UUID", StringComparison.Ordinal))
+        else if (declared.Contains("UUID", StringComparison.Ordinal)
+            || string.Equals(declared, "UNIQUEIDENTIFIER", StringComparison.Ordinal))
             baseType = "Guid";
-        else if (declared.Contains("BLOB", StringComparison.Ordinal) || declared.Contains("BYTEA", StringComparison.Ordinal))
+        else if (declared.Contains("BLOB", StringComparison.Ordinal)
+            || declared.Contains("BYTEA", StringComparison.Ordinal)
+            || declared.Contains("BINARY", StringComparison.Ordinal)
+            || declared.Contains("VARBINARY", StringComparison.Ordinal))
             baseType = "byte[]";
         else
             baseType = "string";

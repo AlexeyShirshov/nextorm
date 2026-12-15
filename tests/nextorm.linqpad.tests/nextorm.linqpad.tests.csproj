@@ -28,7 +28,15 @@
     <ProjectReference Include="..\..\src\nextorm.core\nextorm.core.csproj" />
     <ProjectReference Include="..\..\src\nextorm.sqlite\nextorm.sqlite.csproj" />
     <ProjectReference Include="..\..\src\nextorm.postgres\nextorm.postgres.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.sqlserver\nextorm.sqlserver.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.mysql\nextorm.mysql.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.mariadb\nextorm.mariadb.csproj" />
+    <ProjectReference Include="..\..\src\nextorm.clickhouse\nextorm.clickhouse.csproj" />
     <ProjectReference Include="..\..\src\nextorm.linqpad\nextorm.linqpad.csproj" />
+    <!-- Runtime reference (not analyzer-only): the live dynamic-mode tests load the Nextorm
+         generators by reflection and run them over the runtime-compiled dynamic context,
+         mirroring the LINQPad host compilation pipeline. -->
+    <ProjectReference Include="..\..\src\nextorm.core.sourcegenerator\nextorm.core.sourcegenerator.csproj" />
   </ItemGroup>
 
 </Project>
