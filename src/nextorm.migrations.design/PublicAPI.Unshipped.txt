@@ -1,5 +1,16 @@
 #nullable enable
 NextORM.Core.IMigrationDesignTimeFactory
+NextORM.Core.MigrationBucketMode
+NextORM.Core.MigrationBucketMode.MixedUpgrade = 2 -> NextORM.Core.MigrationBucketMode
+NextORM.Core.MigrationBucketMode.SharedInitial = 1 -> NextORM.Core.MigrationBucketMode
+NextORM.Core.MigrationBucketMode.Variant = 0 -> NextORM.Core.MigrationBucketMode
+NextORM.Core.MigrationBucketSettings
+NextORM.Core.MigrationBucketSettings.BucketId.get -> int
+NextORM.Core.MigrationBucketSettings.GlobalMigrationDirectory.get -> string?
+NextORM.Core.MigrationBucketSettings.MigrationBucketSettings(NextORM.Core.MigrationBucketMode mode, int bucketId, string? globalMigrationDirectory = null) -> void
+NextORM.Core.MigrationBucketSettings.Mode.get -> NextORM.Core.MigrationBucketMode
+NextORM.Core.MigrationToolSettings.Bucket.get -> NextORM.Core.MigrationBucketSettings?
+NextORM.Core.MigrationToolSettings.Bucket.init -> void
 NextORM.Core.IMigrationDesignTimeFactory.CreateMigrationDesignTime() -> NextORM.Core.MigrationDesignTime!
 NextORM.Core.MigrationModels
 NextORM.Core.MigrationDesignTime

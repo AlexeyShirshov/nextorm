@@ -11,7 +11,11 @@ and how generation fits together with goose.
 
 Find the diagnostic you get in the table. Each row links to the manual procedure for that change.
 Every procedure repeats the same snapshot discipline: write the manual SQL under the next version,
-bring the data in line, then resync the snapshot so the next generation returns `null`.
+bring the data in line, then write the matching target snapshot with `nextorm-migrate --snapshot-only`
+(or the provider `*MigrationHistory.GenerateSnapshotOnly` API) so the next generation returns
+`null`. The snapshot records the **intended target schema** from your models and mapping options;
+it does not prove that the manual SQL matches it or that the migration was applied. Review both the
+manual SQL and the target snapshot before deploying.
 
 | Generator refuses or needs an explicit mode | Manual route |
 |---|---|
@@ -20,7 +24,7 @@ bring the data in line, then resync the snapshot so the next generation returns 
 | Making a nullable column `NOT NULL` | [Fill `NULL` values first](#make-an-existing-postgresql-text-column-not-null) |
 | Renaming a column looks like drop + add | [Edit the generated SQL to `RENAME`](#review-an-ambiguous-column-rename) |
 | Adding a foreign key to an existing column | [Rebuild, or opt in explicitly](#add-a-foreign-key-to-an-existing-sqlite-column) |
-| Bucket (sharded) model | [Generate for a variant or a shared Initial](#generate-a-migration-for-one-postgresql-bucket) |
+| Bucket (sharded) model | [Sharded migrations with the nextorm-migrate tool](#sharded-migrations-with-the-nextorm-migrate-tool) |
 
 On this page, pass model types explicitly, as in the basic workflow: supply the same
 `DataContextBuilder` mapping options your application uses, because the provider resolves table and
@@ -28,7 +32,156 @@ column names and converter storage types from that configuration, and pass the f
 the migration set. Keep both history directories for the same set: generation reads local history,
 not the database. If the effective schema is unchanged, the generator returns `null` without
 rewriting history; otherwise save the returned goose SQL and snapshot as a matching pair.
+
+## Sharded migrations with the nextorm-migrate tool
+
+Use the `nextorm-migrate` dotnet tool for sharded models in all three modes: one bucket variant,
+one shared Initial across buckets, or a mixed global/bucket additive upgrade. No console program or
+direct provider generator call is needed. The factory returns the same `ShardTopology` your
+application uses and selects the mode with `MigrationToolSettings.Bucket` (or the CLI flags).
+Common tool options, exit codes and the full option table are in
+[Schema migrations from C# models](index.md#sharded-bucket-migrations).
+
+| Mode | Factory `MigrationBucketSettings` | CLI | Models |
+|---|---|---|---|
+| Single-bucket variant | `new MigrationBucketSettings(MigrationBucketMode.Variant, 52)` | `--bucket 52` or `--bucket 52 --bucket-mode variant` | one bucket-local model set |
+| Shared initial | `new MigrationBucketSettings(MigrationBucketMode.SharedInitial, 52)` | `--bucket 52 --bucket-mode shared-initial` | exactly one bucket-local model |
+| Mixed global + bucket upgrade | `new MigrationBucketSettings(MigrationBucketMode.MixedUpgrade, 52, "migrations/ledger-global")` | `--bucket 52 --bucket-mode mixed-upgrade --global-migration-directory migrations/ledger-global` | exactly two models, in order `[globalModel, bucketModel]` |
+
+Complete factory example (switch the mode and model list for the other two modes):
+
+```csharp
+using NextORM.Core;
+using NextORM.Postgres;
+
+public sealed class LedgerMigrationsDesignTime : IMigrationDesignTimeFactory
+{
+    public MigrationDesignTime CreateMigrationDesignTime() => new(
+        CreateOptions(),
+        [typeof(LedgerEntry)],
+        new MigrationToolSettings(
+            MigrationProviderKind.Postgres, "migrations/ledger", "snapshots/ledger")
+        {
+            Bucket = new MigrationBucketSettings(MigrationBucketMode.SharedInitial, 52),
+        });
+
+    private static DataContextBuilder CreateOptions()
+    {
+        var topology = new ShardTopology(128, BucketPlacementMode.SchemaPerBucket);
+        topology.AddShard("west", "Host=west;Database=ledger"); // use your application connection strings
+        return new DataContextBuilder().UsePostgres().UseSharding(topology);
+    }
+}
+```
+
+For mixed-upgrade the same factory returns `[typeof(GlobalCategory), typeof(LedgerEntry)]` and
+sets `Bucket = new MigrationBucketSettings(MigrationBucketMode.MixedUpgrade, 52, "migrations/ledger-global")`;
+for a single-bucket variant it returns `[typeof(LedgerEntry)]` with
+`MigrationBucketMode.Variant, 52`. Use the provider package and `MigrationProviderKind` matching
+your database; on SQLite configure `BucketPlacementMode.TableSuffix`.
+
+CLI examples:
+
+```shell
+nextorm-migrate --assembly path/to/YourApp.dll --bucket 52
+nextorm-migrate --assembly path/to/YourApp.dll --bucket 52 --bucket-mode shared-initial
+nextorm-migrate --assembly path/to/YourApp.dll --bucket 52 --bucket-mode mixed-upgrade \
+  --global-migration-directory migrations/ledger-global
+```
+
+The generator stays offline: it does not connect to a database, provision buckets, execute SQL or
+change goose journals. Factory settings and CLI flags may be used in either configuration route;
+matching values are accepted and conflicting values fail with exit code 1 without writing files.
+An invalid or missing bucket ID, a global directory outside mixed-upgrade mode, wrong model counts
+or `RemoveObjects` with shared-initial or mixed-upgrade also fails with exit code 1 and writes
+nothing; no refusal silently switches modes.
+
+### Deterministic artifacts, versions and combinations
+
+- **Variant:** `00001_initial.sql` + `00001_initial.snapshot.json`, then
+  `NNNNN_migration.sql` + `NNNNN_migration.snapshot.json`; the SQL targets the concrete bucket
+  (`bucket_<id>` schema/database or `<table>_<id>` on SQLite). Re-running the unchanged model prints
+  `No schema changes`, exits 0 and rewrites nothing.
+- **Shared initial:** one `00001_initial.sql` (provider template with `-- +goose envsub on`) and one
+  `00001_initial.snapshot.json` storing the template (`bucket_${BUCKET}` or SQLite table-suffix
+  template), not a concrete bucket. Re-running the unchanged model for any bucket prints
+  `No schema changes`, exits 0 and rewrites nothing; a changed model after Initial fails with exit
+  code 1 and writes nothing. Shared Initial supports only the Initial script, without Down or later
+  migrations, and refuses a baseline snapshot.
+- **Mixed upgrade:** version `previousVersion + 1` writes `NNNNN_mixed.sql` in the global migration
+  directory and in the bucket migration directory plus one `NNNNN_mixed.snapshot.json` in the
+  snapshot directory. Both global and bucket models need additive changes; existing shared history
+  must pair every SQL with its snapshot (no baseline or orphans). Missing history, mapping
+  conflicts, a history mismatch or a change in only one scope fails with exit code 1 and leaves the
+  existing tree byte-identical. Re-running the unchanged model with both scopes unchanged prints
+  `No schema changes`, exits 0 and leaves the existing tree byte-identical.
+- **`--dry-run`** evaluates the selected sharded mode with the same validation and exits `2` when
+  pending, `0` for an unchanged variant, shared-initial or mixed-upgrade model and `1` on error; it
+  creates no output directories or files, including the global directory.
+- **`--snapshot-only`** is supported only in variant mode: empty migration and snapshot directories
+  write `00000_baseline.snapshot.json`; existing history writes `<sql-stem>.snapshot.json` for the
+  unique unpaired top SQL migration. Combined with `--dry-run` it evaluates the snapshot without
+  writing (`2` pending, `1` error). Shared-initial and mixed-upgrade refuse `--snapshot-only` and
+  `--snapshot-only --dry-run` with exit 1 before writing; `--version` is not supported in sharded
+  bucket modes.
+
+### Supported layouts, restrictions and applying SQL
+
+| Provider | Supported bucket layout | Global scope |
+|---|---|---|
+| PostgreSQL | schema `bucket_<id>` (`SchemaPerBucket`) | connection schema (`public`) |
+| SQL Server | schema `bucket_<id>` (`SchemaPerBucket`) | `dbo` |
+| MySQL | database `bucket_<id>` (`SchemaPerBucket`) | connection database |
+| MariaDB | database `bucket_<id>` (`SchemaPerBucket`); own snapshot tag | connection database |
+| ClickHouse | database `bucket_<id>` (`SchemaPerBucket`) | connection database |
+| SQLite | table suffix `<table>_<id>` in `main` (`TableSuffix`) | `main` |
+
+Unsupported combinations are refused without artifacts: SQLite `BucketPlacementMode.SchemaPerBucket`
+is refused in all three modes (use `TableSuffix`); `RemoveObjects` is refused with shared-initial
+and mixed-upgrade; ClickHouse has no physical foreign keys in any mode. The sharded generator does
+not add foreign keys and the cross-shard restriction is preserved: a foreign key whose dependent
+and principal tables land in different bucket databases is refused before any artifact is created
+(MySQL/MariaDB cannot cross databases; PostgreSQL/SQL Server refuse different shard databases,
+while two schemas on one shard database remain valid). Do not add cross-shard keys manually.
+Explicit foreign-key opt-ins and empty-table generation remain custom generator API workflows.
+
+Provision every bucket schema/database/table beforehand and select the target connection yourself;
+the tool writes files only. Apply the generated SQL with goose:
+
+- **Variant:** keep one migration and snapshot directory pair per bucket; apply that bucket's SQL
+  to its provisioned schema/database with goose and a dedicated goose journal (`-table`) per
+  bucket. On SQLite apply the table-suffix SQL to the database file that holds the suffixed tables.
+- **Shared Initial:** keep the shared templated SQL in one migration directory and the snapshot once
+  in the snapshot directory. Validate `BUCKET` as a canonical nonnegative 32-bit integer
+  immediately before each goose invocation (`envsub` interpolates raw text, not a SQL parameter),
+  and give every bucket its own goose journal over the same migration directory:
+
+```bash
+bucket=${BUCKET-}
+if [[ ! $bucket =~ ^(0|[123456789][0123456789]{0,9})$ ]] ||
+   (( 10#$bucket > 2147483647 )); then
+    printf '%s\n' 'BUCKET must be a canonical nonnegative 32-bit integer' >&2
+    exit 2
+fi
+BUCKET="$bucket" goose -dir "$migration_dir" -table "goose_bucket_${bucket}" up
+```
+
+- **Mixed upgrade:** keep the global SQL in its own global migration directory and the bucket SQL
+  in the bucket migration directory; save the shared target snapshot once in the snapshot
+  directory. Apply the global script once with a dedicated global journal, then apply the bucket
+  script to each provisioned bucket with the validated `BUCKET` and per-bucket journals. Never
+  point one goose journal at both directories.
+
+### Custom generator API
+
+The provider API sections below document direct `*MigrationHistory` entry points for custom
+generator programs; they are separate from the tool workflow above and are not needed when you use
+`nextorm-migrate`.
+
 ## Generate a migration for one PostgreSQL bucket
+
+**Custom generator API.** This direct provider call is for a custom generator program; for normal
+tool use, configure the sharded workflow above instead.
 
 For a `SchemaPerBucket` mapping, call `GenerateForVariant` with the explicit bucket variant and
 models belonging to that migration set. Use the same variant and history for initial and later migrations.
@@ -115,7 +268,7 @@ After the backfill, verify that the column contains no `NULL` values. Prevent wr
    ```
 
 2. Apply the file with goose against the same database and migration history. Verify that the column is still `text` and no longer accepts `NULL`. This migration does not repeat the backfill.
-3. Update the model mapping to make the column required. Generate an initial snapshot from the complete updated mapping in empty SQL and snapshot directories, using the same PostgreSQL mapping options. Save only that snapshot in the original snapshot directory, with the same version as the manual schema migration. Do not apply or add the temporary initial SQL to the existing history, and do not replace older snapshots.
+3. Update the model mapping to make the column required. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `PostgresMigrationHistory.GenerateSnapshotOnly` with the same PostgreSQL mapping options) to write the target snapshot for the unpaired manual SQL migration. The manual SQL and earlier snapshots stay unchanged; no temporary Initial SQL is generated. Review the manual SQL and target snapshot before deploying.
 4. Generate against the original directories with the aligned model to confirm that no migration is returned. Keep both manual SQL files in history. A subsequent supported additive change uses the next version and retains the `NOT NULL` constraint.
 
 ## Add a required column to a populated PostgreSQL table
@@ -132,7 +285,7 @@ For an ordinary, non-sharded table, use a manual migration when adding a require
    ```
 
 2. Apply the file with goose against the same database and history. Verify that the existing rows and their previous values remain, and that each row now has `reorder_level = 10`. The column is `integer NOT NULL` and has no server default. Supply a value on future inserts.
-3. Add the required column to the model mapping. Generate an initial snapshot from the complete updated mapping in empty SQL and snapshot directories with the same PostgreSQL options. Copy only that snapshot into the original snapshot directory under the manual migration's version. Keep the earlier SQL files and snapshots; don't apply the temporary initial SQL.
+3. Add the required column to the model mapping. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `PostgresMigrationHistory.GenerateSnapshotOnly` with the same PostgreSQL options) to write the target snapshot under the manual SQL migration's file stem. Keep the earlier SQL files and snapshots untouched; no temporary Initial SQL is generated.
 4. Generate from the original directories with the aligned model. Expect no migration. The next supported additive change uses the next version without adding or filling `reorder_level` again.
 
 ## Convert an existing ClickHouse String column to Int32
@@ -160,7 +313,7 @@ Use a manual goose migration to add a non-key `Int32` column to an ordinary, non
    ```
 
 2. Apply the file with goose. Verify that `reorder_level` is `Int32`, not `Nullable(Int32)`, has no declared default, and contains `10` in every existing row. Compare the row count, original values, and remaining schema with their pre-migration state. Supply the column explicitly in later inserts: omitting it can still use the type's implicit value (`0`), not `10`.
-3. Map `reorder_level` as a required column. Run `ClickHouseMigrationHistory.Generate` with the full updated mapping and the same ClickHouse options in empty SQL and snapshot directories. Copy only the generated snapshot into the original snapshot directory at the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL.
+3. Map `reorder_level` as a required column. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `ClickHouseMigrationHistory.GenerateSnapshotOnly` with the full updated mapping and the same ClickHouse options) to write the target snapshot under the manual migration's file stem. Keep the earlier files untouched; no temporary Initial SQL is generated.
 4. Run generation against the original history with the aligned mapping. Verify that it returns no migration. The next supported additive change should keep the column and its values without recreating it or repeating the backfill.
 
 ## Convert an existing SQL Server nvarchar(max) column to int
@@ -189,7 +342,7 @@ For an ordinary, non-sharded table, use a manual goose migration. NextORM doesn'
    ```
 
 2. Apply the file to the same database with goose. Verify that `reorder_level` is `int NOT NULL`, contains `10` in all existing rows, and has no permanent `DEFAULT`. Verify that the original values and manual foreign key remain intact. Supply a value explicitly in subsequent inserts.
-3. Map `reorder_level` as a required column. Run `SqlServerMigrationHistory.Generate` with the full updated mapping and the same SQL Server options in empty SQL and snapshot directories. Copy only the resulting snapshot to the original snapshot directory under the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL. A foreign key created only in manual SQL remains outside generator management.
+3. Map `reorder_level` as a required column. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `SqlServerMigrationHistory.GenerateSnapshotOnly` with the full updated mapping and the same SQL Server options) to write the target snapshot under the manual migration's file stem. Keep the earlier files untouched; no temporary Initial SQL is generated. A foreign key created only in manual SQL remains outside generator management.
 4. Run generation against the original history with the aligned mapping. It should produce no migration. The next supported additive change continues the history without recreating the column or manual foreign key or repeating the backfill.
 
 ## Add a required column to a populated MySQL table
@@ -209,7 +362,7 @@ Back up the database and pause writes to `stock` until the migration finishes. M
    ```
 
 2. Apply the file with goose to the same database. Verify that all existing rows have `reorder_level = 10`, their previous values and any existing manual foreign key remain intact, and the column has no server default. Supply a value on future inserts.
-3. Map `reorder_level` as a required column. Use `MySqlMigrationHistory.Generate` with the complete updated mapping and the same MySQL options in empty SQL and snapshot directories. Copy only the resulting snapshot to the original snapshot directory under the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL. A foreign key created only in manual SQL stays outside generator management.
+3. Map `reorder_level` as a required column. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `MySqlMigrationHistory.GenerateSnapshotOnly` with the complete updated mapping and the same MySQL options) to write the target snapshot under the manual migration's file stem. Keep the earlier files untouched; no temporary Initial SQL is generated. A foreign key created only in manual SQL stays outside generator management.
 4. Generate against the original history with the aligned mapping. Expect no migration. The next supported additive change uses the next version without recreating the column or manual foreign key or repeating the backfill.
 
 ## Add a required column to a populated MariaDB table
@@ -229,7 +382,7 @@ Back up the database and pause writes to `stock` until the migration finishes. M
    ```
 
 2. Apply the file with goose to the same database. Verify that all existing rows have `reorder_level = 10`, their previous values and any existing manual foreign key remain intact, and the column has no server default. Supply a value on future inserts.
-3. Map `reorder_level` as a required column. Use `MariaDbMigrationHistory.Generate` with the complete updated mapping and the same MariaDB options in empty SQL and snapshot directories. Copy only the resulting snapshot to the original snapshot directory under the manual migration's version. Keep the earlier files and don't apply the temporary Initial SQL. A foreign key created only in manual SQL stays outside generator management.
+3. Map `reorder_level` as a required column. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `MariaDbMigrationHistory.GenerateSnapshotOnly` with the complete updated mapping and the same MariaDB options) to write the target snapshot under the manual migration's file stem. Keep the earlier files untouched; no temporary Initial SQL is generated. A foreign key created only in manual SQL stays outside generator management.
 4. Generate against the original history with the aligned mapping. Expect no migration. The next supported additive change uses the next version without recreating the column or manual foreign key or repeating the backfill.
 
 ## Convert an existing MySQL or MariaDB TEXT column to INT
@@ -277,8 +430,8 @@ Before migrating, back up the database and check that every non-null child key m
    ```
 
 2. Apply the manual file with goose against the same database and history. Verify the copied rows, the foreign key metadata, and that `PRAGMA foreign_key_check` returns no rows.
-3. Use `SqliteMigrationHistory.GenerateWithForeignKey` with the full mapping and `new SqliteMigrationForeignKey("fk_owner", "child", "OwnerId", "parent", "Id")` in empty SQL and snapshot directories. Save only the resulting snapshot in the original snapshot directory at the manual migration’s version. Keep the previous versions and do not apply the temporary Initial SQL.
-4. Generate again with the same FK configuration against the original history. The unchanged mapping should produce no migration. Keep the FK configuration for the next supported additive change so the new snapshot retains the relationship.
+3. With the full updated mapping and `new SqliteMigrationForeignKey("fk_owner", "child", "OwnerId", "parent", "Id")`, call `SqliteMigrationHistory.GenerateSnapshotOnlyWithForeignKey(options, migrationDirectory, snapshotDirectory, key, models)` and save the returned snapshot under the manual SQL migration's file stem. Review the manual SQL and target snapshot; earlier versions remain unchanged and no temporary Initial SQL is generated.
+4. Generate again against the original history with the unchanged model. The snapshot records the managed foreign key, so generation should produce no migration; later snapshots retain the relationship.
 
 ## Add a required column to a populated SQLite table
 
@@ -303,8 +456,8 @@ Back up the database and prevent concurrent writes. This example assumes no inbo
    ```
 
 2. Apply the migration with goose to the same database. Verify that `Priority` is `INTEGER NOT NULL` without a default, existing rows have the chosen value, and `PRAGMA foreign_key_check` returns no violations. Future inserts must supply the value.
-3. Add the required property to the mapping. Use `SqliteMigrationHistory.GenerateWithForeignKey` with the full updated mapping and the same FK configuration in empty SQL and snapshot directories. Save only the resulting snapshot in the original history under the manual migration's version. Keep all earlier files and don't apply the temporary Initial SQL.
-4. Generate against the original history. The unchanged mapping should produce no migration. Keep the same FK configuration for the next supported additive change so it retains the column and the FK without repeating the backfill.
+3. Add the required property to the mapping. Run `nextorm-migrate --assembly path/to/YourApp.dll --snapshot-only` (or `SqliteMigrationHistory.GenerateSnapshotOnly` with the full updated mapping) to write the target snapshot under the manual migration's file stem. The snapshot retains the managed foreign key from the previous snapshot; keep all earlier files and no temporary Initial SQL is generated.
+4. Generate against the original history. The unchanged mapping should produce no migration. Later snapshots retain the column and the FK without repeating the backfill.
 
 ## Opt in to a PostgreSQL foreign key
 
@@ -399,6 +552,10 @@ and history are left alone. This workflow does not support composite or cross-sh
 other dialects, automatic foreign-key removal or replacement, or complex transitions.
 
 ## Share one PostgreSQL Initial across bucket schemas
+
+**Custom generator API.** The sharded provider API sections from here through "Share one SQLite
+Initial across bucket tables" call `*MigrationHistory` directly for custom generator programs; use
+the `nextorm-migrate` tool workflow above for factory and CLI generation.
 
 For one schema-per-bucket model, call `PostgresMigrationHistory.GenerateBucketInitial(options,
 52, migrationDirectory, snapshotDirectory, typeof(LedgerEntry))`. Save the returned SQL and
@@ -513,10 +670,10 @@ rules as the other providers.
 
 ## Write your own generator program instead
 
-The tool covers ordinary generation. Write your own small console program when you need a
-generator entry point the tool does not expose — explicit foreign-key opt-ins, bucket variants
-and shared bucket Initial migrations, or empty-table generation — or when your pipeline already
-runs a custom generator.
+The tool covers ordinary generation and the three sharded bucket workflows (single-bucket
+variant, shared bucket Initial and mixed global/bucket upgrade). Write your own small console
+program when you need a generator entry point the tool does not expose — explicit foreign-key
+opt-ins or empty-table generation — or when your pipeline already runs a custom generator.
 
 Reference the provider package (here `Nextorm.Postgres`) and call its generator directly. Pass the
 same mapping options your application uses and the complete model list, then write the returned
@@ -554,10 +711,11 @@ Why discover models by hand at all? In your own program you are the tool: if one
 exactly the migration set's models — a dedicated models project, say — scanning it with
 `MigrationModels.Discover` (from the `nextorm.migrations.design` package) saves you maintaining a
 type list that duplicates the assembly contents, and the list cannot drift when models are added.
-That is the whole benefit, and it is narrow: discovery scans only the assemblies you pass,
-includes every annotated type in them, and needs reflection metadata that trimmed applications
-may not preserve. When an assembly mixes several migration sets, or the set is small, pass the
-types explicitly instead — the dotnet tool's factory always does. The
+The discovery scope contract lives in Core `EntityMetadataModels.Discover` and `MigrationModels.Discover`
+delegates to it, so migration discovery and Core metadata initialization agree on the same set. It
+scans only the assemblies you pass and needs reflection metadata that trimmed applications may not
+preserve. When an assembly mixes several migration sets, or the set is small, pass the types
+explicitly instead — the factory example above does. The
 [snippet below](#discover-models-from-an-assembly-optional)
 shows the call.
 
@@ -577,9 +735,30 @@ var next = SqliteMigrationHistory.Generate(
     applicationMappingOptions, migrationDirectory, snapshotDirectory, false, models);
 ```
 
-Discovery includes closed, non-abstract classes and closed interfaces directly marked with
-`[Table]` or `[SqlTable]`, plus any types you list explicitly. It does not scan referenced
-assemblies or include unannotated types. When one assembly contains models from several migration
-sets, pass the types explicitly instead — and prefer an explicit list in trimmed applications,
-where assembly scanning may not see every type. For a complete console program skeleton, see
+`MigrationModels.Discover` delegates to Core `EntityMetadataModels.Discover`, so both return the same
+deduplicated scope: the types you list explicitly plus closed, non-abstract classes and closed
+interfaces in the supplied assemblies directly marked with `[Table]` or `[SqlTable]`. Open generic,
+abstract and unannotated types are skipped, referenced assemblies are not scanned, and discovery
+never reads the metadata cache. An explicitly listed POCO is included without a table attribute or
+registration, while an unannotated type in a scanned assembly never becomes a model automatically.
+The explicit design-time path is unchanged: `MigrationDesignTime(..., IReadOnlyList<Type> models, ...)`
+and a factory returning `CreateMigrationDesignTime()` keep accepting an explicit POCO list.
+
+Core also initializes metadata for the same scope without a query or database connection:
+
+```csharp
+using NextORM.Core;
+
+var metadata = EntityMetadataModels.Initialize(
+    [typeof(Order).Assembly],
+    typeof(ImportLog));
+```
+
+`Initialize` accepts the assembly scope with explicit types, a model-type list, an optional
+`MappingVariant`, or your `DataContextBuilder` (with an optional explicit variant). It resolves each
+selected type through the ordinary metadata paths, preserving existing published mappings (including
+fluent mappings), generated metadata and startup registrations, and publishes the result in the normal
+cache without extending its lifetime. Both discovery and reflective metadata building require
+preserved reflection metadata: in trimmed or Native AOT applications pass an explicit model list
+whose metadata is preserved. For a complete console program skeleton, see
 [Write your own generator program instead](#write-your-own-generator-program-instead).
