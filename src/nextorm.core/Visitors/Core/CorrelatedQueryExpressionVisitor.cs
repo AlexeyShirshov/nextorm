@@ -797,6 +797,12 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
             }
         }
 
+        // Retained at this place (Step 5): the condition delegate Func<sourceType, bool> is built
+        // from a runtime Type and cannot be named statically. An object-parameter Func<object,bool>
+        // variant was counterproven in the Step 5 inner loop (s05-exp-e1-core-nav.log rc=2, 9
+        // in-memory navigation failures): the prepared condition stays Func<object,bool>, so the
+        // in-memory condition path (which recognises only Expression<Func<TEntity,bool>>) drops the
+        // correlation predicate and counts/exists ignore the outer key.
         return (sourceType, Expression.Lambda(body!, navigation), childFilter);
     }
 
@@ -917,9 +923,20 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
             var childForeignKey = childForeignKeys[component].PropertyInfo;
             var childKeyType = childKey.PropertyType;
             var childParameter = Expression.Parameter(childType, "child");
+            var declaredParameter = Expression.Parameter(typeof(object), "child");
             var childCommand = new QueryCommand((IDataContext)_dataProvider, new QueryDefinition
             {
-                Exp = Expression.Lambda(Expression.Property(childParameter, childKey), childParameter),
+                // Step 5 corrective: the declared delegate parameter is the statically named
+                // object parameter, while the body member receiver remains the childType-typed
+                // parameter, so SQL column resolution (which binds the alias by the receiver
+                // parameter's type) renders byte-identical SQL. This command is SQL-only (the
+                // in-memory many-to-many path uses JunctionChildFilter and never builds it);
+                // the object-rooted variant (receiver = Convert(objectParam, childType)) was
+                // counterproven in the Step 5 inner loop (s05-exp-e2-sqlite-m2m.log rc=2: alias
+                // qualification lost, 2 T251 failures).
+                Exp = Expression.Lambda<Func<object, object?>>(
+                    Expression.Convert(Expression.Property(childParameter, childKey), typeof(object)),
+                    declaredParameter),
                 SrcType = childType,
                 Logger = _logger,
             }, childKeyType);
@@ -1343,6 +1360,12 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
         var marker = OuterReference.Create(_queryProvider!, outerKey);
 
         var (left, right) = AlignNavigationKeys(innerKey, marker);
+        // Retained at this place (Step 5): the condition delegate Func<relatedType, bool> is built
+        // from a runtime Type and cannot be named statically. An object-parameter variant was
+        // counterproven in the Step 5 inner loop (s05-exp-e3-core-nav.log rc=2, 17 in-memory
+        // failures): TryLowerReferenceScalar reads condition.Parameters[0] as the typed navigation
+        // parameter (Property on an object parameter throws), and the prepared Func<object,bool>
+        // condition is dropped by the in-memory Func<TEntity,bool> recognition.
         return (hop.RelatedType, Expression.Lambda(Expression.Equal(left, right), navigation));
     }
 
