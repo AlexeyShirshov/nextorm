@@ -38,13 +38,13 @@ public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
 {
     public MigrationDesignTime CreateMigrationDesignTime() => new(
         new DataContextBuilder().UseSqlite(),
-        MigrationModels.Discover([typeof(Inventory).Assembly]),
+        MigrationModels.InitializeFromMetadata([typeof(Inventory).Assembly]),
         new MigrationToolSettings(MigrationProviderKind.Sqlite,
             "migrations/sqlite", "snapshots/sqlite"));
 }
 ```
 
-`MigrationModels.Discover` finds annotated entities in the supplied assembly, so adding another annotated model does not require editing the factory. See [Daily development](daily.md#select-the-models) for explicit lists and convention-based entities.
+`MigrationModels.InitializeFromMetadata` first initializes metadata for annotated entities in the supplied assembly and then returns everything published in the metadata, so adding another annotated model (or registering one fluently beforehand) does not require editing the factory. See [Daily development](daily.md#select-the-models) for the `Discover` variant, explicit lists and convention-based entities.
 
 ## Generate the migration
 

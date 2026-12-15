@@ -38,13 +38,13 @@ public sealed class ShopMigrationFactory : IMigrationDesignTimeFactory
 {
     public MigrationDesignTime CreateMigrationDesignTime() => new(
         new DataContextBuilder().UseSqlite(),
-        MigrationModels.Discover([typeof(Inventory).Assembly]),
+        MigrationModels.InitializeFromMetadata([typeof(Inventory).Assembly]),
         new MigrationToolSettings(MigrationProviderKind.Sqlite,
             "migrations/sqlite", "snapshots/sqlite"));
 }
 ```
 
-`MigrationModels.Discover` находит аннотированные сущности в указанной сборке: при добавлении новой такой модели менять фабрику не нужно. См. [выбор моделей](daily.md#выбор-моделей) для явных списков и сущностей без атрибутов.
+`MigrationModels.InitializeFromMetadata` сначала инициализирует метаданные аннотированных сущностей в указанной сборке, а затем возвращает всё, что опубликовано в метаданных: при добавлении новой такой модели (или при предварительной fluent-регистрации) менять фабрику не нужно. См. [выбор моделей](daily.md#выбор-моделей) о варианте `Discover`, явных списках и сущностях без атрибутов.
 
 ## Сгенерируйте миграцию
 

@@ -81,7 +81,7 @@ Console.WriteLine($"Generated version {version}: review the SQL, then apply it w
 
 This program generates the next pair and stores it in your chosen directories. Run it with `dotnet run`; use `dotnet run -- --remove-objects` for an intentional removal. Review the SQL before applying it. Keep one writer per history.
 
-If all annotated models belong to a single migration set, you can use `MigrationModels.Discover` from `nextorm.migrations.design` instead of the explicit model list, just as in [Daily development](daily.md#select-the-models).
+If all annotated models belong to a single migration set, you can use `MigrationModels.InitializeFromMetadata` (or `MigrationModels.Discover`) from `nextorm.migrations.design` instead of the explicit model list, just as in [Daily development](daily.md#select-the-models).
 
 ---
 
