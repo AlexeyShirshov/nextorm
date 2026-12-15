@@ -102,8 +102,10 @@ features and provider limits:
   doesn't recognize a ClickHouse EF Core provider. See [EF Core integration](../advanced/integration-efcore.md).
 - **Eager loading**: `SingleQuery` can't load a nested graph below a reference or many-to-many
   navigation. See [Eager loading](../relationships/eager-loading.md).
-- **Deeper query forms**: `SelectMany`/`GroupJoin` are not translated on the SQL providers, `APPLY`/`LATERAL`
-  cannot take a join projection, and in-memory correlation stops at depth one.
+- **Deeper query forms**: `SelectMany`/`GroupJoin` provider forms carry dialect conditions (a
+  captured-query collection selector for `SelectMany`; a window-capable dialect for buffered
+  `GroupJoin`), `APPLY`/`LATERAL` cannot take a join projection, and in-memory correlation stops
+  at depth one.
 
 ## Scope and provider limits
 
