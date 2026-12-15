@@ -129,7 +129,9 @@ doesn't expose.
 ## Use a repository as a native LINQ source
 
 `IRepository<T>` inherits `IQueryable<T>`, so a repository can be used directly
-wherever `repository.Query().AsQueryable()` could be used before. Accessing the
+wherever `repository.Query().AsQueryable()` could be used before. For the
+provider overview, roots, and execution rules, see
+[LINQ provider](41-linq-provider.md). Accessing the
 property still reads no rows: the native root is created lazily and delegates to
 `Query().AsQueryable()`, with the same mapping, filters, and context ownership.
 With `System.Linq` in scope, standard calls such as `Where`, `Select`,

@@ -132,7 +132,9 @@ var averageId = await app.Orders.AvgAsync(order => order.Id, cancellationToken);
 
 `IRepository<T>` наследует `IQueryable<T>`, поэтому репозиторий можно
 использовать напрямую везде, где раньше был нужен
-`repository.Query().AsQueryable()`. Обращение к свойству по-прежнему не читает
+`repository.Query().AsQueryable()`. Обзор провайдера, его корни и правила
+выполнения см. в разделе [LINQ-провайдер](41-linq-provider.md). Обращение к
+свойству по-прежнему не читает
 строки: нативный корень создаётся лениво и делегирует в
 `Query().AsQueryable()` с тем же маппингом, фильтрами и владением контекстом.
 При подключённом `System.Linq` стандартные вызовы `Where`, `Select`,
