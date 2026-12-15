@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
+    <Compile Include="..\nextorm.postgres.shared\PostgresSqlTypeNames.cs" Link="Dialect\PostgresSqlTypeNames.cs" />
   </ItemGroup>
 
   <ItemGroup>
