@@ -1,5 +1,105 @@
 # Release notes
 
+## 1.2.0
+
+Nextorm 1.2.0 adds offline schema migrations from C# models (the
+`nextorm.migrations.design` package and the `nextorm-migrate` tool), a
+LINQPad driver for all six relational providers, native `MaxBy`/`MinBy`,
+keyed set operations, positional `ROW_NUMBER` indexing, repositories as
+native `IQueryable<T>` sources, and startup entity-metadata configuration.
+It also renames the `nextorm.web` package to `nextorm.odata` and removes
+the legacy extreme-row API. Packages target .NET 10 and .NET 11; the
+LINQPad driver targets `net10.0-windows` and `net11.0-windows`.
+
+### Changed
+
+- **Package `nextorm.web` renamed to `nextorm.odata` (breaking).** Replace
+  the `nextorm.web` PackageReference with `nextorm.odata`; the `UseOData`
+  API is unchanged. The OData `$metadata` generator now ships as the
+  separate `nextorm.edm` package (`EdmModelBuilder`,
+  `EdmMetadataGenerator`)
+  ([#470](https://github.com/AlexeyShirshov/nextorm/issues/470)).
+- **Repositories are native `IQueryable<T>` sources (breaking).**
+  `IRepository<TEntity>` now extends `IQueryable<TEntity>`, so LINQ
+  operators run directly on a repository. The sync starter extensions and
+  the `IDataContext` `CreateInsertBuilder`/`CreateUpdateBuilder`/
+  `CreateDeleteBuilder`/`CreateMergeBuilder`/`CreateTruncateBuilder`
+  starters are removed; create DML builders from the repository with
+  `MakeInsert()`/`MakeUpdate()`/`MakeDelete()` instead. See
+  [Repositories](docs/guide/37-repositories.md)
+  ([#521](https://github.com/AlexeyShirshov/nextorm/issues/521)).
+- **Legacy extreme-row API removed (breaking).** `SelectWhereMaxOld` and
+  `SelectWhereMinOld`, the `ExtremeRowDescription`,
+  `ExtremeRowRenderColumn` and `ExtremeRowRenderRequest` records,
+  `IExtremeRowRenderer`, and the `ISqlDialect.ExtremeRowRenderer` /
+  `SupportsSelectWhereMinMax` members (including provider overrides) are
+  removed. Use the native `MaxBy`/`MinBy` operators added below
+  ([#509](https://github.com/AlexeyShirshov/nextorm/issues/509)).
+- **Preparation starters removed (breaking).** `PrepareOptions.Streaming`
+  and the `Prepare(PrepareOptions)` overloads are removed; call
+  `PrepareBuffered()` or `PrepareStreaming()` instead.
+- **`PostgresFunctions.crc32` and `crc32c` removed (breaking).**
+  PostgreSQL has no `crc32`/`crc32c` functions, so these helpers were
+  incorrect and are gone.
+- **`nextorm-migrate --check` renamed to `--dry-run` (breaking).** The
+  migrations tool now evaluates pending changes with `--dry-run`
+  ([#527](https://github.com/AlexeyShirshov/nextorm/issues/527)).
+
+### Added
+
+- **Offline schema migrations from C# models.** The new
+  `nextorm.migrations.design` package discovers annotated models
+  (`MigrationModels.Discover`, `MigrationModels.InitializeFromMetadata`)
+  and design-time factories (`IMigrationDesignTimeFactory`), and the new
+  `nextorm.migrations.tool` package provides the `nextorm-migrate` CLI
+  with `--dry-run`, `--snapshot-only` for manual migrations and
+  existing-database baselines, and sharded bucket generation. See
+  [Schema migrations from C# models](docs/migrations/index.md)
+  ([#423](https://github.com/AlexeyShirshov/nextorm/issues/423),
+  [#526](https://github.com/AlexeyShirshov/nextorm/issues/526),
+  [#528](https://github.com/AlexeyShirshov/nextorm/issues/528),
+  [#529](https://github.com/AlexeyShirshov/nextorm/issues/529),
+  [#532](https://github.com/AlexeyShirshov/nextorm/issues/532)).
+- **LINQPad driver for all relational providers.** `Nextorm.LINQPad`
+  offers dynamic and static modes for SQLite, PostgreSQL, SQL Server,
+  MySQL, MariaDB and ClickHouse. See
+  [Explore Nextorm in LINQPad](docs/advanced/linqpad-driver.md)
+  ([#463](https://github.com/AlexeyShirshov/nextorm/issues/463),
+  [#570](https://github.com/AlexeyShirshov/nextorm/issues/570)).
+- **Native `MaxBy`/`MinBy` extremum by key.** `MaxBy`/`MinBy` on
+  `EntityBuilder<T>` and `QueryCommand<TResult>`, mapped by the native
+  LINQ provider (`MaxByOrDefault`/`MinByOrDefault`)
+  ([#509](https://github.com/AlexeyShirshov/nextorm/issues/509)).
+- **Keyed set operations.** `ExceptBy`, `UnionBy` and `IntersectBy` on
+  builders and query commands, with matching LINQ provider operators
+  ([#510](https://github.com/AlexeyShirshov/nextorm/issues/510)).
+- **Positional numbering over queries.** `Index()` yields `IndexedRow<T>`
+  rows numbered with `ROW_NUMBER`; `SelectIndexed` and `WhereIndexed`
+  expose the same numbering in projections and predicates
+  ([#511](https://github.com/AlexeyShirshov/nextorm/issues/511)).
+- **Startup entity-metadata configuration.**
+  `EntityMetadataStartup.Register(...)` and
+  `EntityMetadataStartup.Register<TEntity>(...)` configure metadata (with
+  `EntityMetadataCandidateBuilder`) process-wide before the first context
+  caches it; `EntityMetadataModels.Discover`/`Initialize` initialize
+  metadata from assemblies or explicit model types
+  ([#520](https://github.com/AlexeyShirshov/nextorm/issues/520),
+  [#528](https://github.com/AlexeyShirshov/nextorm/issues/528)).
+- **Insert/merge from `IQueryable` sources.** `InsertBuilder.Values`
+  accepts an `IQueryable<TSource>` source and `MergeBuilder.Using`
+  accepts an `IQueryable<TEntity>` source
+  ([#521](https://github.com/AlexeyShirshov/nextorm/issues/521)).
+
+### Fixed
+
+- **Native AOT residual warnings resolved.** The packages no longer emit
+  the residual trim/dynamic-code warnings on the covered paths:
+  PostgreSQL single- and multi-range materialization, range accessors,
+  junction link metadata, mapper selection conversion, and aggregate
+  terminals ([#454](https://github.com/AlexeyShirshov/nextorm/issues/454)).
+
+[Changes since 1.1.6](https://github.com/AlexeyShirshov/nextorm/compare/v1.1.6...v1.2.0)
+
 ## 1.1.6
 
 Nextorm 1.1.6 adds a native LINQ provider, prepared fan-out of
