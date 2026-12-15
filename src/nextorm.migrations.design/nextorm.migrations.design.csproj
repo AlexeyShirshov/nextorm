@@ -3,7 +3,7 @@
   <PropertyGroup>
     <PackageId>nextorm.migrations.design</PackageId>
     <Title>Nextorm migration design-time API</Title>
-    <Description>Design-time-only API for Nextorm migrations: the IMigrationDesignTimeFactory contract, its settings types, and MigrationModels.Discover. Reference this package with PrivateAssets=all in the project that owns your design-time factory, so migration generation stays out of the runtime application.</Description>
+    <Description>Design-time-only API for Nextorm migrations: the IMigrationDesignTimeFactory contract, its settings types, and MigrationModels model selection (Discover and InitializeFromMetadata). Reference this package with PrivateAssets=all in the project that owns your design-time factory, so migration generation stays out of the runtime application.</Description>
     <PackageTags>$(PackageTags);migrations;design-time</PackageTags>
     <!-- New package: no published baseline exists for package validation to compare against. -->
     <EnablePackageValidation>false</EnablePackageValidation>

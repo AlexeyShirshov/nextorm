@@ -35,6 +35,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Public API tracking: the tool surface is internal today, but the release gate
+         requires every src project to track it so a future public type cannot slip in
+         untracked (RS0016/RS0017 are build errors under TreatWarningsAsErrors). -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" Condition="'$(DocFxMetadata)' != 'true'" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="readme.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 

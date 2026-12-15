@@ -359,7 +359,10 @@ jobs:
             src/nextorm.mariadb/nextorm.mariadb.csproj \
             src/nextorm.clickhouse/nextorm.clickhouse.csproj \
             src/nextorm.extensions/nextorm.extensions.csproj \
-            src/nextorm.entityframeworkcore/nextorm.entityframeworkcore.csproj
+            src/nextorm.entityframeworkcore/nextorm.entityframeworkcore.csproj \
+            src/nextorm.edm/nextorm.edm.csproj \
+            src/nextorm.migrations.design/nextorm.migrations.design.csproj \
+            src/nextorm.migrations.tool/nextorm.migrations.tool.csproj
           do
             dotnet pack "$project" -c Release -p:Version="$VERSION" -o ./nupkgs
           done
