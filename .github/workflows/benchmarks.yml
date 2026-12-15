@@ -75,6 +75,10 @@ jobs:
       - name: Run integration tests on additional database versions
         shell: bash
         run: bash tools/integration/run-versioned-tests.sh "$RUNNER_TEMP/nextorm-test-results"
+      # The exclusion step rewrites the tracked solution file; restore it before the table
+      # steps and create-pull-request, or the bot PR would commit the LINQPad removal and BOM strip.
+      - name: Restore solution file
+        run: git checkout -- nextorm.slnx
       - name: Update the README test summary
         run: |
           python3 tools/integration/update_test_summary.py "$RUNNER_TEMP/nextorm-test-results" \
