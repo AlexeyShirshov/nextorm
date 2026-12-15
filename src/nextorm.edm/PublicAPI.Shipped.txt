@@ -1,1 +1,19 @@
 #nullable enable
+NextORM.Edm.EdmMetadataGenerator
+NextORM.Edm.EdmModelBuilder
+NextORM.Edm.EdmModelBuilder.ContainerName.get -> string!
+NextORM.Edm.EdmModelBuilder.EdmModelBuilder(string! namespaceName) -> void
+NextORM.Edm.EdmModelBuilder.Entity(System.Type! entityType, NextORM.Core.IEntityMetadata! metadata) -> NextORM.Edm.EdmModelBuilder!
+NextORM.Edm.EdmModelBuilder.Entity<T>() -> NextORM.Edm.EdmModelBuilder!
+NextORM.Edm.EdmModelBuilder.Entity<T>(System.Action<NextORM.Core.EntityMetadataBuilder<T>!>! configure) -> NextORM.Edm.EdmModelBuilder!
+NextORM.Edm.EdmModelBuilder.EntityContainer(string! containerName) -> NextORM.Edm.EdmModelBuilder!
+NextORM.Edm.EdmModelBuilder.EntitySet(string! name, System.Type! entityType) -> NextORM.Edm.EdmModelBuilder!
+NextORM.Edm.EdmModelBuilder.Generate() -> string!
+NextORM.Edm.EdmModelBuilder.Generate(System.IO.Stream! destination) -> void
+NextORM.Edm.EdmModelBuilder.Generate(System.IO.TextWriter! destination) -> void
+NextORM.Edm.EdmModelBuilder.Generate(System.Xml.XmlWriter! writer) -> void
+NextORM.Edm.EdmModelBuilder.NamespaceName.get -> string!
+static NextORM.Edm.EdmMetadataGenerator.Generate(string! namespaceName, System.IO.Stream! destination, params System.Type![]! entityTypes) -> void
+static NextORM.Edm.EdmMetadataGenerator.Generate(string! namespaceName, System.IO.TextWriter! destination, params System.Type![]! entityTypes) -> void
+static NextORM.Edm.EdmMetadataGenerator.Generate(string! namespaceName, System.Xml.XmlWriter! writer, params System.Type![]! entityTypes) -> void
+static NextORM.Edm.EdmMetadataGenerator.Generate(string! namespaceName, params System.Type![]! entityTypes) -> string!

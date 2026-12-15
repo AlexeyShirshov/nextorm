@@ -1190,6 +1190,7 @@ NextORM.Core.CommonFunctions.greatest<T>(params T?[]! values) -> T?
 NextORM.Core.CommonFunctions.iif<TResult>(bool condition, TResult? whenTrue, TResult? whenFalse) -> TResult?
 NextORM.Core.CommonFunctions.in<T>(T column, NextORM.Core.QueryCommand<T>! cmd) -> bool
 NextORM.Core.CommonFunctions.in<T>(T column, System.Collections.Generic.IEnumerable<T>! values) -> bool
+NextORM.Core.CommonFunctions.in<T>(T column, System.Linq.IQueryable<T>! source) -> bool
 NextORM.Core.CommonFunctions.in<T>(T column, params T[]! values) -> bool
 NextORM.Core.CommonFunctions.inet_client_addr() -> string?
 NextORM.Core.CommonFunctions.inet_client_port() -> int?
@@ -1217,6 +1218,7 @@ NextORM.Core.CommonFunctions.min<T>(T? property, System.Linq.Expressions.Express
 NextORM.Core.CommonFunctions.min_over<T>(T? property) -> NextORM.Core.WindowFunction<T?>!
 NextORM.Core.CommonFunctions.not_in<T>(T column, NextORM.Core.QueryCommand<T>! cmd) -> bool
 NextORM.Core.CommonFunctions.not_in<T>(T column, System.Collections.Generic.IEnumerable<T>! values) -> bool
+NextORM.Core.CommonFunctions.not_in<T>(T column, System.Linq.IQueryable<T>! source) -> bool
 NextORM.Core.CommonFunctions.not_in<T>(T column, params T[]! values) -> bool
 NextORM.Core.CommonFunctions.nth_value<T>(T? property, int n) -> NextORM.Core.WindowFunction<T?>!
 NextORM.Core.CommonFunctions.ntile(int buckets) -> NextORM.Core.WindowFunction<int>!
@@ -1687,6 +1689,7 @@ NextORM.Core.EntityBuilder<TEntity>.IgnoreFilters() -> NextORM.Core.EntityBuilde
 NextORM.Core.EntityBuilder<TEntity>.IgnoreFilters(System.Collections.Generic.IEnumerable<string!>! filterKeys) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.EntityBuilder<TEntity>.IgnoreFilters(System.Collections.Generic.IEnumerable<string!>! filterKeys, params System.Type![]! entityTypes) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.EntityBuilder<TEntity>.IgnoreFilters(params System.Type![]! entityTypes) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.Index() -> NextORM.Core.QueryCommand<NextORM.Core.IndexedRow<TEntity>!>!
 NextORM.Core.EntityBuilder<TEntity>.Join(string! table, System.Linq.Expressions.Expression<System.Func<TEntity, NextORM.Core.TableAlias!, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.JoinedEntityBuilder<TEntity, NextORM.Core.TableAlias!>!
 NextORM.Core.EntityBuilder<TEntity>.Join<TJoinEntity>(NextORM.Core.Cte<TJoinEntity>! cte, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition) -> NextORM.Core.JoinedEntityBuilder<TEntity, TJoinEntity>!
 NextORM.Core.EntityBuilder<TEntity>.Join<TJoinEntity>(NextORM.Core.Cte<TJoinEntity>! cte, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options) -> NextORM.Core.JoinedEntityBuilder<TEntity, TJoinEntity>!
@@ -1726,6 +1729,8 @@ NextORM.Core.EntityBuilder<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Exp
 NextORM.Core.EntityBuilder<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity, System.Collections.Generic.ICollection<TChild>!>!>! collection, System.Func<NextORM.Core.IDataContext!, NextORM.Core.EntityBuilder<TChild>!>! childQuery, NextORM.Core.EagerLoadMode mode = NextORM.Core.EagerLoadMode.Default) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.EntityBuilder<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity, TChild?>!>! reference, NextORM.Core.EagerLoadMode mode = NextORM.Core.EagerLoadMode.Default) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.EntityBuilder<TEntity>.LoadWith<TChild>(System.Linq.Expressions.Expression<System.Func<TEntity, TChild?>!>! reference, System.Func<NextORM.Core.IDataContext!, NextORM.Core.EntityBuilder<TChild!>!>! childQuery, NextORM.Core.EagerLoadMode mode = NextORM.Core.EagerLoadMode.Default) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.MaxBy<TKey>(System.Linq.Expressions.Expression<System.Func<TEntity, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.MinBy<TKey>(System.Linq.Expressions.Expression<System.Func<TEntity, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.EntityBuilder<TEntity>.OfType<TSelect>() -> NextORM.Core.QueryCommand<TSelect>!
 NextORM.Core.EntityBuilder<TEntity>.Offset(int offset) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.EntityBuilder<TEntity>.OrderBy(System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>! orderExp) -> NextORM.Core.EntityBuilder<TEntity>!
@@ -1766,6 +1771,7 @@ NextORM.Core.EntityBuilder<TEntity>.RightJoin<TJoinEntity>(NextORM.Core.EntityBu
 NextORM.Core.EntityBuilder<TEntity>.RightJoin<TJoinEntity>(NextORM.Core.QueryCommand<TJoinEntity>! query, System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.JoinedEntityBuilder<TEntity, TJoinEntity>!
 NextORM.Core.EntityBuilder<TEntity>.RightJoin<TJoinEntity>(System.Linq.Expressions.Expression<System.Func<TEntity, TJoinEntity, bool>!>! joinCondition, System.Action<NextORM.Core.JoinOptions!>? options = null) -> NextORM.Core.JoinedEntityBuilder<TEntity, TJoinEntity>!
 NextORM.Core.EntityBuilder<TEntity>.Select<TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! exp) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.EntityBuilder<TEntity>.SelectIndexed<TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, int, TResult>!>! selector) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.EntityBuilder<TEntity>.SelectMany<TCollection, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, System.Collections.Generic.IEnumerable<TCollection>!>!>! collectionSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TCollection, TResult>!>! resultSelector) -> NextORM.Core.EntityBuilder<TResult>!
 NextORM.Core.EntityBuilder<TEntity>.SelectMany<TCollection>(System.Linq.Expressions.Expression<System.Func<TEntity, System.Collections.Generic.IEnumerable<TCollection>!>!>! collectionSelector) -> NextORM.Core.EntityBuilder<TCollection>!
 NextORM.Core.EntityBuilder<TEntity>.SelectWhereMaxOld<TValue, TResult>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! valueSelector, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! projection, NextORM.Core.ExtremeRowTies ties = NextORM.Core.ExtremeRowTies.One, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>? groupBy = null) -> NextORM.Core.QueryCommand<TResult>!
@@ -1799,6 +1805,7 @@ NextORM.Core.EntityBuilder<TEntity>.VectorSearch<TVector, TResult>(System.Linq.E
 NextORM.Core.EntityBuilder<TEntity>.VectorSearch<TVector>(System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK) -> NextORM.Core.QueryCommand<NextORM.Core.VectorSearchResult<TEntity>!>!
 NextORM.Core.EntityBuilder<TEntity>.VectorSearch<TVector>(System.Linq.Expressions.Expression<System.Func<TEntity, TVector>!>! vectorSelector, TVector queryVector, NextORM.Core.VectorDistanceMetric metric, int topK, NextORM.Core.VectorSearchMode mode) -> NextORM.Core.QueryCommand<NextORM.Core.VectorSearchResult<TEntity>!>!
 NextORM.Core.EntityBuilder<TEntity>.Where(System.Linq.Expressions.Expression<System.Func<TEntity, bool>!>! condition) -> NextORM.Core.EntityBuilder<TEntity>!
+NextORM.Core.EntityBuilder<TEntity>.WhereIndexed(System.Linq.Expressions.Expression<System.Func<TEntity, int, bool>!>! predicate) -> NextORM.Core.QueryCommand<TEntity>!
 NextORM.Core.EntityBuilder<TEntity>.Window(string! name, System.Linq.Expressions.Expression<System.Func<TEntity, object?>!>![]? partitionBy = null, NextORM.Core.NamedWindowOrderKey![]? orderBy = null, NextORM.Core.WindowFrame? frame = null) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.EntityBuilder<TEntity>.WithCommandTimeout(int seconds) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.EntityBuilder<TEntity>.WithComponent(NextORM.Core.IQueryComponent! component) -> NextORM.Core.EntityBuilder<TEntity>!
@@ -1855,6 +1862,33 @@ NextORM.Core.EntityMetadataBuilder<T>.HasShardKey(System.Linq.Expressions.Expres
 NextORM.Core.EntityMetadataBuilder<T>.Property(System.Linq.Expressions.Expression<System.Func<T, object!>!>! propertySelector) -> NextORM.Core.EntityPropertyBuilder<T>!
 NextORM.Core.EntityMetadataBuilder<T>.Schema(string! schema) -> NextORM.Core.EntityMetadataBuilder<T>!
 NextORM.Core.EntityMetadataBuilder<T>.Table(string! tableName) -> NextORM.Core.EntityMetadataBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder
+NextORM.Core.EntityMetadataCandidateBuilder.DynamicColumnsStore.get -> NextORM.Core.IPropertyMetadata?
+NextORM.Core.EntityMetadataCandidateBuilder.EntityType.get -> System.Type!
+NextORM.Core.EntityMetadataCandidateBuilder.Filters.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IQueryFilterMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder.HasQueryFilter(System.Linq.Expressions.LambdaExpression! filter) -> NextORM.Core.EntityMetadataCandidateBuilder!
+NextORM.Core.EntityMetadataCandidateBuilder.HasQueryFilter(string? filterKey, System.Delegate? filter) -> NextORM.Core.EntityMetadataCandidateBuilder!
+NextORM.Core.EntityMetadataCandidateBuilder.HasQueryFilter(string? filterKey, System.Linq.Expressions.LambdaExpression? filter) -> NextORM.Core.EntityMetadataCandidateBuilder!
+NextORM.Core.EntityMetadataCandidateBuilder.Properties.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IPropertyMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder.Relationships.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IRelationshipMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder.Schema.get -> string?
+NextORM.Core.EntityMetadataCandidateBuilder.TableName.get -> string?
+NextORM.Core.EntityMetadataCandidateBuilder.WithSchema(string! schema) -> NextORM.Core.EntityMetadataCandidateBuilder!
+NextORM.Core.EntityMetadataCandidateBuilder.WithTableName(string! tableName) -> NextORM.Core.EntityMetadataCandidateBuilder!
+NextORM.Core.EntityMetadataCandidateBuilder<T>
+NextORM.Core.EntityMetadataCandidateBuilder<T>.DynamicColumnsStore.get -> NextORM.Core.IPropertyMetadata?
+NextORM.Core.EntityMetadataCandidateBuilder<T>.Filters.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IQueryFilterMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.HasQueryFilter(System.Func<NextORM.Core.EntityBuilder<T>!, NextORM.Core.IDataContext!, NextORM.Core.EntityBuilder<T>!>! filter) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.HasQueryFilter(System.Linq.Expressions.Expression<System.Func<T, NextORM.Core.IDataContext!, bool>!>! filter) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.HasQueryFilter(System.Linq.Expressions.Expression<System.Func<T, bool>!>! filter) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.HasQueryFilter(string! filterKey, System.Func<NextORM.Core.EntityBuilder<T>!, NextORM.Core.IDataContext!, NextORM.Core.EntityBuilder<T>!>? filter) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.HasQueryFilter(string! filterKey, System.Linq.Expressions.Expression<System.Func<T, NextORM.Core.IDataContext!, bool>!>? filter) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.Properties.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IPropertyMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.Relationships.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.IRelationshipMetadata!>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.Schema.get -> string?
+NextORM.Core.EntityMetadataCandidateBuilder<T>.TableName.get -> string?
+NextORM.Core.EntityMetadataCandidateBuilder<T>.WithSchema(string! schema) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
+NextORM.Core.EntityMetadataCandidateBuilder<T>.WithTableName(string! tableName) -> NextORM.Core.EntityMetadataCandidateBuilder<T>!
 NextORM.Core.EntityMetadataDescriptor
 NextORM.Core.EntityMetadataDescriptor.Build() -> NextORM.Core.IEntityMetadata!
 NextORM.Core.EntityMetadataDescriptor.EntityMetadataDescriptor() -> void
@@ -1872,6 +1906,8 @@ NextORM.Core.EntityMetadataDescriptor.TableName.get -> string?
 NextORM.Core.EntityMetadataDescriptor.TableName.init -> void
 NextORM.Core.EntityMetadataDescriptor.TypeName.get -> string!
 NextORM.Core.EntityMetadataDescriptor.TypeName.init -> void
+NextORM.Core.EntityMetadataModels
+NextORM.Core.EntityMetadataStartup
 NextORM.Core.EntityOperation
 NextORM.Core.EntityOperation.Delete = 3 -> NextORM.Core.EntityOperation
 NextORM.Core.EntityOperation.Insert = 1 -> NextORM.Core.EntityOperation
@@ -2442,6 +2478,7 @@ NextORM.Core.ISqlDialect.MakeCollate(string! value, string! collation, NextORM.C
 NextORM.Core.ISqlDialect.MakeColumnAlias(string? colAlias, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
 NextORM.Core.ISqlDialect.MakeColumnDefault(NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
 NextORM.Core.ISqlDialect.MakeColumnReference(string! name) -> string!
+NextORM.Core.ISqlDialect.MakeColumnType(System.Type! type) -> string!
 NextORM.Core.ISqlDialect.MakeConcat(System.Collections.Generic.IReadOnlyList<string!>! parts) -> string!
 NextORM.Core.ISqlDialect.MakeCount(bool distinct, bool big) -> string!
 NextORM.Core.ISqlDialect.MakeCreateTableAsSelect(NextORM.Core.CreateTableAsClause clause, string! selectSql, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
@@ -2855,6 +2892,10 @@ NextORM.Core.IndexHintKind
 NextORM.Core.IndexHintKind.Force = 1 -> NextORM.Core.IndexHintKind
 NextORM.Core.IndexHintKind.Ignore = 2 -> NextORM.Core.IndexHintKind
 NextORM.Core.IndexHintKind.Use = 0 -> NextORM.Core.IndexHintKind
+NextORM.Core.IndexedRow<T>
+NextORM.Core.IndexedRow<T>.Index.get -> int
+NextORM.Core.IndexedRow<T>.IndexedRow(T item, int index) -> void
+NextORM.Core.IndexedRow<T>.Item.get -> T
 NextORM.Core.InsertBuilder<TEntity>
 NextORM.Core.InsertBuilder<TEntity>.FillFromQueryFilters() -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertBuilder<TEntity>.IgnoreFilters() -> NextORM.Core.InsertBuilder<TEntity>!
@@ -2879,6 +2920,7 @@ NextORM.Core.InsertBuilder<TEntity>.Values(TEntity entity) -> NextORM.Core.Inser
 NextORM.Core.InsertBuilder<TEntity>.Values<TScalar>(System.Collections.Generic.IEnumerable<TScalar>! values) -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertBuilder<TEntity>.Values<TSource, TResult>(NextORM.Core.EntityBuilder<TSource>! source, System.Linq.Expressions.Expression<System.Func<TSource, TResult>!>! mapping) -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertBuilder<TEntity>.Values<TSource, TResult>(System.Collections.Generic.IEnumerable<TSource>! source, System.Linq.Expressions.Expression<System.Func<TSource, TResult>!>! mapping) -> NextORM.Core.InsertBuilder<TEntity>!
+NextORM.Core.InsertBuilder<TEntity>.Values<TSource, TResult>(System.Linq.IQueryable<TSource>! source, System.Linq.Expressions.Expression<System.Func<TSource, TResult>!>! mapping) -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertBuilder<TEntity>.Values<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity, TValue>!>! column, System.Collections.Generic.IEnumerable<TValue>! values) -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertBuilder<TEntity>.WithShardKey(params object?[]! shardKeyValues) -> NextORM.Core.InsertBuilder<TEntity>!
 NextORM.Core.InsertReturningBuilder<TEntity, TResult>
@@ -3276,6 +3318,7 @@ NextORM.Core.MergeBuilder<TEntity>.ToSql() -> string!
 NextORM.Core.MergeBuilder<TEntity>.Using(NextORM.Core.EntityBuilder<TEntity>! source) -> NextORM.Core.MergeBuilder<TEntity>!
 NextORM.Core.MergeBuilder<TEntity>.Using(NextORM.Core.QueryCommand<TEntity>! source) -> NextORM.Core.MergeBuilder<TEntity>!
 NextORM.Core.MergeBuilder<TEntity>.Using(System.Collections.Generic.IEnumerable<TEntity>! entities) -> NextORM.Core.MergeBuilder<TEntity>!
+NextORM.Core.MergeBuilder<TEntity>.Using(System.Linq.IQueryable<TEntity>! source) -> NextORM.Core.MergeBuilder<TEntity>!
 NextORM.Core.MergeBuilder<TEntity>.Using(TEntity entity) -> NextORM.Core.MergeBuilder<TEntity>!
 NextORM.Core.MergeBuilder<TEntity>.WhenMatched() -> NextORM.Core.MergeMatchedBuilder<TEntity>!
 NextORM.Core.MergeBuilder<TEntity>.WhenMatched(System.Linq.Expressions.Expression<System.Func<TEntity, TEntity, bool>!>! condition) -> NextORM.Core.MergeMatchedBuilder<TEntity>!
@@ -4421,6 +4464,7 @@ NextORM.Core.QueryCommand.SetComponentPreparedCondition(System.Linq.Expressions.
 NextORM.Core.QueryCommand.SetComponentSelectList(NextORM.Core.SelectExpression![]? value) -> void
 NextORM.Core.QueryCommand.SetComponentSorting(NextORM.Core.Sorting[]? value) -> void
 NextORM.Core.QueryCommand.SetOperation(NextORM.Core.QueryCommand! queryCommand, NextORM.Core.UnionType unionType) -> void
+NextORM.Core.QueryCommand.SetOperation(NextORM.Core.QueryCommand! queryCommand, NextORM.Core.UnionType unionType, System.Linq.Expressions.LambdaExpression? keySelector, System.Linq.Expressions.LambdaExpression? rightKeySelector) -> void
 NextORM.Core.QueryCommand.Settings.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string!>>?
 NextORM.Core.QueryCommand.SingleRow.get -> bool
 NextORM.Core.QueryCommand.SingleRow.set -> void
@@ -4461,6 +4505,7 @@ NextORM.Core.QueryCommand<TResult>.Except<T>(NextORM.Core.QueryCommand<T>! query
 NextORM.Core.QueryCommand<TResult>.Except<TEntity>(System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! selector) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.ExceptAll<T>(NextORM.Core.QueryCommand<T>! queryCommand) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.ExceptAll<TEntity>(System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! selector) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.ExceptBy<TKey>(NextORM.Core.QueryCommand<TKey>! otherKeys, System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.ExecuteScalar(params System.ReadOnlySpan<object?> params) -> TResult?
 NextORM.Core.QueryCommand<TResult>.ExecuteScalarAsync(System.Threading.CancellationToken cancellationToken, params object![]! params) -> System.Threading.Tasks.Task<TResult?>!
 NextORM.Core.QueryCommand<TResult>.First() -> TResult
@@ -4476,10 +4521,12 @@ NextORM.Core.QueryCommand<TResult>.ForJsonAsync(NextORM.Core.ForJsonMode mode = 
 NextORM.Core.QueryCommand<TResult>.ForXml(NextORM.Core.ForXmlMode mode = NextORM.Core.ForXmlMode.Path, string? elementName = null, string? root = null, bool elements = false, params object![]? params) -> string?
 NextORM.Core.QueryCommand<TResult>.ForXmlAsync(NextORM.Core.ForXmlMode mode = NextORM.Core.ForXmlMode.Path, string? elementName = null, string? root = null, bool elements = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken), params object![]? params) -> System.Threading.Tasks.Task<string?>!
 NextORM.Core.QueryCommand<TResult>.Hint(params string![]! hints) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.Index() -> NextORM.Core.QueryCommand<NextORM.Core.IndexedRow<TResult>!>!
 NextORM.Core.QueryCommand<TResult>.Intersect<T>(NextORM.Core.QueryCommand<T>! queryCommand) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.Intersect<TEntity>(System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! selector) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.IntersectAll<T>(NextORM.Core.QueryCommand<T>! queryCommand) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.IntersectAll<TEntity>(System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! selector) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.IntersectBy<TKey>(NextORM.Core.QueryCommand<TKey>! otherKeys, System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.IsAllowed() -> bool
 NextORM.Core.QueryCommand<TResult>.Last() -> TResult
 NextORM.Core.QueryCommand<TResult>.Last(params System.ReadOnlySpan<object?> params) -> TResult
@@ -4490,6 +4537,8 @@ NextORM.Core.QueryCommand<TResult>.LastOrDefault(params System.ReadOnlySpan<obje
 NextORM.Core.QueryCommand<TResult>.LastOrDefaultAsync(System.Threading.CancellationToken cancellationToken, params object![]! params) -> System.Threading.Tasks.Task<TResult?>!
 NextORM.Core.QueryCommand<TResult>.LastOrDefaultAsync(params object![]! params) -> System.Threading.Tasks.Task<TResult?>!
 NextORM.Core.QueryCommand<TResult>.Limit(int limit) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.MaxBy<TKey>(System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.MinBy<TKey>(System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.OfType<TSelect>() -> NextORM.Core.QueryCommand<TSelect>!
 NextORM.Core.QueryCommand<TResult>.Offset(int offset) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.OrderBy(System.Linq.Expressions.Expression<System.Func<TResult, object?>!>! orderExp) -> NextORM.Core.QueryCommand<TResult>!
@@ -4519,6 +4568,7 @@ NextORM.Core.QueryCommand<TResult>.Prepare(NextORM.Core.PrepareOptions options =
 NextORM.Core.QueryCommand<TResult>.PrepareBuffered(NextORM.Core.PrepareOptions options = default(NextORM.Core.PrepareOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> NextORM.Core.IPreparedBufferedQueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.PrepareStreaming(NextORM.Core.PrepareOptions options = default(NextORM.Core.PrepareOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> NextORM.Core.IPreparedStreamingQueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.QueryCommand(NextORM.Core.IDataContext? dataProvider, NextORM.Core.QueryDefinition! definition) -> void
+NextORM.Core.QueryCommand<TResult>.SelectIndexed<TNew>(System.Linq.Expressions.Expression<System.Func<TResult, int, TNew>!>! selector) -> NextORM.Core.QueryCommand<TNew>!
 NextORM.Core.QueryCommand<TResult>.Single() -> TResult
 NextORM.Core.QueryCommand<TResult>.Single(params System.ReadOnlySpan<object?> params) -> TResult
 NextORM.Core.QueryCommand<TResult>.SingleAsync(System.Threading.CancellationToken cancellationToken, params object![]! params) -> System.Threading.Tasks.Task<TResult>!
@@ -4572,6 +4622,8 @@ NextORM.Core.QueryCommand<TResult>.Union<T>(NextORM.Core.QueryCommand<T>! queryC
 NextORM.Core.QueryCommand<TResult>.Union<TEntity>(System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! selector) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.UnionAll<T>(NextORM.Core.QueryCommand<T>! queryCommand) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.UnionAll<TEntity>(System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! selector) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.UnionBy<TKey>(NextORM.Core.QueryCommand<TResult>! other, System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
+NextORM.Core.QueryCommand<TResult>.WhereIndexed(System.Linq.Expressions.Expression<System.Func<TResult, int, bool>!>! predicate) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.WithCommandTimeout(int seconds) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.WithForJson(NextORM.Core.ForJsonMode mode = NextORM.Core.ForJsonMode.Path, string? root = null, bool includeNullValues = false) -> NextORM.Core.QueryCommand<TResult>!
 NextORM.Core.QueryCommand<TResult>.WithForXml(NextORM.Core.ForXmlMode mode = NextORM.Core.ForXmlMode.Path, string? elementName = null, string? root = null, bool elements = false) -> NextORM.Core.QueryCommand<TResult>!
@@ -5995,9 +6047,12 @@ NextORM.Core.UnionType.All = 2 -> NextORM.Core.UnionType
 NextORM.Core.UnionType.Distinct = 1 -> NextORM.Core.UnionType
 NextORM.Core.UnionType.Except = 5 -> NextORM.Core.UnionType
 NextORM.Core.UnionType.ExceptAll = 6 -> NextORM.Core.UnionType
+NextORM.Core.UnionType.ExceptBy = 9 -> NextORM.Core.UnionType
 NextORM.Core.UnionType.Intersect = 3 -> NextORM.Core.UnionType
 NextORM.Core.UnionType.IntersectAll = 4 -> NextORM.Core.UnionType
+NextORM.Core.UnionType.IntersectBy = 8 -> NextORM.Core.UnionType
 NextORM.Core.UnionType.None = 0 -> NextORM.Core.UnionType
+NextORM.Core.UnionType.UnionBy = 7 -> NextORM.Core.UnionType
 NextORM.Core.UnpivotColumn
 NextORM.Core.UnpivotColumn.Column.get -> string!
 NextORM.Core.UnpivotValues
@@ -6550,6 +6605,8 @@ static NextORM.Core.EntityBuilderExtensions.Except<T, TResult>(this NextORM.Core
 static NextORM.Core.EntityBuilderExtensions.Except<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.ExceptAll<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.ExceptAll<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.ExceptBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.ExceptBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TKey>! otherKeys, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.First<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder) -> TEntity
 static NextORM.Core.EntityBuilderExtensions.First<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, params System.ReadOnlySpan<object?> params) -> TEntity
 static NextORM.Core.EntityBuilderExtensions.FirstAsync<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Threading.CancellationToken cancellationToken, params object![]! params) -> System.Threading.Tasks.Task<TEntity>!
@@ -6564,6 +6621,8 @@ static NextORM.Core.EntityBuilderExtensions.Intersect<T, TResult>(this NextORM.C
 static NextORM.Core.EntityBuilderExtensions.Intersect<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.IntersectAll<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.IntersectAll<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.IntersectBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.IntersectBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TKey>! otherKeys, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.Last<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder) -> TEntity
 static NextORM.Core.EntityBuilderExtensions.Last<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, params System.ReadOnlySpan<object?> params) -> TEntity
 static NextORM.Core.EntityBuilderExtensions.LastAsync<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Threading.CancellationToken cancellationToken, params object![]! params) -> System.Threading.Tasks.Task<TEntity>!
@@ -6642,6 +6701,8 @@ static NextORM.Core.EntityBuilderExtensions.Union<T, TResult>(this NextORM.Core.
 static NextORM.Core.EntityBuilderExtensions.Union<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.UnionAll<T, TResult>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<TResult>! other) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.UnionAll<T>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.UnionBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.EntityBuilder<T>! other, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
+static NextORM.Core.EntityBuilderExtensions.UnionBy<T, TKey>(this NextORM.Core.EntityBuilder<T>! source, NextORM.Core.QueryCommand<T>! other, System.Linq.Expressions.Expression<System.Func<T, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<T>!
 static NextORM.Core.EntityBuilderExtensions.Var<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! exp) -> TResult?
 static NextORM.Core.EntityBuilderExtensions.Var<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, TResult>!>! exp, params System.ReadOnlySpan<object?> params) -> TResult?
 static NextORM.Core.EntityBuilderExtensions.Var<TEntity, TResult>(this NextORM.Core.EntityBuilder<TEntity>! builder, System.Linq.Expressions.Expression<System.Func<TEntity, TResult?>!>! exp) -> TResult?
@@ -6669,6 +6730,14 @@ static NextORM.Core.EntityBuilderExtensions.WriteJsonAsync<TEntity>(this NextORM
 static NextORM.Core.EntityExtensions.PrepareFromSql<TResult>(this NextORM.Core.EntityBuilder<TResult>! entity, string! sql) -> NextORM.Core.IPreparedQueryCommand<TResult>!
 static NextORM.Core.EntityExtensions.WithSql<TResult>(this NextORM.Core.EntityBuilder<TResult>! entity, string! sql) -> NextORM.Core.QueryCommand<TResult>!
 static NextORM.Core.EntityExtensions.WithSql<TResult>(this NextORM.Core.EntityBuilder<TResult>! entity, string! sql, object? params) -> NextORM.Core.QueryCommand<TResult>!
+static NextORM.Core.EntityMetadataModels.Discover(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, params System.Type![]! explicitModels) -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+static NextORM.Core.EntityMetadataModels.Initialize(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, params System.Type![]! explicitModels) -> System.Collections.Generic.IReadOnlyDictionary<System.Type!, NextORM.Core.IEntityMetadata!>!
+static NextORM.Core.EntityMetadataModels.Initialize(System.Collections.Generic.IEnumerable<System.Type!>! models) -> System.Collections.Generic.IReadOnlyDictionary<System.Type!, NextORM.Core.IEntityMetadata!>!
+static NextORM.Core.EntityMetadataModels.Initialize(System.Collections.Generic.IEnumerable<System.Type!>! models, NextORM.Core.DataContextBuilder! options) -> System.Collections.Generic.IReadOnlyDictionary<System.Type!, NextORM.Core.IEntityMetadata!>!
+static NextORM.Core.EntityMetadataModels.Initialize(System.Collections.Generic.IEnumerable<System.Type!>! models, NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant? variant) -> System.Collections.Generic.IReadOnlyDictionary<System.Type!, NextORM.Core.IEntityMetadata!>!
+static NextORM.Core.EntityMetadataModels.Initialize(System.Collections.Generic.IEnumerable<System.Type!>! models, NextORM.Core.MappingVariant variant) -> System.Collections.Generic.IReadOnlyDictionary<System.Type!, NextORM.Core.IEntityMetadata!>!
+static NextORM.Core.EntityMetadataStartup.Register(System.Action<NextORM.Core.EntityMetadataCandidateBuilder!>! configure) -> void
+static NextORM.Core.EntityMetadataStartup.Register<TEntity>(System.Action<NextORM.Core.EntityMetadataCandidateBuilder<TEntity>!>! configure) -> void
 static NextORM.Core.ExpressionExtensions.Has<T>(this System.Linq.Expressions.Expression! exp) -> bool
 static NextORM.Core.ExpressionExtensions.Has<T>(this System.Linq.Expressions.Expression! exp, out T? param) -> bool
 static NextORM.Core.ExpressionExtensions.NeedToConvert(this System.Linq.Expressions.Expression! exp) -> bool
@@ -6704,6 +6773,8 @@ static NextORM.Core.MemberInfoExtensions.TryGetValue(this System.Collections.Gen
 static NextORM.Core.MySqlFunctions.json_table() -> object?
 static NextORM.Core.NextormQueryableExtensions.AsQueryable<TEntity>(this NextORM.Core.EntityBuilder<TEntity>! source) -> System.Linq.IQueryable<TEntity>!
 static NextORM.Core.NextormQueryableExtensions.AsQueryable<TResult>(this NextORM.Core.QueryCommand<TResult>! command) -> System.Linq.IQueryable<TResult>!
+static NextORM.Core.NextormQueryableExtensions.MaxByOrDefault<TSource, TKey>(this System.Linq.IQueryable<TSource>! source, System.Linq.Expressions.Expression<System.Func<TSource, TKey>!>! keySelector) -> TSource
+static NextORM.Core.NextormQueryableExtensions.MinByOrDefault<TSource, TKey>(this System.Linq.IQueryable<TSource>! source, System.Linq.Expressions.Expression<System.Func<TSource, TKey>!>! keySelector) -> TSource
 static NextORM.Core.NextormQueryableExtensions.ToQueryCommand<TResult>(this System.Linq.IQueryable<TResult>! query) -> NextORM.Core.QueryCommand<TResult>!
 static NextORM.Core.NullsOrderingRenderer.Render(string! expressionSql, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition) -> string!
 static NextORM.Core.NullsOrderingRenderer.RenderNative(string! expressionSql, NextORM.Core.OrderDirection direction, NextORM.Core.NullsPosition nullsPosition) -> string!
@@ -7375,6 +7446,7 @@ virtual NextORM.Core.SqlDialectBase.MakeCollate(string! value, string! collation
 virtual NextORM.Core.SqlDialectBase.MakeColumnAlias(string? colAlias, NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
 virtual NextORM.Core.SqlDialectBase.MakeColumnDefault(NextORM.Core.KeywordCase keywordCase = NextORM.Core.KeywordCase.Lower) -> string!
 virtual NextORM.Core.SqlDialectBase.MakeColumnReference(string! name) -> string!
+virtual NextORM.Core.SqlDialectBase.MakeColumnType(System.Type! type) -> string!
 virtual NextORM.Core.SqlDialectBase.MakeConcat(System.Collections.Generic.IReadOnlyList<string!>! parts) -> string!
 virtual NextORM.Core.SqlDialectBase.MakeCount(bool distinct, bool big) -> string!
 virtual NextORM.Core.SqlDialectBase.MakeCreateTableAsHead(NextORM.Core.CreateTableAsClause clause, NextORM.Core.KeywordCase keywordCase) -> string!
