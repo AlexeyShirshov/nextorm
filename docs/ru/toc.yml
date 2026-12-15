@@ -26,8 +26,6 @@
           href: guide/39-file-queries.md
         - name: Запросы к сервису OData
           href: guide/40-odata-queries.md
-        - name: Работа с Nextorm в LINQPad
-          href: guide/41-linqpad-driver.md
         - name: Репозитории и контекст приложения
           href: guide/37-repositories.md
         - name: Проекции
@@ -240,6 +238,8 @@
       href: advanced/extensions-package.md
     - name: Пакет метаданных OData (`nextorm.odata`)
       href: advanced/odata-metadata-package.md
+    - name: Работа с Nextorm в LINQPad
+      href: advanced/linqpad-driver.md
     - name: Провайдеры и параметры генерации
       href: advanced/schema-scaffolding.md
     - name: Сгенерированный код и навигация в IDE
