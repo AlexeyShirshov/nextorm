@@ -6,7 +6,7 @@ namespace NextORM.Core;
 /// <summary>
 /// Collects the outer references of a correlated subquery.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Static readonly reflection-metadata fields (AnyMIGeneric, ConcatMI, ...) are intentionally PascalCase as immutable lookup tables; IDE1006 is a suggestion and is not enforced by the build.")]
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Static readonly reflection-metadata fields (ConcatMI, ...) are intentionally PascalCase as immutable lookup tables; IDE1006 is a suggestion and is not enforced by the build.")]
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields", Justification = "Reflection is required to bind the private Any/Concat members into expression trees; there is no public API alternative, and the lookups are static and confined to this visitor.")]
 public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 {
@@ -18,7 +18,6 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     private readonly Type? _entityType;
 
     //private readonly List<QueryCommand>? _refs;
-    private static readonly MethodInfo AnyMIGeneric = typeof(CorrelatedQueryExpressionVisitor).GetMethod(nameof(Any), BindingFlags.NonPublic | BindingFlags.Instance)!;
     //private static MethodInfo ToCommandMI = typeof(EntityBuilder<>).GetMethod("ToCommand", BindingFlags.Public | BindingFlags.Instance)!;
     private static readonly MethodInfo ConcatMI = typeof(string).GetMethods(BindingFlags.Public | BindingFlags.Static).First(it => it.Name == nameof(string.Concat) && it.GetParameters().Length == 2);
     private static readonly PropertyInfo ReferencedQueriesPI = typeof(IQueryRegistry).GetProperty(nameof(IQueryRegistry.ReferencedQueries), BindingFlags.Public | BindingFlags.Instance)!;
@@ -177,24 +176,11 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 
                 if (!_forPrepare)
                 {
-                    var asEnumMI = AnyMIGeneric.MakeGenericMethod(cmd.EntityType!);
-                    var dp = Expression.Constant(this);
-                    var p1 = Expression.Parameter(typeof(QueryCommand));
-                    var body = Expression.Call(dp, asEnumMI, p1);
-                    var lambda = Expression.Lambda<Func<QueryCommand, bool>>(body, p1);
-
-                    Func<QueryCommand, bool> del;
-                    var key = new ExpressionKey(lambda, _queryProvider);
-                    if (!DataContextCache.ExpressionsCache.TryGetValue(key, out var dLambda))
-                    {
-                        var d = lambda.Compile();
-                        DataContextCache.ExpressionsCache[key] = d;
-                        del = d;
-                    }
-                    else
-                        del = (Func<QueryCommand, bool>)dLambda;
-
-                    return Expression.Constant(del(cmd));
+                    // Execute the existence test directly on this instance through the boxed row path:
+                    // closing the generic Any helper from the runtime entity type and compiling a cached
+                    // lambda needs dynamic code (and the compiled delegate captured whichever visitor
+                    // instance won the cache race). AnyRow needs no runtime generic closure (see there).
+                    return Expression.Constant(AnyRow(cmd));
                 }
                 else
                 {
@@ -219,6 +205,9 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                     //var replace = new ReplaceArgumentVisitor(0, (IQueryRegistry queryProvider) => queryProvider.ReferencedColumns[idx]);
                     //node.Arguments[0]=(Expression)(IQueryRegistry queryProvider) => queryProvider.ReferencedColumns[idx];
                     var p = Expression.Parameter(typeof(IQueryRegistry));
+                    // NOT generic here: exists returns bool, but any<T>/all<T> return T, so the delegate
+                    // type Func<IQueryRegistry, T> cannot be named statically; the inferring overload is
+                    // retained for this place (the @in place below is always bool and uses the generic form).
                     var lambda = Expression.Lambda(
                         Expression.Call(node.Object, node.Method,
                             Expression.Convert(
@@ -283,10 +272,14 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
                                 && m.GetParameters()[1].ParameterType.IsGenericType
                                 && m.GetParameters()[1].ParameterType.GetGenericTypeDefinition() == typeof(QueryCommand<>))
                             .MakeGenericMethod(elementType);
-                        rewrittenType = typeof(QueryCommand<>).MakeGenericType(elementType);
+                        // The resolved command's runtime type is the sealed QueryCommand<elementType>
+                        // (returned by NativeQueryableSource.RequireCommand, or read back from the
+                        // registry slot that same command occupies), so it names the closed type
+                        // without MakeGenericType's dynamic-code requirement.
+                        rewrittenType = cmd.GetType();
                     }
 
-                    var lambda = Expression.Lambda(
+                    var lambda = Expression.Lambda<Func<IQueryRegistry, bool>>(
                         Expression.Call(node.Object, rewrittenMethod,
                             propExp,
                             Expression.Convert(
@@ -2148,10 +2141,26 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
 
         return base.VisitUnary(node);
     }
-    bool Any<TResult>(QueryCommand cmd)
+    /// <summary>
+    /// Executes the non-prepared <c>exists/all/any</c> test for <paramref name="cmd"/> and reports
+    /// whether a first row exists. The command is prepared through the boxed row path — the runtime
+    /// result type drives materialization and rows are boxed to <see cref="object"/> — so no generic
+    /// argument has to be closed from the runtime entity type (the former generic helper cast the command
+    /// to <c>QueryCommand&lt;EntityType&gt;</c>, which already presupposed a result type equal to the
+    /// entity type). The enumerator is disposed, exactly as the former <c>Enumerable.Any()</c> disposed
+    /// the enumerator it consumed, and only the first row is read.
+    /// </summary>
+    private bool AnyRow(QueryCommand cmd)
     {
-        var preparedCommand = _dataProvider.GetPreparedQueryCommand((QueryCommand<TResult>)cmd, false, true, CancellationToken.None);
-        var ee = (IEnumerable<TResult>)_dataProvider.CreateEnumerator<TResult>(preparedCommand, null);
-        return ee.Any();
+        IPreparedQueryCommand<object?> prepared;
+        if (_dataProvider is InMemoryDataContext inMemory)
+            prepared = inMemory.GetObjectPreparedQueryCommand(cmd, CancellationToken.None);
+        else if (_dataProvider is DataContext dataContext)
+            prepared = dataContext.GetPreparedQueryCommand(cmd, createEnumerator: false, storeInCache: true, CancellationToken.None);
+        else
+            throw new NotSupportedException("The untyped (boxed) execution path requires a database context.");
+
+        using var enumerator = _dataProvider.CreateEnumerator<object?>(prepared, null);
+        return enumerator.MoveNext();
     }
 }
