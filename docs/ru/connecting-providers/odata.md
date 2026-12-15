@@ -1,9 +1,9 @@
-# Веб-провайдер (OData)
+# Провайдер OData
 
-Установите `nextorm.web` для запросов на чтение из сервиса OData v4:
+Установите `nextorm.odata` для запросов на чтение из сервиса OData v4:
 
 ```bash
-dotnet add package nextorm.web
+dotnet add package nextorm.odata
 ```
 
 Подключите `NextORM.Core` и вызовите `UseOData` на `DataContextBuilder`.
@@ -12,8 +12,8 @@ dotnet add package nextorm.web
 Для сопоставления моделей используйте штатные метаданные сущностей Nextorm.
 
 Если вы использовали `WebContext` или `WebQuery<T>` из пакета ядра,
-добавьте `nextorm.web` и пересоберите проект. Пространство имён этих типов —
+добавьте `nextorm.odata` и пересоберите проект. Пространство имён этих типов —
 `NextORM.Core`.
 
 Сопоставление моделей, примеры и лимиты чтения см. в руководстве
-[«Запросы к сервису OData»](../guide/40-odata-queries.md).
+[«OData»](../guide/40-odata.md).

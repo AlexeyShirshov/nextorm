@@ -351,7 +351,7 @@ jobs:
             src/nextorm.libsql/nextorm.libsql.csproj \
             src/nextorm.mongodb/nextorm.mongodb.csproj \
             src/nextorm.file/nextorm.file.csproj \
-            src/nextorm.web/nextorm.web.csproj \
+            src/nextorm.odata/nextorm.odata.csproj \
             src/nextorm.valkey/nextorm.valkey.csproj \
             src/nextorm.sqlserver/nextorm.sqlserver.csproj \
             src/nextorm.postgres/nextorm.postgres.csproj \

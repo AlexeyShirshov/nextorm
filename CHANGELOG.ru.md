@@ -204,7 +204,7 @@ File и Web, поддержка пространственных типов SQL 
 - **Запросы к OData v4.** С помощью `WebContext` читайте сопоставленные
   наборы сущностей, передавая сервису фильтры, проекции, параметры постраничного
   чтения, раскрытие навигаций и поисковое выражение.
-  См. [руководство по OData](docs/ru/guide/40-odata-queries.md)
+  См. [руководство по OData](docs/ru/guide/40-odata.md)
   ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
 - **Пропуск конфликтов при вставке в PostgreSQL.** Вызовите `OnConflictDoNothing()`
   в `InsertBuilder` с источником `VALUES` или `SELECT`. `Returning()` возвращает

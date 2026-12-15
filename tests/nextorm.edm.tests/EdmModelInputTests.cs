@@ -3,12 +3,12 @@ using System.ComponentModel.DataAnnotations.Schema;
 using System.Xml.Linq;
 using FluentAssertions;
 using NextORM.Core;
-using NextORM.OData;
+using NextORM.Edm;
 using Xunit;
 
-namespace NextORM.OData.Tests;
+namespace NextORM.Edm.Tests;
 
-public class ODataModelInputTests
+public class EdmModelInputTests
 {
     private static readonly XNamespace Edm = "http://docs.oasis-open.org/odata/ns/edm";
     private static readonly XNamespace Edmx = "http://docs.oasis-open.org/odata/ns/edmx";
@@ -63,7 +63,7 @@ public class ODataModelInputTests
     [Fact]
     public void Fluent_configuration_DrivesTheGeneratedKeyAndTypes()
     {
-        var xml = new ODataModelBuilder("Shop")
+        var xml = new EdmModelBuilder("Shop")
             .Entity<Invoice>(cfg =>
             {
                 cfg.Table("invoices");
@@ -72,7 +72,7 @@ public class ODataModelInputTests
             })
             .Generate();
 
-        var (model, errors) = ODataMetadataTests.Parse(xml);
+        var (model, errors) = EdmMetadataTests.Parse(xml);
         errors.Should().BeEmpty();
         model.EntityContainer!.FindEntitySet("invoices").Should().NotBeNull();
 
@@ -87,12 +87,12 @@ public class ODataModelInputTests
     {
         var metadata = new EntityMetadataBuilder<Category>().AutoBuild();
 
-        var xml = new ODataModelBuilder("Shop")
+        var xml = new EdmModelBuilder("Shop")
             .Entity(typeof(Category), metadata)
             .Entity<Product>()
             .Generate();
 
-        var (model, errors) = ODataMetadataTests.Parse(xml);
+        var (model, errors) = EdmMetadataTests.Parse(xml);
         errors.Should().BeEmpty(string.Join("; ", errors.Select(e => e.ErrorMessage)));
         model.FindDeclaredType("Shop.Category").Should().NotBeNull();
     }
@@ -106,7 +106,7 @@ public class ODataModelInputTests
     [Fact]
     public void DecimalPrecision_IsEmittedAsPrecisionAndScaleFacets()
     {
-        var xml = new ODataModelBuilder("Shop")
+        var xml = new EdmModelBuilder("Shop")
             .Entity<Priced>(cfg =>
             {
                 cfg.Property(p => p.Id).Key();
@@ -124,9 +124,9 @@ public class ODataModelInputTests
     [Fact]
     public void DeclaredNavigations_BecomeNavigationProperties()
     {
-        var xml = ODataMetadataGenerator.Generate("Shop", typeof(Category), typeof(Product));
+        var xml = EdmMetadataGenerator.Generate("Shop", typeof(Category), typeof(Product));
 
-        var (model, errors) = ODataMetadataTests.Parse(xml);
+        var (model, errors) = EdmMetadataTests.Parse(xml);
         errors.Should().BeEmpty(string.Join("; ", errors.Select(e => e.ErrorMessage)));
 
         var category = EntityOf(xml, "Category");
@@ -142,7 +142,7 @@ public class ODataModelInputTests
     [Fact]
     public void EntitySetOverride_RenamesTheSet()
     {
-        var xml = new ODataModelBuilder("Shop")
+        var xml = new EdmModelBuilder("Shop")
             .Entity<Category>()
             .Entity<Product>()
             .EntitySet("CatalogProducts", typeof(Product))
@@ -156,7 +156,7 @@ public class ODataModelInputTests
     [Fact]
     public void ContainerName_IsConfigurable()
     {
-        var xml = new ODataModelBuilder("Shop")
+        var xml = new EdmModelBuilder("Shop")
             .EntityContainer("ShopContainer")
             .Entity<Category>()
             .Entity<Product>()

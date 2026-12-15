@@ -554,7 +554,7 @@ See [Query a local CSV or Excel file](39-file-queries.md).
 
 ## Query an OData service
 
-See [Query an OData service](40-odata-queries.md).
+See the [OData guide](40-odata.md).
 
 ## See also
 

@@ -1,14 +1,14 @@
 using System.Globalization;
 using System.Reflection;
 
-namespace NextORM.OData;
+namespace NextORM.Edm;
 
 /// <summary>
 /// Turns the builder's registrations into generation plans: EDM type names, nullability, keys,
 /// navigations and enum definitions, with every model inconsistency reported as a typed error
 /// naming the offending member instead of a silently wrong document.
 /// </summary>
-internal static class ODataModelResolver
+internal static class EdmModelResolver
 {
     internal readonly record struct PropertyPlan(string Name, string Type, bool Nullable, bool IsKey, int? Precision, int? Scale);
 
@@ -18,16 +18,16 @@ internal static class ODataModelResolver
 
     internal readonly record struct EnumMemberPlan(string Name, long Value);
 
-    internal sealed record EnumPlan(string Name, bool IsFlags, IReadOnlyList<EnumMemberPlan> Members);
+    internal sealed record EnumPlan(string Name, bool IsFlags, string UnderlyingType, IReadOnlyList<EnumMemberPlan> Members);
 
     internal sealed record ResolvedModel(IReadOnlyList<EntityPlan> Entities, IReadOnlyList<EnumPlan> Enums);
 
     public static ResolvedModel Resolve(
         string namespaceName,
-        IReadOnlyList<ODataModelBuilder.Registration> registrations,
+        IReadOnlyList<EdmModelBuilder.Registration> registrations,
         IReadOnlyDictionary<Type, string> entitySetOverrides)
     {
-        var byType = new Dictionary<Type, ODataModelBuilder.Registration>();
+        var byType = new Dictionary<Type, EdmModelBuilder.Registration>();
         foreach (var registration in registrations)
             byType[registration.EntityType] = registration;
 
@@ -52,7 +52,7 @@ internal static class ODataModelResolver
                 : !string.IsNullOrWhiteSpace(registration.Metadata.TableName)
                     ? registration.Metadata.TableName
                     : registration.Name;
-            if (!ODataIdentifiers.IsIdentifier(setName))
+            if (!EdmIdentifiers.IsIdentifier(setName))
                 throw new InvalidOperationException($"Entity set name '{setName}' for entity type '{registration.EntityType.FullName}' is not a valid CSDL identifier; override it with EntitySet(name, entityType).");
             if (!entitySetNames.TryAdd(setName, registration.EntityType))
                 throw new InvalidOperationException($"Entity set name '{setName}' is produced by both '{entitySetNames[setName].FullName}' and '{registration.EntityType.FullName}'; OData entity set names must be unique, override one with EntitySet(name, entityType).");
@@ -66,7 +66,7 @@ internal static class ODataModelResolver
             if (enums.TryGetValue(enumType, out var existing))
                 return existing;
 
-            var name = ODataIdentifiers.SimpleName(enumType);
+            var name = EdmIdentifiers.SimpleName(enumType);
             if (enumNames.TryGetValue(name, out var other) && other != enumType)
                 throw new InvalidOperationException($"Enum type name '{name}' is produced by both '{other.FullName}' and '{enumType.FullName}'; OData type names must be unique within the namespace.");
 
@@ -74,11 +74,23 @@ internal static class ODataModelResolver
             foreach (var field in enumType.GetFields(BindingFlags.Public | BindingFlags.Static))
             {
                 var raw = field.GetRawConstantValue()!;
-                var value = raw is ulong wide ? unchecked((long)wide) : Convert.ToInt64(raw, CultureInfo.InvariantCulture);
+                long value;
+                if (raw is ulong wide)
+                {
+                    // Bit-cast instead of truncating: a ulong member above Int64.MaxValue has
+                    // no Edm.Int64 representation and must fail loudly, not wrap negative.
+                    if (wide > long.MaxValue)
+                        throw new NotSupportedException($"Enum member '{enumType.FullName}.{field.Name}' has value '{wide.ToString(CultureInfo.InvariantCulture)}', which exceeds the Edm.Int64 range; such a member has no OData representation.");
+                    value = (long)wide;
+                }
+                else
+                {
+                    value = Convert.ToInt64(raw, CultureInfo.InvariantCulture);
+                }
                 members.Add(new EnumMemberPlan(field.Name, value));
             }
 
-            var plan = new EnumPlan(name, enumType.IsDefined(typeof(FlagsAttribute), inherit: false), members);
+            var plan = new EnumPlan(name, enumType.IsDefined(typeof(FlagsAttribute), inherit: false), EnumUnderlyingTypeName(enumType), members);
             enums[enumType] = plan;
             enumNames[name] = enumType;
             return plan;
@@ -115,9 +127,9 @@ internal static class ODataModelResolver
                 {
                     var enumPlan = RegisterEnum(boundUnderlying);
                     edmType = namespaceName + "." + enumPlan.Name;
-                    nullable = ODataTypeMapper.IsNullable(info, modelType);
+                    nullable = EdmTypeMapper.IsNullable(info, modelType);
                 }
-                else if (ODataTypeMapper.TryGetCollectionElement(Nullable.GetUnderlyingType(boundType) ?? boundType, out var elementType)
+                else if (EdmTypeMapper.TryGetCollectionElement(Nullable.GetUnderlyingType(boundType) ?? boundType, out var elementType)
                     && (Nullable.GetUnderlyingType(elementType) ?? elementType).IsEnum)
                 {
                     var elementUnderlying = Nullable.GetUnderlyingType(elementType) ?? elementType;
@@ -125,10 +137,10 @@ internal static class ODataModelResolver
                     edmType = "Collection(" + namespaceName + "." + enumPlan.Name + ")";
                     nullable = false;
                 }
-                else if (ODataTypeMapper.TryMapPrimitive(boundType, out var primitive, out var isCollection, out _))
+                else if (EdmTypeMapper.TryMapPrimitive(boundType, out var primitive, out var isCollection, out _))
                 {
                     edmType = primitive;
-                    nullable = isCollection ? false : ODataTypeMapper.IsNullable(info, modelType);
+                    nullable = isCollection ? false : EdmTypeMapper.IsNullable(info, modelType);
                     if (primitive == "Edm.Decimal")
                     {
                         precision = property.DecimalPrecision;
@@ -142,7 +154,7 @@ internal static class ODataModelResolver
 
                 if (property.IsKey)
                 {
-                    if (ODataTypeMapper.IsExplicitlyNullable(info, modelType))
+                    if (EdmTypeMapper.IsExplicitlyNullable(info, modelType))
                         throw new InvalidOperationException($"Key property '{registration.Name}.{propertyName}' is nullable; an OData key property cannot be nullable.");
                     nullable = false;
                     if (edmType.StartsWith("Collection(", StringComparison.Ordinal))
@@ -169,7 +181,7 @@ internal static class ODataModelResolver
                 var type = isCollection
                     ? "Collection(" + Qualified(relationship.RelatedType) + ")"
                     : Qualified(relationship.RelatedType);
-                var nullable = !isCollection && ODataTypeMapper.IsNullable(relationship.Navigation, relationship.Navigation.PropertyType);
+                var nullable = !isCollection && EdmTypeMapper.IsNullable(relationship.Navigation, relationship.Navigation.PropertyType);
                 navigations.Add(new NavigationPlan(relationship.Navigation.Name, type, nullable));
             }
 
@@ -188,5 +200,24 @@ internal static class ODataModelResolver
         }
 
         return new ResolvedModel(entities, enums.Values.ToList());
+    }
+
+    // The CLR enum underlying type as an EDM primitive name, emitted as EnumType/@UnderlyingType
+    // so consumers (e.g. model scaffolders) rebuild the same enum width instead of assuming
+    // Edm.Int32. OData has no unsigned primitives wider than Byte, so ushort/uint widen to the
+    // next signed EDM type that holds their range, mirroring the property type mapping; ulong
+    // members are range-checked to Edm.Int64 by the caller.
+    private static string EnumUnderlyingTypeName(Type enumType)
+    {
+        var underlying = enumType.GetEnumUnderlyingType();
+        if (underlying == typeof(byte))
+            return "Edm.Byte";
+        if (underlying == typeof(sbyte))
+            return "Edm.SByte";
+        if (underlying == typeof(short))
+            return "Edm.Int16";
+        if (underlying == typeof(ushort) || underlying == typeof(int))
+            return "Edm.Int32";
+        return "Edm.Int64";
     }
 }

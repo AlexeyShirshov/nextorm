@@ -1,15 +1,28 @@
-# Query an OData service
+# OData
 
-Use the web provider to query data exposed by an OData v4 service. You write
+Nextorm speaks OData in both directions:
+
+- **Query a service.** The `nextorm.odata` provider is a read-only OData v4 client that
+  implements the protocol's query surface: you write typed Nextorm queries and it translates
+  them into OData requests — `$filter`, `$orderby`, `$top`/`$skip`, `$select`, `$expand`,
+  `$search`, `$apply`, `$compute`, batches and query bodies — and maps the JSON results back.
+- **Serve your model.** The `nextorm.edm` package renders a Nextorm model's EDMX document
+  (see the [EDM metadata package](../advanced/edm-metadata-package.md)); an OData service
+  serves exactly this document as `$metadata`, and the last section of this guide shows
+  streaming it from a web endpoint.
+
+## Query an OData service
+
+Use the OData provider to query data exposed by an OData v4 service. You write
 typed Nextorm queries, and the service filters, sorts, and pages the data
 before returning it. The provider is a read-only client for OData v4.
 
 ## Service roots, entity sets, and models
 
-Before running the examples, [install and configure the web provider](../connecting-providers/web.md).
+Before running the examples, [install and configure the OData provider](../connecting-providers/odata.md).
 
 Use a class with a public parameterless constructor and public writable
-properties. The web provider uses the standard Nextorm entity metadata for
+properties. The OData provider uses the standard Nextorm entity metadata for
 names. Use `[Table]` to specify the *entity set*, a named collection such as
 `Orders`, and `[Column]` for mapped properties whose service names differ
 from their CLR names. You can also configure these names using fluent mapping.
@@ -308,3 +321,29 @@ If the service returns an HTTP error, a limit is exceeded, or a required
 continuation fails, a buffered query fails rather than returning a partial
 list. When enumerating with `ToAsyncEnumerable`, results already yielded
 remain available and the enumeration throws when it reaches the failure.
+
+## Serve your model's EDM as `$metadata`
+
+The `nextorm.edm` package renders a Nextorm model's EDMX document — the document an OData
+service exposes at `$metadata` (see the
+[EDM metadata package](../advanced/edm-metadata-package.md) for naming rules, the type
+mapping and failures). To serve it from a web endpoint, pass the response body stream to
+`Generate`: the document is written through an `XmlWriter` straight into the stream, with no
+intermediate document string, and the stream stays open (flushed, not closed — it remains
+the caller's to dispose):
+
+```csharp
+app.MapGet("/$metadata", (HttpContext context) =>
+{
+    context.Response.ContentType = "application/edmx+xml";
+    EdmMetadataGenerator.Generate("MyShop", context.Response.Body, typeof(Order), typeof(Line));
+    return Task.CompletedTask;
+});
+```
+
+The model is fully resolved and validated before the first byte is written, so a model error
+leaves the response body untouched. The same destination overloads exist on `EdmModelBuilder`
+(`Generate(Stream)`, `Generate(TextWriter)`, `Generate(XmlWriter)`); the parameterless
+`Generate()` returning a `string` remains as a convenience for callers that already hold the
+document as text. Note the boundary: `nextorm.edm` renders the EDM document — hosting the
+service and implementing the data operations behind `$metadata` remains the host's job.

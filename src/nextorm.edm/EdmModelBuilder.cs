@@ -1,6 +1,6 @@
 using System.Xml;
 
-namespace NextORM.OData;
+namespace NextORM.Edm;
 
 /// <summary>
 /// Collects the Nextorm entity types of an OData model and renders their CSDL <c>$metadata</c>
@@ -11,14 +11,14 @@ namespace NextORM.OData;
 /// the mapping declares one, and to the CLR type name otherwise.
 /// </summary>
 /// <remarks>
-/// This builder is the supplied-model entry point of the <c>nextorm.odata</c> package: register
+/// This builder is the supplied-model entry point of the <c>nextorm.edm</c> package: register
 /// entities by CLR type (resolved through the standard Nextorm metadata), by an explicitly built
 /// <see cref="Core.IEntityMetadata"/>, or through a fluent <c>From&lt;T&gt;</c>-style
 /// <see cref="Core.EntityMetadataBuilder{T}"/> configuration, then call <see cref="Generate()"/>.
 /// The builder is a mutable collector and is not thread-safe; generation is a pure function of
 /// the registered model and may be repeated.
 /// </remarks>
-public sealed class ODataModelBuilder
+public sealed class EdmModelBuilder
 {
     private readonly List<Registration> _registrations = new();
     private readonly Dictionary<Type, string> _entitySetNames = new();
@@ -26,7 +26,7 @@ public sealed class ODataModelBuilder
 
     /// <summary>
     /// Creates a builder for the CSDL schema with the given namespace, for example
-    /// <c>new ODataModelBuilder("MyApp")</c> or <c>"MyApp.Model"</c>.
+    /// <c>new EdmModelBuilder("MyApp")</c> or <c>"MyApp.Model"</c>.
     /// </summary>
     /// <param name="namespaceName">
     /// The EDM namespace every generated type lives in. It must be a dotted sequence of
@@ -35,10 +35,10 @@ public sealed class ODataModelBuilder
     /// <exception cref="ArgumentException">
     /// <paramref name="namespaceName"/> is empty, whitespace, or not a dotted identifier sequence.
     /// </exception>
-    public ODataModelBuilder(string namespaceName)
+    public EdmModelBuilder(string namespaceName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(namespaceName);
-        ODataIdentifiers.ThrowIfInvalidNamespace(namespaceName);
+        EdmIdentifiers.ThrowIfInvalidNamespace(namespaceName);
         NamespaceName = namespaceName;
     }
 
@@ -54,10 +54,10 @@ public sealed class ODataModelBuilder
     /// <param name="containerName">A CSDL identifier.</param>
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="containerName"/> is not a valid identifier.</exception>
-    public ODataModelBuilder EntityContainer(string containerName)
+    public EdmModelBuilder EntityContainer(string containerName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(containerName);
-        ODataIdentifiers.ThrowIfInvalidIdentifier(containerName, nameof(containerName));
+        EdmIdentifiers.ThrowIfInvalidIdentifier(containerName, nameof(containerName));
         _containerName = containerName;
         return this;
     }
@@ -69,7 +69,7 @@ public sealed class ODataModelBuilder
     /// </summary>
     /// <typeparam name="T">The entity CLR type.</typeparam>
     /// <returns>This builder, for chaining.</returns>
-    public ODataModelBuilder Entity<T>()
+    public EdmModelBuilder Entity<T>()
     {
         var entityType = typeof(T);
         return Entity(entityType, ResolveMetadata(entityType));
@@ -85,7 +85,7 @@ public sealed class ODataModelBuilder
     /// <param name="configure">Configures the entity mapping.</param>
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="configure"/> is <see langword="null"/>.</exception>
-    public ODataModelBuilder Entity<T>(Action<Core.EntityMetadataBuilder<T>> configure)
+    public EdmModelBuilder Entity<T>(Action<Core.EntityMetadataBuilder<T>> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
         var builder = new Core.EntityMetadataBuilder<T>();
@@ -104,12 +104,12 @@ public sealed class ODataModelBuilder
     /// <exception cref="InvalidOperationException">
     /// The same entity type is registered twice, or its name is not a valid CSDL identifier.
     /// </exception>
-    public ODataModelBuilder Entity(Type entityType, Core.IEntityMetadata metadata)
+    public EdmModelBuilder Entity(Type entityType, Core.IEntityMetadata metadata)
     {
         ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(metadata);
 
-        var name = ODataIdentifiers.SimpleName(entityType);
+        var name = EdmIdentifiers.SimpleName(entityType);
         if (_registrations.Any(r => r.EntityType == entityType))
             throw new InvalidOperationException($"Entity type '{entityType.FullName}' is already registered in this OData model.");
         if (_registrations.Any(r => string.Equals(r.Name, name, StringComparison.Ordinal)))
@@ -130,11 +130,11 @@ public sealed class ODataModelBuilder
     /// <returns>This builder, for chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="entityType"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid identifier.</exception>
-    public ODataModelBuilder EntitySet(string name, Type entityType)
+    public EdmModelBuilder EntitySet(string name, Type entityType)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(entityType);
-        ODataIdentifiers.ThrowIfInvalidIdentifier(name, nameof(name));
+        EdmIdentifiers.ThrowIfInvalidIdentifier(name, nameof(name));
         _entitySetNames[entityType] = name;
         return this;
     }
@@ -156,8 +156,8 @@ public sealed class ODataModelBuilder
     /// </exception>
     public string Generate()
     {
-        var model = ODataModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
-        return ODataMetadataWriter.WriteToString(NamespaceName, _containerName, model);
+        var model = EdmModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
+        return EdmMetadataWriter.WriteToString(NamespaceName, _containerName, model);
     }
 
     /// <summary>
@@ -177,8 +177,8 @@ public sealed class ODataModelBuilder
     public void Generate(Stream destination)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        var model = ODataModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
-        ODataMetadataWriter.Write(destination, NamespaceName, _containerName, model);
+        var model = EdmModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
+        EdmMetadataWriter.Write(destination, NamespaceName, _containerName, model);
     }
 
     /// <summary>
@@ -196,8 +196,8 @@ public sealed class ODataModelBuilder
     public void Generate(TextWriter destination)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        var model = ODataModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
-        ODataMetadataWriter.Write(destination, NamespaceName, _containerName, model);
+        var model = EdmModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
+        EdmMetadataWriter.Write(destination, NamespaceName, _containerName, model);
     }
 
     /// <summary>
@@ -214,8 +214,8 @@ public sealed class ODataModelBuilder
     public void Generate(XmlWriter writer)
     {
         ArgumentNullException.ThrowIfNull(writer);
-        var model = ODataModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
-        ODataMetadataWriter.Write(writer, NamespaceName, _containerName, model);
+        var model = EdmModelResolver.Resolve(NamespaceName, _registrations, _entitySetNames);
+        EdmMetadataWriter.Write(writer, NamespaceName, _containerName, model);
     }
 
     internal static Core.IEntityMetadata ResolveMetadata(Type entityType)

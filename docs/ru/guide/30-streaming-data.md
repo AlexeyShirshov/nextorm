@@ -556,7 +556,7 @@ await ctx.From<Order>().WriteCsvAsync(file);
 
 ## Запросы к сервису OData
 
-См. [руководство по запросам к OData](40-odata-queries.md).
+См. [руководство по OData](40-odata.md).
 
 ## См. также
 

@@ -1,6 +1,6 @@
 using System.Xml;
 
-namespace NextORM.OData;
+namespace NextORM.Edm;
 
 /// <summary>
 /// One-call generation of an OData <c>$metadata</c> document from Nextorm entity types.
@@ -14,9 +14,9 @@ namespace NextORM.OData;
 /// (for example a web response body) instead of materializing a string first; the destinations
 /// stay open and remain the caller's to dispose. For a supplied
 /// <see cref="Core.IEntityMetadata"/> model or a fluent mapping, use
-/// <see cref="ODataModelBuilder"/> directly.
+/// <see cref="EdmModelBuilder"/> directly.
 /// </remarks>
-public static class ODataMetadataGenerator
+public static class EdmMetadataGenerator
 {
     /// <summary>
     /// Generates an OData 4.0 CSDL <c>$metadata</c> document for the supplied entity types.
@@ -28,7 +28,7 @@ public static class ODataMetadataGenerator
     /// <returns>The complete <c>$metadata</c> XML document.</returns>
     /// <exception cref="ArgumentException"><paramref name="namespaceName"/> is not a valid namespace.</exception>
     /// <exception cref="ArgumentNullException">An element of <paramref name="entityTypes"/> is <see langword="null"/>.</exception>
-    /// <exception cref="InvalidOperationException">The supplied model is inconsistent; see <see cref="ODataModelBuilder.Generate()"/>.</exception>
+    /// <exception cref="InvalidOperationException">The supplied model is inconsistent; see <see cref="EdmModelBuilder.Generate()"/>.</exception>
     /// <exception cref="NotSupportedException">A mapped property has no OData representation.</exception>
     public static string Generate(string namespaceName, params Type[] entityTypes)
         => CreateBuilder(namespaceName, entityTypes).Generate();
@@ -53,7 +53,7 @@ public static class ODataMetadataGenerator
     /// <exception cref="ArgumentNullException">
     /// An element of <paramref name="entityTypes"/> or <paramref name="destination"/> is <see langword="null"/>.
     /// </exception>
-    /// <exception cref="InvalidOperationException">The supplied model is inconsistent; see <see cref="ODataModelBuilder.Generate()"/>.</exception>
+    /// <exception cref="InvalidOperationException">The supplied model is inconsistent; see <see cref="EdmModelBuilder.Generate()"/>.</exception>
     /// <exception cref="NotSupportedException">A mapped property has no OData representation.</exception>
     public static void Generate(string namespaceName, Stream destination, params Type[] entityTypes)
         => CreateBuilder(namespaceName, entityTypes).Generate(destination);
@@ -75,7 +75,7 @@ public static class ODataMetadataGenerator
     /// <exception cref="ArgumentNullException">
     /// An element of <paramref name="entityTypes"/> or <paramref name="destination"/> is <see langword="null"/>.
     /// </exception>
-    /// <exception cref="InvalidOperationException">The supplied model is inconsistent; see <see cref="ODataModelBuilder.Generate()"/>.</exception>
+    /// <exception cref="InvalidOperationException">The supplied model is inconsistent; see <see cref="EdmModelBuilder.Generate()"/>.</exception>
     /// <exception cref="NotSupportedException">A mapped property has no OData representation.</exception>
     public static void Generate(string namespaceName, TextWriter destination, params Type[] entityTypes)
         => CreateBuilder(namespaceName, entityTypes).Generate(destination);
@@ -96,19 +96,19 @@ public static class ODataMetadataGenerator
     /// <exception cref="ArgumentNullException">
     /// An element of <paramref name="entityTypes"/> or <paramref name="writer"/> is <see langword="null"/>.
     /// </exception>
-    /// <exception cref="InvalidOperationException">The supplied model is inconsistent; see <see cref="ODataModelBuilder.Generate()"/>.</exception>
+    /// <exception cref="InvalidOperationException">The supplied model is inconsistent; see <see cref="EdmModelBuilder.Generate()"/>.</exception>
     /// <exception cref="NotSupportedException">A mapped property has no OData representation.</exception>
     public static void Generate(string namespaceName, XmlWriter writer, params Type[] entityTypes)
         => CreateBuilder(namespaceName, entityTypes).Generate(writer);
 
-    private static ODataModelBuilder CreateBuilder(string namespaceName, Type[] entityTypes)
+    private static EdmModelBuilder CreateBuilder(string namespaceName, Type[] entityTypes)
     {
         ArgumentNullException.ThrowIfNull(entityTypes);
-        var builder = new ODataModelBuilder(namespaceName);
+        var builder = new EdmModelBuilder(namespaceName);
         foreach (var entityType in entityTypes)
         {
             ArgumentNullException.ThrowIfNull(entityType);
-            builder.Entity(entityType, ODataModelBuilder.ResolveMetadata(entityType));
+            builder.Entity(entityType, EdmModelBuilder.ResolveMetadata(entityType));
         }
         return builder;
     }

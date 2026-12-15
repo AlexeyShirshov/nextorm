@@ -1,29 +1,30 @@
-# Пакет метаданных OData (`nextorm.odata`)
+# Пакет метаданных EDM (`nextorm.edm`)
 
-`nextorm.odata` — отдельный NuGet-пакет, который формирует документ метаданных OData
-(`$metadata`, CSDL для OData 4.0) по переданной модели сущностей Nextorm: типы сущностей,
-свойства с их типами EDM, ключи, типы перечислений и объявленные навигации. Пакет только
-генерирует документ метаданных — он не хостит службу OData и не обрабатывает OData-запросы
-(для *запросов* к службе OData используйте [веб-провайдер](../connecting-providers/web.md)).
-Генерация ведёт документ через `XmlWriter` прямо в переданные вызывающим `Stream`,
-`TextWriter` или `XmlWriter` — для отдачи `$metadata` промежуточная строка документа не нужна.
+`nextorm.edm` — отдельный NuGet-пакет, который формирует EDMX-документ (CSDL 4.0: схема
+типов сущностей, свойств с их типами EDM, ключей, перечислений и объявленных навигаций) по
+переданной модели сущностей Nextorm. Пакет экспортирует EDM, а не реализует протокол: он
+только генерирует EDM-документ — хостинг службы и обработка запросов не его задача
+(для *запросов* к службе OData используйте [провайдер OData](../connecting-providers/odata.md)).
+Для справки: службы OData отдают этот же EDM-документ как свой `$metadata`. Генерация ведёт
+документ через `XmlWriter` прямо в переданные вызывающим `Stream`, `TextWriter` или
+`XmlWriter` — промежуточная строка документа для записи не нужна.
 
 ## Установка
 
 ```sh
-dotnet add package nextorm.odata
+dotnet add package nextorm.edm
 ```
 
 Пакет тянет `nextorm.core`. Пакет провайдера базы данных не требуется: генерация работает
 только по модели сущностей и никогда не обращается к базе данных.
 
-## Генерация `$metadata` по типам сущностей
+## Генерация EDM-документа по типам сущностей
 
 ```csharp
 using NextORM.Core;
-using NextORM.OData;
+using NextORM.Edm;
 
-var metadata = ODataMetadataGenerator.Generate("MyShop", typeof(Order), typeof(Line));
+var metadata = EdmMetadataGenerator.Generate("MyShop", typeof(Order), typeof(Line));
 ```
 
 Каждый переданный тип разрешается через стандартные метаданные Nextorm — те же атрибуты,
@@ -52,34 +53,26 @@ var metadata = ODataMetadataGenerator.Generate("MyShop", typeof(Order), typeof(L
 </edmx:Edmx>
 ```
 
-### Отдача `$metadata` из потока
+### Запись в поток
 
-Чтобы отдать документ из веб-эндпоинта, передайте поток тела ответа: генерация пишет через
-`XmlWriter` прямо в него, без промежуточной строки документа, и оставляет поток открытым
-(сброшен, но не закрыт — распоряжается им вызывающий код):
-
-```csharp
-app.MapGet("/$metadata", (HttpContext context) =>
-{
-    context.Response.ContentType = "application/edmx+xml";
-    ODataMetadataGenerator.Generate("MyShop", context.Response.Body, typeof(Order), typeof(Line));
-    return Task.CompletedTask;
-});
-```
-
-Модель полностью разрешается и проверяется до первого записанного байта, поэтому ошибка
-модели не трогает приёмник. Те же перегрузки для приёмника есть у `ODataModelBuilder`
-(`Generate(Stream)`, `Generate(TextWriter)`, `Generate(XmlWriter)`); вариант без параметров,
+Каждая точка входа также пишет напрямую в приёмник вызывающего кода — `Generate(Stream)`,
+`Generate(TextWriter)` или `Generate(XmlWriter)` есть и у `EdmMetadataGenerator`, и у
+`EdmModelBuilder`: документ потоково идёт через `XmlWriter` прямо в приёмник, без
+промежуточной строки документа, а приёмник остаётся открытым (сброшен, но не закрыт —
+распоряжается им вызывающий код). Модель полностью разрешается и проверяется до первого
+записанного байта, поэтому ошибка модели не трогает приёмник. Вариант без параметров,
 возвращающий `string`, остаётся удобным путём для вызывающих, которым документ нужен текстом.
+Типичный протокольный сценарий — потоковая отдача документа как `$metadata` из
+веб-эндпоинта — см. в [руководстве по OData](../guide/40-odata.md).
 
 ## Явная передача модели
 
-Используйте `ODataModelBuilder`, когда модель — не просто набор типов: fluent-сопоставление,
+Используйте `EdmModelBuilder`, когда модель — не просто набор типов: fluent-сопоставление,
 ранее разрешённый `IEntityMetadata` (включая нестандартные варианты сопоставления) или
 собственные имена наборов сущностей и контейнера:
 
 ```csharp
-var metadata = new ODataModelBuilder("MyShop")
+var metadata = new EdmModelBuilder("MyShop")
     .Entity<Order>(cfg =>
     {
         cfg.Table("Orders");
@@ -100,10 +93,10 @@ var metadata = new ODataModelBuilder("MyShop")
   `EntitySet(name, entityType)`. Набор получают только типы с ключом; явный
   `EntitySet(...)` для типа без ключа завершается явной ошибкой (см. «Ошибки и ограничения»).
 - **Имена свойств** — имена CLR-свойств. Сопоставление колонок — деталь хранения и не
-  переименовывает свойства OData.
+  переименовывает свойства EDM.
 - **Ключи** — все свойства, помеченные моделью как ключевые, в порядке модели (порядок
   составного ключа сохраняется). Сущность без ключа не получает ни элемент `Key`, ни
-  `EntitySet`: набор сущностей OData требует тип с ключом, иначе документ семантически
+  `EntitySet`: элемент `EntitySet` в EDM требует тип с ключом, иначе документ семантически
   невалиден. Тип сущности и её свойства при этом по-прежнему выводятся, а ключ не изобретается.
 - **Контейнер** — имя `Default`, если не задано методом `EntityContainer(name)`.
 
@@ -112,12 +105,12 @@ var metadata = new ODataModelBuilder("MyShop")
 | Тип CLR | Тип EDM |
 | --- | --- |
 | `bool`, `byte`, `sbyte`, `short`, `int`, `long` | `Edm.Boolean`, `Edm.Byte`, `Edm.SByte`, `Edm.Int16`, `Edm.Int32`, `Edm.Int64` |
-| `ushort`, `uint` | `Edm.Int32`, `Edm.Int64` (в OData нет более широких беззнаковых примитивов) |
+| `ushort`, `uint` | `Edm.Int32`, `Edm.Int64` (в EDM нет более широких беззнаковых примитивов) |
 | `float`, `double`, `decimal` | `Edm.Single`, `Edm.Double`, `Edm.Decimal` (объявленные точность и масштаб становятся фасетами CSDL) |
 | `string`, `char`, `Uri` | `Edm.String` |
 | `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` | `Edm.Guid`, `Edm.DateTimeOffset`, `Edm.DateTimeOffset`, `Edm.Date`, `Edm.TimeOfDay`, `Edm.Duration` |
 | `byte[]` | `Edm.Binary` |
-| перечисление | генерируемый `EnumType` в схеме (для `[Flags]` — `IsFlags="true"`) |
+| перечисление | генерируемый `EnumType` в схеме (для `[Flags]` — `IsFlags="true"`; нижележащий CLR-тип, расширенный до примитива EDM — `byte`→`Edm.Byte`, `ushort`→`Edm.Int32`, `uint`/`long`→`Edm.Int64`, — записывается в `UnderlyingType`, чтобы потребители восстанавливали перечисление в объявленной ширине) |
 | `List<T>`/массивы сопоставленного типа | `Collection(…)` |
 
 Допустимость null берётся из объявленной модели: `Nullable<T>` и аннотации вида `string?`
@@ -127,7 +120,7 @@ var metadata = new ODataModelBuilder("MyShop")
 
 Объявленные навигации (`[Relationship]` или fluent `HasMany`/`HasOne`) становятся элементами
 `NavigationProperty`; объявления отношений без свойства навигации не имеют представления в
-OData и пропускаются (свойства внешнего ключа при этом по-прежнему выводятся).
+EDM и пропускаются (свойства внешнего ключа при этом по-прежнему выводятся).
 
 ## Ошибки и ограничения
 
@@ -137,6 +130,7 @@ OData и пропускаются (свойства внешнего ключа 
   без конвертера) вызывает `NotSupportedException` с именем свойства — сопоставьте его
   конвертером значений, объявите отношением или исключите сущность;
 - свойство с парой колонок диапазона (`RangeColumns`) вызывает `NotSupportedException`;
+- значение члена перечисления вне диапазона `Edm.Int64` (перечисление на базе `ulong`) вызывает `NotSupportedException` с именем члена;
 - nullable-ключ, навигация к сущности вне модели, дублирующиеся имена сущностей или наборов,
   явный `EntitySet(...)` для типа сущности без ключа и недопустимые идентификаторы CSDL
   вызывают `InvalidOperationException` / `ArgumentException` с указанием проблемного члена

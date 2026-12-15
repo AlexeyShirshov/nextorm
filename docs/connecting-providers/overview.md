@@ -36,7 +36,7 @@ support matrix.
 | Basic CRUD on MongoDB | [`nextorm.mongodb`](mongodb.md) |
 | Read through an existing Valkey Search index | [`nextorm.valkey`](valkey.md) |
 | Read a local CSV file or XLSX worksheet | [`nextorm.file`](file.md) |
-| Read from an OData v4 service | [`nextorm.web`](web.md) |
+| Read from an OData v4 service | [`nextorm.odata`](odata.md) |
 | In-memory queries and tests without a database | [`nextorm`](in-memory.md) |
 
 For optional packages, see [`nextorm.entityframeworkcore`](../advanced/integration-efcore.md)

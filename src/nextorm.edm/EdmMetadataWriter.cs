@@ -1,7 +1,7 @@
 using System.Text;
 using System.Xml;
 
-namespace NextORM.OData;
+namespace NextORM.Edm;
 
 /// <summary>
 /// Writes a resolved model as an OData 4.0 CSDL document directly through an
@@ -13,12 +13,12 @@ namespace NextORM.OData;
 /// to dispose. Output created here is UTF-8 without a BOM, with CRLF line endings and
 /// two-space indentation, and is a pure function of the resolved model.
 /// </summary>
-internal static class ODataMetadataWriter
+internal static class EdmMetadataWriter
 {
     private const string EdmxNs = "http://docs.oasis-open.org/odata/ns/edmx";
     private const string EdmNs = "http://docs.oasis-open.org/odata/ns/edm";
 
-    public static string WriteToString(string namespaceName, string containerName, ODataModelResolver.ResolvedModel model)
+    public static string WriteToString(string namespaceName, string containerName, EdmModelResolver.ResolvedModel model)
     {
         using var textWriter = new Utf8StringWriter();
         using var writer = XmlWriter.Create(textWriter, CreateSettings(closeOutput: false));
@@ -26,7 +26,7 @@ internal static class ODataMetadataWriter
         return textWriter.ToString();
     }
 
-    public static void Write(Stream destination, string namespaceName, string containerName, ODataModelResolver.ResolvedModel model)
+    public static void Write(Stream destination, string namespaceName, string containerName, EdmModelResolver.ResolvedModel model)
     {
         ArgumentNullException.ThrowIfNull(destination);
         if (!destination.CanWrite)
@@ -36,7 +36,7 @@ internal static class ODataMetadataWriter
         Write(writer, namespaceName, containerName, model);
     }
 
-    public static void Write(TextWriter destination, string namespaceName, string containerName, ODataModelResolver.ResolvedModel model)
+    public static void Write(TextWriter destination, string namespaceName, string containerName, EdmModelResolver.ResolvedModel model)
     {
         ArgumentNullException.ThrowIfNull(destination);
 
@@ -44,7 +44,7 @@ internal static class ODataMetadataWriter
         Write(writer, namespaceName, containerName, model);
     }
 
-    public static void Write(XmlWriter writer, string namespaceName, string containerName, ODataModelResolver.ResolvedModel model)
+    public static void Write(XmlWriter writer, string namespaceName, string containerName, EdmModelResolver.ResolvedModel model)
     {
         ArgumentNullException.ThrowIfNull(writer);
         WriteDocument(writer, namespaceName, containerName, model);
@@ -62,7 +62,7 @@ internal static class ODataMetadataWriter
         NewLineHandling = NewLineHandling.Replace,
     };
 
-    private static void WriteDocument(XmlWriter writer, string namespaceName, string containerName, ODataModelResolver.ResolvedModel model)
+    private static void WriteDocument(XmlWriter writer, string namespaceName, string containerName, EdmModelResolver.ResolvedModel model)
     {
         writer.WriteStartDocument();
         writer.WriteStartElement("edmx", "Edmx", EdmxNs);
@@ -77,6 +77,7 @@ internal static class ODataMetadataWriter
             writer.WriteAttributeString("Name", enumPlan.Name);
             if (enumPlan.IsFlags)
                 writer.WriteAttributeString("IsFlags", "true");
+            writer.WriteAttributeString("UnderlyingType", enumPlan.UnderlyingType);
             foreach (var member in enumPlan.Members)
             {
                 writer.WriteStartElement("Member", EdmNs);

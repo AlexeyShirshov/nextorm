@@ -1,12 +1,12 @@
 using System.Text;
 using System.Xml;
 using FluentAssertions;
-using NextORM.OData;
+using NextORM.Edm;
 using Xunit;
 
-namespace NextORM.OData.Tests;
+namespace NextORM.Edm.Tests;
 
-public class ODataStreamingTests
+public class EdmStreamingTests
 {
     public enum WidgetStatus
     {
@@ -31,10 +31,10 @@ public class ODataStreamingTests
     [Fact]
     public void Generate_ToStream_ProducesSameDocumentAsString_AndLeavesStreamOpen()
     {
-        var expected = ODataMetadataGenerator.Generate("MyShop", typeof(Widget));
+        var expected = EdmMetadataGenerator.Generate("MyShop", typeof(Widget));
         using var stream = new MemoryStream();
 
-        ODataMetadataGenerator.Generate("MyShop", stream, typeof(Widget));
+        EdmMetadataGenerator.Generate("MyShop", stream, typeof(Widget));
 
         stream.CanWrite.Should().BeTrue("the destination stream stays open and remains the caller's");
         Encoding.UTF8.GetString(stream.ToArray()).Should().Be(expected);
@@ -43,10 +43,10 @@ public class ODataStreamingTests
     [Fact]
     public void Generate_ToTextWriter_ProducesSameDocumentModuloDeclarationEncoding()
     {
-        var expected = ODataMetadataGenerator.Generate("MyShop", typeof(Widget));
+        var expected = EdmMetadataGenerator.Generate("MyShop", typeof(Widget));
         using var writer = new StringWriter();
 
-        ODataMetadataGenerator.Generate("MyShop", writer, typeof(Widget));
+        EdmMetadataGenerator.Generate("MyShop", writer, typeof(Widget));
 
         var actual = writer.ToString();
         actual.Should().StartWith("<?xml version=\"1.0\" encoding=\"utf-16\"?>", "a plain StringWriter's encoding governs the declaration");
@@ -56,7 +56,7 @@ public class ODataStreamingTests
     [Fact]
     public void Generate_ToXmlWriter_FlushesWithoutDisposing_TheCallerWriter()
     {
-        var expected = ODataMetadataGenerator.Generate("MyShop", typeof(Widget));
+        var expected = EdmMetadataGenerator.Generate("MyShop", typeof(Widget));
         using var stream = new MemoryStream();
         var settings = new XmlWriterSettings
         {
@@ -70,7 +70,7 @@ public class ODataStreamingTests
 
         using (var xmlWriter = XmlWriter.Create(stream, settings))
         {
-            ODataMetadataGenerator.Generate("MyShop", xmlWriter, typeof(Widget));
+            EdmMetadataGenerator.Generate("MyShop", xmlWriter, typeof(Widget));
             stream.Length.Should().BeGreaterThan(0, "Generate flushed the caller's writer without disposing it");
         }
 
@@ -82,7 +82,7 @@ public class ODataStreamingTests
     {
         using var stream = new MemoryStream();
 
-        new ODataModelBuilder("MyShop")
+        new EdmModelBuilder("MyShop")
             .Entity<Widget>(cfg => cfg.Property(w => w.Price).DecimalPrecision(18, 2))
             .Generate(stream);
 
@@ -93,11 +93,11 @@ public class ODataStreamingTests
     [Fact]
     public void Generate_NullDestination_ThrowsArgumentNullException()
     {
-        FluentActions.Invoking(() => ODataMetadataGenerator.Generate("MyShop", (Stream)null!, typeof(Widget)))
+        FluentActions.Invoking(() => EdmMetadataGenerator.Generate("MyShop", (Stream)null!, typeof(Widget)))
             .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => ODataMetadataGenerator.Generate("MyShop", (TextWriter)null!, typeof(Widget)))
+        FluentActions.Invoking(() => EdmMetadataGenerator.Generate("MyShop", (TextWriter)null!, typeof(Widget)))
             .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => ODataMetadataGenerator.Generate("MyShop", (XmlWriter)null!, typeof(Widget)))
+        FluentActions.Invoking(() => EdmMetadataGenerator.Generate("MyShop", (XmlWriter)null!, typeof(Widget)))
             .Should().Throw<ArgumentNullException>();
     }
 
@@ -106,7 +106,7 @@ public class ODataStreamingTests
     {
         using var stream = new MemoryStream(new byte[8], writable: false);
 
-        var act = () => ODataMetadataGenerator.Generate("MyShop", stream, typeof(Widget));
+        var act = () => EdmMetadataGenerator.Generate("MyShop", stream, typeof(Widget));
 
         act.Should().Throw<ArgumentException>().WithMessage("*not writable*");
     }
@@ -116,7 +116,7 @@ public class ODataStreamingTests
     {
         using var stream = new MemoryStream();
 
-        var act = () => ODataMetadataGenerator.Generate("MyShop", stream, typeof(UnsupportedThing));
+        var act = () => EdmMetadataGenerator.Generate("MyShop", stream, typeof(UnsupportedThing));
 
         act.Should().Throw<NotSupportedException>();
         stream.Length.Should().Be(0, "the model is resolved and validated before the first byte is written");

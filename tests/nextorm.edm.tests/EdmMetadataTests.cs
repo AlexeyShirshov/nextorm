@@ -6,12 +6,12 @@ using FluentAssertions;
 using Microsoft.OData.Edm;
 using Microsoft.OData.Edm.Csdl;
 using Microsoft.OData.Edm.Validation;
-using NextORM.OData;
+using NextORM.Edm;
 using Xunit;
 
-namespace NextORM.OData.Tests;
+namespace NextORM.Edm.Tests;
 
-public class ODataMetadataTests
+public class EdmMetadataTests
 {
     private static readonly XNamespace Edm = "http://docs.oasis-open.org/odata/ns/edm";
     private static readonly XNamespace Edmx = "http://docs.oasis-open.org/odata/ns/edmx";
@@ -29,6 +29,25 @@ public class ODataMetadataTests
         None = 0,
         Read = 1,
         Write = 2,
+    }
+
+    private enum SmallRank : byte
+    {
+        None = 0,
+        Lead = 200,
+    }
+
+    private enum BigRevenue : long
+    {
+        Loss = -5_000_000_000L,
+        Huge = 5_000_000_000L,
+    }
+
+    private sealed class LedgerEntry
+    {
+        public int Id { get; set; }
+        public SmallRank Rank { get; set; }
+        public BigRevenue Revenue { get; set; }
     }
 
     [Table("Orders")]
@@ -74,7 +93,7 @@ public class ODataMetadataTests
     [Fact]
     public void Generate_ProducesParseableODataMetadata_ForTheSuppliedModel()
     {
-        var xml = ODataMetadataGenerator.Generate("MyShop", typeof(Order), typeof(Line));
+        var xml = EdmMetadataGenerator.Generate("MyShop", typeof(Order), typeof(Line));
 
         var (model, errors) = Parse(xml);
         errors.Should().BeEmpty("the generated document must be a valid CSDL model: {0}", string.Join("; ", errors.Select(e => e.ErrorMessage)));
@@ -97,7 +116,7 @@ public class ODataMetadataTests
     [Fact]
     public void Generate_MapsTypesNullabilityAndKeys_FromTheModelProperties()
     {
-        var xml = ODataMetadataGenerator.Generate("MyShop", typeof(Order), typeof(Line));
+        var xml = EdmMetadataGenerator.Generate("MyShop", typeof(Order), typeof(Line));
         var schema = XDocument.Parse(xml).Root!.Element(Edmx + "DataServices")!.Element(Edm + "Schema")!;
 
         schema.Attribute("Namespace")!.Value.Should().Be("MyShop");
@@ -140,9 +159,27 @@ public class ODataMetadataTests
     }
 
     [Fact]
+    public void Generate_EmitsEnumUnderlyingTypes_FromClrUnderlyingTypes()
+    {
+        var xml = EdmMetadataGenerator.Generate("MyShop", typeof(LedgerEntry));
+
+        var (model, errors) = Parse(xml);
+        errors.Should().BeEmpty("enum underlying types and their members must stay valid CSDL: {0}", string.Join("; ", errors.Select(e => e.ErrorMessage)));
+        model.FindDeclaredType("MyShop.BigRevenue").Should().NotBeNull();
+
+        var schema = XDocument.Parse(xml).Root!.Element(Edmx + "DataServices")!.Element(Edm + "Schema")!;
+        var enums = schema.Elements(Edm + "EnumType").ToDictionary(e => e.Attribute("Name")!.Value);
+        enums["SmallRank"].Attribute("UnderlyingType")!.Value.Should().Be("Edm.Byte");
+        enums["BigRevenue"].Attribute("UnderlyingType")!.Value.Should().Be("Edm.Int64");
+        enums["BigRevenue"].Elements(Edm + "Member")
+            .ToDictionary(m => m.Attribute("Name")!.Value)[nameof(BigRevenue.Huge)]
+            .Attribute("Value")!.Value.Should().Be("5000000000");
+    }
+
+    [Fact]
     public void Generate_EmitsCompositeKey_InDeclaredPropertyOrder()
     {
-        var xml = ODataMetadataGenerator.Generate("MyShop", typeof(Line));
+        var xml = EdmMetadataGenerator.Generate("MyShop", typeof(Line));
         var schema = XDocument.Parse(xml).Root!.Element(Edmx + "DataServices")!.Element(Edm + "Schema")!;
         var line = schema.Elements(Edm + "EntityType").Single(e => e.Attribute("Name")!.Value == "Line");
 
@@ -153,7 +190,7 @@ public class ODataMetadataTests
     [Fact]
     public void Generate_OmitsKey_ForKeylessEntity_AndStillParses()
     {
-        var xml = ODataMetadataGenerator.Generate("MyShop", typeof(KeylessThing));
+        var xml = EdmMetadataGenerator.Generate("MyShop", typeof(KeylessThing));
 
         var (model, errors) = Parse(xml);
         errors.Should().BeEmpty();
@@ -167,8 +204,8 @@ public class ODataMetadataTests
     [Fact]
     public void Generate_ReflectsTheSuppliedModel_NotAStaticDocument()
     {
-        var first = ODataMetadataGenerator.Generate("Alpha", typeof(KeylessThing));
-        var second = ODataMetadataGenerator.Generate("Beta", typeof(Order));
+        var first = EdmMetadataGenerator.Generate("Alpha", typeof(KeylessThing));
+        var second = EdmMetadataGenerator.Generate("Beta", typeof(Order));
 
         first.Should().Contain("<EntityType Name=\"KeylessThing\"");
         first.Should().NotContain("Order");
@@ -180,7 +217,7 @@ public class ODataMetadataTests
     [Fact]
     public void Generate_WithNoEntities_ProducesAnEmptySchemaAndContainer()
     {
-        var xml = ODataMetadataGenerator.Generate("Empty");
+        var xml = EdmMetadataGenerator.Generate("Empty");
 
         var (model, _) = Parse(xml);
         model.SchemaElements.OfType<IEdmEntityType>().Should().BeEmpty();

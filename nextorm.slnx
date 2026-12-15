@@ -20,11 +20,11 @@
     <Project Path="src/nextorm.linqpad/nextorm.linqpad.csproj" />
     <Project Path="src/nextorm.migrations.design/nextorm.migrations.design.csproj" />
     <Project Path="src/nextorm.migrations.tool/nextorm.migrations.tool.csproj" />
-    <Project Path="src/nextorm.odata/nextorm.odata.csproj" />
+    <Project Path="src/nextorm.edm/nextorm.edm.csproj" />
     <Project Path="src/nextorm.mariadb/nextorm.mariadb.csproj" />
     <Project Path="src/nextorm.mysql/nextorm.mysql.csproj" />
     <Project Path="src/nextorm.valkey/nextorm.valkey.csproj" />
-    <Project Path="src/nextorm.web/nextorm.web.csproj" />
+    <Project Path="src/nextorm.odata/nextorm.odata.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/nextorm.aot.runner/nextorm.aot.runner.csproj" />
@@ -59,7 +59,7 @@
   <Project Path="tests/nextorm.querycomponents/nextorm.querycomponents.csproj" />
   <Project Path="tests/nextorm.querycomponents.tests/nextorm.querycomponents.tests.csproj" />
   <Project Path="tests/nextorm.libsql.tests/nextorm.libsql.tests.csproj" />
-  <Project Path="tests/nextorm.odata.tests/nextorm.odata.tests.csproj" />
+  <Project Path="tests/nextorm.edm.tests/nextorm.edm.tests.csproj" />
   <Project Path="tests/nextorm.mongodb.tests/nextorm.mongodb.tests.csproj" />
   <Project Path="tests/nextorm.sqlite.tests/nextorm.sqlite.tests.csproj" />
 </Solution>

@@ -1,7 +1,7 @@
-namespace NextORM.OData;
+namespace NextORM.Edm;
 
 /// <summary>CSDL name validation shared by the builder and the resolver.</summary>
-internal static class ODataIdentifiers
+internal static class EdmIdentifiers
 {
     /// <summary>
     /// The simple (namespace-free) CSDL name of a CLR type: the metadata name without any

@@ -1,14 +1,14 @@
 using System.Collections;
 using System.Reflection;
 
-namespace NextORM.OData;
+namespace NextORM.Edm;
 
 /// <summary>
 /// Maps a bound CLR property type to its EDM primitive type name, and answers CLR nullability
 /// through <see cref="NullabilityInfoContext"/> so the emitted <c>Nullable</c> facet matches the
 /// declared model.
 /// </summary>
-internal static class ODataTypeMapper
+internal static class EdmTypeMapper
 {
     private static readonly IReadOnlyDictionary<Type, string> Primitives = new Dictionary<Type, string>
     {

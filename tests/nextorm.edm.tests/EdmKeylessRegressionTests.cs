@@ -3,12 +3,12 @@ using FluentAssertions;
 using Microsoft.OData.Edm;
 using Microsoft.OData.Edm.Validation;
 using NextORM.Core;
-using NextORM.OData;
+using NextORM.Edm;
 using Xunit;
 
-namespace NextORM.OData.Tests;
+namespace NextORM.Edm.Tests;
 
-public class ODataKeylessRegressionTests
+public class EdmKeylessRegressionTests
 {
     private static readonly XNamespace Edm = "http://docs.oasis-open.org/odata/ns/edm";
     private static readonly XNamespace Edmx = "http://docs.oasis-open.org/odata/ns/edmx";
@@ -30,7 +30,7 @@ public class ODataKeylessRegressionTests
 
     private static void AssertSemanticallyValid(string xml)
     {
-        var (model, parseErrors) = ODataMetadataTests.Parse(xml);
+        var (model, parseErrors) = EdmMetadataTests.Parse(xml);
         parseErrors.Should().BeEmpty();
         var valid = model.Validate(out var validationErrors);
         validationErrors.Should().BeEmpty(
@@ -41,7 +41,7 @@ public class ODataKeylessRegressionTests
 
     private static void AssertKeylessWidgetModel(string xml)
     {
-        var (model, _) = ODataMetadataTests.Parse(xml);
+        var (model, _) = EdmMetadataTests.Parse(xml);
         model.FindDeclaredType("MyShop.KeylessWidget")
             .Should().NotBeNull("the keyless entity type is preserved from the input model");
         var edmEntity = model.SchemaElements.OfType<IEdmEntityType>()
@@ -65,7 +65,7 @@ public class ODataKeylessRegressionTests
     [Fact]
     public void Keyless_Generate_HasZeroSemanticValidationErrors_AndPreservesTheModel()
     {
-        var xml = ODataMetadataGenerator.Generate("MyShop", typeof(KeylessWidget));
+        var xml = EdmMetadataGenerator.Generate("MyShop", typeof(KeylessWidget));
 
         AssertSemanticallyValid(xml);
         AssertKeylessWidgetModel(xml);
@@ -74,10 +74,10 @@ public class ODataKeylessRegressionTests
     [Fact]
     public void Keyless_MixedWithKeyed_HasZeroSemanticValidationErrors_AndOnlyKeyedGetsAnEntitySet()
     {
-        var xml = ODataMetadataGenerator.Generate("MyShop", typeof(KeylessWidget), typeof(KeyedWidget));
+        var xml = EdmMetadataGenerator.Generate("MyShop", typeof(KeylessWidget), typeof(KeyedWidget));
 
         AssertSemanticallyValid(xml);
-        var (model, _) = ODataMetadataTests.Parse(xml);
+        var (model, _) = EdmMetadataTests.Parse(xml);
         model.EntityContainer!.FindEntitySet("KeyedWidget").Should().NotBeNull();
         AssertKeylessWidgetModel(xml);
     }
@@ -85,7 +85,7 @@ public class ODataKeylessRegressionTests
     [Fact]
     public void Keyless_FluentAndExplicitMetadata_HaveZeroSemanticValidationErrors()
     {
-        var fluent = new ODataModelBuilder("MyShop")
+        var fluent = new EdmModelBuilder("MyShop")
             .Entity<KeylessWidget>(cfg =>
             {
                 cfg.Property(w => w.Label);
@@ -96,7 +96,7 @@ public class ODataKeylessRegressionTests
         AssertKeylessWidgetModel(fluent);
 
         var metadata = new EntityMetadataBuilder<KeylessWidget>().AutoBuild();
-        var explicitXml = new ODataModelBuilder("MyShop")
+        var explicitXml = new EdmModelBuilder("MyShop")
             .Entity(typeof(KeylessWidget), metadata)
             .Generate();
         AssertSemanticallyValid(explicitXml);
@@ -106,7 +106,7 @@ public class ODataKeylessRegressionTests
     [Fact]
     public void Keyless_ExplicitEntitySet_IsRejected_ByItsReason()
     {
-        var act = () => new ODataModelBuilder("MyShop")
+        var act = () => new EdmModelBuilder("MyShop")
             .Entity<KeylessWidget>()
             .EntitySet("KeylessWidgets", typeof(KeylessWidget))
             .Generate();

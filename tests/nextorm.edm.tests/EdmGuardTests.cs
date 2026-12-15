@@ -1,12 +1,12 @@
 using System.ComponentModel.DataAnnotations;
 using FluentAssertions;
 using NextORM.Core;
-using NextORM.OData;
+using NextORM.Edm;
 using Xunit;
 
-namespace NextORM.OData.Tests;
+namespace NextORM.Edm.Tests;
 
-public class ODataGuardTests
+public class EdmGuardTests
 {
     private sealed class NullableKey
     {
@@ -23,6 +23,17 @@ public class ODataGuardTests
     private sealed class WideUnsigned
     {
         public ulong Id { get; set; }
+    }
+
+    private enum HugeFlags : ulong
+    {
+        All = ulong.MaxValue,
+    }
+
+    private sealed class OverflowEnumThing
+    {
+        public int Id { get; set; }
+        public HugeFlags Flags { get; set; }
     }
 
     private sealed class Child
@@ -48,7 +59,7 @@ public class ODataGuardTests
     [Fact]
     public void InvalidNamespace_IsRejected_ByItsReason()
     {
-        var act = () => new ODataModelBuilder("not a namespace");
+        var act = () => new EdmModelBuilder("not a namespace");
         act.Should().Throw<ArgumentException>()
             .WithMessage("*not a valid OData namespace*")
             .Where(e => e.ParamName == "namespaceName");
@@ -57,7 +68,7 @@ public class ODataGuardTests
     [Fact]
     public void NullableKey_IsRejected_ByItsReason()
     {
-        var act = () => ODataMetadataGenerator.Generate("Shop", typeof(NullableKey));
+        var act = () => EdmMetadataGenerator.Generate("Shop", typeof(NullableKey));
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*Key property 'NullableKey.Id' is nullable*");
     }
@@ -65,20 +76,28 @@ public class ODataGuardTests
     [Fact]
     public void UnsupportedPropertyType_IsRejected_ByItsReason()
     {
-        var act = () => ODataMetadataGenerator.Generate("Shop", typeof(Unsupported));
+        var act = () => EdmMetadataGenerator.Generate("Shop", typeof(Unsupported));
         act.Should().Throw<NotSupportedException>()
             .WithMessage("*'Unsupported.Runtime'*has no OData primitive mapping*");
 
-        var wide = () => ODataMetadataGenerator.Generate("Shop", typeof(WideUnsigned));
+        var wide = () => EdmMetadataGenerator.Generate("Shop", typeof(WideUnsigned));
         // ulong as a key has no EDM primitive wide enough; it fails loudly instead of truncating.
         wide.Should().Throw<NotSupportedException>()
             .WithMessage("*'WideUnsigned.Id'*has no OData primitive mapping*");
     }
 
     [Fact]
+    public void EnumMemberBeyondInt64Range_IsRejected_ByItsReason()
+    {
+        var act = () => EdmMetadataGenerator.Generate("Shop", typeof(OverflowEnumThing));
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*Enum member*HugeFlags.All*exceeds the Edm.Int64 range*");
+    }
+
+    [Fact]
     public void NavigationToUnregisteredEntity_IsRejected_ByItsReason()
     {
-        var act = () => ODataMetadataGenerator.Generate("Shop", typeof(Parent));
+        var act = () => EdmMetadataGenerator.Generate("Shop", typeof(Parent));
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*Navigation 'Parent.Children'*is not registered*");
     }
@@ -86,7 +105,7 @@ public class ODataGuardTests
     [Fact]
     public void RangePairProperty_IsRejected_ByItsReason()
     {
-        var act = () => new ODataModelBuilder("Shop")
+        var act = () => new EdmModelBuilder("Shop")
             .Entity<Ranged>(cfg =>
             {
                 cfg.Property(r => r.Id).Key();
@@ -100,7 +119,7 @@ public class ODataGuardTests
     [Fact]
     public void DuplicateEntityRegistration_IsRejected_ByItsReason()
     {
-        var act = () => new ODataModelBuilder("Shop")
+        var act = () => new EdmModelBuilder("Shop")
             .Entity<Child>()
             .Entity<Child>();
         act.Should().Throw<InvalidOperationException>()
@@ -110,7 +129,7 @@ public class ODataGuardTests
     [Fact]
     public void EntitySetOverrideForUnregisteredType_IsRejected_ByItsReason()
     {
-        var act = () => new ODataModelBuilder("Shop")
+        var act = () => new EdmModelBuilder("Shop")
             .Entity<Child>()
             .EntitySet("Kids", typeof(Parent))
             .Generate();
@@ -121,10 +140,10 @@ public class ODataGuardTests
     [Fact]
     public void NullArguments_AreRejected()
     {
-        var nullType = () => ODataMetadataGenerator.Generate("Shop", (Type)null!);
+        var nullType = () => EdmMetadataGenerator.Generate("Shop", (Type)null!);
         nullType.Should().Throw<ArgumentNullException>();
 
-        var nullMetadata = () => new ODataModelBuilder("Shop").Entity(typeof(Child), null!);
+        var nullMetadata = () => new EdmModelBuilder("Shop").Entity(typeof(Child), null!);
         nullMetadata.Should().Throw<ArgumentNullException>();
     }
 }

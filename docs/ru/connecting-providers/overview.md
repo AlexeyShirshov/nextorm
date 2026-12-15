@@ -36,7 +36,7 @@
 | Базовый CRUD в MongoDB | [`nextorm.mongodb`](mongodb.md) |
 | Чтение через существующий индекс Valkey Search | [`nextorm.valkey`](valkey.md) |
 | Чтение локального CSV или листа XLSX | [`nextorm.file`](file.md) |
-| Чтение из сервиса OData v4 | [`nextorm.web`](web.md) |
+| Чтение из сервиса OData v4 | [`nextorm.odata`](odata.md) |
 | Запросы в памяти и тесты без базы данных | [`nextorm`](in-memory.md) |
 
 Дополнительные пакеты: [`nextorm.entityframeworkcore`](../advanced/integration-efcore.md)

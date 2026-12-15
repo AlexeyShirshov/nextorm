@@ -120,7 +120,7 @@ or [export JSON with native COPY](connecting-providers/postgres.md#native-json-c
 - [MongoDB](connecting-providers/mongodb.md) — query, insert, update, and delete documents in a mapped collection.
 - [Valkey](connecting-providers/valkey.md) — read through an existing Valkey Search index.
 - [Files](connecting-providers/file.md) — query local CSV files and Excel (`.xlsx`) worksheets in read-only mode.
-- [OData](connecting-providers/web.md) — run read-only queries against an OData v4 service.
+- [OData](connecting-providers/odata.md) — run read-only queries against an OData v4 service.
 - [In-memory](connecting-providers/in-memory.md)
 
 ### Comparisons
@@ -174,7 +174,7 @@ To install a provider for your data source, run the corresponding command:
 - `dotnet add package nextorm.mongodb`
 - `dotnet add package nextorm.valkey`
 - `dotnet add package nextorm.file`
-- `dotnet add package nextorm.web`
+- `dotnet add package nextorm.odata`
 
 Optional packages: `nextorm.extensions` (query components: `SelectGroup`/`SelectGroupHaving`) and
 `nextorm.entityframeworkcore` (run nextorm queries over an existing EF Core `DbContext`).

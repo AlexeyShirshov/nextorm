@@ -196,7 +196,7 @@ Packages target .NET 10 and .NET 11.
   ([#50](https://github.com/AlexeyShirshov/nextorm/issues/50)).
 - **OData v4 queries.** Use `WebContext` to read mapped entity sets and send
   filters, projections, paging, navigation expansions, and search to the
-  service. See [Query an OData service](docs/guide/40-odata-queries.md)
+  service. See [Query an OData service](docs/guide/40-odata.md)
   ([#51](https://github.com/AlexeyShirshov/nextorm/issues/51)).
 - **PostgreSQL insert conflict handling.** Call `OnConflictDoNothing()` on
   `InsertBuilder` with a `VALUES` or `SELECT` source. `Returning()` yields
