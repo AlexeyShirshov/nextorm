@@ -68,8 +68,6 @@
 *REMOVED*static NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type! type) -> System.Reflection.ConstructorInfo!
 *REMOVED*virtual NextORM.Core.SqlDialectBase.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
-NextORM.Core.MigrationModels
-static NextORM.Core.MigrationModels.Discover(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, params System.Type![]! explicitModels) -> System.Type![]!
 NextORM.Core.EntityBuilder<TEntity>.MaxBy<TKey>(System.Linq.Expressions.Expression<System.Func<TEntity, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.EntityBuilder<TEntity>.MinBy<TKey>(System.Linq.Expressions.Expression<System.Func<TEntity, TKey>!>! keySelector) -> NextORM.Core.EntityBuilder<TEntity>!
 NextORM.Core.QueryCommand<TResult>.MaxBy<TKey>(System.Linq.Expressions.Expression<System.Func<TResult, TKey>!>! keySelector) -> NextORM.Core.QueryCommand<TResult>!
@@ -133,3 +131,12 @@ NextORM.Core.EntityMetadataCandidateBuilder<T>.WithTableName(string! tableName) 
 NextORM.Core.EntityMetadataStartup
 static NextORM.Core.EntityMetadataStartup.Register(System.Action<NextORM.Core.EntityMetadataCandidateBuilder!>! configure) -> void
 static NextORM.Core.EntityMetadataStartup.Register<TEntity>(System.Action<NextORM.Core.EntityMetadataCandidateBuilder<TEntity>!>! configure) -> void
+NextORM.Core.ISqlDialect.MakeColumnType(System.Type! type) -> string!
+NextORM.Core.EntityMetadataModels
+static NextORM.Core.EntityMetadataModels.Discover(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, params System.Type![]! explicitModels) -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+static NextORM.Core.EntityMetadataModels.Initialize(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, params System.Type![]! explicitModels) -> System.Collections.Generic.IReadOnlyDictionary<System.Type!, NextORM.Core.IEntityMetadata!>!
+static NextORM.Core.EntityMetadataModels.Initialize(System.Collections.Generic.IEnumerable<System.Type!>! models) -> System.Collections.Generic.IReadOnlyDictionary<System.Type!, NextORM.Core.IEntityMetadata!>!
+static NextORM.Core.EntityMetadataModels.Initialize(System.Collections.Generic.IEnumerable<System.Type!>! models, NextORM.Core.MappingVariant variant) -> System.Collections.Generic.IReadOnlyDictionary<System.Type!, NextORM.Core.IEntityMetadata!>!
+static NextORM.Core.EntityMetadataModels.Initialize(System.Collections.Generic.IEnumerable<System.Type!>! models, NextORM.Core.DataContextBuilder! options) -> System.Collections.Generic.IReadOnlyDictionary<System.Type!, NextORM.Core.IEntityMetadata!>!
+static NextORM.Core.EntityMetadataModels.Initialize(System.Collections.Generic.IEnumerable<System.Type!>! models, NextORM.Core.DataContextBuilder! options, NextORM.Core.MappingVariant? variant) -> System.Collections.Generic.IReadOnlyDictionary<System.Type!, NextORM.Core.IEntityMetadata!>!
+virtual NextORM.Core.SqlDialectBase.MakeColumnType(System.Type! type) -> string!

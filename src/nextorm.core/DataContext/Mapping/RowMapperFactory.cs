@@ -394,9 +394,26 @@ internal static class RowMapperFactory
         {
             var sourceMapper = BuildRowsMapperMI.MakeGenericMethod(sourceType).Invoke(
                 null, [queryCommand.SelectList!, queryCommand.OneColumn, logger, mapColumn, streaming]);
-            var convert = CompileSelectionConvertMI.MakeGenericMethod(typeof(TResult)).Invoke(null, null);
-            var wrap = WrapSelectionMI.MakeGenericMethod(sourceType, typeof(TResult));
-            return (Func<IDataRecord, TResult>)wrap.Invoke(null, [sourceMapper, convert])!;
+            Func<object?, TResult> convert;
+            try
+            {
+                convert = CompileSelectionConvert<TResult>();
+            }
+            catch (Exception ex)
+            {
+                // Preserve the reflective Invoke envelope: a build-time failure of the convert
+                // factory surfaced as TargetInvocationException with the original cause inside.
+                throw new TargetInvocationException(ex);
+            }
+            // Same per-row body as the former reflective WrapSelection<TSource, TResult> call
+            // (convert(sourceMapper(record)), one box of a value-typed source row), composed as
+            // an expression instead: the source type is only known at runtime, so a closed
+            // WrapSelection<TSource, TResult> instantiation cannot be rooted for NativeAOT.
+            var recordParam = Expression.Parameter(typeof(IDataRecord), "record");
+            var sourceCall = Expression.Invoke(Expression.Constant(sourceMapper), recordParam);
+            var convertCall = Expression.Invoke(
+                Expression.Constant(convert), Expression.Convert(sourceCall, typeof(object)));
+            return CompileMaterializer(Expression.Lambda<Func<IDataRecord, TResult>>(convertCall, recordParam));
         }
 
         return Build<TResult>(queryCommand.SelectList!, queryCommand.OneColumn, logger, mapColumn, streaming);
@@ -405,12 +422,6 @@ internal static class RowMapperFactory
     private static readonly MethodInfo BuildRowsMapperMI = typeof(RowMapperFactory).GetMethod(
         nameof(Build), BindingFlags.NonPublic | BindingFlags.Static, null,
         [typeof(SelectExpression[]), typeof(bool), typeof(ILogger), typeof(Func<SelectExpression, Expression, Expression>), typeof(bool)], null)!;
-
-    private static readonly MethodInfo CompileSelectionConvertMI =
-        typeof(RowMapperFactory).GetMethod(nameof(CompileSelectionConvert), BindingFlags.NonPublic | BindingFlags.Static)!;
-
-    private static readonly MethodInfo WrapSelectionMI =
-        typeof(RowMapperFactory).GetMethod(nameof(WrapSelection), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     private static Func<object?, TTarget> CompileSelectionConvert<TTarget>()
     {
@@ -427,10 +438,6 @@ internal static class RowMapperFactory
         var convert = CompileSelectionConvert<TTarget>();
         return value => convert(value);
     }
-
-    private static Func<IDataRecord, TTarget> WrapSelection<TSource, TTarget>(
-        Func<IDataRecord, TSource> sourceMapper, Func<object?, TTarget> convert)
-        => record => convert(sourceMapper(record));
 
     /// <summary>
     /// Whether the row-materializer expression tree must be interpreted instead of compiled.

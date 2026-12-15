@@ -66,7 +66,8 @@ internal abstract class SourceDataContext(DataContextBuilder options) : DataCont
     protected static bool IsCount(MethodCallExpression? call) =>
         call is { Method.DeclaringType: var type, Method.Name: "count" or "count_big", Arguments.Count: 1 }
         && type == typeof(CommonFunctions)
-        && call.Arguments[0] is NewArrayExpression { NodeType: ExpressionType.NewArrayInit, Expressions.Count: 0 };
+        && (call.Arguments[0] is NewArrayExpression { NodeType: ExpressionType.NewArrayInit, Expressions.Count: 0 }
+            || call.Arguments[0] is ConstantExpression { Value: object?[] { Length: 0 } });
 
     internal static NotSupportedException Unsupported()
         => new("This read-only provider does not support the requested query shape or SQL operation.");

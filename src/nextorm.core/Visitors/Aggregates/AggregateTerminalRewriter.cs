@@ -35,7 +35,12 @@ internal static class AggregateTerminalRewriter
             var countMethod = isWide ? CountBigMI : CountMI;
             resultType = isWide ? typeof(long) : typeof(int);
             var parameter = Expression.Parameter(entityType, "e");
-            var body = Expression.Call(CommonFunctions.SQLExpression, countMethod, Expression.NewArrayInit(typeof(object)));
+            // The empty params array is a compile-time constant here (count(*) over every row):
+            // Expression.Constant carries it directly, so no NewArrayInit node is built at run time.
+            // The count-shape consumers (NormSqlTranslator, the in-memory grouping fold and
+            // SourceDataContext.IsCount) accept this constant shape alongside the NewArrayInit
+            // shape the other count producers still emit.
+            var body = Expression.Call(CommonFunctions.SQLExpression, countMethod, Expression.Constant(Array.Empty<object>(), typeof(object[])));
             selectLambda = Expression.Lambda(body, parameter);
         }
         else if (node.Method.Name == nameof(EntityBuilderExtensions.Avg))
@@ -65,7 +70,7 @@ internal static class AggregateTerminalRewriter
                 var declaredReturn = node.Method.ReturnType;
                 resultType = Nullable.GetUnderlyingType(declaredReturn) is not null ? declaredReturn : selector.ReturnType;
                 var valueType = Nullable.GetUnderlyingType(resultType) ?? resultType;
-                var aggregate = aggregateDefinition.MakeGenericMethod(valueType);
+                var aggregate = CloseAggregate(aggregateDefinition, valueType);
                 var parameter = aggregate.GetParameters()[0].ParameterType;
                 var argument = selector.Body.Type == parameter
                     ? selector.Body
@@ -76,7 +81,7 @@ internal static class AggregateTerminalRewriter
             else
             {
                 resultType = selector.ReturnType;
-                var aggregate = aggregateDefinition.MakeGenericMethod(resultType);
+                var aggregate = CloseAggregate(aggregateDefinition, resultType);
                 var body = Expression.Call(CommonFunctions.SQLExpression, aggregate, selector.Body);
                 selectLambda = Expression.Lambda(body, selector.Parameters);
             }
@@ -114,6 +119,114 @@ internal static class AggregateTerminalRewriter
         nameof(EntityBuilderExtensions.Var) => CommonFunctions.VarMI,
         nameof(EntityBuilderExtensions.Varp) => CommonFunctions.VarpMI,
         _ => throw new NotSupportedException($"The aggregate terminal '{methodName}' is not supported inside a subquery.")
+    };
+
+    private enum AggregateKind { Sum, Min, Max, Stdev, Stdevp, Var, Varp }
+
+    private static readonly CommonFunctions Functions = (CommonFunctions)CommonFunctions.SQLExpression.Value!;
+
+    /// <summary>
+    /// Closes an aggregate definition over <paramref name="valueType"/>. The enumerated scalar
+    /// types take a statically closed route: the closed <see cref="MethodInfo"/> is read from a
+    /// typed delegate over the marker method (<c>sum&lt;T&gt;</c> and friends), whose native code
+    /// exists in every image that references the dispatch, so no generic method is constructed
+    /// at run time. Shapes outside the enumerated scalar set (for example enum selectors) keep
+    /// the previous <see cref="MethodInfo.MakeGenericMethod(Type[])"/> route, preserving their
+    /// JIT behavior exactly.
+    /// </summary>
+    private static MethodInfo CloseAggregate(MethodInfo definition, Type valueType)
+    {
+        var closed = definition.Name switch
+        {
+            nameof(CommonFunctions.sum) => ClosedFor(valueType, AggregateKind.Sum),
+            nameof(CommonFunctions.min) => ClosedFor(valueType, AggregateKind.Min),
+            nameof(CommonFunctions.max) => ClosedFor(valueType, AggregateKind.Max),
+            nameof(CommonFunctions.stdev) => ClosedVariabilityFor(valueType, AggregateKind.Stdev),
+            nameof(CommonFunctions.stdevp) => ClosedVariabilityFor(valueType, AggregateKind.Stdevp),
+            nameof(CommonFunctions.var) => ClosedVariabilityFor(valueType, AggregateKind.Var),
+            nameof(CommonFunctions.varp) => ClosedVariabilityFor(valueType, AggregateKind.Varp),
+            _ => null
+        };
+        // Single fallback for shapes outside the enumerated scalar set.
+        return closed ?? definition.MakeGenericMethod(valueType);
+    }
+
+    private static MethodInfo? ClosedFor(Type valueType, AggregateKind kind) => valueType switch
+    {
+        _ when valueType == typeof(bool) => ClosedFor<bool>(kind),
+        _ when valueType == typeof(bool?) => ClosedFor<bool?>(kind),
+        _ when valueType == typeof(byte) => ClosedFor<byte>(kind),
+        _ when valueType == typeof(byte?) => ClosedFor<byte?>(kind),
+        _ when valueType == typeof(sbyte) => ClosedFor<sbyte>(kind),
+        _ when valueType == typeof(sbyte?) => ClosedFor<sbyte?>(kind),
+        _ when valueType == typeof(short) => ClosedFor<short>(kind),
+        _ when valueType == typeof(short?) => ClosedFor<short?>(kind),
+        _ when valueType == typeof(ushort) => ClosedFor<ushort>(kind),
+        _ when valueType == typeof(ushort?) => ClosedFor<ushort?>(kind),
+        _ when valueType == typeof(int) => ClosedFor<int>(kind),
+        _ when valueType == typeof(int?) => ClosedFor<int?>(kind),
+        _ when valueType == typeof(uint) => ClosedFor<uint>(kind),
+        _ when valueType == typeof(uint?) => ClosedFor<uint?>(kind),
+        _ when valueType == typeof(long) => ClosedFor<long>(kind),
+        _ when valueType == typeof(long?) => ClosedFor<long?>(kind),
+        _ when valueType == typeof(ulong) => ClosedFor<ulong>(kind),
+        _ when valueType == typeof(ulong?) => ClosedFor<ulong?>(kind),
+        _ when valueType == typeof(float) => ClosedFor<float>(kind),
+        _ when valueType == typeof(float?) => ClosedFor<float?>(kind),
+        _ when valueType == typeof(double) => ClosedFor<double>(kind),
+        _ when valueType == typeof(double?) => ClosedFor<double?>(kind),
+        _ when valueType == typeof(char) => ClosedFor<char>(kind),
+        _ when valueType == typeof(char?) => ClosedFor<char?>(kind),
+        _ when valueType == typeof(decimal) => ClosedFor<decimal>(kind),
+        _ when valueType == typeof(decimal?) => ClosedFor<decimal?>(kind),
+        _ when valueType == typeof(string) => ClosedFor<string>(kind),
+        _ when valueType == typeof(byte[]) => ClosedFor<byte[]>(kind),
+        _ when valueType == typeof(DateTime) => ClosedFor<DateTime>(kind),
+        _ when valueType == typeof(DateTime?) => ClosedFor<DateTime?>(kind),
+        _ when valueType == typeof(DateTimeOffset) => ClosedFor<DateTimeOffset>(kind),
+        _ when valueType == typeof(DateTimeOffset?) => ClosedFor<DateTimeOffset?>(kind),
+        _ when valueType == typeof(TimeSpan) => ClosedFor<TimeSpan>(kind),
+        _ when valueType == typeof(TimeSpan?) => ClosedFor<TimeSpan?>(kind),
+        _ when valueType == typeof(DateOnly) => ClosedFor<DateOnly>(kind),
+        _ when valueType == typeof(DateOnly?) => ClosedFor<DateOnly?>(kind),
+        _ when valueType == typeof(TimeOnly) => ClosedFor<TimeOnly>(kind),
+        _ when valueType == typeof(TimeOnly?) => ClosedFor<TimeOnly?>(kind),
+        _ when valueType == typeof(Guid) => ClosedFor<Guid>(kind),
+        _ when valueType == typeof(Guid?) => ClosedFor<Guid?>(kind),
+        _ => null
+    };
+
+    private static MethodInfo ClosedFor<T>(AggregateKind kind) => kind switch
+    {
+        AggregateKind.Sum => ((Func<T?, T?>)Functions.sum<T>).Method,
+        AggregateKind.Min => ((Func<T?, T?>)Functions.min<T>).Method,
+        AggregateKind.Max => ((Func<T?, T?>)Functions.max<T>).Method,
+        _ => throw new NotSupportedException($"The aggregate '{kind}' has no statically closed scalar form.")
+    };
+
+    private static MethodInfo? ClosedVariabilityFor(Type valueType, AggregateKind kind) => valueType switch
+    {
+        _ when valueType == typeof(byte) => ClosedVariabilityFor<byte>(kind),
+        _ when valueType == typeof(sbyte) => ClosedVariabilityFor<sbyte>(kind),
+        _ when valueType == typeof(short) => ClosedVariabilityFor<short>(kind),
+        _ when valueType == typeof(ushort) => ClosedVariabilityFor<ushort>(kind),
+        _ when valueType == typeof(int) => ClosedVariabilityFor<int>(kind),
+        _ when valueType == typeof(uint) => ClosedVariabilityFor<uint>(kind),
+        _ when valueType == typeof(long) => ClosedVariabilityFor<long>(kind),
+        _ when valueType == typeof(ulong) => ClosedVariabilityFor<ulong>(kind),
+        _ when valueType == typeof(float) => ClosedVariabilityFor<float>(kind),
+        _ when valueType == typeof(double) => ClosedVariabilityFor<double>(kind),
+        _ when valueType == typeof(decimal) => ClosedVariabilityFor<decimal>(kind),
+        _ => null
+    };
+
+    private static MethodInfo ClosedVariabilityFor<T>(AggregateKind kind) where T : struct => kind switch
+    {
+        AggregateKind.Stdev => ((Func<T?, T?>)Functions.stdev<T>).Method,
+        AggregateKind.Stdevp => ((Func<T?, T?>)Functions.stdevp<T>).Method,
+        AggregateKind.Var => ((Func<T?, T?>)Functions.var<T>).Method,
+        AggregateKind.Varp => ((Func<T?, T?>)Functions.varp<T>).Method,
+        _ => throw new NotSupportedException($"The aggregate '{kind}' has no statically closed variability form.")
     };
 
 }

@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- A dotnet tool runs on one host runtime; the provider libraries keep their
+         multi-targeted consumer assets and this project picks the net11.0 asset. -->
+    <TargetFrameworks></TargetFrameworks>
+    <TargetFramework>net11.0</TargetFramework>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>nextorm-migrate</ToolCommandName>
+    <PackageId>nextorm.migrations.tool</PackageId>
+    <Title>Nextorm migration generation tool</Title>
+    <Description>Design-time dotnet tool for Nextorm: loads the application's IMigrationDesignTimeFactory, calls the provider migration generator with the application's own mapping options, and writes the versioned goose SQL file and schema snapshot pair.</Description>
+    <PackageTags>$(PackageTags);migrations;dotnet-tool</PackageTags>
+    <!-- New package: no published baseline exists for package validation to compare against. -->
+    <EnablePackageValidation>false</EnablePackageValidation>
+    <!-- The tool exposes no public library surface; entry point types stay internal. -->
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
+    <ProjectReference Include="..\nextorm.migrations.design\nextorm.migrations.design.csproj" />
+    <ProjectReference Include="..\nextorm.sqlite\nextorm.sqlite.csproj" />
+    <ProjectReference Include="..\nextorm.postgres\nextorm.postgres.csproj" />
+    <ProjectReference Include="..\nextorm.sqlserver\nextorm.sqlserver.csproj" />
+    <ProjectReference Include="..\nextorm.mysql\nextorm.mysql.csproj" />
+    <ProjectReference Include="..\nextorm.mariadb\nextorm.mariadb.csproj" />
+    <ProjectReference Include="..\nextorm.clickhouse\nextorm.clickhouse.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="nextorm.migrations.tool.tests" />
+    <InternalsVisibleTo Include="nextorm.integration.tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="readme.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

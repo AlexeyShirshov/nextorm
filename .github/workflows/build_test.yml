@@ -69,6 +69,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 11.0.x
+      - name: Exclude Windows-only LINQPad projects from Linux solution
+        run: dotnet sln nextorm.slnx remove src/nextorm.linqpad/nextorm.linqpad.csproj tests/nextorm.linqpad.tests/nextorm.linqpad.tests.csproj
       - name: Restore dependencies
         run: dotnet restore
       - name: Build
@@ -196,6 +198,19 @@ jobs:
           path: tests/coverage/
           if-no-files-found: ignore
 
+  linqpad:
+    name: LINQPad Windows tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Test LINQPad driver
+        run: dotnet test --project tests/nextorm.linqpad.tests/nextorm.linqpad.tests.csproj --verbosity normal --filter-not-trait Category=Diagnostic
+
   aot:
     name: Native AOT packages (${{ matrix.framework }})
     # Exercise the shipped generators and runtime libraries through PackageReference.
@@ -276,7 +291,7 @@ jobs:
     # A tag push publishes to nuget.org; a manual run re-publishes an existing tag. Ordinary
     # branch pushes only build and test.
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [build, aot]
+    needs: [build, aot, linqpad]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -297,6 +312,8 @@ jobs:
           set -euo pipefail
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Exclude Windows-only LINQPad projects from Linux solution
+        run: dotnet sln nextorm.slnx remove src/nextorm.linqpad/nextorm.linqpad.csproj tests/nextorm.linqpad.tests/nextorm.linqpad.tests.csproj
       - name: Restore dependencies
         run: dotnet restore
       - name: Verify public API tracking is release-ready

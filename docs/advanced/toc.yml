@@ -12,10 +12,10 @@
   href: extensions-package.md
 - name: OData metadata package (`nextorm.odata`)
   href: odata-metadata-package.md
+- name: Explore Nextorm in LINQPad
+  href: linqpad-driver.md
 - name: Scaffolding providers and options
   href: schema-scaffolding.md
-- name: Discover models for offline migrations
-  href: model-migrations.md
 - name: Generated code and IDE navigation
   href: generated-code.md
 - name: API quick reference

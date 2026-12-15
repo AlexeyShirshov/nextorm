@@ -53,6 +53,28 @@ public class RangeColumnsTests
     [SqlTable("record_reservation")]
     public record RecordReservationEntity(int Id, [property: RangeColumns("during_lower", "during_upper")] Range<int> During);
 
+    [SqlTable("long_reservation")]
+    public interface ILongReservationEntity
+    {
+        [Key]
+        [Column("id")]
+        int Id { get; set; }
+
+        [RangeColumns("during_lower", "during_upper")]
+        Range<long> During { get; set; }
+    }
+
+    public class LongReservationEntity : ILongReservationEntity
+    {
+        public int Id { get; set; }
+        public Range<long> During { get; set; }
+    }
+
+    private sealed class LongRangeHolder
+    {
+        public Range<long> Window { get; set; }
+    }
+
     private static SqliteConnection OpenConnection()
     {
         var conn = new SqliteConnection("Data Source=:memory:");
@@ -230,6 +252,65 @@ public class RangeColumnsTests
             .ToList();
 
         ids.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Overlaps_LongRangeConstant_ShouldFilterByInterval()
+    {
+        using var conn = OpenConnection();
+        using (var setup = conn.CreateCommand())
+        {
+            setup.CommandText = "create table long_reservation (id integer primary key, during_lower integer, during_upper integer);";
+            setup.ExecuteNonQuery();
+        }
+
+        using var ctx = ContextFor(conn);
+        ctx.CreateInsertBuilder<ILongReservationEntity>()
+            .Values(new[]
+            {
+                new LongReservationEntity { Id = 1, During = new Range<long>(10, 20) },
+                new LongReservationEntity { Id = 2, During = new Range<long>(30, 40) },
+            })
+            .Insert();
+
+        var holder = new LongRangeHolder { Window = new Range<long>(15, 35) };
+        var captured = ctx.From<LongReservationEntity>()
+            .Where(x => SqlFunctions.Postgres.overlaps(x.During, holder.Window))
+            .OrderBy(x => x.Id).Select(x => x.Id)
+            .ToList();
+
+        captured.Should().Equal(1, 2);
+
+        var between = ctx.From<LongReservationEntity>()
+            .Where(x => SqlFunctions.Postgres.overlaps(x.During, new Range<long>(25, 28)))
+            .Select(x => x.Id)
+            .ToList();
+
+        between.Should().BeEmpty();
+
+        var unbounded = ctx.From<LongReservationEntity>()
+            .Where(x => SqlFunctions.Postgres.overlaps(x.During,
+                new Range<long>(25, 0, lowerInclusive: true, upperInclusive: false, lowerInfinite: false, upperInfinite: true)))
+            .Select(x => x.Id)
+            .ToList();
+
+        unbounded.Should().Equal(2);
+    }
+
+    [Fact]
+    public void Overlaps_StaticEmptyRange_ShouldThrow()
+    {
+        using var conn = OpenConnection();
+        using var ctx = ContextFor(conn);
+
+        var query = ctx.From<ReservationEntity>()
+            .Where(x => SqlFunctions.Postgres.overlaps(x.During, Range<int>.Empty))
+            .Select(x => x.Id);
+
+        var act = () => ctx.GetPreparedQueryCommand(query, false, false, CancellationToken.None);
+
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*empty range*");
     }
 
     [Theory]

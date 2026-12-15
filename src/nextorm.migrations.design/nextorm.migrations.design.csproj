@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>nextorm.migrations.design</PackageId>
+    <Title>Nextorm migration design-time API</Title>
+    <Description>Design-time-only API for Nextorm migrations: the IMigrationDesignTimeFactory contract, its settings types, and MigrationModels.Discover. Reference this package with PrivateAssets=all in the project that owns your design-time factory, so migration generation stays out of the runtime application.</Description>
+    <PackageTags>$(PackageTags);migrations;design-time</PackageTags>
+    <!-- New package: no published baseline exists for package validation to compare against. -->
+    <EnablePackageValidation>false</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="readme.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Public API tracking: every change to the public surface must be declared in
+      PublicAPI.Unshipped.txt (RS0016/RS0017 are build errors under TreatWarningsAsErrors).
+    -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <!-- The Public API snapshot is analyzer-only and is not a DocFX source document. -->
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" Condition="'$(DocFxMetadata)' != 'true'" />
+  </ItemGroup>
+
+</Project>

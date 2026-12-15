@@ -750,6 +750,33 @@ public class CorrelatedQueryTests
     }
 
     /// <summary>
+    /// S02 (#454): the variability terminals inside a correlated predicate lower through the
+    /// aggregate-terminal rewriter's statically closed scalar dispatch, exactly like the
+    /// sum/min/max/count shapes above.
+    /// </summary>
+    [Fact]
+    public void VariabilityTerminalInWhere_ShouldRenderCorrelatedScalarSubquery()
+    {
+        using var ctx = SqliteTestContext.Create();
+        var outer = ctx.From<IComplexEntity>();
+        var pairs = ctx.From<IPairEntity>();
+
+        SqlOf(ctx, outer.Where(it => pairs.Where(p => p.Id == it.Id).Stdev(p => p.A) > 1).Select(it => it.Id))
+            .Should().Contain("(select")
+            .And.Contain("from pair_entity as 't2'")
+            .And.Contain("limit 1) > 1)");
+        SqlOf(ctx, outer.Where(it => pairs.Where(p => p.Id == it.Id).Stdevp(p => p.A) > 1).Select(it => it.Id))
+            .Should().Contain("from pair_entity as 't2'")
+            .And.Contain("limit 1) > 1)");
+        SqlOf(ctx, outer.Where(it => pairs.Where(p => p.Id == it.Id).Var(p => p.A) > 1).Select(it => it.Id))
+            .Should().Contain("from pair_entity as 't2'")
+            .And.Contain("limit 1) > 1)");
+        SqlOf(ctx, outer.Where(it => pairs.Where(p => p.Id == it.Id).Varp(p => p.A) > 1).Select(it => it.Id))
+            .Should().Contain("from pair_entity as 't2'")
+            .And.Contain("limit 1) > 1)");
+    }
+
+    /// <summary>
     /// #303: the same fail-closed path covers a scalar <c>First()</c> subquery used in an ordered
     /// comparison - it stays unsupported, but as a public refusal rather than an internal error.
     /// </summary>

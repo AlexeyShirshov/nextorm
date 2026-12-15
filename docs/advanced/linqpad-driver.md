@@ -127,8 +127,8 @@ this shape (`StaticDemoContext`) that you can build and point at.
 
 ## Typed query examples
 
-Both modes expose the same query surface — [filtering](03-filtering-where.md),
-[projections](02-projections.md) and [joins](04-joins.md) are ordinary
+Both modes expose the same query surface — [filtering](../guide/03-filtering-where.md),
+[projections](../guide/02-projections.md) and [joins](../guide/04-joins.md) are ordinary
 Nextorm queries. On the demo schema (`authors`, `books`) the shipped
 `typed-query.linq` runs a filtered projection and a JOIN:
 

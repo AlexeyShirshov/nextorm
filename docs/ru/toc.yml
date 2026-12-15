@@ -26,8 +26,6 @@
           href: guide/39-file-queries.md
         - name: Запросы к сервису OData
           href: guide/40-odata-queries.md
-        - name: Работа с Nextorm в LINQPad
-          href: guide/41-linqpad-driver.md
         - name: Репозитории и контекст приложения
           href: guide/37-repositories.md
         - name: Проекции
@@ -206,6 +204,24 @@
   href: string-format-invariant-provider.md
 - name: Сравнения
   href: comparisons/
+- name: Схема и миграции
+  items:
+    - name: Обзор
+      href: migrations/index.md
+    - name: Быстрый старт
+      href: migrations/quickstart.md
+    - name: Повседневная разработка
+      href: migrations/daily.md
+    - name: Существующая база
+      href: migrations/existing.md
+    - name: Сложные сценарии миграций
+      href: migrations/model-migrations.md
+    - name: Командная работа и CI/CD
+      href: migrations/deployment.md
+    - name: Провайдеры и шардинг
+      href: migrations/providers.md
+    - name: Устранение ошибок
+      href: migrations/reference.md
 - name: Дополнительные темы
   items:
     - name: Глобальные фильтры запросов
@@ -216,16 +232,16 @@
       href: advanced/integration-efcore.md
     - name: Ограничения и что вне области
       href: advanced/limitations.md
-    - name: Провайдеры и параметры генерации
-      href: advanced/schema-scaffolding.md
-    - name: Обнаружение моделей для офлайн-миграций
-      href: advanced/model-migrations.md
     - name: "Расширяемость"
       href: advanced/extensibility.md
     - name: Пакет расширений (`nextorm.extensions`)
       href: advanced/extensions-package.md
     - name: Пакет метаданных OData (`nextorm.odata`)
       href: advanced/odata-metadata-package.md
+    - name: Работа с Nextorm в LINQPad
+      href: advanced/linqpad-driver.md
+    - name: Провайдеры и параметры генерации
+      href: advanced/schema-scaffolding.md
     - name: Сгенерированный код и навигация в IDE
       href: advanced/generated-code.md
     - name: Краткий справочник API

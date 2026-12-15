@@ -7,6 +7,8 @@ namespace NextORM.Postgres;
 
 internal static class PostgresMigrationSchema
 {
+    private static readonly PostgresDialect Dialect = PostgresDialect.Instance;
+
     internal static MigrationTable Project(Type type, DataContextBuilder options, MappingVariant? mappingVariant = null)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -95,29 +97,10 @@ internal static class PostgresMigrationSchema
             throw new NotSupportedException("PostgreSQL Initial requires identifiers without control characters.");
         if (System.Text.Encoding.UTF8.GetByteCount(name) > 63)
             throw new NotSupportedException("PostgreSQL migration identifiers cannot exceed 63 UTF-8 bytes.");
-        return "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+        return Dialect.QuoteIdentifier(name);
     }
 
-    private static string StorageType(Type type)
-    {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsEnum)
-            type = Enum.GetUnderlyingType(type);
-        if (type == typeof(byte[])) return "bytea";
-        if (type == typeof(bool)) return "boolean";
-        if (type == typeof(short) || type == typeof(byte) || type == typeof(sbyte)) return "smallint";
-        if (type == typeof(int) || type == typeof(ushort)) return "integer";
-        if (type == typeof(long) || type == typeof(uint)) return "bigint";
-        if (type == typeof(float)) return "real";
-        if (type == typeof(double)) return "double precision";
-        if (type == typeof(decimal)) return "numeric";
-        if (type == typeof(string) || type == typeof(char)) return "text";
-        if (type == typeof(Guid)) return "uuid";
-        if (type == typeof(DateOnly)) return "date";
-        if (type == typeof(TimeOnly)) return "time without time zone";
-        if (type == typeof(DateTimeOffset)) return "timestamp with time zone";
-        throw new NotSupportedException($"PostgreSQL Initial has no storage mapping for provider type '{type}'.");
-    }
+    private static string StorageType(Type type) => Dialect.MakeColumnType(type);
 }
 
 internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns);
