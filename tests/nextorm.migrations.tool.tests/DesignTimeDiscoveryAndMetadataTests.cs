@@ -86,6 +86,72 @@ public sealed class DesignTimeDiscoveryAndMetadataTests
     }
 
     [Fact]
+    public void InitializeFromMetadata_initializes_metadata_and_returns_only_annotated_plus_explicit_models()
+    {
+        var first = NewModule();
+        var table = AnnotatedModel(first, "InitFirstModel", typeof(TableAttribute), "init_first_table");
+        var unmarked = UnmarkedModel(first, "InitUnmarkedModel");
+        var abstractModel = AnnotatedAbstractModel(first, "InitAbstractModel", typeof(TableAttribute), "init_abstract_table");
+        var openGeneric = AnnotatedOpenGenericModel(first, "InitGenericModel", typeof(TableAttribute), "init_generic_table");
+        var second = NewModule();
+        var sqlTable = AnnotatedModel(second, "InitSecondModel", typeof(SqlTableAttribute), "init_second_table");
+        var explicitModel = UnmarkedModel(NewModule(), "InitExplicitModel");
+
+        // Fresh dynamic types: no metadata has been published for them yet.
+        DataContextCache.Metadata.ContainsKey(table).Should().BeFalse();
+
+        var models = MigrationModels.InitializeFromMetadata(
+            [first.Assembly, second.Assembly, first.Assembly],
+            explicitModel, table);
+
+        models.Should().Contain([explicitModel, table, sqlTable]);
+        models.Should().OnlyHaveUniqueItems();
+        models.Should().NotContain(unmarked).And.NotContain(abstractModel).And.NotContain(openGeneric);
+
+        // Preliminary initialization published metadata for the annotated-plus-explicit scope.
+        DataContextCache.Metadata.ContainsKey(table).Should().BeTrue();
+        DataContextCache.Metadata[table].TableName.Should().Be("init_first_table");
+        DataContextCache.Metadata[sqlTable].TableName.Should().Be("init_second_table");
+        DataContextCache.Metadata[explicitModel].TableName.Should().Be("InitExplicitModel");
+        DataContextCache.Metadata.ContainsKey(unmarked).Should().BeFalse();
+
+        var published = DataContextCache.Metadata[table];
+        var repeated = MigrationModels.InitializeFromMetadata(
+            [first.Assembly, second.Assembly],
+            explicitModel, table);
+        repeated.Should().Contain([explicitModel, table, sqlTable]);
+        DataContextCache.Metadata[table].Should().BeSameAs(published);
+    }
+
+    [Fact]
+    public void InitializeFromMetadata_returns_everything_already_published_in_metadata()
+    {
+        // A fluent mapping published before the call (here by a static constructor) and an
+        // entity the caller initialized beforehand are already in the metadata, so the
+        // factory variant must return them even though neither is annotated nor explicit.
+        using (var context = new InMemoryDataContext())
+        {
+            context.From<FluentPreRegisteredModel>(mapping =>
+                mapping.Table("fluent_pre_registered_table"));
+        }
+
+        EntityMetadataModels.Initialize([typeof(ManuallyAddedModel)]);
+
+        _ = StaticCtorFluentModel.Marker;
+
+        var models = MigrationModels.InitializeFromMetadata([]);
+
+        models.Should().Contain(typeof(FluentPreRegisteredModel));
+        models.Should().Contain(typeof(ManuallyAddedModel));
+        models.Should().Contain(typeof(StaticCtorFluentModel));
+        models.Should().OnlyHaveUniqueItems();
+        DataContextCache.Metadata[typeof(FluentPreRegisteredModel)].TableName
+            .Should().Be("fluent_pre_registered_table");
+        DataContextCache.Metadata[typeof(StaticCtorFluentModel)].TableName
+            .Should().Be("static_ctor_fluent_table");
+    }
+
+    [Fact]
     public void Explicit_model_list_keeps_an_unannotated_poco_working_and_never_auto_discovers_it()
     {
         var root = Directory.CreateTempSubdirectory();
@@ -198,4 +264,28 @@ public sealed class ExplicitPocoFactory : IMigrationDesignTimeFactory
 public sealed class PlainExportModel
 {
     public int Quantity { get; set; }
+}
+
+public sealed class FluentPreRegisteredModel
+{
+    public int Id { get; set; }
+}
+
+public sealed class ManuallyAddedModel
+{
+    public int Id { get; set; }
+}
+
+public sealed class StaticCtorFluentModel
+{
+    public static readonly int Marker = 42;
+
+    static StaticCtorFluentModel()
+    {
+        using var context = new InMemoryDataContext();
+        context.From<StaticCtorFluentModel>(mapping =>
+            mapping.Table("static_ctor_fluent_table"));
+    }
+
+    public int Id { get; set; }
 }

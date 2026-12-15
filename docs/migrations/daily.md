@@ -23,6 +23,16 @@ MigrationModels.Discover([typeof(Inventory).Assembly], typeof(LegacyItem))
 
 Here `LegacyItem` is an existing convention-mapped model. The lists are combined without duplicates. If several modules share an assembly but migrate independently, use explicit lists such as `[typeof(Inventory), typeof(AuditEntry)]` in each factory instead. The model list is the complete target set, not just the models that changed.
 
+### Initialize first, then take everything from the metadata
+
+`MigrationModels.InitializeFromMetadata` first initializes metadata through `EntityMetadataModels.Initialize` (the default metadata path: existing fluent, generated and startup mappings apply) and only then returns the models for your factory — namely **every type already published in the entity metadata at that moment**:
+
+```csharp
+MigrationModels.InitializeFromMetadata([typeof(Inventory).Assembly], typeof(LegacyItem))
+```
+
+The initialized scope is the annotated entities — closed, non-abstract classes and interfaces directly marked with `[Table]` or `[SqlTable]` in the supplied assemblies — plus the explicit models, which are included even without an attribute. Because the result is then taken from the metadata as a whole, fluent mappings published before the call are included too: an entity registered fluently by a static constructor, or one you initialized or registered yourself before calling the factory, lands in the factory alongside the annotated entities. Types that were never published as entity metadata — DTOs and convention-based POCOs nobody initialized or registered — stay out. `Discover` returns the annotated scope as types only, without reading the metadata cache; `InitializeFromMetadata` snapshots the whole cache after initializing, so metadata errors also fail in the factory instead of later during generation. Run it in a fresh design-time process, as the migration tool does, so the snapshot contains exactly your application registrations.
+
 Discovery requires preserved reflection metadata; it is not a NativeAOT-safe assembly scan. For runtime metadata initialization without queries, see [Entities and metadata](../getting-started/03-entities-and-metadata.md).
 
 ## Add an entity

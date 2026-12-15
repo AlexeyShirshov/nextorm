@@ -8,7 +8,10 @@ mapping options, models, and provider settings, and let the
 [nextorm.migrations.tool](https://www.nuget.org/packages/nextorm.migrations.tool) generate the
 next goose SQL file and schema snapshot pair. `MigrationModels.Discover` delegates to Core
 `EntityMetadataModels.Discover`, sharing the model-scope contract with offline metadata
-initialization.
+initialization. `MigrationModels.InitializeFromMetadata` first initializes that annotated scope
+through Core `EntityMetadataModels.Initialize` and then returns every type published in the
+entity metadata, so fluent registrations made beforehand (for example by a static constructor)
+are included alongside the annotated entities.
 
 Reference this package with `PrivateAssets=all` in the project that contains the factory, so it
 stays a design-time-only dependency and never ships in the runtime application.
