@@ -232,6 +232,7 @@ internal sealed class EntityMetadataCandidateState
         {
             ShardKey = core?.ShardKey,
             ProviderMetadata = core?.ProviderMetadata,
+            AttributeSchema = core?.AttributeSchema,
         };
     }
 

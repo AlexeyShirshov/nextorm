@@ -142,17 +142,21 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         source.AppendLine("    {");
 
         for (var i = 0; i < covered.Count; i++)
-            EmitEntity(source, covered[i], i, handles);
+            source.Append("        global::NextORM.Core.GeneratedEntityMetadata.Register(Entity").Append(i)
+                .Append(", BuildEntity").Append(i).AppendLine(");");
 
         source.AppendLine("    }");
+        for (var i = 0; i < covered.Count; i++)
+            EmitEntity(source, covered[i], i, handles);
         source.AppendLine("}");
         context.AddSource("__NextOrmEntityMetadata.g.cs", source.ToString());
     }
 
     private static void EmitEntity(StringBuilder source, CoveredEntity entity, int index, Dictionary<string, string> handles)
     {
-        source.Append("        global::NextORM.Core.GeneratedEntityMetadata.Register(typeof(global::")
-            .Append(entity.FullName).Append("), static () =>").AppendLine();
+        if (entity.Schema is not null)
+            source.AppendLine("    [global::System.CodeDom.Compiler.GeneratedCode(\"NextORM.TableAttributeSchema\", \"1\")]");
+        source.Append("    private static global::NextORM.Core.IEntityMetadata BuildEntity").Append(index).AppendLine("() =>");
         source.AppendLine("            new global::NextORM.Core.EntityMetadataDescriptor");
         source.AppendLine("            {");
         source.Append("                TableName = ").Append(Literal(entity.TableName)).AppendLine(",");
@@ -258,7 +262,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             source.AppendLine("                },");
         }
 
-        source.AppendLine("            }.Build());");
+        source.AppendLine("            }.Build();");
     }
 
     private static string Boolean(bool value) => value ? "true" : "false";
@@ -353,6 +357,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         }
 
         string? tableName = null;
+        string? schema = null;
         var tableNameAuto = true;
         var hasMappingAttribute = false;
         var filters = new List<CoveredFilter>();
@@ -372,6 +377,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         else if (table.Found)
         {
             tableName = table.Name;
+            schema = table.Schema;
             tableNameAuto = false;
             hasMappingAttribute = true;
         }
@@ -404,6 +410,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
         if (symbol.TypeKind == TypeKind.Class)
         {
             string? interfaceTableName = null;
+            string? interfaceSchema = null;
             var interfaceCandidates = 0;
             foreach (var implemented in symbol.AllInterfaces)
             {
@@ -416,6 +423,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
                         return null;
                     interfaceCandidates++;
                     interfaceTableName = declared;
+                    interfaceSchema = name == TableAttribute ? NamedString(attribute, "Schema") : null;
                 }
             }
 
@@ -424,6 +432,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             if (interfaceTableName is not null)
             {
                 tableName = interfaceTableName;
+                schema = interfaceSchema;
                 tableNameAuto = false;
                 hasMappingAttribute = true;
             }
@@ -543,7 +552,7 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             return null;
 
         var fullName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", string.Empty);
-        return new CoveredEntity(fullName, tableName ?? symbol.Name, tableNameAuto, Schema: null, symbol.Name, properties, filters, relationships);
+        return new CoveredEntity(fullName, tableName ?? symbol.Name, tableNameAuto, schema, symbol.Name, properties, filters, relationships);
     }
 
     /// <summary>
@@ -552,8 +561,8 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
     /// </summary>
     /// <param name="levels">The type and its base types, most derived first.</param>
     /// <param name="attributeName">The full name of the table attribute.</param>
-    /// <returns>Whether the declaration exists, and the name it carries (<see langword="null"/> when unreadable).</returns>
-    private static (bool Found, string? Name) FindInheritedTableName(IReadOnlyList<INamedTypeSymbol> levels, string attributeName)
+    /// <returns>Whether the declaration exists, and its name and optional schema.</returns>
+    private static (bool Found, string? Name, string? Schema) FindInheritedTableName(IReadOnlyList<INamedTypeSymbol> levels, string attributeName)
     {
         foreach (var level in levels)
         {
@@ -561,11 +570,12 @@ internal sealed class EntityMetadataGenerator : IIncrementalGenerator
             {
                 if (AttributeName(attribute) != attributeName)
                     continue;
-                return (true, DeclaredTableName(attributeName, attribute));
+                return (true, DeclaredTableName(attributeName, attribute),
+                    attributeName == TableAttribute ? NamedString(attribute, "Schema") : null);
             }
         }
 
-        return (false, null);
+        return (false, null, null);
     }
 
     /// <summary>

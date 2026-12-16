@@ -307,9 +307,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
 
         // Use exact identity for provider-dependent behavior, never a hash alone. The stamps
         // are detached tokens; the static cache doesn't own the objects from which they came.
+        var dialect = _dialect();
         var settings = new BatchTemplateCache.Settings(
-            BatchTemplateCache.Stamp(_dialect()), BatchTemplateCache.Stamp(metadata),
-            source.ResolvedNamingConvention is not null, from.Table, from.Schema,
+            BatchTemplateCache.Stamp(dialect), BatchTemplateCache.Stamp(metadata),
+            source.ResolvedNamingConvention is not null, from.Table, from.ResolveSchema(dialect),
             from.IsAutoMapped, source.ResolvedQuoteIdentifiers, source.ResolvedKeywordCase);
         var shape = ShapeIdentity.TryCreate(new ShapeHeader(entityType, source.ResultType, _contextType, 0),
             condition, null, projection);
@@ -1561,7 +1562,10 @@ internal sealed partial class QueryPlanner : IQueryPlanner
         var entity = _metadataProvider.GetMetadata(t, variant);
         if (!string.IsNullOrEmpty(entity.TableName))
         {
-            var from = new FromExpression(entity.TableName, entity.Schema, entity.IsTableNameAuto, t.IsInterface);
+            var from = new FromExpression(entity.TableName, entity.Schema, entity.IsTableNameAuto, t.IsInterface)
+            {
+                AttributeSchema = (entity as EntityMetadata)?.AttributeSchema,
+            };
             if (cacheable)
                 _fromCache.TryAdd(t, from);
             return from;

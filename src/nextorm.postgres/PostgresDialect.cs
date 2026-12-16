@@ -10,6 +10,7 @@ namespace NextORM.Postgres;
 public class PostgresDialect : SqlDialectBase
 {
     internal override string TemporaryViewSchema => "pg_temp";
+    internal override bool UsesTableAttributeSchemaInFrom => true;
 
     // Session-local relation schemas and their pg_temp alias use the reserved pg_ prefix.
     internal override bool IsBatchReadSchemaIsolatedFromTemporarySources(string schema)
