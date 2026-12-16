@@ -206,6 +206,7 @@ internal static class PostgresMigrationDiff
             throw new NotSupportedException("PostgreSQL idempotent migration generation currently supports only adding a nullable column to an existing table; adding a foreign key is unsupported in idempotent mode.");
 
         PostgresMigrationIndex[] targetIndexes;
+        string? indexDown = null;
         if (removalsOnly)
         {
             PostgresMigrationIndexes.Previous(previous!, previousIndexes, "previous snapshot");
@@ -228,6 +229,10 @@ internal static class PostgresMigrationDiff
                 else
                 {
                     var table = desired.First(candidate => candidate.Schema == index.Schema && candidate.Table == index.Table);
+                    // A mixed migration keeps its prior Up-only behavior: removing just the
+                    // index would mark the whole version rolled back while leaving the column.
+                    if (statements.Count == 0)
+                        indexDown = GuardedDropIndex(table, index);
                     statements.Add(GuardedCreateIndex(table, index));
                     targetIndexes = [.. targetIndexes, index];
                 }
@@ -237,7 +242,8 @@ internal static class PostgresMigrationDiff
         if (bucketStatements is not null && (statements.Count == 0 || bucketStatements.Count == 0))
             throw new NotSupportedException("Mixed PostgreSQL history requires changes in both public and bucket scope.");
         return statements.Count == 0 ? null
-            : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
+            : ("-- +goose Up\n" + string.Join("\n", statements) + "\n"
+                + (indexDown is null ? "" : "\n-- +goose Down\n" + indexDown + "\n"),
                 PostgresMigrationForeignKeys.Snapshot(desired, targetKeys, targetIndexes));
 
         List<string> StatementsFor(MigrationTable table)
@@ -341,6 +347,65 @@ internal static class PostgresMigrationDiff
             + "          AND ix.indnatts = 1 AND ix.indnkeyatts = 1\n"
             + "          AND ix.indpred IS NULL AND ix.indexprs IS NULL AND ix.indoption[0] = 0\n"
             + "    ) THEN\n"
+            + $"        RAISE EXCEPTION {conflict};\n"
+            + "    END IF;\n"
+            + "END\n"
+            + "$nextorm_idempotent$;\n"
+            + "-- +goose StatementEnd";
+    }
+
+    // Repeat-safe Down of GuardedCreateIndex, wrapped in goose StatementBegin/StatementEnd
+    // annotations like the Up block. The DO block drops only the target index when pg_catalog
+    // proves the full required definition (the same checks as the Up guard); an absent target
+    // is a successful no-op; any other object occupying the target name in the target schema
+    // raises the conflict diagnostic and is left untouched. A differently named legacy index
+    // is not inspected or dropped.
+    private static string GuardedDropIndex(MigrationTable table, PostgresMigrationIndex index)
+    {
+        if (table.Schema.Contains('$') || table.Table.Contains('$') || index.Name.Contains('$')
+            || index.Schema.Contains('$') || index.Table.Contains('$') || index.Column.Contains('$'))
+            throw new NotSupportedException("PostgreSQL idempotent migration generation does not support dollar signs in mapped identifiers.");
+
+        var schema = Literal(index.Schema);
+        var indexName = Literal(index.Name);
+        var tableName = Literal(index.Table);
+        var columnName = Literal(index.Column);
+        var qualified = PostgresMigrationSchema.Qualify(table);
+        var quotedIndex = $"{PostgresMigrationSchema.Quote(index.Schema)}.{PostgresMigrationSchema.Quote(index.Name)}";
+        var quotedColumn = PostgresMigrationSchema.Quote(index.Column);
+        var definition = $"CREATE INDEX {PostgresMigrationSchema.Quote(index.Name)} ON {qualified} ({quotedColumn})";
+        var drop = $"DROP INDEX {quotedIndex};";
+        var conflict = Literal(
+            $"NextORM idempotent migration conflict: Down for index {quotedIndex} on {qualified} ({quotedColumn}) already exists with an incompatible definition (required: {definition}). Resolve the schema drift manually; this Down made no changes to the index.",
+            escapePercent: true);
+
+        return "-- +goose StatementBegin\n"
+            + "DO $nextorm_idempotent$\n"
+            + "BEGIN\n"
+            + "    IF NOT EXISTS (\n"
+            + "        SELECT 1 FROM pg_catalog.pg_class i\n"
+            + "        JOIN pg_catalog.pg_namespace n ON n.oid = i.relnamespace\n"
+            + $"        WHERE n.nspname = {schema} AND i.relname = {indexName}\n"
+            + "    ) THEN\n"
+            + "    ELSIF EXISTS (\n"
+            + "        SELECT 1 FROM pg_catalog.pg_class i\n"
+            + "        JOIN pg_catalog.pg_namespace n ON n.oid = i.relnamespace\n"
+            + "        JOIN pg_catalog.pg_index ix ON ix.indexrelid = i.oid\n"
+            + "        JOIN pg_catalog.pg_class t ON t.oid = ix.indrelid\n"
+            + "        JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace\n"
+            + "        JOIN pg_catalog.pg_am am ON am.oid = i.relam\n"
+            + "        JOIN pg_catalog.pg_opclass oc ON oc.oid = ix.indclass[0]\n"
+            + "        JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = ix.indkey[0]\n"
+            + $"        WHERE n.nspname = {schema} AND i.relname = {indexName} AND i.relkind = 'i'\n"
+            + $"          AND tn.nspname = {schema} AND t.relname = {tableName} AND a.attname = {columnName}\n"
+            + "          AND am.amname = 'btree' AND ix.indisunique = false AND ix.indisprimary = false\n"
+            + "          AND ix.indisvalid = true AND ix.indisready = true\n"
+            + "          AND ix.indnatts = 1 AND ix.indnkeyatts = 1\n"
+            + "          AND oc.opcdefault AND ix.indcollation[0] = a.attcollation\n"
+            + "          AND ix.indpred IS NULL AND ix.indexprs IS NULL AND ix.indoption[0] = 0\n"
+            + "    ) THEN\n"
+            + $"        {drop}\n"
+            + "    ELSE\n"
             + $"        RAISE EXCEPTION {conflict};\n"
             + "    END IF;\n"
             + "END\n"

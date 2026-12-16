@@ -8,7 +8,7 @@ using Npgsql;
 namespace NextORM.Integration.Tests;
 
 [Collection("ShardedMigrations")]
-public sealed class PostgresGooseIdempotentLiveTests
+public sealed class PostgresGooseIdempotentLiveTests(ITestOutputHelper output)
 {
     private const string ScratchDatabase = "nextorm530g_postgres";
 
@@ -241,6 +241,179 @@ public sealed class PostgresGooseIdempotentLiveTests
         database.IndexOid("ix_stock_note").Should().Be(incompatibleOid);
         database.QueryStrings("SELECT \"stored_number\"::text || ':' || coalesce(\"note\", '<null>') FROM \"public\".\"stock\" ORDER BY \"stored_number\"")
             .Should().Equal("1:keep-1", "2:keep-2");
+    }
+
+    [Fact]
+    public void Goose_down_removes_only_target_index_and_preserves_column_values_and_old_remnant()
+    {
+        Assert.SkipUnless(PostgresContainer.IsAvailable, PostgresContainer.Failure ?? "PostgreSQL is not available.");
+        var goose = FindGoose();
+        if (goose is null)
+        {
+            Assert.Skip("goose executable is not installed; set NEXTORM_GOOSE_BIN to run the live goose scenario.");
+            return;
+        }
+
+        using var database = new ScratchDatabaseFixture();
+        using var migrations = GeneratedMigrations.CreateWithIndex();
+        database.Provision("CREATE TABLE \"public\".\"stock\" (\"stored_number\" integer NOT NULL, \"note\" text);"
+            + "INSERT INTO \"public\".\"stock\" (\"stored_number\", \"note\") VALUES (1, 'keep-1'), (2, 'keep-2');"
+            + "CREATE INDEX \"ix_stock_note_old\" ON \"public\".\"stock\" (\"note\");");
+        var oldDefinition = database.IndexDefinition("ix_stock_note_old");
+        oldDefinition.Should().NotBeNull().And.Contain("ix_stock_note_old").And.Contain("(note)");
+        var oldOid = database.IndexOid("ix_stock_note_old");
+        database.IndexDefinition("ix_stock_note").Should().BeNull("the target index is absent before goose applies Up");
+
+        var up = RunGoose(goose, migrations.MigrationDirectory, "up");
+
+        up.Exit.Should().Be(0, up.Output);
+        up.Output.Should().Contain("OK").And.Contain("00001").And.Contain("00002");
+        var targetDefinition = database.IndexDefinition("ix_stock_note");
+        targetDefinition.Should().NotBeNull("the generated Up created the target index")
+            .And.Contain("CREATE INDEX").And.Contain("ix_stock_note").And.Contain("btree").And.Contain("(note)")
+            .And.NotContain("UNIQUE");
+        database.AppliedJournalVersions().Should().Equal(1L, 2L);
+
+        var beforeDown = ObserveIndexDown(database);
+        var down = RunGoose(goose, migrations.MigrationDirectory, "down");
+
+        down.Exit.Should().Be(0, down.Output);
+        down.Output.Should().Contain("OK").And.Contain("00002")
+            .And.NotContain("no migrations to run", "goose executed Down for version 2 instead of skipping by its journal");
+        database.IndexDefinition("ix_stock_note").Should().BeNull("the explicit Down removed exactly the target index");
+        database.IndexDefinition("ix_stock_note_old").Should().Be(oldDefinition, "the distinguishable old-002 remnant was preserved");
+        database.IndexOid("ix_stock_note_old").Should().Be(oldOid);
+        database.ColumnDefinition("note").Should().Be("text:YES", "the 001 column was preserved");
+        database.QueryStrings("SELECT \"stored_number\"::text || ':' || coalesce(\"note\", '<null>') FROM \"public\".\"stock\" ORDER BY \"stored_number\"")
+            .Should().Equal("1:keep-1", "2:keep-2");
+        database.ScalarInt("SELECT count(*) FROM pg_catalog.pg_indexes WHERE schemaname = 'public' AND tablename = 'stock'")
+            .Should().Be(1, "exactly the old remnant remains; no other index was raised or dropped");
+        database.AppliedJournalVersions().Should().Equal([1L], "goose recorded the Down of exactly version 2");
+        output.WriteLine($"Before Down: {beforeDown}");
+        output.WriteLine($"Goose Down exit={down.Exit}: {down.Output}");
+        output.WriteLine($"After Down: {ObserveIndexDown(database)}");
+    }
+
+    [Fact]
+    public void Goose_down_without_target_index_succeeds_without_schema_or_data_changes()
+    {
+        Assert.SkipUnless(PostgresContainer.IsAvailable, PostgresContainer.Failure ?? "PostgreSQL is not available.");
+        var goose = FindGoose();
+        if (goose is null)
+        {
+            Assert.Skip("goose executable is not installed; set NEXTORM_GOOSE_BIN to run the live goose scenario.");
+            return;
+        }
+
+        using var database = new ScratchDatabaseFixture();
+        using var migrations = GeneratedMigrations.CreateWithIndex();
+        database.Provision("CREATE TABLE \"public\".\"stock\" (\"stored_number\" integer NOT NULL, \"note\" text);"
+            + "INSERT INTO \"public\".\"stock\" (\"stored_number\", \"note\") VALUES (1, 'keep-1'), (2, 'keep-2');"
+            + "CREATE INDEX \"ix_stock_note_old\" ON \"public\".\"stock\" (\"note\");");
+        var oldDefinition = database.IndexDefinition("ix_stock_note_old");
+        oldDefinition.Should().NotBeNull().And.Contain("ix_stock_note_old");
+        var oldOid = database.IndexOid("ix_stock_note_old");
+
+        var up = RunGoose(goose, migrations.MigrationDirectory, "up");
+
+        up.Exit.Should().Be(0, up.Output);
+        database.IndexDefinition("ix_stock_note").Should().NotBeNull("the generated Up created the target index");
+        database.AppliedJournalVersions().Should().Equal(1L, 2L);
+
+        database.ExecuteOnScratch("DROP INDEX \"public\".\"ix_stock_note\"");
+        database.IndexDefinition("ix_stock_note").Should().BeNull("the target index is already absent when Down starts");
+
+        var beforeDown = ObserveIndexDown(database);
+        var down = RunGoose(goose, migrations.MigrationDirectory, "down");
+
+        down.Exit.Should().Be(0, down.Output);
+        down.Output.Should().Contain("OK").And.Contain("00002")
+            .And.NotContain("no migrations to run", "goose executed Down for version 2 instead of skipping by its journal");
+        database.IndexDefinition("ix_stock_note").Should().BeNull("the absent target index stays absent");
+        database.IndexDefinition("ix_stock_note_old").Should().Be(oldDefinition, "the distinguishable old-002 remnant was preserved");
+        database.IndexOid("ix_stock_note_old").Should().Be(oldOid);
+        database.ColumnDefinition("note").Should().Be("text:YES", "the 001 column was preserved");
+        database.QueryStrings("SELECT \"stored_number\"::text || ':' || coalesce(\"note\", '<null>') FROM \"public\".\"stock\" ORDER BY \"stored_number\"")
+            .Should().Equal("1:keep-1", "2:keep-2");
+        database.ScalarInt("SELECT count(*) FROM pg_catalog.pg_indexes WHERE schemaname = 'public' AND tablename = 'stock'")
+            .Should().Be(1, "exactly the old remnant remains; the safe no-op Down changed no schema object");
+        database.AppliedJournalVersions().Should().Equal([1L], "goose recorded the executed Down of exactly version 2");
+        output.WriteLine($"Before Down: {beforeDown}");
+        output.WriteLine($"Goose Down exit={down.Exit}: {down.Output}");
+        output.WriteLine($"After Down: {ObserveIndexDown(database)}");
+    }
+
+    [Fact]
+    public void Goose_down_on_incompatible_index_shows_diagnostic_and_preserves_object_data_and_journal() =>
+        ObserveDriftDown("CREATE UNIQUE INDEX \"ix_stock_note\" ON \"public\".\"stock\" (\"stored_number\");", "UNIQUE", "(stored_number)");
+
+    [Fact]
+    public void Goose_down_does_not_drop_a_nondefault_operator_class() =>
+        ObserveDriftDown("CREATE INDEX \"ix_stock_note\" ON \"public\".\"stock\" (\"note\" text_pattern_ops);", "text_pattern_ops");
+
+    [Fact]
+    public void Goose_down_does_not_drop_a_nondefault_collation() =>
+        ObserveDriftDown("CREATE INDEX \"ix_stock_note\" ON \"public\".\"stock\" (\"note\" COLLATE \"C\");", "COLLATE \"C\"");
+
+    private void ObserveDriftDown(string createIndex, params string[] definitionParts)
+    {
+        Assert.SkipUnless(PostgresContainer.IsAvailable, PostgresContainer.Failure ?? "PostgreSQL is not available.");
+        var goose = FindGoose();
+        if (goose is null)
+        {
+            Assert.Skip("goose executable is not installed; set NEXTORM_GOOSE_BIN to run the live goose scenario.");
+            return;
+        }
+
+        using var database = new ScratchDatabaseFixture();
+        using var migrations = GeneratedMigrations.CreateWithIndex();
+        database.Provision("CREATE TABLE \"public\".\"stock\" (\"stored_number\" integer NOT NULL, \"note\" text);"
+            + "INSERT INTO \"public\".\"stock\" (\"stored_number\", \"note\") VALUES (1, 'keep-1'), (2, 'keep-2');"
+            + "CREATE INDEX \"ix_stock_note_old\" ON \"public\".\"stock\" (\"note\");");
+        var oldDefinition = database.IndexDefinition("ix_stock_note_old");
+        oldDefinition.Should().NotBeNull().And.Contain("ix_stock_note_old");
+        var oldOid = database.IndexOid("ix_stock_note_old");
+
+        var up = RunGoose(goose, migrations.MigrationDirectory, "up");
+
+        up.Exit.Should().Be(0, up.Output);
+        database.IndexDefinition("ix_stock_note").Should().NotBeNull("the generated Up created the target index");
+        database.AppliedJournalVersions().Should().Equal(1L, 2L);
+
+        database.ExecuteOnScratch("DROP INDEX \"public\".\"ix_stock_note\";" + createIndex);
+        var incompatibleDefinition = database.IndexDefinition("ix_stock_note");
+        incompatibleDefinition.Should().NotBeNull();
+        foreach (var part in definitionParts)
+            incompatibleDefinition.Should().Contain(part);
+        var incompatibleOid = database.IndexOid("ix_stock_note");
+
+        var beforeDown = ObserveIndexDown(database);
+        var down = RunGoose(goose, migrations.MigrationDirectory, "down");
+
+        down.Exit.Should().NotBe(0, down.Output);
+        down.Output.Should().Contain("NextORM idempotent migration conflict").And.Contain("ix_stock_note")
+            .And.NotContain("syntax error", "the failure is the guard drift diagnostic, not a parse or transport error");
+        database.AppliedJournalVersions().Should().Equal([1L, 2L], "goose must not record a failed Down of version 2 as rolled back");
+        database.IndexDefinition("ix_stock_note").Should().Be(incompatibleDefinition, "the incompatible index was neither removed nor replaced");
+        database.IndexOid("ix_stock_note").Should().Be(incompatibleOid);
+        database.IndexDefinition("ix_stock_note_old").Should().Be(oldDefinition, "the distinguishable old-002 remnant was preserved");
+        database.IndexOid("ix_stock_note_old").Should().Be(oldOid);
+        database.ColumnDefinition("note").Should().Be("text:YES", "the 001 column was preserved");
+        database.QueryStrings("SELECT \"stored_number\"::text || ':' || coalesce(\"note\", '<null>') FROM \"public\".\"stock\" ORDER BY \"stored_number\"")
+            .Should().Equal("1:keep-1", "2:keep-2");
+        output.WriteLine($"Before Down: {beforeDown}");
+        output.WriteLine($"Goose Down exit={down.Exit}: {down.Output}");
+        output.WriteLine($"After Down: {ObserveIndexDown(database)}");
+    }
+
+    private static string ObserveIndexDown(ScratchDatabaseFixture database)
+    {
+        var target = database.IndexDefinition("ix_stock_note") ?? "<absent>";
+        var remnant = database.IndexDefinition("ix_stock_note_old") ?? "<absent>";
+        var column = database.ColumnDefinition("note");
+        var values = database.QueryStrings("SELECT \"stored_number\"::text || ':' || coalesce(\"note\", '<null>') FROM \"public\".\"stock\" ORDER BY \"stored_number\"");
+        var journal = database.AppliedJournalVersions();
+        return $"target={target}; targetOid={(target == "<absent>" ? null : database.IndexOid("ix_stock_note"))}; remnant={remnant}; remnantOid={database.IndexOid("ix_stock_note_old")}; column={column}; values=[{string.Join(",", values)}]; applied=[{string.Join(",", journal)}]";
     }
 
     private static string? FindGoose()

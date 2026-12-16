@@ -118,6 +118,76 @@ public sealed class PostgresIdempotentMigrationTests
     }
 
     [Fact]
+    public void Idempotent_index_generation_emits_guarded_down_for_target_index_only()
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentBase))!.Value;
+        Save(history, initial);
+        var columnAddition = PostgresMigrationHistory.GenerateIdempotent(options, history.Sql, history.Snapshots, typeof(IdempotentExpanded))!.Value;
+        Save(history, columnAddition);
+
+        var index = new PostgresMigrationIndex("ix_stock_note", "public", "stock", "note");
+        var withIndex = PostgresMigrationHistory.GenerateIdempotentWithIndex(
+            options, history.Sql, history.Snapshots, index, typeof(IdempotentExpanded))!.Value;
+        withIndex.Version.Should().Be(3);
+        withIndex.Sql.Should().StartWith("-- +goose Up\n");
+        withIndex.Sql.Should().Contain("-- +goose Down\n");
+        withIndex.Sql.IndexOf("-- +goose Down", StringComparison.Ordinal)
+            .Should().BeGreaterThan(withIndex.Sql.IndexOf("CREATE INDEX", StringComparison.Ordinal));
+        var down = withIndex.Sql[withIndex.Sql.IndexOf("-- +goose Down", StringComparison.Ordinal)..];
+        down.Should().Contain("-- +goose StatementBegin");
+        down.Should().Contain("-- +goose StatementEnd");
+        down.Should().Contain("DO $nextorm_idempotent$");
+        down.Should().Contain("pg_catalog.pg_index");
+        down.Should().Contain("DROP INDEX \"public\".\"ix_stock_note\";");
+        down.Should().Contain("ix.indisunique = false");
+        down.Should().Contain("ix.indnatts = 1");
+        down.Should().Contain("ix.indpred IS NULL");
+        down.Should().Contain("ix.indexprs IS NULL");
+        down.Should().Contain("am.amname = 'btree'");
+        down.Should().Contain("oc.opcdefault");
+        down.Should().Contain("ix.indcollation[0] = a.attcollation");
+        down.Should().Contain("NextORM idempotent migration conflict");
+        down.Should().Contain("Down for index");
+        down.Should().Contain("Resolve the schema drift manually");
+        down.Should().NotContain("DROP COLUMN");
+        down.Should().NotContain("DROP TABLE");
+        down.Should().NotContain("ix_stock_note_old");
+        withIndex.Sql.Should().NotContain("DROP COLUMN");
+        withIndex.Sql.Should().NotContain("DROP TABLE");
+        withIndex.Sql.Split("-- +goose StatementBegin").Length.Should().Be(3, "both the Up create and the Down drop blocks are single goose statements");
+        withIndex.Snapshot.Should().Contain("\"Indexes\"");
+        withIndex.Snapshot.Should().Contain("ix_stock_note");
+
+        Save(history, withIndex);
+        PostgresMigrationHistory.GenerateIdempotentWithIndex(
+            options, history.Sql, history.Snapshots, index, typeof(IdempotentExpanded)).Should().BeNull();
+        PostgresMigrationHistory.GenerateIdempotent(options, history.Sql, history.Snapshots, typeof(IdempotentExpanded)).Should().BeNull();
+        PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentExpanded)).Should().BeNull();
+    }
+
+    [Fact]
+    public void Idempotent_index_generation_preserves_combined_column_and_index_as_up_only()
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentBase))!.Value;
+        Save(history, initial);
+
+        var index = new PostgresMigrationIndex("ix_stock_note", "public", "stock", "note");
+        var combined = PostgresMigrationHistory.GenerateIdempotentWithIndex(
+            options, history.Sql, history.Snapshots, index, typeof(IdempotentExpanded))!.Value;
+        combined.Version.Should().Be(2);
+        combined.Sql.Should().StartWith("-- +goose Up\n").And.Contain("ADD COLUMN").And.Contain("CREATE INDEX")
+            .And.NotContain("-- +goose Down");
+        combined.Snapshot.Should().Contain("ix_stock_note");
+
+        Directory.GetFiles(history.Sql).Should().HaveCount(1);
+        Directory.GetFiles(history.Snapshots).Should().HaveCount(1);
+    }
+
+    [Fact]
     public void Idempotent_index_generation_refuses_unknown_column_same_name_replacement_and_new_tables()
     {
         using var history = new TemporaryMigrationHistory();
