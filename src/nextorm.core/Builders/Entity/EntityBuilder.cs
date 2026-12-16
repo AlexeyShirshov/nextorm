@@ -2885,12 +2885,15 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         if (!isSql)
         {
             var projectionParameter = Expression.Parameter(projectionType, "p");
-            var parentItem = Expression.Property(projectionParameter, "Item1");
+            var parentItem = Expression.Property(
+                projectionParameter,
+                JoinIntoStitcher.ResolveItemPropertyNumber(projectionType, 1)
+                    ?? throw new InvalidOperationException("The denormalized projection type has no 'Item1' property."));
 
             if (condition is not null)
             {
                 var body = new ReplaceTargetParameterVisitor(condition.Parameters[0], parentItem).Visit(condition.Body);
-                condition = Expression.Lambda(body, projectionParameter);
+                condition = CreateProjectionLambda(body, projectionParameter);
             }
 
             if (sorting is not null)
@@ -2901,20 +2904,20 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
                         continue;
 
                     var body = new ReplaceTargetParameterVisitor(sort.Parameters[0], parentItem).Visit(sort.Body);
-                    sorting[i] = new Sorting(in sorting[i], Expression.Lambda(body, projectionParameter), null);
+                    sorting[i] = new Sorting(in sorting[i], CreateProjectionLambda(body, projectionParameter), null);
                 }
             }
 
             if (group is not null)
             {
                 var body = new ReplaceTargetParameterVisitor(group.Parameters[0], parentItem).Visit(group.Body);
-                group = Expression.Lambda(body, projectionParameter);
+                group = CreateProjectionLambda(body, projectionParameter);
             }
 
             if (having is not null)
             {
                 var body = new ReplaceTargetParameterVisitor(having.Parameters[0], parentItem).Visit(having.Body);
-                having = Expression.Lambda(body, projectionParameter);
+                having = CreateProjectionLambda(body, projectionParameter);
             }
         }
 
@@ -3005,6 +3008,23 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         }
 
         return cmd;
+    }
+
+    /// <summary>
+    /// Creates the in-memory pair-command lambda over the projection parameter with the given
+    /// <paramref name="body"/>. The inferring <c>Expression.Lambda(body, parameters)</c> overload is
+    /// marked <c>RequiresDynamicCode</c>; the explicit-delegate-type overload is not, so the delegate
+    /// type <c>Func&lt;projection, body&gt;</c> is closed here instead. Closing <c>Func&lt;,&gt;</c> stays a
+    /// single runtime <c>MakeGenericType</c> because the projection type is constructed at runtime by
+    /// <see cref="JoinIntoProjectionFactory.Create"/> and cannot be named statically.
+    /// </summary>
+    /// <param name="body">The re-rooted lambda body; its type is the delegate return type.</param>
+    /// <param name="projectionParameter">The single projection parameter the lambda binds.</param>
+    /// <returns>The lambda binding <paramref name="projectionParameter"/> to <paramref name="body"/>.</returns>
+    private static LambdaExpression CreateProjectionLambda(Expression body, ParameterExpression projectionParameter)
+    {
+        var delegateType = typeof(Func<,>).MakeGenericType(projectionParameter.Type, body.Type);
+        return Expression.Lambda(delegateType, body, projectionParameter);
     }
 
     /// <summary>
