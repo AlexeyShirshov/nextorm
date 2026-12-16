@@ -17,14 +17,15 @@ internal static class PostgresMigrationDiff
     /// <param name="requireEmptyTables">The caller ensures affected tables remain empty through application.</param>
     /// <param name="foreignKey">An explicitly requested foreign key, if any.</param>
     /// <param name="mappingVariant">An explicit variant, or null to resolve each model as before.</param>
+    /// <param name="idempotent">Whether to emit repeat-safe guarded nullable column additions.</param>
     /// <returns>Up SQL and the complete target snapshot, or no value when the schema is unchanged.</returns>
     /// <exception cref="NotSupportedException">The transition is outside the supported additive scope.</exception>
     /// <exception cref="JsonException">The previous snapshot is not valid JSON for this schema.</exception>
     /// <exception cref="ArgumentException">The previous snapshot exceeds the size limit.</exception>
     internal static (string Sql, string Snapshot)? Generate(
         DataContextBuilder options, string previousSnapshot, Type[] models, bool requireEmptyTables = false,
-        PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null)
-        => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables, foreignKey, mappingVariant);
+        PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null, bool idempotent = false)
+        => GenerateCore(options, previousSnapshot, models, removalsOnly: false, requireEmptyTables, foreignKey, mappingVariant, idempotent);
 
     /// <summary>Generates removals or a reviewable drop/add transition for one compatible nullable column.</summary>
     /// <param name="options">The application's mapping options.</param>
@@ -57,20 +58,24 @@ internal static class PostgresMigrationDiff
 
     private static (string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string previousSnapshot, Type[] models, bool removalsOnly, bool requireEmptyTables = false,
-        PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null)
+        PostgresMigrationForeignKey? foreignKey = null, MappingVariant? mappingVariant = null, bool idempotent = false)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
         var desired = models.Select(model => PostgresMigrationSchema.Project(model, options, mappingVariant))
             .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
-        return GenerateProjected(previousSnapshot, desired, removalsOnly, requireEmptyTables, foreignKey);
+        return GenerateProjected(previousSnapshot, desired, removalsOnly, requireEmptyTables, foreignKey, idempotent: idempotent);
     }
 
     private static (string Sql, string Snapshot)? GenerateProjected(
         string previousSnapshot, MigrationTable[] desired, bool removalsOnly, bool requireEmptyTables,
-        PostgresMigrationForeignKey? foreignKey, List<string>? bucketStatements = null)
+        PostgresMigrationForeignKey? foreignKey, List<string>? bucketStatements = null, bool idempotent = false)
     {
         ArgumentNullException.ThrowIfNull(previousSnapshot);
+        if (idempotent && removalsOnly)
+            throw new NotSupportedException("PostgreSQL idempotent migration generation does not support removal migrations; removals are unsupported in idempotent mode.");
+        if (idempotent && foreignKey is not null)
+            throw new NotSupportedException("PostgreSQL idempotent migration generation currently supports only adding a nullable column to an existing table; adding foreign key '" + foreignKey.Name + "' is unsupported in idempotent mode.");
         if (previousSnapshot.Length > MaxSnapshotLength)
             throw new ArgumentException("PostgreSQL snapshot exceeds 1,048,576 UTF-16 code units.", nameof(previousSnapshot));
 
@@ -152,15 +157,21 @@ internal static class PostgresMigrationDiff
             foreach (var added in additions)
             {
                 if (added.Key)
-                    throw new NotSupportedException($"PostgreSQL additive migration requires a non-key column: '{old.Table}.{added.Name}'.");
+                    throw new NotSupportedException(idempotent
+                        ? $"PostgreSQL idempotent migration generation currently supports only adding a nullable column to an existing table; adding key column '{old.Table}.{added.Name}' is unsupported in idempotent mode."
+                        : $"PostgreSQL additive migration requires a non-key column: '{old.Table}.{added.Name}'.");
                 var tableName = PostgresMigrationSchema.Qualify(old);
                 if (!added.Nullable)
                 {
+                    if (idempotent)
+                        throw new NotSupportedException($"PostgreSQL idempotent migration generation currently supports only nullable column additions to existing tables; column '{old.Table}.{added.Name}' is required and unsupported in idempotent mode. Write a manual migration that defines how existing rows receive a value.");
                     if (!requireEmptyTables)
                         throw new NotSupportedException($"PostgreSQL cannot add required column {tableName}.{PostgresMigrationSchema.Quote(added.Name)} without a value for existing rows. Write a manual migration: add it as nullable, backfill existing rows, then enforce the required type.");
                     statements.Add($"-- WARNING: {tableName} must be empty and writes must stay paused until this migration completes. Otherwise the database can reject the addition or implicitly fill existing rows.");
                 }
-                StatementsFor(old).Add($"ALTER TABLE {tableName} ADD COLUMN {PostgresMigrationSchema.Define(added)};");
+                StatementsFor(old).Add(idempotent
+                    ? GuardedAddColumn(old, added)
+                    : $"ALTER TABLE {tableName} ADD COLUMN {PostgresMigrationSchema.Define(added)};");
             }
         }
 
@@ -168,6 +179,8 @@ internal static class PostgresMigrationDiff
         {
             if (removalsOnly)
                 throw new NotSupportedException($"PostgreSQL removal migration cannot add table '{table.Table}'.");
+            if (idempotent)
+                throw new NotSupportedException($"PostgreSQL idempotent migration generation currently supports only adding a nullable column to an existing table; creating table '{table.Table}' is unsupported in idempotent mode. Generate the new-table migration without the idempotent opt-in or write it manually.");
             StatementsFor(table).Add(PostgresMigrationSchema.CreateTable(table));
         }
 
@@ -177,7 +190,10 @@ internal static class PostgresMigrationDiff
         var previousKeys = root.TryGetProperty("ForeignKeys", out var keys)
             ? keys.Deserialize<PostgresMigrationForeignKey[]>() ?? throw new JsonException("Expected PostgreSQL foreign keys.")
             : [];
+        var statementsBeforeKeys = statements.Count;
         var targetKeys = PostgresMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements);
+        if (idempotent && statements.Count != statementsBeforeKeys)
+            throw new NotSupportedException("PostgreSQL idempotent migration generation currently supports only adding a nullable column to an existing table; adding a foreign key is unsupported in idempotent mode.");
         if (bucketStatements is not null && (statements.Count == 0 || bucketStatements.Count == 0))
             throw new NotSupportedException("Mixed PostgreSQL history requires changes in both public and bucket scope.");
         return statements.Count == 0 ? null
@@ -186,6 +202,57 @@ internal static class PostgresMigrationDiff
 
         List<string> StatementsFor(MigrationTable table)
             => bucketStatements is not null && table.Schema == BucketTemplate ? bucketStatements : statements;
+    }
+
+    // Repeat-safe form of one nullable ADD COLUMN. The DO block checks the full required definition
+    // (canonical type incl. typmod, nullability, no default/identity/generated) in pg_catalog before
+    // deciding between add, already-satisfied skip and explicit conflict; a name-only IF NOT EXISTS
+    // would silently skip an incompatible column. Dollar signs are refused so no mapped identifier can
+    // terminate the dollar-quoted body early.
+    private static string GuardedAddColumn(MigrationTable table, MigrationColumn column)
+    {
+        if (table.Schema.Contains('$') || table.Table.Contains('$') || column.Name.Contains('$'))
+            throw new NotSupportedException("PostgreSQL idempotent migration generation does not support dollar signs in mapped identifiers.");
+
+        var schema = Literal(table.Schema);
+        var tableName = Literal(table.Table);
+        var columnName = Literal(column.Name);
+        var typeName = Literal(column.Type);
+        var qualified = PostgresMigrationSchema.Qualify(table);
+        var definition = PostgresMigrationSchema.Define(column);
+        var conflict = Literal(
+            $"NextORM idempotent migration conflict: column {qualified}.{PostgresMigrationSchema.Quote(column.Name)} already exists with an incompatible definition (required: {definition}, nullable, without default). Resolve the schema drift manually; this migration made no changes to the column.",
+            escapePercent: true);
+
+        return "DO $nextorm_idempotent$\n"
+            + "BEGIN\n"
+            + "    IF NOT EXISTS (\n"
+            + "        SELECT 1 FROM pg_catalog.pg_attribute a\n"
+            + "        JOIN pg_catalog.pg_class c ON c.oid = a.attrelid\n"
+            + "        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace\n"
+            + $"        WHERE n.nspname = {schema} AND c.relname = {tableName} AND a.attname = {columnName} AND NOT a.attisdropped\n"
+            + "    ) THEN\n"
+            + $"        ALTER TABLE {qualified} ADD COLUMN {definition};\n"
+            + "    ELSIF NOT EXISTS (\n"
+            + "        SELECT 1 FROM pg_catalog.pg_attribute a\n"
+            + "        JOIN pg_catalog.pg_class c ON c.oid = a.attrelid\n"
+            + "        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace\n"
+            + $"        WHERE n.nspname = {schema} AND c.relname = {tableName} AND a.attname = {columnName} AND NOT a.attisdropped\n"
+            + $"          AND format_type(a.atttypid, a.atttypmod) = {typeName} AND a.attnotnull = false AND a.atthasdef = false\n"
+            + "          AND a.attidentity = '' AND a.attgenerated = ''\n"
+            + "    ) THEN\n"
+            + $"        RAISE EXCEPTION {conflict};\n"
+            + "    END IF;\n"
+            + "END\n"
+            + "$nextorm_idempotent$;";
+    }
+
+    private static string Literal(string value, bool escapePercent = false)
+    {
+        var escaped = value.Replace("'", "''", StringComparison.Ordinal);
+        if (escapePercent)
+            escaped = escaped.Replace("%", "%%", StringComparison.Ordinal);
+        return $"'{escaped}'";
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

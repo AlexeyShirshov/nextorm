@@ -19,6 +19,23 @@ public static class PostgresMigrationHistory
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects, params Type[] models)
         => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects, requireEmptyTables: false, models);
 
+    /// <summary>Generates the next migration with the explicit opt-in to repeat-safe nullable column additions.</summary>
+    /// <remarks>Only adding an ordinary nullable column to an existing table is currently supported. The generated
+    /// SQL adds the column only when it is absent, accepts an already-compatible column without recreating it, and
+    /// fails with a conflict diagnostic when a same-name column has an incompatible definition; existing rows and
+    /// values are never rewritten. Any other operation (initial creation, new or required tables/columns, removals,
+    /// foreign keys) is refused with <see cref="NotSupportedException"/> instead of emitting unguarded SQL. The
+    /// snapshot and history contracts are identical to <see cref="Generate"/>.</remarks>
+    /// <param name="options">The application's effective mapping options.</param>
+    /// <param name="migrationDirectory">An existing directory containing only this PostgreSQL set's goose SQL files.</param>
+    /// <param name="snapshotDirectory">An existing directory containing only this set's matching snapshots.</param>
+    /// <param name="models">The full target set of ordinary, non-sharded models.</param>
+    /// <returns>The next version, SQL and snapshot; null when no changes are needed.</returns>
+    /// <exception cref="NotSupportedException">The transition is outside the idempotent nullable-column scope.</exception>
+    public static (long Version, string Sql, string Snapshot)? GenerateIdempotent(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
+        => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects: false, requireEmptyTables: false, models, idempotent: true);
+
     /// <summary>Generates the next migration for one explicitly selected mapping variant.</summary>
     /// <remarks>Use a separate history for the bucket schema. The caller provisions the schema
     /// and selects where to apply the SQL; this method does not route or connect to shards.</remarks>
@@ -169,10 +186,14 @@ public static class PostgresMigrationHistory
     private static (long Version, string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects,
         bool requireEmptyTables, Type[] models, PostgresMigrationForeignKey? foreignKey = null,
-        MappingVariant? mappingVariant = null, string? bucketSchema = null)
+        MappingVariant? mappingVariant = null, string? bucketSchema = null, bool idempotent = false)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
+        if (idempotent && removeObjects)
+            throw new NotSupportedException("PostgreSQL idempotent migration generation does not support removal migrations; removals are unsupported in idempotent mode.");
+        if (idempotent && bucketSchema is not null)
+            throw new NotSupportedException("PostgreSQL idempotent migration generation currently supports only adding a nullable column to an existing table in ordinary mode; bucket initial generation is unsupported in idempotent mode.");
         var scripts = new Dictionary<long, string>();
         foreach (var file in Directory.EnumerateFiles(migrationDirectory, "*.sql"))
         {
@@ -232,7 +253,7 @@ public static class PostgresMigrationHistory
                 var baseline = ReadSnapshot(baselineSnapshot);
                 var baselineMigration = removeObjects
                     ? PostgresMigrationDiff.GenerateRemovals(options, baseline, models, mappingVariant)
-                    : PostgresMigrationDiff.Generate(options, baseline, models, requireEmptyTables, foreignKey, mappingVariant);
+                    : PostgresMigrationDiff.Generate(options, baseline, models, requireEmptyTables, foreignKey, mappingVariant, idempotent);
                 return baselineMigration is { } baselineArtifacts ? Pack(1, baselineArtifacts.Sql, baselineArtifacts.Snapshot) : null;
             }
 
@@ -241,6 +262,8 @@ public static class PostgresMigrationHistory
             var tables = models.Select(model => PostgresMigrationSchema.Project(model, options, mappingVariant))
                 .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
             PostgresMigrationDiff.Index(tables);
+            if (idempotent)
+                throw new NotSupportedException($"PostgreSQL idempotent migration generation currently supports only adding a nullable column to an existing table; creating table '{tables[0].Table}' is unsupported in idempotent mode. Generate the initial migration without the idempotent opt-in or write it manually.");
             var statements = tables.Select(PostgresMigrationSchema.CreateTable).ToList();
             PostgresMigrationForeignKeys.Add(tables, [], foreignKey, statements);
             return Pack(1, "-- +goose Up\n" + string.Join("\n", statements) + "\n",
@@ -260,7 +283,7 @@ public static class PostgresMigrationHistory
         var snapshot = ReadSnapshot(snapshots[snapshots.Keys.Max()]);
         var migration = removeObjects
             ? PostgresMigrationDiff.GenerateRemovals(options, snapshot, models, mappingVariant)
-            : PostgresMigrationDiff.Generate(options, snapshot, models, requireEmptyTables, foreignKey, mappingVariant);
+            : PostgresMigrationDiff.Generate(options, snapshot, models, requireEmptyTables, foreignKey, mappingVariant, idempotent);
         return migration is { } artifacts ? Pack(checked(scripts.Keys.Max() + 1), artifacts.Sql, artifacts.Snapshot) : null;
     }
 

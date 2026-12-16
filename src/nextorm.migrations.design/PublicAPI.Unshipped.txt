@@ -1,1 +1,3 @@
 #nullable enable
+NextORM.Core.MigrationToolSettings.Idempotent.get -> bool
+NextORM.Core.MigrationToolSettings.Idempotent.init -> void

@@ -44,6 +44,20 @@ For an existing database with no NextORM migration history, the same switch crea
 
 If changing `[Column("remark")]` to `[Column("memo")]` produces a removal and an addition, edit the generated migration yourself to preserve data, keeping its target snapshot. Alternatively, use the manual snapshot workflow above.
 
+## Repeat-safe nullable column additions on PostgreSQL (opt-in)
+
+By default, generation emits unconditional SQL and applying the same migration twice fails on the existing object. For one specific case you can opt in to repeat-safe generation: set `Idempotent = true` on `MigrationToolSettings` in your design-time factory (ordinary mode), or call `PostgresMigrationHistory.GenerateIdempotent` from your own generator program.
+
+The generated statement for adding an ordinary nullable column to an existing PostgreSQL table checks the current definition in the database catalog before acting:
+
+- the column is absent: it is added with the required type and nullability, and existing rows are preserved;
+- the column already exists with a compatible definition (same canonical type including any type modifier, nullable, no default, identity or generated expression): the statement succeeds without recreating the column or changing its values;
+- a column with the same name but an incompatible definition already exists: the statement fails with a conflict diagnostic, and neither the column nor its data is changed.
+
+The option changes nothing else: generation stays offline, the snapshot and SQL/snapshot history contracts are the same as ordinary generation, Goose history is not modified automatically, and `--snapshot-only` is unaffected because it emits no SQL. Without the opt-in, the generated SQL is exactly as before.
+
+The opt-in currently covers only that one operation. Everything else is refused at generation time with an explicit error instead of silently emitting unguarded SQL: other providers, sharded bucket modes, initial or new-table creation, required or key columns, removals (including combining the opt-in with `RemoveObjects`), and foreign keys. Defaults, computed columns, backfills, extra constraints, type changes, a Down section, and index DDL remain outside this opt-in; use a manual migration for them.
+
 ## Write your own generator program instead
 
 Use the CLI for ordinary and sharded migrations. Write a console program if your build or deployment pipeline needs to handle the generated artifacts itself, or if you need explicit foreign-key or empty-table generation that the CLI does not expose.
