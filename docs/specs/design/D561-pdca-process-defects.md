@@ -46,3 +46,12 @@ carries the key and a link to this file; the analysis lives here.
   `probe_argv` updated accordingly. Prevention refined: audit every hop of the argv chain,
   including in-container children — a value expansion into a CLI flag counts as secret-in-argv
   even when the expanded text never appears in a log.
+
+## D561-check-report-truncation
+
+- **Observed:** Step 3, N=3/r=1/n=1/3, incoming CHECK recheck round 2 (request forwarded by DRIVER; confirmed non-product process finding in the accepted Step 3 verdict).
+- **Symptom:** The handoff called `.pdca/issue-561-joininto/rv1/attempts/s03-n1/check-incoming-report-s03-rg1-round2.md` (sha256 `47A5A35793798DBD61EF91A2F828D476A7EF48F28D50236BD5372B94CA57B446`) a verbatim pinned report, but that file contains six lines with `...`: it is a truncated fragment of the preceding CHECK recheck report, not the complete original.
+- **Root cause:** The DRIVER abbreviated the forwarded round-1 recheck report (some table rows/paragraphs replaced by `...`) before the executor pinned it as if verbatim. Truncation cause/ownership within the forward path is recorded from the accepted verdict as driver abbreviation of a forwarded report; no evidence of tool corruption or executor edit.
+- **Effect on attempts/cycles:** No product verdict or attempt/counter changed: the complete report was available in the dialogue and was used for the recheck; the fragment did not affect the accepted Step 3 verdict. Effect is a false verbatim-fidelity claim for one pinned fragment; digest `47A5A357…` identifies the truncated fragment, not the original report.
+- **Correction:** Complete round-1 recheck preserved append-only as `.pdca/issue-561-joininto/rv1/attempts/s03-n1/check-incoming-report-s03-rg1-round2-complete.md` (sha256 `FEC79286284EE4BACEE8445B50BC04742A00468F31E8DDE3CECD225F50A366FA`); truncated fragment left unchanged; accepted Step 3 verdict pinned at `.pdca/issue-561-joininto/rv1/attempts/s03-n1/check-s03-accepted.md` (sha256 `031BDD2E192B2C8A3D52E4E88812320E75F3F3AA5F3D684EECBA1532CF81092B`). No history rewritten or backfilled.
+- **Prevention:** Forward CHECK reports complete (no abbreviation, no `...` substitution) and verify the source digest against the received bytes before pinning any file as verbatim; record the digest of the actual pinned artefact and keep append-only replacements as new files with their own digest when a fragment is discovered. Driver should preserve the complete report and verify `47A5A357…` only as the fragment digest, not as the original report digest.
