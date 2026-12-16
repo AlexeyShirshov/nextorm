@@ -23,7 +23,9 @@ public static class PostgresMigrationHistory
     /// <remarks>Only adding an ordinary nullable column to an existing table is currently supported. The generated
     /// SQL adds the column only when it is absent, accepts an already-compatible column without recreating it, and
     /// fails with a conflict diagnostic when a same-name column has an incompatible definition; existing rows and
-    /// values are never rewritten. Any other operation (initial creation, new or required tables/columns, removals,
+    /// values are never rewritten. The statement is wrapped in <c>-- +goose StatementBegin</c> and
+    /// <c>-- +goose StatementEnd</c> annotations so goose executes the DO block as one statement instead of
+    /// splitting it at the semicolons inside the block. Any other operation (initial creation, new or required tables/columns, removals,
     /// foreign keys) is refused with <see cref="NotSupportedException"/> instead of emitting unguarded SQL. The
     /// snapshot and history contracts are identical to <see cref="Generate"/>.</remarks>
     /// <param name="options">The application's effective mapping options.</param>

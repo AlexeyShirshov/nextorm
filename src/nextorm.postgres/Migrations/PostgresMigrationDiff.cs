@@ -204,7 +204,8 @@ internal static class PostgresMigrationDiff
             => bucketStatements is not null && table.Schema == BucketTemplate ? bucketStatements : statements;
     }
 
-    // Repeat-safe form of one nullable ADD COLUMN. The DO block checks the full required definition
+    // Repeat-safe form of one nullable ADD COLUMN, wrapped in goose StatementBegin/StatementEnd
+    // annotations so goose does not split the DO block at its inner semicolons. The DO block checks the full required definition
     // (canonical type incl. typmod, nullability, no default/identity/generated) in pg_catalog before
     // deciding between add, already-satisfied skip and explicit conflict; a name-only IF NOT EXISTS
     // would silently skip an incompatible column. Dollar signs are refused so no mapped identifier can
@@ -224,7 +225,8 @@ internal static class PostgresMigrationDiff
             $"NextORM idempotent migration conflict: column {qualified}.{PostgresMigrationSchema.Quote(column.Name)} already exists with an incompatible definition (required: {definition}, nullable, without default). Resolve the schema drift manually; this migration made no changes to the column.",
             escapePercent: true);
 
-        return "DO $nextorm_idempotent$\n"
+        return "-- +goose StatementBegin\n"
+            + "DO $nextorm_idempotent$\n"
             + "BEGIN\n"
             + "    IF NOT EXISTS (\n"
             + "        SELECT 1 FROM pg_catalog.pg_attribute a\n"
@@ -244,7 +246,8 @@ internal static class PostgresMigrationDiff
             + $"        RAISE EXCEPTION {conflict};\n"
             + "    END IF;\n"
             + "END\n"
-            + "$nextorm_idempotent$;";
+            + "$nextorm_idempotent$;\n"
+            + "-- +goose StatementEnd";
     }
 
     private static string Literal(string value, bool escapePercent = false)

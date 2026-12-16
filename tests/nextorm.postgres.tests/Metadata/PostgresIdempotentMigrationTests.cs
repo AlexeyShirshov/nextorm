@@ -22,6 +22,8 @@ public sealed class PostgresIdempotentMigrationTests
         var idempotent = PostgresMigrationHistory.GenerateIdempotent(options, history.Sql, history.Snapshots, typeof(IdempotentExpanded))!.Value;
         idempotent.Version.Should().Be(2);
         idempotent.Sql.Should().StartWith("-- +goose Up\n");
+        idempotent.Sql.Should().Contain("-- +goose StatementBegin");
+        idempotent.Sql.Should().Contain("-- +goose StatementEnd");
         idempotent.Sql.Should().Contain("DO $nextorm_idempotent$");
         idempotent.Sql.Should().Contain("pg_catalog.pg_attribute");
         idempotent.Sql.Should().Contain("pg_catalog.pg_class");
