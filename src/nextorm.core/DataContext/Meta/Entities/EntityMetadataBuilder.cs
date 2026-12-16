@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -10,7 +11,7 @@ namespace NextORM.Core;
 /// Fluent builder, passed to <c>From&lt;T&gt;(...)</c>, that declares the table name and column
 /// mappings of an entity type.
 /// </summary>
-public class EntityMetadataBuilder<T>
+public class EntityMetadataBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>
 {
     private readonly IList<EntityPropertyBuilder<T>> _props = new List<EntityPropertyBuilder<T>>();
     private readonly List<(string? Key, LambdaExpression? Lambda, Delegate? Func)> _filters = new();
@@ -439,7 +440,8 @@ public class EntityMetadataBuilder<T>
         return propsMeta;
     }
 
-    private static PropertyInfo[] GetEntityProperties(Type entityType)
+    private static PropertyInfo[] GetEntityProperties(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type entityType)
         => (entityType.IsInterface ? GeneratedInterfaceEntity.Find(entityType)?.Members : null)
            ?? entityType.GetProperties(BindingFlags.FlattenHierarchy | BindingFlags.Public | BindingFlags.Instance);
 

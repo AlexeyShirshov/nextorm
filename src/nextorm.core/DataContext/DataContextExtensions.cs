@@ -1,4 +1,5 @@
-﻿using System.Linq.Expressions;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -109,7 +110,7 @@ public static class DataContextExtensions
     /// <param name="configEntity">Optional mapping configuration, run only when the type is first mapped.</param>
     /// <param name="variant">The target mapping variant, or <see langword="null"/> for normal variant resolution.</param>
     /// <returns>A builder for the insert.</returns>
-    public static InsertBuilder<TEntity> CreateInsertBuilder<TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null, MappingVariant? variant = null)
+    public static InsertBuilder<TEntity> CreateInsertBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null, MappingVariant? variant = null)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
 
@@ -118,12 +119,12 @@ public static class DataContextExtensions
 
     /// <inheritdoc cref="CreateInsertBuilder{TEntity}(IDataContext, Action{EntityMetadataBuilder{TEntity}}?, MappingVariant?)"/>
     // Preserve the original factory signature for compiled callers.
-    public static InsertBuilder<TEntity> CreateInsertBuilder<TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
+    public static InsertBuilder<TEntity> CreateInsertBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
         => dataContext.CreateInsertBuilder(configEntity, variant: null);
 
     /// <inheritdoc cref="CreateInsertBuilder{TEntity}(IDataContext, Action{EntityMetadataBuilder{TEntity}}?, MappingVariant?)"/>
     [OverloadResolutionPriority(-1)]
-    public static InsertBuilder<TEntity> CreateInsertBuilder<TEntity>(this IDataContext dataContext, MappingVariant variant)
+    public static InsertBuilder<TEntity> CreateInsertBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, MappingVariant variant)
         => dataContext.CreateInsertBuilder<TEntity>(configEntity: null, variant: variant);
 
     /// <summary>
@@ -137,7 +138,7 @@ public static class DataContextExtensions
     /// <param name="dataContext">The context to execute against.</param>
     /// <param name="configEntity">Optional mapping configuration, run only when the type is first mapped.</param>
     /// <returns>A builder for the bulk insert.</returns>
-    public static BulkInsertBuilder<TEntity> CreateBulkInsertBuilder<TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null)
+    public static BulkInsertBuilder<TEntity> CreateBulkInsertBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
 
@@ -158,7 +159,7 @@ public static class DataContextExtensions
     /// <returns>A builder for the bulk insert.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option value is not positive.</exception>
-    public static BulkInsertBuilder<TEntity> CreateBulkInsertBuilder<TEntity>(this IDataContext dataContext, BulkInsertOptions options, Action<EntityMetadataBuilder<TEntity>>? configEntity = null)
+    public static BulkInsertBuilder<TEntity> CreateBulkInsertBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, BulkInsertOptions options, Action<EntityMetadataBuilder<TEntity>>? configEntity = null)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
         ArgumentNullException.ThrowIfNull(options);
@@ -179,7 +180,7 @@ public static class DataContextExtensions
     /// <param name="configEntity">Optional mapping configuration, run only when the type is first mapped.</param>
     /// <returns>A builder for the bulk insert.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="configure"/> is <see langword="null"/>.</exception>
-    public static BulkInsertBuilder<TEntity> CreateBulkInsertBuilder<TEntity>(this IDataContext dataContext, Func<BulkInsertOptionsBuilder, BulkInsertOptionsBuilder> configure, Action<EntityMetadataBuilder<TEntity>>? configEntity = null)
+    public static BulkInsertBuilder<TEntity> CreateBulkInsertBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Func<BulkInsertOptionsBuilder, BulkInsertOptionsBuilder> configure, Action<EntityMetadataBuilder<TEntity>>? configEntity = null)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
         ArgumentNullException.ThrowIfNull(configure);
@@ -203,7 +204,7 @@ public static class DataContextExtensions
     /// <param name="configEntity">Optional mapping configuration, run only when the type is first mapped.</param>
     /// <param name="variant">The target mapping variant for this merge only, or <see langword="null"/> to use the context resolver.</param>
     /// <returns>A builder for the key upsert.</returns>
-    public static MergeBuilder<TEntity> CreateMergeBuilder<TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null, MappingVariant? variant = null)
+    public static MergeBuilder<TEntity> CreateMergeBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null, MappingVariant? variant = null)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
 
@@ -214,7 +215,7 @@ public static class DataContextExtensions
 
     /// <inheritdoc cref="CreateMergeBuilder{TEntity}(IDataContext, Action{EntityMetadataBuilder{TEntity}}?, MappingVariant?)"/>
     // 1.0.11 compatibility overload: preserve the original factory signature for compiled callers.
-    public static MergeBuilder<TEntity> CreateMergeBuilder<TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
+    public static MergeBuilder<TEntity> CreateMergeBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
         => dataContext.CreateMergeBuilder(configEntity, variant: null);
 
     /// <summary>Starts a merge into the mapping of <typeparamref name="TEntity"/> for the supplied variant.</summary>
@@ -223,7 +224,7 @@ public static class DataContextExtensions
     /// <param name="variant">The target mapping variant for this merge only.</param>
     /// <returns>A builder for the merge.</returns>
     [OverloadResolutionPriority(-1)] // Keep CreateMergeBuilder<TEntity>(default) bound to the configuration overload.
-    public static MergeBuilder<TEntity> CreateMergeBuilder<TEntity>(this IDataContext dataContext, MappingVariant variant)
+    public static MergeBuilder<TEntity> CreateMergeBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, MappingVariant variant)
         => dataContext.CreateMergeBuilder<TEntity>(configEntity: null, variant: variant);
 
     /// <summary>
@@ -238,7 +239,7 @@ public static class DataContextExtensions
     /// <param name="configEntity">Optional mapping configuration, run only when the type is first mapped.</param>
     /// <param name="variant">The target mapping variant, or <see langword="null"/> for normal variant resolution.</param>
     /// <returns>A builder for the update.</returns>
-    public static UpdateBuilder<TEntity> CreateUpdateBuilder<TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null, MappingVariant? variant = null)
+    public static UpdateBuilder<TEntity> CreateUpdateBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null, MappingVariant? variant = null)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
 
@@ -252,12 +253,12 @@ public static class DataContextExtensions
 
     /// <inheritdoc cref="CreateUpdateBuilder{TEntity}(IDataContext, Action{EntityMetadataBuilder{TEntity}}?, MappingVariant?)"/>
     // Preserve the original factory signature for compiled callers.
-    public static UpdateBuilder<TEntity> CreateUpdateBuilder<TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
+    public static UpdateBuilder<TEntity> CreateUpdateBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
         => dataContext.CreateUpdateBuilder(configEntity, variant: null);
 
     /// <inheritdoc cref="CreateUpdateBuilder{TEntity}(IDataContext, Action{EntityMetadataBuilder{TEntity}}?, MappingVariant?)"/>
     [OverloadResolutionPriority(-1)]
-    public static UpdateBuilder<TEntity> CreateUpdateBuilder<TEntity>(this IDataContext dataContext, MappingVariant variant)
+    public static UpdateBuilder<TEntity> CreateUpdateBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, MappingVariant variant)
         => dataContext.CreateUpdateBuilder<TEntity>(configEntity: null, variant: variant);
 
     /// <summary>
@@ -271,7 +272,7 @@ public static class DataContextExtensions
     /// <returns>The number of updated rows (0 or 1).</returns>
     /// <exception cref="InvalidOperationException">The entity type declares no key.</exception>
     /// <exception cref="NotSupportedException">The context does not support data modification (the in-memory provider), or the provider cannot express <c>UPDATE</c> (ClickHouse).</exception>
-    public static int Update<TEntity>(this IDataContext dataContext, TEntity entity)
+    public static int Update<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, TEntity entity)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
         ArgumentNullException.ThrowIfNull(entity);
@@ -297,7 +298,7 @@ public static class DataContextExtensions
     /// <returns>A task producing the number of updated rows (0 or 1).</returns>
     /// <exception cref="InvalidOperationException">The entity type declares no key.</exception>
     /// <exception cref="NotSupportedException">The context does not support data modification (the in-memory provider), or the provider cannot express <c>UPDATE</c> (ClickHouse).</exception>
-    public static Task<int> UpdateAsync<TEntity>(this IDataContext dataContext, TEntity entity, CancellationToken cancellationToken = default)
+    public static Task<int> UpdateAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
         ArgumentNullException.ThrowIfNull(entity);
@@ -312,7 +313,7 @@ public static class DataContextExtensions
         return new UpdateBuilder<TEntity>(dataContext, metadata, scope, targetMetadata).UpdateEntityAsync(entity, cancellationToken);
     }
 
-    internal static IEntityMetadata ResolveMetadata<TEntity>(IDataContext? dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
+    internal static IEntityMetadata ResolveMetadata<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(IDataContext? dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
     {
         if (dataContext is IContextEntityMetadata local)
         {
@@ -491,7 +492,7 @@ public static class DataContextExtensions
     /// <param name="configEntity">Optional mapping configuration, run only when the type is first mapped.</param>
     /// <param name="variant">The target mapping variant, or <see langword="null"/> for normal variant resolution.</param>
     /// <returns>A builder for the delete.</returns>
-    public static DeleteBuilder<TEntity> CreateDeleteBuilder<TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null, MappingVariant? variant = null)
+    public static DeleteBuilder<TEntity> CreateDeleteBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null, MappingVariant? variant = null)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
         var metadata = ResolveMetadata(dataContext, configEntity);
@@ -504,12 +505,12 @@ public static class DataContextExtensions
 
     /// <inheritdoc cref="CreateDeleteBuilder{TEntity}(IDataContext, Action{EntityMetadataBuilder{TEntity}}?, MappingVariant?)"/>
     // Preserve the original factory signature for compiled callers.
-    public static DeleteBuilder<TEntity> CreateDeleteBuilder<TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
+    public static DeleteBuilder<TEntity> CreateDeleteBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
         => dataContext.CreateDeleteBuilder(configEntity, variant: null);
 
     /// <inheritdoc cref="CreateDeleteBuilder{TEntity}(IDataContext, Action{EntityMetadataBuilder{TEntity}}?, MappingVariant?)"/>
     [OverloadResolutionPriority(-1)]
-    public static DeleteBuilder<TEntity> CreateDeleteBuilder<TEntity>(this IDataContext dataContext, MappingVariant variant)
+    public static DeleteBuilder<TEntity> CreateDeleteBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, MappingVariant variant)
         => dataContext.CreateDeleteBuilder<TEntity>(configEntity: null, variant: variant);
 
     /// <summary>
@@ -521,7 +522,7 @@ public static class DataContextExtensions
     /// <param name="entity">The entity whose key identifies the row to delete.</param>
     /// <returns>The number of deleted rows (0 or 1).</returns>
     /// <exception cref="InvalidOperationException">The entity type declares no key.</exception>
-    public static int Delete<TEntity>(this IDataContext dataContext, TEntity entity)
+    public static int Delete<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, TEntity entity)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
         ArgumentNullException.ThrowIfNull(entity);
@@ -546,7 +547,7 @@ public static class DataContextExtensions
     /// <param name="cancellationToken">Cancels execution.</param>
     /// <returns>A task producing the number of deleted rows (0 or 1).</returns>
     /// <exception cref="InvalidOperationException">The entity type declares no key.</exception>
-    public static Task<int> DeleteAsync<TEntity>(this IDataContext dataContext, TEntity entity, CancellationToken cancellationToken = default)
+    public static Task<int> DeleteAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
         ArgumentNullException.ThrowIfNull(entity);
@@ -1142,7 +1143,7 @@ public static class DataContextExtensions
     /// <param name="configEntity">Optional mapping configuration, run only when the type is first mapped.</param>
     /// <param name="variant">The target mapping variant, or <see langword="null"/> for normal variant resolution.</param>
     /// <returns>A builder for the truncate.</returns>
-    public static TruncateBuilder<TEntity> CreateTruncateBuilder<TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null, MappingVariant? variant = null)
+    public static TruncateBuilder<TEntity> CreateTruncateBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity = null, MappingVariant? variant = null)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
 
@@ -1155,12 +1156,12 @@ public static class DataContextExtensions
 
     /// <inheritdoc cref="CreateTruncateBuilder{TEntity}(IDataContext, Action{EntityMetadataBuilder{TEntity}}?, MappingVariant?)"/>
     // Preserve the original factory signature for compiled callers.
-    public static TruncateBuilder<TEntity> CreateTruncateBuilder<TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
+    public static TruncateBuilder<TEntity> CreateTruncateBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, Action<EntityMetadataBuilder<TEntity>>? configEntity)
         => dataContext.CreateTruncateBuilder(configEntity, variant: null);
 
     /// <inheritdoc cref="CreateTruncateBuilder{TEntity}(IDataContext, Action{EntityMetadataBuilder{TEntity}}?, MappingVariant?)"/>
     [OverloadResolutionPriority(-1)]
-    public static TruncateBuilder<TEntity> CreateTruncateBuilder<TEntity>(this IDataContext dataContext, MappingVariant variant)
+    public static TruncateBuilder<TEntity> CreateTruncateBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(this IDataContext dataContext, MappingVariant variant)
         => dataContext.CreateTruncateBuilder<TEntity>(configEntity: null, variant: variant);
 
     internal static MappingVariant ResolveMutationVariant<TEntity>(IDataContext dataContext, MappingVariant? variant)
@@ -1197,7 +1198,7 @@ public static class DataContextExtensions
     /// mapping is first configured, in the process-wide cache or on the context for a provider
     /// that keeps its own mappings.
     /// </summary>
-    public static EntityBuilder<T> From<T>(this IDataContext dataContext, Action<EntityMetadataBuilder<T>>? configEntity = null)
+    public static EntityBuilder<T> From<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(this IDataContext dataContext, Action<EntityMetadataBuilder<T>>? configEntity = null)
     {
         _ = ResolveMetadata(dataContext, configEntity);
 
@@ -1216,7 +1217,7 @@ public static class DataContextExtensions
     /// <param name="options">Configures the primary source, for example <c>o =&gt; o.TableSample(10)</c> or <c>o =&gt; o.WithTableHint("nolock")</c>.</param>
     /// <param name="configEntity">Optional mapping configuration, run only when the type is first mapped.</param>
     /// <returns>A builder for composing the query.</returns>
-    public static EntityBuilder<T> From<T>(this IDataContext dataContext, Action<FromOptions> options, Action<EntityMetadataBuilder<T>>? configEntity = null)
+    public static EntityBuilder<T> From<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(this IDataContext dataContext, Action<FromOptions> options, Action<EntityMetadataBuilder<T>>? configEntity = null)
     {
         ArgumentNullException.ThrowIfNull(dataContext);
         ArgumentNullException.ThrowIfNull(options);
@@ -1675,7 +1676,7 @@ public static class DataContextExtensions
     /// <param name="dataContext">The context to execute against.</param>
     /// <param name="configEntity">Optional mapping configuration, run only when the type is first mapped.</param>
     /// <returns>A builder for composing the query.</returns>
-    public static EntityBuilder<T> CreateQueryBuilder<T>(this IDataContext dataContext, Action<EntityMetadataBuilder<T>>? configEntity = null)
+    public static EntityBuilder<T> CreateQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(this IDataContext dataContext, Action<EntityMetadataBuilder<T>>? configEntity = null)
         => dataContext.From(configEntity);
 
     /// <summary>
@@ -1687,7 +1688,7 @@ public static class DataContextExtensions
     /// <param name="options">Configures the primary source.</param>
     /// <param name="configEntity">Optional mapping configuration, run only when the type is first mapped.</param>
     /// <returns>A builder for composing the query.</returns>
-    public static EntityBuilder<T> CreateQueryBuilder<T>(this IDataContext dataContext, Action<FromOptions> options, Action<EntityMetadataBuilder<T>>? configEntity = null)
+    public static EntityBuilder<T> CreateQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(this IDataContext dataContext, Action<FromOptions> options, Action<EntityMetadataBuilder<T>>? configEntity = null)
         => dataContext.From(options, configEntity);
 
     /// <summary>
