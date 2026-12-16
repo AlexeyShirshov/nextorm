@@ -3028,6 +3028,26 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     }
 
     /// <summary>
+    /// Creates a two-parameter in-memory join-condition lambda over <paramref name="left"/> and
+    /// <paramref name="right"/> with the given <paramref name="body"/>. The inferring
+    /// <c>Expression.Lambda(body, parameters)</c> overload is marked <c>RequiresDynamicCode</c>; the
+    /// explicit-delegate-type overload is not, so the delegate type <c>Func&lt;left, right, body&gt;</c> is
+    /// closed here instead. The in-memory join engine casts the condition to
+    /// <c>Expression&lt;Func&lt;TLeft, TRight, bool&gt;&gt;</c> before compiling it, so the closed delegate
+    /// type must be exactly that <c>Func</c> over the condition's two parameter types.
+    /// </summary>
+    /// <param name="body">The join-condition body; its type is the delegate return type.</param>
+    /// <param name="left">The left (accumulated projection) parameter the lambda binds.</param>
+    /// <param name="right">The right (joined entity) parameter the lambda binds.</param>
+    /// <returns>The lambda binding <paramref name="left"/> and <paramref name="right"/> to <paramref name="body"/>.</returns>
+    private static LambdaExpression CreateJoinConditionLambda(
+        Expression body, ParameterExpression left, ParameterExpression right)
+    {
+        var delegateType = typeof(Func<,,>).MakeGenericType(left.Type, right.Type, body.Type);
+        return Expression.Lambda(delegateType, body, left, right);
+    }
+
+    /// <summary>
     /// Appends each embedded per-parent paging child join's own ordered keys to the pair command's
     /// parent ordering, so the stitched children of every parent keep the child query's <c>ORDER BY</c>.
     /// The embedded ranked derived source cannot carry a statement-level <c>ORDER BY</c> (a nested
@@ -3145,7 +3165,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             spec.ParentPrincipalKeys,
             junctionParameter,
             spec.JunctionParentForeignKeys);
-        LambdaExpression condition = Expression.Lambda(equality, parentParameter, junctionParameter);
+        LambdaExpression condition = CreateJoinConditionLambda(equality, parentParameter, junctionParameter);
 
         if (precedingTypes.Count > 0)
         {
@@ -3194,14 +3214,23 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         // projection whose junction item is null. The junction accessor must be guarded before it is
         // dereferenced, exactly as SQL's NULL-propagating ON predicate would be (a null junction matches
         // no child, it does not throw).
-        var junctionItem = Expression.Property(leftParameter, $"Item{precedingTypes.Count + 1}");
+        var junctionItem = Expression.Property(
+            leftParameter,
+            JoinIntoStitcher.ResolveItemPropertyNumber(leftType, precedingTypes.Count + 1)
+                ?? throw new InvalidOperationException(
+                    $"The denormalized projection type has no 'Item{precedingTypes.Count + 1}' property."));
         var equality = BuildPairedKeyEquality(
             childParameter,
             manyToMany.ChildKeys,
             junctionItem,
             manyToMany.JunctionChildForeignKeys);
         var predicateBody = JoinIntoSpecHelpers.ReplaceParameter(
-            predicate.Body, predicate.Parameters[0], Expression.Property(leftParameter, "Item1"));
+            predicate.Body,
+            predicate.Parameters[0],
+            Expression.Property(
+                leftParameter,
+                JoinIntoStitcher.ResolveItemPropertyNumber(leftType, 1)
+                    ?? throw new InvalidOperationException("The denormalized projection type has no 'Item1' property.")));
         var body = Expression.AndAlso(equality, predicateBody);
         if (!manyToMany.JunctionEntityType.IsValueType)
         {
@@ -3210,7 +3239,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             body = Expression.AndAlso(junctionGuard, body);
         }
 
-        var condition = Expression.Lambda(body, leftParameter, childParameter);
+        var condition = CreateJoinConditionLambda(body, leftParameter, childParameter);
 
         return new JoinExpression(condition, stored.JoinType)
         {
