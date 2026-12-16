@@ -38,6 +38,35 @@ public static class PostgresMigrationHistory
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, params Type[] models)
         => GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects: false, requireEmptyTables: false, models, idempotent: true);
 
+    /// <summary>Generates the next migration with the explicit opt-in to repeat-safe nullable column additions and one simple index.</summary>
+    /// <remarks>Only adding an ordinary nullable column to an existing table (as in <see cref="GenerateIdempotent"/>)
+    /// and adding the one explicitly requested ordinary, non-unique, single-column index (Up only; no expressions
+    /// or predicate) are supported. The generated statement creates the index only when no object occupies its
+    /// name, accepts an already-compatible index without recreating it, and fails with a conflict diagnostic when
+    /// an incompatible object already occupies the target name; a differently named existing index is left in
+    /// place and is never counted as the target index. The statement is wrapped in
+    /// <c>-- +goose StatementBegin</c> and <c>-- +goose StatementEnd</c> annotations. The recorded index is part
+    /// of the snapshot, and the snapshot and history contracts are otherwise identical to <see cref="Generate"/>.
+    /// Generation never touches the goose journal: replaying a corrected migration after an explicit dev-only
+    /// journal reset is a separate user action, and effects of an earlier version of a migration (such as a
+    /// differently named index from the original version) are not removed automatically. Any other operation
+    /// is refused with <see cref="NotSupportedException"/> instead of emitting unguarded SQL.</remarks>
+    /// <param name="options">The application's effective mapping options.</param>
+    /// <param name="migrationDirectory">An existing directory containing only this PostgreSQL set's goose SQL files.</param>
+    /// <param name="snapshotDirectory">An existing directory containing only this set's matching snapshots.</param>
+    /// <param name="index">The one explicitly requested index, expressed using physical identifiers.</param>
+    /// <param name="models">The full target set of ordinary, non-sharded models.</param>
+    /// <returns>The next version, SQL and snapshot; null when no changes are needed.</returns>
+    /// <exception cref="NotSupportedException">The transition or index is outside the idempotent scope.</exception>
+    public static (long Version, string Sql, string Snapshot)? GenerateIdempotentWithIndex(
+        DataContextBuilder options, string migrationDirectory, string snapshotDirectory,
+        PostgresMigrationIndex index, params Type[] models)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        return GenerateCore(options, migrationDirectory, snapshotDirectory, removeObjects: false, requireEmptyTables: false,
+            models, idempotent: true, index: index);
+    }
+
     /// <summary>Generates the next migration for one explicitly selected mapping variant.</summary>
     /// <remarks>Use a separate history for the bucket schema. The caller provisions the schema
     /// and selects where to apply the SQL; this method does not route or connect to shards.</remarks>
@@ -188,7 +217,8 @@ public static class PostgresMigrationHistory
     private static (long Version, string Sql, string Snapshot)? GenerateCore(
         DataContextBuilder options, string migrationDirectory, string snapshotDirectory, bool removeObjects,
         bool requireEmptyTables, Type[] models, PostgresMigrationForeignKey? foreignKey = null,
-        MappingVariant? mappingVariant = null, string? bucketSchema = null, bool idempotent = false)
+        MappingVariant? mappingVariant = null, string? bucketSchema = null, bool idempotent = false,
+        PostgresMigrationIndex? index = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(models);
@@ -255,7 +285,7 @@ public static class PostgresMigrationHistory
                 var baseline = ReadSnapshot(baselineSnapshot);
                 var baselineMigration = removeObjects
                     ? PostgresMigrationDiff.GenerateRemovals(options, baseline, models, mappingVariant)
-                    : PostgresMigrationDiff.Generate(options, baseline, models, requireEmptyTables, foreignKey, mappingVariant, idempotent);
+                    : PostgresMigrationDiff.Generate(options, baseline, models, requireEmptyTables, foreignKey, mappingVariant, idempotent, index);
                 return baselineMigration is { } baselineArtifacts ? Pack(1, baselineArtifacts.Sql, baselineArtifacts.Snapshot) : null;
             }
 
@@ -285,7 +315,7 @@ public static class PostgresMigrationHistory
         var snapshot = ReadSnapshot(snapshots[snapshots.Keys.Max()]);
         var migration = removeObjects
             ? PostgresMigrationDiff.GenerateRemovals(options, snapshot, models, mappingVariant)
-            : PostgresMigrationDiff.Generate(options, snapshot, models, requireEmptyTables, foreignKey, mappingVariant, idempotent);
+            : PostgresMigrationDiff.Generate(options, snapshot, models, requireEmptyTables, foreignKey, mappingVariant, idempotent, index);
         return migration is { } artifacts ? Pack(checked(scripts.Keys.Max() + 1), artifacts.Sql, artifacts.Snapshot) : null;
     }
 
@@ -415,6 +445,7 @@ public static class PostgresMigrationHistory
             .OrderBy(table => table.Schema, StringComparer.Ordinal).ThenBy(table => table.Table, StringComparer.Ordinal).ToArray();
         PostgresMigrationDiff.Index(tables);
         var keys = Array.Empty<PostgresMigrationForeignKey>();
+        var indexes = Array.Empty<PostgresMigrationIndex>();
         if (previousSnapshotPath is not null)
         {
             using var json = JsonDocument.Parse(ReadSnapshot(previousSnapshotPath));
@@ -427,11 +458,15 @@ public static class PostgresMigrationHistory
             if (root.TryGetProperty("ForeignKeys", out var keysElement))
                 keys = keysElement.Deserialize<PostgresMigrationForeignKey[]>()
                     ?? throw new JsonException("Expected PostgreSQL foreign keys.");
+            if (root.TryGetProperty("Indexes", out var indexesElement))
+                indexes = PostgresMigrationIndexes.Previous(tables,
+                    indexesElement.Deserialize<PostgresMigrationIndex[]>()
+                    ?? throw new JsonException("Expected PostgreSQL indexes."), "previous snapshot");
         }
 
         var statements = new List<string>();
         keys = PostgresMigrationForeignKeys.Add(tables, keys, requestedKey, statements);
-        var snapshot = PostgresMigrationForeignKeys.Snapshot(tables, keys);
+        var snapshot = PostgresMigrationForeignKeys.Snapshot(tables, keys, indexes);
         if (snapshot.Length > PostgresMigrationDiff.MaxSnapshotLength)
             throw new InvalidOperationException("PostgreSQL target snapshot exceeds 1,048,576 UTF-16 code units.");
         return snapshot;

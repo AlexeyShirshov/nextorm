@@ -1,4 +1,23 @@
 #nullable enable
+NextORM.Postgres.PostgresMigrationIndex
+NextORM.Postgres.PostgresMigrationIndex.<Clone>$() -> NextORM.Postgres.PostgresMigrationIndex!
+NextORM.Postgres.PostgresMigrationIndex.Column.get -> string!
+NextORM.Postgres.PostgresMigrationIndex.Column.init -> void
+NextORM.Postgres.PostgresMigrationIndex.Deconstruct(out string! Name, out string! Schema, out string! Table, out string! Column) -> void
+NextORM.Postgres.PostgresMigrationIndex.Equals(NextORM.Postgres.PostgresMigrationIndex? other) -> bool
+NextORM.Postgres.PostgresMigrationIndex.Name.get -> string!
+NextORM.Postgres.PostgresMigrationIndex.Name.init -> void
+NextORM.Postgres.PostgresMigrationIndex.PostgresMigrationIndex(string! Name, string! Schema, string! Table, string! Column) -> void
+NextORM.Postgres.PostgresMigrationIndex.Schema.get -> string!
+NextORM.Postgres.PostgresMigrationIndex.Schema.init -> void
+NextORM.Postgres.PostgresMigrationIndex.Table.get -> string!
+NextORM.Postgres.PostgresMigrationIndex.Table.init -> void
+override NextORM.Postgres.PostgresMigrationIndex.Equals(object? obj) -> bool
+override NextORM.Postgres.PostgresMigrationIndex.GetHashCode() -> int
+override NextORM.Postgres.PostgresMigrationIndex.ToString() -> string!
+static NextORM.Postgres.PostgresMigrationIndex.operator !=(NextORM.Postgres.PostgresMigrationIndex? left, NextORM.Postgres.PostgresMigrationIndex? right) -> bool
+static NextORM.Postgres.PostgresMigrationIndex.operator ==(NextORM.Postgres.PostgresMigrationIndex? left, NextORM.Postgres.PostgresMigrationIndex? right) -> bool
 static NextORM.Postgres.PostgresMigrationHistory.GenerateIdempotent(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
+static NextORM.Postgres.PostgresMigrationHistory.GenerateIdempotentWithIndex(NextORM.Core.DataContextBuilder! options, string! migrationDirectory, string! snapshotDirectory, NextORM.Postgres.PostgresMigrationIndex! index, params System.Type![]! models) -> (long Version, string! Sql, string! Snapshot)?
 *REMOVED*override NextORM.Postgres.PostgresDialect.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*override NextORM.Postgres.PostgresDialect.SupportsSelectWhereMinMax.get -> bool

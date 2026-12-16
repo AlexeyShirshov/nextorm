@@ -75,6 +75,92 @@ public sealed class PostgresIdempotentMigrationTests
         Directory.GetFiles(history.Snapshots).Should().HaveCount(1);
     }
 
+    [Fact]
+    public void Idempotent_index_generation_emits_definition_checking_guard_and_preserves_snapshot_contracts()
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentBase))!.Value;
+        Save(history, initial);
+        var columnAddition = PostgresMigrationHistory.GenerateIdempotent(options, history.Sql, history.Snapshots, typeof(IdempotentExpanded))!.Value;
+        Save(history, columnAddition);
+
+        // Ordinary (default) generation stays exactly as before: no index DDL, and no change is pending.
+        PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentExpanded)).Should().BeNull();
+
+        var index = new PostgresMigrationIndex("ix_stock_note", "public", "stock", "note");
+        var withIndex = PostgresMigrationHistory.GenerateIdempotentWithIndex(
+            options, history.Sql, history.Snapshots, index, typeof(IdempotentExpanded))!.Value;
+        withIndex.Version.Should().Be(3);
+        withIndex.Sql.Should().StartWith("-- +goose Up\n");
+        withIndex.Sql.Should().Contain("-- +goose StatementBegin");
+        withIndex.Sql.Should().Contain("-- +goose StatementEnd");
+        withIndex.Sql.Should().Contain("DO $nextorm_idempotent$");
+        withIndex.Sql.Should().Contain("pg_catalog.pg_index");
+        withIndex.Sql.Should().Contain("CREATE INDEX \"ix_stock_note\" ON \"public\".\"stock\" (\"note\");");
+        withIndex.Sql.Should().Contain("ix.indisunique = false");
+        withIndex.Sql.Should().Contain("ix.indnatts = 1");
+        withIndex.Sql.Should().Contain("ix.indpred IS NULL");
+        withIndex.Sql.Should().Contain("ix.indexprs IS NULL");
+        withIndex.Sql.Should().Contain("am.amname = 'btree'");
+        withIndex.Sql.Should().Contain("NextORM idempotent migration conflict");
+        withIndex.Sql.Should().Contain("Resolve the schema drift manually");
+        withIndex.Sql.Should().NotContain("CREATE UNIQUE INDEX");
+        withIndex.Snapshot.Should().Contain("\"Indexes\"");
+        withIndex.Snapshot.Should().Contain("ix_stock_note");
+
+        Save(history, withIndex);
+        // Already-recorded index: no further migration from any mode, and the 001 snapshot contract is intact.
+        PostgresMigrationHistory.GenerateIdempotentWithIndex(
+            options, history.Sql, history.Snapshots, index, typeof(IdempotentExpanded)).Should().BeNull();
+        PostgresMigrationHistory.GenerateIdempotent(options, history.Sql, history.Snapshots, typeof(IdempotentExpanded)).Should().BeNull();
+        PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentExpanded)).Should().BeNull();
+    }
+
+    [Fact]
+    public void Idempotent_index_generation_refuses_unknown_column_same_name_replacement_and_new_tables()
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(IdempotentBase))!.Value;
+        Save(history, initial);
+        var columnAddition = PostgresMigrationHistory.GenerateIdempotent(options, history.Sql, history.Snapshots, typeof(IdempotentExpanded))!.Value;
+        Save(history, columnAddition);
+
+        FluentActions.Invoking(() => PostgresMigrationHistory.GenerateIdempotentWithIndex(
+                options, history.Sql, history.Snapshots,
+                new PostgresMigrationIndex("ix_stock_missing", "public", "stock", "missing"), typeof(IdempotentExpanded)))
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*index*missing*not found*");
+
+        FluentActions.Invoking(() => PostgresMigrationHistory.GenerateIdempotentWithIndex(
+                options, history.Sql, history.Snapshots,
+                new PostgresMigrationIndex("ix_stock$note", "public", "stock", "note"), typeof(IdempotentExpanded)))
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*dollar*");
+
+        var legit = PostgresMigrationHistory.GenerateIdempotentWithIndex(
+            options, history.Sql, history.Snapshots,
+            new PostgresMigrationIndex("ix_stock_note", "public", "stock", "note"), typeof(IdempotentExpanded))!.Value;
+        Save(history, legit);
+
+        FluentActions.Invoking(() => PostgresMigrationHistory.GenerateIdempotentWithIndex(
+                options, history.Sql, history.Snapshots,
+                new PostgresMigrationIndex("ix_stock_note", "public", "stock", "stored_number"), typeof(IdempotentExpanded)))
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*ix_stock_note*cannot replace*");
+
+        FluentActions.Invoking(() => PostgresMigrationHistory.GenerateIdempotentWithIndex(
+                options, history.Sql, history.Snapshots,
+                new PostgresMigrationIndex("ix_stock_note", "public", "stock", "note"),
+                typeof(IdempotentExpanded), typeof(IdempotentAudit)))
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*creating table*audit*unsupported*");
+
+        Directory.GetFiles(history.Sql).Should().HaveCount(3);
+        Directory.GetFiles(history.Snapshots).Should().HaveCount(3);
+    }
+
     private static void Save(TemporaryMigrationHistory history, (long Version, string Sql, string Snapshot) value)
     {
         File.WriteAllText(Path.Combine(history.Sql, $"{value.Version}_migration.sql"), value.Sql);

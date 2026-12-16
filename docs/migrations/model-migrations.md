@@ -58,6 +58,26 @@ The option changes nothing else: generation stays offline, the snapshot and SQL/
 
 The opt-in currently covers only that one operation. Everything else is refused at generation time with an explicit error instead of silently emitting unguarded SQL: other providers, sharded bucket modes, initial or new-table creation, required or key columns, removals (including combining the opt-in with `RemoveObjects`), and foreign keys. Defaults, computed columns, backfills, extra constraints, type changes, a Down section, and index DDL remain outside this opt-in; use a manual migration for them.
 
+### Repeat-safe simple index additions on PostgreSQL (opt-in)
+
+From your own generator program (there is no CLI switch for this, just as for explicit foreign keys), you can also ask for one ordinary, non-unique, single-column index in the Up direction by calling `PostgresMigrationHistory.GenerateIdempotentWithIndex` with a `PostgresMigrationIndex` expressed using physical identifiers (index name, schema, table, column). For example, to add `ix_stock_note` on `public.stock(note)` as migration 002 after the nullable-column migration 001 above:
+
+```csharp
+var index = new PostgresMigrationIndex("ix_stock_note", "public", "stock", "note");
+var next = PostgresMigrationHistory.GenerateIdempotentWithIndex(
+    options, migrations, snapshots, index, typeof(Stock));
+```
+
+The generated statement checks the current catalog definition before acting, exactly like the column guard:
+
+- no object occupies the index name: the index is created with the required definition (single-column `btree` index on the named table and column, non-unique);
+- an object with that name already exists with a compatible definition (same table and single key column, `btree`, non-unique and non-primary, valid, no predicate or expression, default ordering): the statement succeeds without recreating it or changing any data;
+- an object with that name exists with an incompatible definition (for example a unique index, an index on a different column, or an expression/predicate index): the statement fails with a conflict diagnostic, and neither the object nor any data is changed.
+
+The recorded index becomes part of the target snapshot (`Indexes`), so generating again for the same models returns no migration, and later ordinary, idempotent-column or removal migrations preserve it (a removal that drops its table or column drops the record with the object). Everything outside this slice is still refused at generation time instead of silently emitting unguarded SQL: initial or new tables, required or key columns, expression, predicate, unique or multi-column indexes, Down sections, foreign keys, removals combined with the opt-in, other providers, and sharded modes. The default (no opt-in) generation is unchanged and never emits index DDL.
+
+Replay after fixing a migration works as follows, and only in a disposable development or test database. Suppose the original 002 created a differently named index, the fixed 002 above creates `ix_stock_note`, and you reset both Goose journal entries explicitly (`DELETE FROM goose_db_version WHERE version_id IN (1, 2) AND is_applied = true`) and run `goose up` again: migration 001 is accepted without recreating the column or changing its values, the fixed 002 creates the target index, and the old index from the original 002 **remains** — it is not removed automatically and is not counted as the target index. Generation never resets the Goose journal for you. If that leftover index is unwanted, drop it yourself with a separate explicit dev-only action (for example `DROP INDEX`) after replay; if the old effect occupies the target index name incompatibly, the fixed migration fails with the conflict diagnostic above and no Goose success is recorded, so resolve that drift manually in dev before replaying. Never reset the Goose journal in production: ship a new forward migration there instead.
+
 ## Write your own generator program instead
 
 Use the CLI for ordinary and sharded migrations. Write a console program if your build or deployment pipeline needs to handle the generated artifacts itself, or if you need explicit foreign-key or empty-table generation that the CLI does not expose.

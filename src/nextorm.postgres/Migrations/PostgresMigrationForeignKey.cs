@@ -90,8 +90,17 @@ internal static class PostgresMigrationForeignKeys
         return (dependent, principal);
     }
 
-    internal static string Snapshot(MigrationTable[] tables, PostgresMigrationForeignKey[] keys) =>
-        (keys.Length == 0
+    internal static string Snapshot(MigrationTable[] tables, PostgresMigrationForeignKey[] keys,
+        PostgresMigrationIndex[]? indexes = null)
+    {
+        indexes ??= [];
+        var text = keys.Length == 0 && indexes.Length == 0
             ? JsonSerializer.Serialize(new { Provider = "postgresql", Tables = tables })
-            : JsonSerializer.Serialize(new { Provider = "postgresql", Tables = tables, ForeignKeys = keys })) + "\n";
+            : keys.Length == 0
+                ? JsonSerializer.Serialize(new { Provider = "postgresql", Tables = tables, Indexes = indexes })
+                : indexes.Length == 0
+                    ? JsonSerializer.Serialize(new { Provider = "postgresql", Tables = tables, ForeignKeys = keys })
+                    : JsonSerializer.Serialize(new { Provider = "postgresql", Tables = tables, ForeignKeys = keys, Indexes = indexes });
+        return text + "\n";
+    }
 }
