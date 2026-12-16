@@ -3040,7 +3040,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// <param name="left">The left (accumulated projection) parameter the lambda binds.</param>
     /// <param name="right">The right (joined entity) parameter the lambda binds.</param>
     /// <returns>The lambda binding <paramref name="left"/> and <paramref name="right"/> to <paramref name="body"/>.</returns>
-    private static LambdaExpression CreateJoinConditionLambda(
+    internal static LambdaExpression CreateJoinConditionLambda(
         Expression body, ParameterExpression left, ParameterExpression right)
     {
         var delegateType = typeof(Func<,,>).MakeGenericType(left.Type, right.Type, body.Type);
