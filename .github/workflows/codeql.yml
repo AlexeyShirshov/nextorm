@@ -25,6 +25,11 @@ name: CodeQL
 # `chore(benchmarks): refresh comparison tables` PRs, which touch only `benchmarks/**`,
 # `docs/**` and `readme.md` - `analyze` is skipped, and a skipped job reports Success even
 # when the check is required. A failed diff fails open (the analysis still runs).
+#
+# C# is a standalone job (`analyze-csharp`), not a matrix leg, for the same reason:
+# a skipped matrix job is never expanded, so it would report under the literal name
+# `Analyze (${{ matrix.language }})` and the required `Analyze (csharp)` context would
+# stay `Expected` forever on exactly those table-refresh PRs.
 
 on:
   push:
@@ -112,6 +117,61 @@ jobs:
             echo "::notice::No CodeQL-relevant files changed; skipping analysis."
           fi
 
+  # Standalone (not a matrix leg) so the required `Analyze (csharp)` context keeps its exact
+  # name when this job is skipped - see the header comment.
+  analyze-csharp:
+    name: Analyze (csharp)
+    needs: changes
+    if: needs.changes.outputs.codeql == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Free disk space
+        run: |
+          set -euo pipefail
+          df -h /
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/share/swift \
+            /opt/microsoft/msedge
+          df -h /
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore local tools
+        run: dotnet tool restore
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: csharp
+          build-mode: manual
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Build the library projects
+        run: |
+          set -euo pipefail
+          for project in src/*/*.csproj; do
+            echo "::group::dotnet build ${project}"
+            dotnet build "${project}" -c Release --nologo
+            echo "::endgroup::"
+          done
+          df -h /
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: "/language:csharp"
+
   analyze:
     name: Analyze (${{ matrix.language }})
     needs: changes
@@ -122,8 +182,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - language: csharp
-            build-mode: manual
           - language: actions
             build-mode: none
           - language: python
@@ -145,33 +203,12 @@ jobs:
             /opt/microsoft/msedge
           df -h /
 
-      - name: Setup .NET
-        if: matrix.language == 'csharp'
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          dotnet-version: 11.0.x
-
-      - name: Restore local tools
-        if: matrix.language == 'csharp'
-        run: dotnet tool restore
-
       - name: Initialize CodeQL
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           config-file: ./.github/codeql/codeql-config.yml
-
-      - name: Build the library projects
-        if: matrix.language == 'csharp'
-        run: |
-          set -euo pipefail
-          for project in src/*/*.csproj; do
-            echo "::group::dotnet build ${project}"
-            dotnet build "${project}" -c Release --nologo
-            echo "::endgroup::"
-          done
-          df -h /
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
