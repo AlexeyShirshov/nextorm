@@ -48,6 +48,7 @@ NextORM.Postgres.PgInlinePostgresExecutor.ExecuteDeleteReturning<TEntity, TResul
 NextORM.Postgres.PgInlinePostgresExecutor.BeginNativeTransactionAsync() -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlinePostgresTransaction!>!
 NextORM.Postgres.PgInlinePostgresExecutor.ExecuteInsertReturningAsync<TEntity, TResult>(NextORM.Core.InsertReturningBuilder<TEntity, TResult>! insert, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
 NextORM.Postgres.PgInlinePostgresExecutor.ToListAsync<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteUpdateReturningAsync<TEntity, TResult>(NextORM.Core.UpdateReturningBuilder<TEntity, TResult>! update, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
 NextORM.Postgres.PgInlinePostgresTransaction
 NextORM.Postgres.PgInlinePostgresTransaction.Commit() -> void
 NextORM.Postgres.PgInlinePostgresTransaction.CommitAsync() -> System.Threading.Tasks.Task!

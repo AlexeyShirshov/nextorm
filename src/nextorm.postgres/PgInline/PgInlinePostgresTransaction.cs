@@ -18,8 +18,9 @@ namespace NextORM.Postgres;
 /// <see cref="PgInlinePostgresExecutor.ExecuteUpdateReturning{TEntity, TResult}(NextORM.Core.UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> and
 /// <see cref="PgInlinePostgresExecutor.ExecuteDeleteReturning{TEntity, TResult}(NextORM.Core.DeleteReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>;
 /// while an asynchronous transaction is active, the supported operations are
-/// <see cref="PgInlinePostgresExecutor.ExecuteInsertReturningAsync{TEntity, TResult}(NextORM.Core.InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>
-/// and <see cref="PgInlinePostgresExecutor.ToListAsync{TResult}(NextORM.Core.IDataContext, NextORM.Core.QueryCommand{TResult}, PgInlinePostgresTransaction)"/>.
+/// <see cref="PgInlinePostgresExecutor.ExecuteInsertReturningAsync{TEntity, TResult}(NextORM.Core.InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>,
+/// <see cref="PgInlinePostgresExecutor.ToListAsync{TResult}(NextORM.Core.IDataContext, NextORM.Core.QueryCommand{TResult}, PgInlinePostgresTransaction)"/> and
+/// <see cref="PgInlinePostgresExecutor.ExecuteUpdateReturningAsync{TEntity, TResult}(NextORM.Core.UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>.
 /// Synchronous and asynchronous calls do not mix: a synchronous operation on an
 /// asynchronously begun transaction (and vice versa) is refused before any database I/O of that
 /// call, without joining, auto-committing or ending the transaction. Every other executor entry

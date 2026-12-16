@@ -27,7 +27,10 @@ namespace NextORM.Integration.Tests;
 /// the savepoint without undoing or committing anything, and an asynchronously begun native transaction
 /// running the same insert and query forms through their async overloads, with async commit persisting
 /// the insert and async rollback undoing it (the async query sees the uncommitted insert before commit
-/// and reading does not end the transaction) while synchronous calls refuse to join it. These cases open a
+/// and reading does not end the transaction) while synchronous calls refuse to join it, and the same
+/// update form through its async overload, with the typed RETURNING value from that same mutation,
+/// predicate isolation, and async commit persisting / async rollback restoring the previous value
+/// while synchronous and non-participating calls refuse to join it. These cases open a
 /// real database, so they live in the integration lane, not in `nextorm.postgres.tests` (which
 /// needs no database). PgInline allows one engine lifetime per process (pginline#80), so every
 /// live case shares the single harness engine; insert cases use fresh ids (44+), update
@@ -2542,6 +2545,476 @@ public class PgInlinePostgresExecutorTests
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 180))
             .Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_Rollback_ShouldRestoreThePreviousValueAndLeaveNeighboursUntouched()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(181, 'async-before-181', 18.1, true), (182, 'async-neighbour-182', 18.2, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var targetId = 181;
+            var newName = "async-after-181";
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, newName)
+                .Where(x => x.Id == targetId)
+                .Returning(x => x.Name);
+
+            var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            returned.Should().Equal("async-after-181");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var noMatch = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "never-999")
+                .Where(x => x.Id == 999)
+                .Returning(x => x.Name);
+
+            var noMatchReturned = await harness.Executor.ExecuteUpdateReturningAsync(noMatch, transaction);
+            noMatchReturned.Should().BeEmpty();
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 181), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("async-after-181");
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 181 || x.Id == 182))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 181, Name = "async-before-181", Price = 18.1m, Active = true },
+                new PgInlineItem { Id = 182, Name = "async-neighbour-182", Price = 18.2m, Active = true },
+            ]);
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_Commit_ShouldPersistTheNewValueAndLeaveTheSessionUsable()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(183, 'async-before-183', 18.3, false), (184, 'async-neighbour-184', 18.4, false)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "async-after-183")
+                .Where(x => x.Id == 183)
+                .Returning(x => x.Name);
+
+            var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            returned.Should().Equal("async-after-183");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.CommitAsync();
+            transaction.IsCompleted.Should().BeTrue();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 183 || x.Id == 184))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 183, Name = "async-after-183", Price = 18.3m, Active = false },
+                new PgInlineItem { Id = 184, Name = "async-neighbour-184", Price = 18.4m, Active = false },
+            ]);
+
+        var after = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 185, Name = "after-async-update-commit", Price = 18.5m, Active = true })
+            .Returning(x => x.Name);
+
+        harness.Executor.ExecuteInsertReturning(after).Should().Equal("after-async-update-commit");
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_CompletedReuse_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (186, 'async-before-186', 18.6, true)");
+
+        var transaction = await harness.Executor.BeginNativeTransactionAsync();
+        using (transaction)
+        {
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "async-after-186")
+                .Where(x => x.Id == 186)
+                .Returning(x => x.Name);
+
+            var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            returned.Should().Equal("async-after-186");
+            await transaction.CommitAsync();
+        }
+
+        var reuse = ctx.CreateUpdateBuilder<PgInlineItem>()
+            .Set(x => x.Name, "never-reused-186")
+            .Where(x => x.Id == 186)
+            .Returning(x => x.Name);
+
+        var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(reuse, transaction);
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 186))
+            .Should().ContainSingle().Which.Name.Should().Be("async-after-186");
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_WithoutPredicate_ShouldRefuseByNameBeforeChangingDataAndKeepTheTransactionActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (187, 'async-before-187', 18.7, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "never-187")
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*explicit limiting predicate*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 187), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("async-before-187");
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 187))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-187");
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_OnSyncTransaction_ShouldRefuseByNameWithoutEndingTheTransaction()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 188, Name = "sync-owner-188", Price = 18.8m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("sync-owner-188");
+
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "changed-by-async")
+                .Where(x => x.Id == 188)
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*asynchronously*does not accept asynchronous*ExecuteUpdateReturning*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            transaction.Commit();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 188))
+            .Should().ContainSingle().Which.Name.Should().Be("sync-owner-188");
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_NullTransaction_ShouldRefuseByName()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+            .Set(x => x.Name, "never-null-tx")
+            .Where(x => x.Id == 42)
+            .Returning(x => x.Name);
+
+        var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, null!);
+        await act.Should().ThrowAsync<ArgumentNullException>().WithMessage("*transaction*");
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_WithNonPostgresContext_ShouldRefuseByName()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var update = sqlite.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "never-sqlite")
+                .Where(x => x.Id == 181)
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            await act.Should().ThrowAsync<ArgumentException>().WithMessage("*PostgreSQL*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 181))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-181");
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (190, 'async-before-190', 19, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var update = ctx.CreateUpdateBuilder<PgInlineConverterItem>()
+                .Set(x => x.Price, 19.9m)
+                .Where(x => x.Id == 190)
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*value converter*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 190))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-190");
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_ConverterWrittenColumn_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (191, 'async-before-191', 19.1, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var update = ctx.CreateUpdateBuilder<PgInlineConverterItem>()
+                .Set(x => x.Name, "never-converter-191")
+                .Where(x => x.Id == 191)
+                .Returning(x => x.Price);
+
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*value converter*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 191), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("async-before-191");
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 191))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-191");
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_ExpressionAssignment_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (192, 'async-before-192', 19.2, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Price, x => x.Price + 1m)
+                .Where(x => x.Id == 192)
+                .Returning(x => x.Price);
+
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*value expressions*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 192), transaction);
+
+            seen.Should().ContainSingle().Which.Price.Should().Be(19.2m);
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 192))
+            .Should().ContainSingle().Which.Price.Should().Be(19.2m);
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_CurrentParameters_DetermineTheValueAndTheRowInsideTheTransaction()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(194, 'async-param-before-194', 19.4, true), (195, 'async-param-before-195', 19.5, false)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var wanted = 194;
+            var newName = "async-param-after-194";
+            var first = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, newName)
+                .Where(x => x.Id == wanted)
+                .Returning(x => x.Name);
+
+            var firstReturned = await harness.Executor.ExecuteUpdateReturningAsync(first, transaction);
+            firstReturned.Should().Equal("async-param-after-194");
+            transaction.IsCompleted.Should().BeFalse();
+
+            wanted = 195;
+            newName = "async-param-after-195";
+            var second = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, newName)
+                .Where(x => x.Id == wanted)
+                .Returning(x => x.Name);
+
+            var secondReturned = await harness.Executor.ExecuteUpdateReturningAsync(second, transaction);
+            secondReturned.Should().Equal("async-param-after-195");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 194 || x.Id == 195), transaction);
+
+            seen.Should().BeEquivalentTo([
+                new PgInlineItem { Id = 194, Name = "async-param-after-194", Price = 19.4m, Active = true },
+                new PgInlineItem { Id = 195, Name = "async-param-after-195", Price = 19.5m, Active = false },
+            ]);
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 194 || x.Id == 195))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 194, Name = "async-param-before-194", Price = 19.4m, Active = true },
+                new PgInlineItem { Id = 195, Name = "async-param-before-195", Price = 19.5m, Active = false },
+            ]);
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_NonParticipatingSyncUpdate_ShouldRefuseWhileActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 196, Name = "async-update-owner-196", Price = 19.6m, Active = true })
+                .Returning(x => x.Name);
+
+            var inserted = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            inserted.Should().Equal("async-update-owner-196");
+
+            var outside = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "never-outside-196")
+                .Where(x => x.Id == 196)
+                .Returning(x => x.Name);
+
+            var act = () => harness.Executor.ExecuteUpdateReturning(outside);
+            act.Should().Throw<NotSupportedException>()
+                .WithMessage("*does not run while a native transaction is active*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.CommitAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 196))
+            .Should().ContainSingle().Which.Name.Should().Be("async-update-owner-196");
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_DisposeWithoutEnding_ShouldRollBackTheUpdate()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (197, 'async-before-197', 19.7, true)");
+
+        var transaction = await harness.Executor.BeginNativeTransactionAsync();
+        var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+            .Set(x => x.Name, "async-after-197")
+            .Where(x => x.Id == 197)
+            .Returning(x => x.Name);
+
+        var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+        returned.Should().Equal("async-after-197");
+
+        transaction.Dispose();
+
+        transaction.IsCompleted.Should().BeTrue();
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 197))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-197");
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_ColumnReferenceAssignment_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (193, 'async-before-193', 19.3, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Price, x => x.Price)
+                .Where(x => x.Id == 193)
+                .Returning(x => x.Price);
+
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*column-reference*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 193))
+            .Should().ContainSingle().Which.Price.Should().Be(19.3m);
+    }
+
+    [Fact]
+    public async Task TxAsyncUpdate_OutputInto_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (198, 'async-before-198', 19.8, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "never-outputinto-198")
+                .Where(x => x.Id == 198)
+                .Returning(x => x.Name)
+                .OutputIntoThenOutput("pginline_items");
+
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*OUTPUT*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 198), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("async-before-198");
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 198))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-198");
     }
 
     /// <summary>
