@@ -10,6 +10,12 @@ on:
   # creates no workflow run for GITHUB_TOKEN events - the required "Build & test checks" context
   # then stayed "Expected - waiting for status" forever. The pull_request run is created for
   # github-actions[bot] PRs too (pending approval) and reports the same check names.
+  # The trigger stays unfiltered on purpose: a workflow skipped by a `paths:` filter never
+  # reports the required "Build & test checks" context. Filtering happens inside the `changes`
+  # job instead - when a push/PR touches only derived/docs files (e.g. the benchmarks bot's
+  # table refresh: `benchmarks/BenchmarkDotNet.Artifacts/**`, `docs/**`, `readme.md`), the heavy
+  # jobs below are skipped by their `if:`, and a skipped job still reports Success for the
+  # required check. A failed diff fails open (the heavy jobs still run).
   push:
   pull_request:
   # Manual (re)publish of an existing tag, e.g. `v1.0.3-alpha`.
@@ -32,8 +38,84 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect build-relevant changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.detect.outputs.build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Detect whether there is anything to build and test
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          fail_open() {
+            echo "::notice::$1 - running the heavy jobs anyway (fail open)."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          }
+          case "$EVENT_NAME" in
+            workflow_dispatch)
+              # Manual (re)publish of a tag must always build everything it publishes.
+              fail_open "Event '$EVENT_NAME' has no diff to filter on"
+              exit 0
+              ;;
+            pull_request)
+              range="${PR_BASE_SHA}...${PR_HEAD_SHA}"
+              ;;
+            push)
+              zero_sha="0000000000000000000000000000000000000000"
+              if [ -z "$PUSH_BEFORE_SHA" ] || [ "$PUSH_BEFORE_SHA" = "$zero_sha" ]; then
+                # New branch or a tag push: no 'before' commit to diff against.
+                fail_open "Push has no 'before' commit to diff against"
+                exit 0
+              fi
+              range="${PUSH_BEFORE_SHA}..${GITHUB_SHA}"
+              ;;
+            *)
+              fail_open "Unknown event '$EVENT_NAME'"
+              exit 0
+              ;;
+          esac
+          if ! files="$(git diff --name-only "$range")"; then
+            fail_open "git diff $range failed"
+            exit 0
+          fi
+          relevant=false
+          while IFS= read -r file; do
+            # Derived benchmark reports and documentation cannot break the build or the tests;
+            # this is the benchmarks bot's table-refresh footprint, kept out of the gate.
+            case "$file" in
+              benchmarks/BenchmarkDotNet.Artifacts/*|docs/*|readme.md|.pdca/*|artifacts/*)
+                continue
+                ;;
+            esac
+            case "$file" in
+              src/*|tests/*|benchmarks/*|examples/*|tools/*|.github/workflows/build_test.yml|.config/dotnet-tools.json|.editorconfig|Directory.Build.props|Directory.Packages.props|coverage.settings.xml|coverage.integration.settings.xml|global.json|nextorm.slnx)
+                echo "::notice::Build-relevant change: $file"
+                relevant=true
+                break
+                ;;
+            esac
+          done <<< "$files"
+          echo "build=$relevant" >> "$GITHUB_OUTPUT"
+          if [ "$relevant" = false ]; then
+            echo "::notice::No build-relevant files changed; skipping the heavy jobs."
+          fi
+
   build:
     name: Build & test checks
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -200,6 +282,8 @@ jobs:
 
   linqpad:
     name: LINQPad Windows tests
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -221,6 +305,8 @@ jobs:
 
   aot:
     name: Native AOT packages (${{ matrix.framework }})
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     # Exercise the shipped generators and runtime libraries through PackageReference.
     # The representative SQL probes must match JIT. Warning cleanup is tracked in #454.
     runs-on: ubuntu-latest
