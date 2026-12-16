@@ -42,7 +42,10 @@ internal static class PostgresMigrationSchema
                 && TryParseNumericTypmod(member.GetCustomAttribute<ColumnAttribute>(inherit: true)?.TypeName,
                     out var precision, out var scale))
                 storageType = FormattableString.Invariant($"numeric({precision},{scale})");
-            return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey);
+            return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey)
+            {
+                RenameFrom = member.GetCustomAttribute<RenameFromAttribute>(inherit: true)?.OldName,
+            };
         }).ToArray();
 
         if (columns.Length == 0 || columns.Select(column => column.Name).Distinct(StringComparer.Ordinal).Count() != columns.Length)
@@ -105,4 +108,8 @@ internal static class PostgresMigrationSchema
 
 internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns);
 
-internal sealed record MigrationColumn(string Name, string Type, bool Nullable, bool Key);
+internal sealed record MigrationColumn(string Name, string Type, bool Nullable, bool Key)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RenameFrom { get; init; }
+}

@@ -89,6 +89,8 @@ internal static class PostgresMigrationDiff
         var statements = new List<string>();
 
         var hasReplacement = false;
+        var renameCount = 0;
+        var columnRenames = new Dictionary<(string Schema, string Table, string OldName), string>();
         foreach (var old in oldByName.Values)
         {
             if (!newByName.TryGetValue((old.Schema, old.Table), out var target))
@@ -104,10 +106,44 @@ internal static class PostgresMigrationDiff
             if (!string.Equals(old.Table, target.Table, StringComparison.Ordinal))
                 throw new NotSupportedException($"PostgreSQL migration cannot rename '{old.Table}'.");
 
+            var oldColumns = old.Columns.ToDictionary(column => column.Name, StringComparer.Ordinal);
+            var renameByOldName = new Dictionary<string, MigrationColumn>(StringComparer.Ordinal);
+            if (!removalsOnly)
+            {
+                foreach (var next in target.Columns)
+                {
+                    if (next.RenameFrom is not { } oldName)
+                        continue;
+                    if (string.Equals(oldName, next.Name, StringComparison.Ordinal))
+                        throw new NotSupportedException($"PostgreSQL column rename hint for '{old.Table}.{next.Name}' must name a different previous column.");
+                    if (oldColumns.TryGetValue(next.Name, out var current))
+                    {
+                        if (string.Equals(current.RenameFrom, oldName, StringComparison.Ordinal))
+                            continue;
+                        if (oldColumns.ContainsKey(oldName))
+                            throw new NotSupportedException($"PostgreSQL column rename hint '{oldName}' to '{next.Name}' conflicts with existing columns in '{old.Table}'.");
+                        throw new NotSupportedException($"PostgreSQL column rename hint for '{old.Table}.{next.Name}' refers to missing column '{oldName}' in schema '{old.Schema}'.");
+                    }
+                    if (!oldColumns.TryGetValue(oldName, out var source))
+                        throw new NotSupportedException($"PostgreSQL column rename hint for '{old.Table}.{next.Name}' refers to missing column '{oldName}' in schema '{old.Schema}'.");
+                    if (!SameColumnShape(source, next))
+                        throw new NotSupportedException($"PostgreSQL column rename hint for '{old.Table}.{next.Name}' is incompatible with previous column '{oldName}'.");
+                    if (!renameByOldName.TryAdd(oldName, next))
+                        throw new NotSupportedException($"PostgreSQL column '{oldName}' in '{old.Table}' is mapped to more than one new column.");
+                    columnRenames.Add((old.Schema, old.Table, oldName), next.Name);
+                }
+            }
+
             var newColumns = target.Columns.ToDictionary(column => column.Name, StringComparer.Ordinal);
             foreach (var column in old.Columns)
             {
-                if (!newColumns.TryGetValue(column.Name, out var next) && removalsOnly && !column.Key)
+                if (renameByOldName.TryGetValue(column.Name, out var renamed))
+                {
+                    var table = PostgresMigrationSchema.Qualify(old);
+                    statements.Add($"ALTER TABLE {table} RENAME COLUMN {PostgresMigrationSchema.Quote(column.Name)} TO {PostgresMigrationSchema.Quote(renamed.Name)};");
+                    renameCount++;
+                }
+                else if (!newColumns.TryGetValue(column.Name, out var next) && removalsOnly && !column.Key)
                 {
                     var table = PostgresMigrationSchema.Qualify(old);
                     var name = PostgresMigrationSchema.Quote(column.Name);
@@ -127,15 +163,21 @@ internal static class PostgresMigrationDiff
                     var name = PostgresMigrationSchema.Quote(column.Name);
                     throw new NotSupportedException($"PostgreSQL cannot safely change {table}.{name} from nullable text to NOT NULL without a guarantee or a rule for existing data. Write a manual migration that specifies how to handle existing NULL values and brings the data into compliance before setting NOT NULL.");
                 }
-                else if (column != next)
+                else if (!SameColumnShape(column, next))
                     throw new NotSupportedException($"PostgreSQL additive migration cannot change or remove '{old.Table}.{column.Name}'.");
             }
 
-            if (!old.Columns.Where(column => column.Key).SequenceEqual(target.Columns.Where(column => column.Key)))
+            var oldKeys = old.Columns.Where(column => column.Key)
+                .Select(column => renameByOldName.GetValueOrDefault(column.Name, column)).ToArray();
+            var desiredKeys = target.Columns.Where(column => column.Key).ToArray();
+            if (oldKeys.Length != desiredKeys.Length
+                || oldKeys.Zip(desiredKeys).Any(pair => pair.First.Name != pair.Second.Name
+                    || !SameColumnShape(pair.First, pair.Second)))
                 throw new NotSupportedException($"PostgreSQL additive migration cannot change the key of '{old.Table}'.");
 
             var oldNames = old.Columns.Select(column => column.Name).ToHashSet(StringComparer.Ordinal);
-            var additions = target.Columns.Where(column => !oldNames.Contains(column.Name));
+            var renamedTargets = renameByOldName.Values.Select(column => column.Name).ToHashSet(StringComparer.Ordinal);
+            var additions = target.Columns.Where(column => !oldNames.Contains(column.Name) && !renamedTargets.Contains(column.Name));
             if (removalsOnly)
             {
                 var replacement = additions.Take(2).ToArray();
@@ -177,7 +219,18 @@ internal static class PostgresMigrationDiff
         var previousKeys = root.TryGetProperty("ForeignKeys", out var keys)
             ? keys.Deserialize<PostgresMigrationForeignKey[]>() ?? throw new JsonException("Expected PostgreSQL foreign keys.")
             : [];
-        var targetKeys = PostgresMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements);
+        if (previousKeys.Any(key => key is null))
+            throw new JsonException("Expected a non-null PostgreSQL foreign key.");
+        var remappedKeys = previousKeys.Select(key => key with
+        {
+            DependentColumn = columnRenames.TryGetValue((key.DependentSchema, key.DependentTable, key.DependentColumn), out var dependentColumn)
+                ? dependentColumn : key.DependentColumn,
+            PrincipalColumn = columnRenames.TryGetValue((key.PrincipalSchema, key.PrincipalTable, key.PrincipalColumn), out var principalColumn)
+                ? principalColumn : key.PrincipalColumn,
+        }).ToArray();
+        var targetKeys = PostgresMigrationForeignKeys.Add(desired, remappedKeys, foreignKey, statements);
+        if (renameCount != 0 && (renameCount != 1 || statements.Count != 1 || bucketStatements is not null))
+            throw new NotSupportedException("PostgreSQL column rename must be the only change in an ordinary migration.");
         if (bucketStatements is not null && (statements.Count == 0 || bucketStatements.Count == 0))
             throw new NotSupportedException("Mixed PostgreSQL history requires changes in both public and bucket scope.");
         return statements.Count == 0 ? null
@@ -186,6 +239,10 @@ internal static class PostgresMigrationDiff
 
         List<string> StatementsFor(MigrationTable table)
             => bucketStatements is not null && table.Schema == BucketTemplate ? bucketStatements : statements;
+
+        static bool SameColumnShape(MigrationColumn? left, MigrationColumn? right) =>
+            left is not null && right is not null
+            && left.Type == right.Type && left.Nullable == right.Nullable && left.Key == right.Key;
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

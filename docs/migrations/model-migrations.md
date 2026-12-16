@@ -9,7 +9,7 @@ Some C# model changes need information NextORM cannot infer from a model, such a
 | Add an entity or nullable property | Generates a migration for supported models. |
 | Add a required property to an existing table | May refuse because it cannot choose values for existing rows. |
 | Change a property's storage type or tighten nullability | May require a manual migration; the generator cannot inspect or convert existing values. |
-| Rename a mapped column or table | May detect a removal and addition, not the rename intent. |
+| Rename a mapped column or table | PostgreSQL ordinary migrations can preserve a mapped column rename when you mark its exact previous name with `RenameFromAttribute`. Table renames and unmarked renames are not inferred. |
 | Add a foreign key | Explicit foreign-key generation is available from a custom C# program, not through the CLI. |
 | Sharded models | Use the supported [sharded CLI modes](providers.md). |
 
@@ -42,7 +42,23 @@ For an existing database with no NextORM migration history, the same switch crea
 
 ## Renaming objects
 
-If changing `[Column("remark")]` to `[Column("memo")]` produces a removal and an addition, edit the generated migration yourself to preserve data, keeping its target snapshot. Alternatively, use the manual snapshot workflow above.
+For an ordinary PostgreSQL migration, mark the new mapped property with `RenameFromAttribute` and keep its current physical name in `ColumnAttribute`. The generator emits `ALTER TABLE ... RENAME COLUMN` only when the matching prior snapshot contains the declared old column and its storage shape is compatible. It does not infer renames from similar names, CLR members, types, or table structure.
+
+```csharp
+using System.ComponentModel.DataAnnotations.Schema;
+using NextORM.Core;
+
+public sealed class Message
+{
+    [Column("memo")]
+    [RenameFrom("remark")]
+    public string? Memo { get; set; }
+}
+```
+
+Use the hint for the migration that changes the physical column from `remark` to `memo`. Keep the same schema and table, and do not combine this rename with another schema change in that generated migration. Review and apply the generated SQL through your normal Goose workflow, then store its target snapshot with the migration. The snapshot records the hint so a later generation does not repeat the rename; a fresh Initial migration creates only the current column name.
+
+`RenameFromAttribute` is a migration hint, not a query-mapping override. The default behavior without the hint remains unchanged. A missing, conflicting, or incompatible old column produces a diagnostic rather than a drop/add substitution. This path covers PostgreSQL ordinary migration generation; it does not add table renames or guarantee preservation of every database dependency.
 
 ## Write your own generator program instead
 
