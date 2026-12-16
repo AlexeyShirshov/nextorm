@@ -246,6 +246,22 @@ internal static class NavigationExpansion
                 return node;
             }
 
+            // A null test over a navigation scalar is compensated by the test itself: the
+            // generated presence predicate (BuildPresence) null-tests the joined key through
+            // an object conversion, so the member under the test is not an uncompensated
+            // scalar projection (the adapter Count/LongCount shapes consume exactly it).
+            if (node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
+                && (TypeFacts.IsNullLiteral(node.Left) || TypeFacts.IsNullLiteral(node.Right)))
+            {
+                var operand = TypeFacts.IsNullLiteral(node.Left) ? node.Right : node.Left;
+                var literal = TypeFacts.IsNullLiteral(node.Left) ? node.Left : node.Right;
+                _compensated++;
+                Visit(operand);
+                _compensated--;
+                Visit(literal);
+                return node;
+            }
+
             return base.VisitBinary(node);
         }
 
@@ -448,6 +464,12 @@ internal static class NavigationExpansion
                         : Expression.AndAlso(joinCondition, equality);
                 }
 
+                // Retained inferring Lambda: the delegate Func<leftType, rightType, bool> is
+                // built from two run-time types and cannot be named statically, and the
+                // join-condition consumers read the declared Parameters directly
+                // (SqlSourceRenderer.MakeJoin entity-type/alias scope, InjectJoinFilters
+                // filter receivers) — an object-typed declared-parameter variant loses the
+                // left-side alias qualification (counterproven pre-freeze, Step 6).
                 var condition = Expression.Lambda(joinCondition!, leftParameter, rightParameter);
 
                 var from = _command.DataContext?.GetFrom(hop.RelatedType, null)
@@ -510,12 +532,23 @@ internal static class NavigationExpansion
             {
                 var key = Expression.Property(parameter, keyProperties[component].PropertyInfo);
 
-                var nullableType = key.Type.IsValueType && Nullable.GetUnderlyingType(key.Type) is null
-                    ? typeof(Nullable<>).MakeGenericType(key.Type)
-                    : key.Type;
-
-                Expression left = key.Type == nullableType ? key : Expression.Convert(key, nullableType);
-                var nullConstant = Expression.Constant(null, nullableType);
+                // The presence predicate is SQL-only (this pass never runs for the in-memory
+                // provider), so a non-nullable value key is null-tested through an object
+                // conversion instead of a run-time Nullable<T> closing: the SQL translators
+                // recognise the object null constant and render the member unchanged as an
+                // IS [NOT] NULL test, for every key type, with no dynamic generic closing.
+                Expression left;
+                ConstantExpression nullConstant;
+                if (key.Type.IsValueType && Nullable.GetUnderlyingType(key.Type) is null)
+                {
+                    left = Expression.Convert(key, typeof(object));
+                    nullConstant = Expression.Constant(null, typeof(object));
+                }
+                else
+                {
+                    left = key;
+                    nullConstant = Expression.Constant(null, key.Type);
+                }
 
                 var test = isNull ? Expression.Equal(left, nullConstant) : Expression.NotEqual(left, nullConstant);
                 presence = presence is null ? test : Expression.AndAlso(presence, test);
@@ -741,12 +774,23 @@ internal static class NavigationExpansion
         /// <summary>Builds <c>operand IS NULL OR expression</c> so an absent principal qualifies.</summary>
         private static Expression CompensateAbsent(Expression expression, Expression operand)
         {
+            // SQL-only, like BuildPresence: a non-nullable value operand is null-tested
+            // through an object conversion instead of a run-time Nullable<T> closing; the
+            // SQL translators render the member unchanged as IS NULL for every operand type.
             Expression nullable = operand;
+            ConstantExpression nullConstant;
             if (operand.Type.IsValueType && Nullable.GetUnderlyingType(operand.Type) is null)
-                nullable = Expression.Convert(operand, typeof(Nullable<>).MakeGenericType(operand.Type));
+            {
+                nullable = Expression.Convert(operand, typeof(object));
+                nullConstant = Expression.Constant(null, typeof(object));
+            }
+            else
+            {
+                nullConstant = Expression.Constant(null, nullable.Type);
+            }
 
             return Expression.OrElse(
-                Expression.Equal(nullable, Expression.Constant(null, nullable.Type)),
+                Expression.Equal(nullable, nullConstant),
                 expression);
         }
 
