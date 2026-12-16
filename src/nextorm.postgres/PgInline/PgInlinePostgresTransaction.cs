@@ -1,44 +1,81 @@
 namespace NextORM.Postgres;
 
 /// <summary>
-/// A consumer-owned local synchronous native transaction on the PgInline engine owned by one
+/// A consumer-owned local native transaction on the PgInline engine owned by one
 /// <see cref="PgInlinePostgresExecutor"/>. Instances are created only by
-/// <see cref="PgInlinePostgresExecutor.BeginNativeTransaction"/>; the consumer owns the outcome and
-/// ends the transaction explicitly with <see cref="Commit"/> or <see cref="Rollback"/>.
+/// <see cref="PgInlinePostgresExecutor.BeginNativeTransaction"/> (synchronous) or
+/// <see cref="PgInlinePostgresExecutor.BeginNativeTransactionAsync"/> (asynchronous); the consumer
+/// owns the outcome and ends the transaction explicitly with <see cref="Commit"/>/
+/// <see cref="Rollback"/> or <see cref="CommitAsync"/>/<see cref="RollbackAsync"/> matching the
+/// mode it was begun in.
 /// </summary>
 /// <remarks>
 /// The transaction runs on the executor's single PgInline session with the provider default
-/// isolation (<c>ReadCommitted</c>, not read-only), inside one engine lifetime. While it is active,
-/// the supported executor operations are
+/// isolation (<c>ReadCommitted</c>, not read-only), inside one engine lifetime. While a
+/// synchronous transaction is active, the supported executor operations are
 /// <see cref="PgInlinePostgresExecutor.ExecuteInsertReturning{TEntity, TResult}(NextORM.Core.InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>,
 /// <see cref="PgInlinePostgresExecutor.ToList{TResult}(NextORM.Core.IDataContext, NextORM.Core.QueryCommand{TResult}, PgInlinePostgresTransaction)"/>,
 /// <see cref="PgInlinePostgresExecutor.ExecuteUpdateReturning{TEntity, TResult}(NextORM.Core.UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> and
 /// <see cref="PgInlinePostgresExecutor.ExecuteDeleteReturning{TEntity, TResult}(NextORM.Core.DeleteReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>;
-/// every other executor entry point refuses loudly instead of implicitly joining, auto-committing or
-/// ending it. The transaction also supports one named savepoint: <see cref="CreateSavepoint"/>
+/// while an asynchronous transaction is active, the supported operation is
+/// <see cref="PgInlinePostgresExecutor.ExecuteInsertReturningAsync{TEntity, TResult}(NextORM.Core.InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>.
+/// Synchronous and asynchronous calls do not mix: a synchronous operation on an
+/// asynchronously begun transaction (and vice versa) is refused before any database I/O of that
+/// call, without joining, auto-committing or ending the transaction. Every other executor entry
+/// point likewise refuses loudly instead of implicitly joining, auto-committing or ending it.
+/// A synchronous transaction also supports one named savepoint: <see cref="CreateSavepoint"/>
 /// records it, <see cref="RollbackToSavepoint"/> undoes only the work done after it, and
 /// <see cref="ReleaseSavepoint"/> (before any rollback-to) removes it without undoing or committing
-/// anything, leaving the transaction active. Disposing the transaction without <see cref="Commit"/> or <see cref="Rollback"/>
-/// rolls it back. The handle is not thread-safe, mirroring the underlying session.
+/// anything, leaving the transaction active; asynchronous savepoints are not supported.
+/// Disposing the transaction without an explicit commit or rollback rolls it back synchronously
+/// (this synchronous <see cref="Dispose"/> guarantee is preserved for both modes;
+/// <c>DisposeAsync</c> is not offered on this handle). The handle is not thread-safe, mirroring
+/// the underlying session.
 /// </remarks>
 public sealed class PgInlinePostgresTransaction : IDisposable
 {
     private readonly PgInlinePostgresExecutor _owner;
     private readonly global::PgInline.PgTransaction _inner;
+    private readonly bool _begunAsync;
     private bool _disposed;
     private string? _savepointName;
     private bool _savepointRolledBack;
     private bool _savepointReleased;
 
-    internal PgInlinePostgresTransaction(PgInlinePostgresExecutor owner, global::PgInline.PgTransaction inner)
+    internal PgInlinePostgresTransaction(PgInlinePostgresExecutor owner, global::PgInline.PgTransaction inner, bool begunAsync = false)
     {
         _owner = owner;
         _inner = inner;
+        _begunAsync = begunAsync;
     }
 
     internal PgInlinePostgresExecutor Owner => _owner;
 
     internal global::PgInline.PgTransaction Inner => _inner;
+
+    internal bool IsBegunAsync => _begunAsync;
+
+    internal void ThrowIfBegunAsync(string operation, string alternative)
+    {
+        if (!_begunAsync)
+            return;
+
+        throw new InvalidOperationException(
+            $"Cannot {operation} synchronously: this PgInline native transaction was begun asynchronously " +
+            $"(BeginNativeTransactionAsync) and does not accept synchronous operations; {alternative}. " +
+            "The refused synchronous call does not join, auto-commit or end the transaction.");
+    }
+
+    internal void ThrowIfBegunSynchronously(string operation, string alternative)
+    {
+        if (_begunAsync)
+            return;
+
+        throw new InvalidOperationException(
+            $"Cannot {operation} asynchronously: this PgInline native transaction was begun synchronously " +
+            $"(BeginNativeTransaction) and does not accept asynchronous operations; {alternative}. " +
+            "The refused asynchronous call does not join, auto-commit or end the transaction.");
+    }
 
     /// <summary>Whether the transaction has ended (committed, rolled back, or disposed).</summary>
     public bool IsCompleted => _disposed || _inner.IsCompleted;
@@ -51,9 +88,33 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     public void Commit()
     {
         ThrowIfCompleted("commit");
+        ThrowIfBegunAsync("commit the transaction", "use CommitAsync instead");
         try
         {
             _inner.Commit();
+        }
+        finally
+        {
+            _owner.EndNativeTransaction(this);
+        }
+    }
+
+    /// <summary>
+    /// Asynchronously commits the transaction: the work done inside it persists. Valid only on a
+    /// transaction begun with <see cref="PgInlinePostgresExecutor.BeginNativeTransactionAsync"/>;
+    /// after a successful commit the executor's session accepts further supported work.
+    /// </summary>
+    /// <returns>A task that completes when the commit has finished.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The transaction is already completed, or it was begun synchronously (use <see cref="Commit"/>).
+    /// </exception>
+    public async Task CommitAsync()
+    {
+        ThrowIfCompleted("commit");
+        ThrowIfBegunSynchronously("commit the transaction", "use Commit instead");
+        try
+        {
+            await _inner.CommitAsync(CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -69,9 +130,33 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     public void Rollback()
     {
         ThrowIfCompleted("roll back");
+        ThrowIfBegunAsync("roll back the transaction", "use RollbackAsync instead");
         try
         {
             _inner.Rollback();
+        }
+        finally
+        {
+            _owner.EndNativeTransaction(this);
+        }
+    }
+
+    /// <summary>
+    /// Asynchronously rolls the transaction back: the work done inside it is undone. Valid only
+    /// on a transaction begun with <see cref="PgInlinePostgresExecutor.BeginNativeTransactionAsync"/>;
+    /// after a successful rollback the executor's session accepts further supported work.
+    /// </summary>
+    /// <returns>A task that completes when the rollback has finished.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The transaction is already completed, or it was begun synchronously (use <see cref="Rollback"/>).
+    /// </exception>
+    public async Task RollbackAsync()
+    {
+        ThrowIfCompleted("roll back");
+        ThrowIfBegunSynchronously("roll back the transaction", "use Rollback instead");
+        try
+        {
+            await _inner.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -102,6 +187,7 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     {
         ValidateSavepointName(name);
         ThrowIfCompleted("create a savepoint in");
+        ThrowIfBegunAsync("create a savepoint in the transaction", "async savepoints are not supported in this slice; end the transaction with CommitAsync or RollbackAsync instead");
 
         if (_savepointName is not null)
             throw new InvalidOperationException(
@@ -134,6 +220,7 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     {
         ValidateSavepointName(name);
         ThrowIfCompleted("roll back to a savepoint in");
+        ThrowIfBegunAsync("roll back to a savepoint in the transaction", "async savepoints are not supported in this slice; end the transaction with CommitAsync or RollbackAsync instead");
 
         if (_savepointName is null)
             throw new InvalidOperationException(
@@ -186,6 +273,7 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     {
         ValidateSavepointName(name);
         ThrowIfCompleted("release a savepoint in");
+        ThrowIfBegunAsync("release a savepoint in the transaction", "async savepoints are not supported in this slice; end the transaction with CommitAsync or RollbackAsync instead");
 
         if (_savepointName is null)
             throw new InvalidOperationException(
@@ -214,8 +302,10 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     }
 
     /// <summary>
-    /// Disposes the transaction. If it is still active it is rolled back first; after
-    /// <see cref="Commit"/> or <see cref="Rollback"/> disposal only releases the handle.
+    /// Disposes the transaction synchronously. If it is still active it is rolled back first —
+    /// for an asynchronously begun transaction exactly as for a synchronous one; after an
+    /// explicit commit or rollback (synchronous or asynchronous) disposal only releases the
+    /// handle. No asynchronous dispose is offered on this handle.
     /// </summary>
     public void Dispose()
     {

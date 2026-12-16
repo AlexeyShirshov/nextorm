@@ -33,7 +33,14 @@ namespace NextORM.Postgres;
 /// <see cref="ExecuteUpdateReturning{TEntity, TResult}(UpdateReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> +
 /// <see cref="ExecuteDeleteReturning{TEntity, TResult}(DeleteReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>);
 /// while it is active every other entry point refuses loudly instead of implicitly joining,
-/// auto-committing or ending it. Planning on this path is per call and ADO-free (the statement
+/// auto-committing or ending it. One consumer-owned local asynchronous native transaction is
+/// supported for the insert form only (<see cref="BeginNativeTransactionAsync"/> +
+/// <see cref="ExecuteInsertReturningAsync{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/> +
+/// <see cref="PgInlinePostgresTransaction.CommitAsync"/>/<see cref="PgInlinePostgresTransaction.RollbackAsync"/>);
+/// while it is active every synchronous entry point likewise refuses loudly instead of implicitly
+/// joining the asynchronous transaction. Opening the engine itself is synchronous (the executor
+/// constructor); the async transaction begins on the already-open engine, and synchronous and
+/// asynchronous calls never mix inside one transaction. Planning on this path is per call and ADO-free (the statement
 /// is rendered neutrally without storing it in the shared plan cache), so no cache semantics are
 /// claimed yet.
 /// </remarks>
@@ -111,6 +118,43 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
         return transaction;
     }
 
+    /// <summary>
+    /// Asynchronously begins the one consumer-owned local native transaction on this executor's
+    /// already-open PgInline session, with the provider default isolation. This is the async
+    /// counterpart of <see cref="BeginNativeTransaction"/> for the accepted single-row
+    /// parameterized <c>INSERT … RETURNING</c> form: the returned handle is used only through
+    /// <see cref="ExecuteInsertReturningAsync{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>
+    /// and ended explicitly with <see cref="PgInlinePostgresTransaction.CommitAsync"/> or
+    /// <see cref="PgInlinePostgresTransaction.RollbackAsync"/> (disposing the handle without an
+    /// explicit ending still rolls it back synchronously). Opening the engine itself stays
+    /// synchronous (the executor constructor); only the transaction begins asynchronously here.
+    /// Synchronous and asynchronous operations never mix inside one transaction: while the
+    /// asynchronous transaction is active, every synchronous entry point (including the
+    /// synchronous transactional overloads, <see cref="PgInlinePostgresTransaction.Commit"/>/
+    /// <see cref="PgInlinePostgresTransaction.Rollback"/> and the savepoint methods) refuses
+    /// before any database I/O instead of implicitly joining, auto-committing or ending it, and
+    /// a second begin — synchronous or asynchronous — is refused the same way.
+    /// </summary>
+    /// <returns>A task yielding the active native transaction handle.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A native transaction is already active on this executor (nested or concurrent transactions
+    /// are not supported); commit or roll it back first.
+    /// </exception>
+    public async Task<PgInlinePostgresTransaction> BeginNativeTransactionAsync()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_activeNativeTransaction is { IsCompleted: false })
+            throw new InvalidOperationException(
+                "A native PgInline transaction is already active on this executor; nested or concurrent " +
+                "transactions are not supported. Commit or roll it back before beginning another one.");
+
+        var inner = await _engine.BeginTransactionAsync().ConfigureAwait(false);
+        var transaction = new PgInlinePostgresTransaction(this, inner, begunAsync: true);
+        _activeNativeTransaction = transaction;
+        return transaction;
+    }
+
     internal void EndNativeTransaction(PgInlinePostgresTransaction transaction)
     {
         if (ReferenceEquals(_activeNativeTransaction, transaction))
@@ -123,7 +167,8 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
             throw new NotSupportedException(
                 $"The PgInline {operation} path does not run while a native transaction is active on this " +
                 "executor and will not implicitly join, auto-commit or end it; commit or roll the active " +
-                "transaction back first, or use a transactional overload (insert, query, update or delete) inside it.");
+                "transaction back first, or use a transactional overload matching its mode inside it " +
+                "(the synchronous insert/query/update/delete overloads, or the async INSERT … RETURNING overload).");
     }
 
     /// <summary>
@@ -238,6 +283,8 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
             throw new InvalidOperationException(
                 "The supplied native transaction is not this executor's active transaction; only the " +
                 "transaction returned by BeginNativeTransaction() on this executor runs the query.");
+
+        transaction.ThrowIfBegunAsync("execute the query", "async SELECT is not supported in this slice; end the transaction with CommitAsync or RollbackAsync instead");
 
         if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect)
             throw new ArgumentException(
@@ -385,14 +432,73 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
                 "The supplied native transaction is not this executor's active transaction; only the " +
                 "transaction returned by BeginNativeTransaction() on this executor runs the insert.");
 
+        transaction.ThrowIfBegunAsync("execute the insert", "use ExecuteInsertReturningAsync instead");
+
         return ExecuteInsertReturningCore(insert, transaction);
     }
 
-    private List<TResult> ExecuteInsertReturningCore<TEntity, TResult>(
+    /// <summary>
+    /// Asynchronously executes the same simple parameterized single-row <c>INSERT … RETURNING</c>
+    /// as <see cref="ExecuteInsertReturning{TEntity, TResult}(InsertReturningBuilder{TEntity, TResult}, PgInlinePostgresTransaction)"/>,
+    /// but inside the consumer-owned native transaction <paramref name="transaction"/> begun with
+    /// <see cref="BeginNativeTransactionAsync"/>: the statement is dispatched through that
+    /// transaction's asynchronous PgInline query, and the returned rows are materialised from that
+    /// same mutation. Nothing is persisted until the consumer ends the transaction with
+    /// <see cref="PgInlinePostgresTransaction.CommitAsync"/>; rolling it back asynchronously (or
+    /// disposing its handle) undoes the insert. Valid only on an asynchronously begun transaction —
+    /// a synchronously begun one refuses this entry before any database I/O, without joining or
+    /// ending it. All of the non-transactional overload's pre-write refusals apply unchanged,
+    /// before any data is changed.
+    /// </summary>
+    /// <typeparam name="TEntity">The inserted entity type.</typeparam>
+    /// <typeparam name="TResult">The materialised returned-row type.</typeparam>
+    /// <param name="insert">The returning insert builder; its context supplies the dialect and planning and is never connected on this path.</param>
+    /// <param name="transaction">The active native transaction begun asynchronously on this executor.</param>
+    /// <returns>A task yielding the rows returned by the insert's <c>RETURNING</c> clause, materialised in result-set order.</returns>
+    /// <exception cref="ArgumentException">
+    /// The builder's context does not use a PostgreSQL dialect, or <paramref name="transaction"/>
+    /// belongs to a different executor.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="transaction"/> is already completed, is not this executor's active
+    /// transaction, or was begun synchronously.
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// The insert or context needs a facility outside this slice (the same refusals as the
+    /// non-transactional overload). The refusal happens before any data is changed and does not
+    /// change the active transaction's outcome.
+    /// </exception>
+    public async Task<List<TResult>> ExecuteInsertReturningAsync<TEntity, TResult>(
         InsertReturningBuilder<TEntity, TResult> insert,
-        PgInlinePostgresTransaction? nativeTransaction)
+        PgInlinePostgresTransaction transaction)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(insert);
+        ArgumentNullException.ThrowIfNull(transaction);
 
+        if (!ReferenceEquals(transaction.Owner, this))
+            throw new ArgumentException(
+                "The supplied native transaction belongs to a different PgInlinePostgresExecutor; begin the " +
+                "transaction on the executor that runs the insert.", nameof(transaction));
+
+        if (transaction.IsCompleted)
+            throw new InvalidOperationException(
+                "The supplied native transaction is already completed (committed, rolled back or disposed); " +
+                "begin a new transaction for further work.");
+
+        if (!ReferenceEquals(_activeNativeTransaction, transaction))
+            throw new InvalidOperationException(
+                "The supplied native transaction is not this executor's active transaction; only the " +
+                "transaction returned by BeginNativeTransactionAsync() on this executor runs the insert.");
+
+        transaction.ThrowIfBegunSynchronously("execute the insert", "use ExecuteInsertReturning synchronously instead");
+
+        return await ExecuteInsertReturningAsyncCore(insert, transaction).ConfigureAwait(false);
+    }
+
+    private static (string Sql, PgInline.PgParameter[] Parameters, Func<PgInlineBufferedRow, TResult> Mapper)
+        PrepareInsertReturning<TEntity, TResult>(InsertReturningBuilder<TEntity, TResult> insert)
+    {
         var context = insert.ReturningContext;
         if (context is not DataContext dataContextDialect || dataContextDialect.Dialect is not PostgresDialect)
             throw new ArgumentException(
@@ -466,9 +572,38 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
         // DML-specific; the read-only ToList path has no write to protect.
         var mapper = BuildMapper<TResult>(insert.ReturningSelectList, insert.ReturningOneColumn);
 
+        return (sql, pgParameters, mapper);
+    }
+
+    private List<TResult> ExecuteInsertReturningCore<TEntity, TResult>(
+        InsertReturningBuilder<TEntity, TResult> insert,
+        PgInlinePostgresTransaction? nativeTransaction)
+    {
+        var (sql, pgParameters, mapper) = PrepareInsertReturning(insert);
+
         var result = nativeTransaction is null
             ? _engine.Query(sql, pgParameters)
             : nativeTransaction.Inner.Query(sql, pgParameters);
+        var rows = new List<TResult>(result.Rows.Count);
+        for (var rowIndex = 0; rowIndex < result.Rows.Count; rowIndex++)
+            rows.Add(mapper(new PgInlineBufferedRow(result, rowIndex)));
+
+        return rows;
+    }
+
+    private async Task<List<TResult>> ExecuteInsertReturningAsyncCore<TEntity, TResult>(
+        InsertReturningBuilder<TEntity, TResult> insert,
+        PgInlinePostgresTransaction transaction)
+    {
+        // Same preparation as the synchronous core: every refusal above (unsupported shapes,
+        // policies, an open ADO.NET transaction, an unsupported RETURNING mapping) happens
+        // before dispatch, so a refused async insert changes no data and leaves the active
+        // transaction's outcome unchanged. Only the dispatch itself is asynchronous here.
+        var (sql, pgParameters, mapper) = PrepareInsertReturning(insert);
+
+        var result = await transaction.Inner
+            .QueryAsync(sql, new PgInline.PgCommandOptions(), pgParameters)
+            .ConfigureAwait(false);
         var rows = new List<TResult>(result.Rows.Count);
         for (var rowIndex = 0; rowIndex < result.Rows.Count; rowIndex++)
             rows.Add(mapper(new PgInlineBufferedRow(result, rowIndex)));
@@ -556,6 +691,8 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
             throw new InvalidOperationException(
                 "The supplied native transaction is not this executor's active transaction; only the " +
                 "transaction returned by BeginNativeTransaction() on this executor runs the update.");
+
+        transaction.ThrowIfBegunAsync("execute the update", "async UPDATE is not supported in this slice; end the transaction with CommitAsync or RollbackAsync instead");
 
         return ExecuteUpdateReturningCore(update, transaction);
     }
@@ -734,6 +871,8 @@ public sealed class PgInlinePostgresExecutor : IDisposable, IAsyncDisposable
             throw new InvalidOperationException(
                 "The supplied native transaction is not this executor's active transaction; only the " +
                 "transaction returned by BeginNativeTransaction() on this executor runs the delete.");
+
+        transaction.ThrowIfBegunAsync("execute the delete", "async DELETE is not supported in this slice; end the transaction with CommitAsync or RollbackAsync instead");
 
         return ExecuteDeleteReturningCore(delete, transaction);
     }

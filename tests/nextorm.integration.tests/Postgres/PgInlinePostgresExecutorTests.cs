@@ -24,7 +24,9 @@ namespace NextORM.Integration.Tests;
 /// persisting the new value and rollback restoring the previous one, and the same delete form,
 /// with commit persisting the deletion and rollback restoring the deleted row, and one named savepoint
 /// in the same transaction, with rollback-to undoing only the post-savepoint work and release removing
-/// the savepoint without undoing or committing anything. These cases open a
+/// the savepoint without undoing or committing anything, and an asynchronously begun native transaction
+/// running the same insert form through its async overload, with async commit persisting it and async
+/// rollback undoing it while synchronous calls refuse to join it. These cases open a
 /// real database, so they live in the integration lane, not in `nextorm.postgres.tests` (which
 /// needs no database). PgInline allows one engine lifetime per process (pginline#80), so every
 /// live case shares the single harness engine; insert cases use fresh ids (44+), update
@@ -1773,6 +1775,365 @@ public class PgInlinePostgresExecutorTests
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 143))
             .Should().ContainSingle().Which.Name.Should().Be("rel-completed-143");
+    }
+
+    [Fact]
+    public async Task TxAsyncInsert_Commit_ShouldPersistTheRowAndReturnTheTypedReturningValue()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using var transaction = await harness.Executor.BeginNativeTransactionAsync();
+        transaction.IsCompleted.Should().BeFalse();
+
+        var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 150, Name = "async-tx-committed", Price = 15m, Active = true })
+            .Returning(x => x.Name);
+
+        var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+
+        names.Should().Equal("async-tx-committed");
+        transaction.IsCompleted.Should().BeFalse();
+
+        await transaction.CommitAsync();
+
+        transaction.IsCompleted.Should().BeTrue();
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 150))
+            .Should().ContainSingle().Which.Name.Should().Be("async-tx-committed");
+
+        var after = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 151, Name = "after-async-commit", Price = 15.1m, Active = true })
+            .Returning(x => x.Name);
+
+        harness.Executor.ExecuteInsertReturning(after).Should().Equal("after-async-commit");
+    }
+
+    [Fact]
+    public async Task TxAsyncInsert_Rollback_ShouldUndoTheRowAndLeaveTheSessionUsable()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 152, Name = "async-tx-rolledback", Price = 15.2m, Active = true })
+                .Returning(x => x.Name);
+
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+
+            names.Should().Equal("async-tx-rolledback");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.RollbackAsync();
+
+            transaction.IsCompleted.Should().BeTrue();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 152))
+            .Should().BeEmpty();
+
+        var after = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 153, Name = "after-async-rollback", Price = 15.3m, Active = true })
+            .Returning(x => x.Name);
+
+        harness.Executor.ExecuteInsertReturning(after).Should().Equal("after-async-rollback");
+    }
+
+    [Fact]
+    public async Task TxAsync_BeginWhileActive_ShouldRefuseByNameAndLeaveTheActiveTransactionUnchanged()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 154, Name = "async-tx-nested", Price = 15.4m, Active = true })
+                .Returning(x => x.Name);
+
+            var insertNames = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            insertNames.Should().Equal("async-tx-nested");
+
+            var asyncAct = async () => await harness.Executor.BeginNativeTransactionAsync();
+            await asyncAct.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already active*");
+
+            var syncAct = () => harness.Executor.BeginNativeTransaction();
+            syncAct.Should().Throw<InvalidOperationException>().WithMessage("*already active*");
+
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 154))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TxAsync_SynchronousCalls_ShouldRefuseByNameWithoutEndingOrCommittingTheTransaction()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 155, Name = "async-owner-work", Price = 15.5m, Active = true })
+                .Returning(x => x.Name);
+
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            names.Should().Equal("async-owner-work");
+
+            var syncInsert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 156, Name = "sync-join-attempt", Price = 15.6m, Active = true })
+                .Returning(x => x.Name);
+
+            var insertAct = () => harness.Executor.ExecuteInsertReturning(syncInsert, transaction);
+            insertAct.Should().Throw<InvalidOperationException>()
+                .WithMessage("*synchronously*does not accept synchronous*ExecuteInsertReturningAsync*");
+
+            var queryAct = () => harness.Executor.ToList<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 155), transaction);
+            queryAct.Should().Throw<InvalidOperationException>()
+                .WithMessage("*synchronously*async SELECT is not supported*");
+
+            var update = ctx.CreateUpdateBuilder<PgInlineItem>()
+                .Set(x => x.Name, "changed-by-sync")
+                .Where(x => x.Id == 155)
+                .Returning(x => x.Name);
+
+            var updateAct = () => harness.Executor.ExecuteUpdateReturning(update, transaction);
+            updateAct.Should().Throw<InvalidOperationException>()
+                .WithMessage("*synchronously*async UPDATE is not supported*");
+
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 155)
+                .Returning(x => x.Name);
+
+            var deleteAct = () => harness.Executor.ExecuteDeleteReturning(delete, transaction);
+            deleteAct.Should().Throw<InvalidOperationException>()
+                .WithMessage("*synchronously*async DELETE is not supported*");
+
+            var commitAct = () => transaction.Commit();
+            commitAct.Should().Throw<InvalidOperationException>()
+                .WithMessage("*synchronously*CommitAsync*");
+
+            var rollbackAct = () => transaction.Rollback();
+            rollbackAct.Should().Throw<InvalidOperationException>()
+                .WithMessage("*synchronously*RollbackAsync*");
+
+            var savepointAct = () => transaction.CreateSavepoint("sp_async_tx");
+            savepointAct.Should().Throw<InvalidOperationException>()
+                .WithMessage("*synchronously*async savepoints are not supported*");
+
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.CommitAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 155 || x.Id == 156))
+            .Should().ContainSingle().Which.Name.Should().Be("async-owner-work");
+    }
+
+    [Fact]
+    public async Task TxSync_AsynchronousCalls_ShouldRefuseByNameWithoutEndingOrCommittingTheTransaction()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 157, Name = "sync-owner-work", Price = 15.7m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("sync-owner-work");
+
+            var asyncInsert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 158, Name = "async-join-attempt", Price = 15.8m, Active = true })
+                .Returning(x => x.Name);
+
+            var insertAct = async () => await harness.Executor.ExecuteInsertReturningAsync(asyncInsert, transaction);
+            await insertAct.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*asynchronously*does not accept asynchronous*ExecuteInsertReturning*");
+
+            var commitAct = async () => await transaction.CommitAsync();
+            await commitAct.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*asynchronously*use Commit instead*");
+
+            var rollbackAct = async () => await transaction.RollbackAsync();
+            await rollbackAct.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*asynchronously*use Rollback instead*");
+
+            transaction.IsCompleted.Should().BeFalse();
+
+            transaction.Commit();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 157 || x.Id == 158))
+            .Should().ContainSingle().Which.Name.Should().Be("sync-owner-work");
+    }
+
+    [Fact]
+    public async Task TxAsyncInsert_UnsupportedShape_ShouldRefuseByNameBeforeWritingAndKeepTheTransactionActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var multiRow = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values([
+                    new PgInlineItem { Id = 159, Name = "async-tx-multi-159", Price = 15.9m, Active = true },
+                    new PgInlineItem { Id = 160, Name = "async-tx-multi-160", Price = 16m, Active = true },
+                ])
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteInsertReturningAsync(multiRow, transaction);
+
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*single-row*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 159 || x.Id == 160))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TxAsyncInsert_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineConverterItem>()
+                .Values(new PgInlineConverterItem { Id = 161, Name = "async-converter", Price = 16.1m, Active = true })
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*value converter*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 161))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TxAsyncInsert_CompletedReuse_ShouldRefuseByNameBeforeWriting()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var transaction = await harness.Executor.BeginNativeTransactionAsync();
+        using (transaction)
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 162, Name = "async-tx-committed-162", Price = 16.2m, Active = true })
+                .Returning(x => x.Name);
+
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            names.Should().Equal("async-tx-committed-162");
+            await transaction.CommitAsync();
+        }
+
+        var reuse = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 163, Name = "async-tx-reused-163", Price = 16.3m, Active = true })
+            .Returning(x => x.Name);
+
+        var act = async () => await harness.Executor.ExecuteInsertReturningAsync(reuse, transaction);
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
+
+        var commitAct = async () => await transaction.CommitAsync();
+        await commitAct.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 163))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TxAsync_DisposeWithoutEnding_ShouldRollBackTheInsert()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var transaction = await harness.Executor.BeginNativeTransactionAsync();
+        var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 164, Name = "async-tx-disposed-164", Price = 16.4m, Active = true })
+            .Returning(x => x.Name);
+
+        var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+        names.Should().Equal("async-tx-disposed-164");
+
+        transaction.Dispose();
+
+        transaction.IsCompleted.Should().BeTrue();
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 164))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TxAsyncInsert_WithNonPostgresContext_ShouldRefuseByName()
+    {
+        var harness = PgInlineHarness.Shared;
+        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var insert = sqlite.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 165, Name = "async-nonpg", Price = 16.5m, Active = true })
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+
+            await act.Should().ThrowAsync<ArgumentException>().WithMessage("*PostgreSQL*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.RollbackAsync();
+        }
+    }
+
+    [Fact]
+    public async Task TxAsync_OutsideNonTransactionalCalls_ShouldRefuseWhileActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 166, Name = "async-owner-166", Price = 16.6m, Active = true })
+                .Returning(x => x.Name);
+
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            names.Should().Equal("async-owner-166");
+
+            var outsideInsert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 167, Name = "outside-167", Price = 16.7m, Active = true })
+                .Returning(x => x.Name);
+
+            var insertAct = () => harness.Executor.ExecuteInsertReturning(outsideInsert);
+            insertAct.Should().Throw<NotSupportedException>()
+                .WithMessage("*does not run while a native transaction is active*");
+
+            var queryAct = () => harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 166));
+            queryAct.Should().Throw<NotSupportedException>()
+                .WithMessage("*does not run while a native transaction is active*");
+
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.CommitAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 166 || x.Id == 167))
+            .Should().ContainSingle().Which.Name.Should().Be("async-owner-166");
     }
 
     /// <summary>
