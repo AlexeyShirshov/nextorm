@@ -30,7 +30,10 @@ namespace NextORM.Integration.Tests;
 /// and reading does not end the transaction) while synchronous calls refuse to join it, and the same
 /// update form through its async overload, with the typed RETURNING value from that same mutation,
 /// predicate isolation, and async commit persisting / async rollback restoring the previous value
-/// while synchronous and non-participating calls refuse to join it. These cases open a
+/// while synchronous and non-participating calls refuse to join it, and the same delete form
+/// through its async overload, with the typed RETURNING value from that same mutation, predicate
+/// isolation and no-match empty, and async commit persisting / async rollback restoring the
+/// deleted row while synchronous and non-participating calls refuse to join it. These cases open a
 /// real database, so they live in the integration lane, not in `nextorm.postgres.tests` (which
 /// needs no database). PgInline allows one engine lifetime per process (pginline#80), so every
 /// live case shares the single harness engine; insert cases use fresh ids (44+), update
@@ -3015,6 +3018,459 @@ public class PgInlinePostgresExecutorTests
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 198))
             .Should().ContainSingle().Which.Name.Should().Be("async-before-198");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_Rollback_ShouldRestoreTheDeletedRowAndLeaveNeighboursUntouched()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(201, 'async-delete-201', 20.1, true), (202, 'async-neighbour-202', 20.2, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var targetId = 201;
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == targetId)
+                .Returning(x => x.Name);
+
+            var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            returned.Should().Equal("async-delete-201");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var noMatch = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 999)
+                .Returning(x => x.Name);
+
+            var noMatchReturned = await harness.Executor.ExecuteDeleteReturningAsync(noMatch, transaction);
+            noMatchReturned.Should().BeEmpty();
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 201 || x.Id == 202), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("async-neighbour-202");
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 201 || x.Id == 202))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 201, Name = "async-delete-201", Price = 20.1m, Active = true },
+                new PgInlineItem { Id = 202, Name = "async-neighbour-202", Price = 20.2m, Active = true },
+            ]);
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_Commit_ShouldPersistTheDeletionAndLeaveTheSessionUsable()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(203, 'async-delete-203', 20.3, false), (204, 'async-neighbour-204', 20.4, false)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 203)
+                .Returning(x => x.Name);
+
+            var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            returned.Should().Equal("async-delete-203");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.CommitAsync();
+            transaction.IsCompleted.Should().BeTrue();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 203 || x.Id == 204))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 204, Name = "async-neighbour-204", Price = 20.4m, Active = false },
+            ]);
+
+        var after = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 205, Name = "after-async-delete-commit", Price = 20.5m, Active = true })
+            .Returning(x => x.Name);
+
+        harness.Executor.ExecuteInsertReturning(after).Should().Equal("after-async-delete-commit");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_CompletedReuse_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (206, 'async-delete-206', 20.6, true)");
+
+        var transaction = await harness.Executor.BeginNativeTransactionAsync();
+        using (transaction)
+        {
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 206)
+                .Returning(x => x.Name);
+
+            var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            returned.Should().Equal("async-delete-206");
+            await transaction.CommitAsync();
+        }
+
+        var reuse = ctx.CreateDeleteBuilder<PgInlineItem>()
+            .Where(x => x.Id == 206)
+            .Returning(x => x.Name);
+
+        var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(reuse, transaction);
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 206))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_WithoutPredicate_ShouldRefuseByNameBeforeChangingDataAndKeepTheTransactionActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (207, 'async-before-207', 20.7, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*explicit limiting predicate*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 207), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("async-before-207");
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 207))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-207");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_All_ShouldRefuseByNameBeforeChangingDataAndKeepTheTransactionActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (208, 'async-before-208', 20.8, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .All()
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*All()*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 208), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("async-before-208");
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 208))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-208");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_Limit_ShouldRefuseByNameBeforeChangingDataAndKeepTheTransactionActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (209, 'async-before-209', 20.9, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 209)
+                .Limit(1)
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*Limit*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 209), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("async-before-209");
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 209))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-209");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_OnSyncTransaction_ShouldRefuseByNameWithoutEndingTheTransaction()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 210, Name = "sync-owner-210", Price = 21m, Active = true })
+                .Returning(x => x.Name);
+
+            harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("sync-owner-210");
+
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 210)
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*asynchronously*does not accept asynchronous*ExecuteDeleteReturning*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            transaction.Commit();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 210))
+            .Should().ContainSingle().Which.Name.Should().Be("sync-owner-210");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_SyncOverloadOnAsyncTransaction_ShouldRefuseByNameWithoutEndingTheTransaction()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (211, 'async-before-211', 21.1, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 211)
+                .Returning(x => x.Name);
+
+            var act = () => harness.Executor.ExecuteDeleteReturning(delete, transaction);
+            act.Should().Throw<InvalidOperationException>()
+                .WithMessage("*synchronously*async DELETE is not supported*ExecuteDeleteReturningAsync*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 211))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-211");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_NullTransaction_ShouldRefuseByName()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+            .Where(x => x.Id == 42)
+            .Returning(x => x.Name);
+
+        var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, null!);
+        await act.Should().ThrowAsync<ArgumentNullException>().WithMessage("*transaction*");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_WithNonPostgresContext_ShouldRefuseByName()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (212, 'async-before-212', 21.2, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var delete = sqlite.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 212)
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            await act.Should().ThrowAsync<ArgumentException>().WithMessage("*PostgreSQL*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 212))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-212");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (213, 'async-before-213', 21.3, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var delete = ctx.CreateDeleteBuilder<PgInlineConverterItem>()
+                .Where(x => x.Id == 213)
+                .Returning(x => x.Name);
+
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*value converter*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 213), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("async-before-213");
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 213))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-213");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_OutputInto_ShouldRefuseByNameBeforeChangingData()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (214, 'async-before-214', 21.4, true)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 214)
+                .Returning(x => x.Name)
+                .OutputIntoThenOutput("pginline_items");
+
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*OUTPUT*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 214), transaction);
+
+            seen.Should().ContainSingle().Which.Name.Should().Be("async-before-214");
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 214))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-214");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_CurrentParameter_DeterminesTheRowInsideTheTransaction()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values " +
+            "(215, 'async-param-215', 21.5, true), (216, 'async-param-216', 21.6, false)");
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var wanted = 215;
+            var first = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == wanted)
+                .Returning(x => x.Name);
+
+            var firstReturned = await harness.Executor.ExecuteDeleteReturningAsync(first, transaction);
+            firstReturned.Should().Equal("async-param-215");
+            transaction.IsCompleted.Should().BeFalse();
+
+            wanted = 216;
+            var second = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == wanted)
+                .Returning(x => x.Name);
+
+            var secondReturned = await harness.Executor.ExecuteDeleteReturningAsync(second, transaction);
+            secondReturned.Should().Equal("async-param-216");
+            transaction.IsCompleted.Should().BeFalse();
+
+            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 215 || x.Id == 216), transaction);
+            seen.Should().BeEmpty();
+
+            await transaction.RollbackAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 215 || x.Id == 216))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 215, Name = "async-param-215", Price = 21.5m, Active = true },
+                new PgInlineItem { Id = 216, Name = "async-param-216", Price = 21.6m, Active = false },
+            ]);
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_NonParticipatingSyncDelete_ShouldRefuseWhileActive()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 217, Name = "async-delete-owner-217", Price = 21.7m, Active = true })
+                .Returning(x => x.Name);
+
+            var inserted = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            inserted.Should().Equal("async-delete-owner-217");
+
+            var outside = ctx.CreateDeleteBuilder<PgInlineItem>()
+                .Where(x => x.Id == 217)
+                .Returning(x => x.Name);
+
+            var act = () => harness.Executor.ExecuteDeleteReturning(outside);
+            act.Should().Throw<NotSupportedException>()
+                .WithMessage("*does not run while a native transaction is active*");
+            transaction.IsCompleted.Should().BeFalse();
+
+            await transaction.CommitAsync();
+        }
+
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 217))
+            .Should().ContainSingle().Which.Name.Should().Be("async-delete-owner-217");
+    }
+
+    [Fact]
+    public async Task TxAsyncDelete_DisposeWithoutEnding_ShouldRollBackTheDeletion()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (218, 'async-before-218', 21.8, true)");
+
+        var transaction = await harness.Executor.BeginNativeTransactionAsync();
+        var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+            .Where(x => x.Id == 218)
+            .Returning(x => x.Name);
+
+        var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+        returned.Should().Equal("async-before-218");
+
+        transaction.Dispose();
+
+        transaction.IsCompleted.Should().BeTrue();
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 218))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-218");
     }
 
     /// <summary>
