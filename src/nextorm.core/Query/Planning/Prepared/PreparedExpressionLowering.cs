@@ -883,10 +883,28 @@ internal sealed partial class ShapeTokenWriter
                 if (_navigation is not null && node.NodeType == ExpressionType.NotEqual && Compensate(node, negate: false) is { } compensated)
                     return compensated;
             }
+
+            var leftSource = node.Left;
+            var rightSource = node.Right;
+            var alignedComparison = false;
+            Type? alignedLeftType = null;
+            Type? alignedRightType = null;
             if (_normalize)
             {
-                if (_inMemory && Normalizer.LowerNavigationComparison(node) is { } navigation)
-                    return Emit(navigation);
+                if (_inMemory
+                    && node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
+                    && Normalizer.TryGetInMemoryReferenceNullComparisonReplacement(node, out var inMemoryPresence))
+                    return Emit(inMemoryPresence!);
+                if (_inMemory
+                    && Normalizer.TryPrepareInMemoryReferenceComparison(
+                        node, out var preparedLeft, out var preparedRight, out var preparedLeftType, out var preparedRightType))
+                {
+                    leftSource = preparedLeft;
+                    rightSource = preparedRight;
+                    alignedLeftType = preparedLeftType;
+                    alignedRightType = preparedRightType;
+                    alignedComparison = true;
+                }
                 if (node.NodeType == ExpressionType.Add && node.Left.Type == typeof(string) && node.Right.Type == typeof(string))
                 {
                     // The replacement StringConcat call is created by preparation and is not part of
@@ -914,24 +932,33 @@ internal sealed partial class ShapeTokenWriter
             }
             Header(node);
             var valueSite = writer.ObserveValueNode(node);
-            writer.WriteOperator(node.Method, node.IsLifted, node.IsLiftedToNull, node.Conversion is not null);
+            if (alignedComparison)
+            {
+                var template = Expression.MakeBinary(node.NodeType,
+                    Expression.Parameter(alignedLeftType!), Expression.Parameter(alignedRightType!));
+                writer.WriteOperator(template.Method, template.IsLifted, template.IsLiftedToNull, template.Conversion is not null);
+            }
+            else
+                writer.WriteOperator(node.Method, node.IsLifted, node.IsLiftedToNull, node.Conversion is not null);
             var logical = node.NodeType is ExpressionType.AndAlso or ExpressionType.OrElse;
             var compensate = _normalize && _inMemory && node.NodeType == ExpressionType.Coalesce;
             if (compensate)
                 Normalizer.EnterCompensation();
             if (_projection && node.NodeType == ExpressionType.Coalesce)
                 _nullableDepth++;
-            var left = Operand(node.Left, logical);
+            var left = Operand(leftSource, logical);
             if (_projection && node.NodeType == ExpressionType.Coalesce)
                 _nullableDepth--;
             if (compensate)
                 Normalizer.ExitCompensation();
-            var right = Operand(node.Right, logical);
+            var right = Operand(rightSource, logical);
             if (_normalize && node.NodeType is ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
                 or ExpressionType.LessThan or ExpressionType.LessThanOrEqual)
                 CorrelatedQueryExpressionVisitor.ValidateComparison(node, left, right);
             var conversion = node.Conversion is null ? null : (LambdaExpression)MarkAndVisit(node.Conversion)!;
-            var updatedBinary = node.Update(left, conversion, right);
+            var updatedBinary = alignedComparison
+                ? Expression.MakeBinary(node.NodeType, left, right)
+                : node.Update(left, conversion, right);
             writer.CompleteValueNode(valueSite, updatedBinary);
             return updatedBinary;
         }
