@@ -514,15 +514,667 @@ public sealed class ToNextOrmTests : EfCoreMetadataCleanup
     }
 
     [Fact]
-    public void NestedSubquery_InLambda_ShouldThrowNotSupported()
+    public async Task NestedSubquery_InLambda_ShouldExecuteCorrelatedExists()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task WhereCorrelatedAny_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id + 1)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id + 1)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(4);
+    }
+
+    [Fact]
+    public async Task WhereCorrelatedAnySelf_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task WhereUncorrelatedAny_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Any(y => y.Plays > 100)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Any(y => y.Plays > 100)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WhereCorrelatedAnyWithOuterRef_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Any(y => y.Plays >= x.Plays && y.Id != x.Id)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Any(y => y.Plays >= x.Plays && y.Id != x.Id)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task WhereAnyWithoutPredicate_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Any()).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Any()).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task WhereCorrelatedAll_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.All(y => y.Id >= x.Id)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.All(y => y.Id >= x.Id)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task WhereUncorrelatedAll_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.All(y => y.Plays > 0)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.All(y => y.Plays > 0)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task WhereCorrelatedAllWithNullPlays_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedNullableTracksAsync(db, (1, "alpha", 10), (2, "beta", 20), (3, "gamma", null), (4, "delta", 40));
+
+        var expected = await db.NullableTracks.Where(x => db.NullableTracks.All(y => y.Plays > x.Plays)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.NullableTracks.Where(x => db.NullableTracks.All(y => y.Plays > x.Plays)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WhereCorrelatedAllEmptyInner_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedNullableTracksAsync(db, (1, "alpha", 10), (2, "beta", 20));
+
+        var expected = await db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id > 1000).All(y => y.Plays > x.Plays)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id > 1000).All(y => y.Plays > x.Plays)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().Equal(1L, 2L);
+    }
+
+    [Fact]
+    public async Task WhereCorrelatedAllTrueOnly_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedNullableTracksAsync(db, (1, "alpha", 10), (2, "beta", 20));
+
+        var expected = await db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id == x.Id).All(y => y.Plays > 0)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id == x.Id).All(y => y.Plays > 0)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().Equal(1L, 2L);
+    }
+
+    [Fact]
+    public async Task WhereCorrelatedAllFalseOnly_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedNullableTracksAsync(db, (1, "alpha", 10), (2, "beta", 20));
+
+        var expected = await db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id == x.Id).All(y => y.Plays > 100)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id == x.Id).All(y => y.Plays > 100)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WhereCorrelatedAllNullOnly_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedNullableTracksAsync(db, (1, "alpha", null), (2, "beta", null));
+
+        var expected = await db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id == x.Id).All(y => y.Plays > 0)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id == x.Id).All(y => y.Plays > 0)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WhereCorrelatedAllTruePlusNull_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedNullableTracksAsync(db, (1, "alpha", 10), (2, "beta", null), (3, "gamma", 30));
+
+        var expected = await db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id == x.Id || y.Id == 2).All(y => y.Plays > 0)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id == x.Id || y.Id == 2).All(y => y.Plays > 0)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WhereCorrelatedAllNullOutsideCorrelation_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedNullableTracksAsync(db, (1, "alpha", 10), (2, "beta", 20), (3, "gamma", null));
+
+        var expected = await db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id == x.Id).All(y => y.Plays > 0)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.NullableTracks.Where(x => db.NullableTracks.Where(y => y.Id == x.Id).All(y => y.Plays > 0)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().Equal(1L, 2L);
+    }
+
+    [Fact]
+    public async Task WhereUncorrelatedAllWithNullOnly_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedNullableTracksAsync(db, (1, "alpha", null), (2, "beta", null));
+
+        var expected = await db.NullableTracks.Where(x => db.NullableTracks.All(y => y.Plays > 0)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.NullableTracks.Where(x => db.NullableTracks.All(y => y.Plays > 0)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WhereInOverInnerSource_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Where(y => y.Plays >= 30).Select(y => y.Id).Contains(x.Id)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Where(y => y.Plays >= 30).Select(y => y.Id).Contains(x.Id)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task WhereInOverCorrelatedInnerSource_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Where(y => y.Id == x.Id + 1).Select(y => y.Id).Contains(x.Id + 1)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Where(y => y.Id == x.Id + 1).Select(y => y.Id).Contains(x.Id + 1)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(4);
+    }
+
+    [Fact]
+    public async Task OrderByCorrelatedScalarSubquery_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.OrderBy(x => db.Tracks.Where(y => y.Id == x.Id).Select(y => y.Plays).First()).ThenBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.OrderBy(x => db.Tracks.Where(y => y.Id == x.Id).Select(y => y.Plays).First()).ThenBy(x => x.Id).ToNextOrm(db)
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task ThenByCorrelatedAny_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.OrderBy(x => x.Name).ThenBy(x => db.Tracks.Any(y => y.Id == x.Id + 1))
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.OrderBy(x => x.Name).ThenBy(x => db.Tracks.Any(y => y.Id == x.Id + 1)).ToNextOrm(db)
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task OrderByCorrelatedCount_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.OrderBy(x => db.Tracks.Count(y => y.Plays > x.Plays)).ThenBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.OrderBy(x => db.Tracks.Count(y => y.Plays > x.Plays)).ThenBy(x => x.Id).ToNextOrm(db)
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task WhereCountComparison_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Count(y => y.Plays > x.Plays) > 1).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Count(y => y.Plays > x.Plays) > 1).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task WhereCapturedEnumerableContains_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        IEnumerable<int> seq = new List<int> { 30, 40 };
+
+        var expected = await db.Tracks.Where(x => seq.Contains(x.Plays)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => seq.Contains(x.Plays)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task WhereExplicitEnumerableContains_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var arr = new[] { 30, 40 };
+
+        var expected = await db.Tracks.Where(x => Enumerable.Contains(arr, x.Plays)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => Enumerable.Contains(arr, x.Plays)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task WhereCapturedListContains_StillMatchesEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var ids = new List<int> { 30, 40 };
+
+        var expected = await db.Tracks.Where(x => ids.Contains(x.Plays)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => ids.Contains(x.Plays)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task WhereNestedAnyInAny_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id && db.Tracks.Any(z => z.Id == y.Id + 1))).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id && db.Tracks.Any(z => z.Id == y.Id + 1))).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task OrderByCorrelatedSum_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.OrderBy(x => db.Tracks.Where(y => y.Id <= x.Id).Sum(y => y.Plays)).ThenBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.OrderBy(x => db.Tracks.Where(y => y.Id <= x.Id).Sum(y => y.Plays)).ThenBy(x => x.Id).ToNextOrm(db)
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task WhereProjectedMin_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Where(y => y.Id <= x.Id).Select(y => y.Plays).Min() == 10).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Where(y => y.Id <= x.Id).Select(y => y.Plays).Min() == 10).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(4);
+    }
+
+    [Fact]
+    public async Task OrderByCorrelatedFirstOrDefault_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.OrderBy(x => db.Tracks.Where(y => y.Id == x.Id).Select(y => y.Plays).FirstOrDefault()).ThenBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.OrderBy(x => db.Tracks.Where(y => y.Id == x.Id).Select(y => y.Plays).FirstOrDefault()).ThenBy(x => x.Id).ToNextOrm(db)
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task WhereCapturedQueryableAny_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var inner = db.Tracks.Where(y => y.Plays >= 30);
+
+        var expected = await db.Tracks.Where(x => inner.Any(y => y.Id == x.Id)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => inner.Any(y => y.Id == x.Id)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task WhereSetAny_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Set<TrackRow>().Any(y => y.Id == x.Id + 1)).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Set<TrackRow>().Any(y => y.Id == x.Id + 1)).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void UnsupportedLastInLambda_ShouldThrowNotSupported()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         using var db = CreateContext(connection);
 
-        var act = () => db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id)).ToNextOrm(db);
+        var act = () => db.Tracks.Where(x => db.Tracks.Last(y => y.Id == x.Id) == x).ToNextOrm(db);
 
-        act.Should().Throw<NotSupportedException>().WithMessage("*subquer*");
+        act.Should().Throw<NotSupportedException>().WithMessage("*Last*");
+    }
+
+    [Fact]
+    public void NavigationInNestedPredicate_ShouldThrowNotSupported()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+
+        var act = () => db.Tracks.Where(x => db.Tracks.Any(y => y.Artist!.Name == "alpha")).ToNextOrm(db);
+
+        act.Should().Throw<NotSupportedException>().WithMessage("*member access*");
+    }
+
+    [Fact]
+    public void EfPropertyInLambda_ShouldThrowNotSupported()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+
+        var act = () => db.Tracks.Where(x => EF.Property<int>(x, "Id") == x.Id).ToNextOrm(db);
+
+        act.Should().Throw<NotSupportedException>().WithMessage("*EF.Property*");
+    }
+
+    [Fact]
+    public void EntityValuedNestedFirst_ShouldThrowNotSupported()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+
+        var act = () => db.Tracks.Where(x => db.Tracks.First().Id == x.Id).ToNextOrm(db);
+
+        act.Should().Throw<NotSupportedException>().WithMessage("*entity-valued*");
+    }
+
+    [Fact]
+    public void OperatorAfterInnerProjection_ShouldThrowNotSupported()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+
+        var act = () => db.Tracks.Where(x => db.Tracks.Select(y => y.Id).Where(y => y > x.Id).Any()).ToNextOrm(db);
+
+        act.Should().Throw<NotSupportedException>().WithMessage("*projection*");
+    }
+
+    [Fact]
+    public void NestedDbSetFromOtherContext_ShouldThrowNotSupported()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        using var otherConnection = new SqliteConnection("Data Source=:memory:");
+        otherConnection.Open();
+        using var otherDb = CreateContext(otherConnection);
+
+        var act = () => db.Tracks.Where(x => otherDb.Tracks.Any(y => y.Id == x.Id)).ToNextOrm(db);
+
+        act.Should().Throw<NotSupportedException>().WithMessage("*different DbContext*");
     }
 
     [Fact]
@@ -824,6 +1476,12 @@ public sealed class ToNextOrmTests : EfCoreMetadataCleanup
         return new MusicContext(options);
     }
 
+    private static async Task SeedNullableTracksAsync(MusicContext db, params (long Id, string Name, int? Plays)[] rows)
+    {
+        db.NullableTracks.AddRange(rows.Select(row => new NullableTrackRow { Id = row.Id, Name = row.Name, Plays = row.Plays }));
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
     private static async Task SeedAsync(MusicContext db)
     {
         db.Tracks.AddRange(
@@ -866,6 +1524,8 @@ public sealed class ToNextOrmTests : EfCoreMetadataCleanup
     {
         public DbSet<TrackRow> Tracks => Set<TrackRow>();
 
+        public DbSet<NullableTrackRow> NullableTracks => Set<NullableTrackRow>();
+
         public DbSet<ArtistRow> Artists => Set<ArtistRow>();
 
         public DbSet<DuplicateRow> Duplicates => Set<DuplicateRow>();
@@ -878,6 +1538,15 @@ public sealed class ToNextOrmTests : EfCoreMetadataCleanup
                 entity.ToTable("duplicate_entity");
                 entity.Property(x => x.Name).HasColumnName("duplicate_name");
                 entity.Property(x => x.Plays).HasColumnName("duplicate_plays");
+            });
+
+            modelBuilder.Entity<NullableTrackRow>(entity =>
+            {
+                entity.ToTable("nullable_track_entity");
+                entity.HasKey(x => x.Id);
+                entity.Property(x => x.Id).HasColumnName("track_id").ValueGeneratedNever();
+                entity.Property(x => x.Name).HasColumnName("track_name");
+                entity.Property(x => x.Plays).HasColumnName("track_plays");
             });
 
             modelBuilder.Entity<ArtistRow>(entity =>
@@ -914,6 +1583,15 @@ public sealed class ToNextOrmTests : EfCoreMetadataCleanup
         public long? ArtistId { get; set; }
 
         public ArtistRow? Artist { get; set; }
+    }
+
+    private sealed class NullableTrackRow
+    {
+        public long Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public int? Plays { get; set; }
     }
 
     private sealed class ArtistRow

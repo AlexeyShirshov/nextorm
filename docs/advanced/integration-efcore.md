@@ -145,8 +145,37 @@ Only operators nextorm can render without a client-side fallback are translated:
 | `Take(n)` | `Limit(n)` |
 | `Distinct()` | `Distinct()` |
 | `AsNoTracking()` / `AsTracking()` / `TagWith(...)` | ignored |
+| nested `DbSet` query in a `Where` predicate or ordering selector | converted (see [Nested `DbSet` queries](#nested-dbset-queries-in-predicates-and-ordering)) |
 
 **`Select` is terminal in nextorm.** `ToNextOrm` returns an `EntityBuilder<T>`, so project **after** it with nextorm's own `Select`/projection; a `Select` placed before `ToNextOrm(...)` is captured as an unsupported operator.
+
+### Nested `DbSet` queries in predicates and ordering
+
+A nested EF query inside the `Where` predicate or an ordering selector is converted to the corresponding nextorm subquery, with references to the outer row preserved (correlated) or left uncorrelated:
+
+| Nested form | Rendered as |
+|---|---|
+| `db.Other.Any(predicate)`, `db.Other.Any()` | `exists(select ...)` |
+| `db.Other.All(predicate)` | `not (exists(select ... where (case when predicate then 0 else 1 end) = 1))` |
+| `db.Other.Where(...).Select(y => y.Id).Contains(x.Id)` | `x_id in (select ...)` |
+| `db.Other.Where(...).Select(y => y.Plays).First()` (also `FirstOrDefault`/`Single`/`SingleOrDefault`) | scalar subquery `(select ... limit 1)` |
+| `db.Other.Count(predicate)`, `LongCount(predicate)` | scalar aggregate subquery |
+| `db.Other.Sum(y => y.Plays)`, `Min`/`Max`/`Average(selector)`, and the projected forms `...Select(...).Sum()`/`Min()`/`Max()`/`Average()` | scalar aggregate subquery |
+
+```csharp
+var related = db.Tracks
+    .Where(x => db.Tracks.Any(y => y.Id == x.Id + 1))
+    .OrderBy(x => db.Tracks.Where(y => y.Id == x.Id).Select(y => y.Plays).First())
+    .ToNextOrm(db)
+    .Select(x => x.Id)
+    .ToList();
+```
+
+The inner source may be a `DbSet` member (`db.Tracks`), a `Set<T>()` call, or a captured EF `IQueryable<T>` variable built from the same `DbContext`; the inner chain may use `Where`, `OrderBy`/`ThenBy` (both directions), `Skip`, `Take` and `Distinct` before its projection or terminal. `All(predicate)` is lowered to negated `exists` over the rows where the predicate is not true, using a `case when predicate then 0 else 1 end` counterexample test, so under three-valued logic a row whose predicate evaluates to `UNKNOWN` (for example a comparison against `NULL`) counts as a counterexample, matching EF Core.
+
+A captured collection tested with `Enumerable.Contains` — including an `IEnumerable<T>`-typed variable (`seq.Contains(x.Plays)`) — is translated as a value-list `in ($p0, ...)` membership, exactly like the `List<T>.Contains`/array forms; the collection values become parameters, not a client-side evaluation. A `Contains` over a query source is not a captured collection and is only supported in the `Select(...).Contains(...)` form above.
+
+Everything else inside a nested query fails closed at conversion with `NotSupportedException` — navigations, `EF.Property`/`EF.Functions`, entity-valued terminals without a `Select` (for example `First()` returning the entity), operators after an inner projection, anonymous/complex inner projections, unsupported terminals (`Last`, `ElementAt`, `SequenceEqual`, ...), and a nested `DbSet` belonging to a different `DbContext`. The outer exclusions are unchanged: navigations/`Include` and the pre-`ToNextOrm` shape operators (`Select` on the outer query, `GroupBy`, `GroupJoin`, `SelectMany`, `Join`) remain unsupported.
 
 ## Shared connection and transaction
 
@@ -397,7 +426,7 @@ Provider names are matched exactly (ordinal), so a look-alike name is rejected. 
 ## Limitations
 
 - **No change-tracking or `SaveChanges` bridge.** The bridge runs on EF Core's connection and, when EF has one open, inside EF's transaction: nextorm reads and writes executed there participate in that transaction, so a nextorm `CreateInsertBuilder` run inside EF's open transaction is visible to EF and commits or rolls back with it (verified on PostgreSQL, SQL Server and MySQL). It is still not a `SaveChanges` bridge — nextorm DML bypasses EF's change tracker, so rows it wrote are unknown to the tracker. Write through EF Core when you need tracking; use the returned [`IDataContext`](xref:NextORM.Core.IDataContext) for queries and for DML that should enlist in the same transaction.
-- **`ToNextOrm` translates a bounded operator subset.** Every operator outside the [supported set](#supported-operators) — `Select`/`SelectMany`, `Include`/navigations, `Join`/`GroupJoin`, `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, raw-SQL roots, subqueries, a second primary `OrderBy` after sorting has started, `ThenBy` without a primary, and an invalid sort/`Distinct`/paging order — throws `NotSupportedException`. Unsupported `EF.Functions` calls in the guarded lambdas — the `Where` predicate and the ordering selectors (`OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending`) — are rejected deterministically at conversion time by `ToNextOrm` itself, not surfaced later as a provider error. Nothing is silently evaluated in memory; unlike `Select`, which is terminal in nextorm and must be applied after `ToNextOrm(...)`. `IgnoreQueryFilters`/`IgnoreQueryFilters(keys)` **are** accepted and forwarded to the nextorm query-local filter scope (see [Global query filters from the EF model](#global-query-filters-from-the-ef-model)).
+- **`ToNextOrm` translates a bounded operator subset.** Every operator outside the [supported set](#supported-operators) — `Select`/`SelectMany`, `Include`/navigations, `Join`/`GroupJoin`, `GroupBy`, `EF.Property`/`EF.Functions`, `AsSplitQuery`, raw-SQL roots, a second primary `OrderBy` after sorting has started, `ThenBy` without a primary, and an invalid sort/`Distinct`/paging order — throws `NotSupportedException`. Nested `DbSet` subqueries are supported only in the bounded forms listed under [Nested `DbSet` queries](#nested-dbset-queries-in-predicates-and-ordering); every other nested shape fails closed at conversion. Unsupported `EF.Functions` calls in the guarded lambdas — the `Where` predicate and the ordering selectors (`OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending`) — are rejected deterministically at conversion time by `ToNextOrm` itself, not surfaced later as a provider error. Nothing is silently evaluated in memory; unlike `Select`, which is terminal in nextorm and must be applied after `ToNextOrm(...)`. `IgnoreQueryFilters`/`IgnoreQueryFilters(keys)` **are** accepted and forwarded to the nextorm query-local filter scope (see [Global query filters from the EF model](#global-query-filters-from-the-ef-model)).
 - **One CLR mapping per process.** The mapping lives in nextorm's process-wide metadata cache keyed by `Type`; re-registering the identical mapping is fine, but a second `DbContext` that maps an already-mapped CLR type differently throws `InvalidOperationException` (clear `DataContextCache.Metadata` to reset).
 - **EF InMemory is unsupported.** `Microsoft.EntityFrameworkCore.InMemory` has no `DbConnection` and its provider name is rejected as unsupported before the connection is touched. Only relational EF providers are bridged.
 - **Unsupported model shapes are rejected, not silently mapped.** Schema-qualified tables and inheritance (TPH/TPT/TPC) throw `NotSupportedException`, because nextorm has no schema or discriminator support and would otherwise emit wrong SQL. Global query filters are not rejected: they are imported and applied (see [Global query filters from the EF model](#global-query-filters-from-the-ef-model)). Owned types, table splitting, shadow properties, value converters and temporal tables are not projected either.
