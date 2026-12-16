@@ -705,6 +705,31 @@ public sealed class ToNextOrmTests : EfCoreMetadataCleanup
         actual.Should().Equal(5L);
     }
 
+    // Defect 572-sum-selector-nested-count-inlined: a nested Count inside a Sum selector must
+    // render as a correlated scalar subquery, not be inlined as its predicate inside SUM.
+    // Correct sum = 215 (Plays total 210 plus successor-exists count 1 for y=1..5, 0 for y=6);
+    // x.Plays + 165 == 215 only for x=1 (Plays 50) => [1].
+    [Fact]
+    public async Task SumSelectorParentReference_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedSixTracksAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Sum(y => y.Plays + db.Tracks.Count(z => z.Id == y.Id + 1)) == x.Plays + 165)
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Sum(y => y.Plays + db.Tracks.Count(z => z.Id == y.Id + 1)) == x.Plays + 165)
+            .ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().Equal(1L);
+    }
+
     [Fact]
     public async Task WhereAnyWithoutPredicate_ShouldMatchEfQuery()
     {

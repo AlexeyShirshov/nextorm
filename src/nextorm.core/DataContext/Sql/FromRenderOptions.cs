@@ -25,9 +25,9 @@ namespace NextORM.Core;
 /// </param>
 /// <param name="AdditionalSourceParameters">
 /// Further lambda parameters that denote this source row, each bound by occurrence identity to the
-/// same source entry as <paramref name="SourceParameter"/>: the sorting-key parameters of an
-/// ordinary <c>FROM</c> source. A nested subquery inside a sorting key references the sorting
-/// parameter as an outer row; without the identity binding it resolves by type against the first
+/// same source entry as <paramref name="SourceParameter"/>: the sorting-key and projection
+/// parameters of an ordinary <c>FROM</c> source. A nested subquery inside a sorting key or the
+/// projection references that parameter as an outer row; without the identity binding it resolves by type against the first
 /// same-typed source (the root), misbinding the parent row at correlation depth greater than one
 /// over the same entity type. <c>null</c> keeps the type-based resolution for those parameters.
 /// </param>

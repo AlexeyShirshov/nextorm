@@ -270,11 +270,13 @@ internal readonly struct SqlBuilder
                         throw new NotSupportedException($"The FOR SYSTEM_TIME {temporal.Kind} clause is not supported by this SQL dialect");
                 }
 
-                // Sorting-key parameters denote this FROM source just like the condition parameter:
-                // a nested subquery inside a sorting key references the sorting parameter as its
-                // parent outer row, so it must bind by occurrence identity to this source instead
-                // of resolving by type against the first same-typed (root) source.
-                List<ParameterExpression>? sortingParameters = null;
+                // Sorting-key and projection parameters denote this FROM source just like the
+                // condition parameter: a nested subquery inside a sorting key or the projection
+                // (for example a correlated Count inside an aggregate selector) references that
+                // parameter as its parent outer row, so it must bind by occurrence identity to
+                // this source instead of resolving by type against the first same-typed (root)
+                // source.
+                List<ParameterExpression>? additionalParameters = null;
                 if (cmd.Sorting is { Length: > 0 } sortingKeys)
                 {
                     for (var i = 0; i < sortingKeys.Length; i++)
@@ -282,11 +284,16 @@ internal readonly struct SqlBuilder
                         if (sortingKeys[i].SortExpression is LambdaExpression sortLambda
                             && sortLambda.Parameters.Count == 1
                             && sortLambda.Parameters[0].Type == entityType)
-                            (sortingParameters ??= []).Add(sortLambda.Parameters[0]);
+                            (additionalParameters ??= []).Add(sortLambda.Parameters[0]);
                     }
                 }
 
-                var fromStr = SqlSourceRenderer.MakeFrom(in fromCtx, from, new FromRenderOptions(needAlias, entityType, hasJoins, cmd.TableHints, cmd.Temporal, cmd.IndexHints, cmd.IndexHintKind, scopeHints, SourceParameter: cmd.PreparedCondition is LambdaExpression condition && condition.Parameters.Count == 1 ? condition.Parameters[0] : null, GlobalLock: cmd.RowLock, AdditionalSourceParameters: sortingParameters), out fromAlias);
+                if (cmd.ProjectionExpression is LambdaExpression projection
+                    && projection.Parameters.Count == 1
+                    && projection.Parameters[0].Type == entityType)
+                    (additionalParameters ??= []).Add(projection.Parameters[0]);
+
+                var fromStr = SqlSourceRenderer.MakeFrom(in fromCtx, from, new FromRenderOptions(needAlias, entityType, hasJoins, cmd.TableHints, cmd.Temporal, cmd.IndexHints, cmd.IndexHintKind, scopeHints, SourceParameter: cmd.PreparedCondition is LambdaExpression condition && condition.Parameters.Count == 1 ? condition.Parameters[0] : null, GlobalLock: cmd.RowLock, AdditionalSourceParameters: additionalParameters), out fromAlias);
                 if (!_ctx.ParamMode)
                 {
                     sqlBuilder!.Append(SqlText.NewLine).Append(Kw(" from ")).Append(fromStr);

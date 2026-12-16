@@ -94,7 +94,7 @@ public class DefaultColumnsProvider : IColumnsProvider, IOuterSlotSourceRegistry
     /// <summary>
     /// Binds <paramref name="parameter"/> to the most recently added source by occurrence identity,
     /// for the denoting lambda parameters of a command whose <c>FROM</c> source was just registered
-    /// (its sorting parameters; the condition parameter binds through the source registration
+    /// (its sorting and projection parameters; the condition parameter binds through the source registration
     /// itself). Alias resolution for those parameters
     /// then binds by reference instead of by CLR type, so an outer-reference marker rooted at a
     /// parent-row parameter of a nested command resolves to that parent source even when an enclosing
