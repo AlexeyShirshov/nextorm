@@ -1233,6 +1233,7 @@ public abstract class SqlDialectBase : ISqlDialect
     internal bool SupportsTempViews => TemporaryViewSchema is not null;
 
     internal virtual string? TemporaryViewSchema => null;
+    internal virtual bool UsesTableAttributeSchemaInFrom => false;
 
     // A qualified read is independent if the backend keeps batch-created temporary
     // tables and views out of this schema.
