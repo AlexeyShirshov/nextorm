@@ -281,7 +281,7 @@ internal static class JoinIntoStitcher
                 $"The denormalized projection for the JoinInto declaration {specIndex} has no 'Item{offset + itemCount}' property.");
 
     /// <summary>Resolves the 1-based <c>ItemN</c> accessor of the denormalized projection, or <c>null</c> when absent.</summary>
-    private static PropertyInfo? ResolveItemPropertyNumber(Type projectionType, int itemNumber)
+    internal static PropertyInfo? ResolveItemPropertyNumber(Type projectionType, int itemNumber)
         => projectionType.GetProperty($"Item{itemNumber}");
 
     /// <summary>

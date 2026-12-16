@@ -451,15 +451,27 @@ public class EntityMetadataBuilder<T>
 
         foreach (var interf in entityType.GetInterfaces())
         {
-            var intMap = entityType.GetInterfaceMap(interf);
-
-            var implIdx = Array.IndexOf(intMap.TargetMethods, prop.GetMethod);
-            if (implIdx >= 0)
+            try
             {
-                var intMethod = intMap.InterfaceMethods[implIdx];
-                var intProp = interf.GetProperties().FirstOrDefault(p => p.GetMethod == intMethod);
-                if (intProp is not null)
-                    return intProp;
+                var intMap = entityType.GetInterfaceMap(interf);
+
+                var implIdx = Array.IndexOf(intMap.TargetMethods, prop.GetMethod);
+                if (implIdx >= 0)
+                {
+                    var intMethod = intMap.InterfaceMethods[implIdx];
+                    var intProp = interf.GetProperties().FirstOrDefault(p => p.GetMethod == intMethod);
+                    if (intProp is not null)
+                        return intProp;
+                }
+            }
+            catch (InvalidCastException)
+            {
+                // NativeAOT trimming can leave the interface map of a runtime-built
+                // type (for example a JoinInto projection) unavailable, and
+                // GetInterfaceMap then throws instead of returning a map. Skip
+                // interface matching for that interface: the property is treated as
+                // declared on the entity type, exactly as when no interface
+                // property matches below.
             }
         }
 
