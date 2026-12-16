@@ -9,7 +9,7 @@ Some C# model changes need information NextORM cannot infer from a model, such a
 | Add an entity or nullable property | Generates a migration for supported models. |
 | Add a required property to an existing table | May refuse because it cannot choose values for existing rows. |
 | Change a property's storage type or tighten nullability | May require a manual migration; the generator cannot inspect or convert existing values. |
-| Rename a mapped column or table | PostgreSQL ordinary migrations can preserve a mapped column rename when you mark its exact previous name with `RenameFromAttribute`. Table renames and unmarked renames are not inferred. |
+| Rename a mapped column or table | PostgreSQL ordinary migrations support an explicit same-schema rename with `RenameFromAttribute` on the property or entity. The generator does not infer renames. |
 | Add a foreign key | Explicit foreign-key generation is available from a custom C# program, not through the CLI. |
 | Sharded models | Use the supported [sharded CLI modes](providers.md). |
 
@@ -58,7 +58,26 @@ public sealed class Message
 
 Use the hint for the migration that changes the physical column from `remark` to `memo`. Keep the same schema and table, and do not combine this rename with another schema change in that generated migration. Review and apply the generated SQL through your normal Goose workflow, then store its target snapshot with the migration. The snapshot records the hint so a later generation does not repeat the rename; a fresh Initial migration creates only the current column name.
 
-`RenameFromAttribute` is a migration hint, not a query-mapping override. The default behavior without the hint remains unchanged. A missing, conflicting, or incompatible old column produces a diagnostic rather than a drop/add substitution. This path covers PostgreSQL ordinary migration generation; it does not add table renames or guarantee preservation of every database dependency.
+`RenameFromAttribute` is a migration hint, not a query-mapping override. The default behavior without the hint remains unchanged. A missing, conflicting, or incompatible old column produces a diagnostic rather than a drop/add substitution. This path covers PostgreSQL ordinary migration generation and does not guarantee preservation of every database dependency.
+
+## Rename a mapped PostgreSQL table
+
+Put `RenameFromAttribute` on the target entity and map it to the new physical name. Use the exact former table name, without the schema. The CLR entity name may change at the same time. For example, if `old_orders` has an integer `id` key, preserve that mapping:
+
+```csharp
+[SqlTable("archived_orders")]
+[RenameFrom("old_orders")]
+public sealed class ArchivedOrder
+{
+    [System.ComponentModel.DataAnnotations.Key]
+    [System.ComponentModel.DataAnnotations.Schema.Column("id")]
+    public int Id { get; set; }
+}
+```
+
+Generate one ordinary migration with the table in the same schema and its column mappings unchanged. The generator reads the prior snapshot and emits `ALTER TABLE ... RENAME TO`, which keeps existing rows and ordinary indexes. It does not rename the indexes themselves. Missing sources, competing mappings, or an occupied target in the prior snapshot are rejected, not replaced with drop and create operations. Moving schemas, combining this rename with other changes, and renaming a table with snapshot-managed foreign keys are not supported by this path. Check the live schema and dependencies before applying.
+
+Review and apply the generated migration once, and save its target snapshot alongside it. A new Initial migration creates the table under its current name. In either case the saved hint does not repeat the rename when you generate a later migration; it does not make the previously generated SQL safe to reapply.
 
 ## Write your own generator program instead
 

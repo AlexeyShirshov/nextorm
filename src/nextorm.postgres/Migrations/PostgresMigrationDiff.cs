@@ -87,12 +87,18 @@ internal static class PostgresMigrationDiff
         if (bucketStatements is not null && !oldByName.ContainsKey((BucketTemplate, desired[0].Table)))
             throw new NotSupportedException("Mixed PostgreSQL history requires an existing bucket template in the previous snapshot.");
         var statements = new List<string>();
+        var tableRename = ResolveTableRename(oldByName, newByName, !removalsOnly && bucketStatements is null);
 
         var hasReplacement = false;
         var renameCount = 0;
         var columnRenames = new Dictionary<(string Schema, string Table, string OldName), string>();
         foreach (var old in oldByName.Values)
         {
+            if (ReferenceEquals(old, tableRename.Source))
+            {
+                statements.Add($"ALTER TABLE {PostgresMigrationSchema.Qualify(old)} RENAME TO {PostgresMigrationSchema.Quote(tableRename.Target!.Table)};");
+                continue;
+            }
             if (!newByName.TryGetValue((old.Schema, old.Table), out var target))
             {
                 if (removalsOnly)
@@ -206,7 +212,8 @@ internal static class PostgresMigrationDiff
             }
         }
 
-        foreach (var table in desired.Where(table => !oldByName.ContainsKey((table.Schema, table.Table))))
+        foreach (var table in desired.Where(table => !ReferenceEquals(table, tableRename.Target)
+            && !oldByName.ContainsKey((table.Schema, table.Table))))
         {
             if (removalsOnly)
                 throw new NotSupportedException($"PostgreSQL removal migration cannot add table '{table.Table}'.");
@@ -221,6 +228,10 @@ internal static class PostgresMigrationDiff
             : [];
         if (previousKeys.Any(key => key is null))
             throw new JsonException("Expected a non-null PostgreSQL foreign key.");
+        if (tableRename.Source is { } renamedTable && (statements.Count != 1 || foreignKey is not null
+            || previousKeys.Any(key => (key.DependentSchema, key.DependentTable) == (renamedTable.Schema, renamedTable.Table)
+                || (key.PrincipalSchema, key.PrincipalTable) == (renamedTable.Schema, renamedTable.Table))))
+            throw new NotSupportedException("PostgreSQL table rename must be the only change and does not support managed foreign keys on the renamed table.");
         var remappedKeys = previousKeys.Select(key => key with
         {
             DependentColumn = columnRenames.TryGetValue((key.DependentSchema, key.DependentTable, key.DependentColumn), out var dependentColumn)
@@ -243,6 +254,38 @@ internal static class PostgresMigrationDiff
         static bool SameColumnShape(MigrationColumn? left, MigrationColumn? right) =>
             left is not null && right is not null
             && left.Type == right.Type && left.Nullable == right.Nullable && left.Key == right.Key;
+    }
+
+    private static (MigrationTable? Source, MigrationTable? Target) ResolveTableRename(
+        Dictionary<(string Schema, string Table), MigrationTable> previous,
+        Dictionary<(string Schema, string Table), MigrationTable> desired, bool ordinary)
+    {
+        (MigrationTable? Source, MigrationTable? Target) rename = default;
+        foreach (var target in desired.Values)
+        {
+            if (target.RenameFrom is not { } oldName)
+                continue;
+
+            var current = previous.GetValueOrDefault((target.Schema, target.Table));
+            if (current?.RenameFrom == oldName)
+                continue;
+            if (!ordinary)
+                throw new NotSupportedException("PostgreSQL table rename requires an ordinary migration.");
+
+            var oldKey = (target.Schema, oldName);
+            if ((current is not null && previous.ContainsKey(oldKey)) || desired.ContainsKey(oldKey))
+                throw new NotSupportedException($"PostgreSQL table rename '{oldName}' to '{target.Table}' conflicts with another mapping in schema '{target.Schema}'.");
+            if (!previous.TryGetValue(oldKey, out var source))
+                throw new NotSupportedException($"PostgreSQL table rename for '{target.Table}' refers to missing table '{oldName}' in schema '{target.Schema}'.");
+            if (rename.Source is not null)
+                throw new NotSupportedException(ReferenceEquals(rename.Source, source)
+                    ? $"PostgreSQL table '{oldName}' in schema '{target.Schema}' is mapped to more than one new table."
+                    : "PostgreSQL table rename must be the only change in an ordinary migration.");
+            if (!source.Columns.SequenceEqual(target.Columns))
+                throw new NotSupportedException($"PostgreSQL table rename from '{oldName}' to '{target.Table}' is incompatible with changes to column mappings.");
+            rename = (source, target);
+        }
+        return rename;
     }
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)

@@ -5,18 +5,18 @@ Form: incremental   Overlay: pdca-dotnet
 Goal: explicit `RenameFrom` mapping for columns+tables (Column memo + RenameFrom remark proposal; entity-level for tables; name/namespace/signatures/fluent API not fixed; coordinate replay with #530 without depending on idempotent mode). Whole-goal closure: done only by independent CHECK of whole #531 covering all mandatory requirements; mandatory unverified/unmet blocks PASS; exhaustion records concrete boundary + remainder without narrowing.
 Global acceptance: user-supplied criteria: none. PLAN-derived whole-goal criteria `531-R1..R7` + `531-LIVE` verbatim in frozen PLAN (`plan-full.md` exact copy under evidence root `inputs/plan-full.md`, sha256 `b1e604a3862df9ca5cc5c7824ac76e3cf5fee900e8d5f78265532a0d1cdd8475`; summary pin `inputs/plan.md` sha256 `602a84c92ada90f933bdd0a058d6c035df7a9dc90daf67c658b28b3da5b5706d`); no numeric thresholds; PERF only if applicable; no coverage/mutation/perf gates beyond applicable.
 Recipe: evidence/credit specification from pinned preparation: first step `531-B1` establishes anchor-bound basis on `1.2.1@2acae55d` — providers in migration support, where current path provides behavior vs absent/unestablished for explicit rename, dependencies, snapshot-reflected rename; record sources + explicit unknowns; absence ≠ absence of support; no product change before independent basis acceptance. Basis success = decision-sufficient knowledge to choose next useful result; whole-goal success = all mandatory criteria met.
-Allowed surface: explicit `RenameFrom` mapping for columns+tables (name/ns/signatures/fluent API not fixed; coordinate replay with #530 without depending on idempotent mode); current step `531-S2`: PostgreSQL column rename `remark→memo` through explicit mapping, preserving data and covered dependencies, plus declared controls/docs.
-Increment unit: accepted decision-relevant basis knowledge for `531-B1`; current step `531-S2` is an accepted, independently checked bounded user-visible PostgreSQL rename capability; later whole-goal behavior only after planner decision and independent CHECK.
+Allowed surface: explicit `RenameFrom` mapping for columns+tables (name/ns/signatures/fluent API not fixed; coordinate replay with #530 without depending on idempotent mode); accepted `531-S2`: PostgreSQL column rename; current `531-S3`: PostgreSQL same-schema table rename by explicit entity hint, plus frozen controls/docs.
+Increment unit: accepted decision-relevant basis knowledge for `531-B1`; `531-S2` remains accepted; `531-S3` would credit bounded PostgreSQL table rename only on independent acceptance; later whole-goal behavior only after planner decision and independent CHECK.
 Floor: —   Target: decision-sufficient basis for next useful step; whole-goal all mandatory criteria `met`
 Preparation ref: `.pdca/collection-open-feasible-3/items/item-531/preparation.md@r1` (frozen identity; exact readable copy at `.pdca/collection-open-feasible-3/items/item-531/rv1/attempts/a1/inputs/preparation.md`, sha256 `54f8391b9ecd4a217322ca50550bd61918b28d6fee7a07e59248b96c98b9e231`; handoff copy `inputs/preparation-handoff.json` sha256 `854dd0441d3f95d3ad1daed200d9002680a1dbc3a0d70f3e4a5675d1b2d1b647`)
 Commit policy: auto (explicit user `pdca по открытым и активным задачам автономно автокомит` for accepted changes only; scope only accepted step paths on `collection/**` in a separate persistent worktree per Git group; this basis step: NO commit, no empty audit commit; status/evidence not committed without separate authorization; push forbidden; merge into main/default forbidden; NuGet publish forbidden; no tree switch/reset)
-Constraints: backward-compatible baseline `tests/` @ `2acae55d`; no weakening of prior expectations/contracts; #459/#560/#461/#462 excluded untouched; #571 separate slice excluded; prior records untouched; no product change this step; no commits/staging/push/merge-main/publish; `.NET` wrapper `python3 tools/dotnet-capped.py` if building/testing, live `wslc` preflight + native xUnit IDs for live runs; CRLF/CPM/FluentAssertions/codegraph-first/ignore-aware; no DocFX; no secrets; docs EN+RU not required this step; producer/judge distinct (executor `opencode-go/muse-ember-1.1-free`, orchestrator `opencode-go/muse-spark-1.3-contributor`, judge `openai/gpt-6.2-sol`)
+Constraints: S3 frozen boundary PLAN governs; backward-compatible `tests/` @ `2acae55d` and accepted S2 @ `979b3927`; PG18 only on authorized endpoint, private credentials; wrapper `python3 tools/dotnet-capped.py` and `-m:1`; CRLF, CPM, FluentAssertions, codegraph-first, ignore-aware; EN+RU, no DocFX; actual producer `openai/gpt-6.2-sol`, orchestrator `opencode-go/muse-spark-1.3-contributor`, intended independent judge `openai/gpt-6.1-terra`; Git policy per current PLAN; preserved prior-step records below.
 Effort accounting: autonomous mode — no elapsed time, token count, revision count or other total is a task cutoff; PLAN/preparation supplies no numeric estimate; none invented; observed accounting only
 Baseline evidence: accepted `531-B1` current state recorded below in `## Baseline record` — subject `1.2.1@2acae55d`, evidence `basis-record.md`/`basis-observation-report.md`/`observation-receipt.json`/`logs/observation-regather.log` (exit 0), observer/conditions/provenance and opening runtime `preparation_ref@r1` recorded
-Evidence root: `.pdca/collection-open-feasible-3/items/item-531/rv2/attempts/a1/` (new step criteria; attempt n starts at 1)
-Steps: `531-B1 → basis: none (original anchor) → credited: accepted knowledge increment (basis) → verdict: accepted (CHECK session ses_d84a983a2ffeYBEVOR9oDg4nbZ; re-gather round closed gap; not closing #531) → evidence: .pdca/collection-open-feasible-3/items/item-531/rv1/attempts/a1/basis-record.md; basis-observation-report.md; observation-receipt.json; logs/observation-regather.log`; `531-S2 → basis: accepted 531-B1 → credited: bounded PostgreSQL explicit column rename → verdict: accepted → evidence: .pdca/collection-open-feasible-3/items/item-531/rv2/attempts/a1/`
-Current step: 531-S2   Phase: ACT   Cycle: N=1   Plan revision: r1   Attempt: n=1/3
-Next-step seed: `531-S2` — explicit column rename `remark→memo` in PostgreSQL with data preservation; authorized by planner session `ses_d84d908c1ffetteznrtVo2KZG0`; criteria `531-S2.1..531-S2.3` + mandatory LIVE real PostgreSQL; exact brief `act/boundary-planner-decision.md`; DO started.
+Evidence root: `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/` (531-S3; prior paths retained in step records)
+Steps: `531-B1 → basis: none (original anchor) → credited: accepted knowledge increment (basis) → verdict: accepted (CHECK session ses_d84a983a2ffeYBEVOR9oDg4nbZ; re-gather round closed gap; not closing #531) → evidence: .pdca/collection-open-feasible-3/items/item-531/rv1/attempts/a1/basis-record.md; basis-observation-report.md; observation-receipt.json; logs/observation-regather.log`; `531-S2 → basis: accepted 531-B1 → credited: bounded PostgreSQL explicit column rename → verdict: accepted → evidence: .pdca/collection-open-feasible-3/items/item-531/rv2/attempts/a1/`; `531-S3 → basis: accepted 531-S2 @ 979b3927 → credited: bounded PostgreSQL explicit entity-level table rename → verdict: accepted (ACT completed) → evidence: .pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/`
+Current step: 531-S3   Phase: ACT   Cycle: N=1   Plan revision: r1   Attempt: n=1/3
+Next-step seed: `531-S3` — PostgreSQL table rename through explicit entity-level mapping; accepted for scope, ACT completed; whole-goal pending; `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/boundary-planner-decision.md` (SHA-256 `0178cf697fcb434897a2275f20ceb05f5532f0d6bf94a72d2a73bd3b5f2a5417`).
 Accepted knowledge: `531-B1` basis accepted (knowledge only, no product change) — scope: providers in migration support (6), current path behavior/absence/unestablished for explicit rename, dependencies, snapshot-reflected rename; conditions: anchor `1.2.1@2acae55d`, static source/docs/tests inspection, no build/tests/live DB; evidence: `basis-record.md` sha `a9224512…44d3`, `basis-observation-report.md` sha `21757579…7991`, `observation-receipt.json` sha `003a5982…6824`, regather exit 0; limits: live behavior/availability unknown, table rename/other providers/full deps/combined/#530 replay deferred; superseded? no
 Assumptions and unknowns: live provider availability and server-specific rename/dependency behavior unverified (no DB probe/run this step); indexes/unique/check/default behavior outside migration snapshot model; combined changes unestablished; `#530` replay/idempotence boundary unestablished; issue #531 body/API history not supplied; no approved solution found in reviewed tracked specs/HTML; absence of code at anchor is not proof of absence of native/manual/future support; carried into S2 per boundary: mandatory live PostgreSQL availability unknown (unverified if unavailable, never proof)
 Rejected approaches: none accepted/rejected candidate records — basis step, no product candidate; prior not-accepted CHECK round superseded by accepted re-gather, retained in history
@@ -25,7 +25,7 @@ Blockers: none for `531-B1` ACT closure; future `531-LIVE` mandatory PostgreSQL/
 Protected/foreign: baseline `tests/` @ `2acae55d`; existing non-rename and snapshot/version contracts; excluded #459/#560/#461/#462/#571 and other items; main tree/other worktrees untouched; prior `.pdca` records untouched
 Decisions: 531-B1 accepted knowledge increment (not STOP, not closing #531); baseline current state recorded; checkpoint to authorized next step 531-S2 persisted; no product change/commit; evidence-only re-gather spent no attempt; form incremental + pdca-dotnet retained; ACT retrospective recorded verbatim and step finalized; no verdict/PASS by DO
 Defect history: none
-Checkpoint: `531-B1` unaffected; `531-S2` accepted within its scope; ACT completed with separate retrospective; campaign open, #531 remains open, whole-goal `531-R1..R7` and `531-LIVE` unverified as whole-goal claims; next step awaits planner decision after ACT. Counters `N=1 r=1 n=1/3`; no commit.
+Checkpoint: `.pdca/status/collection-open-feasible-3-item-531.md#checkpoint`; 531-B1 and 531-S2 credits retained; 531-S3 accepted and ACT completed. Resume: driver routes the next boundary decision; no next step opened here. Campaign and #531 open.
 Pending approval ref / Approval record: `not applicable: autonomous mode`
 Stop verdict: pending — campaign running; not finalized
 
@@ -56,20 +56,68 @@ Item slice (from frozen PLAN): #531 — Migrations: preserve data on column and 
 
 ## Checkpoint
 
-- last boundary: step `531-B1` accepted basis checkpoint — accepted basis recorded and unchanged; boundary planner decision saved in `act/boundary-planner-decision.md`
-- accepted basis: `531-B1` basis knowledge increment accepted (CHECK session `ses_d84a983a2ffeYBEVOR9oDg4nbZ`; `531-B1 met`; round `basis-observation` closed gap; not STOP, not closing #531); baseline accepted state recorded below
-- current step/state: `531-S2` · Phase `PLAN` · record `open` · prior step `531-B1` ACT completed (accepted knowledge); campaign continues; `531-S2` authorized, not started
-- counters including outgoing history: `N=1`, `r=1`, `n=1/3` (n=1 unchanged; evidence-only re-gather spent no attempt); defect history none; rejected/red candidate records none (prior rejected round retained in log, superseded)
-- accounting: autonomous mode, no elapsed/token/revision cutoff; no numeric estimate supplied by PLAN/preparation; none invented
-- next-step seed: `531-S2` — explicit column rename `remark→memo` in PostgreSQL with data preservation; authorized by planner session `ses_d84d908c1ffetteznrtVo2KZG0`; criteria `531-S2.1` [R1/R2/R4 slice] / `531-S2.2` [R2/R3/R6 controls] / `531-S2.3` [R5 control] + mandatory LIVE on real PostgreSQL; exact verbatim brief `act/boundary-planner-decision.md`; excluded: table renames, other providers, full deps/combined scope, #530 fixed-migration replay; checkpoint record `act/checkpoint-s2.md`
-- new evidence-backed knowledge: accepted `531-B1` basis — providers in migration support (6) + inclusion grounds; behavior/absence/unestablished for explicit rename, dependencies, snapshot-reflected rename; Postgres fact + scope; absence-of-mechanism vs absence-of-knowledge applied; explicit unknowns carried; evidence refs in Baseline record / Steps
-- deferred: whole-goal `531-R1..R7`/`531-LIVE`; excluded scope per S2 boundary; reopening triggers per boundary decision/checkpoint
-- blockers/open tickets: none for `531-B1` ACT closure; live PostgreSQL/all-provider availability unknown for future LIVE (unverified, never proof if unavailable)
-- protected/foreign: baseline tests @2acae55d; existing non-rename/snapshot/version contracts; excluded items/prior records; other worktrees untouched; main tree product untouched
-- disposition: `open` (campaign continues; step `531-B1` finalized)
-- first resume action: start fresh `531-S2` executor from `act/checkpoint-s2.md` + this status; S2 was not started by this ACT writer
+- Последняя граница: `531-S2` принят, ACT completed; зачёт `531-B1` сохранён.
+- Основание кандидата: `979b392737c81af5fa96b717fd00181da06dc761`, ветка `collection/collection-open-feasible-3/item-531-s2`, worktree `item-531-s2`; исходный тестовый базис #531 не изменён.
+- Решение planner `ses_d84d908c1ffetteznrtVo2KZG0`, дословно: `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/boundary-planner-decision.md` (SHA-256 `0178cf697fcb434897a2275f20ceb05f5532f0d6bf94a72d2a73bd3b5f2a5417`).
+- Текущий шаг: `531-S3` — переименование таблицы PostgreSQL по явному сопоставлению на уровне сущности. `531-S3.1..531-S3.4` и обязательный PostgreSQL LIVE — по решению; вся #531 остаётся открытой.
+- Состояние: `ACT completed`, disposition `open` для кампании; `N=1 r=1 n=1/3`; CHECK принял только S3; истории и зачёт предыдущих шагов без пересчёта.
+- Resume: у следующей границы нужен отдельный planner decision; #531 не закрыта. Новый шаг не открыт.
 
 ## Step records
+
+### Step 531-S3
+
+#### Current state
+
+`mode: autonomous` · `form: incremental` · `overlay: pdca-dotnet` · `N=1 r=1 n=1/3` · `phase: ACT` · `record: completed` · `outcome: accepted (step scope only)` · `unit: done (S3 only)`.
+
+#### Original task
+
+Точная исходная задача: `## Original task` этого статуса. Whole-goal `531-R1..R7` и `531-LIVE` неизменны и не сверены для всей #531.
+
+#### PLAN record
+
+`r1`: точное решение `ses_d84d908c1ffetteznrtVo2KZG0`: `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/boundary-planner-decision.md` (SHA-256 `0178cf697fcb434897a2275f20ceb05f5532f0d6bf94a72d2a73bd3b5f2a5417`). Базис `979b392737c81af5fa96b717fd00181da06dc761`. Scope, критерии и исключения по pin; новой ревизии критериев нет.
+
+#### Approval record
+
+`not applicable: autonomous`.
+
+#### DO result
+
+`.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/do-report.md` (SHA-256 `4d44216c8d53dcc648eb083c9296c3bdf5c485255b444cc87103509244e33cc2`); candidate `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/candidate-binding.json`.
+
+#### CHECK record
+
+`accepted` (S3.1–S3.4 and local LIVE); verbatim dispatch verdict `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/check-verdict-531s3-accepted.md` (SHA-256 `94bbd4f5d12e016cb0864a6f68a4fa914fb3108281ca9e192fcd0deaf8aa1a1f`). Independent judge `openai/gpt-6.1-terra`, actual producer `openai/gpt-6.2-sol`; repaired packet `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/check-handoff-531s3.md` SHA-256 `1c3bc62013b6776e9032190d2ed4e189f69a1f12d176defeecea3f3b7e247a7b`.
+
+#### ACT record
+
+`completed`: S3 accepted for its scope. Whole #531 remains open; whole-goal rows unverified. Counters unchanged. Authorized local commit follows this closure; its actual disposition is recorded in `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/commit-receipt.json`.
+
+#### Lessons learned
+
+Дословный самостоятельный отчёт `pdca-check` (`openai/gpt-6.1-terra`): `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/retrospective-report.md` (SHA-256 `84a987221ef2d8250d8c7e98d626806b11e3dc162daa980835bf573c485a6e57`); read-back complete. Предлагаемые ключи `531-S3-PROC-01` и `531-S3-PROC-02` переданы как отдельная процессная работа, не как дефекты принятого продукта.
+
+#### Revision history
+
+`none; r1`.
+
+#### Defect history
+
+`none recorded for S3`.
+
+#### Changed files
+
+Кандидат и ledger из `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/candidate-binding.json`; статус и локальные доказательства `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/`.
+
+#### Git state
+
+На момент закрывающей записи HEAD `979b392737c81af5fa96b717fd00181da06dc761`, staging пуст; статус tracked, новый LIVE-тест untracked, evidence вне индекса. Затем разрешён локальный commit только принятых путей и status; итоговый SHA и tracking — `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/commit-receipt.json`. Push/merge не разрешены.
+
+#### Progress log
+
+См. общий `## Progress log`, `Step=531-S3`.
 
 ### Step 531-S2
 
@@ -312,3 +360,11 @@ append-only, one row per event, never edited retroactively:
 2026-12-16T17:10:20Z | CHECK | campaign=collection-open-feasible-3 | N=1 | Step=531-S2 | r=1 | n=1/3 | accepted bounded step per exact driver-supplied verdict; #531 and whole-goal criteria open; full original report beyond supplied verdict unavailable | `.pdca/collection-open-feasible-3/items/item-531/rv2/attempts/a1/act/check-verdict-531s2-accepted.md`
 2026-12-16T17:10:20Z | ACT | campaign=collection-open-feasible-3 | N=1 | Step=531-S2 | r=1 | n=1/3 | retrospective handoff ready; read-back 8/8 exit 0; ACT open pending separate source; no commit | `.pdca/collection-open-feasible-3/items/item-531/rv2/attempts/a1/act/retrospective-handoff.md`; `.pdca/collection-open-feasible-3/items/item-531/rv2/attempts/a1/act/retrospective-handoff-readback.log`
 2026-12-16T17:13:52Z | ACT | campaign=collection-open-feasible-3 | N=1 | Step=531-S2 | r=1 | n=1/3 | ACT completed; accepted scoped increment preserved; separate retrospective read back and pinned; campaign and #531 remain open | `.pdca/collection-open-feasible-3/items/item-531/rv2/attempts/a1/act/retrospective-report.md` sha256 `7eefc000411ddff578f507d64fc1a9978c0d45a90a3f16b2e219a4623d9f6c6f`
+2026-12-16T17:18:30Z | PLAN | campaign=collection-open-feasible-3 | N=1 | Step=531-S3 | r=1 | n=1/3 | plan ready: boundary pinned; previous credits retained; disposition open; fresh executor resumes with DO, not started here | `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/boundary-planner-decision.md` (SHA-256 `0178cf697fcb434897a2275f20ceb05f5532f0d6bf94a72d2a73bd3b5f2a5417`)
+2026-12-16T17:24:37Z | DO | campaign=collection-open-feasible-3 | N=1 | Step=531-S3 | r=1 | n=1/3 | DO started (запись после первых правок и запуска unit build; время записи, не задним числом); проверены HEAD, branch, SHA статуса и PLAN; механизм manual | `531-S3` PLAN record
+2026-12-16T17:35:11Z | DO | campaign=collection-open-feasible-3 | N=1 | Step=531-S3 | r=1 | n=1/3 | frozen candidate; evidence checked for transport; independent CHECK pending, no verdict | `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/do-report.md`; `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/check-handoff-531s3.md`
+2026-12-16T17:42:09Z | CHECK evidence | campaign=collection-open-feasible-3 | N=1 | Step=531-S3 | r=1 | n=1/3 | evidence-only round 1, exit 0; frozen hashes unchanged; packet/read-back; previous packet/DO preserved; exact independent CHECK source requested | `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/regather-round1/observations.md`; `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/check-handoff-531s3.md`
+2026-12-16T17:50:43Z | CHECK evidence | campaign=collection-open-feasible-3 | N=1 | Step=531-S3 | r=1 | n=1/3 | four targeted actions round 1 each; auxiliary probe build/run exit 0; saved checks complete; CHECK pending, exact source requested | `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/targeted-r1/observations.md`; `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/check-handoff-531s3.md`
+2026-12-16T17:55:26Z | CHECK evidence | campaign=collection-open-feasible-3 | N=1 | Step=531-S3 | r=1 | n=1/3 | transport repair; normative blocks reloaded verbatim, candidate unchanged, readback exit 0 | `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/targeted-r1/contract-restore-readback.log`
+2026-12-16T18:00:34Z | ACT | campaign=collection-open-feasible-3 | N=1 | Step=531-S3 | r=1 | n=1/3 | accepted scope recorded; ACT opened; retrospective ready; no staging or commit and no whole-goal credit | `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/check-verdict-531s3-accepted.md`; `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/retrospective-handoff.md`
+2026-12-16T18:04:04Z | ACT | campaign=collection-open-feasible-3 | N=1 | Step=531-S3 | r=1 | n=1/3 | record completed; analytical lessons pinned and read back; S3 only accepted; #531 open | `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/retrospective-report.md`; `.pdca/collection-open-feasible-3/items/item-531/rv3/attempts/a1/act/commit-receipt.json`

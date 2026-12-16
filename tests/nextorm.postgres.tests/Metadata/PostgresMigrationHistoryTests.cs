@@ -502,6 +502,114 @@ public sealed class PostgresMigrationHistoryTests
         added.Snapshot.Should().Contain("\"Name\":\"memo\"");
     }
 
+    [Theory]
+    [InlineData("unmarked", "cannot remove or rename")]
+    [InlineData("missing", "refers to missing table 'previous_table' in schema 'public'")]
+    [InlineData("collision", "conflicts with another mapping")]
+    [InlineData("retained", "conflicts with another mapping")]
+    [InlineData("duplicate", "mapped to more than one new table")]
+    [InlineData("incompatible", "incompatible with changes to column mappings")]
+    public void Offline_table_rename_refuses_unsafe_transitions(string scenario, string diagnostic)
+    {
+        var options = new DataContextBuilder().UsePostgres();
+        var before = PostgresMigrationSchema.Project(typeof(PreviousTable), options);
+        var after = PostgresMigrationSchema.Project(typeof(CurrentTable), options);
+        MigrationTable[] previous = scenario switch
+        {
+            "missing" => [before with { Schema = "other" }],
+            "collision" => [before, after with { RenameFrom = null }],
+            _ => [before],
+        };
+        Type[] desired = scenario switch
+        {
+            "unmarked" => [typeof(UnmarkedTable)],
+            "retained" => [typeof(PreviousTable), typeof(CurrentTable)],
+            "duplicate" => [typeof(CurrentTable), typeof(OtherTarget)],
+            "incompatible" => [typeof(ExpandedTable)],
+            _ => [typeof(CurrentTable)],
+        };
+        var snapshot = PostgresMigrationForeignKeys.Snapshot(previous, []);
+        FluentActions.Invoking(() => PostgresMigrationDiff.Generate(options, snapshot, desired))
+            .Should().Throw<NotSupportedException>().WithMessage($"*{diagnostic}*");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Offline_table_hint_is_consumed_by_initial_or_rename_then_allows_next_change(bool rename)
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+            rename ? typeof(PreviousTable) : typeof(CurrentTable))!.Value;
+        initial.Version.Should().Be(1);
+        initial.Sql.Should().Contain(rename ? "CREATE TABLE \"public\".\"previous_table\"" : "CREATE TABLE \"public\".\"current_table\"")
+            .And.NotContain("RENAME TO");
+        Save(1, initial.Sql, initial.Snapshot);
+
+        if (rename)
+        {
+            var transition = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(CurrentTable))!.Value;
+            transition.Version.Should().Be(2);
+            transition.Sql.Should().Be("-- +goose Up\nALTER TABLE \"public\".\"previous_table\" RENAME TO \"current_table\";\n");
+            transition.Snapshot.Should().Contain("\"Table\":\"current_table\"").And.Contain("\"RenameFrom\":\"previous_table\"");
+            Save(2, transition.Sql, transition.Snapshot);
+        }
+        else
+        {
+            initial.Snapshot.Should().Contain("\"Table\":\"current_table\"").And.Contain("\"RenameFrom\":\"previous_table\"");
+        }
+
+        PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(CurrentTable)).Should().BeNull();
+        var addition = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(ExpandedTable))!.Value;
+        addition.Version.Should().Be(rename ? 3 : 2);
+        addition.Sql.Should().Be("-- +goose Up\nALTER TABLE \"public\".\"current_table\" ADD COLUMN \"note\" text;\n");
+        addition.Snapshot.Should().Contain("\"Name\":\"note\"");
+
+        void Save(int version, string sql, string snapshot)
+        {
+            File.WriteAllText(Path.Combine(history.Sql, $"{version}_change.sql"), sql);
+            File.WriteAllText(Path.Combine(history.Snapshots, $"{version}_change.snapshot.json"), snapshot);
+        }
+    }
+
+    [SqlTable("previous_table")]
+    public sealed class PreviousTable
+    {
+        [Column("id")]
+        public int Id { get; set; }
+    }
+
+    [SqlTable("current_table")]
+    public sealed class UnmarkedTable
+    {
+        [Column("id")]
+        public int Id { get; set; }
+    }
+
+    [SqlTable("current_table"), RenameFrom("previous_table")]
+    public sealed class CurrentTable
+    {
+        [Column("id")]
+        public int Id { get; set; }
+    }
+
+    [SqlTable("other_target"), RenameFrom("previous_table")]
+    public sealed class OtherTarget
+    {
+        [Column("id")]
+        public int Id { get; set; }
+    }
+
+    [SqlTable("current_table"), RenameFrom("previous_table")]
+    public sealed class ExpandedTable
+    {
+        [Column("id")]
+        public int Id { get; set; }
+        [Column("note")]
+        public string? Note { get; set; }
+    }
+
     [SqlTable("stock")]
     public sealed class Renamed
     {
