@@ -607,6 +607,104 @@ public sealed class ToNextOrmTests : EfCoreMetadataCleanup
         actual.Should().Equal(expected);
     }
 
+    // Depth-2+ correlation (#572 defect 572-A1A2-depth2-parent-rebinding-to-outer): references to
+    // the immediate parent row inside a nested subquery must bind to the parent source, not to the
+    // outermost row, even when every level reads the same entity type. Each case below returns
+    // different rows under the old outermost binding, so the EF comparison discriminates the fix.
+    [Fact]
+    public async Task TripleNestedAny_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedSixTracksAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id
+            && db.Tracks.Any(z => z.Id == y.Id + 1
+                && db.Tracks.Any(w => w.Id == z.Id + 1 && w.Plays > 30)))).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id
+            && db.Tracks.Any(z => z.Id == y.Id + 1
+                && db.Tracks.Any(w => w.Id == z.Id + 1 && w.Plays > 30)))).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().Equal(2L, 4L);
+    }
+
+    [Fact]
+    public async Task SkipLevelOuterReference_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedSixTracksAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id + 1
+            && db.Tracks.Any(z => z.Id == x.Id + 2 && z.Plays > y.Plays))).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks.Any(y => y.Id == x.Id + 1
+            && db.Tracks.Any(z => z.Id == x.Id + 2 && z.Plays > y.Plays))).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().Equal(1L, 2L, 4L);
+    }
+
+    [Fact]
+    public async Task NestedAnyInsideCountInOrdering_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedSixTracksAsync(db);
+
+        var expected = await db.Tracks
+            .OrderBy(x => db.Tracks.Count(y => y.Plays > x.Plays && db.Tracks.Any(z => z.Id == y.Id + 1)))
+            .ThenBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks
+            .OrderBy(x => db.Tracks.Count(y => y.Plays > x.Plays && db.Tracks.Any(z => z.Id == y.Id + 1)))
+            .ThenBy(x => x.Id).ToNextOrm(db).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().Equal(1L, 6L, 4L, 3L, 5L, 2L);
+    }
+
+    [Fact]
+    public async Task InnerOrderingSelectorParentReference_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedSixTracksAsync(db);
+
+        var expected = await db.Tracks.Where(x => db.Tracks
+            .OrderBy(y => db.Tracks.Count(z => z.Id == y.Id + 1))
+            .ThenBy(y => y.Id)
+            .Select(y => y.Id)
+            .First() == x.Id + 1).OrderBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks.Where(x => db.Tracks
+            .OrderBy(y => db.Tracks.Count(z => z.Id == y.Id + 1))
+            .ThenBy(y => y.Id)
+            .Select(y => y.Id)
+            .First() == x.Id + 1).ToNextOrm(db).OrderBy(x => x.Id).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().Equal(5L);
+    }
+
     [Fact]
     public async Task WhereAnyWithoutPredicate_ShouldMatchEfQuery()
     {
@@ -1490,6 +1588,21 @@ public sealed class ToNextOrmTests : EfCoreMetadataCleanup
             new TrackRow { Name = "alpha", Plays = 30 },
             new TrackRow { Name = "gamma", Plays = 40 },
             new TrackRow { Name = "beta", Plays = 20 });
+
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    // Six tracks with explicit ids 1..6 (insertion order also yields ids 1..6) for the depth-2+
+    // correlation cases: Plays by id are 50, 10, 30, 40, 20, 60.
+    private static async Task SeedSixTracksAsync(MusicContext db)
+    {
+        db.Tracks.AddRange(
+            new TrackRow { Id = 1, Name = "alpha", Plays = 50 },
+            new TrackRow { Id = 2, Name = "beta", Plays = 10 },
+            new TrackRow { Id = 3, Name = "alpha", Plays = 30 },
+            new TrackRow { Id = 4, Name = "gamma", Plays = 40 },
+            new TrackRow { Id = 5, Name = "beta", Plays = 20 },
+            new TrackRow { Id = 6, Name = "delta", Plays = 60 });
 
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }

@@ -789,7 +789,7 @@ internal static class SqlSourceRenderer
     /// </summary>
     internal static string MakeFrom(in SqlBuildContext ctx, FromExpression from, FromRenderOptions options, out string? alias)
     {
-        var (needAlias, entityType, hasJoins, tableHints, temporal, indexHints, indexHintKind, tablesInScopeHints, sourceParameter, globalLock) = options;
+        var (needAlias, entityType, hasJoins, tableHints, temporal, indexHints, indexHintKind, tablesInScopeHints, sourceParameter, globalLock, additionalSourceParameters) = options;
         alias = null;
 
         if (from.LinqSource is not null)
@@ -898,6 +898,8 @@ internal static class SqlSourceRenderer
                     else
                         ctx.ColumnsProvider.Add(entityType!, false, sourceParameter);
 
+                    BindAdditionalSourceParameters(in ctx, additionalSourceParameters);
+
                     alias = ctx.AliasProvider!.GetNextAlias(from);
                     sqlBuilder.Append(ctx.Dialect.MakeTableAlias(alias, ctx.KeywordCase));
                 }
@@ -977,6 +979,8 @@ internal static class SqlSourceRenderer
                 else
                     ctx.ColumnsProvider.Add(cmd, false);
 
+                BindAdditionalSourceParameters(in ctx, additionalSourceParameters);
+
                 var sqlBuilder = StringBuilderPool.Shared.Get();
                 try
                 {
@@ -992,6 +996,21 @@ internal static class SqlSourceRenderer
             }
         }
         return string.Empty;
+    }
+
+    /// <summary>
+    /// Binds every additional denoting parameter to the source entry <c>MakeFrom</c> just registered
+    /// for this <c>FROM</c> source, so alias resolution for those parameters binds by occurrence
+    /// identity instead of by CLR type (see <see cref="FromRenderOptions.AdditionalSourceParameters"/>).
+    /// A provider without occurrence bindings keeps its type-based resolution.
+    /// </summary>
+    private static void BindAdditionalSourceParameters(in SqlBuildContext ctx, IReadOnlyList<ParameterExpression>? parameters)
+    {
+        if (parameters is null || ctx.ColumnsProvider is not DefaultColumnsProvider provider)
+            return;
+
+        for (var i = 0; i < parameters.Count; i++)
+            provider.BindSourceParameter(parameters[i]);
     }
 
     /// <summary>
