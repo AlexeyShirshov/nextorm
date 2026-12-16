@@ -24,6 +24,8 @@ public class PostgresDialect : SqlDialectBase
 
     internal override bool SupportsBoundedDelete => true;
 
+    internal override bool UsesMappedSchemaForDefaultDelete => true;
+
     internal override bool SupportsWindowNullTreatment => _version is { Major: >= 19 };
     internal override bool SupportsTemporalRandom => _version is { Major: >= 19 };
     internal override bool SupportsTidAccessors => _version is { Major: >= 19 };

@@ -1249,6 +1249,8 @@ public abstract class SqlDialectBase : ISqlDialect
 
     internal virtual bool SupportsBoundedDelete => false;
 
+    internal virtual bool UsesMappedSchemaForDefaultDelete => false;
+
     /// <summary>Defaults to <c>false</c>; SQLite has no <c>TRUNCATE</c>, so it keeps the default and callers use <c>DELETE</c>.</summary>
     public virtual bool SupportsTruncate => false;
 
