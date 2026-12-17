@@ -2,8 +2,18 @@
 
 ## Campaign state
 
-- Current campaign state: open; Step 7 ACT closed at N=7/r=1/n=1/3. Accepted basis: Step 7 frozen, not committed; +17 net, paired 5/5.
-- Steps index addendum: Step 7 joined-query conditions independently accepted; +3 deduped once (8→5/profile). Retrospective recorded, ACT closed; authorized local commit pair pending.
+- **Authoritative final state for this invocation:** `Status: blocked`; `Campaign outcome: blocked / incomplete`; campaign ACT record `completed / closed` at `2026-12-17T15:32:26Z`, `N=8 r=1 n=1/3`. The earlier entries below labelled “Current” (including Step 7 boundary, Step 8 DO/ACT, and campaign retrospective pending) are historical, not live. Step 8 remains closed/not accepted, zero credit, CHECK not run; no Step 9. Accepted Step 7: +17 net, paired 5/5; issue #561 remains In progress.
+
+- **Current re-entry disposition:** `Status: blocked`; `Campaign outcome: blocked / incomplete`. Campaign ACT open solely for the independent parent retrospective. Step 8 remains CLOSED / not accepted at `N=8 r=1 n=1/3`, with `CHECK: not run — no candidate`, zero credit, and no Step 9 opened.
+
+- **Current: Step 8 ACT CLOSED** at `N=8 r=1 n=1/3`; outcome `blocked / not accepted` at Step 8 scope. No candidate, CHECK, credit, or commit. Accepted basis unchanged at 5 scoped keys/profile, +17 net. Issue #561 remains In progress.
+
+- **Step 8 continuation (current):** targeted design investigation and escalation complete at `N=8 r=1 n=1/3`; no compatible in-scope reduction established. DO incomplete; driver handoff for ACT, without candidate CHECK. Accepted Step 7 ledger unchanged.
+
+- **Current:** Step 8 open, `N=8 r=1 n=1/3`, autonomous / campaign-control; implementation blocked on an unproven metadata-preservation route. Accepted basis remains Step 7 (+17 net, paired 5/5). Whole-goal CHECK pending; issue #561 remains In progress.
+
+- Current campaign state: open; Step 7 ACT closed at N=7/r=1/n=1/3. Accepted basis: Step 7 product `3ada101ddcc731c0fc5edc202e4c48293c9af68b`, bookkeeping `5a86dc902feb9bea938e38bbc3874c076fc745b0`; +17 net, paired 5/5.
+- Steps index addendum: Step 7 joined-query conditions independently accepted; +3 deduped once (8→5/profile). Retrospective recorded, ACT closed; verified commit pair `3ada101ddcc731c0fc5edc202e4c48293c9af68b` / `5a86dc902feb9bea938e38bbc3874c076fc745b0`.
 - Accepted knowledge addendum: Step 7 metadata/typed delegate rewrites and scenario-specific limits are in its ACT record below; Step 5 risk boundaries unchanged.
 - Effort accounting addendum: Step 7 one implementation attempt, one completed qualifying both-profile Run-B series; failed launches and distinct evidence-only rounds retained, including executed MySQL round 2/2. No counter reset or extra attempt.
 - Defect disposition addendum: both Step 7 process keys remain confirmed historically, zero product fixes, accepted evidence closed current gaps; see Step 7 ACT record and linked defect history.
@@ -79,7 +89,16 @@ Accepted baseline (Step 1 CHECK recheck `accepted`, `.pdca/issue-561-joininto/rv
 
 ## Checkpoint
 
-- **Current (supersedes historical checkpoints below):** Step 7 ACT closed, N=7 r=1 n=1/3, accepted at step scope; +3 credited once, +17 net / paired 5/5. Retrospective pinned and ACT complete; digest-bound commit pair pending before boundary PLAN. No next step opened. Whole-goal CHECK pending; issue #561 In progress.
+- **Sole authoritative checkpoint — disposition: closed.** No live continuation or further dispatch for this invocation. All earlier checkpoint entries below, including those bearing “Current” labels or proposing boundary PLAN/retrospective routing, are historical. Re-entry requires separate authorization and the new evidence identified by `plan-s09-stop.md`.
+
+- **Current (single live continuation):** parent retrospective only. Boundary PLAN returned STOP; no Step 9, new product edits, or repeat publish. Handoff ready, not dispatched: `.pdca/issue-561-joininto/rv1/retrospective-handoff-campaign-reentry-r1.md` SHA-256 `29f096d525a17bfa48d5ee18ace829ed49549286181472ea148fbca9cd340c52`. Campaign ACT closure requires the original retrospective. Any later authorized re-entry requires new evidence justifying retention or a compatible in-scope mechanism.
+- **Historical Step 8 closure checkpoint (now resolved by boundary PLAN):** Step 8 ACT CLOSED; boundary PLAN on the accepted Step 7 basis (5/profile, +17 net) for the three keys outside Step 8 (`JoinedReturningProjection.ShapeColumns` 1 and retained factory/stitcher 2). Carry `IsAnonymousType` (2) as open/accounted, not justified for whole-goal acceptance. No next step opened. Historical retrospective handoff: `.pdca/issue-561-joininto/rv1/retrospective-handoff-s08-r1.md` SHA-256 `88056d5152a894a2e434c63c46cf29598a351b35f7e699189d3df5ad91a10dc1`.
+
+- **Historical DO continuation:** Step 8 DO incomplete at `N=8 r=1 n=1/3`. Full continuation report `.pdca/issue-561-joininto/rv1/attempts/s08-n1/s08-do-continuation.md`; full expert source `attempts/s08-n1/s08-escalation-result.md` under the evidence root. CHECK not run; both targeted keys remain open.
+
+- **Current (Step 8):** DO open, `N=8 r=1 n=1/3`; Step 7 ACT complete and digest-bound commit pair verified. Step 8 boundary PLAN: `.pdca/issue-561-joininto/rv1/plan-s08-step8.md` SHA-256 `262c90834b3a0c15f174d6eeb2ec8496847103b320d9498bb8f58bc8603847da`. DO report: `.pdca/issue-561-joininto/rv1/attempts/s08-n1/s08-do-report.md`. No frozen candidate; CHECK not run. Resume on the same Step 8 coordinate with a compatible metadata-preservation route; no new credit, verdict, or commit.
+
+- **Current (supersedes historical checkpoints below):** Step 7 ACT closed, N=7 r=1 n=1/3, accepted at step scope; +3 credited once, +17 net / paired 5/5. Retrospective pinned and ACT complete; digest-bound commit pair verified. Next: boundary PLAN for the remaining five scoped keys on the +17 net / 5 per profile ledger. No next step opened. Whole-goal CHECK pending; issue #561 In progress.
 - Historical Step 7 DO checkpoint: open, Step 7 DO, `N=7 r=1 n=1/3`. Step 6 ACT completed/accepted; verified `issue-561-aot-joininto-m2m` at bookkeeping `cd40e4813b320b03d6a42cbba53d82be85d4962d`, parent product `6e84c9577915ea2572a25e3f428d8a07dd8dc088`, with only the unstaged Step 6 post-commit status update before opening. Accepted basis remains +14 net; paired 8/8. Step 7 implemented/frozen, proof partial; candidate handoff prepared, CHECK and ACT not run. Driver continuation: complete outstanding behaviour and applicable performance/compatibility evidence on the same freeze. Whole-goal CHECK pending.
 - disposition: closed (campaign ACT COMPLETE/CLOSED 2026-12-17; terminal outcome `blocked / incomplete`, not met/done; no continuation; no further dispatch; resume only on a genuine new fact permitting a lawful transition or substantive revision without weakening A1–A4 — implementation change alone insufficient; issue #561 In progress)
 - last boundary: Step 5 OPENED 2026-12-16 (N=5 r=1 n=1/3) per planner boundary brief pinned verbatim at `.pdca/issue-561-joininto/rv1/plan-s05-step5.md`; Step 4 ACT CLOSED + commit pair preserved (accepted at Step 4 scope, pinned verdict `attempts/s04-n1/check-s04-accepted.md` sha256 62352CEF…; retrospective recorded; product `e99eae64` + bookkeeping `285e51b5`; 12 retained scoped keys/profile campaign remainder); Step 3/2/1 ACT CLOSED preserved; Step 5 DO started on accepted 12-key basis; DO candidate packet complete frozen CC569E498C2B030DDC5DC0E30E2CF13855D0C313D14639ED1215B9D6531BFAD0 / gitdiff F0A4B80EDDB5A456397B017D1B231116E3F0E608CAEFF97A4113E97A34DFC10B on 285e51b5 (publish/tests/live complete before continuation; continuation adds parity rg2 ok=True + perf acceptance 1.1900 vs 1.1910 + observations ok=True + receipts/DO report + CHECK handoff ready sha256 A6C93E6425475FD9116BBF78792FE9B553F986AC8A1805BE81CBF6A1E9933FBA, not dispatched by DO); failed probe iterations (initial fixture, rg1 overload misuse) and failed initial sqlite/postgres live runs preserved with Notices; incoming CHECK round 1 not accepted evidence-only (report pinned check-incoming-report-s05-rg1.md sha256 F79CDCDD…; S5-L/S5-P unverified); evidence-only round 1/2 five actions complete (four S5-L-jit-entry-* ok=True, S5-P-inmem-composite-key-cost ok=True); process defects D561-s05-final-child-receipt-accuracy + D561-s05-watchdog-receipt-accuracy appended to D561 spec; receipt corrections append-only; recheck handoff ready sha256 A6851101… (not dispatched by DO); incoming CHECK recheck not accepted — Step 5 candidate (finding S5-P-inmem-composite-cost-regression confirmed); corrective DO n=2/3 opened 2026-12-16 (outgoing n=1/3 preserved), diagnosis/fix/re-freeze 9EEA2F94…/936ECD5D…/qualified publish +3 preserved/tests/live/parity/JIT-entry/perf acceptance/benchmark after −1.86%/−0.05% vs before +86.01%/+84.85%/observations complete; recheck handoff ready sha256 543490F7… (not dispatched by DO); incoming CHECK recheck not accepted evidence-only re-gather (complete report pinned check-incoming-report-s05-n2-recheck.md sha256 D82CE479…; S5-L-n2-arity-paths + S5-P-n2-wide-fallback-cost + S5-P-n2-regression-red-green unverified; prior S5-P-inmem-composite-cost-regression refuted; D561-check-report-truncation second occurrence appended); evidence-only round 1/2 complete (arity 3/4/5 inmem/sqlite JIT+Native 6 actions ok=True; wide fallback cost +61.31%/+7.00% descriptive; red/green before rc1 corrected rc0; observations/receipts written; recheck handoff ready sha256 75E1E32C…, not dispatched by DO); counters N=5 r=1 n=2/3; Step 4 OPENED record preserved: Step 4 OPENED 2026-12-16 (N=4 r=1 n=1/3) per planner boundary brief pinned verbatim at `.pdca/issue-561-joininto/rv1/plan-s04-step4.md`; Step 3 ACT CLOSED + commit pair preserved (accepted at Step 3 scope, pinned verdict `attempts/s03-n1/check-s03-accepted.md` sha256 031BDD2E…; retrospective recorded; product `c75d5183` + bookkeeping `6071e673`; 15 retained scoped keys/profile campaign remainder); Step 2 ACT CLOSED preserved; Step 1 ACT CLOSED preserved; Step 4 DO started on accepted 15-key basis; DO candidate packet complete on frozen 285EB420…/24976B9F… (publish/tests/live/parity/perf/observations complete; CHECK handoff ready sha256 AFEDD018…, not dispatched by DO); incoming CHECK not accepted Step 4 only evidence-only (S4-M/S4-R/S4-C met; S4-L/S4-P unverified; no product defect); evidence-only round 1/2 actions complete (tail callsite parity, multidecl discriminating, in-memory M2M cost), recheck handoff ready sha256 D5580342… (not dispatched by DO); round 2/2 S4-L-multidecl-discriminating cold-process JIT callsite observation complete (allowance exhausted); process defects D561-parity-multiscenario-warmup + D561-m2m-bench-receipt-accuracy recorded in D561 spec/status; CHECK accepted at Step 4 scope (check-s04-accepted.md sha256 62352CEF…; +3 deduped credit; scoped 15→12/profile; 12 retained scoped keys/profile campaign remainder; retrospective recorded 2026-12-16; ACT CLOSED; complete round-1 recheck preserved append-only check-incoming-report-s04-rg1-complete.md sha256 A85A598B…, excerpts unchanged sha A7AFB0CF…); commit pair e99eae64/285e51b5 recorded; single live continuation = boundary PLAN for Step 5 on accepted basis (12 scoped keys/profile); Step 5 corrective n=3/3 DO packet complete on final n=3b freeze F8D580DB…/77066D7C… on 285e51b5: wide finding fix applied 1, qualified publish +3 preserved, builds/tests/live/parity/arity/JIT-entry/benchmarks/red-green/perf acceptance/observations complete; CHECK recheck handoff ready sha256 ADC40B90… (not dispatched by DO); counters N=5 r=1 n=3/3; Step 5 n=3b evidence-only round 1/2 complete after incoming CHECK recheck not accepted evidence-only: four actions ok=True (arity 6/7/8/9 x8, coretests-bind, wide-red-green, nine-key-cost); D561 process records + append-only receipt corrections; recheck handoff ready sha256 0F981C5C… (not dispatched by DO); counters unchanged N=5 r=1 n=3/3; Step 5 n=3b evidence-only round 2/2 complete: `S5-P-n3b-wide-red-green` equivalence route ok=True and `S5-P-n3b-nine-key-cost` exact-fixture path binding + candidate-first order control ok=True; recheck handoff ready sha256 5A54B1DA… (not dispatched by DO); counters unchanged N=5 r=1 n=3/3; mandatory escalation review running separately per DRIVER dispatch, no outcome decided here; Step 5 evidence-only action `S5-P-n3b-recorded-wide-logs-oracle` round 1/2 complete ok=True (recorded-receipts noise-aware comparator RED exit 1 on actual n=2 canonical/reversed receipts and GREEN exit 0 on n=3b receipts; underlying benchmark exits all 0); recheck handoff ready sha256 506D2672… (not dispatched by DO); counters unchanged N=5 r=1 n=3/3; expert review advisory, no fourth product attempt/r2/commit/ACT; Step 5 final CHECK `not accepted — CHECK → ACT, STOP/incomplete` at Step 5 scope (complete verdict `attempts/s05-n1/check-s05-stop.md` sha256 563A164BB0ECBAF3884FAD3FC56522F2F6D8287042C9FDA7FE8B0E2CE0BB238C; rejected n=3b candidate +3 not credited/committed; accepted Step 4 basis retained product e99eae64/bookkeeping 285e51b5/12 scoped keys/profile; 3 targeted JoinIntoSpecHelpers keys unresolved; 9 other retained keys/profile campaign remainder); ACT outcome recorded, retrospective handoff prepared `retrospective-handoff-s05-r1.md`, ACT remains open pending retrospective; no product commit/push/merge/rebase; issue #561 In progress; Step 5 ACT CLOSED 2026-12-16 with outcome not accepted; STOP/incomplete at Step 5 scope (retrospective recorded verbatim in Step 5 Lessons learned from `retrospective-s05-r1.md` sha256 65F52F0AA627D859A80DE71A569094FDC0CA8A7A839361670F3DEF61134CB561, completion signal "Step 5 retrospective complete."); no product commit; rejected candidate +3 not credited; accepted Step 4 basis retained; 3 targeted JoinIntoSpecHelpers keys unresolved; status/D561/rejected-candidate changes uncommitted; no push/merge/rebase; issue #561 In progress; CAMPAIGN STOP 2026-12-16 (planner boundary decision pinned verbatim at `.pdca/issue-561-joininto/rv1/plan-s05-stop.md` sha256 D88DE989FB1E24F71209C90CE760C84BB668FA9564BD6C9D9631AAFCEFAF907C): `STOP: blocked / incomplete`; Step 6 not opened; no r=2/n reset/N=6; Step 5 closed not accepted (final verdict `attempts/s05-n1/check-s05-stop.md` sha256 563A164BB0ECBAF3884FAD3FC56522F2F6D8287042C9FDA7FE8B0E2CE0BB238C); accepted basis retained Step 4 product e99eae64 + bookkeeping 285e51b5 + 12 scoped keys/profile (3 `accounted-open` + 9 not addressed); whole-goal A1–A4 unmet/unverified; campaign Status blocked; Campaign outcome blocked/incomplete; no product commit/push/merge/rebase; issue #561 In progress; campaign retrospective handoff prepared sha256 B6164B3F5C5D9E2F7CDAF5FB998ABFC96AA309CCFE3CCAFEE0D8C5B37C68B022.; CAMPAIGN ACT COMPLETE/CLOSED 2026-12-17 (campaign retrospective recorded verbatim in campaign `## Lessons learned` from `.pdca/issue-561-joininto/rv1/retrospective-campaign-r1.md` sha256 9DF754D33FBA796039EC571632BC5CE2775E4DFCBD2C3F94D88C0D876D4E6146; completion signal "Campaign retrospective complete."; baseline and Step 4 stale `retrospective pending` wording corrected append-only with original lines preserved; campaign `## Lessons learned` completed; Status `blocked`; Campaign outcome `blocked / incomplete`; Checkpoint disposition `closed`; no further dispatch; no commits; HEAD 285e51b5; issue #561 In progress)
@@ -272,6 +291,49 @@ Post-commit Git state: bookkeeping `cd40e4813b320b03d6a42cbba53d82be85d4962d` (`
 
 See the shared log, N=6.
 
+### Step 8 — `EntityBuilder.IsAnonymousType`
+
+- Current state: open · DO · `N=8 r=1 n=1/3` · autonomous / campaign-control · incremental · pdca-dotnet + nextorm-pdca.
+- Original task: бери следующую задачу 561
+- PLAN r1 (complete boundary report, S8-M/R/L/C/P): `.pdca/issue-561-joininto/rv1/plan-s08-step8.md`. Entry PLAN with A1–A4: `.pdca/issue-561-joininto/rv1/plan-r1.md`. Approval: not applicable, autonomous mode.
+- DO result: blocked, classification compatibility unresolved. Complete report `.pdca/issue-561-joininto/rv1/attempts/s08-n1/s08-do-report.md`. CHECK not run: no candidate. ACT and retrospective not reached. Prior defect history preserved; no new confirmed defect.
+- Git: prior product `3ada101ddcc731c0fc5edc202e4c48293c9af68b`, HEAD `5a86dc902feb9bea938e38bbc3874c076fc745b0`; status tracked and unstaged. No product changes, staging, or commit.
+- Continuation DO result: incomplete after targeted design investigation and expert conclusion. Complete report `.pdca/issue-561-joininto/rv1/attempts/s08-n1/s08-do-continuation.md`. No corrective edits, no defect recurrence, no CHECK or ACT yet.
+
+#### CHECK record
+
+CHECK: not run — DO could not produce a candidate within the authorized surface. No verdict or criterion matrix reconstructed.
+
+#### ACT record
+
+- Record: completed; **Step 8 ACT CLOSED**; outcome: **blocked / not accepted** at Step 8 scope (`N=8 r=1 n=1/3`). Zero credit. Both `IsAnonymousType` keys remain open; the accepted Step 7 ledger is unchanged (5/profile, +17 net).
+- Cause: no trim-safe, behavior-preserving reduction was established within scope. Annotation flow relocated the warning to `Expression.Type.get` (IL2072). Lookalikes with the same name pattern, compiler-generated attribute and expression shape produced opposite results under the existing constructor/property-count check. No equivalent classification contract was found.
+- Evidence under `.pdca/issue-561-joininto/rv1/attempts/s08-n1/`: `s08-design-probe.log`, complete DO report `s08-do-continuation.md`, and complete expert conclusion `s08-escalation-result.md` (advisory, not a CHECK verdict or waiver). S8-M result not delivered; S8-R/L/C/P unverified. Whole-goal acceptance pending. Issue #561 remains In progress.
+
+#### Lessons learned
+
+Exact retrospective source: `.pdca/issue-561-joininto/rv1/attempts/s08-n1/retrospective-s08-r1.md` SHA-256 `8226a5479e64ca255c39ffa6a12e7b07dcc309c3bd1ed0fcd01e62a77be7fded`.
+
+```markdown
+## Step 8 retrospective
+
+Scope: `EntityBuilder.IsAnonymousType`, N=8 r=1 n=1/3.
+
+1. **Metadata flow.** The focused analyzer probe identified where annotation propagation stopped: the return of `Expression.Type.get` did not carry the required constructor and property metadata guarantee, producing IL2072. No complete preservation mechanism was established for the admitted expression inputs. **Next time**, trace the actual operand types and their metadata guarantees before relying on annotation propagation.
+2. **Behavioral equivalence.** Discriminating lookalikes with the same superficial markers and expression shapes produced opposite legacy classification results. This worked as a counterexample to the proposed shortcuts; it did not establish product or NativeAOT parity. **Next time**, design controls that vary the reflected constructor/property facts while holding superficial markers constant, including non-`New` expressions.
+3. **Evidence and accounting.** The continuation preserved the scoped investigation and advisory separately from a product result: no candidate or warning-removal credit was claimed, and the two targeted keys remain open. **Next time**, retain that distinction between an unestablished mechanism, an advisory conclusion and a demonstrated result.
+
+**Limits:** CHECK was not run because there was no candidate. The six-case probe was isolated JIT/analyzer evidence, not a product build, NativeAOT parity, live test or performance result. The advisory is a scoped conclusion, not a universal impossibility proof; its independent scout verification was blocked by the subagent-depth limit. No new verification was performed.
+
+**Completion signal:** Step 8 retrospective complete.
+```
+
+**Append-only source correction:** `.pdca/issue-561-joininto/rv1/attempts/s08-n1/retrospective-s08-r1.md` was an incomplete relay (missing the evidence-root statement and three evidence-pointer lines). It remains untouched. Complete Step 8 retrospective: `.pdca/issue-561-joininto/rv1/attempts/s08-n1/retrospective-s08-r1-complete.md` SHA-256 `baad4a4df4fa8ffc88d6f79b024cd1aebd8bafdb97e15458ffe614ec76d9dccc`. No change to Step 8 outcome.
+
+#### Git state
+
+No commit: no accepted Step 8 product. No product/test edits or staging. Status tracked, modified and unstaged; retrospective evidence local.
+
 ### Step 7 — joined-query conditions
 
 - Current state: open · DO · N=7 r=1 n=1/3 · autonomous / campaign-control · incremental · pdca-dotnet + nextorm-pdca.
@@ -331,6 +393,10 @@ Exact retrospective: `.pdca/issue-561-joininto/rv1/attempts/s07-n1/retrospective
 **Limits:** These lessons concern the recorded Step 7 candidate and scenarios. Five scoped keys per profile remain open; whole-goal CHECK was not run. The MySQL historical failure and one depth-2 timing outlier remain unexplained; cost at 10+ components remains unmeasured. No new verification was performed.
 
 **Completion signal:** Step 7 retrospective complete.
+
+#### Git state — post-commit
+
+- Pre-commit HEAD `cd40e4813b320b03d6a42cbba53d82be85d4962d` → product `3ada101ddcc731c0fc5edc202e4c48293c9af68b` → bookkeeping `5a86dc902feb9bea938e38bbc3874c076fc745b0`. Product: `src/nextorm.core/Builders/Entity/EntityBuilder.cs` only; bookkeeping: `.pdca/status/issue-561-aot-joininto-m2m.md` and `docs/specs/design/D561-pdca-process-defects.md` only. Frozen/staged/committed tracked diff SHA-256 `a6c42f96704f0017bca6b86478d7b8faefc36525ff19ab85f10b461a7a312044`; combined SHA-256 `c26c6cac63362675313cccdb8b1078298956507d174a1814ac431801b2dd05fb` verified against frozen raw source and LF-normalized index blob. Receipt `.pdca/issue-561-joininto/rv1/attempts/s07-n1/s07-act-commit-verify.log`. Post-commit status update intentionally unstaged/uncommitted.
 
 ### Step 1 — current-state baseline (both profiles, no product change)
 
@@ -814,6 +880,32 @@ Points to campaign `## Progress log` (cycle N=5, Step 5, r1, n=3/3; n=1/3, n=2/3
 
 ## Campaign outcome
 
+- **Closure addendum:** campaign re-entry ACT completed/closed at `2026-12-17T15:32:26Z`; prior “ACT open” and retrospective-pending entries are historical. Outcome remains `blocked / incomplete`. Whole-goal CHECK not run; no credits, product/test edits or commits from finalization. See `## Lessons learned` and the final Progress log event.
+
+### Current re-entry outcome — blocked / incomplete (ACT open)
+
+- Complete original STOP decision: `.pdca/issue-561-joininto/rv1/plan-s09-stop.md` SHA-256 `55c4f66a5a8c474cde2f1e85def7dfb25eabbfcd120117cbb91f7671eaab6b6a`. This filename denotes the boundary, not a new step. Step 8 is CLOSED / not accepted, with no candidate CHECK, zero credit, and no accepted knowledge increment that would open Step 9.
+- Accepted basis: Step 7 product `3ada101ddcc731c0fc5edc202e4c48293c9af68b`, bookkeeping HEAD `5a86dc902feb9bea938e38bbc3874c076fc745b0`; +17 net, 5 scoped full-key v3 keys/profile, paired 5/5. Whole-goal baseline remains `72cbc948`, 24/profile. Exact values for both profiles are preserved in `.pdca/issue-561-joininto/rv1/attempts/s07-n1/s07-accepted-residual-fullkeys.json` SHA-256 `cff375909130cefed5fb98fd16d8f20a9f59ca7864629b612a0f6a50a4b5b4b5`.
+
+| Accepted ledger entry | Current disposition |
+|---|---|
+| IL2070 `IsAnonymousType` / `GetConstructors()` | **Blocked / accounted-open**: no preservation guarantee for all public constructors of the actual expression type; an expression's selected constructor does not establish the first-public-constructor predicate. `attempts/s08-n1/s08-design-probe.log`, `attempts/s08-n1/s08-escalation-result.md`. |
+| IL2070 `IsAnonymousType` / `GetProperties()` | **Blocked / accounted-open**: no preservation guarantee for the full public property count; identical superficial type and expression markers did not preserve classification. Same probe and advisory; annotation flow relocates the obligation to `Expression.Type.get` (IL2072). |
+| IL2070 `JoinedReturningProjection.ShapeColumns` | Open, not addressed in Step 8; no independent retention justification. |
+| IL3050 `JoinIntoProjectionFactory.Create` | Retained and open; prior step acceptance does not justify retention under A2. |
+| IL2070 `JoinIntoStitcher.ResolveItemPropertyNumber` | Retained and open; prior step acceptance does not justify retention under A2. |
+
+`Accounted-open` records a gap, not justified retention. Evidence paths above are relative to `.pdca/issue-561-joininto/rv1/`. The scoped blocker does not establish that all trim-safe solutions are impossible or that the three other keys are unfixable.
+
+| Whole-goal criterion | State and evidence still required |
+|---|---|
+| A1 | Not verified at whole-goal scope: reconcile `72cbc948 → final accepted snapshot` using comparable SQLite and server NativeAOT full keys, including all Nextorm-owned debits and separate third-party/consumer inventories. Step-credit sum is not reconciliation. |
+| A2 | Not met: five open keys need independent, per-key evidence of justified retention or removal; zero unexplained, no suppression-only. |
+| A3 | Not verified at whole-goal scope: published NativeAOT/JIT parity on live data with outcome, reached path and artifact binding, plus affected unit/live receipts applicable to the final snapshot. |
+| A4 and applicable requirements | Not verified at whole-goal scope: public API compatibility, no weakened baseline tests, applicable clean build and cached-path performance proof. S5-RA is limited to the measured nine-component n3b cost; no extension to 10+. |
+
+Whole-goal CHECK did not run; `done / met` not established. Git: no new product or bookkeeping commit for this disposition; no push, merge, or rebase. Issue #561 remains In progress.
+
 Finalized 2026-12-16: **`blocked / incomplete`** (not met, not done). Campaign terminal STOP reached after Step 5 closed not accepted / STOP/incomplete at N=5 r=1 n=3/3 and the planner boundary decision pinned verbatim at `.pdca/issue-561-joininto/rv1/plan-s05-stop.md` sha256 `D88DE989FB1E24F71209C90CE760C84BB668FA9564BD6C9D9631AAFCEFAF907C`.
 
 **Cause.** Step 5 final CHECK (`attempts/s05-n1/check-s05-stop.md` sha256 `563A164BB0ECBAF3884FAD3FC56522F2F6D8287042C9FDA7FE8B0E2CE0BB238C`) confirmed a material nine-component in-memory relationship-query cost regression on the rejected candidate (`F8D580DB…`/`77066D7C…` on `285e51b5`); attempt limit N=5 r=1 n=3/3 exhausted; mandatory escalation completed (expert alternative design remaining unproven advice); no fourth product attempt, no r=2, no n reset, no N=6, and Step 6 not opened. This is STOP at the acceptance boundary / exhausted permitted path of this step, not a finding that #561 is technically infeasible. Resume requires a genuine new fact permitting a lawful transition or substantive revision without weakening A1–A4; a change of implementation alone is insufficient.
@@ -852,6 +944,8 @@ Final ACT records **`blocked / incomplete`**, not `done / met`; no new product c
 
 ## Lessons learned
 
+Re-entry retrospective pending; no new analysis recorded. Campaign ACT remains open. See current Checkpoint for the parent-only handoff. Prior retrospective preserved below.
+
 Retrospective recorded verbatim (source `.pdca/issue-561-joininto/rv1/retrospective-campaign-r1.md` sha256 `9DF754D33FBA796039EC571632BC5CE2775E4DFCBD2C3F94D88C0D876D4E6146`; completion signal: "Campaign retrospective complete."). Analysis verbatim:
 
 ## Campaign retrospective
@@ -867,6 +961,27 @@ The parent record preserves the campaign basis, counters and evidence-only actio
 **Limits:** This analysis concerns parent orchestration, not child results. Whole-goal CHECK was **not run** and was not reconstructed. Per-step DO reports were not separately reviewed for this parent report. Direct reading of the referenced D561 process-spec file was denied; the findings above rely on the supplied handoff and status record. No new verification was performed.
 
 **Completion signal:** Campaign retrospective complete.
+
+Re-entry retrospective recorded after the prior entry. The earlier pending notice is historical. Exact source: `.pdca/issue-561-joininto/rv1/retrospective-campaign-reentry-r1.md` SHA-256 `a3e4beee1168f8f3edf617c0a0cf357559312380b5eb78f65b5060ea56db33c7`. Closure event: final `## Progress log` row at `2026-12-17T15:32:26Z` (`re-entry invocation ACT complete/closed`).
+
+```markdown
+## Campaign re-entry retrospective
+
+Closure reference: `.pdca/issue-561-joininto/rv1/plan-s09-stop.md`. This analysis concerns the campaign’s orchestration, not the child results.
+
+1. **Report fidelity.** The Step 8 retrospective returned in the preceding dialogue included an evidence-root statement and three per-lesson evidence-pointer lines. The persisted source referenced by the status omits them, although Step 8 ACT was recorded closed. This loses traceability; where the omission occurred and whether it affected the outcome are unknown. Earlier in re-entry, an r2 CHECK forward also lost its evidence-root statement and heading; a complete re-emission was subsequently preserved. **Next time:** forward and retain the complete raw report, including evidence pointers, or reference an exact complete artifact.
+   Evidence: prior Step 8 retrospective in this dialogue; `.pdca/issue-561-joininto/rv1/attempts/s08-n1/retrospective-s08-r1.md:1–11`; `.pdca/status/issue-561-aot-joininto-m2m.md:130,303–311,1175–1176`.
+
+2. **Step-boundary framing.** The Step 8 closure checkpoint framed the next boundary PLAN around three outside keys. The subsequent boundary decision recorded that a new step required an accepted increment and returned STOP. The earlier wording risked implying a next package was available; no premature Step 9 or counter reset is evidenced. **Next time:** present the predecessor’s disposition and leave the boundary decision neutral rather than preselecting a package.
+   Evidence: `.pdca/status/issue-561-aot-joininto-m2m.md:90–93`; `.pdca/issue-561-joininto/rv1/plan-s09-stop.md:1–5`.
+
+3. **Current-state bookkeeping.** This invocation again left competing entries labelled “Current”: the latest checkpoint says parent retrospective only, while older entries still describe Step 8 DO or the Step 7 boundary as current. The latest entry identifies the intended state, but the conflicting labels could confuse a continuation; no resulting misrouting is established. **Next time:** identify one live checkpoint and explicitly mark superseded state descriptions historical while preserving their records.
+   Evidence: `.pdca/status/issue-561-aot-joininto-m2m.md:5–11,88–97,290–305`.
+
+**Limits:** The referenced process-spec read was denied; these findings rely on the accessible status, persisted reports and observed dialogue. Step 8 candidate CHECK and whole-goal CHECK were not run. No new verification was performed, and the cause of the report omissions remains unverified.
+
+**Completion signal:** Campaign re-entry retrospective complete.
+```
 
 ## Progress log
 
@@ -1080,3 +1195,29 @@ The parent record preserves the campaign basis, counters and evidence-only actio
 2026-12-17 | DO | N=7 Step=7 r=1 n=1/3 | MySQL round 2/2 executed; authenticated parity and exact owned cleanup recorded; historical failure cause unverified; recheck packet ready | .pdca/issue-561-joininto/rv1/attempts/s07-n1/do-mysql-r2.md
 2026-12-17T14:50:05Z | ACT | N=7 Step=7 r=1 n=1/3 | Step 7 accepted, +3 credited once; ACT OPEN, retrospective ready and not dispatched | F:/sources/nextorm-561/.pdca/issue-561-joininto/rv1/attempts/s07-n1/check-s07-accepted.md SHA-256 1f9577c2d4673a33b1a926ab316a680ba0c3ce1ee8016af8e8e44c58aae1914f
 2026-12-17T14:54:41Z | ACT | N=7 Step=7 r=1 n=1/3 | ACT CLOSED, retrospective pinned verbatim; +3 already credited once | .pdca/issue-561-joininto/rv1/attempts/s07-n1/retrospective-s07-r1.md SHA-256 9db0abf2b4e4068a60151b50594b4a3993a481f21d1484975df16352ff19d860
+2026-12-17T14:54:41Z | ACT | N=7 Step=7 r=1 n=1/3 | product `3ada101ddcc731c0fc5edc202e4c48293c9af68b` and bookkeeping `5a86dc902feb9bea938e38bbc3874c076fc745b0` verified; resume boundary PLAN for five scoped keys/profile; post-commit status unstaged
+2026-12-17T15:04:15Z | PLAN | N=8 Step=8 r=1 n=1/3 | plan ready | .pdca/issue-561-joininto/rv1/plan-s08-step8.md
+2026-12-17T15:04:15Z | DO | N=8 Step=8 r=1 n=1/3 | DO started on accepted Step 7 basis | .pdca/issue-561-joininto/rv1/attempts/s07-n1/s07-act-commit-verify.log
+2026-12-17T15:04:15Z | DO | N=8 Step=8 r=1 n=1/3 | classification design unresolved; no product edit; CHECK not run | .pdca/issue-561-joininto/rv1/attempts/s08-n1/s08-do-report.md
+2026-12-17T15:10:24Z | DO | N=8 Step=8 r=1 n=1/3 | targeted investigation; isolated probe exit 0, six rows; exact annotation source fails IL2072 | .pdca/issue-561-joininto/rv1/attempts/s08-n1/s08-design-investigation.md
+unknown | DO | N=8 Step=8 r=1 n=1/3 | escalation conclusion preserved; no in-scope reduction established; no edit or credit; handoff to driver for ACT | .pdca/issue-561-joininto/rv1/attempts/s08-n1/s08-escalation-result.md
+2026-12-17T15:14:14Z | ACT | N=8 Step=8 r=1 n=1/3 | DO → ACT; blocked / not accepted at Step 8 scope, CHECK not run, ACT open, retrospective handoff ready | .pdca/issue-561-joininto/rv1/retrospective-handoff-s08-r1.md
+2026-12-17T15:20:06Z | ACT | N=8 Step=8 r=1 n=1/3 | ACT CLOSED; retrospective pinned verbatim; blocked / not accepted, zero credit, no commit | .pdca/issue-561-joininto/rv1/attempts/s08-n1/retrospective-s08-r1.md
+2026-12-17T15:24:04Z | ACT | N=8 Step=8 r=1 n=1/3 | campaign re-entry STOP recorded: blocked / incomplete; no new step or CHECK; parent retrospective ready, ACT open | .pdca/issue-561-joininto/rv1/plan-s09-stop.md; .pdca/issue-561-joininto/rv1/retrospective-handoff-campaign-reentry-r1.md
+2026-12-17T15:32:26Z | ACT | N=8 Step=8 r=1 n=1/3 | re-entry invocation ACT complete/closed; Status: blocked; Campaign outcome: blocked / incomplete; Checkpoint disposition closed; no commit | .pdca/issue-561-joininto/rv1/retrospective-campaign-reentry-r1.md
+unknown | Follow-on link | FO1 r=1 n=1/3 | Separate authorized ShapeColumns follow-on; not Step 9; historical ACT and STOP unchanged | `.pdca/status/issue-561-follow-on-fo1.md`, `.pdca/issue-561-joininto/rv1/plan-fo1-step1.md`
+unknown | Follow-on ACT | FO1 r=1 n=1/3 | FO1 ACT closed: blocked / not accepted, zero credit, CHECK not run. PLAN owns the separate boundary decision on the factory/stitcher residuals; no successor packet opened. Historical ACT and STOP unchanged. | `.pdca/status/issue-561-follow-on-fo1.md#act-record`, `.pdca/issue-561-joininto/rv1/attempts/fo1-n1/retrospective.md`
+unknown | Follow-on link | FO2 N=1 r=1 n=1/3 | Separate factory/stitcher follow-on authorized by boundary PLAN, not FO1 continuation or Step 9; historical dispositions unchanged | `.pdca/status/issue-561-follow-on-fo2.md`, `.pdca/status/issue-561-follow-on-fo1.md#act-record`
+
+### Follow-on FO2 acceptance addendum (append-only, 2026-12-17T19:03:31Z)
+
+FO2 N=1/r=1/n=1/3 accepted at follow-on scope by independent CHECK on the unchanged candidate (combined `7f724bdceb2628e7319ef4eb5da1dec472ea10f7d98ebfa8d3a603a3c4801a51`, tracked diff `c9272abc34259b11ad597d17eea4f888ec69a6ab28715c0be70e4c5059c7742a`, HEAD `5a86dc902feb9bea938e38bbc3874c076fc745b0`); verdict `.pdca/issue-561-joininto/rv1/attempts/fo2-n1/check-fo2-r1-accepted.md` SHA-256 `d9e6c3356279e2f7d7ec84f94e74543d268abc958f004b4ab61029131e86ec96`; FO2-M/R/L/C/P all met. Credited **+1 once** (both profiles 5→4 scoped full keys/profile, deduplicated net +1); campaign cumulative ledger **+18 net**. Remaining scoped keys/profile: **4**, accounted-open and not justified: `IsAnonymousType` (2), `JoinedReturningProjection.ShapeColumns` (1), `JoinIntoProjectionFactory.Create` IL3050 (1). FO2 ACT remains open pending retrospective (`retrospective-handoff-fo2-r1.md`); no product or bookkeeping commit yet; historical campaign/STOP, Step 8 and FO1 dispositions unchanged; issue #561 In progress. Process defects recorded in `docs/specs/design/D561-pdca-process-defects.md`: `D561-fo2-server-shared-lock-missing` (current proof gap closed by compliant locked lane) and `D561-fo2-cold-output-buffered` (confirmed non-product).
+
+unknown | Follow-on ACT | FO2 N=1 r=1 n=1/3 | FO2 CHECK accepted at follow-on scope; +1 credited once, campaign cumulative +18 net, 4 scoped keys/profile remain open/accounted-open; FO2 ACT open pending retrospective; no commit yet | `.pdca/status/issue-561-follow-on-fo2.md`, `.pdca/issue-561-joininto/rv1/attempts/fo2-n1/check-fo2-r1-accepted.md`, `.pdca/issue-561-joininto/rv1/retrospective-handoff-fo2-r1.md`
+
+
+### Follow-on FO2 ACT closure addendum (append-only, 2026-12-17T19:07:46Z)
+
+FO2 ACT CLOSED at 2026-12-17T19:07:46Z: accepted at follow-on scope; retrospective recorded verbatim in FO2 Lessons learned from `.pdca/issue-561-joininto/rv1/attempts/fo2-n1/retrospective.md` SHA-256 `b0badcee21f6cd849cb8e981b6ca0c4ae0f23cbc9edbbb4f80742bafcd0fee` (completion signal "FO2 retrospective complete."). +1 credited once; campaign cumulative ledger +18 net; remaining 4 scoped keys/profile accounted-open (`IsAnonymousType` 2, `JoinedReturningProjection.ShapeColumns` 1, `JoinIntoProjectionFactory.Create` IL3050 1). Next continuation: boundary decision on the remaining 4 keys/profile versus whole-goal CHECK; no successor packet opened. Authorized local commit pair recorded in FO2 status Git state (post-commit record uncommitted per pattern); no push/merge/rebase; historical STOP/Step 8/FO1 unchanged; issue #561 In progress.
+
+unknown | Follow-on ACT | FO2 N=1 r=1 n=1/3 | ACT CLOSED, retrospective recorded verbatim; +1 credited once, campaign ledger +18 net, 4 scoped keys/profile accounted-open; authorized local commit pair; next continuation boundary decision on remaining keys vs whole-goal CHECK | `.pdca/status/issue-561-follow-on-fo2.md`, `.pdca/issue-561-joininto/rv1/attempts/fo2-n1/retrospective.md`
