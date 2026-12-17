@@ -282,7 +282,33 @@ internal static class JoinIntoStitcher
 
     /// <summary>Resolves the 1-based <c>ItemN</c> accessor of the denormalized projection, or <c>null</c> when absent.</summary>
     internal static PropertyInfo? ResolveItemPropertyNumber(Type projectionType, int itemNumber)
-        => projectionType.GetProperty($"Item{itemNumber}");
+    {
+        if (!projectionType.IsGenericType)
+            return null;
+
+        var open = GetOpenProjection(projectionType.GetGenericTypeDefinition());
+        if (open is null)
+            return null;
+
+        // Root the definition's properties and bind the matching metadata to the actual closed type.
+        // The slot number distinguishes positions even when multiple generic arguments are identical.
+        var slot = open.GetProperty($"Item{itemNumber}");
+        return slot is null ? null : (PropertyInfo)projectionType.GetMemberWithSameMetadataDefinitionAs(slot);
+    }
+
+    // The identity checks restrict this to the exact family produced by JoinIntoProjectionFactory.
+    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+    private static Type? GetOpenProjection(Type definition)
+    {
+        if (definition == typeof(Projection<,>)) return typeof(Projection<,>);
+        if (definition == typeof(Projection<,,>)) return typeof(Projection<,,>);
+        if (definition == typeof(Projection<,,,>)) return typeof(Projection<,,,>);
+        if (definition == typeof(Projection<,,,,>)) return typeof(Projection<,,,,>);
+        if (definition == typeof(Projection<,,,,,>)) return typeof(Projection<,,,,,>);
+        if (definition == typeof(Projection<,,,,,,>)) return typeof(Projection<,,,,,,>);
+        if (definition == typeof(Projection<,,,,,,,>)) return typeof(Projection<,,,,,,,>);
+        return null;
+    }
 
     /// <summary>
     /// Resolves the <c>ItemN</c> accessors of the projection used to construct the pair command, or
