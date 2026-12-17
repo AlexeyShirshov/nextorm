@@ -273,7 +273,7 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     /// <see cref="RollbackToSavepoint"/>: the savepoint is removed, so it can no longer be
     /// rolled back to or released again, but the work done before and after it stays in the
     /// still-active transaction — releasing neither commits nor ends the transaction. A later
-    /// <see cref="Commit"/> persists all of that work, a further one discards it, and more work
+    /// <see cref="Commit"/> persists all of that work, <see cref="Rollback"/> discards it, and more work
     /// can be done inside the transaction after the release. Releasing does not allow creating
     /// another savepoint in the same transaction (only one creation per transaction is supported).
     /// </summary>
@@ -292,31 +292,32 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     {
         ValidateSavepointName(name);
         ThrowIfCompleted("release a savepoint in");
-        ThrowIfBegunAsync("release a savepoint in the transaction", "async release is not supported; end the transaction with CommitAsync or RollbackAsync instead");
+        ThrowIfBegunAsync("release a savepoint in the transaction", "use ReleaseSavepointAsync instead");
 
-        if (_savepointName is null)
-            throw new InvalidOperationException(
-                $"Cannot release savepoint '{name}': the PgInline native transaction has no " +
-                "savepoint created; call CreateSavepoint(name) before releasing it.");
+        _inner.Release(GetReleaseSavepointName(name, nameof(CreateSavepoint)));
+        _savepointReleased = true;
+    }
 
-        if (!string.Equals(name, _savepointName, StringComparison.Ordinal))
-            throw new InvalidOperationException(
-                $"Cannot release savepoint '{name}': it does not match the savepoint " +
-                $"'{_savepointName}' created in this transaction (unknown savepoint name); " +
-                "pass the exact name given to CreateSavepoint.");
+    /// <summary>
+    /// Releases the one named savepoint of an asynchronously begun transaction before any
+    /// rollback to that savepoint. Work on both sides of the savepoint remains uncommitted
+    /// in the active transaction, and no further savepoint can be created.
+    /// </summary>
+    /// <param name="name">The exact, case-sensitive name passed to <see cref="CreateSavepointAsync"/>.</param>
+    /// <returns>A task that completes when the savepoint has been released.</returns>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid savepoint name.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The transaction is completed or was begun synchronously, the name does not match an existing
+    /// savepoint, or this savepoint has already been rolled back to or released.
+    /// </exception>
+    public async Task ReleaseSavepointAsync(string name)
+    {
+        ValidateSavepointName(name);
+        ThrowIfCompleted("release a savepoint in");
+        ThrowIfBegunSynchronously("release a savepoint in the transaction", "use ReleaseSavepoint instead");
 
-        if (_savepointRolledBack)
-            throw new InvalidOperationException(
-                $"Cannot release savepoint '{name}': the transaction was already rolled back " +
-                "to this savepoint; releasing a savepoint after a rollback-to is not supported " +
-                "in this slice. Commit or roll the transaction back instead.");
-
-        if (_savepointReleased)
-            throw new InvalidOperationException(
-                $"Cannot release savepoint '{name}': the savepoint was already released; " +
-                "a repeated release is not supported. Commit or roll the transaction back instead.");
-
-        _inner.Release(_savepointName);
+        await _inner.ReleaseAsync(GetReleaseSavepointName(name, nameof(CreateSavepointAsync)), CancellationToken.None)
+            .ConfigureAwait(false);
         _savepointReleased = true;
     }
 
@@ -386,6 +387,34 @@ public sealed class PgInlinePostgresTransaction : IDisposable
                 $"Cannot roll back to savepoint '{name}': the transaction was already rolled back " +
                 "to this savepoint; a repeated rollback-to is not supported in this slice. " +
                 "Commit or roll the transaction back instead.");
+
+        return savepointName;
+    }
+
+    private string GetReleaseSavepointName(string name, string createOperation)
+    {
+        var savepointName = _savepointName;
+        if (savepointName is null)
+            throw new InvalidOperationException(
+                $"Cannot release savepoint '{name}': the PgInline native transaction has no " +
+                $"savepoint created; call {createOperation}(name) before releasing it.");
+
+        if (!string.Equals(name, savepointName, StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                $"Cannot release savepoint '{name}': it does not match the savepoint " +
+                $"'{savepointName}' created in this transaction (unknown savepoint name); " +
+                $"pass the exact name given to {createOperation}.");
+
+        if (_savepointRolledBack)
+            throw new InvalidOperationException(
+                $"Cannot release savepoint '{name}': the transaction was already rolled back " +
+                "to this savepoint; releasing a savepoint after a rollback-to is not supported " +
+                "in this slice. Commit or roll the transaction back instead.");
+
+        if (_savepointReleased)
+            throw new InvalidOperationException(
+                $"Cannot release savepoint '{name}': the savepoint was already released; " +
+                "a repeated release is not supported. Commit or roll the transaction back instead.");
 
         return savepointName;
     }

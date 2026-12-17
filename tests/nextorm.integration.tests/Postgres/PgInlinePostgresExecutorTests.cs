@@ -1407,7 +1407,9 @@ public class PgInlinePostgresExecutorTests
 
         await rollbackTo(transaction, name);
         Func<Task> repeated = () => rollbackTo(transaction, name);
+        Func<Task> releaseAfterRollback = () => transaction.ReleaseSavepointAsync(name);
         await repeated.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already rolled back*");
+        await releaseAfterRollback.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already rolled back*");
         await duplicate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already has*");
         transaction.IsCompleted.Should().BeFalse();
         (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction)).Should().ContainSingle().Which.Id.Should().Be(id);
@@ -1428,6 +1430,63 @@ public class PgInlinePostgresExecutorTests
             persisted.Should().ContainSingle().Which.Id.Should().Be(id);
         else
             persisted.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, 264)]
+    [InlineData(false, 266)]
+    public async Task TxAsyncSavepoint_Release_ShouldLeaveTheOuterOutcomeToTheCaller(bool commit, int id)
+    {
+        var executor = PgInlineHarness.Shared.Executor;
+        var ctx = CreatePlannerContext();
+        var afterId = id + 1;
+        var query = ctx.From<PgInlineItem>().Where(x => x.Id == id || x.Id == afterId);
+        const string name = "sp_release_async";
+
+        using (var synchronous = executor.BeginNativeTransaction())
+        {
+            synchronous.CreateSavepoint(name);
+            Func<Task> wrongMode = () => synchronous.ReleaseSavepointAsync(name);
+            await wrongMode.Should().ThrowAsync<InvalidOperationException>().WithMessage("*begun synchronously*");
+            synchronous.ReleaseSavepoint(name);
+            synchronous.Rollback();
+        }
+
+        using var transaction = await executor.BeginNativeTransactionAsync();
+        Func<Task> release = () => transaction.ReleaseSavepointAsync(name);
+        Func<Task> invalid = () => transaction.ReleaseSavepointAsync("bad-name");
+        await invalid.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
+        await release.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no savepoint created*");
+
+        var before = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = id, Name = "before-async-release", Price = 1m, Active = true })
+            .Returning(x => x.Id);
+        (await executor.ExecuteInsertReturningAsync(before, transaction)).Should().Equal(id);
+
+        await transaction.CreateSavepointAsync(name);
+        var after = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = afterId, Name = "after-async-release", Price = 2m, Active = true })
+            .Returning(x => x.Id);
+        (await executor.ExecuteInsertReturningAsync(after, transaction)).Should().Equal(afterId);
+
+        Func<Task> mismatch = () => transaction.ReleaseSavepointAsync("SP_RELEASE_ASYNC");
+        await mismatch.Should().ThrowAsync<InvalidOperationException>().WithMessage("*unknown savepoint name*");
+        await release();
+
+        Func<Task> rollbackToReleased = () => transaction.RollbackToSavepointAsync(name);
+        await release.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already released*");
+        await rollbackToReleased.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already released*");
+        transaction.IsCompleted.Should().BeFalse();
+        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction)).Select(x => x.Id).Should().BeEquivalentTo([id, afterId]);
+
+        if (commit)
+            await transaction.CommitAsync();
+        else
+            await transaction.RollbackAsync();
+
+        await release.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
+        var persisted = executor.ToList<PgInlineItem>(ctx, query).Select(x => x.Id);
+        persisted.Should().BeEquivalentTo(commit ? [id, afterId] : Array.Empty<int>());
     }
 
     private static Func<PgInlinePostgresTransaction, string, Task> GetTransactionOperation(string name)
