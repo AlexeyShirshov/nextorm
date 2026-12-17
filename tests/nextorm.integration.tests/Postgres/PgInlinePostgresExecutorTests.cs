@@ -1346,6 +1346,97 @@ public class PgInlinePostgresExecutorTests
         harness.Executor.ExecuteInsertReturning(usable).Should().Equal("after-sp-commit-122");
     }
 
+    [Theory]
+    [InlineData(true, 260)]
+    [InlineData(false, 262)]
+    public async Task TxAsyncSavepoint_PartialRollback_ShouldLeaveTheOuterOutcomeToTheCaller(bool commit, int id)
+    {
+        var executor = PgInlineHarness.Shared.Executor;
+        var ctx = CreatePlannerContext();
+        var afterId = id + 1;
+        var query = ctx.From<PgInlineItem>().Where(x => x.Id == id || x.Id == afterId);
+        const string name = "sp_async";
+
+        // Resolve the additive API by signature so this regression also executes on the accepted basis.
+        var create = GetTransactionOperation("CreateSavepointAsync");
+        var rollbackTo = GetTransactionOperation("RollbackToSavepointAsync");
+
+        using (var synchronous = executor.BeginNativeTransaction())
+        {
+            Func<Task> wrongCreate = () => create(synchronous, name);
+            Func<Task> wrongRollback = () => rollbackTo(synchronous, name);
+            await wrongCreate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*begun synchronously*");
+            await wrongRollback.Should().ThrowAsync<InvalidOperationException>().WithMessage("*begun synchronously*");
+            synchronous.IsCompleted.Should().BeFalse();
+            synchronous.Rollback();
+        }
+
+        using var transaction = await executor.BeginNativeTransactionAsync();
+        var before = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = id, Name = "before-async-savepoint", Price = 1m, Active = true })
+            .Returning(x => x.Id);
+        (await executor.ExecuteInsertReturningAsync(before, transaction)).Should().Equal(id);
+
+        Func<Task> missing = () => rollbackTo(transaction, name);
+        Func<Task> invalid = () => create(transaction, "bad-name");
+        Func<Task> invalidRollback = () => rollbackTo(transaction, "bad-name");
+        await missing.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no savepoint created*");
+        await invalid.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
+        await invalidRollback.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
+        transaction.IsCompleted.Should().BeFalse();
+        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction)).Should().ContainSingle().Which.Id.Should().Be(id);
+
+        await create(transaction, name);
+        var after = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = afterId, Name = "after-async-savepoint", Price = 2m, Active = true })
+            .Returning(x => x.Id);
+        (await executor.ExecuteInsertReturningAsync(after, transaction)).Should().Equal(afterId);
+
+        Func<Task> duplicate = () => create(transaction, "sp_other");
+        Func<Task> mismatch = () => rollbackTo(transaction, "SP_ASYNC");
+        await duplicate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already has*");
+        await mismatch.Should().ThrowAsync<InvalidOperationException>().WithMessage("*unknown savepoint name*");
+        Action syncCreate = () => transaction.CreateSavepoint("sp_other");
+        Action syncRollback = () => transaction.RollbackToSavepoint(name);
+        Action syncRelease = () => transaction.ReleaseSavepoint(name);
+        syncCreate.Should().Throw<InvalidOperationException>().WithMessage("*begun asynchronously*");
+        syncRollback.Should().Throw<InvalidOperationException>().WithMessage("*begun asynchronously*");
+        syncRelease.Should().Throw<InvalidOperationException>().WithMessage("*begun asynchronously*");
+        transaction.IsCompleted.Should().BeFalse();
+        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction)).Select(x => x.Id).Should().BeEquivalentTo([id, afterId]);
+
+        await rollbackTo(transaction, name);
+        Func<Task> repeated = () => rollbackTo(transaction, name);
+        await repeated.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already rolled back*");
+        await duplicate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already has*");
+        transaction.IsCompleted.Should().BeFalse();
+        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction)).Should().ContainSingle().Which.Id.Should().Be(id);
+
+        if (commit)
+            await transaction.CommitAsync();
+        else
+            await transaction.RollbackAsync();
+
+        transaction.IsCompleted.Should().BeTrue();
+        Func<Task> completedCreate = () => create(transaction, name);
+        Func<Task> completedRollback = () => rollbackTo(transaction, name);
+        await completedCreate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
+        await completedRollback.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
+
+        var persisted = executor.ToList<PgInlineItem>(ctx, query);
+        if (commit)
+            persisted.Should().ContainSingle().Which.Id.Should().Be(id);
+        else
+            persisted.Should().BeEmpty();
+    }
+
+    private static Func<PgInlinePostgresTransaction, string, Task> GetTransactionOperation(string name)
+    {
+        var method = typeof(PgInlinePostgresTransaction).GetMethod(name, [typeof(string)]);
+        method.Should().NotBeNull($"the public native transaction must support {name}");
+        return method!.CreateDelegate<Func<PgInlinePostgresTransaction, string, Task>>();
+    }
+
     [Fact]
     public void TxSavepoint_InvalidAndRepeatedCalls_ShouldRefuseByNameWithoutChangingDataOrEndingTheTransaction()
     {

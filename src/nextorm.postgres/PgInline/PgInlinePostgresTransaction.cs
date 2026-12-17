@@ -29,7 +29,9 @@ namespace NextORM.Postgres;
 /// A synchronous transaction also supports one named savepoint: <see cref="CreateSavepoint"/>
 /// records it, <see cref="RollbackToSavepoint"/> undoes only the work done after it, and
 /// <see cref="ReleaseSavepoint"/> (before any rollback-to) removes it without undoing or committing
-/// anything, leaving the transaction active; asynchronous savepoints are not supported.
+/// anything, leaving the transaction active. An asynchronous transaction supports one
+/// <see cref="CreateSavepointAsync"/> and one <see cref="RollbackToSavepointAsync"/>;
+/// asynchronous release is not supported.
 /// Disposing the transaction without an explicit commit or rollback rolls it back synchronously
 /// (this synchronous <see cref="Dispose"/> guarantee is preserved for both modes;
 /// <c>DisposeAsync</c> is not offered on this handle). The handle is not thread-safe, mirroring
@@ -190,15 +192,28 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     {
         ValidateSavepointName(name);
         ThrowIfCompleted("create a savepoint in");
-        ThrowIfBegunAsync("create a savepoint in the transaction", "async savepoints are not supported in this slice; end the transaction with CommitAsync or RollbackAsync instead");
-
-        if (_savepointName is not null)
-            throw new InvalidOperationException(
-                $"Cannot create savepoint '{name}': the PgInline native transaction already has the " +
-                $"savepoint '{_savepointName}' created; only one savepoint is supported in a transaction, " +
-                "even after releasing it or rolling back to it.");
+        ThrowIfBegunAsync("create a savepoint in the transaction", "async savepoints are not supported by this synchronous method; use CreateSavepointAsync instead");
+        ThrowIfSavepointAlreadyCreated(name);
 
         _inner.Savepoint(name);
+        _savepointName = name;
+    }
+
+    /// <summary>Creates the one named savepoint supported by an asynchronously begun transaction.</summary>
+    /// <param name="name">The savepoint name, following the rules of <see cref="CreateSavepoint"/>.</param>
+    /// <returns>A task that completes when the savepoint has been created.</returns>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid savepoint name.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The transaction is completed, was begun synchronously, or already created a savepoint.
+    /// </exception>
+    public async Task CreateSavepointAsync(string name)
+    {
+        ValidateSavepointName(name);
+        ThrowIfCompleted("create a savepoint in");
+        ThrowIfBegunSynchronously("create a savepoint in the transaction", "use CreateSavepoint instead");
+        ThrowIfSavepointAlreadyCreated(name);
+
+        await _inner.SavepointAsync(name, CancellationToken.None).ConfigureAwait(false);
         _savepointName = name;
     }
 
@@ -223,32 +238,33 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     {
         ValidateSavepointName(name);
         ThrowIfCompleted("roll back to a savepoint in");
-        ThrowIfBegunAsync("roll back to a savepoint in the transaction", "async savepoints are not supported in this slice; end the transaction with CommitAsync or RollbackAsync instead");
+        ThrowIfBegunAsync("roll back to a savepoint in the transaction", "async savepoints are not supported by this synchronous method; use RollbackToSavepointAsync instead");
+        var savepointName = GetRollbackSavepointName(name, nameof(CreateSavepoint));
 
-        if (_savepointName is null)
-            throw new InvalidOperationException(
-                $"Cannot roll back to savepoint '{name}': the PgInline native transaction has no " +
-                "savepoint created; call CreateSavepoint(name) before rolling back to it.");
+        _inner.RollbackTo(savepointName);
+        _savepointRolledBack = true;
+    }
 
-        if (!string.Equals(name, _savepointName, StringComparison.Ordinal))
-            throw new InvalidOperationException(
-                $"Cannot roll back to savepoint '{name}': it does not match the savepoint " +
-                $"'{_savepointName}' created in this transaction (unknown savepoint name); " +
-                "pass the exact name given to CreateSavepoint.");
+    /// <summary>
+    /// Rolls back once to the named savepoint on an asynchronously begun transaction, undoing
+    /// only the work after it and leaving the transaction active. <see cref="CommitAsync"/>
+    /// persists the earlier work; <see cref="RollbackAsync"/> still undoes it.
+    /// </summary>
+    /// <param name="name">The exact, case-sensitive name passed to <see cref="CreateSavepointAsync"/>.</param>
+    /// <returns>A task that completes when the partial rollback has finished.</returns>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid savepoint name.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The transaction is completed, was begun synchronously, has no matching savepoint,
+    /// or already rolled back to it.
+    /// </exception>
+    public async Task RollbackToSavepointAsync(string name)
+    {
+        ValidateSavepointName(name);
+        ThrowIfCompleted("roll back to a savepoint in");
+        ThrowIfBegunSynchronously("roll back to a savepoint in the transaction", "use RollbackToSavepoint instead");
+        var savepointName = GetRollbackSavepointName(name, nameof(CreateSavepointAsync));
 
-        if (_savepointReleased)
-            throw new InvalidOperationException(
-                $"Cannot roll back to savepoint '{name}': the savepoint was already released and " +
-                "no longer exists for a rollback-to; a released savepoint cannot be rolled back to. " +
-                "Commit or roll the transaction back instead.");
-
-        if (_savepointRolledBack)
-            throw new InvalidOperationException(
-                $"Cannot roll back to savepoint '{name}': the transaction was already rolled back " +
-                "to this savepoint; a repeated rollback-to is not supported in this slice. " +
-                "Commit or roll the transaction back instead.");
-
-        _inner.RollbackTo(_savepointName);
+        await _inner.RollbackToAsync(savepointName, CancellationToken.None).ConfigureAwait(false);
         _savepointRolledBack = true;
     }
 
@@ -276,7 +292,7 @@ public sealed class PgInlinePostgresTransaction : IDisposable
     {
         ValidateSavepointName(name);
         ThrowIfCompleted("release a savepoint in");
-        ThrowIfBegunAsync("release a savepoint in the transaction", "async savepoints are not supported in this slice; end the transaction with CommitAsync or RollbackAsync instead");
+        ThrowIfBegunAsync("release a savepoint in the transaction", "async release is not supported; end the transaction with CommitAsync or RollbackAsync instead");
 
         if (_savepointName is null)
             throw new InvalidOperationException(
@@ -334,6 +350,44 @@ public sealed class PgInlinePostgresTransaction : IDisposable
         {
             _inner.Dispose();
         }
+    }
+
+    private void ThrowIfSavepointAlreadyCreated(string name)
+    {
+        if (_savepointName is not null)
+            throw new InvalidOperationException(
+                $"Cannot create savepoint '{name}': the PgInline native transaction already has the " +
+                $"savepoint '{_savepointName}' created; only one savepoint is supported in a transaction, " +
+                "even after releasing it or rolling back to it.");
+    }
+
+    private string GetRollbackSavepointName(string name, string createOperation)
+    {
+        var savepointName = _savepointName;
+        if (savepointName is null)
+            throw new InvalidOperationException(
+                $"Cannot roll back to savepoint '{name}': the PgInline native transaction has no " +
+                $"savepoint created; call {createOperation}(name) before rolling back to it.");
+
+        if (!string.Equals(name, savepointName, StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                $"Cannot roll back to savepoint '{name}': it does not match the savepoint " +
+                $"'{savepointName}' created in this transaction (unknown savepoint name); " +
+                $"pass the exact name given to {createOperation}.");
+
+        if (_savepointReleased)
+            throw new InvalidOperationException(
+                $"Cannot roll back to savepoint '{name}': the savepoint was already released and " +
+                "no longer exists for a rollback-to; a released savepoint cannot be rolled back to. " +
+                "Commit or roll the transaction back instead.");
+
+        if (_savepointRolledBack)
+            throw new InvalidOperationException(
+                $"Cannot roll back to savepoint '{name}': the transaction was already rolled back " +
+                "to this savepoint; a repeated rollback-to is not supported in this slice. " +
+                "Commit or roll the transaction back instead.");
+
+        return savepointName;
     }
 
     private void ThrowIfCompleted(string operation)

@@ -54,9 +54,11 @@ NextORM.Postgres.PgInlinePostgresTransaction
 NextORM.Postgres.PgInlinePostgresTransaction.Commit() -> void
 NextORM.Postgres.PgInlinePostgresTransaction.CommitAsync() -> System.Threading.Tasks.Task!
 NextORM.Postgres.PgInlinePostgresTransaction.CreateSavepoint(string! name) -> void
+NextORM.Postgres.PgInlinePostgresTransaction.CreateSavepointAsync(string! name) -> System.Threading.Tasks.Task!
 NextORM.Postgres.PgInlinePostgresTransaction.Dispose() -> void
 NextORM.Postgres.PgInlinePostgresTransaction.IsCompleted.get -> bool
 NextORM.Postgres.PgInlinePostgresTransaction.ReleaseSavepoint(string! name) -> void
 NextORM.Postgres.PgInlinePostgresTransaction.Rollback() -> void
 NextORM.Postgres.PgInlinePostgresTransaction.RollbackAsync() -> System.Threading.Tasks.Task!
 NextORM.Postgres.PgInlinePostgresTransaction.RollbackToSavepoint(string! name) -> void
+NextORM.Postgres.PgInlinePostgresTransaction.RollbackToSavepointAsync(string! name) -> System.Threading.Tasks.Task!
