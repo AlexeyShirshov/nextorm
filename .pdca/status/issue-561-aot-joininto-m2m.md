@@ -129,7 +129,138 @@ Exact retrospective: `.pdca/issue-561-joininto/rv2/retrospective-s05-r2.md` SHA-
 
 **Completion signal:** Step 5 r=2 retrospective complete.
 
+- r2 Git state (post-commit, tracked status update intentionally unstaged/uncommitted): pre-commit HEAD `285e51b5eb2d0bb45232cedc85510ac1eaed4c4a`; product `4ca0e5ae63640fdce0303926abfb46b2606192c3` (src/nextorm.core/Builders/Joins/JoinIntoSpec.cs, tests/nextorm.core.tests/JoinInto/Plan/JoinIntoCompositeKeyHelpersTests.cs); bookkeeping `1a96ea52fa4c33eb46bd0013ac6c5954d16e8abc` (.pdca/status/issue-561-aot-joininto-m2m.md, docs/specs/design/D561-pdca-process-defects.md). Staged and committed tracked-source diff SHA-256 `77066D7C5EAA55876C6844B01DC16A3A21D5E96B634DF75BD8C5C82A3E165761`; added test included in combined freeze `F8D580DB0EC713EFB2C27B83407D53DEE8EEAABB884171D22FD4CB248ACF53BA` and verified against staged blob. Full staged and committed product diff SHA-256 `F9E561535D32740E8202E7BBD6CE84E22AED4A38F49CB58B126AACE631338AED`.
+- Checkpoint (current): boundary PLAN for the remaining nine scoped keys on committed Step 5 basis, +13 net / 9 scoped keys per profile (paired 9/9); A1–A4 unchanged, whole-goal CHECK pending. No new step opened. Issue #561 In progress.
+
 ## Step records
+
+- Steps index / campaign state update: Step 6 is independently accepted, ACT open at N=6/r=1/n=1/3; accepted increment +1, accumulated +14 net, 8 scoped/profile. See Step 6 ACT record and exact ledger. Campaign remains open.
+- Effort update: one product attempt, distinct evidence-only rounds retained in their reports; one qualifying both-profile series (178.7 s), with the earlier nonqualifying original preserved. No wall-clock cutoff, counter reset, or extra product attempt.
+- Defect disposition: the three Step 6 process keys remain historical and linked below. Qualification and expanded API proof addressed the acceptance gaps, not the original receipt history.
+
+### Step 6 — JoinInto projection factory and stitcher
+
+#### Current state
+
+- Current step: 6 · Phase: ACT · Cycle: 6 · Plan revision: r1 · Attempt: 1/3 · record: completed · outcome: accepted at step scope.
+- Mode: autonomous / campaign-control; form: incremental; specialization: pdca-dotnet + nextorm-pdca. Criteria S6-M/R/L/C/P: exact PLAN below.
+- Current checkpoint: Step 6 ACT closed; product commit verified. Bookkeeping commit follows. Next continuation is boundary PLAN for the remaining eight scoped keys on +14 net / 8 per profile. Whole-goal CHECK pending; issue #561 In progress.
+
+#### Original task
+
+бери следующую задачу 561
+
+#### PLAN record
+
+##### r1
+
+Complete boundary report: `.pdca/issue-561-joininto/rv1/plan-s06-step6.md`. Entry PLAN and verbatim A1–A4: `.pdca/issue-561-joininto/rv1/plan-r1.md`.
+
+#### Approval record
+
+Not applicable: autonomous mode.
+
+#### DO result
+
+In progress; candidate not yet frozen. Scoped expert consultation requested before editing: `ses_d7ce21033ffeHTJ3aClxiSciVO`. The factory closes unconstrained projection types at runtime; stitcher property lookups use both the factory type and the first non-null row's runtime type. Confirm a compatible metadata-flow design without moving diagnostics to existing callers before freezing a batch. Cached-path reference: accepted Step 5 r2 n3b, 12/12 in 93.5 s, cached/prepared ratio 1.2032 (`rv2/check-s05-r2-accepted-complete.md`, S5-P).
+
+Update: the expert provisionally recommended sharing projection accessor resolution and keeping unconstrained runtime generic construction separate. The stitcher now takes the closed type from the same factory used by pair command construction (`EntityBuilder.cs:2872`) and resolves row properties through the existing link/child accessor. Factory construction is unchanged; no claim of removing its key. Frozen source digest `b811b1069dae0def525e9a5e2d07fc47d5b0b0700af1069a0fd42f77ff090e0d`; no untracked compiler inputs in the Git inventory. Target build rc=0, 0 warnings/0 errors; filtered JoinInto rc=0, 269 passed, 0 failed/skipped. Logs and receipt: `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-unit-{1.log,2.log,receipt.txt}`. First publish launcher rc=1 before any child command (missing scratch parent), `s06-qualified-publish.log`; corrected launcher in flight, `s06-qualified-publish2.log`. Full-key delta, live parity and cached-path evidence pending.
+
+#### CHECK record
+
+Independent CHECK not accepted at Step 6 scope; no product defect established. Complete incoming report `.pdca/issue-561-joininto/rv1/attempts/s06-n1/check-incoming-report-s06-rg1.md`, SHA-256 `7B2F37AE33F1A26B0167E61CBE752F68E0F98A50C689B1DF558CC0494EE6BE6C`. CHECK → DO evidence-only round 1/2 per keyed action; candidate and `N=6 r=1 n=1/3` unchanged.
+
+Round 1/2 complete for recheck. Before/after freeze MATCH; no product attempt spent. Complete DO evidence and keyed coverage/limits: `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-rg1-findings.md` SHA-256 `8703C54E50E2D5D5C6862C2A05A4999A2F259EE5A9B0C9002942F35F129A9FA5`. Original measurement did not apply an independent 3600 s outer watchdog; no repeat measurement or retroactive qualification. Five instrumented provider live runs rc=0 confirmed final-child credential absence and reported cap, four in-memory parity processes rc=0, eight in-memory comparative cost processes rc=0. Recheck handoff ready and read back: `.pdca/issue-561-joininto/rv1/check-handoff-s06-r1-n1-rg1.md` SHA-256 `8345D73BC996EF557253C05445B4705E62C5251AB2E44408DFF45AA3475804F4`. No second CHECK dispatched.
+
+Round 2 update: the driver supplied the next CHECK's exact action/process excerpt, not the complete report. Complete report source is missing; requested from the driver. The authorized evidence actions executed without product attempt or product change. Before/after freeze MATCH. Qualifying replacement both-profile series rc=0, 178.7 s, independent 3600 s outer watchdog and 600 s child watchdogs, 8 GiB cap. Both normalizers rc=0, same 9→8 keys/profile, +1 deduplicated measured; old measurement remains nonqualifying. Metadata comparison rc=0, zero externally visible declarations in each assembly. Three boundary publications and six behavior children rc=0 after isolated restore, included no-anchor Native controls. Cold-path comparative run two clean publications and eight processes rc=0; 12,000 counted misses. Complete DO source: `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-rg2-findings.md`. Recheck handoff held pending complete checker source; no verdict or commit.
+
+Source restored: complete incoming Step 6 recheck (not accepted at that boundary) pinned verbatim at `.pdca/issue-561-joininto/rv1/attempts/s06-n1/check-incoming-report-s06-rg1-recheck-complete.md` SHA-256 `BB714138DC6F4693AB53CDCE976CF11DA638598864C129431F67789BA062D258`. The earlier driver forward is excerpt-only, not the original; no prior file was rewritten. Same-candidate round-2 CHECK handoff ready and read back at `.pdca/issue-561-joininto/rv1/check-handoff-s06-r1-n1-rg2.md` SHA-256 `B277516FB00932EDACCCA5581E17F2467B3F74A6BA3BEECA69A4A2C008CE771B`. No new independent verdict or dispatch. Counters N=6/r=1/n=1/3 unchanged.
+
+Next same-candidate CHECK → DO: driver forwarded exact action/finding excerpt, not the complete checker report; complete source pending. Four distinct proving actions each round 1/2, without renewing earlier spent actions. `S6-C-full-assembly-api` both observers rc=0 with identical 8,908 canonical rows over 441 externally exposed types. `S6-L-resolved-cache-writer` rc=0, compiled IL resolved one cache field load, one initializer store, and one callback/GetOrAdd pair. `S6-L-upper-arity-runtime` and `S6-L-unanchored-sql-shapes` harness runs in flight. Evidence in `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-rg3-findings.md`. No product edit, no commit.
+
+Four-action proving packet complete, round 1/2 each: four boundary runs rc=0 with observed arity 8 and matching keys/graphs; all 17 no-anchor Native SQL cases rc=0 and match earlier JIT and anchored Native outcomes. Stronger comparator `s06-rg3-compare-r2.log` rc=0. Server controls one provider at a time; final untruncated listing confirms none remain. Freeze MATCH before/after. DO source `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-rg3-findings.md`, SHA-256 `1751946B5C5F49F32DDABD1F04BFC6A7BFB18006D652D8C19BB479283283A6AB`, plus the comparator addendum above. No product attempt, commit, credit or verdict. Recheck handoff held only for the complete original incoming CHECK report or exact readable artifact reference; the forwarded excerpt is not filed as complete.
+
+Source restored: complete original incoming round-2 CHECK `.pdca/issue-561-joininto/rv1/attempts/s06-n1/check-incoming-report-s06-rg2-recheck-complete.md` SHA-256 `5022854757CA2B017C0723EBCD3625163A41145E888E0B9D981B90A446FF8051`; historical result not accepted, S6-M/R/P met and S6-C/L unverified at that boundary. The earlier forward remains excerpt-only and prior files are untouched. Same-candidate recheck handoff ready and read back: `.pdca/issue-561-joininto/rv1/check-handoff-s06-r1-n1-rg3.md` SHA-256 `CD193036FA6A84528DE77A15E0A3946ECA087CF77F2A101C8BB652524A1204D1`. No subsequent CHECK dispatched.
+
+`S6-C-full-assembly-api-net10` round 1/2, S6-C only, evidence-only at N=6/r=1/n=1/3. Freeze MATCH before/after. The exact net10 payloads already packed for accepted Step 5 and frozen Step 6 were scanned; both runs and the comparator exited 0, 1,732 types / 441 externally accessible types / 8,908 contract rows each, byte-identical row sets. Complete DO report `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-net10-findings.md` SHA-256 `2D0940CA8A56F152DAF7C312B73A00B76CFB7BD43CD71C8C0B26FFFD839DF222`. No product edit, product rebuild or commit. Reuse unchanged net11, measurement, live/parity and perf evidence. The incoming CHECK was forwarded as action excerpt/context only; complete original source requested before recheck handoff.
+
+Source restored: complete original incoming round-3 CHECK `.pdca/issue-561-joininto/rv1/attempts/s06-n1/check-incoming-report-s06-rg3-recheck-complete.md` SHA-256 `8D3A3648692757B9E9D8C91E8E4E0E79304D122587EACF2C1A7A32DEEA9EE6B7`. Historical recheck not accepted, S6-M/R/L/P met and S6-C unverified at that boundary. Original action excerpt remains historical. Same-candidate net10 recheck handoff read back and ready: `.pdca/issue-561-joininto/rv1/check-handoff-s06-r1-n1-net10.md` SHA-256 `1EA6D31A7847EED22BC6842E556E33C5DA7C4268E00E4CDB78188E031E0318B6`. Counters unchanged; CHECK not dispatched.
+
+Accepted CHECK (Step 6 only, all five criteria met): `.pdca/issue-561-joininto/rv1/attempts/s06-n1/check-s06-accepted.md` SHA-256 `81245C90E80FA9D46A03C76A393875B401C434FCAB8F57AB9A8AD4B3AFB1595E`.
+
+#### ACT record
+
+Step 6 ACT CLOSED: record completed; accepted at step scope. Credited +1 deduplicated once (9→8 scoped keys/profile). Campaign ledger +14 net, 8/profile; exact retained full keys by profile: `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-accepted-residual-fullkeys.json` SHA-256 `40F23FE42FB8AB3E6A2EDECA549EF7BC9FCB0627309D627E4544D00A612C809D`. No whole-goal verdict, new step, or commit.
+
+Accepted knowledge: stitcher now uses the pair projection type and a shared accessor resolver; duplicate cache-callback reflection IL2070 removed. Factory and shared lookup are still open. S6-L equivalence is limited to compiled-IL-bound cache observations, 17 no-anchor Native SQL controls, and recorded arity-8 JIT/Native graphs. It does not imply identical linker closure, net10 runtime coverage, or every live ID passing per provider. S5-RA is unchanged; 10+ components remain unmeasured.
+
+Checkpoint: independent retrospective handoff `.pdca/issue-561-joininto/rv1/retrospective-handoff-s06-r1.md` SHA-256 `BA4DBB0C42329E6F78A82E76C486853F55D1BDCD3F3BA5AE58EB839635F12C29`; not dispatched by EXECUTOR. Separate report must be pinned/read back before closure; local digest-bound commit pair pending after retrospective. Issue #561 In progress.
+
+#### Lessons learned
+
+Exact retrospective source: `.pdca/issue-561-joininto/rv1/attempts/s06-n1/retrospective-s06-r1.md` SHA-256 `F11548554EDF4859740D679E41B62F5FEC6DAD0C4B2697AD9D4E8138C529733A`.
+
+## Ретроспектива шага 6
+
+Scope: JoinInto factory и stitcher, **N=6 / r=1 / n=1/3**. Все пути evidence ниже относительны к `.pdca/issue-561-joininto/rv1/attempts/s06-n1/`.
+
+1. **Измерение и receipts.** Первый both-profile прогон не имел независимого 3600-секундного watchdog; кроме того, Windows-логгер мог вывести `<unset>` при установленном cap. Сработало сохранение исходных журналов: квалифицированная замена и наблюдение cap в конечном процессе позволили различить результат и дефекты receipt. В следующий раз следует фиксировать внешний watchdog при запуске серии и считывать эффективный cap без зависимости от регистра ключа. Почему внешний watchdog был пропущен, не установлено.
+   Evidence: `s06-rg1-findings.md:7,12,19`, `check-s06-accepted.md:11,21`.
+
+2. **Поведение и привязка к пути.** Один переход cache 0→1 и совпадение графов не показывали достаточно ясно ни связь с изменённым callback, ни влияние harness root на NativeAOT. Сработала комбинация compiled-IL observation, no-anchor controls для **17 SQL-сценариев** и непосредственного наблюдения cache key с arity 8. В следующий раз стоит готовить эти различающие сигналы вместе со сценарием, включая проверку реальной арности и true/false значений предикатов.
+   Evidence: `check-incoming-report-s06-rg2-recheck-complete.md:15,23–25`, `s06-rg3-findings.md:8–10`.
+
+3. **Полнота proof и передачи.** Первоначальный API scan охватывал только два заданных типа, хотя его описание было шире; первое полное сравнение также не охватывало net10. Whole-assembly сравнения обоих target frameworks закрыли этот пробел. Отдельно несколько CHECK-отчётов сначала передавались выдержками и позже восстанавливались целиком. В следующий раз полезно заранее сопоставлять coverage инструмента со всем заявленным контрактом и сохранять полный phase report с digest, не называя выдержку оригиналом.
+   Evidence: `s06-rg3-findings.md:5,7`, `s06-net10-findings.md:5–7`, `.pdca/status/issue-561-aot-joininto-m2m.md:175–187`.
+
+**Пределы:** live **247/247** — объединение provider runs; no-anchor результаты не доказывают идентичность всей linker closure. Net10 сравнение проверяло декларации, не runtime-поведение. Замеры производительности ограничены записанными workload и хостом; стоимость при 10+ компонентах не измерена.
+
+**Сигнал завершения:** Ретроспектива шага 6 завершена.
+
+#### Revision history
+
+None for Step 6.
+
+#### Defect history
+
+- `D561-s06-outer-watchdog-missing` | N=6/r=1/n=1, evidence rounds 1 and 2 | no product fix | [process spec](../../docs/specs/design/D561-pdca-process-defects.md#d561-s06-outer-watchdog-missing) | original measurement nonqualifying; qualifying replacement started.
+- `D561-s06-cap-header` | N=6/r=1/n=1, evidence rounds 1 and 2 | no product fix | [process spec](../../docs/specs/design/D561-pdca-process-defects.md#d561-s06-cap-header) | earlier `<unset>` headers superseded as observations of effective cap by round 1 direct child receipts; originals preserved.
+- `D561-s06-api-scan-coverage` | N=6/r=1/n=1, second recheck | no product fix | [process spec](../../docs/specs/design/D561-pdca-process-defects.md#d561-s06-api-scan-coverage) | prior two-root scan was not a complete changed-file or assembly enumeration. The scoped action allowance is spent; distinct assembly-wide action started at 1/2.
+- `D561-s06-freeze-digest-missing` | N=6/r=1/n=1/3, ACT bookkeeping | no product fix | [process spec](../../docs/specs/design/D561-pdca-process-defects.md#d561-s06-freeze-digest-missing) | commit pair held; ordinary staging produced the LF-normalized blob, not the required raw CRLF hash.
+
+#### Changed files
+
+Step 6 PLAN, tracked campaign status, `src/nextorm.core/Builders/Joins/JoinIntoStitcher.cs`, and evidence under `attempts/s06-n1/`. No test edits.
+
+Publish update: both NativeAOT arms rc=0 (server 73.0 s; SQLite 40.2 s), JIT server publish rc=0 (41.7 s), 8/8 packs rc=0. `s06-qualified-publish2.log` and `s06-delta-receipt.log` preserve command details, artifact digests, normalization exits and counts. `s06-fullkey-delta.json` records all removed/retained/added keys. Both profiles removed the same stitcher IL2070 from the property-cache lambda; no additions in any bucket. Scoped 9→8 each; union net +1 is measured, not campaign credit. Remaining factory and shared stitcher lookup keys are open. Cached-path perf running; parity receipts and live dispositions still missing. The existing server consumer requires a connection string in argv, and the existing SQLite consumer runs multiple scenarios per process; neither was run for parity under this contract.
+
+Perf update: rc=0, 12/12 executed in 92.471 s wall time. Cached `1,502.1 µs` / prepared `1,254.8 µs` = `1.1971`, versus Step 5 accepted `1.2032` (about −0.51%, below the investigation trigger). See `s06-perf-receipt.txt` and `s06-perf.log:625–629,1269` under `attempts/s06-n1/`. Four tracked benchmark-generated reports restored; no residual benchmark changes. S6-L evidence remains unverified.
+
+S6-L continuation: no product edits or measurement republish. `s06-stage-parity.py` staged harness-only SQLite and server consumers against the measured package; the proposed path witness checks the stitcher's private cache transition from empty to populated. Server consumer accepts only provider and one scenario in argv, and reads the connection from the environment. Behavior publishes are in flight; the witness is not yet verified. Integration build rc=0, 0 warnings/0 errors (`s06-live-build.log`); discovery and SQLite execution in flight. Server preflight `wslc.exe ps` and `ps -a --no-trunc` both returned rc=0 with zero containers, and all five provider connection variables were `not set` (`s06-wslc-preflight.log`, `s06-wslc-all.log`, `s06-server-env-presence.log`). Driver-owned provision is needed before server readiness, actual child argv inspection, and server parity/live disposition. No CHECK dispatch.
+
+SQLite live update: discovery rc=0, 247 selected cases (`s06-live-discovery.log`); execution rc=0, 75 passed, 0 failed, 172 skipped (`s06-live-sqlite.log`, 14.3 s outer). No server evidence credited from this run. Native result-ID reconciliation and published cache-path witness remain pending.
+
+SQLite published witness: JIT/native behavior consumer publishes rc=0 (0.5/6.2 s); four fresh processes (`sqlite-composite-{helpers,filtered}-{jit,native}`) rc=0, one scenario each, matching result values by arm and private stitcher cache 0→1 in every process. The filter removed post 11 and the mismatched-tenant tag while retaining true matches. Streamed logs and per-arm identity/cleanup receipts have those same stems under `attempts/s06-n1/`. Server behavior consumers published rc=0 (0.6/23.9 s) but emitted one CS8321 each (unused harness method); no server behavior run. S6-L remains unverified pending server provisioning and native ID reconciliation; the measurement profiles were not reopened.
+
+Server continuation: wslc local image inventory rc=0, all five provider images available (`s06-wslc-images.log`). `s06-server-run.py` stages a clean server behavior probe, checks the actual child command line for credential absence, and uses the same child for authenticated `SELECT 1` readiness. Clean JIT publish rc=0, 0.7 s, no C# warnings; first clean Native behavior publish rc=1, 22.4 s, because its command promoted IL diagnostics to errors. Original logs preserved (`s06server-clean-{jit,native}-publish.log`). A new behavior-only Native publish uses the existing non-fatal IL diagnostics regime, followed by serialized run-owned provisioning, parity, live execution and cleanup; no measurement invocation or product edit.
+
+Server lane update: corrected Native behavior publish rc=0, 24.9 s. PostgreSQL, SQL Server, MySQL and MariaDB each executed six parity children rc=0; ClickHouse's six original parity children exited 8 in the combined readiness/seed block, despite its live suite rc=0. Retried harness uses `SELECT version()` for ClickHouse version lookup; clean JIT/Native publish rc=0, then first provisioning rc=1 due to existing run-owned name. Earlier `container_absent=True` receipts did not establish cleanup for ClickHouse/SQL Server: `s06-wslc-after.log` proved both still existed. Explicit owner-scoped stop and rm rc=0 (`s06-wslc-{stop,rm}-owned.log`); revised cleanup uses stop, remove, and untruncated listing. Targeted ClickHouse retry is in flight.
+
+Live reconciliation: six provider executions rc=0, no failures; SQLite/PostgreSQL/SQL Server/MySQL/MariaDB/ClickHouse passed 75/116/116/116/96/103 respectively. Reconciled union 247/247 by enumerated skipped case names and matching each run's totals (`s06-live-id-reconciliation-r2.json`, `s06-live-id-receipt-r2.log`, rc=0). First reconciliation output preserved; its parser had not recognized the inner `# END rc` trailer and did not establish any result.
+
+DO evidence packet complete for independent assessment. ClickHouse retry: 6 parity children rc=0 and live rc=0 with 103 passed/0 failed; all five server providers match on all three graph pairs, and each parity child observed a cold-cache insertion and checked credential absence in its actual argv. Final wslc listing rc=0 shows zero containers. Complete DO report: `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-do-report.md` SHA-256 `33CA03979A1A8009910C25F5DE6F6C11AE9A2CCC333B1D0D0FBC2255552BA3D1`. CHECK handoff ready, read back: `.pdca/issue-561-joininto/rv1/check-handoff-s06-r1-n1.md` SHA-256 `CCBE76131448142CF6D5495F7F9B44EBBC3893D2C53A0E8E8FC44095B8037D79`. No CHECK dispatched, no credit or commit.
+
+#### Git state
+
+Branch `issue-561-aot-joininto-m2m`; bookkeeping baseline `1a96ea52fa4c33eb46bd0013ac6c5954d16e8abc`; product baseline `4ca0e5ae63640fdce0303926abfb46b2606192c3`. Before opening, only the unstaged post-commit status record differed from HEAD. Product digest and staged/committed identity: `.pdca/issue-561-joininto/rv2/s05-r2-commit-pair.log`. No Step 6 commit or staging. Pre-commit HEAD `1a96ea52fa4c33eb46bd0013ac6c5954d16e8abc`; the frozen single-file SHA-256 and inventory match. `s06-unit-receipt.txt` and the freeze-check logs do not record a frozen Git diff SHA-256 or a combined digest manifest. Commit pair held pending that original evidence or explicit authorization for an alternative proof.
+
+Commit verification update: DRIVER authorized raw staged-blob equality; attempted and aborted on hash mismatch. Worktree SHA-256 `b811b1069dae0def525e9a5e2d07fc47d5b0b0700af1069a0fd42f77ff090e0d`; index blob SHA-256 `1eb4f079a9543876ceda57272d634176bfcafc995a205dd03cee85e314baa701`, exactly the LF normalization of frozen worktree bytes. Index restored empty; HEAD unchanged. Verification rc=1; `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-commit-verify.log`. Commit pair pending authorization to verify the normalized blob without changing Git policy; boundary PLAN remains the next continuation after the pair.
+
+Normalized verification authorized and succeeded: pre-commit HEAD `1a96ea52fa4c33eb46bd0013ac6c5954d16e8abc`; product `6e84c9577915ea2572a25e3f428d8a07dd8dc088` (`src/nextorm.core/Builders/Joins/JoinIntoStitcher.cs` only); raw frozen SHA-256 `b811b1069dae0def525e9a5e2d07fc47d5b0b0700af1069a0fd42f77ff090e0d`, LF-normalized staged and committed SHA-256 `1eb4f079a9543876ceda57272d634176bfcafc995a205dd03cee85e314baa701`. Staged and committed tracked product diff SHA-256 `02dd4024ec14797e6b00d95e09071664d745b39eb246d0f5a99ce3271c5ae10d` matched one another (new check, not an original freeze digest). Receipt `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-commit-verify.log`.
+
+#### Progress log
+
+See the shared log, N=6.
 
 ### Step 1 — current-state baseline (both profiles, no product change)
 
@@ -847,3 +978,19 @@ The parent record preserves the campaign basis, counters and evidence-only actio
 2026-12-17T08:13:45Z | CHECK | N=5 Step=5 r=2 n=1 | independent verdict accepted at Step 5 scope; all seven criteria met; prior r1 rejection preserved | `.pdca/issue-561-joininto/rv2/check-s05-r2-accepted.md` SHA-256 `186AF9BCE6310D2E9ECF9A0EB6AD2DE4F718ADE790D8E49E9D1B03DFE51CE340`
 2026-12-17T08:13:45Z | ACT | N=5 Step=5 r=2 n=1 | ACT open; exact n3b accepted under S5-RA; measured risk retained; +3 once, +13 net and 9/profile; retrospective ready, Lessons learned pending; no commit | `.pdca/issue-561-joininto/rv2/retrospective-handoff-s05-r2.md` SHA-256 `DE922194AA50D52D32F9D8FE6A96C300E09EBD2C0CC573C1AB3421570F20FA09`
 2026-12-17T08:19:47Z | ACT | N=5 Step=5 r=2 n=1 | ACT CLOSED, accepted under S5-RA at step scope; retrospective completion recorded; +3 credited once, +13 net and 9/profile; local commit pair pending | `.pdca/issue-561-joininto/rv2/retrospective-s05-r2.md` SHA-256 `493AC8C95319080DA1A2DABB9C1C5534A937DD454C09F640DF43D278EBE0BE3D`; `.pdca/issue-561-joininto/rv2/check-s05-r2-accepted-complete.md` SHA-256 `E74A580528C902A1779B18DFCC194EFFDBEA1AD1D595E8AFB1050051D985A98B`
+2026-12-17T08:19:48Z | ACT | N=5 Step=5 r=2 n=1 | digest-bound product and bookkeeping commits recorded; resume at boundary PLAN for nine remaining keys; post-commit status note uncommitted | base 285e51b5eb2d0bb45232cedc85510ac1eaed4c4a; product 4ca0e5ae63640fdce0303926abfb46b2606192c3; bookkeeping 1a96ea52fa4c33eb46bd0013ac6c5954d16e8abc; .pdca/issue-561-joininto/rv2/s05-r2-commit-pair.log
+2026-12-17T08:27:11Z | PLAN | N=6 Step=6 r=1 n=1/3 | plan ready | .pdca/issue-561-joininto/rv1/plan-s06-step6.md
+2026-12-17T08:27:11Z | DO | N=6 Step=6 r=1 n=1/3 | DO started; verified Step 5 r2 closed, branch and commit pair, status-only dirty delta | .pdca/issue-561-joininto/rv2/s05-r2-commit-pair.log
+2026-12-17T08:54:22Z | DO | N=6 Step=6 r=1 n=1/3 | frozen candidate evidence packet complete; independent CHECK handoff ready, not dispatched | .pdca/issue-561-joininto/rv1/check-handoff-s06-r1-n1.md
+2026-12-17T09:35:22Z | DO | N=6 Step=6 r=1 n=1/3 | evidence-only round 1/2; freeze MATCH and same-candidate recheck handoff ready | .pdca/issue-561-joininto/rv1/check-handoff-s06-r1-n1-rg1.md
+2026-12-17T09:50:11Z | DO | N=6 Step=6 r=1 n=1/3 | replacement proof and round 2 observations recorded; exact complete incoming recheck needed for handoff | .pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-rg2-findings.md
+2026-12-17T10:15:45Z | DO | N=6 Step=6 r=1 n=1/3 | original CHECK source restored; same-candidate round-2 recheck ready, not dispatched | .pdca/issue-561-joininto/rv1/check-handoff-s06-r1-n1-rg2.md
+2026-12-17T10:31:25Z | DO | N=6 Step=6 r=1 n=1/3 | four distinct proving actions completed; recheck transport awaits complete original incoming report | .pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-rg3-findings.md
+2026-12-17T10:41:04Z | DO | N=6 Step=6 r=1 n=1/3 | complete round-2 CHECK source restored; same-candidate recheck handoff ready, not dispatched | .pdca/issue-561-joininto/rv1/check-handoff-s06-r1-n1-rg3.md
+2026-12-17T10:50:42Z | DO | N=6 Step=6 r=1 n=1/3 | S6-C-full-assembly-api-net10 round 1/2 rc=0; recheck transport awaits complete incoming CHECK source | .pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-net10-findings.md
+2026-12-17T11:13:36Z | DO | N=6 Step=6 r=1 n=1/3 | complete round-3 CHECK source pinned; net10 same-candidate recheck handoff ready, not dispatched | .pdca/issue-561-joininto/rv1/check-handoff-s06-r1-n1-net10.md
+2026-12-17T11:18:10Z | CHECK | N=6 Step=6 r=1 n=1/3 | independent verdict accepted, all five criteria met at step scope | `.pdca/issue-561-joininto/rv1/attempts/s06-n1/check-s06-accepted.md` SHA-256 `81245C90E80FA9D46A03C76A393875B401C434FCAB8F57AB9A8AD4B3AFB1595E`
+2026-12-17T11:18:10Z | ACT | N=6 Step=6 r=1 n=1/3 | ACT open; +1 credited once, +14 net and 8/profile; retrospective pending, no commit | `.pdca/issue-561-joininto/rv1/retrospective-handoff-s06-r1.md` SHA-256 `BA4DBB0C42329E6F78A82E76C486853F55D1BDCD3F3BA5AE58EB839635F12C29`
+2026-12-17T12:33:40Z | ACT | N=6 Step=6 r=1 n=1/3 | ACT CLOSED accepted at step scope; retrospective recorded verbatim; +1 previously credited once; commit pair blocked pending frozen Git diff digest | .pdca/issue-561-joininto/rv1/attempts/s06-n1/retrospective-s06-r1.md SHA-256 F11548554EDF4859740D679E41B62F5FEC6DAD0C4B2697AD9D4E8138C529733A
+2026-12-17T12:36:49Z | ACT | N=6 Step=6 r=1 n=1/3 | commit verification rc=1; raw staged hash mismatch due to CRLF-to-LF conversion; no commits | .pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-commit-verify.log
+2026-12-17T12:39:43Z | ACT | N=6 Step=6 r=1 n=1/3 | normalized equivalent identity verified and local product commit recorded | .pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-commit-verify.log

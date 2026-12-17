@@ -138,3 +138,34 @@ carries the key and a link to this file; the analysis lives here.
 - **Effect on attempts/cycles:** no comparator result, benchmark exit or product verdict changed: actual selected logs, run paths and feed identities were independently checked by CHECK for the verdict, and the three comparator results remain valid (n2 canonical exit 1 red, n2 reversed exit 1 red, n3b exit 0 green; underlying benchmark exits all 0). Effect is an overstated receipt description; no product defect; no attempt or counter spent.
 - **Evidence:** `.pdca/issue-561-joininto/rv1/attempts/s05-n1/check-s05-stop.md`; `attempts/s05-n1/s05-n3b-recorded-wide-oracle-src/Program.cs:90-130`; `attempts/s05-n1/s05-n3b-recorded-wide-oracle-summary.{md,json}`; `attempts/s05-n1/s05-n3b-recorded-wide-oracle-receipts-and-summary.md`; `attempts/s05-n1/s05-n3b-recorded-wide-oracle-do-report.md`; `check-handoff-s05-n1-n3-rg3.md`; append-only correction `attempts/s05-n1/s05-n3b-rg3-receipts-addendum.md`.
 - **Prevention:** before publishing, verify every receipt validation claim line-by-line against the implementation: per-repeat raw-vs-summary comparison, reading every referenced rc field (including `run_end_rc`), and fixed expected feed-hash assertions when claimed. Correct receipt descriptions append-only and preserve comparator source and raw logs.
+
+## D561-s06-outer-watchdog-missing
+
+- **Observed:** Step 6 N=6/r=1/n=1/3, first measurement lacked an independent 3600 s series watchdog despite 600 s command watchdogs. The series completed, but is nonqualifying.
+- **Cause:** direct launch of the per-command Python harness; the host's foreground-to-background timeout did not terminate the series. Why the independent wrapper was omitted is not established.
+- **Effect:** S6-M evidence gap; a qualifying replacement is authorized on the same frozen candidate, without product attempt, scope or campaign credit changes.
+- **Evidence:** `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-rg1-findings.md:7`, `s06-qualified-publish2.log`, and `.pdca/issue-561-joininto/rv1/s01-publish-probes-win.py:24–66,137–149`.
+- **Prevention:** preflight both watchdog levels and the per-dotnet cap, preserve the outer launcher argv and deadline at start and its exit/elapsed trailer at finish, and do not infer an outer deadline from inner exits.
+
+## D561-s06-cap-header
+
+- **Observed:** Step 6 N=6/r=1/n=1/3, inherited-cap runner headers could display `<unset>` while the final test child saw `0x200000000`.
+- **Cause:** on Windows a copied environment normalizes keys to uppercase; the runner's mixed-case dictionary lookup can miss the inherited entry.
+- **Effect:** misleading receipt, not evidence of an uncapped child. No candidate or attempt change.
+- **Evidence:** `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-postgres-rg1-argv-live.log:1–9`, `s06-rg1-observe-r2.log:1`, and `.pdca/issue-561-joininto/rv1/run_streamed.py:48–52`.
+- **Prevention:** use a case-insensitive lookup on Windows or pass the explicit cap through the runner option, and validate the reported value against the final child rather than assuming the header is authoritative.
+
+## D561-s06-api-scan-coverage
+
+- **Observed:** Step 6 N=6/r=1/n=1/3, the PE observation reported zero exported declarations for the changed file, but selected only two hard-coded type roots and descendants.
+- **Cause:** `rg2-api/Program.cs` limits enumeration to `JoinIntoProjectionFactory` and `JoinIntoStitcher`; the receipt described changed-file coverage not established by that selection. Why this was not caught before handoff is unknown.
+- **Effect:** S6-C remained unverified; the two-round scoped observation allowance was spent. No product defect or product attempt was established. The checker authorized a distinct whole-assembly comparison.
+- **Evidence:** `.pdca/issue-561-joininto/rv1/attempts/s06-n1/{rg2-api/Program.cs,s06-rg2-api.log,s06-rg2-findings.md}` and the driver's incoming recheck finding excerpt.
+- **Prevention:** state the exact enumeration and selection predicate in each receipt. For a whole-assembly claim, cover all externally accessible declarations and do not key the comparison to a hard-coded list of roots.
+
+## D561-s06-freeze-digest-missing
+
+- **Observed:** Step 6 N=6/r=1/n=1/3 recorded a frozen source SHA-256 and inventory, but no tracked Git diff or combined candidate digest.
+- **Effect:** delayed the authorized commit pair. The authorized substitute raw-blob check also failed because ordinary Git staging converts the CRLF worktree source to an LF index blob. The exact staged name set and worktree source hash matched; both commits were held.
+- **Evidence:** `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-unit-receipt.txt` and `s06-commit-verify.log`.
+- **Prevention:** capture the tracked diff and combined candidate digests at freeze, and explicitly distinguish raw worktree bytes from Git-normalized index bytes before selecting a commit verification oracle.
