@@ -169,3 +169,19 @@ carries the key and a link to this file; the analysis lives here.
 - **Effect:** delayed the authorized commit pair. The authorized substitute raw-blob check also failed because ordinary Git staging converts the CRLF worktree source to an LF index blob. The exact staged name set and worktree source hash matched; both commits were held.
 - **Evidence:** `.pdca/issue-561-joininto/rv1/attempts/s06-n1/s06-unit-receipt.txt` and `s06-commit-verify.log`.
 - **Prevention:** capture the tracked diff and combined candidate digests at freeze, and explicitly distinguish raw worktree bytes from Git-normalized index bytes before selecting a commit verification oracle.
+
+## D561-s07-freeze-recheck-scope
+
+- **Observed:** Step 7 N=7/r=1/n=1/3 described the delta check as repeating freeze verification. The original freeze checks the full tracked inventory; the delta check hashes the selected source/diff and checks untracked inputs, but omits the full tracked inventory. The original `freeze.log` is empty and is not an exit receipt.
+- **Cause:** the two scripts implemented different checks, and the report did not delimit the smaller check. Why the empty stream was cited as a receipt is not established.
+- **Effect:** the candidate identity needed an append-only complete recheck. No product drift, invalidated run, corrective attempt or acceptance credit established by this finding.
+- **Evidence:** `.pdca/issue-561-joininto/rv1/attempts/s07-n1/freeze.py:20–23`, `delta.py:31–36`, `do-result.md:8`, `check-incoming-report-s07-rg1.md`, and `identity-rg1-before.log`.
+- **Prevention:** enumerate all tracked changes and non-ignored untracked inputs at each identity check, distinguish permitted bookkeeping from frozen product, and emit an explicit end marker with the actual result. Do not retroactively label an empty stream as a receipt.
+
+## D561-s07-server-provenance-oracle-coverage
+
+- **Observed:** Step 7 round 2 used lexical source checks to attribute the server probe’s recorded condition to `ApplyWhereToJoined`. The substring checking a final call and return did not resolve overloads or exclude an earlier reachable return.
+- **Cause:** the oracle checked source anchors and the observed shape, not compiled member identity or control-flow coverage.
+- **Effect:** server path attribution stayed unverified and required a distinct resolved-flow action. No product defect, product edit or corrective attempt established; the original four-provider outcomes remain evidence of the recorded scenarios.
+- **Evidence:** `.pdca/issue-561-joininto/rv1/attempts/s07-n1/server-provenance-rg2.py`, `rg2-server-provenance-v3.log`, `remaining-resolved-flow-r3.log`.
+- **Prevention:** for an indirect path claim, resolve actual compiled operands, account for all reachable successful returns on the chosen path and exception-handler limits, and bind the resulting predicate transfer and case identity. Otherwise describe a lexical check only as such.
