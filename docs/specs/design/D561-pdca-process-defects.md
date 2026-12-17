@@ -185,3 +185,22 @@ carries the key and a link to this file; the analysis lives here.
 - **Effect:** server path attribution stayed unverified and required a distinct resolved-flow action. No product defect, product edit or corrective attempt established; the original four-provider outcomes remain evidence of the recorded scenarios.
 - **Evidence:** `.pdca/issue-561-joininto/rv1/attempts/s07-n1/server-provenance-rg2.py`, `rg2-server-provenance-v3.log`, `remaining-resolved-flow-r3.log`.
 - **Prevention:** for an indirect path claim, resolve actual compiled operands, account for all reachable successful returns on the chosen path and exception-handler limits, and bind the resulting predicate transfer and case identity. Otherwise describe a lexical check only as such.
+
+## D561-fo2-server-shared-lock-missing
+
+- **Observed:** FO2 N=1/r=1/n=1/3, direct Windows server lane, confirmed process deviation.
+- **Symptom:** The lane did not hold `/tmp/opencode/integration/run.lock` or perform the competing-integration-host check required by `.opencode/skills/running-integration-tests/SKILL.md` §Run serially.
+- **Cause:** The direct `server-fo2.py` runner enforced within-process provider sequencing and isolated owned container names; it had no shared-lock acquisition or competing-host gate. Why the workflow gate was omitted from that invocation is unknown. Endpoint inventory does not inspect competing test hosts or exclude them throughout execution.
+- **Effect:** The 172/172 historical native-ID outcomes remain observations, with no competing workload or incorrect product result established. Policy-compliant replacement evidence remains required. No corrective product edit, attempt or counter consumed.
+- **Evidence:** `.pdca/issue-561-joininto/rv1/attempts/fo2-n1/server-fo2.py`, `do-report-final-evidence.md`, `fo2-server-r1-{preflight,final}.log`, `round1-findings.md`, `round2-check-driver-forwarded.md` and `round2-server-preflight.log` in the same attempt directory.
+- **Prevention:** Fail closed before launch unless the applicable workflow's shared lock is acquired and the competing-host and external-endpoint preflights are recorded. Hold the lock across discovery and execution, serialize providers, and record ownership and any cleanup. Do not substitute a local mutex, endpoint inventory, or run-owned resources for the shared lock.
+
+
+## D561-fo2-cold-output-buffered
+
+- **Observed:** FO2 N=1/r=1/n=1/3, cold-comparison runner; confirmed non-product process finding in the accepted CHECK report.
+- **Symptom:** `round1-observe.py:28–34`, inherited by `round2-run.py:21–35`, captures each child with `subprocess.run(..., stdout=PIPE, stderr=STDOUT)` and writes the per-child log only after the process returns. The log is not available during execution, and a timeout path does not write partial child output into that per-child log.
+- **Cause (as evidenced):** the runner used buffered `subprocess.run` capture and post-return file writing. Why this form was chosen rather than streaming is not separately established.
+- **Effect:** no measured process result or comparison value changed; all 18 paired cold processes completed and their stdout logs were preserved, so no loss affecting this comparison is shown. A timed-out child would lack partial child output in its per-child log.
+- **Evidence:** `.pdca/issue-561-joininto/rv1/attempts/fo2-n1/round1-observe.py:28–34`, `round2-run.py:21–35`, `round2-cold.log`, `check-fo2-r1-accepted.md`, and `.pdca/status/issue-561-follow-on-fo2.md#defect-history`.
+- **Prevention:** when a per-child log must be contemporaneous, stream the child's stdout/stderr to the log and flush each row while it runs; preserve partial output during timeout cleanup. A launch receipt alone is not a partial output log.
