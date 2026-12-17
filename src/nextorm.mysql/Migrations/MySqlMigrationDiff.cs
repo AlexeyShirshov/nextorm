@@ -58,9 +58,37 @@ internal static class MySqlMigrationDiff
         var previous = tables.Deserialize<MigrationTable[]>();
         var oldByName = Index(previous, allowEmpty: removalsOnly);
         var newByName = Index(desired, allowEmpty: removalsOnly);
+        var snapshotTables = desired;
+        var changes = MigrationRenames.Resolve(oldByName.Values.Select(Shape).ToArray(), desired.Select(Shape).ToArray(),
+            !removalsOnly && bucketStatements is null, StringComparer.Ordinal, "MySQL/MariaDB");
+        if (changes.Count != 0 || oldByName.Values.Any(HasColumnHint) || desired.Any(HasColumnHint))
+        {
+            var prior = oldByName.Values.Select(t => t with
+            {
+                Table = MigrationRenames.Apply(changes, t.Schema, t.Table, "").Table,
+                Columns = t.Columns.Select(c => c with
+                {
+                    Name = MigrationRenames.Apply(changes, t.Schema, t.Table, c.Name).Column,
+                    RenameFrom = null,
+                }).ToArray(),
+            }).ToArray();
+            oldByName = Index(prior, allowEmpty: removalsOnly);
+            desired = desired.Select(t => HasColumnHint(t)
+                ? t with { Columns = t.Columns.Select(c => c with { RenameFrom = null }).ToArray() }
+                : t).ToArray();
+            newByName = Index(desired, allowEmpty: removalsOnly);
+        }
+
         if (bucketStatements is not null && !oldByName.ContainsKey((BucketTemplate, desired[0].Table)))
             throw new NotSupportedException($"Mixed {(mariaDb ? "MariaDB" : "MySQL")} history requires an existing bucket template in the previous snapshot.");
         var statements = new List<string>();
+        foreach (var change in changes.OrderBy(change => change.OldColumn is not null))
+        {
+            statements.Add(change.OldColumn is null
+                ? $"RENAME TABLE {MySqlMigrationSchema.Qualify(new MigrationTable(change.Source.Schema, change.Source.Name, []))} TO {MySqlMigrationSchema.Qualify(new MigrationTable(change.Target.Schema, change.Target.Name, []))};"
+                : $"ALTER TABLE {MySqlMigrationSchema.Qualify(new MigrationTable(change.Target.Schema, change.Target.Name, []))} RENAME COLUMN {MySqlMigrationSchema.Quote(change.OldColumn.Name)} TO {MySqlMigrationSchema.Quote(change.NewColumn!.Name)};");
+        }
+
 
         var hasReplacement = false;
         foreach (var old in oldByName.Values)
@@ -156,16 +184,35 @@ internal static class MySqlMigrationDiff
         var previousKeys = root.TryGetProperty("ForeignKeys", out var keys)
             ? keys.Deserialize<MySqlMigrationForeignKey[]>() ?? throw new JsonException(mariaDb ? "Expected MariaDB foreign keys." : "Expected MySQL foreign keys.")
             : [];
+        if (changes.Count != 0)
+        {
+            previousKeys = previousKeys.Select(key =>
+            {
+                var dependent = MigrationRenames.Apply(changes, key.DependentSchema, key.DependentTable, key.DependentColumn);
+                var principal = MigrationRenames.Apply(changes, key.PrincipalSchema, key.PrincipalTable, key.PrincipalColumn);
+                return key with
+                {
+                    DependentTable = dependent.Table, DependentColumn = dependent.Column,
+                    PrincipalTable = principal.Table, PrincipalColumn = principal.Column,
+                };
+            }).ToArray();
+        }
         var targetKeys = MySqlMigrationForeignKeys.Add(desired, previousKeys, foreignKey, statements, mariaDb);
         if (bucketStatements is not null && (statements.Count == 0 || bucketStatements.Count == 0))
             throw new NotSupportedException($"Mixed {(mariaDb ? "MariaDB" : "MySQL")} history requires changes in both connection-database and bucket scope.");
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
-                MySqlMigrationForeignKeys.Snapshot(desired, targetKeys, mariaDb));
+                MySqlMigrationForeignKeys.Snapshot(snapshotTables, targetKeys, mariaDb));
 
         List<string> StatementsFor(MigrationTable table)
             => bucketStatements is not null && table.Schema == BucketTemplate ? bucketStatements : statements;
     }
+
+    private static bool HasColumnHint(MigrationTable table) => table.Columns.Any(column => column.RenameFrom is not null);
+
+    private static MigrationRenames.Table Shape(MigrationTable table) => new(table.Schema, table.Table,
+        table.Columns.Select(c => new MigrationRenames.Column(c.Name, c.Type, c.Nullable, c.Key, c.RenameFrom)).ToArray(),
+        table.RenameFrom);
 
     internal static Dictionary<(string Schema, string Table), MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)
     {
