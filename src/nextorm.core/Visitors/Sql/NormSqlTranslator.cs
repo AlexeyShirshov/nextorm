@@ -359,27 +359,34 @@ internal static class NormSqlTranslator
             if (globalIn && !visitor.Dialect.SupportsGlobalPredicates)
                 throw new NotSupportedException("The GLOBAL IN predicate is not supported by this provider.");
 
-            if (!visitor.IsParamMode || negated)
-                visitor.Visit(parExp);
-
-            if (!visitor.IsParamMode)
-                visitor.Builder!.Append(negated ? visitor.Kw(" not in (") : globalIn ? " global in (" : " in (");
-
-            var sqlBuilder = new SqlBuilder(visitor.Options);
-            var sql = sqlBuilder.MakeSelect(ReadSubqueryOperand(visitor, cmdExp));
-
-            if (!visitor.IsParamMode)
+            if (visitor.IsParamMode)
             {
                 if (negated)
-                {
-                    visitor.NeedAliasForColumn = true;
-                    visitor.AppendSql(sql!);
-                    visitor.Builder!.Append(')');
-                }
-                else
-                    visitor.Builder!.Append(sql).Append(')');
+                    visitor.Visit(parExp);
+
+                var parameterSqlBuilder = new SqlBuilder(visitor.Options);
+                parameterSqlBuilder.MakeSelect(ReadSubqueryOperand(visitor, cmdExp));
+                return;
             }
 
+            if (negated)
+                visitor.NeedAliasForColumn = true;
+
+            // Render a scalar subquery-membership predicate in a detached visitor so a dialect without
+            // scalar booleans (T-SQL) can wrap the complete IN expression while retaining both the left
+            // operand's and subquery's parameter occurrences as one transformed fragment.
+            using var inVisitor = new BaseExpressionVisitor(visitor.Options with { Dim = 0 });
+            inVisitor.Visit(parExp);
+            var sqlBuilder = new SqlBuilder(visitor.Options);
+            var sql = sqlBuilder.MakeSelect(ReadSubqueryOperand(visitor, cmdExp));
+            inVisitor.Builder!.Append(
+                negated ? visitor.Kw(" not in (") : globalIn ? " global in (" : visitor.Kw(" in ("));
+            inVisitor.AppendSql(sql!);
+            inVisitor.Builder.Append(')');
+
+            var predicate = inVisitor.ToString();
+            var rendered = visitor.Dialect.MakeBooleanPredicate(predicate, visitor.IsPredicateContext);
+            visitor.AppendTransformed(rendered, predicate, inVisitor.Recorder);
             return;
         }
         else if ((node.Method.Name == nameof(CommonFunctions.@in)
@@ -507,7 +514,19 @@ internal static class NormSqlTranslator
                 var argExp = args[i];
                 using var subVisitor = new BaseExpressionVisitor(visitor.Options with { Dim = 0 });
                 subVisitor.Visit(argExp);
-                if (!visitor.IsParamMode) visitor.Builder!.Append(subVisitor.ToString()).Append(", ");
+                if (!visitor.IsParamMode)
+                {
+                    var rendered = subVisitor.ToString();
+                    if (i == 0 && visitor.AggregateLift is { } aggregateLift)
+                    {
+                        // Flatten child parameter fragments before transferring their recorder to the
+                        // statement-level APPLY insertion.
+                        aggregateLift.Capture(rendered, subVisitor.Recorder);
+                        rendered = aggregateLift.ColumnReference;
+                    }
+
+                    visitor.Builder!.Append(rendered).Append(", ");
+                }
             }
 
             if (!visitor.IsParamMode)
@@ -582,17 +601,25 @@ internal static class NormSqlTranslator
             var last = aggregateFilter is null ? args.Count : args.Count - 1;
             for (var (i, cnt) = (0, last); i < cnt; i++)
             {
-                var argExp = args[i];
-                using var subVisitor = new BaseExpressionVisitor(visitor.Options with { Dim = 0 });
-                subVisitor.Visit(argExp);
-                if (!visitor.IsParamMode)
-                {
-                    // The AVG argument policy runs on the rendered argument, so a dialect that has to
-                    // widen an integral argument does it inside the parentheses (after `distinct`)
-                    // rather than around the aggregate result.
-                    var rendered = subVisitor.ToString();
-                    if (IsAverage(node.Method.Name))
-                        renderedAverageArgument = rendered = visitor.Dialect.MakeAverageArgument(rendered, argExp.Type);
+                    var argExp = args[i];
+                    using var subVisitor = new BaseExpressionVisitor(visitor.Options with { Dim = 0 });
+                    subVisitor.Visit(argExp);
+                    if (!visitor.IsParamMode)
+                    {
+                        // The AVG argument policy runs on the rendered argument, so a dialect that has to
+                        // widen an integral argument does it inside the parentheses (after `distinct`)
+                        // rather than around the aggregate result.
+                        var rendered = subVisitor.ToString();
+                        if (i == 0 && visitor.AggregateLift is { } aggregateLift)
+                        {
+                            // The APPLY computes the complete correlated selector once per source row;
+                            // AVG's provider-specific widening remains around the lifted value here.
+                            aggregateLift.Capture(rendered, subVisitor.Recorder);
+                            rendered = aggregateLift.ColumnReference;
+                        }
+
+                        if (IsAverage(node.Method.Name))
+                            renderedAverageArgument = rendered = visitor.Dialect.MakeAverageArgument(rendered, argExp.Type);
                     visitor.Builder!.Append(rendered).Append(", ");
                 }
             }

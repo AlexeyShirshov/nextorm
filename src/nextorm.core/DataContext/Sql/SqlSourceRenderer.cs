@@ -1699,7 +1699,15 @@ internal static class SqlSourceRenderer
             && command.ProjectionExpression?.Body is NewExpression { Members: not null } or MemberInitExpression)
         || QueryCommand.TryGetNamedRowPresence(command.ProjectionExpression?.Body, out _, out _);
 
-    internal static (bool NeedAliasForColumn, string Column) MakeColumn(in SqlBuildContext ctx, SelectExpression selExp, Type entityType, bool dontNeedAlias, bool renameAware = false, bool selectList = false, bool bridgeVectorToText = true)
+    internal static (bool NeedAliasForColumn, string Column) MakeColumn(
+        in SqlBuildContext ctx,
+        SelectExpression selExp,
+        Type entityType,
+        bool dontNeedAlias,
+        bool renameAware = false,
+        bool selectList = false,
+        bool bridgeVectorToText = true,
+        SqlServerAggregateLift? aggregateLift = null)
     {
         // A consumer-side reference to a projection source's output identifier (an unaliased computed
         // scalar has no member name to re-resolve): render the source's output column directly instead
@@ -1709,6 +1717,7 @@ internal static class SqlSourceRenderer
 
         using var visitor = ctx.CreateColumnVisitor(entityType, 0, dontNeedAlias);
         visitor.RangeColumnRole = selExp.RangeColumnRole;
+        visitor.AggregateLift = aggregateLift;
         // #296: a boolean SELECT projection whose expression needs the approved null-safe translation
         // is assembled in predicate context (no per-node legalisation) and legalised once at this
         // scalar boundary below; every other projection (and every ORDER BY/GROUP BY/window/LIMIT BY
