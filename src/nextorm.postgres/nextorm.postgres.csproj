@@ -11,13 +11,11 @@
     <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
     <!-- The PostgreSQL dialect and vector value types live in the driver-free nextorm.postgres.sql package; this provider builds its connected context on them and flows them to its consumers. -->
     <ProjectReference Include="..\nextorm.postgres.sql\nextorm.postgres.sql.csproj" />
+    <ProjectReference Include="..\nextorm.pginline\nextorm.pginline.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Npgsql" />
-    <!-- The PgInline slice of issue #461 executes parameterized queries through the standalone
-         embedded PostgreSQL engine; the reference is used only by the PgInline/ path. -->
-    <PackageReference Include="PgInline" />
   </ItemGroup>
 
   <!-- The unit tests drive the native COPY importer lifecycle (bounded chunks, Complete, disposal)

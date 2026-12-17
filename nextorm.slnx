@@ -37,6 +37,7 @@
   <Project Path="src/nextorm.core.sourcegenerator/nextorm.core.sourcegenerator.csproj" />
   <Project Path="src/nextorm.core/nextorm.core.csproj" />
   <Project Path="src/nextorm.entityframeworkcore/nextorm.entityframeworkcore.csproj" />
+  <Project Path="src/nextorm.pginline/nextorm.pginline.csproj" />
   <Project Path="src/nextorm.postgres/nextorm.postgres.csproj" />
   <Project Path="src/nextorm.postgres.sql/nextorm.postgres.sql.csproj" />
   <Project Path="src/nextorm.libsql/nextorm.libsql.csproj" />

@@ -678,3 +678,27 @@ var prepared = ctx.PrepareSqlQuery(
 ```
 
 `PrepareSqlQuery` (on every database context, core API) renders through the context dialect without creating any ADO.NET command or parameter object and without storing anything in the shared plan cache; shapes the neutral planner cannot represent — caller-owned raw SQL, temporary sources, data-modifying or deferred-bulk CTEs, JSON document mode — are refused with `NotSupportedException` instead of being approximated. The planning-only context likewise refuses to connect or create an ADO.NET parameter, loudly and before any I/O: execution against a server stays with `PostgresDataContext` from `nextorm.postgres`. Pass a server version (`UsePostgresSql(builder, version)` or the context constructor) so version-gated SQL forms render only for engines that support them. The dialect's driver-flavored capability flags (Npgsql batching, streaming LOB accessors, stored-procedure mapping) describe the connected provider and are not execution-mode promises of this SQL-only package.
+
+## Embedded PostgreSQL with PgInline
+
+Install `nextorm.pginline` instead of `nextorm.postgres` when you want an embedded
+PostgreSQL engine without Npgsql:
+
+```sh
+dotnet add package nextorm.pginline
+```
+
+Use `PostgresSqlDataContext` to build a query and pass the context and query to
+`PgInlinePostgresExecutor.ToList`. Both types are in `NextORM.Postgres`. The
+context only plans SQL; the executor runs it and owns the engine for the supplied
+data directory. The database schema must exist before you execute a mapped query.
+
+For native transactions, call `BeginNativeTransaction()` or
+`BeginNativeTransactionAsync()` on that same executor, pass the transaction to
+the matching query or `RETURNING` overload, and commit or roll back explicitly.
+Transactional reads support simple single-table queries. Results are buffered.
+
+Existing `nextorm.postgres` consumers can keep their package and imports. The two
+PgInline types are forwarded to `nextorm.pginline.dll`; they are no longer
+defined in `nextorm.postgres.dll`. Keep using `nextorm.postgres` with Npgsql for
+connections to an external PostgreSQL server.

@@ -337,6 +337,8 @@ jobs:
             src/nextorm.web/nextorm.web.csproj \
             src/nextorm.valkey/nextorm.valkey.csproj \
             src/nextorm.sqlserver/nextorm.sqlserver.csproj \
+            src/nextorm.postgres.sql/nextorm.postgres.sql.csproj \
+            src/nextorm.pginline/nextorm.pginline.csproj \
             src/nextorm.postgres/nextorm.postgres.csproj \
             src/nextorm.mysql/nextorm.mysql.csproj \
             src/nextorm.mariadb/nextorm.mariadb.csproj \

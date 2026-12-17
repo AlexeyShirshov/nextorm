@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>nextorm.pginline</PackageId>
+    <Title>Nextorm embedded PostgreSQL provider</Title>
+    <Description>Execute Nextorm PostgreSQL queries and native transactions on embedded PostgreSQL through PgInline.</Description>
+    <PackageTags>$(PackageTags);postgresql;postgres;pginline;embedded</PackageTags>
+    <!-- First release: there is no previously published baseline for this package. -->
+    <EnablePackageValidation>false</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
+    <ProjectReference Include="..\nextorm.postgres.sql\nextorm.postgres.sql.csproj" />
+    <PackageReference Include="PgInline" />
+    <InternalsVisibleTo Include="nextorm.postgres.tests" />
+    <InternalsVisibleTo Include="nextorm.integration.tests" />
+    <None Include="readme.md" Pack="true" PackagePath="\" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" Condition="'$(DocFxMetadata)' != 'true'" />
+  </ItemGroup>
+
+</Project>

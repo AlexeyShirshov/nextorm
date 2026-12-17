@@ -24,6 +24,7 @@
       the dialect's own type-name rendering does.
     -->
     <InternalsVisibleTo Include="nextorm.postgres" />
+    <InternalsVisibleTo Include="nextorm.pginline" />
     <!--
       The SQL-generation tests render statements through the dialect's internal seams, the same
       test exposure the PostgreSQL provider project already has.

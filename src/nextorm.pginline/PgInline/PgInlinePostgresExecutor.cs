@@ -11,7 +11,7 @@ namespace NextORM.Postgres;
 /// engine (an embedded PostgreSQL server running in the calling process) and materialises the
 /// buffered result with the ordinary Nextorm row materialisation. This is the first native slice
 /// of issue #461: the statement text and the parameter values come from the same planner a normal
-/// <see cref="PostgresDataContext"/> query uses, but execution and reading use only the PgInline
+/// <see cref="PostgresSqlDataContext"/> query uses, but execution and reading use only the PgInline
 /// API — no Npgsql and no ADO.NET objects participate in this path, including planning, which
 /// renders through a neutral (ADO-free) planner representation — and
 /// <c>nextorm.core</c> carries no PgInline dependency.
