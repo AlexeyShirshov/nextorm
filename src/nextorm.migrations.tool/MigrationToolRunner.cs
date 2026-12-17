@@ -228,8 +228,8 @@ internal static class MigrationToolRunner
                 return 0;
             }
 
-            if (settings.Idempotent && settings.Provider != MigrationProviderKind.Postgres)
-                throw new NotSupportedException($"Idempotent migration generation is currently supported only for PostgreSQL; provider '{settings.Provider}' is unsupported. Disable Idempotent or generate the migration without the idempotent opt-in.");
+            if (settings.Idempotent && settings.Provider is not (MigrationProviderKind.Postgres or MigrationProviderKind.MariaDb))
+                throw new NotSupportedException($"Idempotent migration generation is currently supported only for PostgreSQL and a restricted MariaDB Initial; provider '{settings.Provider}' is unsupported. Disable Idempotent or generate the migration without the idempotent opt-in.");
             if (settings.Idempotent && settings.RemoveObjects)
                 throw new NotSupportedException("Idempotent migration generation cannot be combined with RemoveObjects; removal migrations are unsupported in idempotent mode. Disable Idempotent or RemoveObjects.");
 
@@ -249,8 +249,10 @@ internal static class MigrationToolRunner
                     designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
                 MigrationProviderKind.MySql => MySqlMigrationHistory.Generate(
                     designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
-                MigrationProviderKind.MariaDb => MariaDbMigrationHistory.Generate(
-                    designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
+                MigrationProviderKind.MariaDb => settings.Idempotent
+                    ? MariaDbIdempotentInitial.Generate(designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, models)
+                    : MariaDbMigrationHistory.Generate(
+                        designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
                 MigrationProviderKind.ClickHouse => ClickHouseMigrationHistory.Generate(
                     designTime.Options, settings.MigrationDirectory, settings.SnapshotDirectory, settings.RemoveObjects, models),
                 _ => throw new InvalidOperationException($"Unsupported migration provider '{settings.Provider}'."),
