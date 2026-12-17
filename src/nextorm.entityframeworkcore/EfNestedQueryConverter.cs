@@ -155,7 +155,6 @@ internal sealed class EfNestedQueryConverter
             case nameof(Queryable.Sum):
             case nameof(Queryable.Min):
             case nameof(Queryable.Max):
-            case nameof(Queryable.Average):
             {
                 if (node.Arguments.Count == 2)
                 {
@@ -168,6 +167,27 @@ internal sealed class EfNestedQueryConverter
                 if (!inner.IsProjected || inner.SelectLambda is null || inner.BuilderBeforeSelect is null)
                     throw Unsupported($"the nested operator '{name}' without a projected scalar source");
                 return AggregateTerminal(name, inner.EntityType, inner.BuilderBeforeSelect, inner.SelectLambda);
+            }
+
+            case nameof(Queryable.Average):
+            {
+                if (inner.IsProjected || node.Arguments.Count != 2
+                    || _operatorName is not (nameof(Queryable.OrderBy) or nameof(Queryable.OrderByDescending)
+                        or nameof(Queryable.ThenBy) or nameof(Queryable.ThenByDescending))
+                    || NextOrmQueryableExtensions.StripQuote(node.Arguments[1]).ReturnType != typeof(int))
+                {
+                    throw Unsupported("a nested 'Average' outside an ordering key with an int selector");
+                }
+
+                var selector = ConvertSelector(node.Arguments[1], name);
+                var method = typeof(EntityBuilderExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                    .Single(m => m.Name == nameof(EntityBuilderExtensions.Avg) && m.IsGenericMethodDefinition
+                        && m.GetGenericArguments().Length == 1
+                        && m.GetParameters().Length == 2
+                        && IsSelectorParameter(m.GetParameters()[1].ParameterType, inner.EntityType, typeof(int)))
+                    .MakeGenericMethod(inner.EntityType);
+                // Avg returns double?, whereas Queryable.Average with an int selector returns double.
+                return Expression.Convert(Expression.Call(method, inner.BuilderExpression, Expression.Quote(selector)), node.Type);
             }
 
             default:
@@ -458,9 +478,8 @@ internal sealed class EfNestedQueryConverter
         }
 
         var resultType = selector.ReturnType;
-        var builderMethodName = name == nameof(Queryable.Average) ? "Avg" : name;
         var method = typeof(EntityBuilderExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .Single(m => m.Name == builderMethodName && m.IsGenericMethodDefinition
+            .Single(m => m.Name == name && m.IsGenericMethodDefinition
                 && m.GetGenericArguments().Length == 2
                 && m.GetParameters().Length == 2
                 && IsSelectorParameter(m.GetParameters()[1].ParameterType, entityType, resultType))

@@ -730,6 +730,36 @@ public sealed class ToNextOrmTests : EfCoreMetadataCleanup
         actual.Should().Equal(1L);
     }
 
+    // Defect 572-average-selector-terminal-lookup (confirmed case): a nested Average whose
+    // selector contains a nested Count, used as an ordering key over a filtered inner source.
+    // The parent reference z.Id == y.Id + 1 must bind to the immediate parent row y (not the
+    // outer x) and the outer filter y.Id >= x.Id must be preserved: EF yields [2,1,3,5,4,6],
+    // while parent->outer and inlined variants both yield [2,1,3,4,5,6].
+    [Fact]
+    public async Task AverageSelectorNestedCountInOrdering_ShouldMatchEfQuery()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = CreateContext(connection);
+        db.Database.EnsureCreated();
+        await SeedSixTracksAsync(db);
+
+        var expected = await db.Tracks
+            .OrderBy(x => db.Tracks.Where(y => y.Id >= x.Id)
+                .Average(y => y.Plays + db.Tracks.Count(z => z.Id == y.Id + 1)))
+            .ThenBy(x => x.Id)
+            .Select(x => x.Id).ToListAsync(TestContext.Current.CancellationToken);
+
+        var actual = db.Tracks
+            .OrderBy(x => db.Tracks.Where(y => y.Id >= x.Id)
+                .Average(y => y.Plays + db.Tracks.Count(z => z.Id == y.Id + 1)))
+            .ThenBy(x => x.Id).ToNextOrm(db).ToList()
+            .Select(x => x.Id).ToList();
+
+        actual.Should().Equal(expected);
+        actual.Should().Equal(2L, 1L, 3L, 5L, 4L, 6L);
+    }
+
     [Fact]
     public async Task WhereAnyWithoutPredicate_ShouldMatchEfQuery()
     {

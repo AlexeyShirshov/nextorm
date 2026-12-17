@@ -160,7 +160,8 @@ var top = db.Orders
 | `db.Other.Where(...).Select(y => y.Id).Contains(x.Id)` | `x_id in (select ...)` |
 | `db.Other.Where(...).Select(y => y.Plays).First()` (также `FirstOrDefault`/`Single`/`SingleOrDefault`) | скалярный подзапрос `(select ... limit 1)` |
 | `db.Other.Count(predicate)`, `LongCount(predicate)` | скалярный агрегатный подзапрос |
-| `db.Other.Sum(y => y.Plays)`, `Min`/`Max`/`Average(selector)` и проекционные формы `...Select(...).Sum()`/`Min()`/`Max()`/`Average()` | скалярный агрегатный подзапрос |
+| `db.Other.Sum(y => y.Plays)`, `Min`/`Max` и проекционные формы `...Select(...).Sum()`/`Min()`/`Max()` | скалярный агрегатный подзапрос |
+| `Average(selector)` по вложенному источнику без проекции в ключе сортировки с селектором типа `int`, который может содержать вложенный `Count` | скалярный подзапрос `AVG`; проверено на SQLite для коррелированного фильтра и вложенного `Count` |
 
 ```csharp
 var related = db.Tracks

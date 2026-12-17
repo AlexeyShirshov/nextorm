@@ -160,7 +160,8 @@ A nested EF query inside the `Where` predicate or an ordering selector is conver
 | `db.Other.Where(...).Select(y => y.Id).Contains(x.Id)` | `x_id in (select ...)` |
 | `db.Other.Where(...).Select(y => y.Plays).First()` (also `FirstOrDefault`/`Single`/`SingleOrDefault`) | scalar subquery `(select ... limit 1)` |
 | `db.Other.Count(predicate)`, `LongCount(predicate)` | scalar aggregate subquery |
-| `db.Other.Sum(y => y.Plays)`, `Min`/`Max`/`Average(selector)`, and the projected forms `...Select(...).Sum()`/`Min()`/`Max()`/`Average()` | scalar aggregate subquery |
+| `db.Other.Sum(y => y.Plays)`, `Min`/`Max`, and the projected forms `...Select(...).Sum()`/`Min()`/`Max()` | scalar aggregate subquery |
+| `Average(selector)` over an unprojected nested source in an ordering key, with an `int` selector that can contain a nested `Count` | scalar `AVG` subquery; verified on SQLite for a correlated filter and nested `Count` |
 
 ```csharp
 var related = db.Tracks
