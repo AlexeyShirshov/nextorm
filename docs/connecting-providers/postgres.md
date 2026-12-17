@@ -601,9 +601,9 @@ In a query on a context configured for PostgreSQL 19+, use `SqlFunctions.Postgre
 
 ```csharp
 using var executor = new PgInlinePostgresExecutor(dataDirectory);
-using var ctx = new PostgresDataContext(connectionString, new DataContextBuilder());
+using var ctx = new PostgresSqlDataContext(new DataContextBuilder().UsePostgresSql());
 
-var rows = executor.ToList(ctx.From<Item>().Where(x => x.Id == 42));
+var rows = executor.ToList<Item>(ctx, ctx.From<Item>().Where(x => x.Id == 42));
 ```
 
 A simple parameterized single-row insert built through the ordinary insert builder executes on the same engine and returns the typed value of the mutation itself, materialized from its `RETURNING` clause:
@@ -640,7 +640,7 @@ The insert above can also run inside a consumer-owned native transaction on the 
 using (var transaction = executor.BeginNativeTransaction())
 {
     var names = executor.ExecuteInsertReturning(insert, transaction);
-    var seen = executor.ToList(ctx, ctx.From<Item>().Where(x => x.Id == insertedId), transaction);
+    var seen = executor.ToList<Item>(ctx, ctx.From<Item>().Where(x => x.Id == insertedId), transaction);
     transaction.Commit(); // or transaction.Rollback()
 }
 ```
@@ -651,14 +651,14 @@ The same insert, the same parameterized query, the same parameterized single-tab
 using (var transaction = await executor.BeginNativeTransactionAsync())
 {
     var names = await executor.ExecuteInsertReturningAsync(insert, transaction);
-    var seen = await executor.ToListAsync(ctx, ctx.From<Item>().Where(x => x.Id == insertedId), transaction);
+    var seen = await executor.ToListAsync<Item>(ctx, ctx.From<Item>().Where(x => x.Id == insertedId), transaction);
     var updated = await executor.ExecuteUpdateReturningAsync(update, transaction);
     var deleted = await executor.ExecuteDeleteReturningAsync(delete, transaction);
     await transaction.CommitAsync(); // or await transaction.RollbackAsync()
 }
 ```
 
-Ownership: the executor opens the engine for its data directory and owns it; disposing the executor disposes the engine. The context you pass only supplies the dialect and planning — it is never connected on this path, so its connection string must still be a valid PostgreSQL string for the planner. PgInline 0.1.10 closed [pginline#80](https://github.com/AlexeyShirshov/pginline/issues/80) upstream (2026-12-15): after a clean disposal a further engine lifetime may start sequentially in the same process with a different data directory, while reopening the same data directory in-process and concurrent engines remain outside that guarantee. Sequential lifetimes through this executor are not yet verified for Nextorm consumers (including on every RID), so create one executor per process until those checks exist.
+Ownership: the executor opens the engine for its data directory and owns it; disposing the executor disposes the engine. `PostgresSqlDataContext` supplies the dialect and planning and does not need a connection string. PgInline 0.1.10 closed [pginline#80](https://github.com/AlexeyShirshov/pginline/issues/80) upstream (2026-12-15): after a clean disposal a further engine lifetime may start sequentially in the same process with a different data directory, while reopening the same data directory in-process and concurrent engines remain outside that guarantee. Sequential lifetimes through this executor are not yet verified for Nextorm consumers (including on every RID), so create one executor per process until those checks exist.
 
 Out of scope for this slice (refused loudly with `NotSupportedException`, before any data is changed, instead of silently changing meaning): other DML (`DELETE` without an explicit predicate, with `All()`, with `Limit()`/ordering, key-only, or with a join/CTE, upsert/merge, `UPDATE` with a join or without an explicit limiting predicate), multi-row and bulk inserts, `INSERT … SELECT`, `OUTPUT … INTO` and the identity terminals (`ReturningIdentity`/`ReturningKey`), conflict clauses, dynamic columns, and column-reference or value-expression assignments in an update; savepoint release, multiple savepoints and repeated rollback-to, non-default-isolation transactions and async savepoint forms (the async insert, async query, async update and async delete transactions above excepted), nested or concurrent transactions, external enlistment, and transactional forms beyond the consumer-owned insert/query/update/delete and async insert/query/update/delete transactions with its one savepoint rollback above, streaming and LOB columns, batches and temporary sources, `COPY`, procedures, routing variants, and entity-access policies. Column materialization (including a `RETURNING` or written column) does not apply value converters yet. Column materialization covers the integral, floating-point, decimal, boolean, string, Guid, date/time, `byte[]` and `JsonElement` types; a prepared plan is made per call and is not stored in the shared plan cache.
 
