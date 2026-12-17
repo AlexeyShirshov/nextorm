@@ -2,7 +2,7 @@
 
 ## Campaign state
 
-Status: running — B10 open under the accepted B9 basis; prior r2 STOP preserved; #572 remains open
+Status: running — B14 open under the accepted B13 basis; prior STOP records preserved; #572 remains open
 Form: incremental   Overlay: pdca-dotnet
 Goal: fixed EF bridge `ToNextOrm` per #572 (https://github.com/AlexeyShirshov/nextorm/issues/572) milestone 1.2.1: nested `DbSet` queries in `Where` + ordering selectors in claimed forms with correlation preserved; excluded navigations/Include, pre-`ToNextOrm` shape ops (`Select`, `GroupBy`, `GroupJoin`, `SelectMany`), `EF.Functions`, `EF.Property`
 Global acceptance: original task `pdca по открытым и активным задачам автономно автокомит`; user-supplied criteria: нет; whole-goal criteria per pinned item PLAN r1: A1–A5, C1–C4, functional per-criterion measure, unmet/unverified blocks PASS
@@ -15,11 +15,11 @@ Commit policy: auto for accepted step paths on `collection/**` in a separate per
 Constraints: baseline `1.2.1@2acae55d3aed6af432f8ba914664f802dbe740be`; backward-compatible (no existing-test/public-contract change); wrapper `python3 tools/dotnet-capped.py`; CRLF/CPM/FluentAssertions/codegraph-first/ignore-aware; no DocFX; docs not required this step; no push/merge-main/publish; no secrets in inputs/transcripts/evidence; C2 LIVE applies to observations (real runs: provider + native xUnit IDs + fixed build/discovery config; skip/opt-out/unavailable ≠ proof); C4 PERF applicable only if plan-cache/executor/materialization/in-memory touched (not touched by this read-only baseline — record explicitly)
 Effort accounting: autonomous mode — no elapsed time, token count, revision count or other total is a task cutoff; estimates/elapsed/tokens/cost/revisions/steps are accounting only; no numeric estimate supplied or invented
 Baseline evidence: accepted as current-state knowledge by independent CHECK for B1 (not #572 acceptance): `.pdca/collection-open-feasible-3/items/item-572/rv1/attempts/a1/do-report.md` (current sha256 `29e76b14255ac5fe111f382a182b4156203f5773bc43e02c1f45c3f2728c9804`) plus probe/result receipts below; subject = `1.2.1@2acae55d3aed6af432f8ba914664f802dbe740be`, worktree branch `collection/collection-open-feasible-3/group-1`; conditions = Debug/.NET 11 Linux, SQLite in-process, frozen base source, 13 probe cases and 54 existing EF bridge baseline tests; capture provenance = xUnit v3 discovery/results and saved build-03 probe executable; independent CHECK accepted B1 only
-Evidence root: .pdca/collection-open-feasible-3/items/item-572/rv8/attempts/a1/ (r2 step B7; B6 rv7, B5 rv6, B4 rv5, B3 rv4, B2 rv2, linked cycle rv3, B1 rv1 preserved)
-Steps: B1 → state: finalized for B1 scope → basis: `1.2.1@2acae55d` → credited: accepted decision-relevant baseline knowledge (not #572) → CHECK accepted B1 only → evidence: `.pdca/collection-open-feasible-3/items/item-572/rv1/attempts/a1/do-report.md`, `.../discovery-build03-reconciliation.json`, CHECK handoff `.../check-handoff-b1.md`; B2 → state: DO candidate ready, CHECK pending → basis: accepted B1 baseline unchanged → credited: 0 pending B2 CHECK → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv1/attempts/a1/act/boundary-planner-decision-b2.md`; DO report `.pdca/collection-open-feasible-3/items/item-572/rv2/attempts/a1/do-report.md` sha256 `4a8d0e12ce41c671aa57e79cb9148c20ef84c8ce40e032f31766b7939c9555e8`; CHECK handoff `.../rv2/attempts/a1/check-handoff-b2.md` sha256 `160457f7b3b2559144df5131ff3b002de3a0a4ae5167a24814d188f95925074c`; linked cycle `572-A3-correlated-all-null-unknown` → state: ACT completed (accepted, local D572 credit) → basis: preserved B2 candidate at 2acae55d → credited: D572 local A3 contribution (not whole #572) → commit `7d5f0e97` → evidence rv3; B3 (r2) → state: ACT completed (accepted B3 knowledge; step finalized) → basis: accepted commit `7d5f0e97` → credited: B3 accepted knowledge on MariaDB checked scope (seven EF matches + one separate fail-closed; #572 remains open) → evidence: planner decision r2 pinned at `.pdca/collection-open-feasible-3/items/item-572/rv4/attempts/a1/inputs/planner-decision-r2.md` sha256 `32ac09e6dc0caa6107dae0b287ad00dc05a221d1ab0137fc81c456e8b4d09b19`; B4 (r2) → state: PLAN recorded, DO pending → basis: accepted commit `7d5f0e97` + B3 accepted → credited: 0 → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv5/attempts/a1/act/boundary-planner-decision.md` sha256 `7db83dae0e834b6b582a92a488e072120336735fa0b17b6ef858ef5858132cdd`; B5 (r2) → state: ACT completed (accepted B5 fix; retrospective recorded; candidate committed — sha in driver return) → basis: accepted commit `7d5f0e97` + B4 accepted → credited: accepted depth≥2 correlation fix in checked forms (defect resolved, fix count 1; #572 remains open) → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv6/attempts/a1/act/boundary-planner-decision.md` sha256 `60e60bae8ed55f6702217e7294ad203da173f7e187444ce9051f80476d9daf37`; accepted verdict `.pdca/collection-open-feasible-3/items/item-572/rv6/attempts/a1/act/check-verdict-b5-accepted.md` sha256 `b9019c2e790e6b2833d522e02f5d584d9aa5fddafce6c2fbf4daf07ae9864c4e`; B6 (r2) → state: ACT completed (accepted B6 fix; retrospective recorded; candidate committed — sha in driver return) → basis: committed B5 `236be65ae0b960f4b5182f5dae1fea88ffbcc2ac` + B5 ACT completed → credited: accepted Sum-selector nested-Count fix in checked forms (defect refuted on green; #572 remains open) → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv7/attempts/a1/act/boundary-planner-decision.md` sha256 `0343dce59ab06ac37891f7408e9f3acfe1bf6c3895be243e08900fd7119cb450`; accepted verdict `.pdca/collection-open-feasible-3/items/item-572/rv7/attempts/a1/act/check-verdict-b6-accepted.md` sha256 `be610c93b71cf22dceb77114f57d5bbceaba1d98c0d08c7954cf25373cdb55bb` → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv7/attempts/a1/act/boundary-planner-decision.md` sha256 `0343dce59ab06ac37891f7408e9f3acfe1bf6c3895be243e08900fd7119cb450`; B7 (r2) → state: STOP incomplete, not accepted, ACT completed → basis: committed B6 `931c2033f43a2cd767ad99a4ec558c44bbaa98bd` + B6 ACT completed → credited: 0 → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv8/attempts/a1/act/boundary-planner-decision.md` sha256 `fd87ab52c8f49099d2469b0d058ca4f440f0b1bf65f96eaeeeb4e29cb36460c0`
-Current step: B7 (r2, A1–A5 gap-closing evidence in the available ToNextOrm contour on the accepted candidate; evidence-only, no product change)   Phase: ACT completed (STOP incomplete)   Cycle: 1 (preserved; B2 r1 n=3/3 STOP preserved, linked cycle r=1 ACT completed accepted, B3 r2 ACT completed accepted, B4 r2 ACT completed accepted, B5 r2 ACT completed accepted and committed, B6 r2 ACT completed accepted and committed — neither reset nor retrocredited)   Plan revision: r=2   Attempt: n=1/3 at first B7 attempt (B6 attempt consumed, accepted and committed)   Evidence root: `.pdca/collection-open-feasible-3/items/item-572/rv8/attempts/a1/`
+Evidence root: `.pdca/collection-open-feasible-3/rv15/attempts/a1/` (B14; prior evidence retained in step records)
+Steps: B1 → state: finalized for B1 scope → basis: `1.2.1@2acae55d` → credited: accepted decision-relevant baseline knowledge (not #572) → CHECK accepted B1 only → evidence: `.pdca/collection-open-feasible-3/items/item-572/rv1/attempts/a1/do-report.md`, `.../discovery-build03-reconciliation.json`, CHECK handoff `.../check-handoff-b1.md`; B2 → state: DO candidate ready, CHECK pending → basis: accepted B1 baseline unchanged → credited: 0 pending B2 CHECK → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv1/attempts/a1/act/boundary-planner-decision-b2.md`; DO report `.pdca/collection-open-feasible-3/items/item-572/rv2/attempts/a1/do-report.md` sha256 `4a8d0e12ce41c671aa57e79cb9148c20ef84c8ce40e032f31766b7939c9555e8`; CHECK handoff `.../rv2/attempts/a1/check-handoff-b2.md` sha256 `160457f7b3b2559144df5131ff3b002de3a0a4ae5167a24814d188f95925074c`; linked cycle `572-A3-correlated-all-null-unknown` → state: ACT completed (accepted, local D572 credit) → basis: preserved B2 candidate at 2acae55d → credited: D572 local A3 contribution (not whole #572) → commit `7d5f0e97` → evidence rv3; B3 (r2) → state: ACT completed (accepted B3 knowledge; step finalized) → basis: accepted commit `7d5f0e97` → credited: B3 accepted knowledge on MariaDB checked scope (seven EF matches + one separate fail-closed; #572 remains open) → evidence: planner decision r2 pinned at `.pdca/collection-open-feasible-3/items/item-572/rv4/attempts/a1/inputs/planner-decision-r2.md` sha256 `32ac09e6dc0caa6107dae0b287ad00dc05a221d1ab0137fc81c456e8b4d09b19`; B4 (r2) → state: PLAN recorded, DO pending → basis: accepted commit `7d5f0e97` + B3 accepted → credited: 0 → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv5/attempts/a1/act/boundary-planner-decision.md` sha256 `7db83dae0e834b6b582a92a488e072120336735fa0b17b6ef858ef5858132cdd`; B5 (r2) → state: ACT completed (accepted B5 fix; retrospective recorded; candidate committed — sha in driver return) → basis: accepted commit `7d5f0e97` + B4 accepted → credited: accepted depth≥2 correlation fix in checked forms (defect resolved, fix count 1; #572 remains open) → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv6/attempts/a1/act/boundary-planner-decision.md` sha256 `60e60bae8ed55f6702217e7294ad203da173f7e187444ce9051f80476d9daf37`; accepted verdict `.pdca/collection-open-feasible-3/items/item-572/rv6/attempts/a1/act/check-verdict-b5-accepted.md` sha256 `b9019c2e790e6b2833d522e02f5d584d9aa5fddafce6c2fbf4daf07ae9864c4e`; B6 (r2) → state: ACT completed (accepted B6 fix; retrospective recorded; candidate committed — sha in driver return) → basis: committed B5 `236be65ae0b960f4b5182f5dae1fea88ffbcc2ac` + B5 ACT completed → credited: accepted Sum-selector nested-Count fix in checked forms (defect refuted on green; #572 remains open) → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv7/attempts/a1/act/boundary-planner-decision.md` sha256 `0343dce59ab06ac37891f7408e9f3acfe1bf6c3895be243e08900fd7119cb450`; accepted verdict `.pdca/collection-open-feasible-3/items/item-572/rv7/attempts/a1/act/check-verdict-b6-accepted.md` sha256 `be610c93b71cf22dceb77114f57d5bbceaba1d98c0d08c7954cf25373cdb55bb` → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv7/attempts/a1/act/boundary-planner-decision.md` sha256 `0343dce59ab06ac37891f7408e9f3acfe1bf6c3895be243e08900fd7119cb450`; B7 (r2) → state: STOP incomplete, not accepted, ACT completed → basis: committed B6 `931c2033f43a2cd767ad99a4ec558c44bbaa98bd` + B6 ACT completed → credited: 0 → evidence: boundary decision `.pdca/collection-open-feasible-3/items/item-572/rv8/attempts/a1/act/boundary-planner-decision.md` sha256 `fd87ab52c8f49099d2469b0d058ca4f440f0b1bf65f96eaeeeb4e29cb36460c0`; B12 → basis 276c1e57 → accepted bounded SQLite knowledge, ACT open → `.pdca/collection-open-feasible-3/rv13/attempts/a1/do-report.md` SHA-256 `125ff3d6349f0f517e2141483781667ac95f2249bbfde35da54fdcbe155bb5c2`; B13 → basis 276c1e57 and accepted B12 scope → accepted bounded knowledge; ACT open → `.pdca/collection-open-feasible-3/rv14/attempts/a1/plan.md` SHA-256 `0d51557877150251cdbc34a120792ac9cba27546f295dce582dfbd2be49c1e5d`
+Current step: B14   Phase: ACT   Cycle: 1   Plan revision: r=2   Attempt: n=1/3
 Next-step seed: B7 blocked; no next step. Для возобновления нужен новый артефакт, привязывающий main-run к `931c2033`, ИЛИ явное разрешение пользователя на одно ограниченное новое LIVE-наблюдение с фиксацией привязки во время исполнения. Во втором случае нужен свежий brief на доказательство того же B7 в действующих пределах; способ выбирают DO и независимый CHECK. Незачтённый B7 не открывает B8; смена способа доказательства не создаёт r3. Маршрут по host config, без ручной замены модели и платного маршрута.
-Accepted knowledge: B1 baseline split → EF bridge refuses exercised nested Queryable/Enumerable subquery shapes in guarded Where/order selectors before SQL, while corresponding regular builder `EXISTS`/scalar/IN/captured membership forms execute on SQLite; source and conditions/limits are in DO report and accepted CHECK; B1 is not whole-goal #572 acceptance.
+Accepted knowledge: B1 baseline split → EF bridge refuses exercised nested Queryable/Enumerable subquery shapes in guarded Where/order selectors before SQL, while corresponding regular builder `EXISTS`/scalar/IN/captured membership forms execute on SQLite; source and conditions/limits are in DO report and accepted CHECK; B1 is not whole-goal #572 acceptance.; B12: confirmed SQLite conversion-time EF.Property refusal with correlated Any control; `.pdca/collection-open-feasible-3/rv13/attempts/a1/act/check-verdict-b12-accepted.md` SHA-256 `936343d1ea037cbdc95922f63919e3dbbffe933841b23ae97ef82a503df92453`; B13: live SQLite depth-1 correlated All ordering, non-null integer fixture, EF = bridge = oracle [2,4,1,3]; no whole-goal credit; `.pdca/collection-open-feasible-3/rv14/attempts/a1/act/check-verdict-b13-accepted.md` SHA-256 `b726efd6a4387067feb14b0d17bff2c81f1e96fa6ee6f3fb0ef0a811f00c5c3a`.
 Assumptions and unknowns: whole-goal A1–A5 and C1–C4 remain unverified; server-provider ANY/ALL live semantics confirmed only for checked MariaDB forms (B3 accepted; A1/A2 overall unverified); PG18/SQLServer/MySQL/ClickHouse server semantics remain unconfirmed; All NULL/UNKNOWN confirmed on checked MariaDB cases, other servers unconfirmed; native nested IQueryable composition not a working regular contour in observed cases.
 Rejected approaches: expert fix hypothesis for `572-A3-correlated-all-null-unknown` (counterexample expression equivalent to `(P?0:1)==1` inside EXISTS preserving lambda params/source filters/correlation/outer negation; core renders ConditionalExpression as CASE WHEN per expert ref `PredicateTranslator.cs:210-260`) — recorded as a REJECTED/not-authorized approach for this cycle: it is not authorization to edit; reconsideration conditions are those listed in the expert conclusion (future explicit authorization/new revision, then confirmation on the recorded null-data receipts and refutation conditions failing). No other approach rejected.
 Deferred: A3 remainder (correlated All NULL/UNKNOWN semantics vs EF) — reopening trigger = future explicit user authorization under a new revision (attempts exhausted at n=3/3, no 4th attempt); whole-goal A1–A5 + applicable C1–C4 acceptance remains unverified/open; #572 not closed; PG18/SQLServer/MySQL live confirmation deferred+trigger = privately provided working connection parameters with live native-ID results; ClickHouse counted only with a recognised EF provider (absent); MariaDB/Pomelo docs discrepancy deferred+trigger = next boundary server-provider docs matrix; B3 MariaDB-scope acceptance does not close the server remainder
@@ -27,7 +27,7 @@ Blockers: none for B2 DO start — route-hold Notice resolved by this dispatch (
 Protected/foreign: navigations/Include; pre-`ToNextOrm` shape ops (`Select`, `GroupBy`, `GroupJoin`, `SelectMany`); `EF.Functions`; `EF.Property`; existing tests/public contracts; unrelated work; #459/#560/#461/#462 excluded untouched; #571 excluded separate open slice; prior records `.pdca/status/open-active-tasks-2.md` and `.pdca/status/collection-open-tasks-1.md` untouched; no branch switch/reset of current tree
 Decisions: B1 ACT completed after accepted baseline CHECK and raw retrospective; B1 remains accepted basis; boundary planner authorized B2 (full decision pinned under `.../act/boundary-planner-decision-b2.md`); B2 is checkpointed for a fresh executor handover, DO not yet started; no #572 acceptance; no commit.
 Defect history: `572-C1-baseline-refusal-replaced` (observed n=1, resolved via recorded consent at n=3, CHECK-verified removed); `572-A3-correlated-all-null-unknown` (observed n=3, fix applied 0, expert-confirmed implementation defect — full entries under Step B2)
-Checkpoint: r2 RE-ENTRY opened (planner ses_d84d90927ffejMHU7OCR9F8Geb, pinned above); prior CAMPAIGN BLOCKED outcome at B2 terminal STOP preserved in history/`## Campaign outcome` (not rewritten); accepted basis = commit `7d5f0e97d6f4b669089e7ad11c0635d8462684c7` (HEAD group-1) + B1 accepted + linked-cycle D572/A5 accepted in confirmed SQLite scope; compatibility base remains `2acae55d` (not working candidate, no reset); counters: campaign N=1, B2 r=1 n=3/3 STOP preserved, linked r=1 ACT completed, r2 revision r=2, B3 attempt n=1/3 at first new attempt; disposition: open; B3 ACT completed (accepted MariaDB-scope knowledge, retrospective recorded); B4 opened by boundary planner decision pinned at `.pdca/collection-open-feasible-3/items/item-572/rv5/attempts/a1/act/boundary-planner-decision.md` sha256 `7db83dae0e834b6b582a92a488e072120336735fa0b17b6ef858ef5858132cdd`; resume = fresh executor (opencode-go/muse-ember-1.1-free, no #max) starts B4 A1/A2 confirmation on committed HEAD, no product change in B4; whole #572 open/unaccepted (A1/A2 overall unverified; PG18/SQLServer/MySQL/ClickHouse server remainder unconfirmed).
+Checkpoint: B14 open; see `## Checkpoint`.
 Pending approval ref / Approval record: not applicable: autonomous mode
 Stop verdict: STOP / incomplete — B2 not accepted, no credit, no PASS (N=1 r=1 n=3/3, candidate unchanged; final CHECK ses_d830b8862ffe7TwTd2EAB10QD6 pinned at `.../rv2/attempts/a1/act/final-check-verdict.md` sha256 `f19213f0a67e89752513484d05effcfe26b33e47b92bbb6d2148bcd63455387e`). Cause: sole remaining blocker `572-A3-correlated-all-null-unknown` — correlated All on live SQLite with NULL Plays: EF `[]` vs bridge `[3]` (EF CASE-WHEN lowering treats UNKNOWN as counterexample; bridge `WHERE NOT pred` skips it; cause `EfNestedQueryConverter.cs:107-114` per expert conclusion pinned at `.../act/expert-conclusion.md` sha256 `80bc5dec06c414c38631bacd80108dd2d86e1d69fa8b3410e7e0b56b59e2e6b9`, ses_d82f7ad09ffeYmuzMKGS76LkW0: confirmed implementation defect, no criteria defect, no 4th attempt). Evidence: a1 evidence root receipts (matrix-final3, allnull-r2, engine-shapes-r2, probe-indexed-*). Remaining unmet: A3 (correlated All NULL/UNKNOWN); whole-goal A1–A5/C1–C4 acceptance unverified/open (confirmed Any progress does not replace A3; SQLite-local evidence does not confirm full goal/server providers). Handoff: ACT retrospective handoff `.../rv2/attempts/a1/act/retrospective-handoff.md` sha256 `f74877bd708c94bfdad0c18839bbd8a3017930d29da71822e4ed46f24d292b84` — ACT stays open until the raw retrospective report is recorded; campaign blocked, #572 open, no commit. [Superseded only as resume condition by r2 re-entry above: B2 STOP outcome itself preserved; linked cycle later accepted+committed `7d5f0e97`; campaign re-entered running at r=2/B3 — see Checkpoint and Step B3.]
 
@@ -54,6 +54,24 @@ Item binding: item-572 → issue #572 (https://github.com/AlexeyShirshov/nextorm
 accepted current-state knowledge for B1 only (not #572 acceptance): subject identity is branch `collection/collection-open-feasible-3/group-1`, HEAD `2acae55d3aed6af432f8ba914664f802dbe740be`; opened against `.pdca/collection-open-feasible-3/items/item-572/preparation.md@r1`; observation conditions/composition = unchanged product/test source, Debug .NET 11/Linux, real in-process SQLite, temporary xUnit v3 probe and existing `NextORM.EntityFrameworkCore.Tests.ToNextOrmTests`; capture provenance = build-03 probe DLL (`sha256 6ed7c93a31cc8ca8938af84effc31603a8844fba3c76fa1df9370be80da2f73f`), discovery from that saved executable, credited result XML and `discovery-build03-reconciliation.json` (13 IDs ↔ 13 cases), existing tests 54/54; exact observations/logs in `.pdca/collection-open-feasible-3/items/item-572/rv1/attempts/a1/do-report.md` (current sha256 `29e76b14255ac5fe111f382a182b4156203f5773bc43e02c1f45c3f2728c9804`) and evidence root `.pdca/collection-open-feasible-3/items/item-572/rv1/attempts/a1/`; independent CHECK report as supplied verbatim in `#### CHECK record` below. Capture limit: SQLite only; no server provider run; All NULL/UNKNOWN and server ANY/ALL semantics remain unconfirmed.
 
 ## Checkpoint
+
+B14, record: open; disposition: open; N=1/r=2/n=1/3 без сброса. Scoped C3 EN/RU принят CHECK; не whole-goal, #572 открыт. Resume: отдельная ретроспектива по handoff в `### Step B14`.
+- Accepted basis: B13 ACT completed; `276c1e576c069cd9f05cd0a19b3e354118fb4568`, `collection/collection-open-feasible-3/group-1`. Входной SHA-256 статуса `8f7b03b4a4dcff8e0fde27c627e22e2ae8b48658701caf556aff5ebcb879c526`; только статус изменён среди tracked-файлов; шесть process specs исключены.
+- PLAN: `.pdca/collection-open-feasible-3/rv15/attempts/a1/plan.md` SHA-256 `31834a8219da64bcbe3f86c578e6bc4dfed66c526f85af6fae28aa260e198f4a`. No credit pending CHECK.
+
+### Предыдущий checkpoint B13 (история)
+
+B13, disposition: open; N=1/r=2/n=1/3 без сброса.
+- База: `276c1e576c069cd9f05cd0a19b3e354118fb4568` на `collection/collection-open-feasible-3/group-1`, ACT B12 завершён, запись сохраняется; входной SHA-256 `067b9580ad00bd1667bf387af57f3ac44036cb921396fcb359b31eb20dee54d6`. Единственная tracked-дельта — файл статуса; шесть foreign specs исключены.
+- PLAN: `.pdca/collection-open-feasible-3/rv14/attempts/a1/plan.md` SHA-256 `0d51557877150251cdbc34a120792ac9cba27546f295dce582dfbd2be49c1e5d`; evidence root `.pdca/collection-open-feasible-3/rv14/attempts/a1/`; CHECK принят в пределах B13; ACT открыт, resume — отдельная ретроспектива `.pdca/collection-open-feasible-3/rv14/attempts/a1/act/retrospective-handoff.md` SHA-256 `4aea3b47132f0a197aedd0eb96016d0dc6ee38b511d08272b640e737e37d198a`.
+
+### Предыдущий checkpoint B12 (история)
+
+- Current step: B12, record open, disposition: open. N=1/r=2/n=1/3 unchanged; no attempt or plan revision consumed.
+- Accepted basis: `276c1e576c069cd9f05cd0a19b3e354118fb4568`, `collection/collection-open-feasible-3/group-1`; tracked tree clean at entry, six process specs excluded. Entry status SHA-256 `06fa8ded6bed3f74db036d5ff54c883948024828dfa1d3c69c02fe5b2d880f32`. B11 accepted only in recorded scope.
+- Decision: `.pdca/collection-open-feasible-3/rv13/attempts/a1/plan.md` SHA-256 `3c1b8bc687f0a5541cd818735a60568f2ebf3c868a5c51b567229c7f8fe2ecbc`. Evidence root `.pdca/collection-open-feasible-3/rv13/attempts/a1/`. Resume: B12 ACT retrospective pending; bounded SQLite knowledge accepted, whole-goal remainder unchanged. `.pdca/collection-open-feasible-3/rv13/attempts/a1/act/retrospective-handoff.md` SHA-256 `24b35e71c29de9421d08a9c55fa12fd497893faa3d37329c6de627330c2189b7`.
+
+### Предыдущий checkpoint B11 (история)
 
 - Current step: B11 ACT completed; campaign continues at r2, #572 open, no next step opened.
 - Accepted basis: `e8127b75f552276f61e3d0dafab980bbce780c90`, `collection/collection-open-feasible-3/group-1`; B8 принят только для локального Average с Count и завершён, fixes=1; B5/B6 сохранены. База совместимости `2acae55d`, сброса нет.
@@ -1058,6 +1076,68 @@ HEAD `e8127b75f552276f61e3d0dafab980bbce780c90`; статус tracked и modifie
 
 См. общий `## Progress log`, Step B9.
 
+### Step B12
+
+#### Current state
+
+- task: `collection-open-feasible-3-item-572`; form `incremental`; overlay `pdca-dotnet`; mode `autonomous`
+- phase: `ACT`; record: `completed`; outcome: `accepted for bounded B12 SQLite scope only`; N=1/r=2/n=1/3; scope and criteria: B12 PLAN only
+
+#### Original task
+
+See `## Original task`.
+
+#### PLAN record
+
+`.pdca/collection-open-feasible-3/rv13/attempts/a1/plan.md` SHA-256 `3c1b8bc687f0a5541cd818735a60568f2ebf3c868a5c51b567229c7f8fe2ecbc`; backward-compatible, task baseline `2acae55d`; only historical B2 exception, no edits authorized in B12.
+
+«Подтверждение маршрута (driver, 2026-12-17): по правилу кампании о маршруте (DO только через pdca-executor по конфигурации хоста, без ручного выбора модели; автоматический failover допустим; подходит фактически назначенная рабочая модель, без требования конкретной промежуточной модели) фактическая модель DO `openai/gpt-6.2-sol` допустима для B12. Она отличается от настроенной модели CHECK-судьи `openai/gpt-6.1-terra#max` — требование различения производителя и судьи выполнено. Ограничение на платный `opencode-go/muse-ember-1.1` не затронуто. Причина подстановки остаётся неподтверждённой и записывается как есть.»
+
+#### Approval record
+
+Not applicable — autonomous.
+
+#### DO result
+
+Unit B12-probe observation delivered for independent CHECK. `.pdca/collection-open-feasible-3/rv13/attempts/a1/do-report.md` SHA-256 `125ff3d6349f0f517e2141483781667ac95f2249bbfde35da54fdcbe155bb5c2`; `.pdca/collection-open-feasible-3/rv13/attempts/a1/check-handoff-b12.md` SHA-256 `e0859e8efbc668d1ac5cf1330a766c34702a8771b47d8441da1e3d5e4da3b328`. No verdict; CHECK pending. No product/test/docs changes.
+
+Evidence-only round 1 `B12-control-reuse-binding`: bounded new control, exit 0, 1/1 terminal native IDs, distinct 4/5 oracle, no refusal rerun. `.pdca/collection-open-feasible-3/rv13/attempts/a1/B12-control-reuse-binding-r1.json` SHA-256 `2d67a2a95b9cb2ac625ca1dd2ebfb29067aa5b7640c72c29e660b8779dd38211`; `.pdca/collection-open-feasible-3/rv13/attempts/a1/do-report.md` SHA-256 `8d44ffe01d2aecf86cf7de87c4971ab0857f06c2b18cacfe7e2237be25eb0772`; `.pdca/collection-open-feasible-3/rv13/attempts/a1/check-handoff-b12.md` SHA-256 `5a4a025e86711d397f87cbedc60b05ee3f2c07eb510127b3e29e735038c8d0d2`. Prior report and handoff archived byte-identically. CHECK recheck pending.
+
+#### CHECK record
+
+Round 1 original CHECK report: `.pdca/collection-open-feasible-3/rv13/attempts/a1/check-report-b12-r1.md` SHA-256 `5c4f35d2ed77d1289d5c8456be0dddcabe4332c09a897ee6d1cfbbefa3f483cb`. Recheck accepted B12 only; complete verdict: `.pdca/collection-open-feasible-3/rv13/attempts/a1/act/check-verdict-b12-accepted.md` SHA-256 `936343d1ea037cbdc95922f63919e3dbbffe933841b23ae97ef82a503df92453`.
+
+#### ACT record
+
+Open: bounded B12 knowledge increment accepted on `276c1e576c069cd9f05cd0a19b3e354118fb4568`; addressable SQLite EF.Property refusal and supported correlated Any control only. Whole-goal A1–A5/C1–C4 remain as recorded by CHECK; A4 not assessed in B12. #572 remains open; no product commit required. Closure pending raw retrospective report; handoff: `.pdca/collection-open-feasible-3/rv13/attempts/a1/act/retrospective-handoff.md` SHA-256 `24b35e71c29de9421d08a9c55fa12fd497893faa3d37329c6de627330c2189b7`.
+
+Completed: accepted B12 knowledge increment unchanged, bounded SQLite scope only (not whole-goal). Mandatory retrospective recorded; no product commit required, #572 remains open.
+
+#### Lessons learned
+
+Exact report: `.pdca/collection-open-feasible-3/rv13/attempts/a1/act/retrospective-report.md` SHA-256 `f68778905193ee03f0abb13bc2813fe8effc0ebd037f722e807b174d557b88a2`.
+Scope: B12 process only; no verdict.
+
+#### Revision history
+
+No new plan revision; `rv13` locates B12 evidence.
+
+#### Defect history
+
+Prior defects retained; no corrective edits in B12.
+
+#### Changed files
+
+Campaign status and B12 evidence only.
+
+#### Git state
+
+HEAD `276c1e576c069cd9f05cd0a19b3e354118fb4568`; branch `collection/collection-open-feasible-3/group-1`; status tracked; probe evidence ignored; no commit/push/merge.
+
+#### Progress log
+
+See final `## Progress log`, N=1 Step B12 r=2 n=1/3.
+
 ## Campaign outcome
 
 Текущий исход r2/B7: campaign blocked. STOP incomplete: B7 не принят и не зачтён, #572 остаётся открытой. Причина — нет привязки фактически загруженных product DLL основного прогона к `931c2033`; маршруты по сохранённым данным исчерпаны. Это отсутствие доказательства при текущих полномочиях, а не техническая невозможность. ACT B7 завершён после записи ретроспективы; кандидат и счётчики сохранены.
@@ -1108,6 +1188,127 @@ Campaign ACT `completed`. Дословный отчёт pdca-check (openai/gpt-6
 ### Current invocation r2 B4–B9
 
 `Campaign-level retrospective (pdca-check openai/gpt-6.1-terra, campaign-level, root group-1 confirmed) recorded verbatim at `.pdca/collection-open-feasible-3/rv11/attempts/a1/act/campaign-retrospective-report.md` (SHA-256 `4500ef541bb89f877ce421800c9ded10ad1f90ac9baac52fcc4b97d0aa433db6`). Scope: parent invocation orchestration only; prior Lessons learned entries retained. Campaign ACT completed for this invocation; outcome remains blocked/incomplete and #572 open.`
+
+### Step B13
+
+#### Current state
+
+- task: `collection-open-feasible-3-item-572`; form `incremental`; overlay `pdca-dotnet`; mode `autonomous`.
+- phase: `ACT`; record: `completed`; outcome: `accepted for bounded B13 SQLite scope only`; N=1/r=2/n=1/3. Scope: B13 SQLite knowledge-only. Criteria: B13 PLAN below. Unit `B13-probe`: accepted by independent CHECK; ACT completed.
+
+#### Original task
+
+See `## Original task`.
+
+#### PLAN record
+
+##### r2
+
+`.pdca/collection-open-feasible-3/rv14/attempts/a1/plan.md` SHA-256 `0d51557877150251cdbc34a120792ac9cba27546f295dce582dfbd2be49c1e5d`. Backward-compatible; baseline `2acae55d`; sole accumulated exception and residual scope in PLAN.
+
+#### Approval record
+
+Not applicable — autonomous.
+
+#### DO result
+
+B13 observation ready. DO report `.pdca/collection-open-feasible-3/rv14/attempts/a1/do-report.md` SHA-256 `5fffc870d4a8bcef5bd3abbf98de77c4af6a892e1255e97a0866e1f49f2d0e96`; CHECK handoff `.pdca/collection-open-feasible-3/rv14/attempts/a1/check-handoff-b13.md` SHA-256 `ccf1ef6ee1c29091fe05eb8efe9c6769f7797b7d269a73a1a9ea7cc1626226bc`. Native reconciliation `.pdca/collection-open-feasible-3/rv14/attempts/a1/reconcile-03.json` SHA-256 `a1795e4b39289dd99af92ca18b2aa85241585400da5161a4a2d020714682279d`. No verdict; CHECK pending.
+
+#### CHECK record
+
+Accepted → ACT, B13 scope only. Complete original `.pdca/collection-open-feasible-3/rv14/attempts/a1/act/check-verdict-b13-accepted.md` SHA-256 `b726efd6a4387067feb14b0d17bff2c81f1e96fa6ee6f3fb0ef0a811f00c5c3a`. Фактическая модель DO `openai/gpt-6.2-sol` (host metadata), configured `opencode/muse-ember-1.1-free#max`; причина подстановки не подтверждена, маршрут подтверждён standing confirmation driver; CHECK binding `openai/gpt-6.1-terra`.
+
+#### ACT record
+
+ACT open: принят ограниченный B13 knowledge increment (коррелированный `All` в ordering selector `ToNextOrm`, depth 1, SQLite, non-null integers). Whole-goal A1–A5/C1–C4 остаются в записанных пределах; #572 открыт. Product commit не требуется. Retrospective handoff `.pdca/collection-open-feasible-3/rv14/attempts/a1/act/retrospective-handoff.md` SHA-256 `4aea3b47132f0a197aedd0eb96016d0dc6ee38b511d08272b640e737e37d198a`; завершение ожидает оригинал отчёта.
+
+ACT completed: принятый knowledge increment не изменён; только ограниченный SQLite ordering-selector срез B13, не whole-goal. Ретроспектива записана; product commit не требуется; #572 открыт.
+
+#### Lessons learned
+
+`.pdca/collection-open-feasible-3/rv14/attempts/a1/act/retrospective-report.md` SHA-256 `7706bef9ac010be9424fcd9c41581601c2f1368792ef82eec82581e5d20beb55`
+Объём: только процесс B13, без вердикта.
+
+#### Revision history
+
+Новой ревизии нет; см. историю кампании.
+
+#### Defect history
+
+Без изменений; см. историю кампании.
+
+#### Changed files
+
+Статус кампании и B13 evidence; no product/test/docs edits.
+
+#### Git state
+
+`.pdca/status/collection-open-feasible-3-item-572.md` — tracked, modified, not staged; evidence local/ignored. No commit in B13.
+
+#### Progress log
+
+См. общий `## Progress log`, Step B13.
+
+### Step B14
+
+#### Current state
+
+ACT, record: completed; N=1/r=2/n=1/3. Outcome: accepted for scoped B14 C3 documentation result.
+
+#### Original task
+
+См. `## Original task`.
+
+#### PLAN record
+
+`.pdca/collection-open-feasible-3/rv15/attempts/a1/plan.md` SHA-256 `31834a8219da64bcbe3f86c578e6bc4dfed66c526f85af6fae28aa260e198f4a`.
+
+#### DO result
+
+Полный исходный DO report `.pdca/collection-open-feasible-3/rv15/attempts/a1/do-report.md` SHA-256 `7126be21521a0719a8a848222be2c8909c850a64dc9d8c1801a8bad4975748e9`. Исходный CHECK handoff заархивирован byte-identically как `.pdca/collection-open-feasible-3/rv15/attempts/a1/check-handoff-b14-initial.md` SHA-256 `72cdd14a623dfa62d8e85d268e2f24d0f25151cb5c8371f894db5b38b95f1d5b`. C3 only; нет нового functional/live credit.
+
+Evidence-only round 1: полный supplement `.pdca/collection-open-feasible-3/rv15/attempts/a1/do-report-r1.md` SHA-256 `145cf2048c6d2bfcf37af26e101e0084937772a59a4ae1c4db99e227c7c21b0d`. Тот же CHECK handoff path `.pdca/collection-open-feasible-3/rv15/attempts/a1/check-handoff-b14.md`, SHA-256 `e9a6909e2892c6a331827c23de956c948790b08a776a62beee82de72854614ea`, прочитан до EOF, один end marker. Candidate unchanged; N=1/r=2/n=1/3.
+
+Evidence-only round 2: полный supplement `.pdca/collection-open-feasible-3/rv15/attempts/a1/do-report-r2.md` SHA-256 `284a0889fe7e18321a65f8bcdb48bc2991ebbd62cc48b12a9c8e0cbd07a99dc0`. Новый CHECK handoff `.pdca/collection-open-feasible-3/rv15/attempts/a1/check-handoff-b14.md` SHA-256 `7501c81157825ec320e0e6de28abd0c5bd093c0b4a21a01718cfe5b845e36933`, прочитан до EOF, один end marker. Round 1 handoff сохранён побайтно как `check-handoff-b14-r1.md` под тем же корнем с исходным SHA-256. Candidate unchanged; N=1/r=2/n=1/3.
+
+#### CHECK record
+
+Initial CHECK: complete report `.pdca/collection-open-feasible-3/rv15/attempts/a1/check-report-b14-r1.md` SHA-256 `2c0a3c1bf8b4b36322829de0d3027e6b6dd8be51bb1c3dc8aa3a4ad023301b75`. C3 evidence unverified; evidence-only round 1 complete. Recheck pending, not run.
+
+Recheck after round 1: complete report `.pdca/collection-open-feasible-3/rv15/attempts/a1/check-report-b14-r2.md` SHA-256 `4549c41dec79fb68db770f7316f14a15b3fc0334b595144880f5e193aa49513e`. C3 evidence unverified for captured-comparer case only; evidence-only round 2 complete. Further independent recheck pending, not run.
+
+Recheck after round 2: **accepted → ACT**, B14 scoped C3 only. Complete verbatim verdict `.pdca/collection-open-feasible-3/rv15/attempts/a1/act/check-verdict-b14-accepted.md` SHA-256 `4a49ee85ef37669a6a2e29429003ce9fe749c38b8068c5ad7e20a03c4152e7f3`. Producer `openai/gpt-6.2-sol` (host metadata), independent CHECK binding `openai/gpt-6.1-terra` per driver; model substitution cause unconfirmed.
+
+#### ACT record
+
+ACT open: принят только C3 результат B14 для EN/RU документации `ToNextOrm`. Остаток A1–A5, глобальный C1 и provider/variant C2 сохраняются; C4 условен и не активирован. #572 открыт; нового functional/live кредита нет. Retrospective pending; handoff `.pdca/collection-open-feasible-3/rv15/attempts/a1/act/retrospective-handoff.md` SHA-256 `cffef21d638144fdc54f58aac346552819e529f2fc3dada5a31d882489fdaf27`. No commit.
+
+ACT completed: принятый scoped B14 C3 documentation result не изменён; whole-goal не принят, #572 открыт. Ретроспектива закреплена в `#### Lessons learned`.
+
+#### Lessons learned
+
+`.pdca/collection-open-feasible-3/rv15/attempts/a1/act/retrospective-report.md` SHA-256 `7fe0eba3ce4a72b45362b5e6fab01d888fad2a4fe71cb093bbb898eb622a0eae`.
+Объём: только процесс B14, без вердикта.
+
+#### Revision history
+
+N=1/r=2/n=1/3 unchanged; no revision or corrective attempt.
+
+#### Defect history
+
+`572-B14-stale-doc-claim-locations` — observed `N=1/r=2/n=1/3` by initial CHECK, finding 1. Round 1 repaired receipt locations; 0 product fixes, no recurrence recorded. Process spec `docs/specs/design/issue-572-pdca-b14-stale-doc-claim-locations.md` (untracked, excluded). Prior history unchanged.
+
+#### Changed files
+
+`docs/advanced/integration-efcore.md`, `docs/ru/advanced/integration-efcore.md`, campaign status и B14 evidence.
+
+#### Git state
+
+Tracked status and both docs modified, not staged. Evidence ignored. No commit; six existing untracked process specs excluded.
+
+#### Progress log
+
+См. общий `## Progress log`, Step B14.
 
 ## Progress log
 
@@ -1246,3 +1447,35 @@ append-only, one row per event, never edited retroactively:
 2026-12-17T16:33:09Z | CHECK | N=1 | Step B11 | r=2 | n=1/3 | Round 3 accepted checked B11 scope only; earlier two outcomes preserved. `.pdca/collection-open-feasible-3/rv12/attempts/a1/b11/act/check-verdict-b11-accepted.md` (SHA-256 `c000da50dfec8067e5bad83486ab806fbe6acd2637b53902bb619fe6c788a223`)
 2026-12-17T16:33:09Z | ACT | N=1 | Step B11 | r=2 | n=1/3 | Opened pending mandatory retrospective; handoff read back through EOF, #572 open, no commit. `.pdca/collection-open-feasible-3/rv12/attempts/a1/b11/act/retrospective-handoff.md` (SHA-256 `4bb6b296713e965e2fc5f6135ef26117b519ec97a5826fa04a7204a824917f41`)
 2026-12-17T16:36:22Z | ACT | N=1 | Step B11 | r=2 | n=1/3 | ACT closed; checked B11 scope only, #572 open, no next step | `.pdca/collection-open-feasible-3/rv12/attempts/a1/b11/act/retrospective-report.md` (SHA-256 `8abab6ef13bb2d43509f34ec3c11f53907b8665135743f21b3fd922e68c5d75e`)
+2026-12-17T16:47:04Z | PLAN | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | plan ready; checkpoint and complete boundary decision pinned; `.pdca/collection-open-feasible-3/rv13/attempts/a1/plan.md` SHA-256 `3c1b8bc687f0a5541cd818735a60568f2ebf3c868a5c51b567229c7f8fe2ecbc`
+2026-12-17T16:47:04Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | DO started on verified frozen seed; probe-only, no baseline/product/test/docs edits.
+2026-12-17T16:52:08Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | exit 0; warnings/errors 0/0 | `.pdca/collection-open-feasible-3/rv13/attempts/a1/build-01.log` SHA-256 `0ed185b1dc4689c6b5df9bae3840f2a81002a3f814abf5bf3cd4a8ba9b10c751`
+2026-12-17T16:52:08Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | Notice: exit 3; unsupported runner option; 0 discovered, not evidence | `.pdca/collection-open-feasible-3/rv13/attempts/a1/discover-01.log` SHA-256 `100a8c3e074b7372a991bc2dc960c01090e784c060681abd01c39971e59897fa`
+2026-12-17T16:52:08Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | exit 0; 1 native case | `.pdca/collection-open-feasible-3/rv13/attempts/a1/discover-02.log` SHA-256 `b6e43284a9aeeff16ce75cfb331c2a484c5582a9747bd2bc2a0918a47ea0136f`
+2026-12-17T16:52:08Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | exit 0; 1 passed, 0 failed/skipped/not-run; conversion refusal recorded, no bridge SQL | `.pdca/collection-open-feasible-3/rv13/attempts/a1/live-01.log` SHA-256 `5b7ccc1b15c79e040357f5f831fae01f99936c15a03a3ad8f5a97c58f698aa3e`
+2026-12-17T16:52:08Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | exit 0; 1:1, 0 missing/unexpected/duplicates | `.pdca/collection-open-feasible-3/rv13/attempts/a1/reconcile-01.log` SHA-256 `4b2ce075e3cc5e76a74ae472b63951964a96fc2882547825228a0cd2597bdfde`
+2026-12-17T16:52:08Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | B12 observation and CHECK handoff read back; CHECK pending. `.pdca/collection-open-feasible-3/rv13/attempts/a1/do-report.md` SHA-256 `125ff3d6349f0f517e2141483781667ac95f2249bbfde35da54fdcbe155bb5c2`; `.pdca/collection-open-feasible-3/rv13/attempts/a1/check-handoff-b12.md` SHA-256 `e0859e8efbc668d1ac5cf1330a766c34702a8771b47d8441da1e3d5e4da3b328`
+2026-12-17T17:00:50Z | CHECK | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | Original CHECK report pinned verbatim; evidence-only return | `.pdca/collection-open-feasible-3/rv13/attempts/a1/check-report-b12-r1.md` SHA-256 `5c4f35d2ed77d1289d5c8456be0dddcabe4332c09a897ee6d1cfbbefa3f483cb`
+2026-12-17T17:00:50Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | B12-control-reuse-binding round 1; old result not candidate-bound; new SQLite control exit 0, 1/1 native terminal, 4/5 oracle; CHECK recheck pending | `.pdca/collection-open-feasible-3/rv13/attempts/a1/B12-control-reuse-binding-r1.json` SHA-256 `2d67a2a95b9cb2ac625ca1dd2ebfb29067aa5b7640c72c29e660b8779dd38211`; `.pdca/collection-open-feasible-3/rv13/attempts/a1/do-report.md` SHA-256 `8d44ffe01d2aecf86cf7de87c4971ab0857f06c2b18cacfe7e2237be25eb0772`; `.pdca/collection-open-feasible-3/rv13/attempts/a1/check-handoff-b12.md` SHA-256 `5a4a025e86711d397f87cbedc60b05ee3f2c07eb510127b3e29e735038c8d0d2`
+2026-12-17T17:04:59Z | ACT | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | CHECK accepted B12 bounded knowledge only; ACT opened pending retrospective; #572 open, no commit | `.pdca/collection-open-feasible-3/rv13/attempts/a1/act/check-verdict-b12-accepted.md` SHA-256 `936343d1ea037cbdc95922f63919e3dbbffe933841b23ae97ef82a503df92453`; `.pdca/collection-open-feasible-3/rv13/attempts/a1/act/retrospective-handoff.md` SHA-256 `24b35e71c29de9421d08a9c55fa12fd497893faa3d37329c6de627330c2189b7`
+2026-12-17T17:07:47Z | ACT | campaign collection-open-feasible-3-item-572 | N=1 | Step B12 | r=2 | n=1/3 | ACT completed for B12; bounded SQLite knowledge only, #572 open, no commit, no push | `.pdca/collection-open-feasible-3/rv13/attempts/a1/act/retrospective-report.md` SHA-256 `f68778905193ee03f0abb13bc2813fe8effc0ebd037f722e807b174d557b88a2`
+2026-12-17T17:14:28Z | PLAN | campaign collection-open-feasible-3-item-572 | N=1 | Step B13 | r=2 | n=1/3 | plan ready | `.pdca/collection-open-feasible-3/rv14/attempts/a1/plan.md` SHA-256 `0d51557877150251cdbc34a120792ac9cba27546f295dce582dfbd2be49c1e5d`
+2026-12-17T17:14:28Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B13 | r=2 | n=1/3 | DO started; checkpoint confirmed by driver; no candidate delta | `.pdca/collection-open-feasible-3/rv14/attempts/a1/`
+2026-12-17T17:20:13Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B13 | r=2 | n=1/3 | EXIT=1 STATE=finished ELAPSED=11.695s; 0 Warning(s), 3 Error(s) | `.pdca/collection-open-feasible-3/rv14/attempts/a1/build-01.log` SHA-256 `1b9ac5bba49e5e69ce892003ad33c7c20088bfc84fd2d674e4936124e85072a1`
+2026-12-17T17:20:13Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B13 | r=2 | n=1/3 | EXIT=1 STATE=finished ELAPSED=11.012s; 0 Warning(s), 1 Error(s) | `.pdca/collection-open-feasible-3/rv14/attempts/a1/build-02.log` SHA-256 `e365613443bae9062373f3a51e32eddc180408f9f02d1783144477f2d011363b`
+2026-12-17T17:20:13Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B13 | r=2 | n=1/3 | EXIT=0 STATE=finished ELAPSED=12.376s; 0 Warning(s), 0 Error(s) | `.pdca/collection-open-feasible-3/rv14/attempts/a1/build-03.log` SHA-256 `57a22a12a38552e985f618b873d437adc490d8a1a9ab34c7d5e6ff79601fbdfa`
+2026-12-17T17:20:13Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B13 | r=2 | n=1/3 | EXIT=0 STATE=finished ELAPSED=0.418s; 1 selected | `.pdca/collection-open-feasible-3/rv14/attempts/a1/discover-03.log` SHA-256 `1480c7d151539a4770fe4e4e172e086310c1d24837aa72568b2c28c6d81794c4`
+2026-12-17T17:20:13Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B13 | r=2 | n=1/3 | EXIT=0 STATE=finished ELAPSED=3.265s; 1 terminal; {'test-passed': 1}; 0 missing/unexpected/duplicates | `.pdca/collection-open-feasible-3/rv14/attempts/a1/live-03.log` SHA-256 `9713c8b9c4d336c5b27efa019cdccdcbf01ec5c68e7a758953e0499328e0682f`
+2026-12-17T17:20:13Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B13 | r=2 | n=1/3 | result/handoff passed read-back; CHECK pending | `.pdca/collection-open-feasible-3/rv14/attempts/a1/do-report.md` SHA-256 `5fffc870d4a8bcef5bd3abbf98de77c4af6a892e1255e97a0866e1f49f2d0e96`; `.pdca/collection-open-feasible-3/rv14/attempts/a1/check-handoff-b13.md` SHA-256 `ccf1ef6ee1c29091fe05eb8efe9c6769f7797b7d269a73a1a9ea7cc1626226bc`
+2026-12-17T17:27:37Z | ACT | campaign collection-open-feasible-3-item-572 | N=1 | Step B13 | r=2 | n=1/3 | CHECK accepted B13 only; ACT opened, retrospective pending; #572 open, no commit | `.pdca/collection-open-feasible-3/rv14/attempts/a1/act/check-verdict-b13-accepted.md` SHA-256 `b726efd6a4387067feb14b0d17bff2c81f1e96fa6ee6f3fb0ef0a811f00c5c3a`; `.pdca/collection-open-feasible-3/rv14/attempts/a1/act/retrospective-handoff.md` SHA-256 `4aea3b47132f0a197aedd0eb96016d0dc6ee38b511d08272b640e737e37d198a`
+2026-12-17T17:27:37Z | ACT | campaign collection-open-feasible-3-item-572 | N=1 | Step B13 | r=2 | n=1/3 | Notice: stale campaign header says B10 while current checkpoint says B13; cause not established; B13 acceptance and counters unaffected | `.pdca/collection-open-feasible-3/rv14/attempts/a1/act/check-verdict-b13-accepted.md` SHA-256 `b726efd6a4387067feb14b0d17bff2c81f1e96fa6ee6f3fb0ef0a811f00c5c3a`
+2026-12-17T17:30:26Z | ACT | campaign collection-open-feasible-3-item-572 | N=1 | Step B13 | r=2 | n=1/3 | ACT completed for B13; no commit, no push | `.pdca/collection-open-feasible-3/rv14/attempts/a1/act/retrospective-report.md` SHA-256 `7706bef9ac010be9424fcd9c41581601c2f1368792ef82eec82581e5d20beb55`
+2026-12-17T17:35:11Z | PLAN | campaign collection-open-feasible-3-item-572 | N=1 | Step B14 | r=2 | n=1/3 | plan ready | `.pdca/collection-open-feasible-3/rv15/attempts/a1/plan.md`
+2026-12-17T17:35:11Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B14 | r=2 | n=1/3 | DO started; Notice: stale B10 title rebased to current B14, cause of prior display drift unconfirmed | `276c1e576c069cd9f05cd0a19b3e354118fb4568`
+2026-12-17T17:38:35Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B14 | r=2 | n=1/3 | Candidate frozen; 60 observations, zero failures, exit 0; CHECK pending | `.pdca/collection-open-feasible-3/rv15/attempts/a1/observations.log` and `check-handoff-b14.md` in same root
+2026-12-17T17:49:06Z | CHECK | campaign collection-open-feasible-3-item-572 | N=1 | Step B14 | r=2 | n=1/3 | Initial CHECK recorded: not accepted → DO evidence only; `572-B14-stale-doc-claim-locations` | `.pdca/collection-open-feasible-3/rv15/attempts/a1/check-report-b14-r1.md`
+2026-12-17T17:49:06Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B14 | r=2 | n=1/3 | Evidence round 1 complete, same candidate; 20 excerpts, 252 public inputs / 0 findings, 0 mixed EOL, 5/5 SQLite xUnit IDs, build/discovery/live exit 0/0/0; recheck pending | `.pdca/collection-open-feasible-3/rv15/attempts/a1/do-report-r1.md`
+2026-12-17T17:57:39Z | CHECK | campaign collection-open-feasible-3-item-572 | N=1 | Step B14 | r=2 | n=1/3 | Recheck after round 1 recorded: not accepted → DO evidence only, captured array with comparer | `.pdca/collection-open-feasible-3/rv15/attempts/a1/check-report-b14-r2.md`
+2026-12-17T17:57:39Z | DO | campaign collection-open-feasible-3-item-572 | N=1 | Step B14 | r=2 | n=1/3 | Evidence round 2 complete; same candidate; initial probe setup assertion exit 1, repaired capture observation 1/1 native ID build/discovery/live exit 0/0/0; recheck pending | `.pdca/collection-open-feasible-3/rv15/attempts/a1/B14-claim-behavior-boundaries-r2.json`
+2026-12-17T18:02:49Z | ACT | campaign collection-open-feasible-3-item-572 | N=1 | Step B14 | r=2 | n=1/3 | CHECK accepted scoped B14 C3 only; ACT opened, retrospective pending, #572 open, no commit | `.pdca/collection-open-feasible-3/rv15/attempts/a1/act/check-verdict-b14-accepted.md`; `.pdca/collection-open-feasible-3/rv15/attempts/a1/act/retrospective-handoff.md`
+2026-12-17T18:05:27Z | ACT | campaign collection-open-feasible-3-item-572 | N=1 | Step B14 | r=2 | n=1/3 | ACT completed for B14; local commit follows, no push | `.pdca/collection-open-feasible-3/rv15/attempts/a1/act/retrospective-report.md` SHA-256 `7fe0eba3ce4a72b45362b5e6fab01d888fad2a4fe71cb093bbb898eb622a0eae`

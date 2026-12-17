@@ -151,7 +151,7 @@ Only operators nextorm can render without a client-side fallback are translated:
 
 ### Nested `DbSet` queries in predicates and ordering
 
-A nested EF query inside the `Where` predicate or an ordering selector is converted to the corresponding nextorm subquery, with references to the outer row preserved (correlated) or left uncorrelated:
+`ToNextOrm` translates the following nested forms in `Where` predicates and in `OrderBy`, `OrderByDescending`, `ThenBy`, and `ThenByDescending` selectors, subject to the restrictions listed here. A reference to the outer row stays bound to that row: for `Any` and `All`, it can appear in the inner predicate; for `Select(...).Contains(...)`, it can appear in the inner filter or as the value tested against the subquery. If the inner query doesn't reference the outer row, the inner query remains uncorrelated. The table describes translation shapes, not a guarantee that every combination has been tested on every provider.
 
 | Nested form | Rendered as |
 |---|---|
@@ -161,7 +161,7 @@ A nested EF query inside the `Where` predicate or an ordering selector is conver
 | `db.Other.Where(...).Select(y => y.Plays).First()` (also `FirstOrDefault`/`Single`/`SingleOrDefault`) | scalar subquery `(select ... limit 1)` |
 | `db.Other.Count(predicate)`, `LongCount(predicate)` | scalar aggregate subquery |
 | `db.Other.Sum(y => y.Plays)`, `Min`/`Max`, and the projected forms `...Select(...).Sum()`/`Min()`/`Max()` | scalar aggregate subquery |
-| `Average(selector)` over an unprojected nested source in an ordering key, with an `int` selector that can contain a nested `Count` | scalar `AVG` subquery; verified on SQLite for a correlated filter and nested `Count` |
+| `Average(selector)` over an unprojected nested source, only in an ordering key and only with an `int` selector (which can contain a nested `Count`) | scalar `AVG` subquery |
 
 ```csharp
 var related = db.Tracks
@@ -174,7 +174,7 @@ var related = db.Tracks
 
 The inner source may be a `DbSet` member (`db.Tracks`), a `Set<T>()` call, or a captured EF `IQueryable<T>` variable built from the same `DbContext`; the inner chain may use `Where`, `OrderBy`/`ThenBy` (both directions), `Skip`, `Take` and `Distinct` before its projection or terminal. `All(predicate)` is lowered to negated `exists` over the rows where the predicate is not true, using a `case when predicate then 0 else 1 end` counterexample test, so under three-valued logic a row whose predicate evaluates to `UNKNOWN` (for example a comparison against `NULL`) counts as a counterexample, matching EF Core.
 
-A captured collection tested with `Enumerable.Contains` — including an `IEnumerable<T>`-typed variable (`seq.Contains(x.Plays)`) — is translated as a value-list `in ($p0, ...)` membership, exactly like the `List<T>.Contains`/array forms; the collection values become parameters, not a client-side evaluation. A `Contains` over a query source is not a captured collection and is only supported in the `Select(...).Contains(...)` form above.
+For membership in a captured collection of scalar values, use `seq.Contains(x.Plays)` without a comparer. A captured array, `List<int>`, or array referenced through `IEnumerable<int>` produces a parameterized SQL `IN` list, not a client-side row filter. The bridge throws `NotSupportedException` during conversion if you pass a comparer to `Enumerable.Contains` or use `Enumerable.Contains` to enumerate a query source on the client. For membership in a nested `DbSet` query, keep the source queryable and use `Select(...).Contains(...)` to produce `IN (SELECT ...)` instead.
 
 Everything else inside a nested query fails closed at conversion with `NotSupportedException` — navigations, `EF.Property`/`EF.Functions`, entity-valued terminals without a `Select` (for example `First()` returning the entity), operators after an inner projection, anonymous/complex inner projections, unsupported terminals (`Last`, `ElementAt`, `SequenceEqual`, ...), and a nested `DbSet` belonging to a different `DbContext`. The outer exclusions are unchanged: navigations/`Include` and the pre-`ToNextOrm` shape operators (`Select` on the outer query, `GroupBy`, `GroupJoin`, `SelectMany`, `Join`) remain unsupported.
 
