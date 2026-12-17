@@ -2008,6 +2008,23 @@ public class CorrelatedQueryExpressionVisitor : ExpressionVisitor
     }
 
     /// <inheritdoc/>
+    protected override Expression VisitConditional(ConditionalExpression node)
+    {
+        // A CASE whose test is a correlated EXISTS placeholder (`case when exists(...) then ...`,
+        // the counterexample shape an `All` over an `Any` predicate lowers to) reaches this visitor
+        // with the test still a lambda over the registry, which cannot rebuild a conditional:
+        // Expression.Condition requires a bool test. Normalise the test first, the same way
+        // VisitBinary/VisitUnary bind a placeholder operand back to a boolean predicate.
+        var test = NormalizePredicateOperand(Visit(node.Test)!);
+        var ifTrue = Visit(node.IfTrue)!;
+        var ifFalse = Visit(node.IfFalse)!;
+        if (ReferenceEquals(test, node.Test) && ReferenceEquals(ifTrue, node.IfTrue) && ReferenceEquals(ifFalse, node.IfFalse))
+            return node;
+
+        return node.Update(test, ifTrue, ifFalse);
+    }
+
+    /// <inheritdoc/>
     protected override Expression VisitBinary(BinaryExpression node)
     {
         Expression? leftNode = null;
