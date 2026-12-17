@@ -3372,7 +3372,9 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </summary>
     private static LambdaExpression ReRootJoinConditionAt(LambdaExpression condition, ParameterExpression leftParameter, int itemNumber)
     {
-        var itemExpression = Expression.Property(leftParameter, "Item" + itemNumber);
+        var itemProperty = JoinIntoStitcher.ResolveItemPropertyNumber(leftParameter.Type, itemNumber)
+            ?? throw new InvalidOperationException($"The join's left projection has no 'Item{itemNumber}' property.");
+        var itemExpression = Expression.Property(leftParameter, itemProperty);
         var body = new ReplaceTargetParameterVisitor(condition.Parameters[0], itemExpression).Visit(condition.Body);
 
         // A level-2+ nested join reads its parent from an earlier LEFT JOIN item, which is null when that
@@ -3385,7 +3387,7 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             body = Expression.AndAlso(guard, body);
         }
 
-        return Expression.Lambda(body, leftParameter, condition.Parameters[1]);
+        return CreateJoinConditionLambda(body, leftParameter, condition.Parameters[1]);
     }
 
     /// <summary>
@@ -5505,7 +5507,8 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
             return;
 
         var param = Expression.Parameter(typeof(Projection<TEntity, TJoinEntity>), _condition.Parameters[0].Name);
-        var item1 = Expression.Property(param, nameof(Projection<TEntity, TJoinEntity>.Item1));
+        var item1Property = typeof(Projection<TEntity, TJoinEntity>).GetProperty(nameof(Projection<TEntity, TJoinEntity>.Item1))!;
+        var item1 = Expression.Property(param, item1Property);
         var body = new ReplaceTargetParameterVisitor(_condition.Parameters[0], item1).Visit(_condition.Body);
         joined.Condition = Expression.Lambda<Func<Projection<TEntity, TJoinEntity>, bool>>(body, param);
     }
