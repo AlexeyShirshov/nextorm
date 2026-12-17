@@ -198,7 +198,7 @@ internal static class JoinIntoStitcher
             offset += itemCount;
         }
 
-        var properties = ResolveItemProperties(rows);
+        var properties = ResolveItemProperties(projectionType, rows);
         if (properties is not null)
         {
             foreach (var row in rows)
@@ -285,23 +285,22 @@ internal static class JoinIntoStitcher
         => projectionType.GetProperty($"Item{itemNumber}");
 
     /// <summary>
-    /// Resolves the <c>ItemN</c> accessors of the denormalized projection from the first non-null row, or
-    /// <c>null</c> when every row is null. Null rows are ignored consistently instead of dereferencing the
-    /// first row.
+    /// Resolves the <c>ItemN</c> accessors of the projection used to construct the pair command, or
+    /// <c>null</c> when every row is null. Uses the same accessor resolver as the link and child slices.
     /// </summary>
-    internal static PropertyInfo[]? ResolveItemProperties(IReadOnlyList<object?> rows)
+    private static PropertyInfo[]? ResolveItemProperties(Type projectionType, IReadOnlyList<object?> rows)
     {
         foreach (var row in rows)
         {
             if (row is null)
                 continue;
 
-            return ItemPropertyCache.GetOrAdd(row.GetType(), static type =>
+            return ItemPropertyCache.GetOrAdd(projectionType, static type =>
             {
                 var count = type.GetGenericArguments().Length;
                 var result = new PropertyInfo[count];
                 for (var i = 0; i < count; i++)
-                    result[i] = type.GetProperty($"Item{i + 1}")!;
+                    result[i] = ResolveItemPropertyNumber(type, i + 1)!;
 
                 return result;
             });
