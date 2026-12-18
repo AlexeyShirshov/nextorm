@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
@@ -647,6 +648,81 @@ internal sealed class EfNestedQueryConverter
 
     private sealed class ConversionVisitor(EfNestedQueryConverter converter) : ExpressionVisitor
     {
+        protected override Expression VisitUnary(UnaryExpression node)
+        {
+            // EF membership semantics for a directly negated captured Enumerable.Contains
+            // over a nullable operand with a null-free list (defect
+            // 572-A4-negated-captured-contains-nullable-skipped-null): plain NOT IN is
+            // UNKNOWN for a null operand, while EF negation is true there, so the bridge
+            // conversion adds the explicit null arm. This compensation lives only here:
+            // the regular builder keeps its established NOT IN semantics, and the shared
+            // core translator is deliberately not changed for this. A list that contains
+            // null, a non-nullable element type, a query source, or a collection that
+            // cannot be evaluated at conversion time falls through to the generic negation.
+            if (node.NodeType == ExpressionType.Not
+                && node.Operand is MethodCallExpression call
+                && call.Method.DeclaringType == typeof(Enumerable)
+                && call.Method.Name == nameof(Enumerable.Contains)
+                && call.Arguments.Count == 2
+                && call.Method.IsGenericMethod
+                && call.Method.GetGenericArguments().Length == 1
+                && IsNullableElementType(call.Method.GetGenericArguments()[0])
+                && !ContainsQuerySource(call.Arguments[0])
+                && TryEvaluateCapturedNullPresence(call.Arguments[0], out var hasNull)
+                && !hasNull)
+            {
+                var item = Visit(call.Arguments[1]);
+                var visitedCall = call.Update(call.Object, [call.Arguments[0], item]);
+                return Expression.OrElse(
+                    Expression.Equal(item, Expression.Constant(null, item.Type)),
+                    Expression.Not(visitedCall));
+            }
+
+            return base.VisitUnary(node);
+        }
+
+        private static bool IsNullableElementType(Type elementType)
+            => !elementType.IsValueType || Nullable.GetUnderlyingType(elementType) is not null;
+
+        private static bool TryEvaluateCapturedNullPresence(Expression valuesExp, out bool hasNull)
+        {
+            hasNull = false;
+            if (ContainsParameter(valuesExp))
+                return false;
+
+            object? value;
+            if (valuesExp is ConstantExpression constant)
+            {
+                value = constant.Value;
+            }
+            else
+            {
+                try
+                {
+                    value = Expression.Lambda<Func<object?>>(
+                        Expression.Convert(valuesExp, typeof(object))).Compile()();
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
+            if (value is not IEnumerable entries)
+                return false;
+
+            foreach (var entry in entries)
+            {
+                if (entry is null)
+                {
+                    hasNull = true;
+                    break;
+                }
+            }
+
+            return true;
+        }
+
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
             var declaringType = node.Method.DeclaringType;
