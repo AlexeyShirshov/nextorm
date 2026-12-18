@@ -983,6 +983,28 @@ Closure reference: `.pdca/issue-561-joininto/rv1/plan-s09-stop.md`. This analysi
 **Completion signal:** Campaign re-entry retrospective complete.
 ```
 
+
+Final campaign-parent retrospective appended after prior entries (recorded verbatim; prior entries and pending notices retained as historical).
+
+`Lessons learned: completed` — final campaign-parent retrospective source `.pdca/issue-561-joininto/rv1/attempts/wholegoal-n1/retrospective-campaign-final-r1.md` SHA-256 `f80aa0de509a3bc6bb04f12323ae5ee3930060ee66b225414f8141606171316b`; completion signal "Campaign final retrospective complete."
+
+```markdown
+## Campaign-parent retrospective
+
+1. **Handoff fidelity and model provenance.** The whole-goal handoff preserved a clearly labelled CHECK excerpt, but the complete independent report was not separately persisted in the evidence root. The recheck also paused for a current producer–judge model basis; the host supplied one, although the configured binding and prior runtime self-report disagreed. Both reported producer identities were distinct from the judge. **Impact:** an extra clarification was needed, and a later reader relying only on the evidence root cannot recover the complete report from the cited excerpt. **Next time:** carry the complete returned report or an exact complete reference, alongside current host-supplied model provenance; keep configured bindings distinct from runtime reports. The causes of the omission and model discrepancy are unknown.
+   Evidence: `check-handoff-wholegoal-rg1.md:717–719`, `retrospective-handoff-campaign-final-r1.md:50`, host clarification in this dialogue.
+
+2. **ACT bookkeeping and completion order.** The final status marks ACT **CLOSED** while also recording **Lessons learned pending**. The retrospective contract requires the report to be persisted before ACT is marked completed. The append-only final addendum preserves the outcome and counters, but older “Current” and earlier final-state labels remain visible above it. **Impact:** the record can signal phase completion before the mandatory retrospective is available, and current-state reading depends on chronology; no effect on the recorded campaign outcome is established. **Next time:** retain the outcome separately while marking retrospective completion pending, and make superseded state labels explicit before recording final ACT completion.
+   Evidence: `retrospective-handoff-campaign-final-r1.md:30–38`; `.pdca/status/issue-561-aot-joininto-m2m.md:5–15,1233–1255`.
+
+3. **Evidence-summary semantics.** The parent-level machine matrix placed a runtime diagnostic line in a derived-join outcome field. The raw logs were preserved, and an append-only correction identified the actual scenario outcome without changing the observations. **Impact:** the summary could mislead a reader about what was verified; no altered raw result or product effect was established. **Next time:** populate outcome fields from the scenario result rather than environment diagnostics, retaining the raw-log references. Why the field misattribution was not caught earlier is unknown.
+   Evidence: `attempts/wholegoal-n1/build-wg-a3-matrix.py:85–92`; `attempts/wholegoal-n1/round2/wg-a3-derived-outcome-summary-correction.md:3–11`; process finding `D561-wg-a3-derived-outcome-summary-misattribution`.
+
+**Limits:** This is parent-orchestration analysis using existing records and the observed dialogue. No new execution or verification was performed; child results and the recorded campaign outcome were not re-judged.
+
+**Completion signal: Campaign final retrospective complete.**
+```
+
 ## Progress log
 
 2026-12-16T06:48:56Z | PLAN | N=1 Step=1 r=1 n=1/3 | plan ready | .pdca/issue-561-joininto/rv1/plan-r1.md
@@ -1221,3 +1243,45 @@ unknown | Follow-on ACT | FO2 N=1 r=1 n=1/3 | FO2 CHECK accepted at follow-on sc
 FO2 ACT CLOSED at 2026-12-17T19:07:46Z: accepted at follow-on scope; retrospective recorded verbatim in FO2 Lessons learned from `.pdca/issue-561-joininto/rv1/attempts/fo2-n1/retrospective.md` SHA-256 `b0badcee21f6cd849cb8e981b6ca0c4ae0f23cbc9edbbb4f80742bafcd0fee` (completion signal "FO2 retrospective complete."). +1 credited once; campaign cumulative ledger +18 net; remaining 4 scoped keys/profile accounted-open (`IsAnonymousType` 2, `JoinedReturningProjection.ShapeColumns` 1, `JoinIntoProjectionFactory.Create` IL3050 1). Next continuation: boundary decision on the remaining 4 keys/profile versus whole-goal CHECK; no successor packet opened. Authorized local commit pair recorded in FO2 status Git state (post-commit record uncommitted per pattern); no push/merge/rebase; historical STOP/Step 8/FO1 unchanged; issue #561 In progress.
 
 unknown | Follow-on ACT | FO2 N=1 r=1 n=1/3 | ACT CLOSED, retrospective recorded verbatim; +1 credited once, campaign ledger +18 net, 4 scoped keys/profile accounted-open; authorized local commit pair; next continuation boundary decision on remaining keys vs whole-goal CHECK | `.pdca/status/issue-561-follow-on-fo2.md`, `.pdca/issue-561-joininto/rv1/attempts/fo2-n1/retrospective.md`
+
+
+### Whole-goal round-1 process-defect addendum (append-only, 2026-12-17T19:53:50Z)
+
+Defect history: `D561-wg-a3-derived-outcome-summary-misattribution` — confirmed non-product process finding; the machine matrix used the Step 7 derived-join diagnostic line as outcome while raw logs record the expected `rows=2,5`; no raw result, artifact, lock/cleanup receipt or criterion changed. Record and prevention in [D561 process-defect register](../../docs/specs/design/D561-pdca-process-defects.md#d561-wg-a3-derived-outcome-summary-misattribution); append-only description correction at `.pdca/issue-561-joininto/rv1/attempts/wholegoal-n1/round2/wg-a3-derived-outcome-summary-correction.md`. Whole-goal snapshot unchanged (`67431ad1...` / `26066644...`); no product change, commit, counter or attempt; issue #561 In progress.
+
+unknown | Whole-goal DO | process defect addendum | `D561-wg-a3-derived-outcome-summary-misattribution` recorded in D561 spec and Defect history; raw logs show rows=2,5; matrix description correction append-only | `.pdca/issue-561-joininto/rv1/attempts/wholegoal-n1/round2/wg-a3-derived-outcome-summary-correction.md`
+
+
+### FINAL WHOLE-GOAL ACT CLOSURE ADDENDUM (append-only, 2026-12-17T20:09:02Z)
+
+- **Status: blocked. Campaign outcome: blocked / incomplete. Final ACT: CLOSED.** Whole-goal not reached; `done / met` not recorded.
+- **Final accepted snapshot:** product `67431ad1fecbbb10142dcd44a0c1b230bbb23e2d`; bookkeeping/HEAD `260666447adb473851f627ac22fbafb20c99bd6d`; branch `issue-561-aot-joininto-m2m`; snapshot/HEAD retained; no product commit, push, merge, rebase, #562 or online publication; issue #561 remains `In progress`.
+- **PLAN terminal decision:** `.pdca/issue-561-joininto/rv1/plan-wholegoal-stop.md` SHA-256 `b150d6113941691208bc3aa1bd3a47b889b37bcfafb027948e30e44974d26862`.
+- **Whole-goal CHECK: `not accepted`** — A1 `met`; A2 `unverified`; A3 `met` in recorded scope including 15/15 observer-free Native controls; A4/R1/R2 `met`. Handoff/evidence preserved in `.pdca/issue-561-joininto/rv1/` (`check-handoff-wholegoal-rg2.md` SHA-256 `aa7dc38416c27458506780fb7555b834ff3104de27b76d2311874d2c606c88ca`) and `attempts/wholegoal-n1/` (`do-report-round1.md`, `wg-a1-final-fullkey.json`, `wg-a3-step6-round2.md`, round2 receipts); CHECK was not rerun.
+- **Full-key accounting `72cbc948 -> final`:** **20 scoped keys removed / 2 helper keys added per profile**, **+18 net** after deduplication, **4 scoped keys/profile remain**. FO2 acceptance and its `+1` credit retained; not re-awarded. Refs: `attempts/wholegoal-n1/wg-a1-final-fullkey.json` / `.md`.
+- **History preserved:** Step 8 and FO1 remain `blocked / not accepted`, zero credit, no candidate CHECK; previous STOP/ACT, diagnostics, escalations and A2 search retained; counters unchanged; no new product attempt/revision.
+- **Residual full-key positions from the final CHECK ledger:** 
+  - ``IL2070 | NextORM.Core | src/nextorm.core/Builders/Entity/EntityBuilder.cs :: NextORM.Core.EntityBuilder`1.IsAnonymousType(Type) :: dam:this|DynamicallyAccessedMemberTypes.PublicConstructors|System.Type.GetConstructors() :: src:var ctor = t.GetConstructors().FirstOrDefault();`` — **blocked / accounted-open**, not A2-justified. Warning relocation and the classification counterexample explain rejecting the considered edits, not justifying retention.
+  - ``IL2070 | NextORM.Core | src/nextorm.core/Builders/Entity/EntityBuilder.cs :: NextORM.Core.EntityBuilder`1.IsAnonymousType(Type) :: dam:this|DynamicallyAccessedMemberTypes.PublicProperties|System.Type.GetProperties() :: src:var props = t.GetProperties();`` — **blocked / accounted-open**, not A2-justified. Warning relocation and the classification counterexample explain rejecting the considered edits, not justifying retention.
+  - ``IL2070 | NextORM.Core | src/nextorm.core/Builders/Returning/JoinedReturningProjection.cs :: NextORM.Core.JoinedReturningProjection.ShapeColumns(Type) :: dam:this|DynamicallyAccessedMemberTypes.PublicProperties|System.Type.GetProperties(BindingFlags) :: src:var properties = shape.GetProperties(BindingFlags.Public | BindingFlags.Instance`` — **blocked / accounted-open**, not A2-justified. Absence of a complete property inventory for arbitrary row types is the FO1 blocker, not proof that the remainder is acceptable.
+  - ``IL3050 | NextORM.Core | src/nextorm.core/Builders/Joins/JoinIntoStitcher.cs :: NextORM.Core.JoinIntoProjectionFactory.Create(Type,IReadOnlyList`1<IReadOnlyList`1<Type>>) :: using:System.Type.MakeGenericType(Type[]) :: src:return open.MakeGenericType(arguments);`` — **retained open**, not A2-justified. FO2 local acceptance does not close this key.
+- **Minimum continuation basis:** a new verifiable justification for retaining a specific key on the accepted snapshot, or a separately authorized substantively new fix path without weakening A1–A4; `done / met` still requires an independent whole-goal PASS with zero unexplained keys.
+- **Defect record:** `D561-wg-a3-derived-outcome-summary-misattribution` remains linked to `docs/specs/design/D561-pdca-process-defects.md#d561-wg-a3-derived-outcome-summary-misattribution`.
+- **Checkpoint: CLOSED** — campaign STOP `blocked / incomplete` on the final accepted snapshot; no further dispatch; resume only on the minimum continuation basis; issue #561 remains `In progress`.
+- **Lessons learned: pending** — campaign-level retrospective handoff `.pdca/issue-561-joininto/rv1/retrospective-handoff-campaign-final-r1.md` prepared; no retrospective report yet; prior retrospectives preserved; not finalized.
+- **Steps addendum (append-only):** no new step opened; Step 8 and FO1 closed `blocked / not accepted`; FO2 accepted at follow-on scope retained; whole-goal CHECK `not accepted` → PLAN STOP `blocked / incomplete`; no new product attempt.
+- **Effort accounting addendum (append-only):** evidence-only whole-goal rounds (`WG-A1-B1-final-fullkey`, `WG-A3-final-path-binding` round 1/2 and Step-6 server round 2/2, A2 existing-record search) did not consume a product attempt; FO2 credit `+1` retained once; no other credit; counters unchanged.
+
+Progress log (append-only):
+2026-12-17T20:09:02Z | PLAN | whole-goal final | STOP blocked / incomplete decision pinned; whole-goal CHECK not accepted (A1 met, A2 unverified, A3 met, A4/R1/R2 met); no new attempt | `.pdca/issue-561-joininto/rv1/plan-wholegoal-stop.md`
+2026-12-17T20:09:02Z | ACT | whole-goal final | Final ACT outcome recorded and CLOSED: Status blocked, Campaign outcome blocked / incomplete; snapshot retained; +18 net, 4 scoped keys/profile; FO2 +1 retained; Lessons learned pending retrospective handoff | `.pdca/status/issue-561-aot-joininto-m2m.md`; `.pdca/issue-561-joininto/rv1/retrospective-handoff-campaign-final-r1.md`
+
+### Final closure reconciliation and supersession note (append-only, 2026-12-17T20:13:45Z)
+
+The final whole-goal ACT addendum above was written before the campaign-parent retrospective was received; its `Lessons learned: pending` line is historical. The retrospective is now recorded verbatim in `## Lessons learned` from `.pdca/issue-561-joininto/rv1/attempts/wholegoal-n1/retrospective-campaign-final-r1.md` SHA-256 `f80aa0de509a3bc6bb04f12323ae5ee3930060ee66b225414f8141606171316b` (completion signal "Campaign final retrospective complete."), and `Lessons learned` is completed for this final invocation. Outcome, snapshot, full-key ledger and counters are unchanged. The entries above labelled "Current" (including the historical campaign/re-entry current-state labels), earlier final-state labels, prior pending retrospective notices, and the "Lessons learned: pending" line in the final whole-goal ACT addendum are explicitly historical and superseded by this final closure record; their original text is retained without rewriting.
+
+- Status: blocked; Campaign outcome: blocked / incomplete; final ACT closed (STOP outcome); Checkpoint: CLOSED; Lessons learned: completed.
+- Snapshot: product `67431ad1fecbbb10142dcd44a0c1b230bbb23e2d`; bookkeeping/HEAD `260666447adb473851f627ac22fbafb20c99bd6d`; `git status --porcelain -- src tests` empty.
+- FO2 acceptance and +1 credit retained; full-key ledger 20 scoped removed / 2 helpers added per profile, +18 net, 4 scoped keys/profile; Step 8/FO1 blocked history preserved; issue #561 In progress; no product edit, commit, push/merge/rebase, issue transition or online publication; no further dispatch.
+
+2026-12-17T20:13:45Z | ACT | whole-goal final | Campaign-parent retrospective pinned verbatim and recorded in `## Lessons learned`; Lessons learned completed; append-only reconciliation/supersession note written; outcome, snapshot and counters unchanged; record complete; no further dispatch | `.pdca/issue-561-joininto/rv1/attempts/wholegoal-n1/retrospective-campaign-final-r1.md`
