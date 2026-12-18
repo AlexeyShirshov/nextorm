@@ -79,12 +79,43 @@ public static class SqliteAdditiveMigration
             : [root.Deserialize<MigrationTable>()!];
         var oldByName = Index(previous, allowEmpty: removalsOnly);
         var newByName = Index(desired, allowEmpty: removalsOnly);
+        var snapshotTables = desired;
+        var changes = MigrationRenames.Resolve(oldByName.Values.Select(Shape).ToArray(), desired.Select(Shape).ToArray(),
+            !removalsOnly && bucketStatements is null, StringComparer.OrdinalIgnoreCase, "SQLite");
+        if (changes.Count != 0 || oldByName.Values.Any(HasColumnHint) || desired.Any(HasColumnHint))
+        {
+            var prior = oldByName.Values.Select(t => t with
+            {
+                Table = MigrationRenames.Apply(changes, t.Schema, t.Table, "").Table,
+                Columns = t.Columns.Select(c => c with
+                {
+                    Name = MigrationRenames.Apply(changes, t.Schema, t.Table, c.Name).Column,
+                    RenameFrom = null,
+                }).ToArray(),
+            }).ToArray();
+            oldByName = Index(prior, allowEmpty: removalsOnly);
+            desired = desired.Select(t => HasColumnHint(t)
+                ? t with { Columns = t.Columns.Select(c => c with { RenameFrom = null }).ToArray() }
+                : t).ToArray();
+            newByName = Index(desired, allowEmpty: removalsOnly);
+        }
+
         if (bucketStatements is not null && !oldByName.ContainsKey(bucketTemplateTable!))
             throw new NotSupportedException("Mixed SQLite history requires an existing bucket template in the previous snapshot.");
         var existingKey = root.TryGetProperty("ForeignKey", out var keyElement)
             ? keyElement.Deserialize<SqliteMigrationForeignKey>() ?? throw new JsonException("Expected a SQLite foreign key object.")
             : null;
         existingKey?.Validate(previous!);
+        if (existingKey is not null && changes.Count != 0)
+        {
+            var dependent = MigrationRenames.Apply(changes, "main", existingKey.DependentTable, existingKey.DependentColumn);
+            var principal = MigrationRenames.Apply(changes, "main", existingKey.PrincipalTable, existingKey.PrincipalColumn);
+            existingKey = existingKey with
+            {
+                DependentTable = dependent.Table, DependentColumn = dependent.Column,
+                PrincipalTable = principal.Table, PrincipalColumn = principal.Column,
+            };
+        }
         existingKey?.Validate(desired);
         if (requestedKey is not null && requestedKey != existingKey)
         {
@@ -92,6 +123,13 @@ public static class SqliteAdditiveMigration
             throw requestedKey.Refuse("adding or replacing a key after Initial is not automatic; adding a constraint to an existing column requires rebuilding the table");
         }
         var statements = new List<string>();
+        foreach (var change in changes.OrderBy(change => change.OldColumn is not null))
+        {
+            statements.Add(change.OldColumn is null
+                ? $"ALTER TABLE {SqliteInitialMigration.Qualify(change.Source.Name)} RENAME TO {SqliteInitialMigration.Quote(change.Target.Name)};"
+                : $"ALTER TABLE {SqliteInitialMigration.Qualify(change.Target.Name)} RENAME COLUMN {SqliteInitialMigration.Quote(change.OldColumn.Name)} TO {SqliteInitialMigration.Quote(change.NewColumn!.Name)};");
+        }
+
 
         var hasReplacement = false;
         foreach (var old in oldByName.Values)
@@ -180,11 +218,17 @@ public static class SqliteAdditiveMigration
             throw new NotSupportedException("Mixed SQLite history requires changes in both main and bucket scope.");
         return statements.Count == 0 ? null
             : ("-- +goose Up\n" + string.Join("\n", statements) + "\n",
-                SqliteMigrationForeignKey.Snapshot(desired, existingKey));
+                SqliteMigrationForeignKey.Snapshot(snapshotTables, existingKey));
 
         List<string> StatementsFor(MigrationTable table)
             => bucketStatements is not null && table.Table == bucketTemplateTable ? bucketStatements : statements;
     }
+
+    private static bool HasColumnHint(MigrationTable table) => table.Columns.Any(column => column.RenameFrom is not null);
+
+    private static MigrationRenames.Table Shape(MigrationTable table) => new(table.Schema, table.Table,
+        table.Columns.Select(c => new MigrationRenames.Column(c.Name, c.Type, c.Nullable, c.Key, c.RenameFrom)).ToArray(),
+        table.RenameFrom);
 
     internal static Dictionary<string, MigrationTable> Index(MigrationTable[]? tables, bool allowEmpty = false)
     {
