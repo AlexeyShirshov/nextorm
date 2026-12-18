@@ -681,6 +681,49 @@ internal sealed class EfNestedQueryConverter
             return base.VisitUnary(node);
         }
 
+        protected override Expression VisitBinary(BinaryExpression node)
+        {
+            var visited = base.VisitBinary(node);
+
+            // EF equality between two nullable value-type columns is null-safe: NULL matches
+            // NULL (defect 572-A1-A3-depth2-nullable-in-intermediate-equality-null-loss — the
+            // depth-2 inner filter `al.TrackHint == t.Plays` rendered as plain SQL `=`, so a
+            // NULL/NULL pair was UNKNOWN and dropped before the already null-safe membership
+            // test ran, while EF returns that row). Compensate only here, in the bridge
+            // conversion: both operands must be nullable value-type members rooted in a
+            // lambda parameter (an inner or outer row column). Captured/constant/literal
+            // comparisons keep the core translator's established handling, non-nullable and
+            // reference-type comparisons are unchanged, and `!=`/other operators are not
+            // touched — the regular builder's SQL semantics stay exactly as they are.
+            if (visited is not BinaryExpression { NodeType: ExpressionType.Equal } binary
+                || !IsNullableValueType(binary.Left.Type)
+                || !IsNullableValueType(binary.Right.Type)
+                || !IsParameterRootedMember(binary.Left)
+                || !IsParameterRootedMember(binary.Right))
+            {
+                return visited;
+            }
+
+            return Expression.OrElse(
+                binary,
+                Expression.AndAlso(
+                    Expression.Equal(binary.Left, Expression.Constant(null, binary.Left.Type)),
+                    Expression.Equal(binary.Right, Expression.Constant(null, binary.Right.Type))));
+        }
+
+        private static bool IsNullableValueType(Type type)
+            => Nullable.GetUnderlyingType(type) is not null;
+
+        private static bool IsParameterRootedMember(Expression expression)
+            => expression switch
+            {
+                ParameterExpression => true,
+                MemberExpression member => member.Expression is not null && IsParameterRootedMember(member.Expression),
+                UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary
+                    => IsParameterRootedMember(unary.Operand),
+                _ => false,
+            };
+
         private static bool IsNullableElementType(Type elementType)
             => !elementType.IsValueType || Nullable.GetUnderlyingType(elementType) is not null;
 
