@@ -689,13 +689,18 @@ internal sealed class EfNestedQueryConverter
             // NULL (defect 572-A1-A3-depth2-nullable-in-intermediate-equality-null-loss — the
             // depth-2 inner filter `al.TrackHint == t.Plays` rendered as plain SQL `=`, so a
             // NULL/NULL pair was UNKNOWN and dropped before the already null-safe membership
-            // test ran, while EF returns that row). Compensate only here, in the bridge
+            // test ran, while EF returns that row). EF inequality is the lifted negation
+            // (defect 572-A1-A3-depth2-nullable-in-intermediate-notequal-null-loss — the same
+            // depth-2 filter with `!=` rendered as plain SQL `<>`, so a pair with exactly one
+            // NULL was UNKNOWN and dropped in both orientations, while EF returns those rows;
+            // two NULLs still do not satisfy `!=`). Compensate only here, in the bridge
             // conversion: both operands must be nullable value-type members rooted in a
             // lambda parameter (an inner or outer row column). Captured/constant/literal
             // comparisons keep the core translator's established handling, non-nullable and
-            // reference-type comparisons are unchanged, and `!=`/other operators are not
-            // touched — the regular builder's SQL semantics stay exactly as they are.
-            if (visited is not BinaryExpression { NodeType: ExpressionType.Equal } binary
+            // reference-type comparisons are unchanged, and other operators are not touched —
+            // the regular builder's SQL semantics stay exactly as they are.
+            if (visited is not BinaryExpression binary
+                || (binary.NodeType != ExpressionType.Equal && binary.NodeType != ExpressionType.NotEqual)
                 || !IsNullableValueType(binary.Left.Type)
                 || !IsNullableValueType(binary.Right.Type)
                 || !IsParameterRootedMember(binary.Left)
@@ -704,11 +709,24 @@ internal sealed class EfNestedQueryConverter
                 return visited;
             }
 
+            if (binary.NodeType == ExpressionType.Equal)
+            {
+                return Expression.OrElse(
+                    binary,
+                    Expression.AndAlso(
+                        Expression.Equal(binary.Left, Expression.Constant(null, binary.Left.Type)),
+                        Expression.Equal(binary.Right, Expression.Constant(null, binary.Right.Type))));
+            }
+
             return Expression.OrElse(
                 binary,
-                Expression.AndAlso(
-                    Expression.Equal(binary.Left, Expression.Constant(null, binary.Left.Type)),
-                    Expression.Equal(binary.Right, Expression.Constant(null, binary.Right.Type))));
+                Expression.OrElse(
+                    Expression.AndAlso(
+                        Expression.Equal(binary.Left, Expression.Constant(null, binary.Left.Type)),
+                        Expression.NotEqual(binary.Right, Expression.Constant(null, binary.Right.Type))),
+                    Expression.AndAlso(
+                        Expression.NotEqual(binary.Left, Expression.Constant(null, binary.Left.Type)),
+                        Expression.Equal(binary.Right, Expression.Constant(null, binary.Right.Type)))));
         }
 
         private static bool IsNullableValueType(Type type)
