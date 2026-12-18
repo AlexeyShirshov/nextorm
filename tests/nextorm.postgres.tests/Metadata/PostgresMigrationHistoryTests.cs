@@ -345,6 +345,271 @@ public sealed class PostgresMigrationHistoryTests
         }
     }
 
+    [Fact]
+    public void Offline_explicit_column_rename_generates_native_rename()
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+            typeof(ColumnRenameBefore))!.Value;
+        File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
+        File.WriteAllText(Path.Combine(history.Snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+
+        var transition = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+            typeof(ColumnRenameAfter))!.Value;
+
+        transition.Version.Should().Be(2);
+        transition.Sql.Should().Contain("ALTER TABLE \"public\".\"rename_records\" RENAME COLUMN \"remark\" TO \"memo\";")
+            .And.NotContain("DROP COLUMN").And.NotContain("ADD COLUMN");
+        transition.Snapshot.Should().Contain("\"Name\":\"memo\"").And.NotContain("\"Name\":\"remark\"");
+    }
+
+    [Fact]
+    public void Offline_column_rename_requires_explicit_hint()
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+            typeof(ColumnRenameBefore))!.Value;
+        File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
+        File.WriteAllText(Path.Combine(history.Snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+
+        FluentActions.Invoking(() => PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots,
+                false, typeof(ColumnRenameAfterWithoutHint)))
+            .Should().Throw<NotSupportedException>().WithMessage("*cannot change or remove*remark*");
+    }
+
+    [Fact]
+    public void Offline_column_rename_does_not_match_a_same_named_table_in_another_schema()
+    {
+        // TableAttribute.Schema is not projected by the default metadata provider (see
+        // Ordinary_history_retains_initial_and_no_change_replay), so the other-schema previous
+        // snapshot is supplied directly: the public rename hint must not consume it.
+        var options = new DataContextBuilder().UsePostgres();
+        const string previousSnapshot = """{"Provider":"postgresql","Tables":[{"Schema":"other","Table":"rename_records","Columns":[{"Name":"id","Type":"integer","Nullable":false,"Key":true},{"Name":"remark","Type":"text","Nullable":true,"Key":false}]}]}""" + "\n";
+
+        FluentActions.Invoking(() => PostgresMigrationDiff.Generate(options, previousSnapshot,
+                [typeof(ColumnRenameAfter)]))
+            .Should().Throw<NotSupportedException>().WithMessage("*cannot remove or rename*rename_records*");
+    }
+
+    [Fact]
+    public void Offline_column_rename_hint_rejects_missing_or_incompatible_sources()
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+            typeof(ColumnRenameBefore))!.Value;
+        File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
+        File.WriteAllText(Path.Combine(history.Snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+
+        FluentActions.Invoking(() => PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots,
+                false, typeof(ColumnRenameMissingSource)))
+            .Should().Throw<NotSupportedException>().WithMessage("*missing column 'absent'*schema 'public'*");
+        FluentActions.Invoking(() => PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots,
+                false, typeof(ColumnRenameIncompatible)))
+            .Should().Throw<NotSupportedException>().WithMessage("*incompatible*previous column 'remark'*");
+        File.ReadAllText(Path.Combine(history.Snapshots, "1_initial.snapshot.json")).Should().Be(initial.Snapshot);
+        Directory.GetFiles(history.Sql).Should().ContainSingle();
+        Directory.GetFiles(history.Snapshots).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Offline_column_rename_hint_rejects_conflicting_and_ambiguous_mappings()
+    {
+        using (var history = new TemporaryMigrationHistory())
+        {
+            var options = new DataContextBuilder().UsePostgres();
+            var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+                typeof(ColumnRenameConflictBefore))!.Value;
+            File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
+            File.WriteAllText(Path.Combine(history.Snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+
+            FluentActions.Invoking(() => PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots,
+                    false, typeof(ColumnRenameConflictAfter)))
+                .Should().Throw<NotSupportedException>().WithMessage("*conflicts with existing columns*");
+        }
+
+        using (var history = new TemporaryMigrationHistory())
+        {
+            var options = new DataContextBuilder().UsePostgres();
+            var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+                typeof(ColumnRenameBefore))!.Value;
+            File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
+            File.WriteAllText(Path.Combine(history.Snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+
+            FluentActions.Invoking(() => PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots,
+                    false, typeof(ColumnRenameDuplicateSource)))
+                .Should().Throw<NotSupportedException>().WithMessage("*mapped to more than one new column*");
+        }
+    }
+
+    [Fact]
+    public void Offline_column_rename_hint_rejects_an_unrelated_schema_change()
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+            typeof(ColumnRenameBefore))!.Value;
+        File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
+        File.WriteAllText(Path.Combine(history.Snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+
+        FluentActions.Invoking(() => PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots,
+                false, typeof(ColumnRenameAfterWithNote)))
+            .Should().Throw<NotSupportedException>().WithMessage("*rename must be the only change*");
+        Directory.GetFiles(history.Sql).Should().ContainSingle();
+        Directory.GetFiles(history.Snapshots).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Offline_column_rename_preserves_managed_foreign_key_snapshot()
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var key = new PostgresMigrationForeignKey("rename_parent", "public", "rename_children", "parent_remark",
+            "public", "rename_parents", "remark");
+        var initial = PostgresMigrationHistory.GenerateWithForeignKey(options, history.Sql, history.Snapshots,
+            key, typeof(RenameParentBefore), typeof(RenameChild))!.Value;
+        File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
+        File.WriteAllText(Path.Combine(history.Snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+
+        var transition = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+            typeof(RenameParentAfter), typeof(RenameChild))!.Value;
+
+        transition.Sql.Should().Contain("RENAME COLUMN \"remark\" TO \"memo\"")
+            .And.NotContain("DROP CONSTRAINT").And.NotContain("ADD CONSTRAINT");
+        transition.Snapshot.Should().Contain("\"PrincipalColumn\":\"memo\"")
+            .And.NotContain("\"PrincipalColumn\":\"remark\"");
+    }
+
+    [Fact]
+    public void Offline_rename_hint_is_recorded_and_consumed_without_repeating_after_snapshot()
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+            typeof(ColumnRenameAfter))!.Value;
+        initial.Sql.Should().Contain("CREATE TABLE").And.Contain("\"memo\" text");
+        initial.Sql.Should().NotContain("RENAME COLUMN");
+        initial.Snapshot.Should().Contain("\"RenameFrom\":\"remark\"");
+
+        File.WriteAllText(Path.Combine(history.Sql, "1_initial.sql"), initial.Sql);
+        File.WriteAllText(Path.Combine(history.Snapshots, "1_initial.snapshot.json"), initial.Snapshot);
+        var added = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+            typeof(ColumnRenameAfterWithNote))!.Value;
+        added.Version.Should().Be(2);
+        added.Sql.Should().Contain("ADD COLUMN \"note\" text;").And.NotContain("RENAME COLUMN");
+        added.Snapshot.Should().Contain("\"Name\":\"memo\"");
+    }
+
+    [Theory]
+    [InlineData("unmarked", "cannot remove or rename")]
+    [InlineData("missing", "refers to missing table 'previous_table' in schema 'public'")]
+    [InlineData("collision", "conflicts with another mapping")]
+    [InlineData("retained", "conflicts with another mapping")]
+    [InlineData("duplicate", "mapped to more than one new table")]
+    [InlineData("incompatible", "incompatible with changes to column mappings")]
+    public void Offline_table_rename_refuses_unsafe_transitions(string scenario, string diagnostic)
+    {
+        var options = new DataContextBuilder().UsePostgres();
+        var before = PostgresMigrationSchema.Project(typeof(PreviousTable), options);
+        var after = PostgresMigrationSchema.Project(typeof(CurrentTable), options);
+        MigrationTable[] previous = scenario switch
+        {
+            "missing" => [before with { Schema = "other" }],
+            "collision" => [before, after with { RenameFrom = null }],
+            _ => [before],
+        };
+        Type[] desired = scenario switch
+        {
+            "unmarked" => [typeof(UnmarkedTable)],
+            "retained" => [typeof(PreviousTable), typeof(CurrentTable)],
+            "duplicate" => [typeof(CurrentTable), typeof(OtherTarget)],
+            "incompatible" => [typeof(ExpandedTable)],
+            _ => [typeof(CurrentTable)],
+        };
+        var snapshot = PostgresMigrationForeignKeys.Snapshot(previous, []);
+        FluentActions.Invoking(() => PostgresMigrationDiff.Generate(options, snapshot, desired))
+            .Should().Throw<NotSupportedException>().WithMessage($"*{diagnostic}*");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Offline_table_hint_is_consumed_by_initial_or_rename_then_allows_next_change(bool rename)
+    {
+        using var history = new TemporaryMigrationHistory();
+        var options = new DataContextBuilder().UsePostgres();
+        var initial = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false,
+            rename ? typeof(PreviousTable) : typeof(CurrentTable))!.Value;
+        initial.Version.Should().Be(1);
+        initial.Sql.Should().Contain(rename ? "CREATE TABLE \"public\".\"previous_table\"" : "CREATE TABLE \"public\".\"current_table\"")
+            .And.NotContain("RENAME TO");
+        Save(1, initial.Sql, initial.Snapshot);
+
+        if (rename)
+        {
+            var transition = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(CurrentTable))!.Value;
+            transition.Version.Should().Be(2);
+            transition.Sql.Should().Be("-- +goose Up\nALTER TABLE \"public\".\"previous_table\" RENAME TO \"current_table\";\n");
+            transition.Snapshot.Should().Contain("\"Table\":\"current_table\"").And.Contain("\"RenameFrom\":\"previous_table\"");
+            Save(2, transition.Sql, transition.Snapshot);
+        }
+        else
+        {
+            initial.Snapshot.Should().Contain("\"Table\":\"current_table\"").And.Contain("\"RenameFrom\":\"previous_table\"");
+        }
+
+        PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(CurrentTable)).Should().BeNull();
+        var addition = PostgresMigrationHistory.Generate(options, history.Sql, history.Snapshots, false, typeof(ExpandedTable))!.Value;
+        addition.Version.Should().Be(rename ? 3 : 2);
+        addition.Sql.Should().Be("-- +goose Up\nALTER TABLE \"public\".\"current_table\" ADD COLUMN \"note\" text;\n");
+        addition.Snapshot.Should().Contain("\"Name\":\"note\"");
+
+        void Save(int version, string sql, string snapshot)
+        {
+            File.WriteAllText(Path.Combine(history.Sql, $"{version}_change.sql"), sql);
+            File.WriteAllText(Path.Combine(history.Snapshots, $"{version}_change.snapshot.json"), snapshot);
+        }
+    }
+
+    [SqlTable("previous_table")]
+    public sealed class PreviousTable
+    {
+        [Column("id")]
+        public int Id { get; set; }
+    }
+
+    [SqlTable("current_table")]
+    public sealed class UnmarkedTable
+    {
+        [Column("id")]
+        public int Id { get; set; }
+    }
+
+    [SqlTable("current_table"), RenameFrom("previous_table")]
+    public sealed class CurrentTable
+    {
+        [Column("id")]
+        public int Id { get; set; }
+    }
+
+    [SqlTable("other_target"), RenameFrom("previous_table")]
+    public sealed class OtherTarget
+    {
+        [Column("id")]
+        public int Id { get; set; }
+    }
+
+    [SqlTable("current_table"), RenameFrom("previous_table")]
+    public sealed class ExpandedTable
+    {
+        [Column("id")]
+        public int Id { get; set; }
+        [Column("note")]
+        public string? Note { get; set; }
+    }
+
     [SqlTable("stock")]
     public sealed class Renamed
     {
@@ -354,6 +619,149 @@ public sealed class PostgresMigrationHistoryTests
 
         [Column("memo")]
         public string? Memo { get; set; }
+    }
+
+    [SqlTable("rename_records")]
+    public sealed class ColumnRenameBefore
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("remark")]
+        public string? Remark { get; set; }
+    }
+
+    [SqlTable("rename_records")]
+    public sealed class ColumnRenameAfter
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("memo")]
+        [RenameFrom("remark")]
+        public string? Memo { get; set; }
+    }
+
+    [SqlTable("rename_records")]
+    public sealed class ColumnRenameAfterWithoutHint
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("memo")]
+        public string? Memo { get; set; }
+    }
+
+    [SqlTable("rename_records")]
+    public sealed class ColumnRenameMissingSource
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("memo")]
+        [RenameFrom("absent")]
+        public string? Memo { get; set; }
+    }
+
+    [SqlTable("rename_records")]
+    public sealed class ColumnRenameConflictBefore
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("remark")]
+        public string? Remark { get; set; }
+
+        [Column("memo")]
+        public string? Memo { get; set; }
+    }
+
+    [SqlTable("rename_records")]
+    public sealed class ColumnRenameConflictAfter
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("memo")]
+        [RenameFrom("remark")]
+        public string? Memo { get; set; }
+    }
+
+    [SqlTable("rename_records")]
+    public sealed class ColumnRenameIncompatible
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("memo")]
+        [RenameFrom("remark")]
+        public int Memo { get; set; }
+    }
+
+    [SqlTable("rename_records")]
+    public sealed class ColumnRenameAfterWithNote
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("memo")]
+        [RenameFrom("remark")]
+        public string? Memo { get; set; }
+
+        [Column("note")]
+        public string? Note { get; set; }
+    }
+
+    [SqlTable("rename_records")]
+    public sealed class ColumnRenameDuplicateSource
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("memo")]
+        [RenameFrom("remark")]
+        public string? Memo { get; set; }
+
+        [Column("note")]
+        [RenameFrom("remark")]
+        public string? Note { get; set; }
+    }
+
+    [SqlTable("rename_parents")]
+    public sealed class RenameParentBefore
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("remark")]
+        public string Remark { get; set; } = "";
+    }
+
+    [SqlTable("rename_parents")]
+    public sealed class RenameParentAfter
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("memo")]
+        [RenameFrom("remark")]
+        public string Memo { get; set; } = "";
+    }
+
+    [SqlTable("rename_children")]
+    public sealed class RenameChild
+    {
+        [System.ComponentModel.DataAnnotations.Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("parent_remark")]
+        public string ParentRemark { get; set; } = "";
     }
 
     [SqlTable("stock")]

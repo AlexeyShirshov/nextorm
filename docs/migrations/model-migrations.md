@@ -9,7 +9,7 @@ Some C# model changes need information NextORM cannot infer from a model, such a
 | Add an entity or nullable property | Generates a migration for supported models. |
 | Add a required property to an existing table | May refuse because it cannot choose values for existing rows. |
 | Change a property's storage type or tighten nullability | May require a manual migration; the generator cannot inspect or convert existing values. |
-| Rename a mapped column or table | May detect a removal and addition, not the rename intent. |
+| Rename a mapped column or table | Use `RenameFromAttribute` on the property or entity in ordinary migrations. The generator does not infer renames. See the provider limits in this guide. |
 | Add a foreign key | Explicit foreign-key generation is available from a custom C# program, not through the CLI. |
 | Sharded models | Use the supported [sharded CLI modes](providers.md). |
 
@@ -42,7 +42,48 @@ For an existing database with no NextORM migration history, the same switch crea
 
 ## Renaming objects
 
-If changing `[Column("remark")]` to `[Column("memo")]` produces a removal and an addition, edit the generated migration yourself to preserve data, keeping its target snapshot. Alternatively, use the manual snapshot workflow above.
+For an ordinary PostgreSQL migration, mark the new mapped property with `RenameFromAttribute` and keep its current physical name in `ColumnAttribute`. The generator emits `ALTER TABLE ... RENAME COLUMN` only when the matching prior snapshot contains the declared old column and its storage shape is compatible. It does not infer renames from similar names, CLR members, types, or table structure.
+
+```csharp
+using System.ComponentModel.DataAnnotations.Schema;
+using NextORM.Core;
+
+public sealed class Message
+{
+    [Column("memo")]
+    [RenameFrom("remark")]
+    public string? Memo { get; set; }
+}
+```
+
+Use the hint for the migration that changes the physical column from `remark` to `memo`. Keep the same schema and table, and do not combine this rename with another schema change in that generated migration. Review and apply the generated SQL through your normal Goose workflow, then store its target snapshot with the migration. The snapshot records the hint so a later generation does not repeat the rename; a fresh Initial migration creates only the current column name.
+
+`RenameFromAttribute` is a migration hint, not a query-mapping override. The default behavior without the hint remains unchanged. A missing, conflicting, or incompatible old column produces a diagnostic rather than a drop/add substitution. This path covers PostgreSQL ordinary migration generation and does not guarantee preservation of every database dependency.
+
+## Rename a mapped PostgreSQL table
+
+Put `RenameFromAttribute` on the target entity and map it to the new physical name. Use the exact former table name, without the schema. The CLR entity name may change at the same time. For example, if `old_orders` has an integer `id` key, preserve that mapping:
+
+```csharp
+[SqlTable("archived_orders")]
+[RenameFrom("old_orders")]
+public sealed class ArchivedOrder
+{
+    [System.ComponentModel.DataAnnotations.Key]
+    [System.ComponentModel.DataAnnotations.Schema.Column("id")]
+    public int Id { get; set; }
+}
+```
+
+Generate one ordinary migration with the table in the same schema and its column mappings unchanged. The generator reads the prior snapshot and emits `ALTER TABLE ... RENAME TO`, which keeps existing rows and ordinary indexes. It does not rename the indexes themselves. Missing sources, competing mappings, or an occupied target in the prior snapshot are rejected, not replaced with drop and create operations. Moving schemas, combining this rename with other changes, and renaming a table with snapshot-managed foreign keys are not supported by this path. Check the live schema and dependencies before applying.
+
+Review and apply the generated migration once, and save its target snapshot alongside it. A new Initial migration creates the table under its current name. In either case the saved hint does not repeat the rename when you generate a later migration; it does not make the previously generated SQL safe to reapply.
+
+## Rename on SQLite, SQL Server, MySQL, MariaDB, and ClickHouse
+
+In ordinary migrations, use the same property hint for a column or entity hint for a table. Use the exact former physical name in the same schema or database. These providers generate native rename operations and can combine them with changes that their ordinary generator already supports. Keep a renamed column's storage type, nullability, and key participation unchanged. ClickHouse cannot rename a sorting-key or nested column through this path.
+
+Use the generated SQL with a database version that supports the emitted rename syntax. Before applying it, check external dependencies such as views, triggers, and application SQL; the generator does not rewrite those definitions. Removal and mixed bucket migrations do not apply explicit renames. A saved target snapshot records the hint so it does not produce another rename during generation. A new Initial migration creates the current names directly. These rules do not make the generated SQL safe to apply twice.
 
 ## Write your own generator program instead
 

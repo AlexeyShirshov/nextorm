@@ -8,6 +8,25 @@ namespace NextORM.Core.Tests;
 /// </summary>
 public class JoinIntoStitchingRegressionTests
 {
+    [Fact]
+    public void ProjectionSlotMetadata_BindsByPositionToTheClosedType()
+    {
+        var projection = new Projection<int, int, string> { Item1 = 23, Item2 = 42, Item3 = "last" };
+        var type = projection.GetType();
+        var first = JoinIntoStitcher.ResolveItemPropertyNumber(type, 1)!;
+        var second = JoinIntoStitcher.ResolveItemPropertyNumber(type, 2)!;
+        var third = JoinIntoStitcher.ResolveItemPropertyNumber(type, 3)!;
+
+        first.DeclaringType.Should().Be(type);
+        first.GetValue(projection).Should().Be(23);
+        second.GetValue(projection).Should().Be(42);
+        third.PropertyType.Should().Be(typeof(string));
+        third.GetValue(projection).Should().Be("last");
+        JoinIntoStitcher.ResolveItemPropertyNumber(type, 4).Should().BeNull();
+        JoinIntoStitcher.ResolveItemPropertyNumber(typeof(List<int>), 1).Should().BeNull();
+        JoinIntoStitcher.ResolveItemPropertyNumber(typeof(string), 1).Should().BeNull();
+    }
+
     private static InMemoryDataContext CreateContext()
     {
         var ctx = new InMemoryDataContext();

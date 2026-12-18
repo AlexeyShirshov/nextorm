@@ -4809,6 +4809,9 @@ NextORM.Core.RelationshipKind.ManyToMany = 3 -> NextORM.Core.RelationshipKind
 NextORM.Core.RelationshipKind.ManyToOne = 1 -> NextORM.Core.RelationshipKind
 NextORM.Core.RelationshipKind.OneToMany = 0 -> NextORM.Core.RelationshipKind
 NextORM.Core.RelationshipKind.OneToOne = 2 -> NextORM.Core.RelationshipKind
+NextORM.Core.RenameFromAttribute
+NextORM.Core.RenameFromAttribute.OldName.get -> string!
+NextORM.Core.RenameFromAttribute.RenameFromAttribute(string! oldName) -> void
 NextORM.Core.ReplaceConstantExpressionVisitor
 NextORM.Core.ReplaceConstantExpressionVisitor.ReplaceConstantExpressionVisitor(System.Linq.Expressions.Expression! parameter) -> void
 NextORM.Core.ReplaceConstantsExpressionVisitor

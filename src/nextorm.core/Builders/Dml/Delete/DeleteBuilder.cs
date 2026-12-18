@@ -381,8 +381,10 @@ public sealed class DeleteBuilder<TEntity>
 
         EnsureShardScopeResolved(scope);
 
+        var useTargetSchema = scope != MappingVariant.Default || boundedKeys is not null ||
+            _dataContext is DataContext { Dialect: SqlDialectBase { UsesMappedSchemaForDefaultDelete: true } };
         return new(typeof(TEntity), _metadata.TableName!, _metadata.IsTableNameAuto, condition, keys, returningColumns, outputInto,
-            scope == MappingVariant.Default && boundedKeys is null ? null : _targetMetadata.Schema, scope)
+            useTargetSchema ? _targetMetadata.Schema : null, scope)
         {
             BoundedKeys = boundedKeys,
         };

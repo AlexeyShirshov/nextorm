@@ -712,14 +712,7 @@ internal static class JoinIntoSpecHelpers
         }
         else
         {
-            var values = new Expression[properties.Count];
-            for (var i = 0; i < properties.Count; i++)
-                values[i] = Expression.Convert(Expression.Property(parameter, properties[i]), typeof(object));
-
-            var constructor = typeof(JoinIntoKey).GetConstructor([typeof(object[])])!;
-            body = Expression.Convert(
-                Expression.New(constructor, Expression.NewArrayInit(typeof(object), values)),
-                typeof(object));
+            body = BuildCompositeKeyBody(parameter, properties);
         }
 
         return Expression.Lambda<Func<T, object>>(body, parameter);
@@ -748,14 +741,7 @@ internal static class JoinIntoSpecHelpers
         }
         else
         {
-            var values = new Expression[properties.Count];
-            for (var i = 0; i < properties.Count; i++)
-                values[i] = Expression.Convert(Expression.Property(typed, properties[i]), typeof(object));
-
-            var constructor = typeof(JoinIntoKey).GetConstructor([typeof(object[])])!;
-            body = Expression.Convert(
-                Expression.New(constructor, Expression.NewArrayInit(typeof(object), values)),
-                typeof(object));
+            body = BuildCompositeKeyBody(typed, properties);
         }
 
         return Expression.Lambda<Func<object, object?>>(body, parameter).Compile();
@@ -814,18 +800,86 @@ internal static class JoinIntoSpecHelpers
         }
         else
         {
-            var values = new Expression[keys.Count];
-            for (var i = 0; i < keys.Count; i++)
-                values[i] = Expression.Convert(Expression.Property(parameter, keys[i]), typeof(object));
-
-            var constructor = typeof(JoinIntoKey).GetConstructor([typeof(object[])])!;
-            body = Expression.Convert(
-                Expression.New(constructor, Expression.NewArrayInit(typeof(object), values)),
-                typeof(object));
+            body = BuildCompositeKeyBody(parameter, keys);
         }
 
         return Expression.Lambda<Func<T, object?>>(body, parameter).Compile();
     }
+
+    /// <summary>
+    /// Builds the boxed composite <see cref="JoinIntoKey"/> expression over
+    /// <paramref name="properties"/> read from <paramref name="instance"/>. Keys of two to eight components use
+    /// the allocation-free inline <see cref="JoinIntoKey"/> constructors (no array/list creation); a wider
+    /// key falls back to a list initializer with the <c>JoinIntoKey(IReadOnlyList&lt;object?&gt;)</c>
+    /// constructor. Neither shape uses <c>Expression.NewArrayInit</c>, whose runtime array creation is
+    /// annotated as requiring dynamic code.
+    /// </summary>
+    /// <param name="instance">The expression that yields the entity the key is read from.</param>
+    /// <param name="properties">The key members, in component order.</param>
+    /// <returns>The boxed composite key expression.</returns>
+    private static Expression BuildCompositeKeyBody(Expression instance, IReadOnlyList<PropertyInfo> properties)
+    {
+        if (properties.Count is >= 2 and <= 8)
+        {
+            var components = new Expression[properties.Count];
+            for (var i = 0; i < properties.Count; i++)
+                components[i] = Expression.Convert(Expression.Property(instance, properties[i]), typeof(object));
+
+            switch (properties.Count)
+            {
+                case 2:
+                    return Expression.Convert(
+                        Expression.New(typeof(JoinIntoKey).GetConstructor([typeof(object), typeof(object)])!, components[0], components[1]),
+                        typeof(object));
+                case 3:
+                    return Expression.Convert(
+                        Expression.New(typeof(JoinIntoKey).GetConstructor([typeof(object), typeof(object), typeof(object)])!, components[0], components[1], components[2]),
+                        typeof(object));
+                case 4:
+                    return Expression.Convert(
+                        Expression.New(typeof(JoinIntoKey).GetConstructor([typeof(object), typeof(object), typeof(object), typeof(object)])!, components[0], components[1], components[2], components[3]),
+                        typeof(object));
+                default:
+                {
+                    var parameterTypes = new Type[properties.Count];
+                    Array.Fill(parameterTypes, typeof(object));
+                    var factory = typeof(JoinIntoSpecHelpers).GetMethod(
+                        nameof(CreateWideJoinIntoKey), BindingFlags.NonPublic | BindingFlags.Static, null, parameterTypes, null)!;
+                    return Expression.Convert(Expression.Call(factory, components), typeof(object));
+                }
+            }
+        }
+
+        var listType = typeof(List<object?>);
+        var addMethod = listType.GetMethod(nameof(List<object?>.Add))!;
+        var elements = new ElementInit[properties.Count];
+        for (var i = 0; i < properties.Count; i++)
+        {
+            elements[i] = Expression.ElementInit(
+                addMethod,
+                Expression.Convert(Expression.Property(instance, properties[i]), typeof(object)));
+        }
+
+        var list = Expression.ListInit(
+            Expression.New(listType.GetConstructor([typeof(int)])!, Expression.Constant(properties.Count)),
+            elements);
+        var constructor = typeof(JoinIntoKey).GetConstructor([typeof(IReadOnlyList<object?>)])!;
+        return Expression.Convert(
+            Expression.New(constructor, Expression.Convert(list, typeof(IReadOnlyList<object?>))),
+            typeof(object));
+    }
+
+    private static JoinIntoKey CreateWideJoinIntoKey(object? first, object? second, object? third, object? fourth, object? fifth)
+        => new(new WideJoinIntoKey(first, second, third, fourth, fifth));
+
+    private static JoinIntoKey CreateWideJoinIntoKey(object? first, object? second, object? third, object? fourth, object? fifth, object? sixth)
+        => new(new WideJoinIntoKey(first, second, third, fourth, fifth, sixth));
+
+    private static JoinIntoKey CreateWideJoinIntoKey(object? first, object? second, object? third, object? fourth, object? fifth, object? sixth, object? seventh)
+        => new(new WideJoinIntoKey(first, second, third, fourth, fifth, sixth, seventh));
+
+    private static JoinIntoKey CreateWideJoinIntoKey(object? first, object? second, object? third, object? fourth, object? fifth, object? sixth, object? seventh, object? eighth)
+        => new(new WideJoinIntoKey(first, second, third, fourth, fifth, sixth, seventh, eighth));
 
     /// <summary>Unwraps a <see cref="Nullable{T}"/> type to its underlying type.</summary>
     internal static Type Unwrap(Type type) => Nullable.GetUnderlyingType(type) ?? type;
@@ -864,21 +918,99 @@ internal static class JoinIntoSpecHelpers
 /// </summary>
 internal readonly struct JoinIntoKey : IEquatable<JoinIntoKey>
 {
-    private readonly object?[] _values;
+    private readonly object? _first;
+    private readonly object? _second;
+    private readonly object? _third;
+    private readonly object? _fourth;
+    private readonly IReadOnlyList<object?>? _values;
+    private readonly int _count;
+
+    /// <summary>Initializes a two-component identity from the key values in metadata order.</summary>
+    /// <param name="first">The first component.</param>
+    /// <param name="second">The second component.</param>
+    public JoinIntoKey(object? first, object? second)
+    {
+        _first = first;
+        _second = second;
+        _count = 2;
+    }
+
+    /// <summary>Initializes a three-component identity from the key values in metadata order.</summary>
+    /// <param name="first">The first component.</param>
+    /// <param name="second">The second component.</param>
+    /// <param name="third">The third component.</param>
+    public JoinIntoKey(object? first, object? second, object? third)
+    {
+        _first = first;
+        _second = second;
+        _third = third;
+        _count = 3;
+    }
+
+    /// <summary>Initializes a four-component identity from the key values in metadata order.</summary>
+    /// <param name="first">The first component.</param>
+    /// <param name="second">The second component.</param>
+    /// <param name="third">The third component.</param>
+    /// <param name="fourth">The fourth component.</param>
+    public JoinIntoKey(object? first, object? second, object? third, object? fourth)
+    {
+        _first = first;
+        _second = second;
+        _third = third;
+        _fourth = fourth;
+        _count = 4;
+    }
 
     /// <summary>Initializes the identity from the key values in metadata order.</summary>
     /// <param name="values">The key values.</param>
-    public JoinIntoKey(object?[] values) => _values = values;
+    public JoinIntoKey(object?[] values)
+    {
+        _values = values;
+        _count = values.Length;
+    }
+
+    /// <summary>Initializes the identity from an ordered key value list.</summary>
+    /// <param name="values">The key values.</param>
+    public JoinIntoKey(IReadOnlyList<object?> values)
+    {
+        _values = values;
+        _count = values.Count;
+    }
+
+    /// <summary>Reads a component by its position in the key.</summary>
+    private object? ComponentAt(int index)
+        => _values is not null
+            ? _values[index]
+            : index switch
+            {
+                0 => _first,
+                1 => _second,
+                2 => _third,
+                _ => _fourth,
+            };
+
+    private static bool Same(object? left, object? right)
+        => EqualityComparer<object?>.Default.Equals(left, right);
 
     /// <inheritdoc/>
     public bool Equals(JoinIntoKey other)
     {
-        if (_values.Length != other._values.Length)
+        if (_count != other._count)
             return false;
 
-        for (var i = 0; i < _values.Length; i++)
+        if (_values is null && other._values is null)
         {
-            if (!EqualityComparer<object?>.Default.Equals(_values[i], other._values[i]))
+            if (!Same(_first, other._first)) return false;
+            if (_count == 1) return true;
+            if (!Same(_second, other._second)) return false;
+            if (_count == 2) return true;
+            if (!Same(_third, other._third)) return false;
+            return _count == 3 || Same(_fourth, other._fourth);
+        }
+
+        for (var i = 0; i < _count; i++)
+        {
+            if (!Same(ComponentAt(i), other.ComponentAt(i)))
                 return false;
         }
 
@@ -892,9 +1024,90 @@ internal readonly struct JoinIntoKey : IEquatable<JoinIntoKey>
     public override int GetHashCode()
     {
         var hash = new HashCode();
-        foreach (var value in _values)
-            hash.Add(value);
+        if (_values is not null)
+        {
+            for (var i = 0; i < _count; i++)
+                hash.Add(_values[i]);
+        }
+        else
+        {
+            hash.Add(_first);
+            if (_count > 1) hash.Add(_second);
+            if (_count > 2) hash.Add(_third);
+            if (_count > 3) hash.Add(_fourth);
+        }
 
         return hash.ToHashCode();
     }
+}
+
+/// <summary>
+/// Allocation-free component storage for wide composite keys (five to eight components) reached through the
+/// <see cref="JoinIntoKey(IReadOnlyList{object})"/> constructor. Wider keys still use an ordered list.
+/// </summary>
+internal sealed class WideJoinIntoKey : IReadOnlyList<object?>
+{
+    private readonly object? _first;
+    private readonly object? _second;
+    private readonly object? _third;
+    private readonly object? _fourth;
+    private readonly object? _fifth;
+    private readonly object? _sixth;
+    private readonly object? _seventh;
+    private readonly object? _eighth;
+    private readonly int _count;
+
+    public WideJoinIntoKey(object? first, object? second, object? third, object? fourth, object? fifth)
+    {
+        _first = first;
+        _second = second;
+        _third = third;
+        _fourth = fourth;
+        _fifth = fifth;
+        _count = 5;
+    }
+
+    public WideJoinIntoKey(object? first, object? second, object? third, object? fourth, object? fifth, object? sixth)
+        : this(first, second, third, fourth, fifth)
+    {
+        _sixth = sixth;
+        _count = 6;
+    }
+
+    public WideJoinIntoKey(object? first, object? second, object? third, object? fourth, object? fifth, object? sixth, object? seventh)
+        : this(first, second, third, fourth, fifth, sixth)
+    {
+        _seventh = seventh;
+        _count = 7;
+    }
+
+    public WideJoinIntoKey(object? first, object? second, object? third, object? fourth, object? fifth, object? sixth, object? seventh, object? eighth)
+        : this(first, second, third, fourth, fifth, sixth, seventh)
+    {
+        _eighth = eighth;
+        _count = 8;
+    }
+
+    public object? this[int index]
+        => index switch
+        {
+            0 => _first,
+            1 => _second,
+            2 => _third,
+            3 => _fourth,
+            4 => _fifth,
+            5 => _sixth,
+            6 => _seventh,
+            _ => _eighth,
+        };
+
+    public int Count => _count;
+
+    public IEnumerator<object?> GetEnumerator()
+    {
+        for (var i = 0; i < _count; i++)
+            yield return this[i];
+    }
+
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }

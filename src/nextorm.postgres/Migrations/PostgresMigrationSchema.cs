@@ -42,13 +42,26 @@ internal static class PostgresMigrationSchema
                 && TryParseNumericTypmod(member.GetCustomAttribute<ColumnAttribute>(inherit: true)?.TypeName,
                     out var precision, out var scale))
                 storageType = FormattableString.Invariant($"numeric({precision},{scale})");
-            return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey);
+            return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey)
+            {
+                RenameFrom = member.GetCustomAttribute<RenameFromAttribute>(inherit: true)?.OldName,
+            };
         }).ToArray();
 
         if (columns.Length == 0 || columns.Select(column => column.Name).Distinct(StringComparer.Ordinal).Count() != columns.Length)
             throw new NotSupportedException("PostgreSQL Initial requires nonempty, distinct mapped columns.");
 
-        return new MigrationTable(metadata.Schema is { Length: > 0 } schema ? schema : "public", table, columns);
+        var renameFrom = type.GetCustomAttribute<RenameFromAttribute>(inherit: false)?.OldName;
+        if (renameFrom is not null)
+        {
+            Quote(renameFrom);
+            if (renameFrom == table)
+                throw new NotSupportedException($"PostgreSQL table rename hint for '{table}' must name a different previous table.");
+        }
+        return new MigrationTable(metadata.Schema is { Length: > 0 } schema ? schema : "public", table, columns)
+        {
+            RenameFrom = renameFrom,
+        };
     }
 
     internal static string CreateTable(MigrationTable table)
@@ -103,6 +116,14 @@ internal static class PostgresMigrationSchema
     private static string StorageType(Type type) => Dialect.MakeColumnType(type);
 }
 
-internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns);
+internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RenameFrom { get; init; }
+}
 
-internal sealed record MigrationColumn(string Name, string Type, bool Nullable, bool Key);
+internal sealed record MigrationColumn(string Name, string Type, bool Nullable, bool Key)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RenameFrom { get; init; }
+}

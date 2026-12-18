@@ -37,6 +37,21 @@ public static class GeneratedEntityMetadata
         ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(factory);
 
+        // The generator tags only factories whose schema comes from TableAttribute.
+        // A manually registered descriptor's Schema remains an explicit mapping.
+        var generated = factory.Method.GetCustomAttribute<System.CodeDom.Compiler.GeneratedCodeAttribute>();
+        if (generated?.Tool == "NextORM.TableAttributeSchema")
+        {
+            var generatedFactory = factory;
+            factory = () =>
+            {
+                var metadata = generatedFactory();
+                if (metadata is EntityMetadata core)
+                    core.MoveDeclaredSchemaToAttribute();
+                return metadata;
+            };
+        }
+
         return Factories.TryAdd(entityType, factory);
     }
 

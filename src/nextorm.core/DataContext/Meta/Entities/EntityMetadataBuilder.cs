@@ -57,9 +57,9 @@ public class EntityMetadataBuilder<T>
     /// <exception cref="InvalidOperationException">A declared shard-key property is not readable or not mapped.</exception>
     public IEntityMetadata Build()
     {
-        var (tableName, isTableNameAuto) = string.IsNullOrEmpty(_tableName)
+        var (tableName, isTableNameAuto, schema) = string.IsNullOrEmpty(_tableName)
             ? AutoBuildTableName()
-            : (_tableName, false);
+            : (_tableName, false, null);
 
         var relationships = BuildRelationships(includeFluent: true);
         var navigationProperties = GetNavigationProperties(relationships);
@@ -69,7 +69,7 @@ public class EntityMetadataBuilder<T>
             : BuildDeclaredProperties(out store, navigationProperties);
 
         return CreateMetadata(tableName, isTableNameAuto, properties, store, BuildFilters(includeFluent: true),
-            relationships, _shardKey, ProviderMetadata);
+            relationships, schema, _shardKey, ProviderMetadata);
     }
     /// <summary>
     /// Builds the metadata entirely by reflecting over the CLR type, ignoring any table or property
@@ -84,9 +84,9 @@ public class EntityMetadataBuilder<T>
 
         var propsMeta = AutoBuildProperties(out var store, navigationProperties);
 
-        var (tableName, isTableNameAuto) = AutoBuildTableName();
+        var (tableName, isTableNameAuto, schema) = AutoBuildTableName();
 
-        return CreateMetadata(tableName, isTableNameAuto, propsMeta, store, BuildFilters(includeFluent: false), relationships);
+        return CreateMetadata(tableName, isTableNameAuto, propsMeta, store, BuildFilters(includeFluent: false), relationships, schema);
     }
 
     private List<IPropertyMetadata> BuildDeclaredProperties(out IPropertyMetadata? dynamicColumnsStore, HashSet<PropertyInfo> navigationProperties)
@@ -114,7 +114,7 @@ public class EntityMetadataBuilder<T>
 
     private IEntityMetadata CreateMetadata(string? tableName, bool isTableNameAuto, List<IPropertyMetadata> properties,
         IPropertyMetadata? dynamicColumnsStore, IReadOnlyList<IQueryFilterMetadata> filters, IReadOnlyList<IRelationshipMetadata> relationships,
-        IReadOnlyList<PropertyInfo>? shardKey = null, object? providerMetadata = null)
+        string? attributeSchema, IReadOnlyList<PropertyInfo>? shardKey = null, object? providerMetadata = null)
     {
         dynamicColumnsStore ??= FindAttributeStore(properties);
         if (dynamicColumnsStore is not null)
@@ -124,6 +124,7 @@ public class EntityMetadataBuilder<T>
         {
             ShardKey = shardKey,
             ProviderMetadata = providerMetadata,
+            AttributeSchema = attributeSchema,
         };
         if (shardKey is not null)
         {
@@ -450,15 +451,27 @@ public class EntityMetadataBuilder<T>
 
         foreach (var interf in entityType.GetInterfaces())
         {
-            var intMap = entityType.GetInterfaceMap(interf);
-
-            var implIdx = Array.IndexOf(intMap.TargetMethods, prop.GetMethod);
-            if (implIdx >= 0)
+            try
             {
-                var intMethod = intMap.InterfaceMethods[implIdx];
-                var intProp = interf.GetProperties().FirstOrDefault(p => p.GetMethod == intMethod);
-                if (intProp is not null)
-                    return intProp;
+                var intMap = entityType.GetInterfaceMap(interf);
+
+                var implIdx = Array.IndexOf(intMap.TargetMethods, prop.GetMethod);
+                if (implIdx >= 0)
+                {
+                    var intMethod = intMap.InterfaceMethods[implIdx];
+                    var intProp = interf.GetProperties().FirstOrDefault(p => p.GetMethod == intMethod);
+                    if (intProp is not null)
+                        return intProp;
+                }
+            }
+            catch (InvalidCastException)
+            {
+                // NativeAOT trimming can leave the interface map of a runtime-built
+                // type (for example a JoinInto projection) unavailable, and
+                // GetInterfaceMap then throws instead of returning a map. Skip
+                // interface matching for that interface: the property is treated as
+                // declared on the entity type, exactly as when no interface
+                // property matches below.
             }
         }
 
@@ -490,10 +503,11 @@ public class EntityMetadataBuilder<T>
         }
     }
 
-    private static (string? TableName, bool IsAuto) AutoBuildTableName()
+    private static (string? TableName, bool IsAuto, string? Schema) AutoBuildTableName()
     {
         var entityType = typeof(T);
         string? tableName = entityType.Name;
+        string? schema = null;
         var isAuto = true;
 
         var sqlTableAttr = entityType.GetCustomAttribute<SqlTableAttribute>(true);
@@ -510,6 +524,7 @@ public class EntityMetadataBuilder<T>
             if (tableAttr is not null)
             {
                 tableName = tableAttr.Name;
+                schema = tableAttr.Schema;
                 isAuto = false;
             }
         }
@@ -521,6 +536,7 @@ public class EntityMetadataBuilder<T>
             if (sqlTableAttr is not null)
             {
                 tableName = sqlTableAttr.Name;
+                schema = null;
                 isAuto = false;
             }
             else
@@ -530,12 +546,13 @@ public class EntityMetadataBuilder<T>
                 if (tableAttr is not null)
                 {
                     tableName = tableAttr.Name;
+                    schema = tableAttr.Schema;
                     isAuto = false;
                 }
             }
         }
 
-        return (tableName, isAuto);
+        return (tableName, isAuto, schema);
     }
 
     /// <summary>

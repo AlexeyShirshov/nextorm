@@ -17,13 +17,13 @@ namespace NextORM.Core;
 /// </para>
 /// </remarks>
 internal readonly record struct NativeSourceStamp(
-    string? Table, string? TableOverride, string? Schema, string? Database,
+    string? Table, string? TableOverride, string? Schema, string? AttributeSchema, string? Database,
     string? Server, string? TableExpression, bool AutoMapped, Type? BindingEntity)
 {
     /// <summary>Computes the stamp of <paramref name="from"/>.</summary>
     /// <param name="from">The resolved source of the command, or <see langword="null"/>.</param>
     /// <returns>A stable value for one physical source identity.</returns>
     internal static NativeSourceStamp For(FromExpression? from) => from is null ? default : new(
-        from.Table, from.TableNameOverride, from.SchemaOverride ?? from.Schema, from.DatabaseOverride,
+        from.Table, from.TableNameOverride, from.SchemaOverride ?? from.Schema, from.AttributeSchema, from.DatabaseOverride,
         from.ServerOverride, from.TableExpressionOverride, from.IsAutoMapped, from.SourceBinding?.EntityType);
 }

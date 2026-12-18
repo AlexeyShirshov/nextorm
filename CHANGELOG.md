@@ -1,5 +1,47 @@
 # Release notes
 
+## 1.2.1
+
+Nextorm 1.2.1 is a maintenance release. It fixes schema handling for
+PostgreSQL table mappings, adds explicit rename hints for
+data-preserving schema migrations, and continues the Native AOT work
+on correlated queries and `JoinInto` pair commands. Packages target
+.NET 10 and .NET 11.
+
+### Fixed
+
+- **PostgreSQL honors `TableAttribute.Schema`.** A schema declared with
+  `[Table("documents", Schema = "reporting")]` is now rendered in
+  generated PostgreSQL queries on both the reflection and
+  source-generated metadata paths
+  ([#576](https://github.com/AlexeyShirshov/nextorm/issues/576)).
+- **PostgreSQL `DELETE` keeps the mapped schema.** An explicitly
+  configured or mapped schema is preserved on the delete target
+  instead of being dropped, so a delete cannot silently address an
+  unqualified shadow table
+  ([#578](https://github.com/AlexeyShirshov/nextorm/issues/578)).
+
+### Added
+
+- **Explicit renames in schema migrations.** `RenameFromAttribute`
+  marks the previous physical name on a mapped property or entity, so
+  an ordinary migration emits a native column or table rename and
+  preserves existing data instead of a drop/add pair. Supported by
+  the PostgreSQL, SQLite, SQL Server, MySQL/MariaDB and ClickHouse
+  migration generators; see
+  [Renaming objects](docs/migrations/model-migrations.md)
+  ([#531](https://github.com/AlexeyShirshov/nextorm/issues/531)).
+
+### Improved
+
+- **Native AOT coverage for correlated queries and `JoinInto`.**
+  Dynamic-code warning sites on the correlated-query and navigation
+  paths are reduced from 20 to 10 per profile, and on the `JoinInto`
+  pair-command and many-to-many paths from 24 to 4; a small number of
+  sites on these paths remain
+  ([#560](https://github.com/AlexeyShirshov/nextorm/issues/560),
+  [#561](https://github.com/AlexeyShirshov/nextorm/issues/561)).
+
 ## 1.2.0
 
 Nextorm 1.2.0 adds offline schema migrations from C# models (the

@@ -49,13 +49,19 @@ public static class SqliteInitialMigration
             var nullable = Nullable.GetUnderlyingType(member.PropertyType) is not null
                 || (!member.PropertyType.IsValueType && nullability.Create(member).ReadState != NullabilityState.NotNull);
             var storageType = StorageType(property.Converter?.ProviderType ?? member.PropertyType);
-            return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey);
+            return new MigrationColumn(name, storageType, nullable && !property.IsKey, property.IsKey)
+            {
+                RenameFrom = member.GetCustomAttribute<RenameFromAttribute>(inherit: true)?.OldName,
+            };
         }).ToArray();
 
         if (columns.Length == 0 || columns.Select(column => column.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != columns.Length)
             throw new NotSupportedException("SQLite Initial requires nonempty, distinct mapped columns.");
 
-        return new MigrationTable("main", table, columns);
+        return new MigrationTable("main", table, columns)
+        {
+            RenameFrom = type.GetCustomAttribute<RenameFromAttribute>(inherit: false)?.OldName,
+        };
     }
 
     internal static string CreateTable(MigrationTable table, SqliteMigrationForeignKey? key = null)
@@ -86,6 +92,14 @@ public static class SqliteInitialMigration
     private static string StorageType(Type type) => Dialect.MakeColumnType(type);
 }
 
-internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns);
+internal sealed record MigrationTable(string Schema, string Table, MigrationColumn[] Columns)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RenameFrom { get; init; }
+}
 
-internal sealed record MigrationColumn(string Name, string Type, bool Nullable, bool Key);
+internal sealed record MigrationColumn(string Name, string Type, bool Nullable, bool Key)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RenameFrom { get; init; }
+}
