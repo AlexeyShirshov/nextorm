@@ -68,6 +68,3 @@
 *REMOVED*static NextORM.Core.ReplaceConstantsExpressionVisitor.GetOuterRefMarkerCI(System.Type! type) -> System.Reflection.ConstructorInfo!
 *REMOVED*virtual NextORM.Core.SqlDialectBase.ExtremeRowRenderer.get -> NextORM.Core.IExtremeRowRenderer?
 *REMOVED*virtual NextORM.Core.SqlDialectBase.SupportsSelectWhereMinMax.get -> bool
-NextORM.Core.RenameFromAttribute
-NextORM.Core.RenameFromAttribute.RenameFromAttribute(string! oldName) -> void
-NextORM.Core.RenameFromAttribute.OldName.get -> string!
