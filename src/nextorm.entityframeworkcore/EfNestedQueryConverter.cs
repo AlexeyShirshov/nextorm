@@ -9,8 +9,10 @@ namespace NextORM.EntityFrameworkCore;
 
 // Converts nested EF <see cref="DbSet{TEntity}"/> queries inside a guarded outer lambda
 // (a Where predicate or an ordering selector) into the nextorm expression shapes the regular
-// translator already renders: EXISTS over the inner builder, IN over an inner projection,
-// correlated scalar/aggregate terminals, and value-list membership for captured collections.
+// translator already renders: EXISTS over the inner builder, IN over an inner projection
+// (a null-safe EXISTS instead when the projected type is nullable, so EF membership semantics
+// survive SQL three-valued logic), correlated scalar/aggregate terminals, and value-list
+// membership for captured collections.
 //
 // Conversion is deliberately expression-based, not execution-based: a nested EF source becomes
 // a constant nextorm builder over the same entity type and the inner operators become builder
@@ -118,8 +120,35 @@ internal sealed class EfNestedQueryConverter
                 if (!inner.IsProjected)
                     throw Unsupported("a 'Contains' over an unprojected nested DbSet source");
                 var item = new ConversionVisitor(this).Visit(node.Arguments[1]);
-                var method = InQueryCommandMethodDefinition.MakeGenericMethod(inner.ResultType);
-                return Expression.Call(SqlObject, method, item, inner.CommandExpression);
+                if (!IsNullableType(inner.ResultType))
+                {
+                    var method = InQueryCommandMethodDefinition.MakeGenericMethod(inner.ResultType);
+                    return Expression.Call(SqlObject, method, item, inner.CommandExpression);
+                }
+
+                // EF membership is null-safe: NULL matches NULL. A plain SQL IN over the inner
+                // projection keeps three-valued logic instead — a NULL item (or a non-member
+                // against a set containing NULL) is UNKNOWN, not FALSE, so a NULL match is lost
+                // and non-members sort/filter differently than EF. The regular builder's @in
+                // keeps its established SQL semantics (it is not changed here); only this EF
+                // translation compensates, as a null-safe EXISTS over the pre-projection
+                // builder — the same lowering EF itself emits. The predicate is two-valued
+                // membership: equal non-null values, or both sides NULL.
+                if (inner.SelectLambda is null || inner.BuilderBeforeSelect is null)
+                    throw Unsupported("a nullable 'Contains' without a projected scalar source");
+                var projected = inner.SelectLambda.Body;
+                var typedItem = item.Type == projected.Type
+                    ? item
+                    : Expression.Convert(item, projected.Type);
+                var nullConstant = Expression.Constant(null, projected.Type);
+                var predicateBody = Expression.OrElse(
+                    Expression.Equal(projected, typedItem),
+                    Expression.AndAlso(
+                        Expression.Equal(projected, nullConstant),
+                        Expression.Equal(typedItem, nullConstant)));
+                var predicateType = typeof(Func<,>).MakeGenericType(inner.EntityType, typeof(bool));
+                var predicate = Expression.Lambda(predicateType, predicateBody, inner.SelectLambda.Parameters);
+                return ExistsExpression(WhereCall(inner.BuilderBeforeSelect, predicate));
             }
 
             case nameof(Queryable.Count):
@@ -220,6 +249,9 @@ internal sealed class EfNestedQueryConverter
         var body = Expression.Equal(caseExpression, Expression.Constant(1));
         return Expression.Lambda(lambda.Type, body, lambda.Parameters);
     }
+
+    private static bool IsNullableType(Type type)
+        => !type.IsValueType || Nullable.GetUnderlyingType(type) is not null;
 
     private Expression ExistsExpression(Expression builderOrCommand)
     {
