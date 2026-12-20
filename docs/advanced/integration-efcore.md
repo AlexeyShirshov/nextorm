@@ -16,8 +16,8 @@ This lets you keep writes, change tracking and navigation fixup in EF Core while
 
 ## Requirements
 
-- EF Core **Relational** (`Microsoft.EntityFrameworkCore.Relational`) and one supported provider: `Npgsql.EntityFrameworkCore.PostgreSQL`, `Microsoft.EntityFrameworkCore.SqlServer`, `Pomelo.EntityFrameworkCore.MySql` (MySQL and MariaDB), Oracle's `MySql.EntityFrameworkCore` (MySQL), or `Microsoft.EntityFrameworkCore.Sqlite`.
-- Both MySQL providers are recognised. Because Pomelo has no EF Core 10 release, the shared-transaction path is verified with Oracle's `MySql.EntityFrameworkCore` 10.x and its `MySql.Data` ADO.NET driver. See [Shared connection and transaction](#shared-connection-and-transaction).
+- EF Core **Relational** (`Microsoft.EntityFrameworkCore.Relational`) and one supported provider: `Npgsql.EntityFrameworkCore.PostgreSQL`, `Microsoft.EntityFrameworkCore.SqlServer`, `Pomelo.EntityFrameworkCore.MySql` (MySQL), Oracle's `MySql.EntityFrameworkCore` (MySQL and MariaDB), or `Microsoft.EntityFrameworkCore.Sqlite`.
+- Both MySQL providers are recognised. Because Pomelo has no EF Core 10 release, the shared-transaction path is verified with Oracle's `MySql.EntityFrameworkCore` 10.x and its `MySql.Data` ADO.NET driver. The MariaDB bridge path is likewise verified in this repository with Oracle's `MySql.EntityFrameworkCore` 10.0.9 through the NextORM MySQL dialect (`nextorm.mysql`) on a live MariaDB `12.2.2-MariaDB-ubu2404` server (probe evidence, not a container-backed suite claim). See [Shared connection and transaction](#shared-connection-and-transaction).
 - The `nextorm.entityframeworkcore` package; it references `nextorm.core` and the four provider packages, so no separate nextorm provider reference is needed for the mapping.
 - EF's non-relational `InMemory` provider is not supported (see [Limitations](#limitations)).
 
@@ -205,7 +205,7 @@ Container-backed integration tests exercise the public `CreateNextOrmContext()` 
 
 SQLite tests verify visibility of EF's uncommitted rows and that an EF rollback removes them. The PostgreSQL, SQL Server, and MySQL tests require provisioned Testcontainers; the SQLite tests do not.
 
-> **MySQL is verified through Oracle's provider.** Because `Pomelo.EntityFrameworkCore.MySql` has no EF Core 10 release (its latest 9.0.0 targets EF Core 9), the container-backed MySQL tests run on EF Core 10 with Oracle's `MySql.EntityFrameworkCore` 10.0.9 and its `MySql.Data` ADO.NET driver. The bridge recognises both provider names — `Pomelo.EntityFrameworkCore.MySql` and `MySql.EntityFrameworkCore`; to serve the second driver, `nextorm.mysql` creates its parameters through the executing command (`command.CreateParameter()`), leaving the normal `MySqlConnector` path unchanged. Sharing EF's transaction with MySQL is therefore verified, not pending. MariaDB is served by Pomelo's provider only.
+> **MySQL is verified through Oracle's provider.** Because `Pomelo.EntityFrameworkCore.MySql` has no EF Core 10 release (its latest 9.0.0 targets EF Core 9), the container-backed MySQL tests run on EF Core 10 with Oracle's `MySql.EntityFrameworkCore` 10.0.9 and its `MySql.Data` ADO.NET driver. The bridge recognises both provider names — `Pomelo.EntityFrameworkCore.MySql` and `MySql.EntityFrameworkCore`; to serve the second driver, `nextorm.mysql` creates its parameters through the executing command (`command.CreateParameter()`), leaving the normal `MySqlConnector` path unchanged. Sharing EF's transaction with MySQL is therefore verified, not pending. The same Oracle provider path is also verified against a live MariaDB `12.2.2-MariaDB-ubu2404` server through `nextorm.mysql`: the bridge routes the `MySql.EntityFrameworkCore` provider name to the NextORM MySQL dialect regardless of the server flavour behind the connection. `Pomelo.EntityFrameworkCore.MySql` on MariaDB is not verified in this repository (no Pomelo package is referenced and no EF Core 10 Pomelo release exists in the verified matrix); this repository makes no claim that Pomelo on MariaDB is broken.
 
 See [Transactions](../guide/23-transactions.md) for the contract for enlisting in an existing ADO.NET transaction.
 
@@ -399,9 +399,9 @@ The filter import runs wherever the bridge maps an EF model, so it is available 
 | `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `nextorm.postgres` |
 | `Microsoft.EntityFrameworkCore.SqlServer` | `nextorm.sqlserver` |
-| `Pomelo.EntityFrameworkCore.MySql` / `MySql.EntityFrameworkCore` (MySQL) | `nextorm.mysql` |
+| `Pomelo.EntityFrameworkCore.MySql` / `MySql.EntityFrameworkCore` (MySQL and MariaDB) | `nextorm.mysql` |
 
-The non-relational `Microsoft.EntityFrameworkCore.InMemory` provider is **not** supported (it has no `DbConnection`), so no filter can be imported through it. ClickHouse has no EF Core provider the bridge recognises, and MariaDB's shared-connection path is served only through Pomelo's MySQL provider.
+The non-relational `Microsoft.EntityFrameworkCore.InMemory` provider is **not** supported (it has no `DbConnection`), so no filter can be imported through it. ClickHouse has no EF Core provider the bridge recognises, and MariaDB's shared-connection path is served through the same `nextorm.mysql` path as MySQL (verified live with Oracle's provider; see above).
 
 Other limitations are inherited from the bridge and the filter subsystem:
 
@@ -422,7 +422,7 @@ Other limitations are inherited from the bridge and the filter subsystem:
 | `MySql.EntityFrameworkCore` | `nextorm.mysql` ([`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext)) |
 | `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` ([`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext)) |
 
-Provider names are matched exactly (ordinal), so a look-alike name is rejected. Anything else — including `Microsoft.EntityFrameworkCore.InMemory`, a missing provider name, or an EF provider for a database nextorm does not bridge (for example ClickHouse or Oracle) — throws `InvalidOperationException` before a context is created. Both MySQL provider names route to the same `nextorm.mysql` context; MariaDB is served by Pomelo's MySQL provider only. The `configure` callback cannot add a provider; build the nextorm context yourself over the EF connection if you need one of the other nextorm providers.
+Provider names are matched exactly (ordinal), so a look-alike name is rejected. Anything else — including `Microsoft.EntityFrameworkCore.InMemory`, a missing provider name, or an EF provider for a database nextorm does not bridge (for example ClickHouse or Oracle) — throws `InvalidOperationException` before a context is created. Both MySQL provider names route to the same `nextorm.mysql` context, which also serves MariaDB connections (verified live with Oracle's `MySql.EntityFrameworkCore` 10.0.9 on MariaDB `12.2.2-MariaDB-ubu2404`). The `configure` callback cannot add a provider; build the nextorm context yourself over the EF connection if you need one of the other nextorm providers.
 
 ## Limitations
 

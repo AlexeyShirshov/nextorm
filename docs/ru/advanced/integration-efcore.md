@@ -16,8 +16,8 @@
 
 ## Требования
 
-- EF Core **Relational** (`Microsoft.EntityFrameworkCore.Relational`) и один поддерживаемый провайдер: `Npgsql.EntityFrameworkCore.PostgreSQL`, `Microsoft.EntityFrameworkCore.SqlServer`, `Pomelo.EntityFrameworkCore.MySql` (MySQL и MariaDB), Oracle `MySql.EntityFrameworkCore` (MySQL) или `Microsoft.EntityFrameworkCore.Sqlite`.
-- Мост распознаёт оба MySQL-провайдера. Поскольку у Pomelo нет релиза под EF Core 10, совместную транзакцию проверяют через Oracle `MySql.EntityFrameworkCore` 10.x и его ADO.NET-драйвер `MySql.Data`. См. [Общее соединение и транзакция](#общее-соединение-и-транзакция).
+- EF Core **Relational** (`Microsoft.EntityFrameworkCore.Relational`) и один поддерживаемый провайдер: `Npgsql.EntityFrameworkCore.PostgreSQL`, `Microsoft.EntityFrameworkCore.SqlServer`, `Pomelo.EntityFrameworkCore.MySql` (MySQL), Oracle `MySql.EntityFrameworkCore` (MySQL и MariaDB) или `Microsoft.EntityFrameworkCore.Sqlite`.
+- Мост распознаёт оба MySQL-провайдера. Поскольку у Pomelo нет релиза под EF Core 10, совместную транзакцию проверяют через Oracle `MySql.EntityFrameworkCore` 10.x и его ADO.NET-драйвер `MySql.Data`. Путь моста MariaDB аналогично верифицирован в этом репозитории с Oracle `MySql.EntityFrameworkCore` 10.0.9 через диалект MySQL NextORM (`nextorm.mysql`) на живом сервере MariaDB `12.2.2-MariaDB-ubu2404` (probe-доказательство, не утверждение о container-backed suite). См. [Общее соединение и транзакция](#общее-соединение-и-транзакция).
 - Пакет `nextorm.entityframeworkcore`; он ссылается на `nextorm.core` и четыре провайдерных пакета, поэтому отдельная ссылка на nextorm-провайдер для маппинга не нужна.
 - Нереляционный провайдер EF `InMemory` не поддерживается (см. [Ограничения](#ограничения)).
 
@@ -205,7 +205,7 @@ next.From<Row>().Where(r => r.Name == "pending").ToList(); // пусто
 
 Тесты SQLite проверяют видимость незакоммиченных строк EF и их удаление при откате EF. Для тестов PostgreSQL, SQL Server и MySQL нужны контейнеры Testcontainers; тесты SQLite запускаются без контейнера.
 
-> **MySQL проверен через провайдер Oracle.** Поскольку у `Pomelo.EntityFrameworkCore.MySql` нет релиза под EF Core 10 (последний 9.0.0 нацелен на EF Core 9), container-backed тесты MySQL выполняются на EF Core 10 с Oracle `MySql.EntityFrameworkCore` 10.0.9 и его ADO.NET-драйвером `MySql.Data`. Мост распознаёт оба имени провайдера — `Pomelo.EntityFrameworkCore.MySql` и `MySql.EntityFrameworkCore`; чтобы обслужить второй драйвер, `nextorm.mysql` создаёт параметры через выполняемую команду (`command.CreateParameter()`), а обычный путь `MySqlConnector` остаётся без изменений. Совместная работа в транзакции EF на MySQL, таким образом, проверена, а не отложена. MariaDB обслуживается только провайдером Pomelo.
+> **MySQL проверен через провайдер Oracle.** Поскольку у `Pomelo.EntityFrameworkCore.MySql` нет релиза под EF Core 10 (последний 9.0.0 нацелен на EF Core 9), container-backed тесты MySQL выполняются на EF Core 10 с Oracle `MySql.EntityFrameworkCore` 10.0.9 и его ADO.NET-драйвером `MySql.Data`. Мост распознаёт оба имени провайдера — `Pomelo.EntityFrameworkCore.MySql` и `MySql.EntityFrameworkCore`; чтобы обслужить второй драйвер, `nextorm.mysql` создаёт параметры через выполняемую команду (`command.CreateParameter()`), а обычный путь `MySqlConnector` остаётся без изменений. Совместная работа в транзакции EF на MySQL, таким образом, проверена, а не отложена. Тот же путь провайдера Oracle проверен и на живом сервере MariaDB `12.2.2-MariaDB-ubu2404` через `nextorm.mysql`: мост направляет имя провайдера `MySql.EntityFrameworkCore` в диалект MySQL NextORM независимо от разновидности сервера за соединением. `Pomelo.EntityFrameworkCore.MySql` на MariaDB не верифицирован в этом репозитории (пакет Pomelo в репозитории не референсится, релиза Pomelo под EF Core 10 в верифицированной матрице нет); этот репозиторий не утверждает, что Pomelo на MariaDB сломан.
 
 Правила встраивания в существующую транзакцию ADO.NET см. в разделе [«Транзакции»](../guide/23-transactions.md).
 
@@ -399,9 +399,9 @@ var active = db.Documents
 | `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `nextorm.postgres` |
 | `Microsoft.EntityFrameworkCore.SqlServer` | `nextorm.sqlserver` |
-| `Pomelo.EntityFrameworkCore.MySql` / `MySql.EntityFrameworkCore` (MySQL) | `nextorm.mysql` |
+| `Pomelo.EntityFrameworkCore.MySql` / `MySql.EntityFrameworkCore` (MySQL и MariaDB) | `nextorm.mysql` |
 
-Нереляционный провайдер `Microsoft.EntityFrameworkCore.InMemory` **не** поддерживается (у него нет `DbConnection`), поэтому через него нельзя импортировать ни один фильтр. У ClickHouse нет EF Core-провайдера, который распознавал бы мост, а путь общего соединения MariaDB обслуживается только MySQL-провайдером Pomelo.
+Нереляционный провайдер `Microsoft.EntityFrameworkCore.InMemory` **не** поддерживается (у него нет `DbConnection`), поэтому через него нельзя импортировать ни один фильтр. У ClickHouse нет EF Core-провайдера, который распознавал бы мост, а путь общего соединения MariaDB обслуживается тем же путём `nextorm.mysql`, что и MySQL (проверено на живом сервере с провайдером Oracle; см. выше).
 
 Остальные ограничения наследуются от моста и подсистемы фильтров:
 
@@ -422,7 +422,7 @@ var active = db.Documents
 | `MySql.EntityFrameworkCore` | `nextorm.mysql` ([`MySqlDataContext`](xref:NextORM.MySql.MySqlDataContext)) |
 | `Microsoft.EntityFrameworkCore.Sqlite` | `nextorm.sqlite` ([`SqliteDataContext`](xref:NextORM.Sqlite.SqliteDataContext)) |
 
-Имена провайдеров сопоставляются точно (ordinal), поэтому похожее имя отклоняется. Всё остальное — включая `Microsoft.EntityFrameworkCore.InMemory`, отсутствующее имя провайдера или EF-провайдер базы, которую nextorm не связывает (например ClickHouse или Oracle) — бросает `InvalidOperationException` до создания контекста. Оба имени MySQL-провайдера направляются в один и тот же контекст `nextorm.mysql`; MariaDB обслуживается только MySQL-провайдером Pomelo. Колбэк `configure` не может добавить провайдера; постройте контекст nextorm сами поверх EF-соединения, если вам нужен другой провайдер nextorm.
+Имена провайдеров сопоставляются точно (ordinal), поэтому похожее имя отклоняется. Всё остальное — включая `Microsoft.EntityFrameworkCore.InMemory`, отсутствующее имя провайдера или EF-провайдер базы, которую nextorm не связывает (например ClickHouse или Oracle) — бросает `InvalidOperationException` до создания контекста. Оба имени MySQL-провайдера направляются в один и тот же контекст `nextorm.mysql`, который также обслуживает соединения MariaDB (проверено на живом сервере MariaDB `12.2.2-MariaDB-ubu2404` с Oracle `MySql.EntityFrameworkCore` 10.0.9). Колбэк `configure` не может добавить провайдера; постройте контекст nextorm сами поверх EF-соединения, если вам нужен другой провайдер nextorm.
 
 ## Ограничения
 
