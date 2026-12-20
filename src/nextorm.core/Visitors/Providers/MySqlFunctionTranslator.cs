@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -66,6 +67,16 @@ internal static class MySqlFunctionTranslator
         nameof(MySqlFunctions.setval), nameof(MySqlFunctions.lastval),
         nameof(MySqlFunctions.previous_value_for)
     };
+
+    /// <summary>Returns the declared refusal text for a refused MySQL/MariaDB member.</summary>
+    internal static bool TryGetRefusal(MethodInfo? method, out string refusal)
+    {
+        refusal = "";
+        if (method?.DeclaringType is not { } declaring
+            || !typeof(MySqlFunctions).IsAssignableFrom(declaring))
+            return false;
+        return Refused.TryGetValue(method.Name, out refusal!);
+    }
 
     /// <summary>Translates a MySQL/MariaDB-only call; returns <c>false</c> when it is not one of them.</summary>
     internal static bool TryTranslate(BaseExpressionVisitor visitor, MethodCallExpression node)

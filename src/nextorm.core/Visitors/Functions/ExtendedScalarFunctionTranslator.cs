@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -693,21 +694,33 @@ internal static class ExtendedScalarFunctionTranslator
     /// listed in <see cref="Refused"/>. Called by every translator that can reach such a member, so the
     /// failure happens while the query is prepared and no SQL is emitted.
     /// </summary>
+    internal static bool TryGetRefusal(MethodInfo method, int arity, out string refusal, ISqlDialect? dialect = null)
+    {
+        refusal = "";
+        if (method.DeclaringType != typeof(PostgresFunctions)
+            || !Refused.TryGetValue((method.Name, arity), out refusal!))
+            return false;
+        if (dialect?.ScalarFunctions?.Supports(method.Name) == true
+            && method.Name is (nameof(PostgresFunctions.casefold) or nameof(PostgresFunctions.crc32)
+                or nameof(PostgresFunctions.crc32c)))
+            return false;
+        return true;
+    }
+
     internal static void ThrowIfRefused(MethodCallExpression node)
     {
-        if (node.Method.DeclaringType == typeof(PostgresFunctions)
-            && Refused.TryGetValue((node.Method.Name, node.Arguments.Count), out var refusal))
+        if (TryGetRefusal(node.Method, node.Arguments.Count, out var refusal))
             throw new NotSupportedException(refusal);
     }
 
-    private static void RequireExtended(BaseExpressionVisitor visitor)
+    internal static void RequireExtended(BaseExpressionVisitor visitor)
     {
         if (!visitor.Dialect.SupportsExtendedScalarFunctions)
             throw new NotSupportedException(
                 "The extended scalar function library is not supported by this provider: these functions require PostgreSQL.");
     }
 
-    private static void RequireTextSearch(BaseExpressionVisitor visitor)
+    internal static void RequireTextSearch(BaseExpressionVisitor visitor)
     {
         if (!visitor.Dialect.SupportsTextSearchFunctions)
             throw new NotSupportedException(

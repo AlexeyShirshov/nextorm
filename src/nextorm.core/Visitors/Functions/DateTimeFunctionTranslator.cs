@@ -30,17 +30,7 @@ internal static class DateTimeFunctionTranslator
         if (node.Arguments.Count != 1)
             return false;
 
-        var field = node.Method.Name switch
-        {
-            nameof(DateTime.AddYears) => "year",
-            nameof(DateTime.AddMonths) => "month",
-            nameof(DateTime.AddDays) => "day",
-            nameof(DateTime.AddHours) => "hour",
-            nameof(DateTime.AddMinutes) => "minute",
-            nameof(DateTime.AddSeconds) => "second",
-            nameof(DateTime.AddMilliseconds) => "milliseconds",
-            _ => null
-        };
+        var field = ResolveField(node.Method.Name);
 
         if (field is null)
         {
@@ -77,14 +67,25 @@ internal static class DateTimeFunctionTranslator
         // date-only promotion would drop its offset), so its provider-local adaptation lives in the
         // isDateTimeOffset-aware MakeDateAdd overload.
         visitor.NeedAliasForColumn = true;
-        var value = isDateTimeOffset
-            ? visitor.VisitToString(node.Object)
-            : visitor.Dialect.PromoteDateOperand(field, visitor.VisitToString(node.Object));
-        visitor.Builder!.Append(visitor.Dialect.MakeDateAdd(
-            field,
-            visitor.VisitToString(node.Arguments[0]),
-            value,
-            isDateTimeOffset));
+        var value = visitor.VisitToString(node.Object);
+        visitor.Builder!.Append(RenderDateAdd(visitor, field, value, visitor.VisitToString(node.Arguments[0]), isDateTimeOffset));
         return true;
     }
+
+    internal static string? ResolveField(string method) => method switch
+    {
+        nameof(DateTime.AddYears) => "year",
+        nameof(DateTime.AddMonths) => "month",
+        nameof(DateTime.AddDays) => "day",
+        nameof(DateTime.AddHours) => "hour",
+        nameof(DateTime.AddMinutes) => "minute",
+        nameof(DateTime.AddSeconds) => "second",
+        nameof(DateTime.AddMilliseconds) => "milliseconds",
+        _ => null
+    };
+
+    internal static string RenderDateAdd(BaseExpressionVisitor visitor, string field, string value, string amount,
+        bool isDateTimeOffset)
+        => visitor.Dialect.MakeDateAdd(field, amount,
+            isDateTimeOffset ? value : visitor.Dialect.PromoteDateOperand(field, value), isDateTimeOffset);
 }

@@ -116,17 +116,19 @@ internal static class RegexSqlTranslator
         visitor.NeedAliasForColumn = true;
         var value = visitor.VisitToString(input);
 
+        visitor.Builder!.Append(RenderDecoded(visitor, value, pattern, replacement, ignoreCase));
+        return true;
+    }
+
+    internal static string RenderDecoded(BaseExpressionVisitor visitor, string value, string pattern,
+        string? replacement, bool ignoreCase)
+    {
         if (replacement is null)
         {
             var predicate = visitor.Dialect.MakeRegexMatch(value, pattern, ignoreCase);
-            visitor.Builder!.Append(visitor.Dialect.MakeBooleanPredicate(predicate, visitor.IsPredicateContext));
+            return visitor.Dialect.MakeBooleanPredicate(predicate, visitor.IsPredicateContext);
         }
-        else
-        {
-            visitor.Builder!.Append(visitor.Dialect.MakeRegexReplace(value, pattern, replacement, ignoreCase));
-        }
-
-        return true;
+        return visitor.Dialect.MakeRegexReplace(value, pattern, replacement, ignoreCase);
     }
 
     /// <summary>
@@ -134,7 +136,7 @@ internal static class RegexSqlTranslator
     /// <c>Compiled</c> and <c>CultureInvariant</c> do not change the SQL semantics and are ignored;
     /// every other option has no portable SQL form and is rejected.
     /// </summary>
-    private static bool ResolveOptions(RegexOptions options)
+    internal static bool ResolveOptions(RegexOptions options)
     {
         var unsupported = options & ~(RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
@@ -165,8 +167,7 @@ internal static class RegexSqlTranslator
     {
         if (receiver is ConstantExpression { Value: Regex constant })
         {
-            pattern = constant.ToString();
-            options = constant.Options;
+            (pattern, options) = DescribeRegex(constant);
             return true;
         }
 
@@ -190,8 +191,7 @@ internal static class RegexSqlTranslator
         if (!receiver.Has<ParameterExpression>()
             && Expression.Lambda<Func<object?>>(Expression.Convert(receiver, typeof(object))).Compile()() is Regex captured)
         {
-            pattern = captured.ToString();
-            options = captured.Options;
+            (pattern, options) = DescribeRegex(captured);
             return true;
         }
 
@@ -199,6 +199,9 @@ internal static class RegexSqlTranslator
         options = RegexOptions.None;
         return false;
     }
+
+    internal static (string Pattern, RegexOptions Options) DescribeRegex(Regex regex)
+        => (regex.ToString(), regex.Options);
 
     /// <summary>
     /// Fails a translation that cannot be expressed. A call with no query parameter is left to the

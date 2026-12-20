@@ -263,7 +263,7 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     // wrapper (the compiler's enum-comparison lowering) is transparent, so a compound operand under a
     // cast is still folded as a whole. C# lowers a string a + b to string.Concat(a, b), so that call is
     // compound too (the individual leaves must not be converted and concatenated in their provider form).
-    private static bool IsCompoundValue(Expression operand) => TypeFacts.UnwrapConvert(operand) switch
+    internal static bool IsCompoundValue(Expression operand) => TypeFacts.UnwrapConvert(operand) switch
     {
         BinaryExpression => true,
         ConditionalExpression => true,
@@ -367,12 +367,34 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     internal Type EntityType => _entityType;
     internal int Dim => _dim;
     internal ParameterExpression? PrimaryJoinParameter { get; set; }
-    internal bool DontNeedAlias => _dontNeedAlias;
+    internal bool ForceAlias { get; set; }
+    internal bool DontNeedAlias => _dontNeedAlias && !ForceAlias;
     internal bool IncludeNestedSources => _options.IncludeNestedSources;
     internal bool IsParamMode => _paramMode;
     internal StringBuilder? Builder => _builder;
     /// <summary>The render-local capture of planner-owned parameter occurrences, or <see langword="null"/>.</summary>
     internal SqlParameterTemplateCapture? Capture => _capture;
+
+    private Dictionary<Expression, Queue<object?>>? _windowFallbackValues;
+
+    internal void RememberWindowFallbackValue(Expression source, object? value)
+    {
+        var pending = _windowFallbackValues ??= new(ReferenceEqualityComparer.Instance);
+        if (!pending.TryGetValue(source, out var values))
+            pending.Add(source, values = new Queue<object?>());
+        values.Enqueue(value);
+    }
+
+    internal bool TryTakeWindowFallbackValue(Expression source, out object? value)
+    {
+        value = null;
+        if (_windowFallbackValues is not { } pending || !pending.TryGetValue(source, out var values))
+            return false;
+        value = values.Dequeue();
+        if (values.Count == 0)
+            pending.Remove(source);
+        return true;
+    }
     /// <summary>
     /// The lowering of the mutation statement this visitor renders a fragment of, or <see langword="null"/>
     /// when the visitor is not part of a mutation render (D4g).
@@ -755,13 +777,18 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     internal void EmitFoldedParameter(Expression node)
     {
         var value = ValueExpressionAccessor.Evaluate(node, _queryProvider, _logger);
-        var normalized = NormalizeParameterValue(value);
-        var paramName = _parameterProvider.GetParamName();
         var stable = InValues.IsStableValueExpression(node);
         // A folded value can still depend on the invocation (a captured dictionary key, a context
         // property, a static member). Its source expression is rewritten closure-free on the miss and
         // re-evaluated from the probe's handles on a hit; a shape-stable value stays a fixed slot.
         var source = stable ? null : ParameterSource.TryCreate(node);
+        EmitPreparedFoldedParameter(value, stable, source);
+    }
+
+    internal void EmitPreparedFoldedParameter(object? value, bool stable, ParameterSource? source)
+    {
+        var normalized = NormalizeParameterValue(value);
+        var paramName = _parameterProvider.GetParamName();
         var normalization = ConverterContext is { } converterScope
             ? new ParameterNormalization(converterScope.Converter, converterScope.ModelType, null)
             : DurationUnitContext is { } durationUnit && value is TimeSpan
@@ -1099,6 +1126,7 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
             SuppressColumnCollation = SuppressColumnCollation,
             ConverterContext = ConverterContext,
             BooleanSelectProjection = BooleanSelectProjection,
+            ForceAlias = ForceAlias,
         };
         Adopt(clone);
         return clone;

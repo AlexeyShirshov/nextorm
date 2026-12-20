@@ -70,6 +70,14 @@ internal static class DynamicColumnsStoreTranslator
                 "use Count, ContainsKey or the indexer with a constant column name (row.Store[\"column\"]).");
         }
 
+        var count = BoundStoreCount(visitor, entityType, metadata);
+        if (!visitor.IsParamMode)
+            visitor.Builder!.Append(count.ToString(CultureInfo.InvariantCulture));
+        return true;
+    }
+
+    internal static int BoundStoreCount(BaseExpressionVisitor visitor, Type entityType, IEntityMetadata metadata)
+    {
         var available = FindBoundColumns(visitor, entityType)
             ?? throw new NotSupportedException(
                 "The dynamic-columns store Count cannot be translated for an unbound source: the result-set " +
@@ -84,13 +92,10 @@ internal static class DynamicColumnsStoreTranslator
                 count++;
         }
 
-        if (!visitor.IsParamMode)
-            visitor.Builder!.Append(count.ToString(CultureInfo.InvariantCulture));
-
-        return true;
+        return count;
     }
 
-    private static bool BoundStoreContains(
+    internal static bool BoundStoreContains(
         BaseExpressionVisitor visitor, Type entityType, IEntityMetadata metadata, string key)
     {
         var available = FindBoundColumns(visitor, entityType)

@@ -84,6 +84,43 @@ internal sealed class ParameterSource
         }
     }
 
+    /// <summary>
+    /// Builds the source of an inline <c>byte[]</c> argument whose elements are compile-time byte
+    /// literals or captured byte values: the reader composes the current bytes from the live handle
+    /// slots so a cached plan refreshes the parameter without re-rendering the statement.
+    /// </summary>
+    internal static ParameterSource FromByteArrayElements(IReadOnlyList<ShapeCapture?> captures, IReadOnlyList<byte> literals)
+    {
+        if (captures.Count != literals.Count)
+            throw new ArgumentException("Capture and literal element counts must match.", nameof(captures));
+
+        var handles = Expression.Parameter(typeof(object?[]), "handles");
+        var slots = new List<ShapeCapture>();
+        var elements = new Expression[captures.Count];
+        for (var i = 0; i < captures.Count; i++)
+        {
+            if (captures[i] is { } capture)
+            {
+                var slot = slots.Count;
+                slots.Add(capture);
+                Expression value = Expression.Convert(
+                    Expression.ArrayIndex(handles, Expression.Constant(slot)), capture.ClosureType);
+                foreach (var member in capture.Path)
+                    value = Expression.MakeMemberAccess(value, member);
+                elements[i] = Expression.Convert(value, typeof(byte));
+            }
+            else
+            {
+                elements[i] = Expression.Constant(literals[i], typeof(byte));
+            }
+        }
+
+        var array = Expression.NewArrayInit(typeof(byte), elements);
+        var reader = Expression.Lambda<Func<object?[], object?>>(
+            Expression.Convert(array, typeof(object)), handles);
+        return new ParameterSource([.. slots], reader, commandReader: null, transform: null);
+    }
+
     /// <summary>Wraps one captured member chain as a source that reads its single live handle.</summary>
     internal static ParameterSource FromCapture(ShapeCapture capture)
     {

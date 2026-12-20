@@ -796,6 +796,7 @@ internal sealed partial class ShapeTokenWriter
                 }
             }
             Header(call);
+            var computed = writer.ComputedInstructionIndex;
             var valueSite = writer.ObserveValueNode(call);
             writer.AddSymbolOrNull(call.Method);
             var instance = MarkAndVisit(call.Object);
@@ -813,6 +814,7 @@ internal sealed partial class ShapeTokenWriter
             }
             var updated = changed is null && instance == call.Object ? call : call.Update(instance, changed ?? (IEnumerable<Expression>)call.Arguments);
             writer.CompleteValueNode(valueSite, updated);
+            writer.RecordComputedSource(computed, updated);
             return updated;
         }
 
@@ -830,6 +832,7 @@ internal sealed partial class ShapeTokenWriter
                 return aliasBody;
             }
             Header(node);
+            var lambdaInstruction = writer.ComputedInstructionIndex;
             writer.AddCount(parameters.Count);
             var start = writer._parameters.Count;
             for (var i = 0; i < parameters.Count; i++)
@@ -840,6 +843,7 @@ internal sealed partial class ShapeTokenWriter
                 writer._parameters.Add(parameter);
                 writer.Add(RawShapeTokenKind.Parameter, parameter.Type);
             }
+            var lambdaParameterCount = writer.BeginLambdaParameters(lambdaInstruction, parameters);
             if (_normalize && _normalizer is not null)
                 for (var i = 0; i < parameters.Count; i++)
                     _normalizer.EnterLambda(parameters[i]);
@@ -860,6 +864,7 @@ internal sealed partial class ShapeTokenWriter
             }
             finally
             {
+                writer.EndLambdaParameters(lambdaParameterCount);
                 if (_normalize && _normalizer is not null)
                     for (var i = 0; i < parameters.Count; i++)
                         _normalizer.ExitLambda();
@@ -1148,19 +1153,30 @@ internal sealed partial class ShapeTokenWriter
         {
             Mark(node);
             Header(node);
-            return base.VisitConditional(node);
+            return node.Update(Visit(node.Test), VisitCaseBranch(node.IfTrue)!, VisitCaseBranch(node.IfFalse)!);
+        }
+
+        private Expression? VisitCaseBranch(Expression? node)
+        {
+            var instruction = writer.ComputedInstructionIndex + 1;
+            var updated = Visit(node);
+            if (writer.BuildingAnalysis)
+                writer.RecordConvertedBranch(instruction, updated);
+            return updated;
         }
 
         protected override Expression VisitNew(NewExpression node)
         {
             Mark(node);
             Header(node);
+            var computed = writer.ComputedInstructionIndex;
             writer.AddSymbolOrNull(node.Constructor);
             writer.AddCount(node.Arguments.Count);
             var result = base.VisitNew(node);
             if (_deferredProjection is not null && _projection)
                 FusedCheckNew(node);
             Complete &= writer.WriteMemberList(node.Members);
+            writer.RecordComputedSource(computed, result);
             return result;
         }
 
@@ -1527,14 +1543,17 @@ internal sealed partial class ShapeTokenWriter
             Header(node);
             writer.AddSymbolOrNull(node.Comparison);
             var value = Visit(node.SwitchValue)!;
+            var fallbackIndex = writer.ComputedInstructionIndex + 1;
             var fallback = Optional(node.DefaultBody);
+            if (writer.BuildingAnalysis)
+                writer.RecordConvertedBranch(fallbackIndex, fallback);
             writer.AddCount(node.Cases.Count);
             return node.Update(value, Visit(node.Cases, VisitSwitchCase), fallback);
         }
 
         protected override SwitchCase VisitSwitchCase(SwitchCase node)
         {
-            var body = Visit(node.Body);
+            var body = VisitCaseBranch(node.Body)!;
             writer.AddCount(node.TestValues.Count);
             return node.Update(Visit(node.TestValues), body);
         }

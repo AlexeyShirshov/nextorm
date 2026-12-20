@@ -676,6 +676,17 @@ internal sealed class InvocationSlotBinder
     }
 
     /// <summary>Validates every occurrence behind each source slot without reading a value.</summary>
+    internal static bool TryResolveSourceHandles(ParameterSource source, ShapeCapture[] captures,
+        object?[] handles, out object?[]? selected)
+    {
+        selected = null;
+        if (!TryResolveSource(source, captures, out var resolved) || resolved is null
+            || !ValidateSource(resolved, handles))
+            return false;
+        selected = SelectSourceHandles(resolved, handles);
+        return true;
+    }
+
     private static bool ValidateSource(ResolvedSource source, ReadOnlySpan<object?> handles)
     {
         for (var s = 0; s < source.FirstIndices.Length; s++)
@@ -697,6 +708,9 @@ internal sealed class InvocationSlotBinder
 
     private static bool TryReadSource(
         ResolvedSource source, ReadOnlySpan<object?> handles, QueryCommand? command, out object? value)
+        => source.Source.TryEvaluate(command, SelectSourceHandles(source, handles), out value);
+
+    private static object?[]? SelectSourceHandles(ResolvedSource source, ReadOnlySpan<object?> handles)
     {
         object?[]? slotHandles = null;
         if (source.FirstIndices.Length > 0)
@@ -706,7 +720,7 @@ internal sealed class InvocationSlotBinder
                 slotHandles[i] = handles[source.FirstIndices[i]];
         }
 
-        return source.Source.TryEvaluate(command, slotHandles, out value);
+        return slotHandles;
     }
 
     private static bool ValidateClosure(ReadOnlySpan<object?> handles, int index, Type closureType)

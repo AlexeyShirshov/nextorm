@@ -810,7 +810,7 @@ internal static class JsonSqlTranslator
     /// per-name provider rejection contract of #281 asserts; the family-wide wording is kept for the
     /// members enrolled before that contract.
     /// </summary>
-    private static void RequireJsonSupport(BaseExpressionVisitor visitor, string? functionName = null)
+    internal static void RequireJsonSupport(BaseExpressionVisitor visitor, string? functionName = null)
     {
         if (visitor.Dialect.SupportsPostgresJsonSql)
             return;

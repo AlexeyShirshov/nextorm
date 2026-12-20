@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -41,12 +42,23 @@ internal static class DictionarySqlTranslator
     };
 
     /// <summary>
+    /// Recognises a refused <see cref="ClickHouseFunctions"/> dictionary/region member and returns the
+    /// exact refusal reason that must precede the dialect capability gate.
+    /// </summary>
+    internal static bool TryGetRefusal(MethodInfo method, out string refusal)
+    {
+        refusal = "";
+        return method.DeclaringType == typeof(ClickHouseFunctions)
+            && Refused.TryGetValue(method.Name, out refusal!);
+    }
+
+    /// <summary>
     /// Translates a dictionary or region function call. Returns <c>false</c> when the call is not part
     /// of this surface.
     /// </summary>
     internal static bool TryTranslate(BaseExpressionVisitor visitor, MethodCallExpression node)
     {
-        if (Refused.TryGetValue(node.Method.Name, out var refusal))
+        if (TryGetRefusal(node.Method, out var refusal))
             throw new NotSupportedException(refusal);
 
         switch (node.Method.Name)
@@ -145,7 +157,7 @@ internal static class DictionarySqlTranslator
         visitor.Builder!.Append(visitor.Dialect.MakeDictionaryFunction(name, rendered));
     }
 
-    private static void EmitFunction(BaseExpressionVisitor visitor, MethodCallExpression node, string name)
+    internal static void RequireSupport(BaseExpressionVisitor visitor)
     {
         if (!visitor.Dialect.SupportsDictionaries)
             throw new NotSupportedException(
@@ -154,6 +166,11 @@ internal static class DictionarySqlTranslator
                 "regionToCity, regionToArea, regionToDistrict, regionToCountry, regionToContinent, " +
                 "regionToTopContinent, regionToPopulation, regionHierarchy, regionIn) are not supported " +
                 "by this provider.");
+    }
+
+    private static void EmitFunction(BaseExpressionVisitor visitor, MethodCallExpression node, string name)
+    {
+        RequireSupport(visitor);
 
         var args = node.Arguments;
 

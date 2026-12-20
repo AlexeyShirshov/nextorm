@@ -87,29 +87,45 @@ internal static class PredicateTranslator
         var not = visitor.Kw("not");
         // A single-table mutation has no table alias for the nested predicate to reference.
         var operand = RenderPredicate(visitor, node.Operand, out var operandRecorder, dontNeedAlias: visitor.Options.DontNeedAlias);
+        AppendLogicalNot(visitor, not, operand, operandRecorder);
+        return node;
+    }
+
+    internal static void AppendLogicalNot(BaseExpressionVisitor visitor, string not, string operand,
+        SqlParameterTemplateRecorder? operandRecorder)
+    {
         var predicate = $"{not} ({operand})";
         var sql = visitor.Dialect.MakeBooleanPredicate(predicate, visitor.IsPredicateContext);
+        AppendWrappedPredicate(visitor, sql, predicate, operandRecorder, not.Length + 2);
+    }
+
+    private static void AppendWrappedPredicate(BaseExpressionVisitor visitor, string sql, string anchor,
+        SqlParameterTemplateRecorder? operandRecorder, int operandOffset)
+    {
         var builder = visitor.Builder!;
         if (operandRecorder is { OccurrenceCount: > 0 })
         {
             // Locate the predicate only within this dialect wrapper. The same text or binding
             // may appear elsewhere in the parent's builder.
-            var offset = sql.IndexOf(predicate, StringComparison.Ordinal);
-            if (offset < 0 || offset != sql.LastIndexOf(predicate, StringComparison.Ordinal))
+            var offset = sql.IndexOf(anchor, StringComparison.Ordinal);
+            if (offset < 0 || offset != sql.LastIndexOf(anchor, StringComparison.Ordinal))
             {
                 visitor.Capture!.NotifyUnresolved();
             }
             else
             {
-                visitor.Recorder!.AppendOccurrences(operandRecorder, builder.Length + offset + not.Length + 2);
+                visitor.Recorder!.AppendOccurrences(operandRecorder, builder.Length + offset + operandOffset);
             }
         }
         builder.Append(sql);
 
-        return node;
     }
 
     /// <summary>Translates the integer ones-complement operator (<c>~</c>).</summary>
+    internal static string RenderCoalesce(BaseExpressionVisitor visitor, Type resultType, string left, string right)
+        => resultType == typeof(bool) ? visitor.Dialect.MakeBoolCoalesce(left, right)
+            : visitor.Dialect.MakeCoalesce(left, right);
+
     private static Expression VisitOnesComplement(BaseExpressionVisitor visitor, UnaryExpression node)
     {
         if (visitor.IsParamMode)
@@ -249,23 +265,33 @@ internal static class PredicateTranslator
         falseVisitor.ConverterContext = null;
         falseVisitor.VisitComparisonOperand(node.IfFalse, branchConverter);
 
+        visitor.Builder!.Append(RenderConditional(visitor, node.Type, test, trueVisitor.ToString(), falseVisitor.ToString()));
+        return node;
+    }
+
+    internal static string RenderConditional(BaseExpressionVisitor visitor, Type resultType, string test, string whenTrue, string whenFalse)
+    {
         var caseBuilder = visitor.BuilderPool.Get();
         try
         {
             caseBuilder.Append(visitor.Kw("case when ")).Append(test)
-                .Append(visitor.Kw(" then ")).Append(trueVisitor.ToString())
-                .Append(visitor.Kw(" else ")).Append(falseVisitor.ToString())
+                .Append(visitor.Kw(" then ")).Append(whenTrue)
+                .Append(visitor.Kw(" else ")).Append(whenFalse)
                 .Append(visitor.Kw(" end"));
 
-            visitor.Builder!.Append(visitor.Dialect.MakeCase(caseBuilder.ToString(), TypeFacts.IsBoolean(node.Type), visitor.IsPredicateContext, visitor.KeywordCase));
+            return visitor.Dialect.MakeCase(caseBuilder.ToString(), TypeFacts.IsBoolean(resultType), visitor.IsPredicateContext, visitor.KeywordCase);
         }
         finally
         {
             visitor.BuilderPool.Return(caseBuilder);
         }
 
-        return node;
     }
+
+    internal static void AppendSwitchArm(BaseExpressionVisitor visitor, System.Text.StringBuilder builder,
+        string selector, string test, string body)
+        => builder.Append(visitor.Kw(" when ")).Append(selector).Append(" = ").Append(test)
+            .Append(visitor.Kw(" then ")).Append(body);
 
     internal static Expression VisitSwitch(BaseExpressionVisitor visitor, SwitchExpression node)
     {
@@ -341,9 +367,7 @@ internal static class PredicateTranslator
                     testVisitor.ConverterContext = null;
                     testVisitor.Visit(@case.TestValues[j]);
 
-                    caseBuilder.Append(visitor.Kw(" when ")).Append(switchValue)
-                        .Append(" = ").Append(testVisitor.ToString())
-                        .Append(visitor.Kw(" then ")).Append(body);
+                    AppendSwitchArm(visitor, caseBuilder, switchValue, testVisitor.ToString(), body);
                 }
             }
 
@@ -439,9 +463,7 @@ internal static class PredicateTranslator
                     var coalesceLeft = leftVisitor.ToString();
                     var coalesceRight = rightVisitor.ToString();
 
-                    visitor.Builder!.Append(node.Type == typeof(bool)
-                        ? visitor.Dialect.MakeBoolCoalesce(coalesceLeft, coalesceRight)
-                        : visitor.Dialect.MakeCoalesce(coalesceLeft, coalesceRight));
+                    visitor.Builder!.Append(RenderCoalesce(visitor, node.Type, coalesceLeft, coalesceRight));
                     return node;
                 }
                 break;
@@ -687,16 +709,28 @@ internal static class PredicateTranslator
                 return true;
             }
 
-            var isEqual = node.NodeType == ExpressionType.Equal;
-            var builder = visitor.Builder!;
+            AppendCapturedNullableComparison(visitor, node.NodeType == ExpressionType.Equal,
+                () => visitor.VisitComparisonOperand(dbOperand, capturedConverter),
+                () => visitor.VisitComparisonOperand(capturedOperand, dbConverter));
+            return true;
+        }
+        finally
+        {
+            visitor.ParameterTypeContext = previousParameterType;
+        }
+    }
 
+    internal static void AppendCapturedNullableComparison(BaseExpressionVisitor visitor, bool isEqual,
+        Action emitColumn, Action emitCapture)
+    {
+            var builder = visitor.Builder!;
             // The whole total predicate is parenthesised so it composes safely inside &&/||.
             builder.Append('(');
 
             builder.Append('(');
-            visitor.VisitComparisonOperand(dbOperand, capturedConverter);
+            emitColumn();
             builder.Append(visitor.Kw(" is null")).Append(visitor.Kw(" and "));
-            visitor.VisitComparisonOperand(capturedOperand, dbConverter);
+            emitCapture();
             builder.Append(visitor.Kw(isEqual ? " is null" : " is not null"));
             builder.Append(')').Append(visitor.Kw(" or "));
 
@@ -704,30 +738,24 @@ internal static class PredicateTranslator
             {
                 // (a is not null and p is null) — only the inequality complement has this arm.
                 builder.Append('(');
-                visitor.VisitComparisonOperand(dbOperand, capturedConverter);
+                emitColumn();
                 builder.Append(visitor.Kw(" is not null")).Append(visitor.Kw(" and "));
-                visitor.VisitComparisonOperand(capturedOperand, dbConverter);
+                emitCapture();
                 builder.Append(visitor.Kw(" is null"));
                 builder.Append(')').Append(visitor.Kw(" or "));
             }
 
             builder.Append('(');
-            visitor.VisitComparisonOperand(dbOperand, capturedConverter);
+            emitColumn();
             builder.Append(visitor.Kw(" is not null")).Append(visitor.Kw(" and "));
-            visitor.VisitComparisonOperand(capturedOperand, dbConverter);
+            emitCapture();
             builder.Append(visitor.Kw(" is not null")).Append(visitor.Kw(" and "));
-            visitor.VisitComparisonOperand(dbOperand, capturedConverter);
+            emitColumn();
             builder.Append(isEqual ? " = " : " != ");
-            visitor.VisitComparisonOperand(capturedOperand, dbConverter);
+            emitCapture();
             builder.Append(')');
 
             builder.Append(')');
-            return true;
-        }
-        finally
-        {
-            visitor.ParameterTypeContext = previousParameterType;
-        }
     }
 
 }

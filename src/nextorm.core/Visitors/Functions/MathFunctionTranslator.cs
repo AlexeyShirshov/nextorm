@@ -10,39 +10,8 @@ internal static class MathFunctionTranslator
 {
     internal static bool TryTranslate(BaseExpressionVisitor visitor, MethodCallExpression node)
     {
-        var name = node.Method.Name switch
-        {
-            nameof(Math.Abs) => "abs",
-            nameof(Math.Ceiling) => "ceiling",
-            nameof(Math.Floor) => "floor",
-            nameof(Math.Round) => "round",
-            nameof(Math.Sqrt) => "sqrt",
-            nameof(Math.Pow) => "pow",
-            nameof(Math.Exp) => "exp",
-            nameof(Math.Log) => "log",
-            nameof(Math.Log10) => "log10",
-            nameof(Math.Acos) => "acos",
-            nameof(Math.Asin) => "asin",
-            nameof(Math.Atan) => "atan",
-            nameof(Math.Atan2) => "atan2",
-            nameof(Math.Sin) => "sin",
-            nameof(Math.Cos) => "cos",
-            nameof(Math.Tan) => "tan",
-            nameof(Math.Sign) => "sign",
-            nameof(Math.Truncate) => "trunc",
-            _ => null
-        };
-
-        if (name is null)
-            return false;
-
         var args = node.Arguments;
-
-        // Math.Round's MidpointRounding overloads and the two-argument Math.Log are not portable and
-        // are deliberately left unsupported rather than emitting SQL with different semantics.
-        if (node.Method.Name == nameof(Math.Round) && args.Count > 2)
-            return false;
-        if (node.Method.Name == nameof(Math.Log) && args.Count != 1)
+        if (ResolveName(node.Method.Name, args.Count) is not { } name)
             return false;
 
         if (visitor.IsParamMode)
@@ -63,4 +32,27 @@ internal static class MathFunctionTranslator
         visitor.Builder!.Append(visitor.Dialect.MakeMathFunction(name, sqlArgs, argTypes));
         return true;
     }
+
+    internal static string? ResolveName(string method, int count) => method switch
+        {
+            nameof(Math.Abs) => "abs",
+            nameof(Math.Ceiling) => "ceiling",
+            nameof(Math.Floor) => "floor",
+            nameof(Math.Round) when count <= 2 => "round",
+            nameof(Math.Sqrt) => "sqrt",
+            nameof(Math.Pow) => "pow",
+            nameof(Math.Exp) => "exp",
+            nameof(Math.Log) when count == 1 => "log",
+            nameof(Math.Log10) => "log10",
+            nameof(Math.Acos) => "acos",
+            nameof(Math.Asin) => "asin",
+            nameof(Math.Atan) => "atan",
+            nameof(Math.Atan2) => "atan2",
+            nameof(Math.Sin) => "sin",
+            nameof(Math.Cos) => "cos",
+            nameof(Math.Tan) => "tan",
+            nameof(Math.Sign) => "sign",
+            nameof(Math.Truncate) => "trunc",
+            _ => null
+        };
 }

@@ -283,6 +283,12 @@ internal sealed partial class ShapeTokenWriter
     // Bound lambda parameters, in lexical order. The comparer's ParameterScope rejects a nested lambda
     // that reuses an outer ParameterExpression instance; such a graph has no reusable raw identity.
     private readonly List<ParameterExpression> _parameters = new(4);
+    // Active lambda declarations and parameter-reference identities used only to expose
+    // decoded lambda operands to the SQL compiler; shape equality still compares parameter types only.
+    private readonly List<(ParameterExpression Parameter, int Id)> _lambdaParameterStack = new(4);
+    private int _nextLambdaParameterId;
+    internal Dictionary<int, LambdaParameterInfo[]>? LambdaDeclarations { get; private set; }
+    internal Dictionary<int, int>? LambdaReferences { get; private set; }
     // Captured receiver identities (the bucket partition), the live invocation handles and the
     // publication capture slots, in occurrence order. Only a capture walk fills them.
     private readonly List<object?> _closures = new(4);
@@ -491,6 +497,12 @@ internal sealed partial class ShapeTokenWriter
     // Resets the payload table to its index-0 null entry and the packed cursors to a fresh stream.
     private void ResetPackedBuilders()
     {
+        ComputedSources = null;
+        ConvertedBranchSources = null;
+        LambdaDeclarations = null;
+        LambdaReferences = null;
+        _lambdaParameterStack.Clear();
+        _nextLambdaParameterId = 0;
         (_packedKinds ??= new List<byte>(64)).Clear();
         (_packedInts ??= new List<int>(32)).Clear();
         (_packedLongs ??= new List<long>(0)).Clear();
@@ -571,6 +583,10 @@ internal sealed partial class ShapeTokenWriter
         _packedPayloadCursor = 0;
         _tokens?.Clear();
         _parameters.Clear();
+        _lambdaParameterStack.Clear();
+        _nextLambdaParameterId = 0;
+        LambdaDeclarations = null;
+        LambdaReferences = null;
         _closures.Clear();
         _handles.Clear();
         _captures.Clear();
@@ -771,7 +787,68 @@ internal sealed partial class ShapeTokenWriter
                 _valueObserverCommand!, _valueRejectTupleInValues, _valueObservationCollect);
         }
 
-        return collector.Reserve(node);
+        return collector.Reserve(node, _packedKinds is { } kinds ? kinds.Count - 1 : -1);
+    }
+
+    internal int ComputedInstructionIndex => BuildingAnalysis && _packedKinds is { } kinds ? kinds.Count - 1 : -1;
+
+    internal Dictionary<int, ParameterSource>? ComputedSources { get; private set; }
+    internal Dictionary<int, ParameterSource>? ConvertedBranchSources { get; private set; }
+
+    internal int BeginLambdaParameters(int instructionIndex, IReadOnlyList<ParameterExpression> parameters)
+    {
+        if (!BuildingAnalysis || parameters.Count == 0)
+            return 0;
+        var declarations = new LambdaParameterInfo[parameters.Count];
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            var id = ++_nextLambdaParameterId;
+            declarations[i] = new LambdaParameterInfo(id, parameters[i].Name);
+            _lambdaParameterStack.Add((parameters[i], id));
+        }
+        (LambdaDeclarations ??= [])[instructionIndex] = declarations;
+        return parameters.Count;
+    }
+
+    internal void EndLambdaParameters(int count)
+    {
+        if (!BuildingAnalysis || count <= 0)
+            return;
+        if (_lambdaParameterStack.Count >= count)
+            _lambdaParameterStack.RemoveRange(_lambdaParameterStack.Count - count, count);
+    }
+
+    private int FindActiveLambdaParameterId(ParameterExpression parameter)
+    {
+        for (var i = _lambdaParameterStack.Count - 1; i >= 0; i--)
+        {
+            if (ReferenceEquals(_lambdaParameterStack[i].Parameter, parameter))
+                return _lambdaParameterStack[i].Id;
+        }
+        return -1;
+    }
+
+    internal void RecordConvertedBranch(int instruction, Expression? node)
+    {
+        if (instruction >= 0 && node is not null && BaseExpressionVisitor.IsCompoundValue(node)
+            && !InValues.IsStableValueExpression(node) && ParameterSource.TryCreate(node) is { } source)
+            (ConvertedBranchSources ??= []).TryAdd(instruction, source);
+    }
+
+    private bool WriteCaseBranch(Expression? branch)
+    {
+        var instruction = ComputedInstructionIndex + 1;
+        var written = WriteExpression(branch);
+        if (written && BuildingAnalysis)
+            RecordConvertedBranch(instruction, branch);
+        return written;
+    }
+
+    internal void RecordComputedSource(int instruction, Expression node)
+    {
+        if (instruction >= 0 && QueryAnalysis.IsComputedBindingCandidate(node) && !InValues.IsStableValueExpression(node)
+            && ParameterSource.TryCreate(node) is { } source)
+            (ComputedSources ??= []).TryAdd(instruction, source);
     }
 
     /// <summary>
@@ -1303,8 +1380,8 @@ internal sealed partial class ShapeTokenWriter
 
             case ConditionalExpression conditional:
                 return WriteExpression(conditional.Test)
-                    && WriteExpression(conditional.IfTrue)
-                    && WriteExpression(conditional.IfFalse);
+                    && WriteCaseBranch(conditional.IfTrue)
+                    && WriteCaseBranch(conditional.IfFalse);
 
             case ConstantExpression constant:
                 // The raw recipe cannot own a mutable payload. The prepared IR compares a constant
@@ -1420,23 +1497,33 @@ internal sealed partial class ShapeTokenWriter
                     && WriteBindings(memberInit.Bindings);
 
             case MethodCallExpression call:
+                var computedCall = ComputedInstructionIndex;
                 ObserveValueNode(call);
                 CheckCallGates(call);
                 AddSymbolOrNull(call.Method);
                 var callWritten = WriteExpression(call.Object);
                 callWritten &= WriteArguments(call);
+                if (callWritten)
+                    RecordComputedSource(computedCall, call);
                 return callWritten;
 
             case NewArrayExpression newArray:
                 return WriteExpressionList(newArray.Expressions);
 
             case NewExpression @new:
+                var computedNew = ComputedInstructionIndex;
                 AddSymbolOrNull(@new.Constructor);
-                return WriteArguments(@new)
+                var newWritten = WriteArguments(@new)
                     && WriteMemberList(@new.Members);
+                if (newWritten)
+                    RecordComputedSource(computedNew, @new);
+                return newWritten;
 
             case ParameterExpression parameter:
                 var ordinal = _buildingAnalysis ? NavigationAliasOrdinal(parameter) : -1;
+                var lambdaParameterId = _buildingAnalysis ? FindActiveLambdaParameterId(parameter) : -1;
+                if (_buildingAnalysis && _packedKinds is { } packedKinds && lambdaParameterId >= 0)
+                    (LambdaReferences ??= [])[packedKinds.Count - 1] = lambdaParameterId;
                 if (ordinal >= 0)
                     Add(RawShapeTokenKind.NavigationParameter, parameter.Type, ordinal);
                 else
@@ -1449,7 +1536,7 @@ internal sealed partial class ShapeTokenWriter
             case SwitchExpression @switch:
                 AddSymbolOrNull(@switch.Comparison);
                 return WriteExpression(@switch.SwitchValue)
-                    && WriteExpression(@switch.DefaultBody)
+                    && WriteCaseBranch(@switch.DefaultBody)
                     && WriteSwitchCases(@switch.Cases);
 
             case TryExpression @try:
@@ -1565,11 +1652,13 @@ internal sealed partial class ShapeTokenWriter
     {
         // Structural probe only (_keyByReceiverType, raw materialize): avoid lambda.Parameters for a
         // one-parameter lambda. Tokens, reuse rejection and the parameter stack are unchanged.
+        var lambdaInstruction = _buildingAnalysis && _packedKinds is { } packedKinds ? packedKinds.Count - 1 : -1;
         var single = _keyByReceiverType && !_preparedStream && _packedKinds is null && _packedExpected is null
             && lambda.Body is not ParameterExpression ? LambdaParameterReader.Single(lambda) : null;
         var parameters = single is not null ? null : lambda.Parameters;
         var count = single is not null ? 1 : parameters!.Count;
         var start = _parameters.Count;
+        var lambdaParameterCount = 0;
         for (var i = 0; i < count; i++)
         {
             var parameter = single ?? parameters![i];
@@ -1582,6 +1671,8 @@ internal sealed partial class ShapeTokenWriter
             _parameters.Add(parameter);
         }
 
+        if (parameters is not null && lambdaInstruction >= 0)
+            lambdaParameterCount = BeginLambdaParameters(lambdaInstruction, parameters);
         try
         {
             AddCount(count);
@@ -1592,6 +1683,7 @@ internal sealed partial class ShapeTokenWriter
         }
         finally
         {
+            EndLambdaParameters(lambdaParameterCount);
             _parameters.RemoveRange(start, count);
         }
     }
@@ -1718,7 +1810,7 @@ internal sealed partial class ShapeTokenWriter
         for (var i = 0; i < cases.Count; i++)
         {
             var @case = cases[i];
-            if (!WriteExpression(@case.Body)
+            if (!WriteCaseBranch(@case.Body)
                 || !WriteExpressionList(@case.TestValues))
                 return false;
         }

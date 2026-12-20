@@ -141,7 +141,7 @@ internal static class TupleSqlTranslator
     // ITupleRenderer encodes positional access as RenderElement returning null (PostgreSQL/ClickHouse
     // return the field expression, MySQL/MariaDB/SQLite return null). Probing with a placeholder row keeps
     // the check side-effect-free and independent of any specific provider type.
-    private static bool IsFlatRowConstructor(ITupleRenderer tuple) => tuple.RenderElement("row", 1) is null;
+    internal static bool IsFlatRowConstructor(ITupleRenderer tuple) => tuple.RenderElement("row", 1) is null;
 
     private static bool IsFlatRowConstructorProvider(ISqlDialect dialect)
         => dialect.SupportsTupleFunctions && dialect.Tuple is { } tuple && IsFlatRowConstructor(tuple);
@@ -177,8 +177,11 @@ internal static class TupleSqlTranslator
             fields[i] = visitor.VisitToString(args[i]);
 
         visitor.NeedAliasForColumn = true;
-        visitor.Builder!.Append(tuple.RenderConstructor(fields));
+        visitor.Builder!.Append(RenderFields(tuple, fields));
     }
+
+    internal static string RenderFields(ITupleRenderer tuple, string[] fields)
+        => tuple.RenderConstructor(fields);
 
     /// <summary>
     /// Extracts the component arguments of an inline tuple constructor

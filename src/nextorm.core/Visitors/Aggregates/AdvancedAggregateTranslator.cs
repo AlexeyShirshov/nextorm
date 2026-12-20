@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -907,7 +908,11 @@ internal static class AdvancedAggregateTranslator
             throw new NotSupportedException(
                 $"The fraction for {functionName} on {provider} must be a constant or a captured scalar.");
 
-        var value = ReadFraction(fraction, functionName, provider);
+        ValidateFraction(ReadFraction(fraction, functionName, provider), functionName, provider);
+    }
+
+    internal static void ValidateFraction(double value, string functionName, string provider)
+    {
         if (!double.IsFinite(value) || value is < 0 or > 1)
             throw new ArgumentOutOfRangeException(
                 "fraction",
@@ -1016,6 +1021,17 @@ internal static class AdvancedAggregateTranslator
             "serialization) and has no typed CLR result; only the -Merge combinator yields the moving average, " +
             "and it requires an AggregateFunction-typed column the provider cannot read."
     };
+
+    /// <summary>
+    /// Recognises a refused <see cref="ClickHouseFunctions"/> aggregate member and returns the exact
+    /// refusal reason that must precede the dialect capability gate.
+    /// </summary>
+    internal static bool TryGetRefusal(MethodInfo method, out string refusal)
+    {
+        refusal = "";
+        return method.DeclaringType == typeof(ClickHouseFunctions)
+            && ClickHouseAggregateRefusals.TryGetValue(method.Name, out refusal!);
+    }
 
     /// <summary>The ClickHouse-only aggregate members translated by <see cref="TryTranslateClickHouseAggregate"/>.</summary>
     private static readonly HashSet<string> ClickHouseAggregateNames = new(StringComparer.Ordinal)

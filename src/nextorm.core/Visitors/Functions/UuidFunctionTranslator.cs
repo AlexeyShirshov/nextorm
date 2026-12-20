@@ -1,4 +1,5 @@
 ﻿using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -21,25 +22,28 @@ internal static class UuidFunctionTranslator
     /// <summary>Translates a UUID generator call; returns <c>false</c> when it is not one of them.</summary>
     internal static bool TryTranslate(BaseExpressionVisitor visitor, MethodCallExpression node)
     {
-        var name = node.Method.Name;
-
-        if (!Names.Contains(name))
+        if (!TryRender(visitor, node.Method, out var sql))
             return false;
-
-        var dialect = visitor.Dialect;
-
-        if (dialect.UuidGenerators is not { } uuidGenerators)
-            throw new NotSupportedException("The UUID generator functions are not supported by this provider.");
-
-        if (!uuidGenerators.Supports(name))
-            throw new NotSupportedException($"The {name} function is not supported by this provider.");
 
         if (!visitor.IsParamMode)
         {
             visitor.NeedAliasForColumn = true;
-            visitor.Builder!.Append(uuidGenerators.Render(name));
+            visitor.Builder!.Append(sql);
         }
+        return true;
+    }
 
+    internal static bool TryRender(BaseExpressionVisitor visitor, MethodInfo method, out string sql)
+    {
+        sql = "";
+        var name = method.Name;
+        if (!Names.Contains(name))
+            return false;
+        var generators = visitor.Dialect.UuidGenerators
+            ?? throw new NotSupportedException("The UUID generator functions are not supported by this provider.");
+        if (!generators.Supports(name))
+            throw new NotSupportedException($"The {name} function is not supported by this provider.");
+        sql = generators.Render(name);
         return true;
     }
 }

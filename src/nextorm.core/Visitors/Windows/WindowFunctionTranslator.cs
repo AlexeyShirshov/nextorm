@@ -353,10 +353,47 @@ internal static class WindowFunctionTranslator
             // WindowFunction<int>, but some providers return an unsigned 64-bit value (ClickHouse
             // returns UInt64) that the row reader cannot materialise into the declared int. The
             // dialect decides whether the rendered expression needs a narrowing cast.
-            AppendWrapped(visitor, windowStart, windowMark, visitor.Dialect.WrapIntegerWindowResult);
+            AppendWrapped(visitor, windowStart, windowMark, rendered => WrapIntegerResult(visitor, rendered));
         }
 
         return true;
+    }
+
+    internal static string WrapIntegerResult(BaseExpressionVisitor visitor, string rendered)
+        => visitor.Dialect.WrapIntegerWindowResult(rendered);
+
+    internal static string RenderDecodedWindow(BaseExpressionVisitor visitor, string functionName,
+        string? argument, Type resultType, string? partition, string? order, WindowFrame? frame,
+        string? namedWindow = null, string? nullTreatment = null, string? functionParameters = null,
+        string? orderedSetFraction = null)
+    {
+        var specification = new System.Text.StringBuilder();
+        if (partition is not null)
+            specification.Append(visitor.Kw("partition by ")).Append(partition);
+        if (order is not null)
+        {
+            if (specification.Length != 0)
+                specification.Append(' ');
+            specification.Append(visitor.Kw("order by ")).Append(order);
+        }
+        if (frame is not null)
+        {
+            if (specification.Length != 0)
+                specification.Append(' ');
+            specification.Append(WindowSql.RenderWindowFrame(frame, visitor.KeywordCase));
+        }
+        var opening = functionName == "count" ? visitor.Dialect.MakeCount(false, false)
+            : (functionName is "sum" or "avg" or "min" or "max" ? visitor.Dialect.MakeAggregate(functionName) : functionName)
+                + (functionParameters is null ? "(" : "(" + functionParameters + ")(");
+        var over = namedWindow is null ? visitor.Kw(" over (") + specification + ")" : visitor.Kw(" over ") + namedWindow;
+        var sql = orderedSetFraction is null
+            ? opening + argument + (nullTreatment is null ? ")" : visitor.Kw(nullTreatment)) + over
+            : opening + orderedSetFraction + visitor.Kw(") within group (order by ") + argument + ")" + over;
+        if (functionName == "avg" && argument is not null && visitor.Dialect.WrapsAverageResult)
+            sql = visitor.Dialect.MakeAverageResult(sql, argument, windowClause: over);
+        if (functionName == "count" && visitor.Dialect.WrapsCountResult)
+            return visitor.Dialect.WrapCount(sql, big: false);
+        return resultType == typeof(int) ? WrapIntegerResult(visitor, sql) : sql;
     }
 
     /// <summary>

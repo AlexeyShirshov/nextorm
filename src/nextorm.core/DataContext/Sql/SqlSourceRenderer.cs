@@ -1428,7 +1428,8 @@ internal static class SqlSourceRenderer
             return string.Empty;
 
         using var visitor = ctx.CreateColumnVisitor(entityType ?? typeof(object), 0, dontNeedAlias: false);
-        visitor.Visit(nodes.Operand);
+        if (!IrSqlCompiler.TryEmit(visitor, nodes.Operand, predicate: false))
+            visitor.Visit(nodes.Operand);
         var operand = visitor.ToString();
 
         var rendered = xmlFunctions.Render("nodes", operand, new[] { visitor.RenderStringLiteral(nodes.XPath) });
@@ -1528,7 +1529,8 @@ internal static class SqlSourceRenderer
     private static string RenderPivotColumn(in SqlBuildContext ctx, Type innerEntityType, Expression expression)
     {
         using var visitor = ctx.CreateColumnVisitor(innerEntityType, 0, dontNeedAlias: true);
-        visitor.Visit(expression);
+        if (!IrSqlCompiler.TryEmit(visitor, expression, predicate: false))
+            visitor.Visit(expression);
         return ctx.ParamMode ? string.Empty : visitor.ToString();
     }
 
@@ -1661,7 +1663,8 @@ internal static class SqlSourceRenderer
     internal static string MakeArrayJoin(in SqlBuildContext ctx, Type entityType, Expression expression)
     {
         using var visitor = ctx.CreateColumnVisitor(entityType, 0, dontNeedAlias: false);
-        visitor.Visit(expression);
+        if (!IrSqlCompiler.TryEmit(visitor, expression, predicate: false))
+            visitor.Visit(expression);
 
         if (ctx.ParamMode) return string.Empty;
 

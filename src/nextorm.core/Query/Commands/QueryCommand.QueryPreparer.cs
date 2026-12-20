@@ -1180,6 +1180,7 @@ public partial class QueryCommand
                                     ? members[idx] as PropertyInfo
                                     : null,
                                 Expression = arg,
+                                PhysicalColumnName = MemberTranslator.ResolvePhysicalColumnName(srcMetadata, arg),
                                 DurationUnit = durationUnit,
                                 DurationPrecision = durationPrecision,
                                 ProviderType = converter?.ProviderType,
@@ -1226,6 +1227,7 @@ public partial class QueryCommand
                             // scalar has no member name, so it carries a stable generated output name
                             // instead; a typed CTE declaration aliases it and the consumer references it.
                             PropertyName = (TypeFacts.UnwrapConvert(cmd._exp.Body) as MemberExpression)?.Member.Name,
+                            PhysicalColumnName = MemberTranslator.ResolvePhysicalColumnName(srcMetadata, cmd._exp.Body),
                             Expression = cmd._exp,
                             DurationUnit = scalarDurationUnit,
                             DurationPrecision = scalarDurationPrecision,
@@ -1266,6 +1268,7 @@ public partial class QueryCommand
                             {
                                 Index = idx,
                                 PropertyName = binding.Member.Name!,
+                                PhysicalColumnName = MemberTranslator.ResolvePhysicalColumnName(srcMetadata, binding.Expression),
                                 // The member is already resolved here; carry it for the materializer so it
                                 // binds the member-init slot through the column instead of re-resolving
                                 // it from the runtime-typed result type by name. Not PropertyInfo: a

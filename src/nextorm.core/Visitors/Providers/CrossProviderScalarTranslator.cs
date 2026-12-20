@@ -173,8 +173,11 @@ internal static class CrossProviderScalarTranslator
     /// value is refused instead of being emitted as a quoted literal or a parameter.
     /// </summary>
     private static string RenderNormalizationForm(Expression argument)
+        => RenderNormalizationForm(SqlLiteral.TryGetConstantString(argument, out var form) ? form : null);
+
+    internal static string RenderNormalizationForm(string? form)
     {
-        if (!SqlLiteral.TryGetConstantString(argument, out var form) || !UnicodeNormalizationForms.Contains(form))
+        if (form is null || !UnicodeNormalizationForms.Contains(form))
             throw new NotSupportedException(
                 "The normalize form must be a constant string among NFC, NFD, NFKC and NFKD: PostgreSQL takes the " +
                 "normalization form as a grammar keyword, not as a string value, so it cannot be a parameter or an expression.");

@@ -46,11 +46,16 @@ internal static class TextJsonSqlTranslator
     /// it with 1 and a value context casts it to <c>bit</c> (the only provider that opts into
     /// <see cref="ISqlDialect.SupportsTextJson"/> is SQL Server or MySQL/MariaDB).
     /// </summary>
-    private static void EmitIsJson(BaseExpressionVisitor visitor, IReadOnlyList<Expression> args)
+    internal static void RequireSupport(BaseExpressionVisitor visitor)
     {
         if (!visitor.Dialect.SupportsTextJson)
             throw new NotSupportedException(
                 "The text JSON functions (json_value/json_query/json_modify/isjson) are not supported by this provider.");
+    }
+
+    private static void EmitIsJson(BaseExpressionVisitor visitor, IReadOnlyList<Expression> args)
+    {
+        RequireSupport(visitor);
 
         if (visitor.IsParamMode)
         {
@@ -66,9 +71,7 @@ internal static class TextJsonSqlTranslator
 
     private static void EmitFunction(BaseExpressionVisitor visitor, string sqlName, IReadOnlyList<Expression> args)
     {
-        if (!visitor.Dialect.SupportsTextJson)
-            throw new NotSupportedException(
-                "The text JSON functions (json_value/json_query/json_modify/isjson) are not supported by this provider.");
+        RequireSupport(visitor);
 
         if (visitor.IsParamMode)
         {

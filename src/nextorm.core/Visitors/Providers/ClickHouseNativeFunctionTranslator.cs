@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Reflection;
 using System.Text;
 
 namespace NextORM.Core;
@@ -592,6 +593,17 @@ internal static class ClickHouseNativeFunctionTranslator
 
     /// <summary>Base name of the generated tuple lambda identifier of the <c>arrayZip</c> arms.</summary>
     private const string TupleIdentifierBase = "_t";
+
+    /// <summary>Exposes the declared deterministic refusal for a ClickHouse-native member.</summary>
+    internal static bool TryGetRefusal(MethodInfo method, out string refusal)
+    {
+        refusal = "";
+        if (method.DeclaringType != typeof(ClickHouseFunctions)
+            || !Refused.TryGetValue(method.Name, out var value))
+            return false;
+        refusal = value;
+        return true;
+    }
 
     /// <summary>Translates a ClickHouse-native call; returns <c>false</c> when it is not one of them.</summary>
     internal static bool TryTranslate(BaseExpressionVisitor visitor, MethodCallExpression node)
@@ -1198,8 +1210,11 @@ internal static class ClickHouseNativeFunctionTranslator
     /// declaration promises. The lowering expression itself is emitted unchanged.
     /// </summary>
     private static string CastMapResult(ISqlDialect dialect, MethodCallExpression node, string name, string lowered)
+        => CastMapResult(dialect, node.Method.ReturnType, name, lowered);
+
+    internal static string CastMapResult(ISqlDialect dialect, Type returnType, string name, string lowered)
     {
-        var element = node.Method.ReturnType.GetElementType()
+        var element = returnType.GetElementType()
             ?? throw new NotSupportedException($"The {name} result must be a one-dimensional array (T257).");
 
         if (name != nameof(ClickHouseFunctions.map_apply)
@@ -1209,7 +1224,7 @@ internal static class ClickHouseNativeFunctionTranslator
                 $"The {name} result element {element} must be a key/value tuple (T257).");
         }
 
-        return $"cast({lowered} as {MakeMapResultTypeName(dialect, node.Method.ReturnType, resultPosition: true)})";
+        return $"cast({lowered} as {MakeMapResultTypeName(dialect, returnType, resultPosition: true)})";
     }
 
     /// <summary>
@@ -1732,7 +1747,7 @@ internal static class ClickHouseNativeFunctionTranslator
     /// (<see cref="Nullable{T}"/>, arrays and tuples) are spelled here, while each scalar leaf is named
     /// by the provider's own <see cref="ISqlDialect.MakeTypeName"/> through the existing map-leaf gate.
     /// </summary>
-    private static string MakeDeclaredTypeName(ISqlDialect dialect, Type type)
+    internal static string MakeDeclaredTypeName(ISqlDialect dialect, Type type)
     {
         if (Nullable.GetUnderlyingType(type) is { } underlying)
             return $"Nullable({MakeDeclaredTypeName(dialect, underlying)})";
@@ -1752,7 +1767,7 @@ internal static class ClickHouseNativeFunctionTranslator
     /// and exist only inside the cast: they label the flattened output and never leak into the declared
     /// result, which is cast back to the flat CLR tuple.
     /// </summary>
-    private static string MakeNamedNestedTupleType(ISqlDialect dialect, Type type, ref int field)
+    internal static string MakeNamedNestedTupleType(ISqlDialect dialect, Type type, ref int field)
     {
         if (Nullable.GetUnderlyingType(type) is { } underlying)
             return $"Nullable({MakeNamedNestedTupleType(dialect, underlying, ref field)})";

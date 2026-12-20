@@ -93,7 +93,7 @@ internal static class StringFormatTranslator
             }
 
             var value = values[ResolveIndex(part, values.Count)];
-            var rendered = RenderValue(visitor, Unwrap(value), part.Specifier);
+            var rendered = RenderTypedValue(visitor, visitor.VisitToString(Unwrap(value)), Unwrap(value).Type, part.Specifier);
 
             if (part.Alignment != 0)
                 rendered = ApplyAlignment(visitor, rendered, part.Alignment);
@@ -109,7 +109,7 @@ internal static class StringFormatTranslator
             visitor.Builder!.Append('(').Append(visitor.Dialect.MakeConcat(pieces)).Append(')');
     }
 
-    private static int ResolveIndex(in FormatPart part, int count)
+    internal static int ResolveIndex(in FormatPart part, int count)
     {
         if (part.ArgumentIndex < 0 || part.ArgumentIndex >= count)
             throw new NotSupportedException($"string.Format references argument {part.ArgumentIndex}, which is out of range.");
@@ -121,12 +121,49 @@ internal static class StringFormatTranslator
     /// Renders one formatted value. With no specifier the value is emitted as-is; with a numeric or
     /// date/time specifier the provider's native formatting function is used.
     /// </summary>
+    internal static string RenderDecodedFormat(BaseExpressionVisitor visitor, string format,
+        string[] renderedValues, Type[] valueTypes)
+    {
+        var parts = CompositeFormat.Parse(format);
+        var pieces = new List<string>(parts.Count);
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var part = parts[i];
+            if (part.Literal is not null)
+            {
+                pieces.Add(visitor.RenderStringLiteral(part.Literal));
+                continue;
+            }
+            var index = ResolveIndex(part, renderedValues.Length);
+            pieces.Add(RenderDecodedPart(visitor, renderedValues[index], valueTypes[index], part));
+        }
+        return ComposeDecodedPieces(visitor, pieces);
+    }
+
+    internal static string RenderDecodedPart(BaseExpressionVisitor visitor, string renderedValue,
+        Type valueType, in FormatPart part)
+    {
+        var rendered = RenderTypedValue(visitor, renderedValue, valueType, part.Specifier);
+        return part.Alignment != 0 ? ApplyAlignment(visitor, rendered, part.Alignment) : rendered;
+    }
+
+    internal static string ComposeDecodedPieces(BaseExpressionVisitor visitor, IReadOnlyList<string> pieces)
+        => pieces.Count switch
+        {
+            0 => visitor.Dialect.EmptyString,
+            1 => pieces[0],
+            _ => "(" + visitor.Dialect.MakeConcat(pieces) + ")",
+        };
+
     private static string RenderValue(BaseExpressionVisitor visitor, Expression value, string? specifier)
+        => RenderTypedValue(visitor, visitor.VisitToString(value), value.Type, specifier);
+
+    private static string RenderTypedValue(BaseExpressionVisitor visitor, string value, Type valueType, string? specifier)
     {
         if (string.IsNullOrEmpty(specifier))
-            return visitor.VisitToString(value);
+            return value;
 
-        var target = Nullable.GetUnderlyingType(value.Type) ?? value.Type;
+        var target = Nullable.GetUnderlyingType(valueType) ?? valueType;
 
         if (IsNumeric(target))
         {
@@ -136,7 +173,7 @@ internal static class StringFormatTranslator
             if (!formats.SupportsNumber(specifierLetter))
                 throw new NotSupportedException($"The numeric format specifier '{specifierLetter}' is not supported by this provider.");
 
-            return formats.RenderNumber(visitor.VisitToString(value), specifierLetter, precision);
+            return formats.RenderNumber(value, specifierLetter, precision);
         }
 
         if (target == typeof(DateTime) || target == typeof(DateTimeOffset))
@@ -146,7 +183,7 @@ internal static class StringFormatTranslator
             if (!formats.SupportsDateFormat(specifier))
                 throw new NotSupportedException($"The date/time format string '{specifier}' is not supported by this provider; only the tokens yyyy yy MM dd HH mm ss with the separators - / . : and space are portable.");
 
-            return formats.RenderDate(visitor.VisitToString(value), specifier);
+            return formats.RenderDate(value, specifier);
         }
 
         throw new NotSupportedException($"A format specifier is not supported for type {target.Name}.");

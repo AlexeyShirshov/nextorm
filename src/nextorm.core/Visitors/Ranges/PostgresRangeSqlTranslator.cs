@@ -93,7 +93,7 @@ internal static class PostgresRangeSqlTranslator
         visitor.Builder!.Append("'empty'::").Append(visitor.Dialect.MakeTypeName(rangeType));
     }
 
-    private static void RequireRanges(BaseExpressionVisitor visitor)
+    internal static void RequireRanges(BaseExpressionVisitor visitor)
     {
         if (!visitor.Dialect.SupportsRanges)
             throw new NotSupportedException(

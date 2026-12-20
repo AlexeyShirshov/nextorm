@@ -612,15 +612,20 @@ internal static class InValues
         internal readonly Type? ElementType;
         /// <summary>Whether the value list is tuple-valued (metadata only, known before evaluation).</summary>
         internal readonly bool IsTuple;
+        internal readonly int InstructionIndex;
 
-        internal ValueSite(bool isLookup, Expression? node, Expression collection, Type? elementType, bool isTuple)
+        internal ValueSite(bool isLookup, Expression? node, Expression collection, Type? elementType, bool isTuple,
+            int instructionIndex = -1)
         {
             IsLookup = isLookup;
             Node = node;
             Collection = collection;
             ElementType = elementType;
             IsTuple = isTuple;
+            InstructionIndex = instructionIndex;
         }
+
+        internal ValueSite AtInstruction(int index) => new(IsLookup, Node, Collection, ElementType, IsTuple, index);
     }
 
     /// <summary>
@@ -710,13 +715,13 @@ internal static class InValues
         /// the normalised node via <see cref="Complete"/>; a slot that is never completed (an
         /// unsupported subtree) keeps its tentative description and its position.
         /// </summary>
-        internal int Reserve(Expression node)
+        internal int Reserve(Expression node, int instructionIndex = -1)
         {
             if (!TryDescribe(node, out var site))
                 return -1;
 
             var slots = _slots ??= new List<Slot>(4);
-            slots.Add(new Slot { Source = node, Site = site });
+            slots.Add(new Slot { Source = node, Site = site.AtInstruction(instructionIndex) });
             return slots.Count - 1;
         }
 
@@ -738,7 +743,7 @@ internal static class InValues
                 return;
 
             entry.Source = normalizedNode;
-            entry.Site = TryDescribe(normalizedNode, out var site) ? site : default;
+            entry.Site = TryDescribe(normalizedNode, out var site) ? site.AtInstruction(entry.Site.InstructionIndex) : default;
             slots[slot] = entry;
         }
 

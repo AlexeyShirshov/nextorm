@@ -63,13 +63,7 @@ internal static class InValuesTranslator
             partition = InValues.EvaluatePartition(valuesExp, visitor.QueryProvider);
         }
 
-        var nonNull = partition.NonNull;
-        var hasNull = partition.HasNull;
-        var nullableAware = !elementType.IsValueType || Nullable.GetUnderlyingType(elementType) is not null;
         var converter = MemberTranslator.ResolveConverter(visitor, columnExp)?.Converter;
-        var arrayElementType = converter?.ProviderType ?? Nullable.GetUnderlyingType(elementType) ?? elementType;
-        useArray = (useArray || negated) && nonNull.Count > 0 && visitor.Dialect is SqlDialectBase dialect
-            && dialect.SupportsMembershipArray(Nullable.GetUnderlyingType(arrayElementType) ?? arrayElementType);
 
         // An inline list (new[] { ... } of constants) is part of the expression shape, so its values
         // are fixed for a cached plan and do not have to be re-extracted on every execution. A captured
@@ -79,6 +73,26 @@ internal static class InValuesTranslator
         // A static/constant collection or a computed list still has a closure-free source: the hit
         // binder re-evaluates it and expands the current elements into the same positions.
         var computed = !stableValues && source is null ? ParameterSource.TryCreate(valuesExp) : null;
+        RenderScalar(visitor, columnExp, null, elementType, partition, converter, stableValues, source, computed,
+            global, negated, useArray);
+    }
+
+    internal static void RenderPreparedScalar(BaseExpressionVisitor visitor, string column, Type elementType,
+        InValuesPartition partition, ShapeCapture? source, ParameterSource? computed, bool negated, bool useArray,
+        bool global = false)
+        => RenderScalar(visitor, null, column, elementType, partition, null, false, source, computed,
+            global, negated, useArray);
+
+    private static void RenderScalar(BaseExpressionVisitor visitor, Expression? columnExp, string? preparedColumn,
+        Type elementType, InValuesPartition partition, IPropertyValueConverter? converter, bool stableValues,
+        ShapeCapture? source, ParameterSource? computed, bool global, bool negated, bool useArray)
+    {
+        var nonNull = partition.NonNull;
+        var hasNull = partition.HasNull;
+        var nullableAware = !elementType.IsValueType || Nullable.GetUnderlyingType(elementType) is not null;
+        var arrayElementType = converter?.ProviderType ?? Nullable.GetUnderlyingType(elementType) ?? elementType;
+        useArray = (useArray || negated) && nonNull.Count > 0 && visitor.Dialect is SqlDialectBase dialect
+            && dialect.SupportsMembershipArray(Nullable.GetUnderlyingType(arrayElementType) ?? arrayElementType);
 
         // A shape-stable inline list normally binds from fixed slots (its provider values are immutable
         // seeds). A converter can produce a reference value (a blob) that must not be shared between
@@ -139,7 +153,7 @@ internal static class InValuesTranslator
             return;
         }
 
-        var column = visitor.VisitToString(columnExp);
+        var column = preparedColumn ?? visitor.VisitToString(columnExp!);
         if (negated)
             visitor.NeedAliasForColumn = true;
 
@@ -294,9 +308,31 @@ internal static class InValuesTranslator
         }
 
         var lhs = new string[arity];
+        var lhsTypes = new Type[arity];
         for (var i = 0; i < arity; i++)
+        {
             lhs[i] = visitor.VisitToString(components[i]);
+            lhsTypes[i] = components[i].Type;
+        }
 
+        RenderTupleRows(visitor, tupleRenderer, tuplePartition, lhs, lhsTypes, converters, stableValues,
+            binding, normalizations, global, negated);
+    }
+
+    internal static void RenderPreparedTuple(BaseExpressionVisitor visitor, ITupleRenderer renderer,
+        InValuesTuplePartition partition, string[] lhs, Type[] lhsTypes, Type elementType,
+        ShapeCapture? capture, ParameterSource? computed, bool negated, bool global = false)
+        => RenderTupleRows(visitor, renderer, partition, lhs, lhsTypes,
+            new IPropertyValueConverter?[lhs.Length], false,
+            capture is not null ? ValueListBinding.ForTuple(capture, lhs.Length, elementType)
+                : computed is not null ? ValueListBinding.ForTupleSource(computed, lhs.Length, elementType) : null,
+            new ParameterNormalization?[lhs.Length], global, negated);
+
+    private static void RenderTupleRows(BaseExpressionVisitor visitor, ITupleRenderer tupleRenderer,
+        InValuesTuplePartition tuplePartition, string[] lhs, Type[] lhsTypes, IPropertyValueConverter?[] converters,
+        bool stableValues, ValueListBinding? binding, ParameterNormalization?[] normalizations, bool global, bool negated)
+    {
+        var arity = tuplePartition.Arity;
         if (negated)
             visitor.NeedAliasForColumn = true;
 
@@ -325,7 +361,7 @@ internal static class InValuesTranslator
             List<string>? guards = null;
             for (var i = 0; i < arity; i++)
             {
-                if (IsNullableComponent(components[i].Type))
+                if (IsNullableComponent(lhsTypes[i]))
                     (guards ??= []).Add(lhs[i] + visitor.Kw(negated ? " is null" : " is not null"));
             }
 

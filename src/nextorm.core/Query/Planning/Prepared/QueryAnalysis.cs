@@ -131,6 +131,23 @@ internal sealed class QueryAnalysis
     internal object?[] Handles { get; }
     internal MemberExpression[] SlotSources { get; }
     private readonly ShapeTokenWriter.ExpressionRoot[] _expressions;
+    private readonly Dictionary<int, ParameterSource>? _computedSources;
+    internal Dictionary<int, int[]> ComputedBindingSlots { get; } = [];
+    private readonly Dictionary<int, ParameterSource>? _convertedBranchSources;
+    private readonly Dictionary<int, LambdaParameterInfo[]>? _lambdaDeclarations;
+    private readonly Dictionary<int, int>? _lambdaReferences;
+
+    internal ParameterSource? FindComputedSource(int instruction)
+        => _computedSources?.GetValueOrDefault(instruction);
+
+    internal ParameterSource? FindConvertedBranchSource(int instruction)
+        => _convertedBranchSources?.GetValueOrDefault(instruction);
+
+    internal LambdaParameterInfo[]? FindLambdaParameters(int instruction)
+        => _lambdaDeclarations?.GetValueOrDefault(instruction);
+
+    internal int? FindLambdaParameterId(int instruction)
+        => _lambdaReferences is { } references && references.TryGetValue(instruction, out var id) ? id : null;
     // Every command reachable from this one through command-graph edges (source/join subqueries and
     // projection shapes, the set-operation operand, CTE bodies and registered referenced queries),
     // paired with the analysis that command's slot held when this analysis folded its stream in.
@@ -237,6 +254,12 @@ internal sealed class QueryAnalysis
         BodySlots = writer.CaptureCount;
         if (complete && (writer.ScanFlags & RawScanFlags.OpaqueExtension) == 0)
         {
+            // ToPacked resets the writer for the next stream. Keep this table
+            // with Body, not with the subsequent CTE-inclusive shape.
+            _computedSources = writer.ComputedSources;
+            _convertedBranchSources = writer.ConvertedBranchSources;
+            _lambdaDeclarations = writer.LambdaDeclarations;
+            _lambdaReferences = writer.LambdaReferences;
             // The complete instruction stream is still in borrowed storage. Packing it is the
             // last step of IR emission: hash, captures, handles and slots are completed from the
             // same writer before the analysis becomes ready. No plan search may run here.
@@ -251,6 +274,8 @@ internal sealed class QueryAnalysis
                     Shape = writer.ToPacked();
             }
         }
+        command.Prep?.WhereValueRuntime?.BindLookupProgram(Body);
+        command.Prep?.PreWhereValueRuntime?.BindLookupProgram(Body);
         // Captured after the options and CTE emission above, so folded children and the
         // targeted missing-clause observations are included. An incomplete emission (no
         // shape: an aborted walk, an opaque extension, or a failed CTE write) is marked
@@ -260,11 +285,100 @@ internal sealed class QueryAnalysis
         HasScalarInValuesInKeyedPredicate = writer.HasScalarInValuesInKeyedPredicate;
         Captures = writer.TakeCaptures(0) ?? [];
         _expressions = writer.Roots?.ToArray() ?? [];
+        BuildComputedBindingSlots();
         SlotSources = writer.SlotSources.ToArray();
         Handles = writer.HandleCount == 0 ? [] : new object?[writer.HandleCount];
         writer.CopyHandlesTo(Handles);
         if (writer.Children is { Count: > 0 } children)
             _children = children.ToArray();
+    }
+
+    private void BuildComputedBindingSlots()
+    {
+        if (_expressions.Length == 0 || Body is null || _computedSources is null)
+            return;
+        foreach (var root in _expressions)
+        {
+            var cursor = root.Start;
+            var token = cursor.Next(Body);
+            if (token.Kind == RawShapeTokenKind.Node && token.Bits == (int)ExpressionType.Lambda)
+            {
+                if (cursor.Next(Body) is not { Kind: RawShapeTokenKind.Count } count)
+                    continue;
+                for (var i = 0; i < count.Bits; i++)
+                    cursor.Next(Body);
+                token = cursor.Next(Body);
+            }
+            var end = cursor;
+            // The decoder consumes one subtree; skip to the next root boundary.
+            if (!IrOperationDecoder.TryDecode(Body, ref end, Captures, out var operations))
+                continue;
+            foreach (var operation in operations)
+            {
+                var instruction = operation.InstructionIndex;
+                if (!_computedSources.TryGetValue(instruction, out var source))
+                    continue;
+                var bindingSlots = new int[source.Slots.Length];
+                var found = true;
+                for (var i = 0; i < source.Slots.Length; i++)
+                {
+                    var slot = source.Slots[i];
+                    var match = -1;
+                    for (var c = 0; c < Captures.Length; c++)
+                    {
+                        if (Captures[c].ClosureType != slot.ClosureType || Captures[c].Path.Length != slot.Path.Length)
+                            continue;
+                        if (Captures[c].Path.Where((member, index) => !ReferenceEquals(member, slot.Path[index])).Any())
+                            continue;
+                        match = c;
+                        break;
+                    }
+                    if (match < 0) { found = false; break; }
+                    bindingSlots[i] = match;
+                }
+                if (found)
+                    ComputedBindingSlots[instruction] = bindingSlots;
+            }
+            // Root cursors are unique and this table may contain several roots in
+            // the same program; the decoder cursor is already at that root's end.
+        }
+    }
+
+    internal static bool IsComputedBindingCandidate(Expression value)
+    {
+        if (value is NewExpression)
+            return value.Type == typeof(DateTime) || value.Type == typeof(DateTimeOffset) || value.Type == typeof(TimeSpan);
+        if (value is not MethodCallExpression call || call.Method.DeclaringType is not { } owner
+            || owner.Assembly == typeof(CommonFunctions).Assembly)
+            return false;
+
+        // A captured string.Join is folded by the legacy visitor only when the
+        // entire call is row-independent. ParameterSource.TryCreate below proves that.
+        var capturedStringFold = owner == typeof(string) && call.Object is null
+            && call.Method.Name is nameof(string.Join) or nameof(string.Concat);
+        var attributed = ScalarFunctionTranslator.ResolveSqlFunctionAttribute(call.Method);
+        var spatial = ScalarFunctionTranslator.ResolveSpatialMethod(call.Method);
+        var capturedStringCall = call.Type == typeof(string)
+            && owner.Assembly != typeof(CommonFunctions).Assembly
+            && attributed is null && spatial is null;
+        if (call.Type == typeof(string) && !capturedStringFold && !capturedStringCall)
+            return false;
+
+        if (call.Object is { Type: var receiver }
+            && (typeof(QueryCommand).IsAssignableFrom(receiver) || typeof(System.Collections.IEnumerable).IsAssignableFrom(receiver)
+                || receiver == typeof(TableAlias) || receiver == typeof(TableColumn)
+                || (receiver.IsGenericType && receiver.GetGenericTypeDefinition() == typeof(WindowFunction<>))
+                || call.Method.Name == nameof(ToString)))
+            return false;
+
+        // Exclude translator families before the legacy folded-value branch.
+        // The source rewriter independently rejects row-dependent calls.
+        return capturedStringFold || (owner != typeof(Math) && owner != typeof(Convert) && owner != typeof(string)
+            && owner != typeof(DateTime) && owner != typeof(DateTimeOffset)
+            && owner != typeof(System.Text.RegularExpressions.Regex) && owner != typeof(Tuple)
+            && owner != typeof(Enumerable) && call.Method.Name is not ("Contains" or "get_Item")
+            && attributed is null
+            && spatial is null);
     }
 
     internal bool IsCurrent(QueryCommand command) =>

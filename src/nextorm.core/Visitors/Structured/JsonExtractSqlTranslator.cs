@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -49,13 +50,24 @@ internal static class JsonExtractSqlTranslator
     /// Translates a string-JSON extractor call. Returns <c>false</c> when the call is not part of this
     /// surface.
     /// </summary>
+    /// <summary>
+    /// Recognises a refused <see cref="ClickHouseFunctions"/> JSON member and returns the exact
+    /// refusal reason that must precede the dialect capability gate.
+    /// </summary>
+    internal static bool TryGetRefusal(MethodInfo method, out string refusal)
+    {
+        refusal = "";
+        return method.DeclaringType == typeof(ClickHouseFunctions)
+            && Refused.TryGetValue(method.Name, out refusal!);
+    }
+
     internal static bool TryTranslate(BaseExpressionVisitor visitor, MethodCallExpression node)
     {
+        if (TryGetRefusal(node.Method, out var refusal))
+            throw new NotSupportedException(refusal);
+
         if (node.Method.DeclaringType != typeof(ClickHouseFunctions))
             return false;
-
-        if (Refused.TryGetValue(node.Method.Name, out var refusal))
-            throw new NotSupportedException(refusal);
 
         switch (node.Method.Name)
         {
@@ -183,7 +195,7 @@ internal static class JsonExtractSqlTranslator
     /// <see cref="ISqlDialect.SupportsJsonExtract"/>. <paramref name="jsonPath"/> and
     /// <paramref name="nativeJson"/> only select the failure message.
     /// </summary>
-    private static void EmitFunction(BaseExpressionVisitor visitor, MethodCallExpression node, string name, bool jsonPath = false, bool nativeJson = false, Type? valueType = null)
+    internal static void RequireSupport(BaseExpressionVisitor visitor, bool jsonPath = false, bool nativeJson = false)
     {
         if (!visitor.Dialect.SupportsJsonExtract)
             throw new NotSupportedException(nativeJson
@@ -191,6 +203,11 @@ internal static class JsonExtractSqlTranslator
                 : jsonPath
                     ? "The JSONPath functions (json_value/json_query/json_exists) are not supported by this provider."
                     : "The JSONExtract* JSON-as-text functions are not supported by this provider.");
+    }
+
+    private static void EmitFunction(BaseExpressionVisitor visitor, MethodCallExpression node, string name, bool jsonPath = false, bool nativeJson = false, Type? valueType = null)
+    {
+        RequireSupport(visitor, jsonPath, nativeJson);
 
         var args = node.Arguments;
 

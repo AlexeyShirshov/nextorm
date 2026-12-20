@@ -1,4 +1,5 @@
 ﻿using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -66,26 +67,39 @@ internal static class SessionInfoFunctionTranslator
     /// <summary>Translates a session/identity call; returns <c>false</c> when it is not one of them.</summary>
     internal static bool TryTranslate(BaseExpressionVisitor visitor, MethodCallExpression node)
     {
-        var declaring = node.Method.DeclaringType;
+        if (!TryRender(visitor, node.Method, out var sql))
+            return false;
+        if (!visitor.IsParamMode)
+        {
+            visitor.NeedAliasForColumn = true;
+            visitor.Builder!.Append(sql);
+        }
+        return true;
+    }
+
+    internal static bool TryRender(BaseExpressionVisitor visitor, MethodInfo method, out string sql)
+    {
+        sql = "";
+        var declaring = method.DeclaringType;
         string? key;
 
         if (declaring == typeof(CommonFunctions))
         {
-            if (!LegacyCommonKeys.TryGetValue(node.Method.Name, out key)
-                && !IdentityCommonKeys.TryGetValue(node.Method.Name, out key))
+            if (!LegacyCommonKeys.TryGetValue(method.Name, out key)
+                && !IdentityCommonKeys.TryGetValue(method.Name, out key))
                 return false;
         }
         else if (declaring == typeof(SqlServerFunctions))
         {
-            if (!SqlServerKeys.TryGetValue(node.Method.Name, out key))
+            if (!SqlServerKeys.TryGetValue(method.Name, out key))
                 return false;
 
             if (visitor.Dialect.SqlServerFunctions is not { SupportsSessionIdentity: true })
-                throw new NotSupportedException($"The {node.Method.Name} function is not supported by this provider.");
+                throw new NotSupportedException($"The {method.Name} function is not supported by this provider.");
         }
         else if (declaring == typeof(ClickHouseFunctions))
         {
-            if (!ClickHouseKeys.TryGetValue(node.Method.Name, out key))
+            if (!ClickHouseKeys.TryGetValue(method.Name, out key))
                 return false;
         }
         else
@@ -99,14 +113,8 @@ internal static class SessionInfoFunctionTranslator
             throw new NotSupportedException("The session information functions are not supported by this provider.");
 
         if (!sessionInfo.Supports(key))
-            throw new NotSupportedException($"The {node.Method.Name} function is not supported by this provider.");
-
-        if (!visitor.IsParamMode)
-        {
-            visitor.NeedAliasForColumn = true;
-            visitor.Builder!.Append(sessionInfo.Render(key));
-        }
-
+            throw new NotSupportedException($"The {method.Name} function is not supported by this provider.");
+        sql = sessionInfo.Render(key);
         return true;
     }
 

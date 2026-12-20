@@ -40,11 +40,7 @@ internal static class DictionaryLookupTranslator
         // The hit binder re-reads the current collection and rebuilds the key/value pairs: a captured
         // member chain from its slot, a static/constant collection or a computed expression from its
         // closure-free source.
-        var binding = ValueListBinding.TryCreateCapture(collectionExp) is { } source
-            ? ValueListBinding.ForLookup(source)
-            : ParameterSource.TryCreate(collectionExp) is { } computed
-                ? ValueListBinding.ForLookupSource(computed)
-                : null;
+        var binding = DescribeBinding(collectionExp);
 
         // The key may itself reference captured locals (dict[column + bias]); collecting them in both
         // passes, before the key/value parameters, keeps a cached plan's parameter order identical.
@@ -56,15 +52,24 @@ internal static class DictionaryLookupTranslator
         else
         {
             var key = visitor.VisitToString(keyExp);
-            visitor.Builder!.Append(visitor.Dialect.MakeCase(
-                BuildCase(visitor, key, entries, binding),
-                TypeFacts.IsBoolean(node.Type),
-                visitor.IsPredicateContext,
-                visitor.KeywordCase));
+            EmitPreparedLookup(visitor, key, node.Type, entries, binding);
         }
 
         return true;
     }
+
+    internal static void EmitPreparedLookup(BaseExpressionVisitor visitor, string key, Type resultType,
+        List<LookupEntry> entries, ValueListBinding? binding)
+        => visitor.Builder!.Append(visitor.Dialect.MakeCase(
+            BuildCase(visitor, key, entries, binding), TypeFacts.IsBoolean(resultType),
+            visitor.IsPredicateContext, visitor.KeywordCase));
+
+    internal static ValueListBinding? DescribeBinding(Expression collection)
+        => ValueListBinding.TryCreateCapture(collection) is { } source
+            ? ValueListBinding.ForLookup(source)
+            : ParameterSource.TryCreate(collection) is { } computed
+                ? ValueListBinding.ForLookupSource(computed)
+                : null;
 
     /// <summary>
     /// Returns the entries to render, preferring the ones evaluated while preparing the condition (so

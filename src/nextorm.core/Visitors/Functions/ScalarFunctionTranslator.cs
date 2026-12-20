@@ -70,8 +70,7 @@ internal static class ScalarFunctionTranslator
         if (!node.Method.IsStatic || node.Arguments.Count != 2)
             return false;
 
-        var spatial = _spatialMethods.GetOrAdd(node.Method,
-            static method => method.GetCustomAttribute<SqlServerSpatialMethodAttribute>());
+        var spatial = ResolveSpatialMethod(node.Method);
         if (spatial is null)
             return false;
 
@@ -88,9 +87,15 @@ internal static class ScalarFunctionTranslator
         visitor.NeedAliasForColumn = true;
         var receiver = visitor.VisitToString(node.Arguments[0]);
         var operand = visitor.VisitToString(node.Arguments[1]);
-        visitor.Builder!.Append(receiver).Append('.').Append(spatial.Name).Append('(').Append(operand).Append(')');
+        visitor.Builder!.Append(RenderSpatialMethod(spatial, receiver, operand));
         return true;
     }
+
+    internal static SqlServerSpatialMethodAttribute? ResolveSpatialMethod(MethodInfo method)
+        => _spatialMethods.GetOrAdd(method, static m => m.GetCustomAttribute<SqlServerSpatialMethodAttribute>());
+
+    internal static string RenderSpatialMethod(SqlServerSpatialMethodAttribute method, string receiver, string operand)
+        => $"{receiver}.{method.Name}({operand})";
 
     /// <summary>
     /// Translates a call to a method annotated with <see cref="SqlFunctionAttribute"/> into
@@ -118,10 +123,8 @@ internal static class ScalarFunctionTranslator
             return true;
         }
 
-        var name = string.IsNullOrEmpty(attribute.Name) ? node.Method.Name : attribute.Name;
-
         visitor.NeedAliasForColumn = true;
-        visitor.Builder!.Append(visitor.Dialect.MakeFunction(name, attribute.Schema)).Append('(');
+        BeginAttributedCall(visitor, node.Method, attribute);
 
         var first = true;
 
@@ -141,6 +144,16 @@ internal static class ScalarFunctionTranslator
         visitor.Builder!.Append(')');
         return true;
     }
+
+    internal static void BeginAttributedCall(BaseExpressionVisitor visitor, MethodInfo method, SqlFunctionAttribute attribute)
+    {
+        var name = string.IsNullOrEmpty(attribute.Name) ? method.Name : attribute.Name;
+        visitor.Builder!.Append(visitor.Dialect.MakeFunction(name, attribute.Schema)).Append('(');
+    }
+
+    internal static bool CanDispatchDecodedAttribute(MethodInfo method)
+        => method.IsStatic && method.DeclaringType != typeof(CommonFunctions)
+            && ResolveSpatialMethod(method) is null;
 
     /// <summary>
     /// Translates <c>SqlFunctions.Sql.collate(value, collation)</c> into <c>value COLLATE collation</c>.
@@ -222,8 +235,11 @@ internal static class ScalarFunctionTranslator
         for (var (i, cnt) = (0, args.Count); i < cnt; i++)
             parts[i] = visitor.VisitToString(args[i]);
 
-        visitor.Builder!.Append('(').Append(visitor.Dialect.MakeConcat(parts)).Append(')');
+        visitor.Builder!.Append(RenderConcat(visitor, parts));
     }
+
+    internal static string RenderConcat(BaseExpressionVisitor visitor, string[] parts)
+        => "(" + visitor.Dialect.MakeConcat(parts) + ")";
 }
 
 [AttributeUsage(AttributeTargets.Method)]

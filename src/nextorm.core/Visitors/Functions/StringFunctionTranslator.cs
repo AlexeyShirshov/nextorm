@@ -33,21 +33,19 @@ internal static class StringFunctionTranslator
                 // CultureInfo argument is rejected below.
                 case nameof(string.ToUpper) when node.Arguments.Count == 0:
                 case nameof(string.ToUpperInvariant) when node.Arguments.Count == 0:
-                    return EmitStringFunction(visitor, node.Object, v => visitor.Dialect.MakeUpper(v));
+                    return EmitStringFunction(visitor, node.Object, v => RenderSimpleInstance(visitor, methodName, v, null, null));
                 case nameof(string.ToLower) when node.Arguments.Count == 0:
                 case nameof(string.ToLowerInvariant) when node.Arguments.Count == 0:
-                    return EmitStringFunction(visitor, node.Object, v => visitor.Dialect.MakeLower(v));
+                    return EmitStringFunction(visitor, node.Object, v => RenderSimpleInstance(visitor, methodName, v, null, null));
                 case nameof(string.ToUpper):
                 case nameof(string.ToLower):
                     return TryTranslateCultureCase(visitor, node);
                 // Trim/TrimStart/TrimEnd also have a (char)/params char[] overload that is not a
                 // whitespace trim, so only the parameterless form is translated.
                 case nameof(string.Trim) when node.Arguments.Count == 0:
-                    return EmitStringFunction(visitor, node.Object, v => visitor.Dialect.MakeTrim(v, StringTrimKind.Both));
                 case nameof(string.TrimStart) when node.Arguments.Count == 0:
-                    return EmitStringFunction(visitor, node.Object, v => visitor.Dialect.MakeTrim(v, StringTrimKind.Start));
                 case nameof(string.TrimEnd) when node.Arguments.Count == 0:
-                    return EmitStringFunction(visitor, node.Object, v => visitor.Dialect.MakeTrim(v, StringTrimKind.End));
+                    return EmitStringFunction(visitor, node.Object, v => RenderSimpleInstance(visitor, methodName, v, null, null));
                 case nameof(string.Trim):
                 case nameof(string.TrimStart):
                 case nameof(string.TrimEnd):
@@ -98,6 +96,21 @@ internal static class StringFunctionTranslator
 
         return false;
     }
+
+    internal static string RenderSimpleInstance(BaseExpressionVisitor visitor, string method,
+        string receiver, string? first, string? second) => method switch
+    {
+        nameof(string.ToUpper) or nameof(string.ToUpperInvariant) => visitor.Dialect.MakeUpper(receiver),
+        nameof(string.ToLower) or nameof(string.ToLowerInvariant) => visitor.Dialect.MakeLower(receiver),
+        nameof(string.Trim) => visitor.Dialect.MakeTrim(receiver, StringTrimKind.Both),
+        nameof(string.TrimStart) => visitor.Dialect.MakeTrim(receiver, StringTrimKind.Start),
+        nameof(string.TrimEnd) => visitor.Dialect.MakeTrim(receiver, StringTrimKind.End),
+        nameof(string.Substring) => visitor.Dialect.MakeSubstring(receiver, first!, second),
+        nameof(string.Replace) => visitor.Dialect.MakeReplace(receiver, first!, second!),
+        nameof(string.Remove) => visitor.Dialect.MakeStuff(receiver, first!, second, visitor.Dialect.EmptyString),
+        nameof(string.Insert) => visitor.Dialect.MakeStuff(receiver, first!, "0", second!),
+        _ => throw new InvalidOperationException("Unresolved string operation."),
+    };
 
     /// <summary>
     /// Translates <c>string.Join(separator, string[])</c> to the provider's array-to-string
@@ -205,9 +218,8 @@ internal static class StringFunctionTranslator
         }
 
         visitor.NeedAliasForColumn = true;
-        var leftSql = visitor.Dialect.MakeOrdinal(visitor.VisitToStringSuppressingColumnCollation(left), ignoreCase);
-        var rightSql = visitor.Dialect.MakeOrdinal(visitor.VisitToStringSuppressingColumnCollation(right), ignoreCase);
-        visitor.Builder!.Append(visitor.Dialect.MakeBooleanPredicate($"({leftSql} = {rightSql})", visitor.IsPredicateContext));
+        visitor.Builder!.Append(RenderOrdinalComparison(visitor, visitor.VisitToStringSuppressingColumnCollation(left),
+            visitor.VisitToStringSuppressingColumnCollation(right), ignoreCase, equals: true));
         return true;
     }
 
@@ -254,10 +266,19 @@ internal static class StringFunctionTranslator
         }
 
         visitor.NeedAliasForColumn = true;
-        var left = visitor.Dialect.MakeOrdinal(visitor.VisitToStringSuppressingColumnCollation(args[0]), ignoreCase);
-        var right = visitor.Dialect.MakeOrdinal(visitor.VisitToStringSuppressingColumnCollation(args[1]), ignoreCase);
-        visitor.Builder!.Append($"case when {left} < {right} then -1 when {left} > {right} then 1 else 0 end");
+        visitor.Builder!.Append(RenderOrdinalComparison(visitor, visitor.VisitToStringSuppressingColumnCollation(args[0]),
+            visitor.VisitToStringSuppressingColumnCollation(args[1]), ignoreCase, equals: false));
         return true;
+    }
+
+    internal static string RenderOrdinalComparison(BaseExpressionVisitor visitor, string left, string right,
+        bool ignoreCase, bool equals)
+    {
+        left = visitor.Dialect.MakeOrdinal(left, ignoreCase);
+        right = visitor.Dialect.MakeOrdinal(right, ignoreCase);
+        return equals
+            ? visitor.Dialect.MakeBooleanPredicate($"({left} = {right})", visitor.IsPredicateContext)
+            : $"case when {left} < {right} then -1 when {left} > {right} then 1 else 0 end";
     }
 
     /// <summary>
@@ -310,7 +331,7 @@ internal static class StringFunctionTranslator
         var value = visitor.VisitToString(node.Object);
         var start = visitor.VisitToString(args[0]);
         var length = args.Count == 2 ? visitor.VisitToString(args[1]) : null;
-        visitor.Builder!.Append(visitor.Dialect.MakeSubstring(value, start, length));
+        visitor.Builder!.Append(RenderSimpleInstance(visitor, node.Method.Name, value, start, length));
         return true;
     }
 
@@ -333,7 +354,8 @@ internal static class StringFunctionTranslator
         }
 
         visitor.NeedAliasForColumn = true;
-        visitor.Builder!.Append(visitor.Dialect.MakeReplace(visitor.VisitToString(node.Object), visitor.VisitToString(args[0]), visitor.VisitToString(args[1])));
+        visitor.Builder!.Append(RenderSimpleInstance(visitor, node.Method.Name,
+            visitor.VisitToString(node.Object), visitor.VisitToString(args[0]), visitor.VisitToString(args[1])));
         return true;
     }
 
@@ -358,7 +380,7 @@ internal static class StringFunctionTranslator
         var value = visitor.VisitToString(node.Object);
         var start = visitor.VisitToString(args[0]);
         var count = args.Count == 2 ? visitor.VisitToString(args[1]) : null;
-        visitor.Builder!.Append(visitor.Dialect.MakeStuff(value, start, count, visitor.Dialect.EmptyString));
+        visitor.Builder!.Append(RenderSimpleInstance(visitor, node.Method.Name, value, start, count));
         return true;
     }
 
@@ -384,7 +406,7 @@ internal static class StringFunctionTranslator
         var start = visitor.VisitToString(args[0]);
         var text = visitor.VisitToString(args[1]);
         // A zero replacement length inserts the text at start instead of removing anything.
-        visitor.Builder!.Append(visitor.Dialect.MakeStuff(value, start, count: "0", text));
+        visitor.Builder!.Append(RenderSimpleInstance(visitor, node.Method.Name, value, start, text));
         return true;
     }
 
@@ -441,14 +463,8 @@ internal static class StringFunctionTranslator
         var value = ordinal ? visitor.VisitToStringSuppressingColumnCollation(node.Object) : visitor.VisitToString(node.Object);
         var substring = ordinal ? visitor.VisitToStringSuppressingColumnCollation(args[0]) : visitor.VisitToString(args[0]);
 
-        if (ordinal)
-        {
-            value = visitor.Dialect.MakeOrdinal(value, ignoreCase);
-            substring = visitor.Dialect.MakeOrdinal(substring, ignoreCase);
-        }
-
         var start = startIndex >= 0 ? visitor.VisitToString(args[startIndex]) : null;
-        visitor.Builder!.Append(visitor.Dialect.MakeStringIndexOf(value, substring, start));
+        visitor.Builder!.Append(RenderSearch(visitor, value, substring, start, false, ordinal, ignoreCase));
         return true;
     }
 
@@ -478,14 +494,21 @@ internal static class StringFunctionTranslator
         var value = ordinal ? visitor.VisitToStringSuppressingColumnCollation(node.Object) : visitor.VisitToString(node.Object);
         var substring = ordinal ? visitor.VisitToStringSuppressingColumnCollation(args[0]) : visitor.VisitToString(args[0]);
 
+        visitor.Builder!.Append(RenderSearch(visitor, value, substring, null, true, ordinal, ignoreCase));
+        return true;
+    }
+
+    internal static string RenderSearch(BaseExpressionVisitor visitor, string value, string substring,
+        string? start, bool last, bool ordinal, bool ignoreCase)
+    {
         if (ordinal)
         {
             value = visitor.Dialect.MakeOrdinal(value, ignoreCase);
             substring = visitor.Dialect.MakeOrdinal(substring, ignoreCase);
         }
 
-        visitor.Builder!.Append(visitor.Dialect.MakeStringLastIndexOf(value, substring));
-        return true;
+        return last ? visitor.Dialect.MakeStringLastIndexOf(value, substring)
+            : visitor.Dialect.MakeStringIndexOf(value, substring, start);
     }
 
     private static bool TryTranslatePad(BaseExpressionVisitor visitor, MethodCallExpression node, bool left)
@@ -608,24 +631,28 @@ internal static class StringFunctionTranslator
             : visitor.VisitToString(node.Object);
         var pattern = BuildLikePattern(visitor, args[0], position, out var escaped);
 
-        if (hasComparison)
+        visitor.Builder!.Append(RenderStringLike(visitor, value, pattern, escaped, hasComparison, ignoreCase));
+        return true;
+    }
+
+    internal static string RenderStringLike(BaseExpressionVisitor visitor, string value, string pattern,
+        bool escaped, bool ordinal, bool ignoreCase)
+    {
+        if (ordinal)
         {
             if (!ignoreCase && !visitor.Dialect.SupportsOrdinalLike)
                 throw new NotSupportedException("A case-sensitive ordinal Contains/StartsWith/EndsWith cannot be expressed by this provider; use the collation-based overload or StringComparison.OrdinalIgnoreCase.");
-
-            // The left operand's collation governs the LIKE comparison; for a case-insensitive ordinal
-            // match both sides are case-folded instead.
             value = visitor.Dialect.MakeOrdinal(value, ignoreCase);
             if (ignoreCase)
                 pattern = $"lower({pattern})";
         }
-
-        var predicate = escaped
-            ? $"{value} {visitor.Kw("like")} {pattern}{visitor.Dialect.MakeLikeEscape("\\", visitor.KeywordCase)}"
-            : $"{value} {visitor.Kw("like")} {pattern}";
-        visitor.Builder!.Append(visitor.Dialect.MakeBooleanPredicate(predicate, visitor.IsPredicateContext));
-        return true;
+        var escape = escaped ? visitor.Dialect.MakeLikeEscape("\\", visitor.KeywordCase) : "";
+        return visitor.Dialect.MakeBooleanPredicate($"{value} {visitor.Kw("like")} {pattern}{escape}", visitor.IsPredicateContext);
     }
+
+    internal static (string Prefix, string Suffix) LikeAffixes(LikePosition position)
+        => (position is LikePosition.Contains or LikePosition.EndsWith ? "%" : "",
+            position is LikePosition.Contains or LikePosition.StartsWith ? "%" : "");
 
     private static bool TryTranslateIsNullOrEmpty(BaseExpressionVisitor visitor, MethodCallExpression node)
     {
@@ -641,9 +668,14 @@ internal static class StringFunctionTranslator
 
         visitor.NeedAliasForColumn = true;
         var value = visitor.VisitToString(args[0]);
-        visitor.Builder!.Append(visitor.Dialect.MakeBooleanPredicate($"({value} {visitor.Kw("is null")} {visitor.Kw("or")} {value} = {visitor.Dialect.EmptyString})", visitor.IsPredicateContext));
+        visitor.Builder!.Append(RenderIsNullOrEmpty(visitor, value));
         return true;
     }
+
+    internal static string RenderIsNullOrEmpty(BaseExpressionVisitor visitor, string value)
+        => visitor.Dialect.MakeBooleanPredicate(
+            $"({value} {visitor.Kw("is null")} {visitor.Kw("or")} {value} = {visitor.Dialect.EmptyString})",
+            visitor.IsPredicateContext);
 
     /// <summary>
     /// Builds the right-hand side of a LIKE predicate for a <c>Contains</c>/<c>StartsWith</c>/<c>EndsWith</c>
@@ -652,8 +684,7 @@ internal static class StringFunctionTranslator
     /// </summary>
     private static string BuildLikePattern(BaseExpressionVisitor visitor, Expression argument, LikePosition position, out bool escaped)
     {
-        var prefix = position is LikePosition.Contains or LikePosition.EndsWith ? "%" : string.Empty;
-        var suffix = position is LikePosition.Contains or LikePosition.StartsWith ? "%" : string.Empty;
+        var (prefix, suffix) = LikeAffixes(position);
 
         if (argument is ConstantExpression { Value: string constant })
         {
@@ -666,12 +697,17 @@ internal static class StringFunctionTranslator
 
         escaped = false;
 
+        return BuildRuntimeLikePattern(visitor, visitor.VisitToString(argument), prefix, suffix);
+    }
+
+    internal static string BuildRuntimeLikePattern(BaseExpressionVisitor visitor, string argument, string prefix, string suffix)
+    {
         var parts = new List<string>(3);
 
         if (prefix.Length > 0)
             parts.Add(visitor.RenderStringLiteral(prefix, SqlStringLiteralRole.LikePattern));
 
-        parts.Add(visitor.VisitToString(argument));
+        parts.Add(argument);
 
         if (suffix.Length > 0)
             parts.Add(visitor.RenderStringLiteral(suffix, SqlStringLiteralRole.LikePattern));

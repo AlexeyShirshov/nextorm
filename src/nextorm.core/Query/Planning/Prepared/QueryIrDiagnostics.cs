@@ -33,6 +33,10 @@ internal static class QueryIrDiagnostics
         PlanLookup,
         PlanPublish,
         ExecutionStarted,
+        DecodedSqlCallEmitted,
+        DecodedSqlPredicateEmitted,
+        DecodedSqlOuterMarkerEmitted,
+        DecodedSqlDerivedColumnEmitted,
     }
 
     internal readonly record struct Observation(
@@ -95,6 +99,18 @@ internal static class QueryIrDiagnostics
 
     internal static void OnIrReady(QueryCommand command, QueryAnalysis analysis)
         => Listener.Value?.Invoke(new(Stage.IrReady, command, analysis));
+
+    internal static void OnDecodedSqlCallEmitted(QueryCommand command, QueryAnalysis analysis)
+        => Listener.Value?.Invoke(new(Stage.DecodedSqlCallEmitted, command, analysis));
+
+    internal static void OnDecodedSqlPredicateEmitted(QueryCommand command, QueryAnalysis analysis)
+        => Listener.Value?.Invoke(new(Stage.DecodedSqlPredicateEmitted, command, analysis));
+
+    internal static void OnDecodedSqlOuterMarkerEmitted(QueryCommand command, QueryAnalysis analysis)
+        => Listener.Value?.Invoke(new(Stage.DecodedSqlOuterMarkerEmitted, command, analysis));
+
+    internal static void OnDecodedSqlDerivedColumnEmitted(QueryCommand command, QueryAnalysis analysis)
+        => Listener.Value?.Invoke(new(Stage.DecodedSqlDerivedColumnEmitted, command, analysis));
 
     internal static void OnIrReady(MutationCommand command, MutationAnalysis analysis)
         => Listener.Value?.Invoke(new(Stage.IrReady, null, null, command, analysis));

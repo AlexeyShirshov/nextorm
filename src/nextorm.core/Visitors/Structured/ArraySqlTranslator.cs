@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace NextORM.Core;
 
@@ -592,8 +593,12 @@ internal static class ArraySqlTranslator
     /// </summary>
     private static void RequireIntegralElement(
         MethodCallExpression node, string name, bool allowUnsigned64)
+        => RequireIntegralElement(node.Method, name, allowUnsigned64);
+
+    internal static void RequireIntegralElement(
+        MethodInfo method, string name, bool allowUnsigned64)
     {
-        var element = node.Method.GetGenericArguments()[0];
+        var element = method.GetGenericArguments()[0];
         element = Nullable.GetUnderlyingType(element) ?? element;
 
         var integral = element == typeof(sbyte) || element == typeof(byte)
@@ -614,7 +619,7 @@ internal static class ArraySqlTranslator
     /// A lambda identifier that no rendered operand already uses, so the generated parameter cannot
     /// shadow an enclosing lambda parameter (or a column) the operand refers to.
     /// </summary>
-    private static string FreshLambdaName(string baseName, IReadOnlyList<string> rendered)
+    internal static string FreshLambdaName(string baseName, IReadOnlyList<string> rendered)
     {
         var candidate = baseName;
         var suffix = 1;
@@ -648,7 +653,7 @@ internal static class ArraySqlTranslator
     /// type its lambda is declared over. Arrays and tuples have no scalar accumulator spelling and are
     /// refused with their own reason.
     /// </summary>
-    private static string DeclaredTypeName(ISqlDialect dialect, Type type)
+    internal static string DeclaredTypeName(ISqlDialect dialect, Type type)
     {
         if (Nullable.GetUnderlyingType(type) is { } underlying)
             return $"Nullable({DeclaredTypeName(dialect, underlying)})";
@@ -716,12 +721,17 @@ internal static class ArraySqlTranslator
         if (sqlName is null)
             return false;
 
-        if (!visitor.Dialect.SupportsHigherOrderArrayFunctions)
-            throw new NotSupportedException(
-                "The higher-order array functions (arrayMap/arrayFilter/arrayExists/arrayAll/arrayCount/arrayFirst*/arrayLast*) require a provider that supports them (ClickHouse).");
+        RequireHigherOrderArrayFunctions(visitor);
 
         EmitHigherOrderArray(visitor, sqlName, node.Method.Name, node.Method.ReturnType, args);
         return true;
+    }
+
+    internal static void RequireHigherOrderArrayFunctions(BaseExpressionVisitor visitor)
+    {
+        if (!visitor.Dialect.SupportsHigherOrderArrayFunctions)
+            throw new NotSupportedException(
+                "The higher-order array functions (arrayMap/arrayFilter/arrayExists/arrayAll/arrayCount/arrayFirst*/arrayLast*) require a provider that supports them (ClickHouse).");
     }
 
     /// <summary>
@@ -809,7 +819,7 @@ internal static class ArraySqlTranslator
     }
 
     /// <summary>The generated lambda identifier when the expression tree carries no parameter name.</summary>
-    private static string FallbackLambdaName(int index) => index switch
+    internal static string FallbackLambdaName(int index) => index switch
     {
         0 => "x",
         1 => "y",
@@ -871,14 +881,14 @@ internal static class ArraySqlTranslator
             builder, recorder, visitor.Dialect.MakeArrayResult(facadeName, processed, resultType), fragments);
     }
 
-    private static void RequireArrayFunctions(BaseExpressionVisitor visitor)
+    internal static void RequireArrayFunctions(BaseExpressionVisitor visitor)
     {
         if (!visitor.Dialect.SupportsArrayFunctions)
             throw new NotSupportedException(
                 "The array functions require a provider with a native array type that supports them (ClickHouse).");
     }
 
-    private static void RequireArrayJoin(BaseExpressionVisitor visitor)
+    internal static void RequireArrayJoin(BaseExpressionVisitor visitor)
     {
         if (!visitor.Dialect.SupportsArrayJoin)
             throw new NotSupportedException(
@@ -912,7 +922,7 @@ internal static class ArraySqlTranslator
         SqlOperandTranslator.EmitOperator(visitor, sqlOperator, left, right);
     }
 
-    private static void RequireArraySupport(BaseExpressionVisitor visitor)
+    internal static void RequireArraySupport(BaseExpressionVisitor visitor)
     {
         if (!visitor.Dialect.SupportsArrays)
             throw new NotSupportedException(

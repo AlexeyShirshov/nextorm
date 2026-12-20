@@ -92,17 +92,7 @@ internal static class MemberTranslator
 
         if (declaringType == typeof(DateTime))
         {
-            var part = node.Member.Name switch
-            {
-                nameof(DateTime.Year) => "year",
-                nameof(DateTime.Month) => "month",
-                nameof(DateTime.Day) => "day",
-                nameof(DateTime.Hour) => "hour",
-                nameof(DateTime.Minute) => "minute",
-                nameof(DateTime.Second) => "second",
-                nameof(DateTime.DayOfYear) => "doy",
-                _ => null
-            };
+            var part = ResolveDatePart(node.Member.Name);
 
             if (part is null)
                 return false;
@@ -122,17 +112,7 @@ internal static class MemberTranslator
         // normalizes via the isDateTimeOffset-aware MakeDatePart overload; the client is never used.
         if (declaringType == typeof(DateTimeOffset))
         {
-            var dtoPart = node.Member.Name switch
-            {
-                nameof(DateTimeOffset.Year) => "year",
-                nameof(DateTimeOffset.Month) => "month",
-                nameof(DateTimeOffset.Day) => "day",
-                nameof(DateTimeOffset.Hour) => "hour",
-                nameof(DateTimeOffset.Minute) => "minute",
-                nameof(DateTimeOffset.Second) => "second",
-                nameof(DateTimeOffset.DayOfYear) => "doy",
-                _ => null
-            };
+            var dtoPart = ResolveDatePart(node.Member.Name);
 
             if (dtoPart is null)
                 return false;
@@ -244,6 +224,19 @@ internal static class MemberTranslator
         return null;
     }
 
+    internal static string? ResolvePhysicalColumnName(IEntityMetadata? metadata, Expression? expression)
+    {
+        expression = expression switch
+        {
+            LambdaExpression lambda => lambda.Body,
+            UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert => convert.Operand,
+            _ => expression,
+        };
+        return metadata is not null && expression is MemberExpression { Member: PropertyInfo property }
+            ? FindProperty(metadata, property)?.ColumnName
+            : null;
+    }
+
     // Resolves the mapped property of an entity type, or null when the type is not mapped or the
     // member is not one of its columns.
     internal static IPropertyMetadata? FindProperty(Type? entityType, PropertyInfo property)
@@ -266,6 +259,18 @@ internal static class MemberTranslator
 
         return fallbackMetadata is null ? null : FindProperty(fallbackMetadata, property);
     }
+
+    internal static string? ResolveDatePart(string member) => member switch
+    {
+        nameof(DateTime.Year) => "year",
+        nameof(DateTime.Month) => "month",
+        nameof(DateTime.Day) => "day",
+        nameof(DateTime.Hour) => "hour",
+        nameof(DateTime.Minute) => "minute",
+        nameof(DateTime.Second) => "second",
+        nameof(DateTime.DayOfYear) => "doy",
+        _ => null,
+    };
 
     // Resolves the value converter of an entity member access, if the mapped property declares one.
     // Used so a constant compared with a converted column is bound as the provider representation, and
@@ -343,18 +348,28 @@ internal static class MemberTranslator
     {
         dbOperand = TypeFacts.UnwrapConvert(dbOperand);
         capturedOperand = TypeFacts.UnwrapConvert(capturedOperand);
+        return ResolveParameterType(visitor,
+            dbOperand is MemberExpression { Member: PropertyInfo pi } ? pi : null, capturedOperand.Type);
+    }
 
+    /// <summary>
+    /// Decoded-operand counterpart of <see cref="ResolveParameterType(BaseExpressionVisitor, Expression, Expression)"/>:
+    /// the compared column member comes from the decoded operand's metadata and the captured operand's
+    /// declared type falls back when the compared side is not a mapped member.
+    /// </summary>
+    internal static ParameterTypeInfo? ResolveParameterType(BaseExpressionVisitor visitor, PropertyInfo? dbMember, Type capturedType)
+    {
         Type? providerType = null;
         int? precision = null;
         int? scale = null;
 
-        if (dbOperand is MemberExpression { Member: PropertyInfo pi })
+        if (dbMember is not null)
         {
             IPropertyMetadata? property = null;
-            if (pi.DeclaringType is not null && DataContextCache.Metadata.TryGetValue(pi.DeclaringType, out var byDeclaring))
-                property = FindProperty(byDeclaring, pi);
+            if (dbMember.DeclaringType is not null && DataContextCache.Metadata.TryGetValue(dbMember.DeclaringType, out var byDeclaring))
+                property = FindProperty(byDeclaring, dbMember);
 
-            property ??= FindProperty(visitor.EntityType, pi);
+            property ??= FindProperty(visitor.EntityType, dbMember);
 
             if (property is not null)
             {
@@ -363,13 +378,13 @@ internal static class MemberTranslator
                     converter = json.Resolve(visitor.Dialect);
 
                 providerType = converter?.ProviderType
-                    ?? Nullable.GetUnderlyingType(pi.PropertyType) ?? pi.PropertyType;
+                    ?? Nullable.GetUnderlyingType(dbMember.PropertyType) ?? dbMember.PropertyType;
                 precision = property.DecimalPrecision;
                 scale = property.DecimalScale;
             }
         }
 
-        providerType ??= Nullable.GetUnderlyingType(capturedOperand.Type) ?? capturedOperand.Type;
+        providerType ??= Nullable.GetUnderlyingType(capturedType) ?? capturedType;
 
         return ParameterTypeInfo.FromProviderType(providerType, precision, scale);
     }
@@ -1135,7 +1150,7 @@ internal static class MemberTranslator
     /// (outer typed CTE over an inner one) resolves the inner producer the same way the final consumer
     /// does, while an ordinary derived subquery or a legacy <c>With</c> declaration is untouched.
     /// </summary>
-    private static bool IsTypedCteProducer(BaseExpressionVisitor visitor, QueryCommand innerQuery)
+    internal static bool IsTypedCteProducer(BaseExpressionVisitor visitor, QueryCommand innerQuery)
     {
         // The anchor of a typed recursive CTE is not reachable through the owner's declaration set while
         // the body itself is being rendered (the renderer wraps the body, not the consumer, so its
@@ -1226,6 +1241,62 @@ internal static class MemberTranslator
 
         return sourceIdx ?? throw new InvalidOperationException(
             $"No source in the active render frame matches the projection item '{itemType}' (occurrence {itemOccurrence?.ToString() ?? "first"}). The projection cannot be translated to a table alias, and no unqualified column is emitted because it would be ambiguous.");
+    }
+
+    /// <summary>
+    /// Renders an outer-reference marker value (<c>(T)new OuterRefMarker(index).Ref</c>) from the
+    /// decoded slot index without visiting the marker expression tree. Mirrors the marker branch of
+    /// <see cref="VisitMember"/>: a bound APPLY reference resolves its exact owner/slot occurrence,
+    /// an unbound reference resolves the outer parameter alias, and the mapped column (or bound
+    /// single-column slot) is emitted under that alias.
+    /// </summary>
+    internal static bool TryRenderOuterMarkerColumn(BaseExpressionVisitor visitor, int index,
+        out string sql, out string? columnName)
+    {
+        sql = "";
+        columnName = null;
+        if (visitor.IsParamMode
+            || visitor.QueryProvider.OuterReferences is not { } outerReferences
+            || (uint)index >= (uint)outerReferences.Count
+            || outerReferences[index] is not MemberExpression memberAccessExp
+            || memberAccessExp.Expression is not ParameterExpression owner)
+            return false;
+
+        string? tableAliasForColumn;
+        var boundReference = GetOuterReferenceBinding(visitor, index);
+        if (boundReference is { } binding)
+            tableAliasForColumn = ResolveBoundOuterAlias(visitor, binding, index);
+        else if (memberAccessExp.Type!.TryGetProjectionDimension(out _))
+            return false;
+        else
+            tableAliasForColumn = AliasResolver.GetOuterAliasFromParam(visitor, owner, false);
+
+        if (string.IsNullOrEmpty(tableAliasForColumn))
+            return false;
+
+        var colName = memberAccessExp.Member.GetPropertyColumnName(
+            visitor.Options,
+            (memberAccessExp.Expression as ParameterExpression)?.Type);
+        using var target = visitor.Clone();
+        if (!string.IsNullOrEmpty(colName))
+        {
+            target.Builder!.Append(tableAliasForColumn).Append('.');
+            target.AppendIdentifier(colName);
+            sql = target.ToString();
+            columnName = colName;
+            return true;
+        }
+
+        if (boundReference is { } slotBinding && TryGetBoundSingleSlotColumn(visitor, slotBinding) is { } slotColumn)
+        {
+            target.Builder!.Append(tableAliasForColumn).Append('.');
+            AppendDerivedColumn(target, slotColumn.Command, slotColumn.Column);
+            sql = target.ToString();
+            columnName = slotColumn.Column.PropertyName;
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>

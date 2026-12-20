@@ -85,15 +85,21 @@ internal static class PortableBinaryFunctionTranslator
         if (TypeFacts.UnwrapConvert(argument) is not ConstantExpression constant)
             return;
 
-        if (constant.Value is null)
+        ValidateCryptLengthValue(constant.Value);
+    }
+
+    /// <summary>Applies the portable constant length contract to one decoded literal value.</summary>
+    internal static void ValidateCryptLengthValue(object? value)
+    {
+        if (value is null)
             return;
 
-        if (constant.Value is int length && length is >= 1 and <= MaxCryptLength)
+        if (value is int length && length is >= 1 and <= MaxCryptLength)
             return;
 
         throw new ArgumentOutOfRangeException(
-            nameof(argument),
-            constant.Value,
+            "argument",
+            value,
             $"crypt_gen_random length must be a constant between 1 and {MaxCryptLength} bytes.");
     }
 }

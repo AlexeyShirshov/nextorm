@@ -210,6 +210,9 @@ internal static class WindowSql
         if (expression.Has<ParameterExpression>())
             throw new NotSupportedException("A computed window specification must not depend on a query row.");
 
+        if (visitor.TryTakeWindowFallbackValue(expression, out var prepared))
+            return prepared;
+
         return ValueExpressionAccessor.Evaluate(expression, visitor.QueryProvider, visitor.Logger);
     }
 
