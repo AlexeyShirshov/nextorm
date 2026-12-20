@@ -30,3 +30,128 @@ NextORM.Postgres.PgInlinePostgresTransaction.Rollback() -> void
 NextORM.Postgres.PgInlinePostgresTransaction.RollbackAsync() -> System.Threading.Tasks.Task!
 NextORM.Postgres.PgInlinePostgresTransaction.RollbackToSavepoint(string! name) -> void
 NextORM.Postgres.PgInlinePostgresTransaction.RollbackToSavepointAsync(string! name) -> System.Threading.Tasks.Task!
+NextORM.Postgres.PgInlineBatchException
+NextORM.Postgres.PgInlineBatchException.CleanupError.get -> System.Exception?
+NextORM.Postgres.PgInlineBatchException.CompletedResults.get -> System.Collections.Generic.IReadOnlyList<NextORM.Postgres.PgInlineRawResult!>!
+NextORM.Postgres.PgInlineBatchException.FailedIndex.get -> int
+NextORM.Postgres.PgInlineBatchException.Rollback.get -> NextORM.Postgres.PgInlineBatchRollback
+NextORM.Postgres.PgInlineBatchMode
+NextORM.Postgres.PgInlineBatchMode.Atomic = 0 -> NextORM.Postgres.PgInlineBatchMode
+NextORM.Postgres.PgInlineBatchMode.Sequential = 1 -> NextORM.Postgres.PgInlineBatchMode
+NextORM.Postgres.PgInlineBatchResult
+NextORM.Postgres.PgInlineBatchResult.Results.get -> System.Collections.Generic.IReadOnlyList<NextORM.Postgres.PgInlineRawResult!>!
+NextORM.Postgres.PgInlineBatchRollback
+NextORM.Postgres.PgInlineBatchRollback.NotRequested = 0 -> NextORM.Postgres.PgInlineBatchRollback
+NextORM.Postgres.PgInlineBatchRollback.RolledBack = 1 -> NextORM.Postgres.PgInlineBatchRollback
+NextORM.Postgres.PgInlineBatchRollback.Unknown = 2 -> NextORM.Postgres.PgInlineBatchRollback
+NextORM.Postgres.PgInlineBatchStatement
+NextORM.Postgres.PgInlineBatchStatement.Parameters.get -> System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>!
+NextORM.Postgres.PgInlineBatchStatement.PgInlineBatchStatement(string! sql, System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> void
+NextORM.Postgres.PgInlineBatchStatement.PgInlineBatchStatement(string! sql, params NextORM.Core.ProcedureParameter[]! parameters) -> void
+NextORM.Postgres.PgInlineBatchStatement.Sql.get -> string!
+NextORM.Postgres.PgInlineCopyResult
+NextORM.Postgres.PgInlineCopyResult.BytesTransferred.get -> long
+NextORM.Postgres.PgInlineCopyResult.ColumnCount.get -> int
+NextORM.Postgres.PgInlineCopyResult.CommandTag.get -> string!
+NextORM.Postgres.PgInlineCopyResult.Format.get -> string!
+NextORM.Postgres.PgInlineCopyResult.Rows.get -> long
+NextORM.Postgres.PgInlinePostgresExecutor.BeginNativeTransaction(System.Data.IsolationLevel isolationLevel) -> NextORM.Postgres.PgInlinePostgresTransaction!
+NextORM.Postgres.PgInlinePostgresExecutor.BeginNativeTransactionAsync(System.Data.IsolationLevel isolationLevel) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlinePostgresTransaction!>!
+NextORM.Postgres.PgInlinePostgresExecutor.BeginNativeTransactionAsync(System.Data.IsolationLevel isolationLevel, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlinePostgresTransaction!>!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyFrom(string! sql, System.IO.Stream! source) -> NextORM.Postgres.PgInlineCopyResult!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyFrom(string! sql, System.IO.Stream! source, System.IProgress<long>? progress) -> NextORM.Postgres.PgInlineCopyResult!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyFromAsync(string! sql, System.IO.Stream! source, System.IProgress<long>? progress, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineCopyResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyFromAsync(string! sql, System.IO.Stream! source, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineCopyResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyTo(string! sql, System.IO.Stream! destination) -> NextORM.Postgres.PgInlineCopyResult!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyTo(string! sql, System.IO.Stream! destination, System.IProgress<long>? progress) -> NextORM.Postgres.PgInlineCopyResult!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyToAsync(string! sql, System.IO.Stream! destination, System.IProgress<long>? progress, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineCopyResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyToAsync(string! sql, System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineCopyResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteBatch(System.Collections.Generic.IReadOnlyList<NextORM.Postgres.PgInlineBatchStatement!>! statements, NextORM.Postgres.PgInlineBatchMode mode) -> NextORM.Postgres.PgInlineBatchResult!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteBatch(System.Collections.Generic.IReadOnlyList<NextORM.Postgres.PgInlineBatchStatement!>! statements, NextORM.Postgres.PgInlineBatchMode mode, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> NextORM.Postgres.PgInlineBatchResult!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteBatchAsync(System.Collections.Generic.IReadOnlyList<NextORM.Postgres.PgInlineBatchStatement!>! statements, NextORM.Postgres.PgInlineBatchMode mode) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineBatchResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteBatchAsync(System.Collections.Generic.IReadOnlyList<NextORM.Postgres.PgInlineBatchStatement!>! statements, NextORM.Postgres.PgInlineBatchMode mode, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineBatchResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteBatchAsync(System.Collections.Generic.IReadOnlyList<NextORM.Postgres.PgInlineBatchStatement!>! statements, NextORM.Postgres.PgInlineBatchMode mode, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineBatchResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteProcedure(string! name, System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> NextORM.Postgres.PgInlineRawResult!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteProcedure(string! name, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> NextORM.Postgres.PgInlineRawResult!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteProcedureAsync(string! name, System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineRawResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteProcedureAsync(string! name, System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineRawResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteProcedureAsync(string! name, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineRawResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteRaw(string! sql, System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> NextORM.Postgres.PgInlineRawResult!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteRaw(string! sql, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> NextORM.Postgres.PgInlineRawResult!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteRawAsync(string! sql, System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineRawResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteRawAsync(string! sql, System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineRawResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteRawAsync(string! sql, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineRawResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.Stream<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query) -> NextORM.Postgres.PgInlinePostgresReader<TResult>!
+NextORM.Postgres.PgInlinePostgresExecutor.Stream<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> NextORM.Postgres.PgInlinePostgresReader<TResult>!
+NextORM.Postgres.PgInlinePostgresExecutor.StreamAsync<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlinePostgresReader<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.StreamAsync<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlinePostgresReader<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.StreamAsync<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlinePostgresReader<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.StreamAsync<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlinePostgresReader<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ToList<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query, bool storeInCache) -> System.Collections.Generic.List<TResult>!
+NextORM.Postgres.PgInlinePostgresExecutor.ToListAsync<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ToListAsync<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ToListAsync<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query, bool storeInCache, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresReader<TResult>
+NextORM.Postgres.PgInlinePostgresReader<TResult>.AffectedRows.get -> long?
+NextORM.Postgres.PgInlinePostgresReader<TResult>.Columns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+NextORM.Postgres.PgInlinePostgresReader<TResult>.CommandTag.get -> string!
+NextORM.Postgres.PgInlinePostgresReader<TResult>.Current.get -> TResult
+NextORM.Postgres.PgInlinePostgresReader<TResult>.Dispose() -> void
+NextORM.Postgres.PgInlinePostgresReader<TResult>.DisposeAsync() -> System.Threading.Tasks.ValueTask
+NextORM.Postgres.PgInlinePostgresReader<TResult>.FieldCount.get -> int
+NextORM.Postgres.PgInlinePostgresReader<TResult>.Read() -> bool
+NextORM.Postgres.PgInlinePostgresReader<TResult>.ReadAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+NextORM.Postgres.PgInlinePostgresTransaction.CommitAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+NextORM.Postgres.PgInlinePostgresTransaction.CreateSavepointAsync(string! name, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+NextORM.Postgres.PgInlinePostgresTransaction.DisposeAsync() -> System.Threading.Tasks.ValueTask
+NextORM.Postgres.PgInlinePostgresTransaction.IsolationLevel.get -> System.Data.IsolationLevel
+NextORM.Postgres.PgInlinePostgresTransaction.ReleaseSavepointAsync(string! name, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+NextORM.Postgres.PgInlinePostgresTransaction.RollbackAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+NextORM.Postgres.PgInlinePostgresTransaction.RollbackToSavepointAsync(string! name, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+NextORM.Postgres.PgInlineRawResult
+NextORM.Postgres.PgInlineRawResult.AffectedRows.get -> long?
+NextORM.Postgres.PgInlineRawResult.Columns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+NextORM.Postgres.PgInlineRawResult.CommandTag.get -> string!
+NextORM.Postgres.PgInlineRawResult.Get<T>(int row, int ordinal) -> T
+NextORM.Postgres.PgInlineRawResult.GetNullable<T>(int row, int ordinal) -> T?
+NextORM.Postgres.PgInlineRawResult.IsNull(int row, int ordinal) -> bool
+NextORM.Postgres.PgInlineRawResult.RowCount.get -> int
+NextORM.Postgres.PgInlineRawResult.Scalar<T>() -> T
+NextORM.Postgres.PgInlineRawResult.GetText(int row, int ordinal) -> string?
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteDeleteReturningAsync<TEntity, TResult>(NextORM.Core.DeleteReturningBuilder<TEntity, TResult>! delete, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteInsertReturningAsync<TEntity, TResult>(NextORM.Core.InsertReturningBuilder<TEntity, TResult>! insert, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteUpdateReturningAsync<TEntity, TResult>(NextORM.Core.UpdateReturningBuilder<TEntity, TResult>! update, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ToListAsync<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlineBatchBuilder
+NextORM.Postgres.PgInlineBatchBuilder.Delete<TEntity>(NextORM.Core.DeleteBuilder<TEntity>! delete) -> NextORM.Postgres.PgInlineBatchBuilder!
+NextORM.Postgres.PgInlineBatchBuilder.Execute() -> NextORM.Postgres.PgInlineBatchResult!
+NextORM.Postgres.PgInlineBatchBuilder.ExecuteAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineBatchResult!>!
+NextORM.Postgres.PgInlineBatchBuilder.Insert<TEntity>(NextORM.Core.InsertBuilder<TEntity>! insert) -> NextORM.Postgres.PgInlineBatchBuilder!
+NextORM.Postgres.PgInlineBatchBuilder.Query<TResult>(NextORM.Core.IDataContext! context, NextORM.Core.QueryCommand<TResult>! query) -> NextORM.Postgres.PgInlineBatchQuery<TResult>!
+NextORM.Postgres.PgInlineBatchBuilder.Raw(string! sql, params System.Collections.Generic.IReadOnlyList<NextORM.Core.ProcedureParameter>! parameters) -> NextORM.Postgres.PgInlineBatchBuilder!
+NextORM.Postgres.PgInlineBatchBuilder.Update<TEntity>(NextORM.Core.UpdateBuilder<TEntity>! update) -> NextORM.Postgres.PgInlineBatchBuilder!
+NextORM.Postgres.PgInlineBatchQuery<TResult>
+NextORM.Postgres.PgInlineBatchQuery<TResult>.ToList() -> System.Collections.Generic.List<TResult>!
+NextORM.Postgres.PgInlineBatchQuery<TResult>.ToListAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.Batch() -> NextORM.Postgres.PgInlineBatchBuilder!
+NextORM.Postgres.PgInlinePostgresExecutor.Batch(NextORM.Postgres.PgInlineBatchMode mode) -> NextORM.Postgres.PgInlineBatchBuilder!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyFrom(string! sql, System.IO.Stream! source, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> NextORM.Postgres.PgInlineCopyResult!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyFrom(string! sql, System.IO.Stream! source, System.IProgress<long>? progress, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> NextORM.Postgres.PgInlineCopyResult!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyFromAsync(string! sql, System.IO.Stream! source, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineCopyResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyFromAsync(string! sql, System.IO.Stream! source, System.IProgress<long>? progress, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineCopyResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyTo(string! sql, System.IO.Stream! destination, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> NextORM.Postgres.PgInlineCopyResult!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyTo(string! sql, System.IO.Stream! destination, System.IProgress<long>? progress, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> NextORM.Postgres.PgInlineCopyResult!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyToAsync(string! sql, System.IO.Stream! destination, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineCopyResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.CopyToAsync(string! sql, System.IO.Stream! destination, System.IProgress<long>? progress, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<NextORM.Postgres.PgInlineCopyResult!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteDeleteJoinReturning<TProjection, TResult>(NextORM.Core.DeleteJoinReturningBuilder<TProjection, TResult>! delete) -> System.Collections.Generic.List<TResult>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteDeleteJoinReturning<TProjection, TResult>(NextORM.Core.DeleteJoinReturningBuilder<TProjection, TResult>! delete, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Collections.Generic.List<TResult>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteDeleteJoinReturningAsync<TProjection, TResult>(NextORM.Core.DeleteJoinReturningBuilder<TProjection, TResult>! delete, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteDeleteJoinReturningAsync<TProjection, TResult>(NextORM.Core.DeleteJoinReturningBuilder<TProjection, TResult>! delete, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteMergeReturning<TEntity, TResult>(NextORM.Core.MergeReturningBuilder<TEntity, TResult>! merge) -> System.Collections.Generic.List<TResult>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteMergeReturning<TEntity, TResult>(NextORM.Core.MergeReturningBuilder<TEntity, TResult>! merge, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Collections.Generic.List<TResult>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteMergeReturningAsync<TEntity, TResult>(NextORM.Core.MergeReturningBuilder<TEntity, TResult>! merge, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteMergeReturningAsync<TEntity, TResult>(NextORM.Core.MergeReturningBuilder<TEntity, TResult>! merge, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteUpdateJoinReturning<TProjection, TResult>(NextORM.Core.UpdateJoinReturningBuilder<TProjection, TResult>! update) -> System.Collections.Generic.List<TResult>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteUpdateJoinReturning<TProjection, TResult>(NextORM.Core.UpdateJoinReturningBuilder<TProjection, TResult>! update, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Collections.Generic.List<TResult>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteUpdateJoinReturningAsync<TProjection, TResult>(NextORM.Core.UpdateJoinReturningBuilder<TProjection, TResult>! update, NextORM.Postgres.PgInlinePostgresTransaction! transaction) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!
+NextORM.Postgres.PgInlinePostgresExecutor.ExecuteUpdateJoinReturningAsync<TProjection, TResult>(NextORM.Core.UpdateJoinReturningBuilder<TProjection, TResult>! update, NextORM.Postgres.PgInlinePostgresTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.List<TResult>!>!

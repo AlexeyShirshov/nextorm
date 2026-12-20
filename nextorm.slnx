@@ -50,6 +50,7 @@
   <Project Path="tests/nextorm.extensions.integration.tests/nextorm.extensions.integration.tests.csproj" />
   <Project Path="tests/nextorm.entityframeworkcore.tests/nextorm.entityframeworkcore.tests.csproj" />
   <Project Path="tests/nextorm.integration.tests/nextorm.integration.tests.csproj" />
+  <Project Path="tests/nextorm.pginline.tests/nextorm.pginline.tests.csproj" />
   <Project Path="tests/nextorm.postgres.tests/nextorm.postgres.tests.csproj" />
   <Project Path="tests/nextorm.postgres.sql.tests/nextorm.postgres.sql.tests.csproj" />
   <Project Path="tests/nextorm.publicextensibility.tests/nextorm.publicextensibility.tests.csproj" />

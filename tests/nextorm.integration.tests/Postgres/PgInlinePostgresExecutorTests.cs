@@ -1,5 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Data;
+using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using NextORM.Core;
 using NextORM.Postgres;
@@ -168,7 +171,7 @@ public class PgInlinePostgresExecutorTests
     }
 
     [Fact]
-    public void ExecuteInsertReturning_MultiRow_ShouldRefuseByNameBeforeChangingData()
+    public void ExecuteInsertReturning_MultiRow_ShouldInsertEveryRowAndReturnTheirValues()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
@@ -180,29 +183,35 @@ public class PgInlinePostgresExecutorTests
             ])
             .Returning(x => x.Name);
 
-        var act = () => harness.Executor.ExecuteInsertReturning(insert);
+        var names = harness.Executor.ExecuteInsertReturning(insert);
 
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("*single-row*");
-
+        names.Should().BeEquivalentTo(["epsilon", "zeta"]);
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 46 || x.Id == 47))
-            .Should().BeEmpty();
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 46, Name = "epsilon", Price = 1m, Active = true },
+                new PgInlineItem { Id = 47, Name = "zeta", Price = 2m, Active = true },
+            ]);
     }
 
     [Fact]
-    public void ExecuteInsertReturning_InsertSelect_ShouldRefuseByNameBeforeChangingData()
+    public void ExecuteInsertReturning_InsertSelect_ShouldInsertTheSelectedRowsAndReturnTheirValues()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
 
         var insert = ctx.CreateInsertBuilder<PgInlineItem>()
-            .Values(ctx.From<PgInlineItem>(), s => new { s.Name, s.Price, s.Active })
+            .Values(ctx.From<PgInlineSourceItem>().Where(x => x.Id == 940 || x.Id == 941),
+                s => new { s.Id, s.Name, s.Price, s.Active })
             .Returning(x => x.Name);
 
-        var act = () => harness.Executor.ExecuteInsertReturning(insert);
+        var names = harness.Executor.ExecuteInsertReturning(insert);
 
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("*does not execute*");
+        names.Should().BeEquivalentTo(["source-940", "source-941"]);
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 940 || x.Id == 941))
+            .Should().BeEquivalentTo([
+                new PgInlineItem { Id = 940, Name = "source-940", Price = 9.4m, Active = true },
+                new PgInlineItem { Id = 941, Name = "source-941", Price = 9.5m, Active = false },
+            ]);
     }
 
     [Fact]
@@ -240,7 +249,7 @@ public class PgInlinePostgresExecutorTests
     }
 
     [Fact]
-    public void ExecuteInsertReturning_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    public void ExecuteInsertReturning_ConverterReturning_ShouldWriteAndReadThroughTheConverter()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
@@ -249,13 +258,11 @@ public class PgInlinePostgresExecutorTests
             .Values(new PgInlineConverterItem { Id = 50, Name = "iota", Price = 6m, Active = true })
             .Returning(x => x.Name);
 
-        var act = () => harness.Executor.ExecuteInsertReturning(insert);
+        var names = harness.Executor.ExecuteInsertReturning(insert);
 
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("*value converter*");
-
+        names.Should().Equal("iota");
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 50))
-            .Should().BeEmpty();
+            .Should().ContainSingle().Which.Name.Should().Be("[iota]");
     }
 
     [Fact]
@@ -334,7 +341,7 @@ public class PgInlinePostgresExecutorTests
     }
 
     [Fact]
-    public void ExecuteUpdateReturning_ColumnReferenceAssignment_ShouldRefuseByNameBeforeChangingData()
+    public void ExecuteUpdateReturning_ColumnReferenceAssignment_ShouldUpdateFromTheReferencedColumn()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
@@ -346,17 +353,14 @@ public class PgInlinePostgresExecutorTests
             .Where(x => x.Id == 64)
             .Returning(x => x.Price);
 
-        var act = () => harness.Executor.ExecuteUpdateReturning(update);
-
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("*column-reference*");
+        harness.Executor.ExecuteUpdateReturning(update).Should().Equal(4m);
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 64))
             .Should().ContainSingle().Which.Price.Should().Be(4m);
     }
 
     [Fact]
-    public void ExecuteUpdateReturning_ExpressionAssignment_ShouldRefuseByNameBeforeChangingData()
+    public void ExecuteUpdateReturning_ExpressionAssignment_ShouldUpdateUsingTheExpression()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
@@ -368,17 +372,14 @@ public class PgInlinePostgresExecutorTests
             .Where(x => x.Id == 65)
             .Returning(x => x.Price);
 
-        var act = () => harness.Executor.ExecuteUpdateReturning(update);
-
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("*value expression*");
+        harness.Executor.ExecuteUpdateReturning(update).Should().Equal(6m);
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 65))
-            .Should().ContainSingle().Which.Price.Should().Be(5m);
+            .Should().ContainSingle().Which.Price.Should().Be(6m);
     }
 
     [Fact]
-    public void ExecuteUpdateReturning_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    public void ExecuteUpdateReturning_ConverterReturning_ShouldWriteAndReturnThroughTheConverter()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
@@ -386,21 +387,18 @@ public class PgInlinePostgresExecutorTests
             "insert into pginline_items (id, name, price, active) values (66, 'before-66', 6, true)");
 
         var update = ctx.CreateUpdateBuilder<PgInlineConverterItem>()
-            .Set(x => x.Name, "should-not-write")
+            .Set(x => x.Name, "updated-66")
             .Where(x => x.Id == 66)
             .Returning(x => x.Name);
 
-        var act = () => harness.Executor.ExecuteUpdateReturning(update);
-
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("*value converter*");
+        harness.Executor.ExecuteUpdateReturning(update).Should().Equal("updated-66");
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 66))
-            .Should().ContainSingle().Which.Name.Should().Be("before-66");
+            .Should().ContainSingle().Which.Name.Should().Be("[updated-66]");
     }
 
     [Fact]
-    public void ExecuteUpdateReturning_ConverterWrittenColumn_ShouldRefuseByNameBeforeChangingData()
+    public void ExecuteUpdateReturning_ConverterWrittenColumn_ShouldWriteThroughTheConverter()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
@@ -408,17 +406,14 @@ public class PgInlinePostgresExecutorTests
             "insert into pginline_items (id, name, price, active) values (67, 'before-67', 7, true)");
 
         var update = ctx.CreateUpdateBuilder<PgInlineConverterItem>()
-            .Set(x => x.Name, "should-not-write")
+            .Set(x => x.Name, "updated-67")
             .Where(x => x.Id == 67)
             .Returning(x => x.Id);
 
-        var act = () => harness.Executor.ExecuteUpdateReturning(update);
-
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("*value converter*");
+        harness.Executor.ExecuteUpdateReturning(update).Should().Equal(67);
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 67))
-            .Should().ContainSingle().Which.Name.Should().Be("before-67");
+            .Should().ContainSingle().Which.Name.Should().Be("[updated-67]");
     }
 
     [Fact]
@@ -555,24 +550,24 @@ public class PgInlinePostgresExecutorTests
     }
 
     [Fact]
-    public void ExecuteDeleteReturning_All_ShouldRefuseByNameBeforeChangingData()
+    public void ExecuteDeleteReturning_All_ShouldDeleteEveryRowAndReturnTheirValues()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
+        harness.Executor.Execute("delete from pginline_all_items");
         harness.Executor.Execute(
-            "insert into pginline_items (id, name, price, active) values (75, 'before-75', 1, true)");
+            "insert into pginline_all_items (id, name, price, active) values " +
+            "(880, 'all-a-880', 1, true), (881, 'all-b-881', 2, false)");
 
-        var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+        var delete = ctx.CreateDeleteBuilder<PgInlineAllItem>()
             .All()
             .Returning(x => x.Name);
 
-        var act = () => harness.Executor.ExecuteDeleteReturning(delete);
+        var names = harness.Executor.ExecuteDeleteReturning(delete);
 
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("*All()*");
-
-        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 75))
-            .Should().ContainSingle().Which.Name.Should().Be("before-75");
+        names.Should().BeEquivalentTo(["all-a-880", "all-b-881"]);
+        harness.Executor.ToList<PgInlineAllItem>(ctx, ctx.From<PgInlineAllItem>())
+            .Should().BeEmpty();
     }
 
     [Fact]
@@ -598,24 +593,21 @@ public class PgInlinePostgresExecutorTests
     }
 
     [Fact]
-    public void ExecuteDeleteReturning_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    public void ExecuteDeleteReturning_ConverterReturning_ShouldReturnTheValueThroughTheConverter()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
         harness.Executor.Execute(
-            "insert into pginline_items (id, name, price, active) values (77, 'before-77', 6, true)");
+            "insert into pginline_items (id, name, price, active) values (77, '[before-77]', 6, true)");
 
         var delete = ctx.CreateDeleteBuilder<PgInlineConverterItem>()
             .Where(x => x.Id == 77)
             .Returning(x => x.Name);
 
-        var act = () => harness.Executor.ExecuteDeleteReturning(delete);
-
-        act.Should().Throw<NotSupportedException>()
-            .WithMessage("*value converter*");
+        harness.Executor.ExecuteDeleteReturning(delete).Should().Equal("before-77");
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 77))
-            .Should().ContainSingle().Which.Name.Should().Be("before-77");
+            .Should().BeEmpty();
     }
 
     [Fact]
@@ -841,22 +833,19 @@ public class PgInlinePostgresExecutorTests
 
         using (var transaction = harness.Executor.BeginNativeTransaction())
         {
-            var multiRow = ctx.CreateInsertBuilder<PgInlineItem>()
-                .Values([
-                    new PgInlineItem { Id = 87, Name = "tx-multi-87", Price = 8.7m, Active = true },
-                    new PgInlineItem { Id = 88, Name = "tx-multi-88", Price = 8.8m, Active = true },
-                ])
-                .Returning(x => x.Name);
+            var identityFunction = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 87, Name = "tx-idfunc-87", Price = 8.7m, Active = true })
+                .ReturningIdentity<int>();
 
-            var act = () => harness.Executor.ExecuteInsertReturning(multiRow, transaction);
+            var act = () => harness.Executor.ExecuteInsertReturning(identityFunction, transaction);
 
-            act.Should().Throw<NotSupportedException>().WithMessage("*single-row*");
+            act.Should().Throw<NotSupportedException>().WithMessage("*identity*");
             transaction.IsCompleted.Should().BeFalse();
 
             transaction.Rollback();
         }
 
-        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 87 || x.Id == 88))
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 87))
             .Should().BeEmpty();
     }
 
@@ -1375,7 +1364,7 @@ public class PgInlinePostgresExecutorTests
         var before = ctx.CreateInsertBuilder<PgInlineItem>()
             .Values(new PgInlineItem { Id = id, Name = "before-async-savepoint", Price = 1m, Active = true })
             .Returning(x => x.Id);
-        (await executor.ExecuteInsertReturningAsync(before, transaction)).Should().Equal(id);
+        (await executor.ExecuteInsertReturningAsync(before, transaction, TestContext.Current.CancellationToken)).Should().Equal(id);
 
         Func<Task> missing = () => rollbackTo(transaction, name);
         Func<Task> invalid = () => create(transaction, "bad-name");
@@ -1384,15 +1373,15 @@ public class PgInlinePostgresExecutorTests
         await invalid.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
         await invalidRollback.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
         transaction.IsCompleted.Should().BeFalse();
-        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction)).Should().ContainSingle().Which.Id.Should().Be(id);
+        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction, TestContext.Current.CancellationToken)).Should().ContainSingle().Which.Id.Should().Be(id);
 
         await create(transaction, name);
         var after = ctx.CreateInsertBuilder<PgInlineItem>()
             .Values(new PgInlineItem { Id = afterId, Name = "after-async-savepoint", Price = 2m, Active = true })
             .Returning(x => x.Id);
-        (await executor.ExecuteInsertReturningAsync(after, transaction)).Should().Equal(afterId);
+        (await executor.ExecuteInsertReturningAsync(after, transaction, TestContext.Current.CancellationToken)).Should().Equal(afterId);
 
-        Func<Task> duplicate = () => create(transaction, "sp_other");
+        Func<Task> duplicate = () => create(transaction, name);
         Func<Task> mismatch = () => rollbackTo(transaction, "SP_ASYNC");
         await duplicate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already has*");
         await mismatch.Should().ThrowAsync<InvalidOperationException>().WithMessage("*unknown savepoint name*");
@@ -1403,21 +1392,19 @@ public class PgInlinePostgresExecutorTests
         syncRollback.Should().Throw<InvalidOperationException>().WithMessage("*begun asynchronously*");
         syncRelease.Should().Throw<InvalidOperationException>().WithMessage("*begun asynchronously*");
         transaction.IsCompleted.Should().BeFalse();
-        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction)).Select(x => x.Id).Should().BeEquivalentTo([id, afterId]);
+        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction, TestContext.Current.CancellationToken)).Select(x => x.Id).Should().BeEquivalentTo([id, afterId]);
 
         await rollbackTo(transaction, name);
-        Func<Task> repeated = () => rollbackTo(transaction, name);
-        Func<Task> releaseAfterRollback = () => transaction.ReleaseSavepointAsync(name);
-        await repeated.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already rolled back*");
-        await releaseAfterRollback.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already rolled back*");
         await duplicate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already has*");
+        await rollbackTo(transaction, name);
+        await transaction.ReleaseSavepointAsync(name, TestContext.Current.CancellationToken);
         transaction.IsCompleted.Should().BeFalse();
-        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction)).Should().ContainSingle().Which.Id.Should().Be(id);
+        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction, TestContext.Current.CancellationToken)).Should().ContainSingle().Which.Id.Should().Be(id);
 
         if (commit)
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         else
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
 
         transaction.IsCompleted.Should().BeTrue();
         Func<Task> completedCreate = () => create(transaction, name);
@@ -1446,47 +1433,576 @@ public class PgInlinePostgresExecutorTests
         using (var synchronous = executor.BeginNativeTransaction())
         {
             synchronous.CreateSavepoint(name);
-            Func<Task> wrongMode = () => synchronous.ReleaseSavepointAsync(name);
+            Func<Task> wrongMode = () => synchronous.ReleaseSavepointAsync(name, TestContext.Current.CancellationToken);
             await wrongMode.Should().ThrowAsync<InvalidOperationException>().WithMessage("*begun synchronously*");
             synchronous.ReleaseSavepoint(name);
             synchronous.Rollback();
         }
 
         using var transaction = await executor.BeginNativeTransactionAsync();
-        Func<Task> release = () => transaction.ReleaseSavepointAsync(name);
-        Func<Task> invalid = () => transaction.ReleaseSavepointAsync("bad-name");
+        Func<Task> release = () => transaction.ReleaseSavepointAsync(name, TestContext.Current.CancellationToken);
+        Func<Task> invalid = () => transaction.ReleaseSavepointAsync("bad-name", TestContext.Current.CancellationToken);
         await invalid.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
         await release.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no savepoint created*");
 
         var before = ctx.CreateInsertBuilder<PgInlineItem>()
             .Values(new PgInlineItem { Id = id, Name = "before-async-release", Price = 1m, Active = true })
             .Returning(x => x.Id);
-        (await executor.ExecuteInsertReturningAsync(before, transaction)).Should().Equal(id);
+        (await executor.ExecuteInsertReturningAsync(before, transaction, TestContext.Current.CancellationToken)).Should().Equal(id);
 
-        await transaction.CreateSavepointAsync(name);
+        await transaction.CreateSavepointAsync(name, TestContext.Current.CancellationToken);
         var after = ctx.CreateInsertBuilder<PgInlineItem>()
             .Values(new PgInlineItem { Id = afterId, Name = "after-async-release", Price = 2m, Active = true })
             .Returning(x => x.Id);
-        (await executor.ExecuteInsertReturningAsync(after, transaction)).Should().Equal(afterId);
+        (await executor.ExecuteInsertReturningAsync(after, transaction, TestContext.Current.CancellationToken)).Should().Equal(afterId);
 
-        Func<Task> mismatch = () => transaction.ReleaseSavepointAsync("SP_RELEASE_ASYNC");
+        Func<Task> mismatch = () => transaction.ReleaseSavepointAsync("SP_RELEASE_ASYNC", TestContext.Current.CancellationToken);
         await mismatch.Should().ThrowAsync<InvalidOperationException>().WithMessage("*unknown savepoint name*");
         await release();
 
-        Func<Task> rollbackToReleased = () => transaction.RollbackToSavepointAsync(name);
-        await release.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already released*");
-        await rollbackToReleased.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already released*");
+        Func<Task> rollbackToReleased = () => transaction.RollbackToSavepointAsync(name, TestContext.Current.CancellationToken);
+        await release.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no savepoint created*");
+        await rollbackToReleased.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no savepoint created*");
         transaction.IsCompleted.Should().BeFalse();
-        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction)).Select(x => x.Id).Should().BeEquivalentTo([id, afterId]);
+        (await executor.ToListAsync<PgInlineItem>(ctx, query, transaction, TestContext.Current.CancellationToken)).Select(x => x.Id).Should().BeEquivalentTo([id, afterId]);
 
         if (commit)
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         else
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
 
         await release.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
         var persisted = executor.ToList<PgInlineItem>(ctx, query).Select(x => x.Id);
         persisted.Should().BeEquivalentTo(commit ? [id, afterId] : Array.Empty<int>());
+    }
+
+
+    [Fact]
+    public async Task ToList_PreparedPlanCache_ShouldReusePlanRebindParametersAndAllowOneOffBypass()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        long PreparedCount() => harness.Executor.ExecuteRaw("select count(*) from pg_prepared_statements").Scalar<long>();
+
+        var baseline = PreparedCount();
+        var minPrice = 0m;
+        var id = 940;
+        var active = true;
+        var firstQuery = ctx.From<PgInlineSourceItem>()
+            .Where(x => x.Id == id && x.Price > minPrice && x.Active == active)
+            .Select(x => new { x.Id, x.Name, x.Price });
+
+        var first = harness.Executor.ToList(ctx, firstQuery);
+        first.Should().ContainSingle().Which.Name.Should().Be("source-940");
+        var afterFirst = PreparedCount();
+        afterFirst.Should().Be(baseline + 1);
+
+        var id2 = 941;
+        var active2 = false;
+        var secondQuery = ctx.From<PgInlineSourceItem>()
+            .Where(x => x.Id == id2 && x.Price > minPrice && x.Active == active2)
+            .Select(x => new { x.Id, x.Name, x.Price });
+
+        var second = await harness.Executor.ToListAsync(ctx, secondQuery, TestContext.Current.CancellationToken);
+        second.Should().ContainSingle().Which.Name.Should().Be("source-941");
+        PreparedCount().Should().Be(afterFirst);
+
+        var bypass = harness.Executor.ToList(ctx, secondQuery, storeInCache: false);
+        bypass.Should().ContainSingle().Which.Name.Should().Be("source-941");
+
+        var third = await harness.Executor.ToListAsync(ctx, firstQuery, TestContext.Current.CancellationToken);
+        third.Should().ContainSingle().Which.Name.Should().Be("source-940");
+        PreparedCount().Should().Be(afterFirst);
+
+        var mixed = ctx.From<PgInlineSourceItem>()
+            .Where(x => x.Id == id && x.Name != "absent")
+            .Select(x => new { x.Id, x.Name });
+        harness.Executor.ToList(ctx, mixed).Should().ContainSingle().Which.Name.Should().Be("source-940");
+        PreparedCount().Should().Be(afterFirst + 1);
+    }
+
+    [Fact]
+    public async Task ExecuteRawAndProcedure_ShouldBindParametersProceduresAndRefuseOutputParameters()
+    {
+        var harness = PgInlineHarness.Shared;
+        var executor = harness.Executor;
+        executor.Execute("drop table if exists pginline_raw_items");
+        executor.Execute("create table pginline_raw_items (id integer primary key, name text not null)");
+
+        var insert = executor.ExecuteRaw(
+            "insert into pginline_raw_items (id, name) values (@id, @name)",
+            new ProcedureParameter("id", 1),
+            new ProcedureParameter("name", "raw-one"));
+        insert.AffectedRows.Should().Be(1);
+
+        var selected = executor.ExecuteRaw(
+            "select name from pginline_raw_items where id = @id",
+            new ProcedureParameter("id", 1));
+        selected.RowCount.Should().Be(1);
+        selected.Columns.Should().Equal("name");
+        selected.Scalar<string>().Should().Be("raw-one");
+
+        var updated = executor.ExecuteRaw(
+            "update pginline_raw_items set name = @name where id = @id",
+            new ProcedureParameter("name", "raw-updated"),
+            new ProcedureParameter("id", 1));
+        updated.AffectedRows.Should().Be(1);
+        executor.ExecuteRaw("select name from pginline_raw_items where id = 1").Scalar<string>().Should().Be("raw-updated");
+
+        var asyncInsert = await executor.ExecuteRawAsync(
+            "insert into pginline_raw_items (id, name) values (@id, @name)",
+            new[] { new ProcedureParameter("id", 2), new ProcedureParameter("name", "raw-two") },
+            TestContext.Current.CancellationToken);
+        asyncInsert.AffectedRows.Should().Be(1);
+
+        using (var cts = new CancellationTokenSource())
+        {
+            cts.Cancel();
+            Func<Task> canceled = async () => await executor.ExecuteRawAsync(
+                "insert into pginline_raw_items (id, name) values (@id, @name)",
+                new[] { new ProcedureParameter("id", 3), new ProcedureParameter("name", "raw-canceled") },
+                cts.Token);
+            await canceled.Should().ThrowAsync<OperationCanceledException>();
+        }
+        executor.ExecuteRaw("select count(*) from pginline_raw_items where id = 3").Scalar<long>().Should().Be(0);
+
+        Action output = () => executor.ExecuteRaw(
+            "insert into pginline_raw_items (id, name) values (@id, @name)",
+            new ProcedureParameter("id", 4, ParameterDirection.Output),
+            new ProcedureParameter("name", "raw-output"));
+        output.Should().Throw<NotSupportedException>().WithMessage("*input parameters only*");
+        executor.ExecuteRaw("select count(*) from pginline_raw_items where id = 4").Scalar<long>().Should().Be(0);
+
+        executor.Execute(
+            "create or replace procedure pginline_raw_proc(p_id integer, p_name text) " +
+            "language sql as $$ insert into pginline_raw_items (id, name) values (p_id, p_name) $$");
+        executor.ExecuteProcedure(
+            "pginline_raw_proc",
+            new ProcedureParameter("p_id", 10),
+            new ProcedureParameter("p_name", "proc-ten"));
+        executor.ExecuteRaw("select name from pginline_raw_items where id = 10").Scalar<string>().Should().Be("proc-ten");
+
+        using (var transaction = executor.BeginNativeTransaction())
+        {
+            executor.ExecuteProcedure(
+                "pginline_raw_proc",
+                new[] { new ProcedureParameter("p_id", 11), new ProcedureParameter("p_name", "proc-eleven") },
+                transaction);
+            executor.ExecuteRaw("select name from pginline_raw_items where id = 11", Array.Empty<ProcedureParameter>(), transaction)
+                .Scalar<string>().Should().Be("proc-eleven");
+            transaction.Rollback();
+        }
+        executor.ExecuteRaw("select count(*) from pginline_raw_items where id = 11").Scalar<long>().Should().Be(0);
+
+        Action procOutput = () => executor.ExecuteProcedure(
+            "pginline_raw_proc",
+            new ProcedureParameter("p_id", 12, ParameterDirection.Output),
+            new ProcedureParameter("p_name", "proc-output"));
+        procOutput.Should().Throw<NotSupportedException>().WithMessage("*input parameters only*");
+        executor.ExecuteRaw("select count(*) from pginline_raw_items where id = 12").Scalar<long>().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ExecuteBatch_ShouldPreserveOrderAtomicRollbackAndSequentialFailure()
+    {
+        var harness = PgInlineHarness.Shared;
+        var executor = harness.Executor;
+        executor.Execute("drop table if exists pginline_batch_items");
+        executor.Execute("create table pginline_batch_items (id integer primary key, name text not null)");
+
+        PgInlineBatchStatement Insert(int id, string name) => new(
+            "insert into pginline_batch_items (id, name) values (@id, @name)",
+            new ProcedureParameter("id", id),
+            new ProcedureParameter("name", name));
+
+        var atomic = executor.ExecuteBatch(
+            [Insert(1, "batch-one"), Insert(2, "batch-two")],
+            PgInlineBatchMode.Atomic);
+        atomic.Results.Should().HaveCount(2);
+        atomic.Results.Select(r => r.AffectedRows).Should().Equal(1L, 1L);
+        executor.ExecuteRaw("select count(*) from pginline_batch_items").Scalar<long>().Should().Be(2);
+
+        var atomicFailure = () => executor.ExecuteBatch(
+            [Insert(3, "batch-three"), Insert(1, "batch-duplicate"), Insert(4, "batch-four")],
+            PgInlineBatchMode.Atomic);
+        var atomicError = atomicFailure.Should().Throw<PgInlineBatchException>().Which;
+        atomicError.FailedIndex.Should().Be(1);
+        atomicError.CompletedResults.Should().ContainSingle();
+        executor.ExecuteRaw("select count(*) from pginline_batch_items where id in (3, 4)").Scalar<long>().Should().Be(0);
+
+        var sequentialFailure = () => executor.ExecuteBatch(
+            [Insert(5, "batch-five"), Insert(1, "batch-duplicate"), Insert(6, "batch-six")],
+            PgInlineBatchMode.Sequential);
+        var sequentialError = sequentialFailure.Should().Throw<PgInlineBatchException>().Which;
+        sequentialError.FailedIndex.Should().Be(1);
+        sequentialError.CompletedResults.Should().ContainSingle();
+        executor.ExecuteRaw("select count(*) from pginline_batch_items where id = 5").Scalar<long>().Should().Be(1);
+        executor.ExecuteRaw("select count(*) from pginline_batch_items where id = 6").Scalar<long>().Should().Be(0);
+
+        var asyncBatch = await executor.ExecuteBatchAsync(
+            [Insert(7, "batch-seven"), Insert(8, "batch-eight")],
+            PgInlineBatchMode.Atomic,
+            TestContext.Current.CancellationToken);
+        asyncBatch.Results.Should().HaveCount(2);
+        executor.ExecuteRaw("select count(*) from pginline_batch_items where id in (7, 8)").Scalar<long>().Should().Be(2);
+
+        Action empty = () => executor.ExecuteBatch(Array.Empty<PgInlineBatchStatement>(), PgInlineBatchMode.Atomic);
+        empty.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task Copy_ShouldStreamContentSupportProgressAndLeaveSessionUsableAfterEarlyFailure()
+    {
+        var harness = PgInlineHarness.Shared;
+        var executor = harness.Executor;
+        executor.Execute("drop table if exists pginline_copy_items");
+        executor.Execute("create table pginline_copy_items (id integer primary key, name text not null)");
+        executor.Execute("insert into pginline_copy_items (id, name) values (1, 'alpha'), (2, 'beta')");
+
+        var progress = new RecordingProgress();
+        var destination = new MemoryStream();
+        var export = executor.CopyTo(
+            "COPY (SELECT id, name FROM pginline_copy_items ORDER BY id) TO STDOUT WITH (FORMAT csv)",
+            destination,
+            progress);
+        export.Rows.Should().Be(2);
+        export.ColumnCount.Should().Be(2);
+        export.Format.Should().Be("Text");
+        export.BytesTransferred.Should().BeGreaterThan(0);
+        Encoding.UTF8.GetString(destination.ToArray()).Should().Be("1,alpha\n2,beta\n");
+        progress.Values.Should().NotBeEmpty();
+
+        using var source = new MemoryStream(Encoding.UTF8.GetBytes("3,gamma\n4,\"delta,four\"\n"));
+        var import = executor.CopyFrom(
+            "COPY pginline_copy_items (id, name) FROM STDIN WITH (FORMAT csv)",
+            source);
+        import.Rows.Should().Be(2);
+        executor.ExecuteRaw("select name from pginline_copy_items where id = 4").Scalar<string>().Should().Be("delta,four");
+
+        using var asyncSource = new MemoryStream(Encoding.UTF8.GetBytes("5,epsilon\n"));
+        var asyncImport = await executor.CopyFromAsync(
+            "COPY pginline_copy_items (id, name) FROM STDIN WITH (FORMAT csv)",
+            asyncSource,
+            TestContext.Current.CancellationToken);
+        asyncImport.Rows.Should().Be(1);
+        executor.ExecuteRaw("select count(*) from pginline_copy_items where id = 5").Scalar<long>().Should().Be(1);
+
+        Action earlyFailure = () => executor.CopyTo(
+            "COPY (SELECT id, name FROM pginline_copy_items ORDER BY id) TO STDOUT WITH (FORMAT csv)",
+            new ThrowingWriteStream(3));
+        earlyFailure.Should().Throw<IOException>();
+        executor.ExecuteRaw("select count(*) from pginline_copy_items").Scalar<long>().Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Stream_ShouldReadTypedRowsOneByOneWithConverterAndAsyncSupport()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        var executor = harness.Executor;
+        executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (221, '[stream-221]', 22.1, true)");
+        executor.Execute(
+            "update pginline_items set name = '[stream-221]' where id = 221");
+
+        using (var reader = executor.Stream<PgInlineItem>(
+                   ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 42 || x.Id == 43)))
+        {
+            var rows = new List<PgInlineItem>();
+            while (reader.Read())
+                rows.Add(reader.Current);
+            rows.Select(r => r.Id).Should().BeEquivalentTo([42, 43]);
+            reader.Columns.Should().Contain("id").And.Contain("name");
+        }
+
+        await using (var asyncReader = await executor.StreamAsync<PgInlineItem>(
+                         ctx,
+                         ctx.From<PgInlineItem>().Where(x => x.Id == 42 || x.Id == 43),
+                         TestContext.Current.CancellationToken))
+        {
+            var rows = new List<PgInlineItem>();
+            while (await asyncReader.ReadAsync(TestContext.Current.CancellationToken))
+                rows.Add(asyncReader.Current);
+            rows.Select(r => r.Id).Should().BeEquivalentTo([42, 43]);
+        }
+
+        using (var converterReader = executor.Stream<PgInlineConverterItem>(
+                   ctx, ctx.From<PgInlineConverterItem>().Where(x => x.Id == 221)))
+        {
+            converterReader.Read().Should().BeTrue();
+            converterReader.Current.Name.Should().Be("stream-221");
+            converterReader.Read().Should().BeFalse();
+        }
+
+        using (var transaction = executor.BeginNativeTransaction())
+        {
+            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 222, Name = "stream-tx-222", Price = 22.2m, Active = true })
+                .Returning(x => x.Name);
+            executor.ExecuteInsertReturning(insert, transaction).Should().Equal("stream-tx-222");
+
+            using (var reader = executor.Stream<PgInlineItem>(
+                       ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 222), transaction))
+            {
+                reader.Read().Should().BeTrue();
+                reader.Current.Name.Should().Be("stream-tx-222");
+                reader.Read().Should().BeFalse();
+            }
+            transaction.Rollback();
+        }
+        executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 222)).Should().BeEmpty();
+        executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 42))
+            .Should().ContainSingle().Which.Name.Should().Be("alpha");
+    }
+
+    [Fact]
+    public void PgVector_ShouldBindParametersAndMaterialiseEntityValuesIncludingNull()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        var executor = harness.Executor;
+        executor.Execute("create extension if not exists vector");
+        executor.Execute("drop table if exists pginline_vector_items");
+        executor.Execute("create table pginline_vector_items (id integer primary key, embedding vector(3))");
+
+        executor.ExecuteRaw(
+            "insert into pginline_vector_items (id, embedding) values (@id, @embedding)",
+            new ProcedureParameter("id", 1),
+            new ProcedureParameter("embedding", new PgVector([1f, 2f, 3f]))).AffectedRows.Should().Be(1);
+        executor.ExecuteRaw(
+            "insert into pginline_vector_items (id, embedding) values (@id, @embedding)",
+            new ProcedureParameter("id", 2),
+            new ProcedureParameter("embedding", null)).AffectedRows.Should().Be(1);
+
+        executor.ExecuteRaw("select embedding::text from pginline_vector_items where id = 1")
+            .Scalar<string>().Should().Be("[1,2,3]");
+
+        var rows = executor.ToList<PgInlineVectorItem>(
+            ctx, ctx.From<PgInlineVectorItem>().Where(x => x.Id == 1 || x.Id == 2));
+        rows.Should().HaveCount(2);
+        rows.Single(r => r.Id == 1).Embedding!.Value.ToArray().Should().Equal(1f, 2f, 3f);
+        rows.Single(r => r.Id == 2).Embedding.Should().BeNull();
+    }
+
+
+    [Fact]
+    public void NativeIntArray_ShouldBindParametersAndMaterialiseEntityValuesIncludingNullEmptyAndBounds()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        var executor = harness.Executor;
+        executor.Execute("drop table if exists pginline_r5_array_items");
+        executor.Execute("create table pginline_r5_array_items (id integer primary key, scores integer[])");
+        executor.Execute(
+            "insert into pginline_r5_array_items (id, scores) values (1, ARRAY[7,8,9]), (2, '{}'::integer[]), (3, null)");
+
+        executor.ExecuteRaw(
+            "insert into pginline_r5_array_items (id, scores) values (@id, @scores)",
+            new ProcedureParameter("id", 4),
+            new ProcedureParameter("scores", new[] { int.MaxValue, -5, int.MinValue })).AffectedRows.Should().Be(1);
+
+        var matched = executor.ExecuteRaw(
+            "select id from pginline_r5_array_items where scores = @scores order by id",
+            new ProcedureParameter("scores", new[] { 7, 8, 9 }));
+        matched.RowCount.Should().Be(1);
+        matched.Get<int>(0, 0).Should().Be(1);
+
+        var inserted = executor.ExecuteInsertReturning(
+            ctx.CreateInsertBuilder<PgInlineR5ArrayItem>()
+                .Values(new PgInlineR5ArrayItem { Id = 5, Scores = new[] { 42 } })
+                .Returning(x => x.Scores));
+        inserted.Should().ContainSingle();
+        inserted[0].Should().Equal(42);
+
+        var rows = executor.ToList<PgInlineR5ArrayItem>(
+            ctx, ctx.From<PgInlineR5ArrayItem>().Where(x => x.Id >= 1 && x.Id <= 5));
+        rows.Should().HaveCount(5);
+        rows.Single(r => r.Id == 1).Scores.Should().Equal(7, 8, 9);
+        rows.Single(r => r.Id == 2).Scores.Should().BeEmpty();
+        rows.Single(r => r.Id == 3).Scores.Should().BeNull();
+        rows.Single(r => r.Id == 4).Scores.Should().Equal(int.MaxValue, -5, int.MinValue);
+        rows.Single(r => r.Id == 5).Scores.Should().Equal(42);
+
+        using (var reader = executor.Stream(ctx, ctx.From<PgInlineR5ArrayItem>().Where(x => x.Id == 1).Select(x => x)))
+        {
+            reader.Read().Should().BeTrue();
+            reader.Current.Scores.Should().Equal(7, 8, 9);
+            reader.Read().Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public void TypesAndNulls_ShouldMaterialiseProviderValuesThroughTheNativeMapper()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        var executor = harness.Executor;
+        executor.Execute("drop table if exists pginline_type_items");
+        executor.Execute(
+            "create table pginline_type_items (id integer primary key, small int2, big int8, ratio float8, flag boolean, " +
+            "label text, uid uuid, day date, time time, at timestamptz, payload bytea, doc jsonb)");
+        executor.Execute(
+            "insert into pginline_type_items values " +
+            "(1, 12, 9000000000, 2.5, true, 'typed', '11111111-1111-1111-1111-111111111111', " +
+            "'2024-02-03', '04:05:06', '2024-02-03T04:05:06+00:00', '\\x010203'::bytea, '{\"a\":1}'::jsonb)");
+        executor.Execute(
+            "insert into pginline_type_items values " +
+            "(2, null, null, null, false, null, null, null, null, null, null, null)");
+
+        var typed = executor.ToList<PgInlineTypeItem>(ctx, ctx.From<PgInlineTypeItem>().Where(x => x.Id == 1))
+            .Should().ContainSingle().Subject;
+        typed.Small.Should().Be(12);
+        typed.Big.Should().Be(9000000000);
+        typed.Ratio.Should().Be(2.5);
+        typed.Flag.Should().BeTrue();
+        typed.Label.Should().Be("typed");
+        typed.Uid.Should().Be(Guid.Parse("11111111-1111-1111-1111-111111111111"));
+        typed.Day.Should().Be(new DateOnly(2024, 2, 3));
+        typed.Time.Should().Be(new TimeOnly(4, 5, 6));
+        typed.At.Should().Be(new DateTimeOffset(2024, 2, 3, 4, 5, 6, TimeSpan.Zero));
+        typed.Payload.Should().Equal(1, 2, 3);
+        typed.Doc.Should().NotBeNull();
+        typed.Doc!.Value.GetProperty("a").GetInt32().Should().Be(1);
+
+        var withNulls = executor.ToList(
+                ctx,
+                ctx.From<PgInlineTypeItem>().Where(x => x.Id == 2).Select(x => new { x.Flag, x.Label, x.Payload, x.Doc }))
+            .Should().ContainSingle().Subject;
+        withNulls.Flag.Should().BeFalse();
+        withNulls.Label.Should().BeNull();
+        withNulls.Payload.Should().BeNull();
+        withNulls.Doc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task NativeTransaction_IsolationCancellationAndDisposeAsync_ShouldPreserveSemantics()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        var executor = harness.Executor;
+
+        Action invalidIsolation = () => executor.BeginNativeTransaction(IsolationLevel.Chaos);
+        invalidIsolation.Should().Throw<NotSupportedException>();
+
+        using (var serializable = executor.BeginNativeTransaction(IsolationLevel.Serializable))
+        {
+            serializable.IsolationLevel.Should().Be(IsolationLevel.Serializable);
+            executor.ExecuteRaw("show transaction_isolation", Array.Empty<ProcedureParameter>(), serializable)
+                .Scalar<string>().Should().Be("serializable");
+            serializable.Rollback();
+        }
+
+        using (var repeatable = await executor.BeginNativeTransactionAsync(
+                   IsolationLevel.RepeatableRead, TestContext.Current.CancellationToken))
+        {
+            repeatable.IsolationLevel.Should().Be(IsolationLevel.RepeatableRead);
+            var isolation = await executor.ExecuteRawAsync(
+                "show transaction_isolation",
+                Array.Empty<ProcedureParameter>(),
+                repeatable,
+                TestContext.Current.CancellationToken);
+            isolation.Scalar<string>().Should().Be("repeatable read");
+            await repeatable.RollbackAsync(TestContext.Current.CancellationToken);
+        }
+
+        var activeTx = await executor.BeginNativeTransactionAsync();
+        var insertActive = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 501, Name = "dispose-async-active", Price = 5m, Active = true })
+            .Returning(x => x.Name);
+        (await executor.ExecuteInsertReturningAsync(insertActive, activeTx, TestContext.Current.CancellationToken))
+            .Should().Equal("dispose-async-active");
+        (await executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 501), activeTx, TestContext.Current.CancellationToken))
+            .Should().ContainSingle();
+        await activeTx.DisposeAsync();
+        activeTx.IsCompleted.Should().BeTrue();
+        executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 501)).Should().BeEmpty();
+
+        var committedTx = await executor.BeginNativeTransactionAsync();
+        var insertCommitted = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 502, Name = "dispose-async-committed", Price = 5.1m, Active = true })
+            .Returning(x => x.Name);
+        (await executor.ExecuteInsertReturningAsync(insertCommitted, committedTx, TestContext.Current.CancellationToken))
+            .Should().Equal("dispose-async-committed");
+        await committedTx.CommitAsync(TestContext.Current.CancellationToken);
+        await committedTx.DisposeAsync();
+        executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 502))
+            .Should().ContainSingle().Which.Name.Should().Be("dispose-async-committed");
+
+        var transaction = await executor.BeginNativeTransactionAsync();
+        var insert = ctx.CreateInsertBuilder<PgInlineItem>()
+            .Values(new PgInlineItem { Id = 503, Name = "cancel-503", Price = 5.2m, Active = true })
+            .Returning(x => x.Name);
+        (await executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken))
+            .Should().Equal("cancel-503");
+        using (var cts = new CancellationTokenSource())
+        {
+            cts.Cancel();
+            Func<Task> canceledQuery = async () => await executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 503), transaction, cts.Token);
+            await canceledQuery.Should().ThrowAsync<OperationCanceledException>();
+
+            Func<Task> canceledCommit = async () => await transaction.CommitAsync(cts.Token);
+            await canceledCommit.Should().ThrowAsync<OperationCanceledException>();
+        }
+        transaction.IsCompleted.Should().BeFalse();
+        (await executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 503), transaction, TestContext.Current.CancellationToken))
+            .Should().ContainSingle().Which.Name.Should().Be("cancel-503");
+        await transaction.RollbackAsync(TestContext.Current.CancellationToken);
+        executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 503)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TxSavepoint_MultipleSavepoints_ShouldFollowPostgresRollbackAndReleaseOrder()
+    {
+        var harness = PgInlineHarness.Shared;
+        var executor = harness.Executor;
+        executor.Execute("delete from pginline_all_items");
+
+        using (var transaction = executor.BeginNativeTransaction())
+        {
+            executor.ExecuteRaw(
+                "insert into pginline_all_items (id, name, price, active) values (@id, @name, 1, true)",
+                new[] { new ProcedureParameter("id", 601), new ProcedureParameter("name", "multi-601") },
+                transaction);
+
+            transaction.CreateSavepoint("sp_a");
+            executor.ExecuteRaw(
+                "insert into pginline_all_items (id, name, price, active) values (@id, @name, 1, true)",
+                new[] { new ProcedureParameter("id", 602), new ProcedureParameter("name", "multi-602") },
+                transaction);
+
+            transaction.CreateSavepoint("sp_b");
+            executor.ExecuteRaw(
+                "insert into pginline_all_items (id, name, price, active) values (@id, @name, 1, true)",
+                new[] { new ProcedureParameter("id", 603), new ProcedureParameter("name", "multi-603") },
+                transaction);
+
+            transaction.RollbackToSavepoint("sp_a");
+            executor.ExecuteRaw(
+                    "select count(*) from pginline_all_items where id in (601, 602, 603)",
+                    Array.Empty<ProcedureParameter>(),
+                    transaction)
+                .Scalar<long>().Should().Be(1);
+
+            Action rollbackB = () => transaction.RollbackToSavepoint("sp_b");
+            rollbackB.Should().Throw<InvalidOperationException>().WithMessage("*unknown savepoint name*");
+
+            transaction.RollbackToSavepoint("sp_a");
+            transaction.ReleaseSavepoint("sp_a");
+            transaction.IsCompleted.Should().BeFalse();
+
+            Action releaseAgain = () => transaction.ReleaseSavepoint("sp_a");
+            releaseAgain.Should().Throw<InvalidOperationException>().WithMessage("*no savepoint created*");
+            transaction.Commit();
+        }
+
+        executor.ExecuteRaw("select count(*) from pginline_all_items where id in (601, 602, 603)")
+            .Scalar<long>().Should().Be(1);
+        executor.ExecuteRaw("select count(*) from pginline_all_items where id = 601")
+            .Scalar<long>().Should().Be(1);
     }
 
     private static Func<PgInlinePostgresTransaction, string, Task> GetTransactionOperation(string name)
@@ -1533,11 +2049,10 @@ public class PgInlinePostgresExecutorTests
             transaction.CreateSavepoint("sp_guard");
             transaction.IsCompleted.Should().BeFalse();
 
-            var secondCreate = () => transaction.CreateSavepoint("sp_other");
-            secondCreate.Should().Throw<InvalidOperationException>()
-                .WithMessage("*only one savepoint*");
+            transaction.CreateSavepoint("sp_other");
+            transaction.IsCompleted.Should().BeFalse();
 
-            var unknownRollback = () => transaction.RollbackToSavepoint("sp_other");
+            var unknownRollback = () => transaction.RollbackToSavepoint("sp_missing");
             unknownRollback.Should().Throw<InvalidOperationException>()
                 .WithMessage("*does not match*unknown savepoint name*");
 
@@ -1554,14 +2069,10 @@ public class PgInlinePostgresExecutorTests
                     ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 123 || x.Id == 124), transaction)
                 .Should().ContainSingle().Which.Name.Should().Be("guard-sp-123");
 
-            var repeatedRollback = () => transaction.RollbackToSavepoint("sp_guard");
-            repeatedRollback.Should().Throw<InvalidOperationException>()
-                .WithMessage("*already rolled back*repeated rollback-to*");
+            transaction.RollbackToSavepoint("sp_guard");
+            transaction.IsCompleted.Should().BeFalse();
 
-            var createAfterRollback = () => transaction.CreateSavepoint("sp_second");
-            createAfterRollback.Should().Throw<InvalidOperationException>()
-                .WithMessage("*only one savepoint*");
-
+            transaction.CreateSavepoint("sp_second");
             transaction.IsCompleted.Should().BeFalse();
             transaction.Commit();
         }
@@ -1822,16 +2333,13 @@ public class PgInlinePostgresExecutorTests
 
             var repeatedRelease = () => transaction.ReleaseSavepoint("sp_rel_guard");
             repeatedRelease.Should().Throw<InvalidOperationException>()
-                .WithMessage("*already released*repeated release*");
+                .WithMessage("*no savepoint created*");
 
             var rollbackToReleased = () => transaction.RollbackToSavepoint("sp_rel_guard");
             rollbackToReleased.Should().Throw<InvalidOperationException>()
-                .WithMessage("*already released*cannot be rolled back to*");
+                .WithMessage("*no savepoint created*");
 
-            var createAfterRelease = () => transaction.CreateSavepoint("sp_second_rel");
-            createAfterRelease.Should().Throw<InvalidOperationException>()
-                .WithMessage("*only one savepoint*");
-
+            transaction.CreateSavepoint("sp_second_rel");
             transaction.IsCompleted.Should().BeFalse();
 
             var afterRelease = ctx.CreateInsertBuilder<PgInlineItem>()
@@ -1860,7 +2368,7 @@ public class PgInlinePostgresExecutorTests
     }
 
     [Fact]
-    public void TxSavepointRelease_AfterRollbackTo_ShouldRefuseReleaseByNameAndStayActive()
+    public void TxSavepointRelease_AfterRollbackTo_ShouldReleaseAndStayActive()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
@@ -1884,10 +2392,7 @@ public class PgInlinePostgresExecutorTests
             transaction.RollbackToSavepoint("sp_rel_after_rb");
             transaction.IsCompleted.Should().BeFalse();
 
-            var releaseAfterRollback = () => transaction.ReleaseSavepoint("sp_rel_after_rb");
-            releaseAfterRollback.Should().Throw<InvalidOperationException>()
-                .WithMessage("*already rolled back*releasing a savepoint after a rollback-to*");
-
+            transaction.ReleaseSavepoint("sp_rel_after_rb");
             transaction.IsCompleted.Should().BeFalse();
 
             harness.Executor.ToList<PgInlineItem>(
@@ -1947,12 +2452,12 @@ public class PgInlinePostgresExecutorTests
             .Values(new PgInlineItem { Id = 150, Name = "async-tx-committed", Price = 15m, Active = true })
             .Returning(x => x.Name);
 
-        var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+        var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
 
         names.Should().Equal("async-tx-committed");
         transaction.IsCompleted.Should().BeFalse();
 
-        await transaction.CommitAsync();
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
 
         transaction.IsCompleted.Should().BeTrue();
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 150))
@@ -1977,12 +2482,12 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 152, Name = "async-tx-rolledback", Price = 15.2m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
 
             names.Should().Equal("async-tx-rolledback");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
 
             transaction.IsCompleted.Should().BeTrue();
         }
@@ -2009,7 +2514,7 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 154, Name = "async-tx-nested", Price = 15.4m, Active = true })
                 .Returning(x => x.Name);
 
-            var insertNames = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var insertNames = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             insertNames.Should().Equal("async-tx-nested");
 
             var asyncAct = async () => await harness.Executor.BeginNativeTransactionAsync();
@@ -2020,7 +2525,7 @@ public class PgInlinePostgresExecutorTests
 
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 154))
@@ -2039,7 +2544,7 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 155, Name = "async-owner-work", Price = 15.5m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-owner-work");
 
             var syncInsert = ctx.CreateInsertBuilder<PgInlineItem>()
@@ -2086,7 +2591,7 @@ public class PgInlinePostgresExecutorTests
 
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 155 || x.Id == 156))
@@ -2111,15 +2616,15 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 158, Name = "async-join-attempt", Price = 15.8m, Active = true })
                 .Returning(x => x.Name);
 
-            var insertAct = async () => await harness.Executor.ExecuteInsertReturningAsync(asyncInsert, transaction);
+            var insertAct = async () => await harness.Executor.ExecuteInsertReturningAsync(asyncInsert, transaction, TestContext.Current.CancellationToken);
             await insertAct.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("*asynchronously*does not accept asynchronous*ExecuteInsertReturning*");
 
-            var commitAct = async () => await transaction.CommitAsync();
+            var commitAct = async () => await transaction.CommitAsync(TestContext.Current.CancellationToken);
             await commitAct.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("*asynchronously*use Commit instead*");
 
-            var rollbackAct = async () => await transaction.RollbackAsync();
+            var rollbackAct = async () => await transaction.RollbackAsync(TestContext.Current.CancellationToken);
             await rollbackAct.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("*asynchronously*use Rollback instead*");
 
@@ -2140,27 +2645,24 @@ public class PgInlinePostgresExecutorTests
 
         using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
         {
-            var multiRow = ctx.CreateInsertBuilder<PgInlineItem>()
-                .Values([
-                    new PgInlineItem { Id = 159, Name = "async-tx-multi-159", Price = 15.9m, Active = true },
-                    new PgInlineItem { Id = 160, Name = "async-tx-multi-160", Price = 16m, Active = true },
-                ])
-                .Returning(x => x.Name);
+            var identityFunction = ctx.CreateInsertBuilder<PgInlineItem>()
+                .Values(new PgInlineItem { Id = 159, Name = "async-tx-idfunc-159", Price = 15.9m, Active = true })
+                .ReturningIdentity<int>();
 
-            var act = async () => await harness.Executor.ExecuteInsertReturningAsync(multiRow, transaction);
+            var act = async () => await harness.Executor.ExecuteInsertReturningAsync(identityFunction, transaction, TestContext.Current.CancellationToken);
 
-            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*single-row*");
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*identity*");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
-        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 159 || x.Id == 160))
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 159))
             .Should().BeEmpty();
     }
 
     [Fact]
-    public async Task TxAsyncInsert_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    public async Task TxAsyncInsert_ConverterReturning_ShouldWriteAndReadThroughTheConverter()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
@@ -2171,16 +2673,16 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineConverterItem { Id = 161, Name = "async-converter", Price = 16.1m, Active = true })
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
 
-            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*value converter*");
+            names.Should().Equal("async-converter");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 161))
-            .Should().BeEmpty();
+            .Should().ContainSingle().Which.Name.Should().Be("[async-converter]");
     }
 
     [Fact]
@@ -2196,19 +2698,19 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 162, Name = "async-tx-committed-162", Price = 16.2m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-tx-committed-162");
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         var reuse = ctx.CreateInsertBuilder<PgInlineItem>()
             .Values(new PgInlineItem { Id = 163, Name = "async-tx-reused-163", Price = 16.3m, Active = true })
             .Returning(x => x.Name);
 
-        var act = async () => await harness.Executor.ExecuteInsertReturningAsync(reuse, transaction);
+        var act = async () => await harness.Executor.ExecuteInsertReturningAsync(reuse, transaction, TestContext.Current.CancellationToken);
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
 
-        var commitAct = async () => await transaction.CommitAsync();
+        var commitAct = async () => await transaction.CommitAsync(TestContext.Current.CancellationToken);
         await commitAct.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 163))
@@ -2226,7 +2728,7 @@ public class PgInlinePostgresExecutorTests
             .Values(new PgInlineItem { Id = 164, Name = "async-tx-disposed-164", Price = 16.4m, Active = true })
             .Returning(x => x.Name);
 
-        var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+        var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
         names.Should().Equal("async-tx-disposed-164");
 
         transaction.Dispose();
@@ -2248,12 +2750,12 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 165, Name = "async-nonpg", Price = 16.5m, Active = true })
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var act = async () => await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
 
             await act.Should().ThrowAsync<ArgumentException>().WithMessage("*PostgreSQL*");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
     }
 
@@ -2269,7 +2771,7 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 166, Name = "async-owner-166", Price = 16.6m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-owner-166");
 
             var outsideInsert = ctx.CreateInsertBuilder<PgInlineItem>()
@@ -2286,7 +2788,7 @@ public class PgInlinePostgresExecutorTests
 
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 166 || x.Id == 167))
@@ -2305,11 +2807,11 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 168, Name = "async-select-168", Price = 16.8m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-select-168");
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 168), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 168), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Should().BeEquivalentTo(new PgInlineItem
             {
@@ -2321,18 +2823,18 @@ public class PgInlinePostgresExecutorTests
             transaction.IsCompleted.Should().BeFalse();
 
             var scalar = await harness.Executor.ToListAsync(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 168).Select(x => x.Name), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 168).Select(x => x.Name), transaction, TestContext.Current.CancellationToken);
 
             scalar.Should().Equal("async-select-168");
             transaction.IsCompleted.Should().BeFalse();
 
             var unseen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 999), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 999), transaction, TestContext.Current.CancellationToken);
 
             unseen.Should().BeEmpty();
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
 
             transaction.IsCompleted.Should().BeTrue();
         }
@@ -2353,16 +2855,16 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 169, Name = "async-select-169", Price = 16.9m, Active = false })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-select-169");
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 169), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 169), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-select-169");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
 
             transaction.IsCompleted.Should().BeTrue();
         }
@@ -2390,19 +2892,19 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 171, Name = "async-select-171", Price = 17.1m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-select-171");
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 171), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 171), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-select-171");
 
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         var act = async () => await harness.Executor.ToListAsync<PgInlineItem>(
-            ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 171), transaction);
+            ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 171), transaction, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
 
@@ -2422,7 +2924,7 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 172, Name = "async-join-172", Price = 17.2m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-join-172");
 
             var joined = ctx.From<PgInlineItem>()
@@ -2430,17 +2932,17 @@ public class PgInlinePostgresExecutorTests
                 .Where(p => p.Item1.Id == 172)
                 .Select(p => p.Item1.Id);
 
-            var act = async () => await harness.Executor.ToListAsync<int>(ctx, joined, transaction);
+            var act = async () => await harness.Executor.ToListAsync<int>(ctx, joined, transaction, TestContext.Current.CancellationToken);
 
             await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*JOIN/multi-source*before dispatch*");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 172), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 172), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-join-172");
 
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 172))
@@ -2459,22 +2961,22 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 173, Name = "async-cte-173", Price = 17.3m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-cte-173");
 
             var cte = ctx.From<PgInlineItem>().Where(x => x.Id == 173).Select(x => new { x.Id }).AsCte("tx_async_cte173");
 
-            var act = async () => await harness.Executor.ToListAsync<int>(ctx, ctx.From(cte).Select(r => r.Id), transaction);
+            var act = async () => await harness.Executor.ToListAsync<int>(ctx, ctx.From(cte).Select(r => r.Id), transaction, TestContext.Current.CancellationToken);
 
             await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*WITH/CTE*before dispatch*");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 173), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 173), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-cte-173");
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 173))
@@ -2496,7 +2998,7 @@ public class PgInlinePostgresExecutorTests
             harness.Executor.ExecuteInsertReturning(insert, transaction).Should().Equal("async-select-sync-174");
 
             var act = async () => await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 174), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 174), transaction, TestContext.Current.CancellationToken);
 
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("*asynchronously*does not accept asynchronous*ToList*");
@@ -2510,32 +3012,37 @@ public class PgInlinePostgresExecutorTests
     }
 
     [Fact]
-    public async Task TxAsyncSelect_ConverterProjection_ShouldRefuseByNameBeforeDispatchAndKeepTheTransactionActive()
+    public async Task TxAsyncSelect_ConverterProjection_ShouldMaterialiseThroughTheConverterAndKeepTheTransactionActive()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
 
         using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
         {
-            var insert = ctx.CreateInsertBuilder<PgInlineItem>()
-                .Values(new PgInlineItem { Id = 175, Name = "async-converter-select-175", Price = 17.5m, Active = true })
+            var insert = ctx.CreateInsertBuilder<PgInlineConverterItem>()
+                .Values(new PgInlineConverterItem { Id = 175, Name = "async-converter-select-175", Price = 17.5m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-converter-select-175");
 
-            var act = async () => await harness.Executor.ToListAsync<PgInlineConverterItem>(
-                ctx, ctx.From<PgInlineConverterItem>().Where(x => x.Id == 175), transaction);
+            var seen = await harness.Executor.ToListAsync<PgInlineConverterItem>(
+                ctx, ctx.From<PgInlineConverterItem>().Where(x => x.Id == 175), transaction, TestContext.Current.CancellationToken);
 
-            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*value converter*");
+            seen.Should().ContainSingle().Which.Should().BeEquivalentTo(new PgInlineConverterItem
+            {
+                Id = 175,
+                Name = "async-converter-select-175",
+                Price = 17.5m,
+                Active = true,
+            });
             transaction.IsCompleted.Should().BeFalse();
 
-            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 175), transaction);
+            var stored = await harness.Executor.ToListAsync<PgInlineItem>(
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 175), transaction, TestContext.Current.CancellationToken);
+            stored.Should().ContainSingle().Which.Name.Should().Be("[async-converter-select-175]");
 
-            seen.Should().ContainSingle().Which.Name.Should().Be("async-converter-select-175");
-
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 175))
@@ -2555,16 +3062,16 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 176, Name = "async-select-nonpg-176", Price = 17.6m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-select-nonpg-176");
 
             var act = async () => await harness.Executor.ToListAsync<PgInlineItem>(
-                sqlite, sqlite.From<PgInlineItem>().Where(x => x.Id == 176), transaction);
+                sqlite, sqlite.From<PgInlineItem>().Where(x => x.Id == 176), transaction, TestContext.Current.CancellationToken);
 
             await act.Should().ThrowAsync<ArgumentException>().WithMessage("*PostgreSQL*");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 176))
@@ -2582,36 +3089,36 @@ public class PgInlinePostgresExecutorTests
             var firstInsert = ctx.CreateInsertBuilder<PgInlineItem>()
                 .Values(new PgInlineItem { Id = 177, Name = "async-param-177", Price = 17.7m, Active = true })
                 .Returning(x => x.Name);
-            var firstNames = await harness.Executor.ExecuteInsertReturningAsync(firstInsert, transaction);
+            var firstNames = await harness.Executor.ExecuteInsertReturningAsync(firstInsert, transaction, TestContext.Current.CancellationToken);
             firstNames.Should().Equal("async-param-177");
 
             var secondInsert = ctx.CreateInsertBuilder<PgInlineItem>()
                 .Values(new PgInlineItem { Id = 178, Name = "async-param-178", Price = 17.8m, Active = false })
                 .Returning(x => x.Name);
-            var secondNames = await harness.Executor.ExecuteInsertReturningAsync(secondInsert, transaction);
+            var secondNames = await harness.Executor.ExecuteInsertReturningAsync(secondInsert, transaction, TestContext.Current.CancellationToken);
             secondNames.Should().Equal("async-param-178");
 
             var wanted = 177;
             var firstSeen = await harness.Executor.ToListAsync(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == wanted).Select(x => x.Name), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == wanted).Select(x => x.Name), transaction, TestContext.Current.CancellationToken);
 
             firstSeen.Should().Equal("async-param-177");
             transaction.IsCompleted.Should().BeFalse();
 
             wanted = 178;
             var secondSeen = await harness.Executor.ToListAsync(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == wanted).Select(x => x.Name), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == wanted).Select(x => x.Name), transaction, TestContext.Current.CancellationToken);
 
             secondSeen.Should().Equal("async-param-178");
             transaction.IsCompleted.Should().BeFalse();
 
             var other = await harness.Executor.ToListAsync(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 999).Select(x => x.Name), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 999).Select(x => x.Name), transaction, TestContext.Current.CancellationToken);
 
             other.Should().BeEmpty();
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 177 || x.Id == 178))
@@ -2625,7 +3132,7 @@ public class PgInlinePostgresExecutorTests
         var ctx = CreatePlannerContext();
 
         var act = async () => await harness.Executor.ToListAsync<PgInlineItem>(
-            ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 42), null!);
+            ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 42), null!, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<ArgumentNullException>().WithMessage("*transaction*");
     }
@@ -2642,23 +3149,23 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 179, Name = "async-union-179", Price = 17.9m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-union-179");
 
             var union = ctx.From<PgInlineItem>().Where(x => x.Id == 179).Select(x => x.Id)
                 .Union(ctx.From<PgInlineItem>().Where(x => x.Id == 179).Select(x => x.Id));
 
-            var act = async () => await harness.Executor.ToListAsync<int>(ctx, union, transaction);
+            var act = async () => await harness.Executor.ToListAsync<int>(ctx, union, transaction, TestContext.Current.CancellationToken);
 
             await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*UNION/set-operation*before dispatch*");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 179), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 179), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-union-179");
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 179))
@@ -2677,23 +3184,23 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 180, Name = "async-derived-180", Price = 18m, Active = true })
                 .Returning(x => x.Name);
 
-            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var names = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             names.Should().Equal("async-derived-180");
 
             var inner = ctx.From<PgInlineItem>().Where(x => x.Id == 180).Select(x => new { x.Id });
             var derived = ctx.From(inner).Select(r => r.Id);
 
-            var act = async () => await harness.Executor.ToListAsync<int>(ctx, derived, transaction);
+            var act = async () => await harness.Executor.ToListAsync<int>(ctx, derived, transaction, TestContext.Current.CancellationToken);
 
             await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*before dispatch*");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 180), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 180), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-derived-180");
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 180))
@@ -2718,7 +3225,7 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == targetId)
                 .Returning(x => x.Name);
 
-            var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
             returned.Should().Equal("async-after-181");
             transaction.IsCompleted.Should().BeFalse();
 
@@ -2727,16 +3234,16 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 999)
                 .Returning(x => x.Name);
 
-            var noMatchReturned = await harness.Executor.ExecuteUpdateReturningAsync(noMatch, transaction);
+            var noMatchReturned = await harness.Executor.ExecuteUpdateReturningAsync(noMatch, transaction, TestContext.Current.CancellationToken);
             noMatchReturned.Should().BeEmpty();
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 181), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 181), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-after-181");
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 181 || x.Id == 182))
@@ -2762,11 +3269,11 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 183)
                 .Returning(x => x.Name);
 
-            var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
             returned.Should().Equal("async-after-183");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
             transaction.IsCompleted.Should().BeTrue();
         }
 
@@ -2799,9 +3306,9 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 186)
                 .Returning(x => x.Name);
 
-            var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
             returned.Should().Equal("async-after-186");
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         var reuse = ctx.CreateUpdateBuilder<PgInlineItem>()
@@ -2809,7 +3316,7 @@ public class PgInlinePostgresExecutorTests
             .Where(x => x.Id == 186)
             .Returning(x => x.Name);
 
-        var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(reuse, transaction);
+        var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(reuse, transaction, TestContext.Current.CancellationToken);
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 186))
@@ -2830,16 +3337,16 @@ public class PgInlinePostgresExecutorTests
                 .Set(x => x.Name, "never-187")
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
             await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*explicit limiting predicate*");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 187), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 187), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-before-187");
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 187))
@@ -2865,7 +3372,7 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 188)
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("*asynchronously*does not accept asynchronous*ExecuteUpdateReturning*");
             transaction.IsCompleted.Should().BeFalse();
@@ -2888,7 +3395,7 @@ public class PgInlinePostgresExecutorTests
             .Where(x => x.Id == 42)
             .Returning(x => x.Name);
 
-        var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, null!);
+        var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, null!, TestContext.Current.CancellationToken);
         await act.Should().ThrowAsync<ArgumentNullException>().WithMessage("*transaction*");
     }
 
@@ -2906,11 +3413,11 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 181)
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
             await act.Should().ThrowAsync<ArgumentException>().WithMessage("*PostgreSQL*");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 181))
@@ -2918,12 +3425,12 @@ public class PgInlinePostgresExecutorTests
     }
 
     [Fact]
-    public async Task TxAsyncUpdate_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    public async Task TxAsyncUpdate_ConverterReturning_ShouldReturnThroughTheConverterInsideTheTransaction()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
         harness.Executor.Execute(
-            "insert into pginline_items (id, name, price, active) values (190, 'async-before-190', 19, true)");
+            "insert into pginline_items (id, name, price, active) values (190, '[async-before-190]', 19, true)");
 
         using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
         {
@@ -2932,50 +3439,50 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 190)
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
-            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*value converter*");
+            var names = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
+            names.Should().Equal("async-before-190");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 190))
-            .Should().ContainSingle().Which.Name.Should().Be("async-before-190");
+            .Should().ContainSingle().Which.Price.Should().Be(19m);
     }
 
     [Fact]
-    public async Task TxAsyncUpdate_ConverterWrittenColumn_ShouldRefuseByNameBeforeChangingData()
+    public async Task TxAsyncUpdate_ConverterWrittenColumn_ShouldWriteThroughTheConverterInsideTheTransaction()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
         harness.Executor.Execute(
-            "insert into pginline_items (id, name, price, active) values (191, 'async-before-191', 19.1, true)");
+            "insert into pginline_items (id, name, price, active) values (191, 'before-191', 19.1, true)");
 
         using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
         {
             var update = ctx.CreateUpdateBuilder<PgInlineConverterItem>()
-                .Set(x => x.Name, "never-converter-191")
+                .Set(x => x.Name, "converter-191")
                 .Where(x => x.Id == 191)
                 .Returning(x => x.Price);
 
-            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
-            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*value converter*");
+            var prices = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
+            prices.Should().Equal(19.1m);
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 191), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 191), transaction, TestContext.Current.CancellationToken);
 
-            seen.Should().ContainSingle().Which.Name.Should().Be("async-before-191");
+            seen.Should().ContainSingle().Which.Name.Should().Be("[converter-191]");
 
-            await transaction.RollbackAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 191))
-            .Should().ContainSingle().Which.Name.Should().Be("async-before-191");
+            .Should().ContainSingle().Which.Name.Should().Be("[converter-191]");
     }
 
     [Fact]
-    public async Task TxAsyncUpdate_ExpressionAssignment_ShouldRefuseByNameBeforeChangingData()
+    public async Task TxAsyncUpdate_ExpressionAssignment_ShouldUpdateUsingTheExpressionInsideTheTransaction()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
@@ -2989,16 +3496,16 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 192)
                 .Returning(x => x.Price);
 
-            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
-            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*value expressions*");
+            var prices = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
+            prices.Should().Equal(20.2m);
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 192), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 192), transaction, TestContext.Current.CancellationToken);
 
-            seen.Should().ContainSingle().Which.Price.Should().Be(19.2m);
+            seen.Should().ContainSingle().Which.Price.Should().Be(20.2m);
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 192))
@@ -3023,7 +3530,7 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == wanted)
                 .Returning(x => x.Name);
 
-            var firstReturned = await harness.Executor.ExecuteUpdateReturningAsync(first, transaction);
+            var firstReturned = await harness.Executor.ExecuteUpdateReturningAsync(first, transaction, TestContext.Current.CancellationToken);
             firstReturned.Should().Equal("async-param-after-194");
             transaction.IsCompleted.Should().BeFalse();
 
@@ -3034,19 +3541,19 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == wanted)
                 .Returning(x => x.Name);
 
-            var secondReturned = await harness.Executor.ExecuteUpdateReturningAsync(second, transaction);
+            var secondReturned = await harness.Executor.ExecuteUpdateReturningAsync(second, transaction, TestContext.Current.CancellationToken);
             secondReturned.Should().Equal("async-param-after-195");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 194 || x.Id == 195), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 194 || x.Id == 195), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().BeEquivalentTo([
                 new PgInlineItem { Id = 194, Name = "async-param-after-194", Price = 19.4m, Active = true },
                 new PgInlineItem { Id = 195, Name = "async-param-after-195", Price = 19.5m, Active = false },
             ]);
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 194 || x.Id == 195))
@@ -3068,7 +3575,7 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 196, Name = "async-update-owner-196", Price = 19.6m, Active = true })
                 .Returning(x => x.Name);
 
-            var inserted = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var inserted = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             inserted.Should().Equal("async-update-owner-196");
 
             var outside = ctx.CreateUpdateBuilder<PgInlineItem>()
@@ -3081,7 +3588,7 @@ public class PgInlinePostgresExecutorTests
                 .WithMessage("*does not run while a native transaction is active*");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 196))
@@ -3102,7 +3609,7 @@ public class PgInlinePostgresExecutorTests
             .Where(x => x.Id == 197)
             .Returning(x => x.Name);
 
-        var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+        var returned = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
         returned.Should().Equal("async-after-197");
 
         transaction.Dispose();
@@ -3113,7 +3620,7 @@ public class PgInlinePostgresExecutorTests
     }
 
     [Fact]
-    public async Task TxAsyncUpdate_ColumnReferenceAssignment_ShouldRefuseByNameBeforeChangingData()
+    public async Task TxAsyncUpdate_ColumnReferenceAssignment_ShouldUpdateFromTheReferencedColumnInsideTheTransaction()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
@@ -3127,11 +3634,11 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 193)
                 .Returning(x => x.Price);
 
-            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
-            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*column-reference*");
+            var prices = await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
+            prices.Should().Equal(19.3m);
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 193))
@@ -3154,16 +3661,16 @@ public class PgInlinePostgresExecutorTests
                 .Returning(x => x.Name)
                 .OutputIntoThenOutput("pginline_items");
 
-            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction);
+            var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
             await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*OUTPUT*");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 198), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 198), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-before-198");
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 198))
@@ -3186,7 +3693,7 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == targetId)
                 .Returning(x => x.Name);
 
-            var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction, TestContext.Current.CancellationToken);
             returned.Should().Equal("async-delete-201");
             transaction.IsCompleted.Should().BeFalse();
 
@@ -3194,16 +3701,16 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 999)
                 .Returning(x => x.Name);
 
-            var noMatchReturned = await harness.Executor.ExecuteDeleteReturningAsync(noMatch, transaction);
+            var noMatchReturned = await harness.Executor.ExecuteDeleteReturningAsync(noMatch, transaction, TestContext.Current.CancellationToken);
             noMatchReturned.Should().BeEmpty();
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 201 || x.Id == 202), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 201 || x.Id == 202), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-neighbour-202");
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 201 || x.Id == 202))
@@ -3228,11 +3735,11 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 203)
                 .Returning(x => x.Name);
 
-            var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction, TestContext.Current.CancellationToken);
             returned.Should().Equal("async-delete-203");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
             transaction.IsCompleted.Should().BeTrue();
         }
 
@@ -3263,16 +3770,16 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 206)
                 .Returning(x => x.Name);
 
-            var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction, TestContext.Current.CancellationToken);
             returned.Should().Equal("async-delete-206");
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         var reuse = ctx.CreateDeleteBuilder<PgInlineItem>()
             .Where(x => x.Id == 206)
             .Returning(x => x.Name);
 
-        var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(reuse, transaction);
+        var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(reuse, transaction, TestContext.Current.CancellationToken);
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already completed*");
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 206))
@@ -3292,16 +3799,16 @@ public class PgInlinePostgresExecutorTests
             var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction, TestContext.Current.CancellationToken);
             await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*explicit limiting predicate*");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 207), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 207), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-before-207");
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 207))
@@ -3309,33 +3816,33 @@ public class PgInlinePostgresExecutorTests
     }
 
     [Fact]
-    public async Task TxAsyncDelete_All_ShouldRefuseByNameBeforeChangingDataAndKeepTheTransactionActive()
+    public async Task TxAsyncDelete_All_ShouldDeleteEveryRowInsideTheTransactionAndRollBack()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
+        harness.Executor.Execute("delete from pginline_all_items");
         harness.Executor.Execute(
-            "insert into pginline_items (id, name, price, active) values (208, 'async-before-208', 20.8, true)");
+            "insert into pginline_all_items (id, name, price, active) values " +
+            "(882, 'async-all-a-882', 1, true), (883, 'async-all-b-883', 2, false)");
 
         using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
         {
-            var delete = ctx.CreateDeleteBuilder<PgInlineItem>()
+            var delete = ctx.CreateDeleteBuilder<PgInlineAllItem>()
                 .All()
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
-            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*All()*");
+            var names = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction, TestContext.Current.CancellationToken);
+            names.Should().BeEquivalentTo(["async-all-a-882", "async-all-b-883"]);
             transaction.IsCompleted.Should().BeFalse();
 
-            var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 208), transaction);
+            var seen = await harness.Executor.ToListAsync<PgInlineAllItem>(ctx, ctx.From<PgInlineAllItem>(), transaction, TestContext.Current.CancellationToken);
+            seen.Should().BeEmpty();
 
-            seen.Should().ContainSingle().Which.Name.Should().Be("async-before-208");
-
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
-        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 208))
-            .Should().ContainSingle().Which.Name.Should().Be("async-before-208");
+        harness.Executor.ToList<PgInlineAllItem>(ctx, ctx.From<PgInlineAllItem>())
+            .Should().HaveCount(2);
     }
 
     [Fact]
@@ -3353,16 +3860,16 @@ public class PgInlinePostgresExecutorTests
                 .Limit(1)
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction, TestContext.Current.CancellationToken);
             await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*Limit*");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 209), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 209), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-before-209");
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 209))
@@ -3387,7 +3894,7 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 210)
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction, TestContext.Current.CancellationToken);
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("*asynchronously*does not accept asynchronous*ExecuteDeleteReturning*");
             transaction.IsCompleted.Should().BeFalse();
@@ -3418,7 +3925,7 @@ public class PgInlinePostgresExecutorTests
                 .WithMessage("*synchronously*async DELETE is not supported*ExecuteDeleteReturningAsync*");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 211))
@@ -3435,7 +3942,7 @@ public class PgInlinePostgresExecutorTests
             .Where(x => x.Id == 42)
             .Returning(x => x.Name);
 
-        var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, null!);
+        var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, null!, TestContext.Current.CancellationToken);
         await act.Should().ThrowAsync<ArgumentNullException>().WithMessage("*transaction*");
     }
 
@@ -3454,11 +3961,11 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 212)
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction, TestContext.Current.CancellationToken);
             await act.Should().ThrowAsync<ArgumentException>().WithMessage("*PostgreSQL*");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 212))
@@ -3466,12 +3973,12 @@ public class PgInlinePostgresExecutorTests
     }
 
     [Fact]
-    public async Task TxAsyncDelete_ConverterReturning_ShouldRefuseByNameBeforeChangingData()
+    public async Task TxAsyncDelete_ConverterReturning_ShouldReturnThroughTheConverterInsideTheTransaction()
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
         harness.Executor.Execute(
-            "insert into pginline_items (id, name, price, active) values (213, 'async-before-213', 21.3, true)");
+            "insert into pginline_items (id, name, price, active) values (213, '[async-before-213]', 21.3, true)");
 
         using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
         {
@@ -3479,20 +3986,19 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == 213)
                 .Returning(x => x.Name);
 
-            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
-            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*value converter*");
+            var names = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction, TestContext.Current.CancellationToken);
+            names.Should().Equal("async-before-213");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 213), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 213), transaction, TestContext.Current.CancellationToken);
+            seen.Should().BeEmpty();
 
-            seen.Should().ContainSingle().Which.Name.Should().Be("async-before-213");
-
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 213))
-            .Should().ContainSingle().Which.Name.Should().Be("async-before-213");
+            .Should().ContainSingle().Which.Name.Should().Be("[async-before-213]");
     }
 
     [Fact]
@@ -3510,16 +4016,16 @@ public class PgInlinePostgresExecutorTests
                 .Returning(x => x.Name)
                 .OutputIntoThenOutput("pginline_items");
 
-            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+            var act = async () => await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction, TestContext.Current.CancellationToken);
             await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*OUTPUT*");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 214), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 214), transaction, TestContext.Current.CancellationToken);
 
             seen.Should().ContainSingle().Which.Name.Should().Be("async-before-214");
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 214))
@@ -3542,7 +4048,7 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == wanted)
                 .Returning(x => x.Name);
 
-            var firstReturned = await harness.Executor.ExecuteDeleteReturningAsync(first, transaction);
+            var firstReturned = await harness.Executor.ExecuteDeleteReturningAsync(first, transaction, TestContext.Current.CancellationToken);
             firstReturned.Should().Equal("async-param-215");
             transaction.IsCompleted.Should().BeFalse();
 
@@ -3551,15 +4057,15 @@ public class PgInlinePostgresExecutorTests
                 .Where(x => x.Id == wanted)
                 .Returning(x => x.Name);
 
-            var secondReturned = await harness.Executor.ExecuteDeleteReturningAsync(second, transaction);
+            var secondReturned = await harness.Executor.ExecuteDeleteReturningAsync(second, transaction, TestContext.Current.CancellationToken);
             secondReturned.Should().Equal("async-param-216");
             transaction.IsCompleted.Should().BeFalse();
 
             var seen = await harness.Executor.ToListAsync<PgInlineItem>(
-                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 215 || x.Id == 216), transaction);
+                ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 215 || x.Id == 216), transaction, TestContext.Current.CancellationToken);
             seen.Should().BeEmpty();
 
-            await transaction.RollbackAsync();
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 215 || x.Id == 216))
@@ -3581,7 +4087,7 @@ public class PgInlinePostgresExecutorTests
                 .Values(new PgInlineItem { Id = 217, Name = "async-delete-owner-217", Price = 21.7m, Active = true })
                 .Returning(x => x.Name);
 
-            var inserted = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction);
+            var inserted = await harness.Executor.ExecuteInsertReturningAsync(insert, transaction, TestContext.Current.CancellationToken);
             inserted.Should().Equal("async-delete-owner-217");
 
             var outside = ctx.CreateDeleteBuilder<PgInlineItem>()
@@ -3593,7 +4099,7 @@ public class PgInlinePostgresExecutorTests
                 .WithMessage("*does not run while a native transaction is active*");
             transaction.IsCompleted.Should().BeFalse();
 
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
         }
 
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 217))
@@ -3613,7 +4119,7 @@ public class PgInlinePostgresExecutorTests
             .Where(x => x.Id == 218)
             .Returning(x => x.Name);
 
-        var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction);
+        var returned = await harness.Executor.ExecuteDeleteReturningAsync(delete, transaction, TestContext.Current.CancellationToken);
         returned.Should().Equal("async-before-218");
 
         transaction.Dispose();
@@ -3621,6 +4127,345 @@ public class PgInlinePostgresExecutorTests
         transaction.IsCompleted.Should().BeTrue();
         harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 218))
             .Should().ContainSingle().Which.Name.Should().Be("async-before-218");
+    }
+
+    [Fact]
+    public async Task TemporarySources_ToListAndToListAsync_ShouldMaterialiseReadAndCleanUp()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+
+        var tempTable = ctx.From<PgInlineItem>()
+            .Where(x => x.Id == 42)
+            .Select(x => new { x.Id, x.Name })
+            .AsTempTable();
+        var tableQuery = ctx.From(tempTable)
+            .Where(t => t.GetInt32("id") == 42)
+            .Select(t => new { Id = t.GetInt32("id"), Name = t.GetString("name") });
+
+        var rows = harness.Executor.ToList(ctx, tableQuery);
+        rows.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Id = 42, Name = "alpha" });
+
+        var asyncRows = await harness.Executor.ToListAsync(
+            ctx, tableQuery, TestContext.Current.CancellationToken);
+        asyncRows.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Id = 42, Name = "alpha" });
+
+        // A repeated read must drop and recreate the lazy temporary table without a stale duplicate.
+        harness.Executor.ToList(ctx, tableQuery)
+            .Should().ContainSingle().Which.Should().BeEquivalentTo(new { Id = 42, Name = "alpha" });
+
+        var tempView = ctx.From<PgInlineItem>()
+            .Where(x => x.Id == 43)
+            .Select(x => new { id = x.Id, name = x.Name })
+            .AsTempView();
+        var viewQuery = ctx.From(tempView)
+            .Select(t => new { Id = t.GetInt32("id"), Name = t.GetString("name") });
+        harness.Executor.ToList(ctx, viewQuery)
+            .Should().ContainSingle().Which.Should().BeEquivalentTo(new { Id = 43, Name = "beta" });
+        harness.Executor.Scalar<long>(
+            $"select count(*) from pg_class where relname = '{tempView.Name}'").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task FluentBatch_ShouldRunMutationsInOrderMaterialiseQueryAndPreserveFailureModes()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "delete from pginline_r3_items where id in (2001, 2002, 2003, 2004)");
+
+        var rows = harness.Executor.Batch()
+            .Insert(ctx.CreateInsertBuilder<PgInlineR3Item>()
+                .Values(new PgInlineR3Item { Id = 2001, Name = "batch-before", Price = 1m, Active = true }))
+            .Update(ctx.CreateUpdateBuilder<PgInlineR3Item>()
+                .Set(x => x.Name, "batch-after")
+                .Where(x => x.Id == 2001))
+            .Query(ctx, ctx.From<PgInlineR3Item>().Where(x => x.Id == 2001).Select(x => x.Name))
+            .ToList();
+        rows.Should().Equal("batch-after");
+        harness.Executor.Scalar<long>(
+            "select count(*) from pginline_r3_items where id = 2001 and name = 'batch-after'").Should().Be(1);
+
+        var asyncRows = await harness.Executor.Batch()
+            .Insert(ctx.CreateInsertBuilder<PgInlineR3Item>()
+                .Values(new PgInlineR3Item { Id = 2002, Name = "batch-async", Price = 2m, Active = false }))
+            .Query(ctx, ctx.From<PgInlineR3Item>().Where(x => x.Id == 2002).Select(x => x.Name))
+            .ToListAsync(TestContext.Current.CancellationToken);
+        asyncRows.Should().Equal("batch-async");
+
+        var atomicFailure = () => harness.Executor.Batch()
+            .Insert(ctx.CreateInsertBuilder<PgInlineR3Item>()
+                .Values(new PgInlineR3Item { Id = 2003, Name = "atomic-present", Price = 3m, Active = true }))
+            .Insert(ctx.CreateInsertBuilder<PgInlineR3Item>()
+                .Values(new PgInlineR3Item { Id = 2001, Name = "duplicate", Price = 3m, Active = true }))
+            .Query(ctx, ctx.From<PgInlineR3Item>().Where(x => x.Id == 2003).Select(x => x.Name))
+            .ToList();
+        atomicFailure.Should().Throw<PgInlineBatchException>()
+            .Which.FailedIndex.Should().Be(1);
+        harness.Executor.Scalar<long>(
+            "select count(*) from pginline_r3_items where id = 2003").Should().Be(0);
+
+        var sequentialFailure = () => harness.Executor.Batch(PgInlineBatchMode.Sequential)
+            .Insert(ctx.CreateInsertBuilder<PgInlineR3Item>()
+                .Values(new PgInlineR3Item { Id = 2004, Name = "sequential-present", Price = 4m, Active = true }))
+            .Insert(ctx.CreateInsertBuilder<PgInlineR3Item>()
+                .Values(new PgInlineR3Item { Id = 2001, Name = "duplicate-seq", Price = 4m, Active = true }))
+            .Execute();
+        sequentialFailure.Should().Throw<PgInlineBatchException>()
+            .Which.FailedIndex.Should().Be(1);
+        harness.Executor.Scalar<long>(
+            "select count(*) from pginline_r3_items where id = 2004").Should().Be(1);
+    }
+
+    [Fact]
+    public void OnConflictDoNothingReturning_ShouldSkipExistingRowAndRefuseDoSelectBeforeWrite()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute("delete from pginline_r3_items where id in (2010, 2011)");
+        harness.Executor.Execute(
+            "insert into pginline_r3_items (id, name, price, active) values (2010, 'existing', 1.0, true)");
+
+        var skipped = harness.Executor.ExecuteInsertReturning(
+            ctx.CreateInsertBuilder<PgInlineR3Item>()
+                .Values(new PgInlineR3Item { Id = 2010, Name = "conflict", Price = 9m, Active = false })
+                .OnConflictDoNothing()
+                .Returning(x => x.Name));
+        skipped.Should().BeEmpty();
+        harness.Executor.ToList<PgInlineR3Item>(ctx, ctx.From<PgInlineR3Item>().Where(x => x.Id == 2010))
+            .Should().ContainSingle().Which.Name.Should().Be("existing");
+
+        var inserted = harness.Executor.ExecuteInsertReturning(
+            ctx.CreateInsertBuilder<PgInlineR3Item>()
+                .Values(new PgInlineR3Item { Id = 2011, Name = "inserted", Price = 2m, Active = true })
+                .OnConflictDoNothing()
+                .Returning(x => new { x.Id, x.Name }));
+        inserted.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Id = 2011, Name = "inserted" });
+
+        var conflictSelect = () => harness.Executor.ExecuteInsertReturning(
+            ctx.CreateInsertBuilder<PgInlineR3Item>()
+                .Values(new PgInlineR3Item { Id = 2011, Name = "conflict-select", Price = 3m, Active = true })
+                .Returning(x => x.Name)
+                .OnConflictDoSelect(x => x.Id));
+        conflictSelect.Should().Throw<NotSupportedException>().WithMessage("*PostgreSQL 19*");
+        harness.Executor.ToList<PgInlineR3Item>(ctx, ctx.From<PgInlineR3Item>().Where(x => x.Id == 2011))
+            .Should().ContainSingle().Which.Name.Should().Be("inserted");
+    }
+
+    [Fact]
+    public void MergeReturning_ShouldUpsertExistingAndNewRowsAndRespectTransactionRollback()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute("delete from pginline_r3_items where id in (2020, 2021, 2022)");
+        harness.Executor.Execute(
+            "insert into pginline_r3_items (id, name, price, active) values (2020, 'merge-before', 10.0, true)");
+
+        var updated = harness.Executor.ExecuteMergeReturning(
+            ctx.CreateMergeBuilder<PgInlineR3Item>()
+                .Using(new PgInlineR3Item { Id = 2020, Name = "merge-after", Price = 11m, Active = false })
+                .OnKeys()
+                .WhenMatchedUpdate()
+                .WhenNotMatchedInsert()
+                .Returning());
+        updated.Should().ContainSingle();
+        var updatedRow = updated[0];
+        updatedRow.Id.Should().Be(2020);
+        updatedRow.Name.Should().Be("merge-after");
+        updatedRow.Price.Should().Be(11m);
+        updatedRow.Active.Should().BeFalse();
+
+        var inserted = harness.Executor.ExecuteMergeReturning(
+            ctx.CreateMergeBuilder<PgInlineR3Item>()
+                .Using(new PgInlineR3Item { Id = 2021, Name = "merge-new", Price = 12m, Active = true })
+                .OnKeys()
+                .WhenMatchedUpdate()
+                .WhenNotMatchedInsert()
+                .Returning(x => new { x.Id, x.Name }));
+        inserted.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Id = 2021, Name = "merge-new" });
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            var rolled = harness.Executor.ExecuteMergeReturning(
+                ctx.CreateMergeBuilder<PgInlineR3Item>()
+                    .Using(new PgInlineR3Item { Id = 2022, Name = "merge-rolled", Price = 13m, Active = true })
+                    .OnKeys()
+                    .WhenMatchedUpdate()
+                    .WhenNotMatchedInsert()
+                    .Returning(x => x.Name),
+                transaction);
+            rolled.Should().Equal("merge-rolled");
+            transaction.Rollback();
+        }
+
+        harness.Executor.ToList<PgInlineR3Item>(ctx, ctx.From<PgInlineR3Item>().Where(x => x.Id == 2022)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void JoinReturningAndDataModifyingCteDml_ShouldUpdateDeleteAndExposeReturnedRows()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute("delete from pginline_r3_items where id in (2030, 2031, 2032, 2033)");
+        harness.Executor.Execute("delete from pginline_r3_delta where id in (2030, 2031, 2032)");
+        harness.Executor.Execute(
+            "insert into pginline_r3_items (id, name, price, active) values " +
+            "(2030, 'target-old', 30.0, true), (2031, 'target-delete', 31.0, true), (2032, 'target-delete-cte', 32.0, true)");
+        harness.Executor.Execute(
+            "insert into pginline_r3_delta (id, name, price) values " +
+            "(2030, 'target-joined', 33.0), (2031, 'delta-delete', 0.0), (2032, 'delta-delete-cte', 0.0)");
+
+        var updated = harness.Executor.ExecuteUpdateJoinReturning(
+            ctx.From<PgInlineR3Item>()
+                .Join(ctx.From<PgInlineR3Delta>(), (item, delta) => item.Id == delta.Id)
+                .CreateUpdateJoinBuilder()
+                .Set(p => p.Item1.Name, p => p.Item2.Name)
+                .Set(p => p.Item1.Price, p => p.Item2.Price)
+                .Where(p => p.Item1.Id == 2030)
+                .Returning(p => new { p.Item1.Id, p.Item1.Name, p.Item1.Price }));
+        updated.Should().ContainSingle().Which.Should()
+            .BeEquivalentTo(new { Id = 2030, Name = "target-joined", Price = 33m });
+
+        var deleted = harness.Executor.ExecuteDeleteJoinReturning(
+            ctx.From<PgInlineR3Item>()
+                .Join(ctx.From<PgInlineR3Delta>(), (item, delta) => item.Id == delta.Id)
+                .Where(p => p.Item1.Id == 2031)
+                .CreateDeleteJoinBuilder()
+                .Returning(p => new { p.Item1.Id, p.Item1.Name }));
+        deleted.Should().ContainSingle().Which.Should()
+            .BeEquivalentTo(new { Id = 2031, Name = "target-delete" });
+        harness.Executor.ToList<PgInlineR3Item>(ctx, ctx.From<PgInlineR3Item>().Where(x => x.Id == 2031)).Should().BeEmpty();
+
+        var updateCte = ctx.CreateUpdateBuilder<PgInlineR3Item>()
+            .Set(x => x.Name, "cte-updated")
+            .Where(x => x.Id == 2030)
+            .Returning(x => new { x.Id, x.Name });
+        var updateRows = harness.Executor.ToList(
+            ctx, ctx.With("u", updateCte).From("u").Select(r => new { r.Id, r.Name }));
+        updateRows.Should().ContainSingle().Which.Should()
+            .BeEquivalentTo(new { Id = 2030, Name = "cte-updated" });
+
+        var deleteJoinCte = ctx.From<PgInlineR3Item>()
+            .Join(ctx.From<PgInlineR3Delta>(), (item, delta) => item.Id == delta.Id)
+            .Where(p => p.Item1.Id == 2032)
+            .CreateDeleteJoinBuilder()
+            .Returning(p => new { p.Item1.Id, p.Item1.Name });
+        var deleteJoinCteRows = harness.Executor.ToList(
+            ctx, ctx.With("dj", deleteJoinCte).From("dj").Select(r => new { r.Id, r.Name }));
+        deleteJoinCteRows.Should().ContainSingle().Which.Should()
+            .BeEquivalentTo(new { Id = 2032, Name = "target-delete-cte" });
+        harness.Executor.ToList<PgInlineR3Item>(ctx, ctx.From<PgInlineR3Item>().Where(x => x.Id == 2032))
+            .Should().BeEmpty();
+
+        var insertCte = ctx.CreateInsertBuilder<PgInlineR3Item>()
+            .Values(new PgInlineR3Item { Id = 2033, Name = "insert-cte", Price = 34m, Active = true })
+            .Returning(x => new { x.Id, x.Name });
+        var insertCteRows = harness.Executor.ToList(
+            ctx, ctx.With("i", insertCte).From("i").Select(r => new { r.Id, r.Name }));
+        insertCteRows.Should().ContainSingle().Which.Should()
+            .BeEquivalentTo(new { Id = 2033, Name = "insert-cte" });
+
+        var deleteCte = ctx.CreateDeleteBuilder<PgInlineR3Item>()
+            .Where(x => x.Id == 2030)
+            .Returning(x => new { x.Id, x.Name });
+        var deleteRows = harness.Executor.ToList(
+            ctx, ctx.With("d", deleteCte).From("d").Select(r => new { r.Id, r.Name }));
+        deleteRows.Should().ContainSingle().Which.Should()
+            .BeEquivalentTo(new { Id = 2030, Name = "cte-updated" });
+    }
+
+    [Fact]
+    public async Task TransactionalCopyAndStreamingLob_ShouldPreserveContentAndTransactionSemantics()
+    {
+        var harness = PgInlineHarness.Shared;
+        var ctx = CreatePlannerContext();
+        harness.Executor.Execute("delete from pginline_r3_copy");
+        harness.Executor.Execute("delete from pginline_r3_lob where id in (2200, 2201)");
+        var csv = Encoding.UTF8.GetBytes("2100,copy-one\n2101,copy-two\n");
+        const string copyIn = "COPY pginline_r3_copy (id, name) FROM STDIN (FORMAT csv)";
+        const string copyOut = "COPY pginline_r3_copy (id, name) TO STDOUT (FORMAT csv)";
+
+        using (var transaction = harness.Executor.BeginNativeTransaction())
+        {
+            using (var source = new MemoryStream(csv))
+            {
+                var copied = harness.Executor.CopyFrom(copyIn, source, transaction);
+                copied.Rows.Should().Be(2);
+            }
+
+            using (var destination = new MemoryStream())
+            {
+                var exported = harness.Executor.CopyTo(copyOut, destination, transaction);
+                exported.Rows.Should().Be(2);
+                Encoding.UTF8.GetString(destination.ToArray()).Should().Contain("2100,copy-one");
+            }
+
+            transaction.Rollback();
+        }
+
+        harness.Executor.Scalar<long>("select count(*) from pginline_r3_copy").Should().Be(0);
+
+        await using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
+        {
+            await using (var source = new MemoryStream(csv))
+            {
+                var copied = await harness.Executor.CopyFromAsync(
+                    copyIn, source, transaction, TestContext.Current.CancellationToken);
+                copied.Rows.Should().Be(2);
+            }
+
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
+        }
+
+        harness.Executor.Scalar<long>("select count(*) from pginline_r3_copy").Should().Be(2);
+
+        harness.Executor.Execute(
+            "insert into pginline_r3_lob (id, payload, note) values " +
+            "(2200, '\\x00010203'::bytea, 'lob-note-one'), (2201, '\\x0A0B'::bytea, 'lob-note-two')");
+
+        var binaryQuery = ctx.From("pginline_r3_lob")
+            .Where(t => t.GetInt32("id") == 2200)
+            .Select(t => new { id = t.GetInt32("id"), payload = t.GetStream("payload") });
+        using (var reader = harness.Executor.Stream(ctx, binaryQuery))
+        {
+            reader.Read().Should().BeTrue();
+            var row = reader.Current;
+            row.id.Should().Be(2200);
+            using var buffer = new MemoryStream();
+            row.payload.CopyTo(buffer);
+            buffer.ToArray().Should().Equal(new byte[] { 0, 1, 2, 3 });
+            reader.Read().Should().BeFalse();
+        }
+
+        var textQuery = ctx.From("pginline_r3_lob")
+            .Where(t => t.GetInt32("id") == 2201)
+            .Select(t => new { id = t.GetInt32("id"), note = t.GetTextReader("note") });
+        await using (var reader = await harness.Executor.StreamAsync(
+            ctx, textQuery, TestContext.Current.CancellationToken))
+        {
+            (await reader.ReadAsync(TestContext.Current.CancellationToken)).Should().BeTrue();
+            var row = reader.Current;
+            row.id.Should().Be(2201);
+            row.note.ReadToEnd().Should().Be("lob-note-two");
+            (await reader.ReadAsync(TestContext.Current.CancellationToken)).Should().BeFalse();
+        }
+
+        var multiQuery = ctx.From("pginline_r3_lob")
+            .OrderBy(t => t.GetInt32("id"))
+            .Select(t => new { id = t.GetInt32("id"), payload = t.GetStream("payload") });
+        using (var early = harness.Executor.Stream(ctx, multiQuery))
+        {
+            early.Read().Should().BeTrue();
+            early.Current.id.Should().Be(2200);
+        }
+
+        harness.Executor.ToList(
+                ctx,
+                ctx.From("pginline_r3_lob").OrderBy(t => t.GetInt32("id")).Select(t => t.GetInt32("id")))
+            .Should().Equal(2200, 2201);
+
+        var buffered = () => harness.Executor.ToList(ctx, binaryQuery);
+        buffered.Should().Throw<NotSupportedException>().WithMessage("*streaming LOB*");
     }
 
     /// <summary>
@@ -3644,6 +4489,21 @@ public class PgInlinePostgresExecutorTests
             Executor.Execute(
                 "insert into pginline_items (id, name, price, active) values " +
                 "(42, 'alpha', 12.5, true), (43, 'beta', 7.25, false)");
+            Executor.Execute(
+                "create table pginline_source_items (id integer primary key, name text not null, price numeric not null, active boolean not null)");
+            Executor.Execute(
+                "insert into pginline_source_items (id, name, price, active) values " +
+                "(940, 'source-940', 9.4, true), (941, 'source-941', 9.5, false)");
+            Executor.Execute(
+                "create table pginline_all_items (id integer primary key, name text not null, price numeric not null, active boolean not null)");
+            Executor.Execute(
+                "create table pginline_r3_items (id integer primary key, name text not null, price numeric not null, active boolean not null)");
+            Executor.Execute(
+                "create table pginline_r3_delta (id integer primary key, name text not null, price numeric not null)");
+            Executor.Execute(
+                "create table pginline_r3_copy (id integer primary key, name text not null)");
+            Executor.Execute(
+                "create table pginline_r3_lob (id integer primary key, payload bytea, note text)");
         }
 
         public static PgInlineHarness Shared => SharedLazy.Value;
@@ -3651,6 +4511,39 @@ public class PgInlinePostgresExecutorTests
         public string DataDirectory { get; }
 
         public PgInlinePostgresExecutor Executor { get; }
+    }
+
+    private sealed class RecordingProgress : IProgress<long>
+    {
+        public List<long> Values { get; } = [];
+
+        public void Report(long value) => Values.Add(value);
+    }
+
+    private sealed class ThrowingWriteStream(int failAfter) : Stream
+    {
+        private int _written;
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => _written;
+        public override long Position { get => _written; set => throw new NotSupportedException(); }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (_written + count > failAfter)
+                throw new IOException("simulated early destination failure");
+            _written += count;
+        }
     }
 
     private sealed class BracketStringConverter : ValueConverter<string, string>
@@ -3695,6 +4588,92 @@ public class PgInlinePostgresExecutorTests
         public bool Active { get; set; }
     }
 
+    [SqlTable("pginline_vector_items")]
+    private sealed class PgInlineVectorItem
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("embedding")]
+        public PgVector? Embedding { get; set; }
+    }
+
+    [SqlTable("pginline_type_items")]
+    private sealed class PgInlineTypeItem
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("small")]
+        public short Small { get; set; }
+
+        [Column("big")]
+        public long Big { get; set; }
+
+        [Column("ratio")]
+        public double Ratio { get; set; }
+
+        [Column("flag")]
+        public bool Flag { get; set; }
+
+        [Column("label")]
+        public string? Label { get; set; }
+
+        [Column("uid")]
+        public Guid Uid { get; set; }
+
+        [Column("day")]
+        public DateOnly Day { get; set; }
+
+        [Column("time")]
+        public TimeOnly Time { get; set; }
+
+        [Column("at")]
+        public DateTimeOffset At { get; set; }
+
+        [Column("payload")]
+        public byte[]? Payload { get; set; }
+
+        [Column("doc")]
+        public JsonElement? Doc { get; set; }
+    }
+
+    [SqlTable("pginline_source_items")]
+    private sealed class PgInlineSourceItem
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("name")]
+        public string Name { get; set; } = string.Empty;
+
+        [Column("price")]
+        public decimal Price { get; set; }
+
+        [Column("active")]
+        public bool Active { get; set; }
+    }
+
+    [SqlTable("pginline_all_items")]
+    private sealed class PgInlineAllItem
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("name")]
+        public string Name { get; set; } = string.Empty;
+
+        [Column("price")]
+        public decimal Price { get; set; }
+
+        [Column("active")]
+        public bool Active { get; set; }
+    }
+
     [SqlTable("pginline_items")]
     private sealed class PgInlineJoinItem
     {
@@ -3710,5 +4689,48 @@ public class PgInlinePostgresExecutorTests
 
         [Column("active")]
         public bool Active { get; set; }
+    }
+
+    [SqlTable("pginline_r3_items")]
+    private sealed class PgInlineR3Item
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("name")]
+        public string Name { get; set; } = string.Empty;
+
+        [Column("price")]
+        public decimal Price { get; set; }
+
+        [Column("active")]
+        public bool Active { get; set; }
+    }
+
+
+    [SqlTable("pginline_r5_array_items")]
+    private sealed class PgInlineR5ArrayItem
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("scores")]
+        public int[]? Scores { get; set; }
+    }
+
+    [SqlTable("pginline_r3_delta")]
+    private sealed class PgInlineR3Delta
+    {
+        [Key]
+        [Column("id")]
+        public int Id { get; set; }
+
+        [Column("name")]
+        public string Name { get; set; } = string.Empty;
+
+        [Column("price")]
+        public decimal Price { get; set; }
     }
 }

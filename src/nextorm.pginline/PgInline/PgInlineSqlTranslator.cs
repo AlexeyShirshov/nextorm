@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using NextORM.Core;
 using PgParameter = PgInline.PgParameter;
 
 namespace NextORM.Postgres;
@@ -141,11 +142,33 @@ internal static class PgInlineSqlTranslator
         JsonDocument document => PgParameter.FromText(PgInline.PgType.Jsonb, document.RootElement.GetRawText()),
         JsonElement element => PgParameter.FromText(PgInline.PgType.Jsonb, element.GetRawText()),
         JsonNode node => PgParameter.FromText(PgInline.PgType.Jsonb, node.ToJsonString()),
+        Vector vector => PgParameter.FromText(PgInline.PgType.Unknown, new PgVector(vector.ToArray()).ToString()),
+        PgVector vector => PgParameter.FromText(PgInline.PgType.Unknown, vector.ToString()),
+        PgHalfVector halfVector => PgParameter.FromText(PgInline.PgType.Unknown, halfVector.ToString()),
+        PgSparseVector sparseVector => PgParameter.FromText(PgInline.PgType.Unknown, sparseVector.ToString()),
+        PgBit bit => PgParameter.FromText(PgInline.PgType.Unknown, bit.ToString()),
+        int[] int32Array => PgParameter.FromText(PgInline.PgType.Unknown, FormatInt32Array(int32Array)),
+        char character => PgParameter.Text(character.ToString()),
         Enum enumValue => ToPgParameter(Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture)),
         _ => throw new NotSupportedException(
             $"The PgInline query path cannot bind a parameter of type '{value.GetType().FullName}'. " +
-            "Supported value types are the integral, floating-point, decimal, boolean, string, Guid, date/time, byte-array and JSON value types."),
+            "Supported value types are the integral, floating-point, decimal, boolean, string, Guid, date/time, byte-array, JSON, integer-array and pgvector value types."),
     };
+
+
+    private static string FormatInt32Array(int[] values)
+    {
+        var builder = new StringBuilder();
+        builder.Append('{');
+        for (var i = 0; i < values.Length; i++)
+        {
+            if (i > 0)
+                builder.Append(',');
+            builder.Append(values[i].ToString(CultureInfo.InvariantCulture));
+        }
+
+        return builder.Append('}').ToString();
+    }
 
     private static string NormalizeName(string name)
     {

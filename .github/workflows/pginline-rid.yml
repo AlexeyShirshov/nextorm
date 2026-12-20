@@ -1,0 +1,101 @@
+name: PgInline RID matrix
+
+# Dedicated PgInline/#461 RID matrix (contour r6, plan-r6-ci-rid.md). This workflow does not
+# replace the build_test / benchmarks / codeql / docs jobs; it only adds executable PgInline
+# package-consumer cells. Runner labels are the official GitHub-hosted labels
+# (https://docs.github.com/en/actions/reference/runners/github-hosted-runners):
+#   win-x64     -> windows-2025 (x64)
+#   linux-x64   -> ubuntu-24.04 (x64)
+#   linux-arm64 -> ubuntu-24.04-arm (arm64)
+#   osx-x64     -> macos-15-intel (Intel; macos-15-intel is the supported x64 macOS label,
+#                  `macos-latest` alone would be arm64 and proves nothing about x64)
+#   osx-arm64   -> macos-15 (arm64)
+# Each cell packs the candidate nextorm.pginline packages from this checkout, publishes the
+# isolated consumer for the cell RID/TFM, and EXECUTES it under JIT and Native AOT; a cell
+# only passes when the executed consumer prints PGINLINE_PROBE_OK (the helper enforces it).
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  pginline-rid:
+    name: PgInline (${{ matrix.rid }} / ${{ matrix.framework }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # `rid` is an original axis on purpose: include entries below only add `runner` to the
+        # combinations of their own RID. (Include objects carrying only non-axis keys would merge
+        # into every combination and overwrite each other, collapsing the matrix — see the
+        # documented semantics of jobs.<job_id>.strategy.matrix.include.)
+        rid: [win-x64, linux-x64, linux-arm64, osx-x64, osx-arm64]
+        framework: [net10.0, net11.0]
+        include:
+          - rid: win-x64
+            runner: windows-2025
+          - rid: linux-x64
+            runner: ubuntu-24.04
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+          - rid: osx-x64
+            runner: macos-15-intel
+          - rid: osx-arm64
+            runner: macos-15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      # clang and the zlib headers ship with the GitHub-hosted Ubuntu image; apt-get is only a
+      # fallback for image drift (same retry pattern as the `aot` job in build_test.yml).
+      - name: Install NativeAOT prerequisites (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -uo pipefail
+          if command -v clang >/dev/null 2>&1 && [ -e /usr/include/zlib.h ]; then
+            echo "already present: $(clang --version | head -n1); /usr/include/zlib.h"
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends clang zlib1g-dev; then
+              exit 0
+            fi
+            echo "::warning::apt attempt ${attempt} failed, retrying in 20s"
+            sleep 20
+          done
+          echo "::error::clang/zlib1g-dev could not be installed after 3 attempts"
+          exit 1
+      - name: Pack candidate packages and execute PgInline consumer (JIT + Native AOT)
+        shell: bash
+        env:
+          CONSUMER_FRAMEWORK: ${{ matrix.framework }}
+          TARGET_RID: ${{ matrix.rid }}
+        run: |
+          PY=python3
+          command -v python3 >/dev/null 2>&1 || PY=python
+          "$PY" tools/integration/publish-aot-package-probes.py "$RUNNER_TEMP" \
+            "$CONSUMER_FRAMEWORK" "999.0.0-ci.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" \
+            --pginline "$TARGET_RID"
+      # Existing embedded PgInline scenarios stay on the host TFM (net11.0) per plan-r6 §3;
+      # they run only in the net11.0 cells and are never presented as an AOT check.
+      - name: Build the embedded PgInline integration tests (net11.0 cells)
+        if: matrix.framework == 'net11.0'
+        run: dotnet build tests/nextorm.integration.tests -c Debug
+      - name: Run the embedded PgInline integration class (net11.0 cells)
+        if: matrix.framework == 'net11.0'
+        run: dotnet run --project tests/nextorm.integration.tests -c Debug --no-build -- -class NextORM.Integration.Tests.PgInlinePostgresExecutorTests
+      - name: Upload PgInline RID diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pginline-rid-${{ matrix.rid }}-${{ matrix.framework }}
+          path: ${{ runner.temp }}/nextorm-aot.*
+          if-no-files-found: ignore

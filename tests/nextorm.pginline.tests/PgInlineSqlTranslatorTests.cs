@@ -1,7 +1,9 @@
 using FluentAssertions;
 using NextORM.Core;
+using NextORM.Postgres;
+using Xunit;
 
-namespace NextORM.Postgres.Tests;
+namespace NextORM.PgInline.Tests;
 
 /// <summary>
 /// The PgInline slice binds the planner's named placeholders positionally. These tests pin the

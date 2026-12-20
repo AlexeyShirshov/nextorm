@@ -4,6 +4,72 @@ using PgResult = PgInline.PgResult;
 namespace NextORM.Postgres;
 
 /// <summary>
+/// Provider-native row accessor used by the compiled Nextorm column mapping on the PgInline path.
+/// Both the buffered <see cref="PgInlineBufferedRow"/> and the streaming
+/// <see cref="PgInlineStreamRow"/> implement it, so the same compiled mapper runs over a buffered
+/// result and over a streamed row without an ADO.NET reader or stand-in.
+/// </summary>
+internal interface IPgInlineRow
+{
+    /// <summary>Whether the column at <paramref name="ordinal"/> is SQL NULL in this row.</summary>
+    bool IsDBNull(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as an <see cref="short"/>.</summary>
+    short GetInt16(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as an <see cref="int"/>.</summary>
+    int GetInt32(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="long"/>.</summary>
+    long GetInt64(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="string"/>.</summary>
+    string GetString(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="decimal"/>.</summary>
+    decimal GetDecimal(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="bool"/>.</summary>
+    bool GetBoolean(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="double"/>.</summary>
+    double GetDouble(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="float"/>.</summary>
+    float GetSingle(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="DateTime"/>.</summary>
+    DateTime GetDateTime(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="DateTimeOffset"/>.</summary>
+    DateTimeOffset GetDateTimeOffset(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="Guid"/>.</summary>
+    Guid GetGuid(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="DateOnly"/>.</summary>
+    DateOnly GetDateOnly(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="TimeOnly"/>.</summary>
+    TimeOnly GetTimeOnly(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a byte array.</summary>
+    byte[] GetByteArray(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="JsonElement"/>.</summary>
+    JsonElement GetJsonElement(int ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as its PostgreSQL text representation.</summary>
+    string GetText(int ordinal);
+
+    /// <summary>Opens the column at <paramref name="ordinal"/> as a row-local binary stream.</summary>
+    Stream OpenStream(int ordinal);
+
+    /// <summary>Opens the column at <paramref name="ordinal"/> as a row-local text reader.</summary>
+    TextReader OpenTextReader(int ordinal);
+}
+
+/// <summary>
 /// One buffered row of a PgInline result, read through the typed accessors the Nextorm column
 /// mapping calls. This is deliberately not an ADO.NET reader: the PgInline path materialises from
 /// the fully buffered <see cref="PgResult"/> the engine returned, so no
@@ -11,7 +77,7 @@ namespace NextORM.Postgres;
 /// accessor fails loudly; the nullable and default-on-null wrappers the column mapping emits test
 /// <see cref="IsDBNull(int)"/> first and never call the accessor for a NULL.
 /// </summary>
-internal sealed class PgInlineBufferedRow(PgResult result, int rowIndex)
+internal sealed class PgInlineBufferedRow(PgResult result, int rowIndex) : IPgInlineRow
 {
     private readonly PgResult _result = result ?? throw new ArgumentNullException(nameof(result));
     private readonly int _rowIndex = rowIndex;
@@ -21,17 +87,17 @@ internal sealed class PgInlineBufferedRow(PgResult result, int rowIndex)
     /// <returns><see langword="true"/> when the column value is NULL.</returns>
     public bool IsDBNull(int ordinal) => _result.IsNull(_rowIndex, ordinal);
 
-    /// <summary>Reads the column at <paramref name="ordinal"/> as an <see cref="Int16"/>.</summary>
+    /// <summary>Reads the column at <paramref name="ordinal"/> as an <see cref="short"/>.</summary>
     /// <param name="ordinal">The zero-based column ordinal.</param>
     /// <returns>The column value.</returns>
     public short GetInt16(int ordinal) => Get<short>(ordinal);
 
-    /// <summary>Reads the column at <paramref name="ordinal"/> as an <see cref="Int32"/>.</summary>
+    /// <summary>Reads the column at <paramref name="ordinal"/> as an <see cref="int"/>.</summary>
     /// <param name="ordinal">The zero-based column ordinal.</param>
     /// <returns>The column value.</returns>
     public int GetInt32(int ordinal) => Get<int>(ordinal);
 
-    /// <summary>Reads the column at <paramref name="ordinal"/> as an <see cref="Int64"/>.</summary>
+    /// <summary>Reads the column at <paramref name="ordinal"/> as a <see cref="long"/>.</summary>
     /// <param name="ordinal">The zero-based column ordinal.</param>
     /// <returns>The column value.</returns>
     public long GetInt64(int ordinal) => Get<long>(ordinal);
@@ -95,6 +161,42 @@ internal sealed class PgInlineBufferedRow(PgResult result, int rowIndex)
     /// <param name="ordinal">The zero-based column ordinal.</param>
     /// <returns>The column value.</returns>
     public JsonElement GetJsonElement(int ordinal) => Get<JsonElement>(ordinal);
+
+    /// <summary>Reads the column at <paramref name="ordinal"/> as its PostgreSQL text representation.</summary>
+    /// <param name="ordinal">The zero-based column ordinal.</param>
+    /// <returns>The text representation of the value.</returns>
+    public string GetText(int ordinal)
+    {
+        if (IsDBNull(ordinal))
+            throw new InvalidOperationException(
+                $"Column {ordinal} is SQL NULL and cannot be read as non-nullable 'String' on the PgInline query path.");
+
+        return _result.GetText(_rowIndex, ordinal) ?? string.Empty;
+    }
+
+    /// <summary>Opens the column at <paramref name="ordinal"/> as a row-local binary stream over the buffered bytea value.</summary>
+    /// <param name="ordinal">The zero-based column ordinal.</param>
+    /// <returns>A read-only stream over the row's bytes; it stays valid while this row reference is alive.</returns>
+    public Stream OpenStream(int ordinal)
+    {
+        if (IsDBNull(ordinal))
+            throw new InvalidOperationException(
+                $"Column {ordinal} is SQL NULL and cannot be read as non-nullable 'Stream' on the PgInline query path.");
+
+        return new MemoryStream(_result.Get<byte[]>(_rowIndex, ordinal), writable: false);
+    }
+
+    /// <summary>Opens the column at <paramref name="ordinal"/> as a row-local text reader over the buffered text value.</summary>
+    /// <param name="ordinal">The zero-based column ordinal.</param>
+    /// <returns>A reader over the row's text; it stays valid while this row reference is alive.</returns>
+    public TextReader OpenTextReader(int ordinal)
+    {
+        if (IsDBNull(ordinal))
+            throw new InvalidOperationException(
+                $"Column {ordinal} is SQL NULL and cannot be read as non-nullable 'TextReader' on the PgInline query path.");
+
+        return new StringReader(_result.GetText(_rowIndex, ordinal) ?? string.Empty);
+    }
 
     private T Get<T>(int ordinal)
     {

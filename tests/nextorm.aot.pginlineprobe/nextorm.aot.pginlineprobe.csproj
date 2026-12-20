@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>nextorm.aot.pginlineprobe</AssemblyName>
+    <RootNamespace>NextORM.AotPgInlineProbe</RootNamespace>
+    <!--
+      Isolated PgInline package consumer for the RID matrix (CI contour r6): the same source runs
+      under JIT and Native AOT against the candidate `nextorm.pginline` package. It is deliberately
+      NOT part of the solution and carries its own multi-targeting; the integration tests stay on the
+      host TFM. The staged copy built by tools/integration/publish-aot-package-probes.py replaces the
+      ProjectReferences below with the packed candidate package.
+    -->
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <PublishAot>true</PublishAot>
+    <!--
+      Repository policy, not nextorm configuration: this repository sets TreatWarningsAsErrors=true, so
+      trim-analyzer and ILC diagnostics are exempted from the build gate here (same as sqlprobe).
+    -->
+    <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
+    <WarningsNotAsErrors>IL2*;IL3*;IL2026;IL3050</WarningsNotAsErrors>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/nextorm.core.sourcegenerator/nextorm.core.sourcegenerator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/nextorm.core/nextorm.core.csproj" />
+    <ProjectReference Include="../../src/nextorm.postgres.sql/nextorm.postgres.sql.csproj" />
+    <ProjectReference Include="../../src/nextorm.pginline/nextorm.pginline.csproj" />
+  </ItemGroup>
+
+</Project>

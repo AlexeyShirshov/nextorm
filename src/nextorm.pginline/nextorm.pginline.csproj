@@ -13,7 +13,7 @@
     <ProjectReference Include="..\nextorm.core\nextorm.core.csproj" />
     <ProjectReference Include="..\nextorm.postgres.sql\nextorm.postgres.sql.csproj" />
     <PackageReference Include="PgInline" />
-    <InternalsVisibleTo Include="nextorm.postgres.tests" />
+    <InternalsVisibleTo Include="nextorm.pginline.tests" />
     <InternalsVisibleTo Include="nextorm.integration.tests" />
     <None Include="readme.md" Pack="true" PackagePath="\" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />

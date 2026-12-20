@@ -595,72 +595,173 @@ var query = context.From<SomeRow>().Select(_ => new
 
 In a query on a context configured for PostgreSQL 19+, use `SqlFunctions.Postgres.error_on_null(row.Amount)` to return a typed operand unchanged or raise PostgreSQL error `22004` if it is SQL NULL. Use an operand with a known PostgreSQL type, such as a typed column: an untyped NULL cannot resolve the polymorphic server signature. The function checks the operand itself, not individual fields within a composite value.
 
-## Embedded PostgreSQL query, insert, update and delete path (PgInline, first slices)
+## Embedded PostgreSQL query and mutation path (PgInline)
 
-[`PgInlinePostgresExecutor`](xref:NextORM.Postgres.PgInlinePostgresExecutor) runs a parameterized Nextorm query through the standalone PgInline engine: an embedded PostgreSQL server in your own process, reached only through the PgInline API. The statement and parameter values come from the same PostgreSQL planner as the Npgsql path, but no Npgsql connection and no ADO.NET objects participate in execution or materialization, and `nextorm.core` has no PgInline dependency. This is a first slice, not a parity claim: buffered `ToList` queries, simple single-row `INSERT … RETURNING`, simple single-table `UPDATE … WHERE … RETURNING` with a parameterized value and an explicit predicate, and simple single-table `DELETE … WHERE … RETURNING` with an explicit predicate only.
+[`PgInlinePostgresExecutor`](xref:NextORM.Postgres.PgInlinePostgresExecutor) executes Nextorm
+PostgreSQL statements through the standalone PgInline engine: an embedded PostgreSQL server in
+your own process, reached only through the PgInline API. The statement text and parameter values
+come from the same neutral planner and PostgreSQL dialect as the Npgsql path, rendered without any
+`DbCommand`/`DbParameter`; execution and row materialisation use only PgInline and the ordinary
+Nextorm mapping, so no Npgsql connection and no ADO.NET objects take part, and `nextorm.core` has
+no PgInline dependency.
 
 ```csharp
 using var executor = new PgInlinePostgresExecutor(dataDirectory);
 using var ctx = new PostgresSqlDataContext(new DataContextBuilder().UsePostgresSql());
 
 var rows = executor.ToList<Item>(ctx, ctx.From<Item>().Where(x => x.Id == 42));
+var rowsAsync = await executor.ToListAsync<Item>(
+    ctx, ctx.From<Item>().Where(x => x.Id == 42), cancellationToken);
 ```
 
-A simple parameterized single-row insert built through the ordinary insert builder executes on the same engine and returns the typed value of the mutation itself, materialized from its `RETURNING` clause:
+Buffered queries and prepared-plan reuse. `ToList(context, query)` and
+`ToListAsync(context, query[, cancellationToken])` plan neutrally, prepare the translated statement
+on the engine and reuse that prepared statement on later compatible calls (same SQL text and
+parameter type OIDs) while rebinding each call's current parameter values. The cache is per executor;
+the `storeInCache: false` overloads use a transient prepared statement for one call and leave the
+executor cache and the query's shared `Cache` flag untouched, so a later cached call still reuses the
+cache. Parameters with an unspecified (`null`) type bypass preparation rather than being guessed.
+Non-transactional entry points refuse while a native transaction is active; mapping variants,
+entity-access policies and an open ADO.NET transaction on the context are refused before dispatch.
+Deferred temporary sources follow the ordinary Nextorm lazy-temporary flow (`AsTempTable()` /
+`AsTempView()` + `From(source)`): the executor renders the same drop/create/read batch and executes it
+atomically through PgInline on its session, so the source is freshly materialised on every read and a
+temporary view's cleanup drop removes the view afterwards. A forward-only `Stream`/`StreamAsync`
+cannot execute that batch and refuses a temporary-source query before I/O; materialise it with
+`ToList`/`ToListAsync` first. A read query carrying a data-modifying CTE (`With(name, returning
+insert/update/delete).From(name)`) is rendered through the neutral planner and executed directly
+without plan caching. The neutral planner still refuses caller-owned raw SQL overrides,
+deferred bulk-insert CTEs and JSON document mode.
 
-```csharp
-var names = executor.ExecuteInsertReturning(
-    ctx.CreateInsertBuilder<Item>()
-        .Values(new Item { Id = 44, Name = "gamma", Price = 3.5m, Active = true })
-        .Returning(x => x.Name));
-```
+DML and RETURNING. `ExecuteInsertReturning`, `ExecuteUpdateReturning` and `ExecuteDeleteReturning`
+(and their synchronous/asynchronous transactional overloads) execute parameterised mutation builders
+through the same neutral mutation renderer and materialise their `RETURNING` rows with the compiled
+mapper. Supported forms are single- and multi-row `INSERT … VALUES`, `INSERT … SELECT`, single-table
+`UPDATE` with an explicit predicate or key form and constant, column-reference or expression
+assignments, and single-table `DELETE` with an explicit predicate or an explicit `All()` full-table
+delete; value converters on written columns and on `RETURNING` projections are applied. Insert
+conflict handling is available on the same path: `OnConflictDoNothing()` with `RETURNING` skips
+conflicting rows and returns only inserted rows, while `OnConflictDoSelect(...)` is accepted only when
+the configured dialect targets PostgreSQL 19 or later and is refused before any write on a PostgreSQL
+17 dialect. `ExecuteMergeReturning` runs a Nextorm `MergeBuilder` key upsert
+(`WhenMatchedUpdate()`/`WhenNotMatchedInsert()`) or full `MERGE` branch form and materialises its
+returned rows; active query filters on the merge target are refused before write. Multi-table
+`UPDATE … FROM … RETURNING` and `DELETE … USING … RETURNING` run through
+`ExecuteUpdateJoinReturning` / `ExecuteDeleteJoinReturning` (and their transactional and asynchronous
+overloads), and a data-modifying CTE read (`With(name, update/delete returning).From(name)`) runs
+through `ToList`/`ToListAsync`/`Stream`/`StreamAsync`. Still refused loudly before any data is
+changed: `ReturningIdentity()` without a selector (use `ReturningIdentity(selector)`, `ReturningKey()`
+or `Returning(...)`), `OUTPUT … INTO`, bulk-returning/identity-override inserts, dynamic columns,
+column-reference insert values, `UPDATE` without a predicate/key, mutation builders over temporary
+targets/sources, bounded `Limit()`/ordered/key-only deletes, non-default mapping variants,
+entity-access policies and an open ADO.NET transaction on the context.
 
-A simple parameterized single-table update with an explicit predicate executes on the same engine, changes only the rows matching the predicate, and returns the typed value of that same mutation, materialized from its `RETURNING` clause:
+Raw commands and procedures. `ExecuteRaw(sql, parameters)` and `ExecuteRawAsync` run one
+parameterised SQL statement and return a buffered
+[`PgInlineRawResult`](xref:NextORM.Postgres.PgInlineRawResult) (`Columns`, `RowCount`, `AffectedRows`,
+`CommandTag`, `IsNull`, `Get<T>`, `GetNullable<T>`, `GetText`, `Scalar<T>`). `ExecuteProcedure(name,
+parameters)` and `ExecuteProcedureAsync` run `CALL name(...)`. Named `@name` placeholders bind to
+`ProcedureParameter` values; only input parameters are supported — `Output`, `InputOutput` and
+`ReturnValue` directions and table-valued parameters (`TypeName`) are refused before any I/O. These
+methods also have overloads taking an active synchronous or asynchronous native transaction. A raw
+call executes one statement; use `ExecuteBatch` for several statements.
 
-```csharp
-var updatedNames = executor.ExecuteUpdateReturning(
-    ctx.CreateUpdateBuilder<Item>()
-        .Set(x => x.Name, newName)
-        .Where(x => x.Id == targetId)
-        .Returning(x => x.Name));
-```
+Batches. `ExecuteBatch(statements, mode)` and `ExecuteBatchAsync` run an ordered list of
+[`PgInlineBatchStatement`](xref:NextORM.Postgres.PgInlineBatchStatement) values in
+`PgInlineBatchMode.Atomic` (one transaction: a failure rolls back earlier statements) or
+`PgInlineBatchMode.Sequential` (a failure stops the batch and keeps earlier statements) and return
+[`PgInlineBatchResult`](xref:NextORM.Postgres.PgInlineBatchResult) with one result per statement. A
+failed batch throws [`PgInlineBatchException`](xref:NextORM.Postgres.PgInlineBatchException) carrying
+`FailedIndex`, `CompletedResults`, `Rollback` and `CleanupError`. Transactional overloads are
+available. `Batch()` / `Batch(mode)` start a fluent
+[`PgInlineBatchBuilder`](xref:NextORM.Postgres.PgInlineBatchBuilder) over Nextorm builders: it accepts
+`Insert(...)`, `Update(...)`, `Delete(...)` and `Raw(...)` side-effecting steps followed by one
+`Query(context, query)` result-bearing terminal (for example
+`executor.Batch().Insert(insert).Update(update).Query(ctx, query).ToList()`), runs them in order in
+the chosen mode, and materialises the query rows through the compiled mapper; `Execute()`/`ExecuteAsync()`
+return the per-statement results for a mutation-only batch. Every step must use one data context, and
+a deferred temporary-source query is refused inside the fluent batch (read it with
+`ToList`/`ToListAsync` instead).
 
-A simple parameterized single-table delete with an explicit predicate executes on the same engine, deletes only the rows matching the predicate, and returns the typed value of that same mutation, materialized from its `RETURNING` clause; when no row matches, nothing is deleted and no row is returned:
+COPY, streaming and LOB. `CopyFrom(sql, source[, progress])` and `CopyTo(sql, destination[, progress])`
+plus their asynchronous forms execute explicit `COPY … FROM STDIN` / `COPY … TO STDOUT` statements
+across caller-owned streams, report `PgInlineCopyResult` (`Rows`, `BytesTransferred`, `ColumnCount`,
+`Format`, `CommandTag`) and optional `IProgress<long>` progress; an early stream failure leaves the
+session usable. Overloads taking an active native transaction (`CopyFrom(sql, source, transaction)` /
+`CopyTo(sql, destination, transaction)`, with progress and asynchronous forms) execute the transfer
+on that transaction's session, so a rollback undoes imported rows and a commit persists them.
+`Stream(context, query)` and `StreamAsync` (with synchronous/asynchronous transactional overloads)
+return [`PgInlinePostgresReader<TResult>`](xref:NextORM.Postgres.PgInlinePostgresReader`1), a
+forward-only row reader (`Read`, `ReadAsync`, `Current`, `Columns`, `FieldCount`, `CommandTag`,
+`AffectedRows`) using the same mapper; dispose the reader before issuing another command on the
+executor or transaction. Buffered `bytea` and text values, including `null`, are materialised as
+`byte[]` and `string`. On the forward-only reader a streaming LOB projection
+(`TableAlias.GetStream`/`GetTextReader` or `TableColumn.AsStream`/`AsTextReader`, at most one and last
+in the projection) is materialised as a row-local `Stream`/`TextReader` over the current row's value,
+valid until the next `Read`/`ReadAsync`; the buffered `ToList` path still refuses such projections.
+PgInline 0.1.10 has no chunked server-side LOB stream, so the row-local value is materialised from the
+current row's wire value rather than read incrementally from the server.
 
-```csharp
-var deletedNames = executor.ExecuteDeleteReturning(
-    ctx.CreateDeleteBuilder<Item>()
-        .Where(x => x.Id == targetId)
-        .Returning(x => x.Name));
-```
+Types, converters and pgvector. Materialisation covers `Int16`/`Int32`/`Int64`, `float`/`double`,
+`decimal`, `bool`, `string`, `Guid`, `DateOnly`, `TimeOnly`, `DateTime`/`DateTimeOffset`
+(timestamp/timestamptz), `byte[]`, `JsonElement` (json/jsonb), enums, `IPropertyValueConverter` /
+`JsonColumnConverter` and nullable values including SQL `NULL`. The pgvector types `PgVector`,
+`PgHalfVector`, `PgSparseVector`, `PgBit` and the provider-independent `Vector` are bound with the
+extension's type OID and materialised from the text representation when the extension is installed
+(`create extension vector`); installing the extension remains the host's responsibility.
+ PostgreSQL `integer[]` values bind from `int[]` parameters and materialise back to `int[]`,
+including empty arrays and SQL `NULL`; other array element types are refused before I/O.
+Reading an `integer[]` that contains a SQL `NULL` element into `int[]` throws `FormatException`.
 
-The insert above can also run inside a consumer-owned native transaction on the same session. You begin it explicitly, run the insert through the transactional overload, materialize the typed `RETURNING` value from that same mutation, and choose the outcome: `Commit()` persists the insert, `Rollback()` (or disposing the handle without ending it) undoes it. The same transaction also runs the parameterized query overload (`ToList(context, query, transaction)`): it executes on the transaction's session and sees the still-uncommitted insert before any commit, returning the buffered typed result through the ordinary materialization; reading does not end the transaction, so a later rollback still undoes the insert. The transactional query entry runs a simple single-table `SELECT` only: `JOIN`/multi-source (including self-join), `WITH`/CTE (including read-only CTEs), `UNION` and derived-table source shapes are refused before dispatch with the transaction left unchanged. The same transaction also runs the simple parameterized single-table update above through its transactional overload (`ExecuteUpdateReturning(update, transaction)`): it changes only the rows matching the explicit predicate, returns the typed value from that same mutation's `RETURNING` clause, and does not end the transaction — `Commit()` persists the new value and `Rollback()` (or disposing the handle) restores the previous one. The same transaction also runs the simple parameterized single-table delete above through its transactional overload (`ExecuteDeleteReturning(delete, transaction)`): it deletes only the rows matching the explicit predicate, returns the typed value from that same mutation's `RETURNING` clause (empty when nothing matches), and does not end the transaction — `Commit()` persists the deletion and `Rollback()` (or disposing the handle) restores the deleted row. The same transaction also supports one named savepoint: `CreateSavepoint(name)` records the savepoint after the work done so far, and `RollbackToSavepoint(name)` with the same exact name undoes only the work done after it — the pre-savepoint change stays, the post-savepoint change is reverted, and the transaction remains active, so a normal `Commit()` persists only the pre-savepoint change, while `Rollback()` (or disposing the handle) still cancels the whole transaction. Before any rollback-to, `ReleaseSavepoint(name)` with the same exact name instead releases the savepoint: it is removed, so it can no longer be rolled back to or released again, but the work done before and after it stays in the still-active transaction — releasing neither commits nor ends it, further work can be done inside the transaction afterwards, a normal `Commit()` then persists all of that work, and `Rollback()` (or disposing the handle) still cancels the whole transaction. One savepoint creation and one rollback-to per transaction: a second `CreateSavepoint` (including after a release — releasing does not allow creating another savepoint in the same transaction), an unknown name, a repeated `RollbackToSavepoint`, a repeated `ReleaseSavepoint`, a `RollbackToSavepoint` of a released savepoint, a `ReleaseSavepoint` after a rollback-to, and savepoint calls on an already completed transaction are refused before any database I/O of that call, without changing data or the transaction. A savepoint name is 1–63 UTF-16 code units (the .NET string length), starting with a letter or underscore and then letters, digits, underscores or dollar signs. Letters and digits must lie in the Basic Multilingual Plane (BMP): a character outside the BMP occupies a surrogate pair of UTF-16 code units and fails this validation. Async savepoint forms are not supported in this slice. After either normal ending the session accepts further supported work. The transaction is local and synchronous, with the default isolation, on the executor's single engine lifetime; there is one active transaction at a time — beginning a second one while it is active is refused. While it is active, any other executor call (the non-transactional query and insert/update/delete overloads) is refused loudly before any database I/O instead of implicitly joining, auto-committing or ending it, and the refused call does not change its outcome. An open ADO.NET transaction on the builder's context, a transaction from another executor, an already completed transaction, unsupported insert/update/delete shapes, and entity-access policies are likewise refused before any data is changed; the existing ADO.NET transaction path (`ITransactionManager`) is unchanged and is not enlisted here.
+Transactions and savepoints. `BeginNativeTransaction()` and
+`BeginNativeTransaction(isolationLevel)` (plus `BeginNativeTransactionAsync` overloads accepting a
+`CancellationToken`) start the one consumer-owned local transaction on the executor's engine.
+For PgInline `0.1.10`, a limit of one session per engine was established. In the verified integration of
+Nextorm with PgInline `0.1.11`, savepoints, commit, rollback, `DisposeAsync`, and cancellation of a
+request with a pre-cancelled token were confirmed within a single session. Support for two independent
+sessions and inter-session visibility have not been established for this version. Supported
+levels are `ReadUncommitted`, `ReadCommitted` (default), `RepeatableRead` and `Serializable`; other
+`IsolationLevel` values are refused before I/O, and `PgInlinePostgresTransaction.IsolationLevel`
+reports the requested level. `Commit`, `Rollback`, their `Async(CancellationToken)` forms, `Dispose`
+and `DisposeAsync` own the outcome: disposing an active transaction rolls it back (asynchronously for
+`DisposeAsync`), while disposal after an explicit commit or rollback preserves that outcome.
+Synchronous and asynchronous operations never mix; while a transaction is active, non-participating
+executor entry points and a second begin are refused before I/O. Several named savepoints are
+supported with PostgreSQL ordering: `CreateSavepoint(name)` / `CreateSavepointAsync` records a distinct
+active name; `RollbackToSavepoint(name)` / `RollbackToSavepointAsync` undoes work after it and destroys
+savepoints created after it while keeping the named one available for a repeated rollback-to or a
+release; `ReleaseSavepoint(name)` / `ReleaseSavepointAsync` removes the named savepoint and later ones
+without undoing or committing anything. Unknown, duplicate, released or destroyed names are refused
+before I/O. A pre-cancelled async cancellation token refuses the call before I/O without ending the
+transaction.
 
-```csharp
-using (var transaction = executor.BeginNativeTransaction())
-{
-    var names = executor.ExecuteInsertReturning(insert, transaction);
-    var seen = executor.ToList<Item>(ctx, ctx.From<Item>().Where(x => x.Id == insertedId), transaction);
-    transaction.Commit(); // or transaction.Rollback()
-}
-```
+Provider-neutral equivalents for existing ADO.NET entry points (issue #461):
 
-The same insert, the same parameterized query, the same parameterized single-table `UPDATE … WHERE … RETURNING` and the same parameterized single-table `DELETE … WHERE … RETURNING` can also run inside a consumer-owned native transaction begun asynchronously on the already-open engine: `await executor.BeginNativeTransactionAsync()`, then `await executor.ExecuteInsertReturningAsync(insert, transaction)`, then `await transaction.CommitAsync()` to persist it or `await transaction.RollbackAsync()` to undo it (disposing the handle without an explicit ending still rolls it back synchronously; no async dispose is offered on the transaction handle). The typed `RETURNING` value is materialized from that same mutation before you choose the outcome, and after either normal ending the session accepts further supported work. The async query overload (`ToListAsync(context, query, transaction)`) executes on the transaction's session and sees the still-uncommitted async insert before any commit, returning the buffered typed result through the ordinary materialization; reading does not end the transaction, so a later async rollback still undoes the insert. The async transactional query entry runs a simple single-table `SELECT` only, with the same pre-dispatch refusals as the synchronous transactional query (`JOIN`/multi-source, `WITH`/CTE, `UNION` and derived-table source shapes, an open ADO.NET transaction on the context, a transaction from another executor or an already completed transaction, entity-access policies), leaving the active transaction unchanged. The async update overload (`ExecuteUpdateReturningAsync(update, transaction)`) executes on the transaction's session, changes only the rows matching its explicit parameterized predicate, and returns the buffered typed value from that same mutation's `RETURNING`; updating does not end the transaction, so async commit persists the new value and async rollback restores the previous one. Within the async update entry, the same pre-write refusals as the synchronous transactional update apply (no explicit predicate, unsupported update/projection/mapping shapes, an open ADO.NET transaction on the builder's context, a transaction from another executor or an already completed transaction, a synchronously begun transaction, entity-access policies), leaving the active transaction and its data unchanged. The async delete overload (`ExecuteDeleteReturningAsync(delete, transaction)`) executes on the transaction's session, deletes only the rows matching its explicit parameterized predicate, and returns the buffered typed value from that same mutation's `RETURNING` (empty when nothing matches); deleting does not end the transaction, so async commit persists the deletion and async rollback (or disposing the handle) restores the deleted row. Within the async delete entry, the same pre-write refusals as the synchronous transactional delete apply (no explicit predicate, `All()`, `Limit()`/ordering, key-only and other unsupported delete/projection/mapping shapes, an open ADO.NET transaction on the builder's context, a transaction from another executor or an already completed transaction, a synchronously begun transaction, entity-access policies), leaving the active transaction and its data unchanged. Opening the engine itself stays synchronous — the transaction begins on the executor you already constructed. Synchronous and asynchronous calls never mix inside one transaction: while an asynchronously begun transaction is active, the synchronous insert/query/update/delete overloads, synchronous `Commit()`/`Rollback()` and the synchronous savepoint methods are refused before any database I/O without joining, auto-committing or ending it, and conversely the async insert/query/update/delete overloads and `CommitAsync()`/`RollbackAsync()` refuse a synchronously begun transaction. Within the async insert entry, the same pre-write refusals as the synchronous transactional insert apply (unsupported insert shapes, an open ADO.NET transaction on the builder's context, a transaction from another executor or an already completed transaction, entity-access policies) and leave the active transaction unchanged. In an asynchronously begun transaction, `await transaction.CreateSavepointAsync(name)` creates its one named savepoint and `await transaction.RollbackToSavepointAsync(name)` rolls back to it once, using the same exact, case-sensitive name and name rules as the synchronous methods. Work before the savepoint remains in the active transaction; work after it is undone. `CommitAsync()` then persists the earlier work; `RollbackAsync()` still undoes it. Invalid or mismatched names, rollback before creation, a second creation, a repeated rollback-to, and calls on a completed transaction are refused before database I/O, without changing data or transaction state. The async savepoint methods refuse a synchronously begun transaction. `await transaction.ReleaseSavepointAsync(name)` releases the savepoint before any rollback to it, keeping all work in the active transaction until commit or rollback. The same release guards as in a synchronous transaction apply. Cancellation is not supported; the transaction is local, with the default isolation, on the executor's single engine lifetime, and only one transaction — of either mode — is active at a time.
+| Existing PostgreSQL entry point | Native PgInline equivalent |
+|---|---|
+| `PostgresDataContext` LINQ query terminals | `PgInlinePostgresExecutor.ToList` / `ToListAsync` / `Stream` / `StreamAsync` |
+| `ExecuteRaw` / `ExecuteRawAsync` (`ProcedureResult` owning a `DbDataReader`) | `ExecuteRaw` / `ExecuteRawAsync` returning buffered `PgInlineRawResult` typed accessors |
+| `ExecuteProcedure` / `ExecuteProcedureAsync` | `ExecuteProcedure` / `ExecuteProcedureAsync` (`CALL`; input parameters only) |
+| Insert/update/delete returning builders | `ExecuteInsertReturning`, `ExecuteUpdateReturning`, `ExecuteDeleteReturning`, `ExecuteUpdateJoinReturning`, `ExecuteDeleteJoinReturning`, `ExecuteMergeReturning` and async transactional overloads |
+| ADO.NET transaction and savepoint APIs (`ITransactionManager`) | `BeginNativeTransaction(...)`, `PgInlinePostgresTransaction` (commit/rollback/savepoints/isolation/cancellation/async dispose) |
+| `Batch(...)` / provider batch commands | `ExecuteBatch` / `ExecuteBatchAsync` with `PgInlineBatchStatement`, or the fluent `Batch()` / `Batch(mode)` builder over Nextorm builders and one query |
+| `PostgresCopyExtensions` / `COPY` streams | `CopyFrom` / `CopyTo` (+ async, + native-transaction overloads) with explicit `COPY` SQL |
+| `LobStream` / `ToStream` / streaming readers | `Stream` / `StreamAsync` row reader (with streaming LOB projections via `GetStream`/`GetTextReader`) plus buffered `byte[]`/`string`; no chunked server-side LOB stream in PgInline 0.1.10 |
 
-```csharp
-using (var transaction = await executor.BeginNativeTransactionAsync())
-{
-    var names = await executor.ExecuteInsertReturningAsync(insert, transaction);
-    var seen = await executor.ToListAsync<Item>(ctx, ctx.From<Item>().Where(x => x.Id == insertedId), transaction);
-    var updated = await executor.ExecuteUpdateReturningAsync(update, transaction);
-    var deleted = await executor.ExecuteDeleteReturningAsync(delete, transaction);
-    await transaction.CommitAsync(); // or await transaction.RollbackAsync()
-}
-```
-
-Ownership: the executor opens the engine for its data directory and owns it; disposing the executor disposes the engine. `PostgresSqlDataContext` supplies the dialect and planning and does not need a connection string. PgInline 0.1.10 closed [pginline#80](https://github.com/AlexeyShirshov/pginline/issues/80) upstream (2026-12-15): after a clean disposal a further engine lifetime may start sequentially in the same process with a different data directory, while reopening the same data directory in-process and concurrent engines remain outside that guarantee. Sequential lifetimes through this executor are not yet verified for Nextorm consumers (including on every RID), so create one executor per process until those checks exist.
-
-Out of scope for this slice (refused loudly with `NotSupportedException`, before any data is changed, instead of silently changing meaning): other DML (`DELETE` without an explicit predicate, with `All()`, with `Limit()`/ordering, key-only, or with a join/CTE, upsert/merge, `UPDATE` with a join or without an explicit limiting predicate), multi-row and bulk inserts, `INSERT … SELECT`, `OUTPUT … INTO` and the identity terminals (`ReturningIdentity`/`ReturningKey`), conflict clauses, dynamic columns, and column-reference or value-expression assignments in an update; multiple savepoints, repeated rollback-to, non-default-isolation transactions, nested or concurrent transactions, external enlistment, and transactional forms beyond the consumer-owned insert/query/update/delete and async insert/query/update/delete transactions with the single-savepoint support described above, streaming and LOB columns, batches and temporary sources, `COPY`, procedures, routing variants, and entity-access policies. Column materialization (including a `RETURNING` or written column) does not apply value converters yet. Column materialization covers the integral, floating-point, decimal, boolean, string, Guid, date/time, `byte[]` and `JsonElement` types; a prepared plan is made per call and is not stored in the shared plan cache.
+Ownership and remaining limits. The executor opens the engine in its constructor and owns it;
+disposing the executor disposes the engine. PgInline 0.1.10 closed
+[pginline#80](https://github.com/AlexeyShirshov/pginline/issues/80) upstream (2026-12-15): after a
+clean disposal a further engine lifetime may start sequentially in the same process with a different
+data directory, while reopening the same data directory in-process and concurrent engines remain
+outside that guarantee, so create one executor per process until consumer checks cover every RID.
+`PostgresSqlDataContext` supplies the dialect and planning and never connects. The native executor
+does not route deferred bulk-insert CTEs, JSON document mode, entity-access policies, mapping
+variants, external ADO transaction enlistment, `OUTPUT … INTO`, mutation builders over temporary
+targets/sources, bounded deletes, bulk-returning/identity-override inserts, dynamic columns,
+streaming a deferred temporary-source batch or server-side chunked LOB streams; those forms are
+refused loudly before I/O instead of silently falling back. `ON CONFLICT DO SELECT` is PostgreSQL 19+
+dialect-only and refused on a PostgreSQL 17 dialect. The PostgreSQL engine version and available
+extensions are reported by the embedded engine, not inferred from the NuGet package version.
 
 ## Forming PostgreSQL SQL without a driver (`nextorm.postgres.sql`)
 
@@ -689,14 +790,18 @@ dotnet add package nextorm.pginline
 ```
 
 Use `PostgresSqlDataContext` to build a query and pass the context and query to
-`PgInlinePostgresExecutor.ToList`. Both types are in `NextORM.Postgres`. The
-context only plans SQL; the executor runs it and owns the engine for the supplied
-data directory. The database schema must exist before you execute a mapped query.
+`PgInlinePostgresExecutor.ToList` or `ToListAsync`. Both types are in
+`NextORM.Postgres`. The context only plans SQL; the executor runs it and owns the
+engine for the supplied data directory. The database schema must exist before you
+execute a mapped query. Buffered results are the default; `Stream`/`StreamAsync`
+provide a forward-only row reader.
 
-For native transactions, call `BeginNativeTransaction()` or
-`BeginNativeTransactionAsync()` on that same executor, pass the transaction to
-the matching query or `RETURNING` overload, and commit or roll back explicitly.
-Transactional reads support simple single-table queries. Results are buffered.
+For native transactions, call `BeginNativeTransaction(...)` or
+`BeginNativeTransactionAsync(...)` on that same executor, pass the transaction to
+the matching query, raw or `RETURNING` overload, and commit or roll back explicitly
+(or asynchronously). Transactional reads support simple single-table queries;
+multiple savepoints, isolation levels, cancellation and asynchronous disposal are
+described above.
 
 Existing `nextorm.postgres` consumers can keep their package and imports. The two
 PgInline types are forwarded to `nextorm.pginline.dll`; they are no longer
