@@ -202,6 +202,65 @@ public sealed class PreparedShapeDifferentialTests
                 .Select(x => new { x.Id, Count = SqlFunctions.Sql.count() }));
     }
 
+    // --- C3 / OQ-C3-1: MethodCall symbols distinguish IN / ANY / ALL / EXISTS from equality -----
+
+    [Fact]
+    public void InAnyAllExistsAndEquality_ShouldHaveDistinctFingerprints()
+    {
+        using var ctx = CreateSqlServerContext();
+        var token = TestContext.Current.CancellationToken;
+        var captured = 10;
+        var values = new[] { 1, 2, 3 };
+
+        QueryCommand<int> PreparedInner()
+        {
+            var inner = ctx.From<SimpleEntity>().Where(x => x.Id > 0).Select(x => x.Id);
+            inner.PrepareCommand(false, token);
+            return inner;
+        }
+
+        QueryCommand.PreparedShape CaptureShape(QueryCommand<int> command, string form)
+        {
+            command.PrepareCommand(false, token);
+            var shape = QueryCommand.PreparedShape.Capture(command);
+            shape.Should().NotBeNull("form {0} must be representable in the prepared IR", form);
+            return shape!;
+        }
+
+        var anyInner = PreparedInner();
+        var allInner = PreparedInner();
+        var existsInner = PreparedInner();
+
+        var forms = new (string Name, QueryCommand.PreparedShape Shape)[]
+        {
+            ("equality", CaptureShape(
+                ctx.From<SimpleEntity>().Where(x => x.Id == captured).Select(x => x.Id), "equality")),
+            ("in-list", CaptureShape(
+                ctx.From<SimpleEntity>().Where(x => values.Contains(x.Id)).Select(x => x.Id), "in-list")),
+            ("any-subquery", CaptureShape(
+                ctx.From<SimpleEntity>().Where(x => x.Id == SqlFunctions.Sql.any(anyInner)).Select(x => x.Id),
+                "any-subquery")),
+            ("all-subquery", CaptureShape(
+                ctx.From<SimpleEntity>().Where(x => x.Id == SqlFunctions.Sql.all(allInner)).Select(x => x.Id),
+                "all-subquery")),
+            ("exists-subquery", CaptureShape(
+                ctx.From<SimpleEntity>().Where(x => SqlFunctions.Sql.exists(existsInner)).Select(x => x.Id),
+                "exists-subquery")),
+        };
+
+        for (var i = 0; i < forms.Length; i++)
+        {
+            for (var j = i + 1; j < forms.Length; j++)
+            {
+                forms[i].Shape.Matches(forms[j].Shape).Should().BeFalse(
+                    "{0} and {1} are different SQL forms and must not compare equal", forms[i].Name, forms[j].Name);
+                forms[i].Shape.Fingerprint.Should().NotBe(forms[j].Shape.Fingerprint,
+                    "{0} and {1} carry different MethodCall symbols and must hash differently",
+                    forms[i].Name, forms[j].Name);
+            }
+        }
+    }
+
     // --- totalization slices --------------------------------------------------------------------
 
     [Fact]
