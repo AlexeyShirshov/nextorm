@@ -51,6 +51,22 @@ public sealed class SelectExpression //: IEquatable<SelectExpression>
     internal PropertyInfo? BoundMember => PropertyInfo ?? MaterializerMember;
 
     /// <summary>
+    /// The constructor the projection actually used, recorded by the projector at preparation time
+    /// for a <c>NewExpression</c> projection (or the construction of a member-init projection): the
+    /// materializer binds through this constructor instead of re-resolving the longest public
+    /// constructor of the result type, which diverges whenever the type declares several applicable
+    /// constructors (different parameter order, an optional-parameter overload, a parameterless
+    /// constructor beside a longer one). <c>null</c> when the layout carries no constructor
+    /// determinance — whole-entity, Raw and manually built layouts — and the builder then keeps its
+    /// longest-constructor fallback. Expanded entity-item columns carry the enclosing projection's
+    /// constructor as well; the builder only consumes it when its declaring type is the result type
+    /// being built, so an entity item rebuilt through the same builder never inherits the wrapper's
+    /// constructor. Carried by <see cref="Copy"/> (memberwise clone) and by the mapper-cache shape
+    /// snapshot (<c>MapperColumnShape</c>), so a cached/cloned prepared command keeps the determinance.
+    /// </summary>
+    internal ConstructorInfo? MaterializerConstructor { get; set { field = value; Revision++; } }
+
+    /// <summary>
     /// The declared storage unit of a <see cref="TimeSpan"/> column on a provider without a native
     /// duration type, or <c>null</c> for a native column. Populated from the entity property metadata;
     /// the provider's column mapper decides whether it applies (see

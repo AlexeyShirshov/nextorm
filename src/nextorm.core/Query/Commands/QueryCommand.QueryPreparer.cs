@@ -1195,6 +1195,18 @@ public partial class QueryCommand
                         for (var i = 0; i < selectList.Length; i++)
                             selectList[i].Index = i;
 
+                        // Record the constructor this projection actually used on every expanded
+                        // column (scalar args and entity-item groups alike): it is the layout's
+                        // constructor determinance, so the materializer binds through it instead of
+                        // re-resolving the longest public constructor of the result type. The builder
+                        // only consumes it for the result type it declares, so entity items rebuilt
+                        // from these columns keep their own constructor resolution.
+                        if (ctor.Constructor is not null)
+                        {
+                            for (var i = 0; i < selectList.Length; i++)
+                                selectList[i].MaterializerConstructor = ctor.Constructor;
+                        }
+
                     }
                     else if (TypeFacts.IsSingleColumnProjection(cmd._exp.Body.Type)
                          // Boxing a scalar changes the CLR result type, not the SQL column shape.
@@ -1274,6 +1286,12 @@ public partial class QueryCommand
                                 // it from the runtime-typed result type by name. Not PropertyInfo: a
                                 // projected DTO column is not entity-derived.
                                 MaterializerMember = binding.Member as PropertyInfo,
+                                // The construction the member-init projection actually used (its
+                                // parameterless constructor in an object initializer): recording it
+                                // keeps the materializer from invoking a longer constructor with no
+                                // arguments, or binding the members by constructor position, when the
+                                // result type declares several constructors.
+                                MaterializerConstructor = init.NewExpression.Constructor,
                                 Expression = binding.Expression,
                                 DurationUnit = bindingDurationUnit,
                                 DurationPrecision = bindingDurationPrecision,
@@ -2055,6 +2073,7 @@ public partial class QueryCommand
                 // not drop it, or the materializer falls back to resolving the member by name.
                 PropertyInfo = src.PropertyInfo,
                 MaterializerMember = src.MaterializerMember,
+                MaterializerConstructor = src.MaterializerConstructor,
                 Expression = src.Expression,
                 OutputName = outputName,
                 IsProjectionOutputReference = true,
@@ -2156,6 +2175,7 @@ public partial class QueryCommand
                 DurationPrecision = shape.DurationPrecision,
                 IsLobStreaming = shape.IsLobStreaming,
                 IsWideCountNarrowed = shape.IsWideCountNarrowed,
+                MaterializerConstructor = shape.MaterializerConstructor,
             };
         }
 

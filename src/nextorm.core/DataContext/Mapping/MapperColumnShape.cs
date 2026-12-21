@@ -48,7 +48,7 @@ internal sealed class MapperColumnShape : IEquatable<MapperColumnShape>
 
             columns[i] = new(
                 column.Index, column.PropertyName, column.PropertyType, column.Nullable,
-                column.PropertyInfo, column.MaterializerMember, column.ReaderType, column.ProviderType,
+                column.PropertyInfo, column.MaterializerMember, column.MaterializerConstructor, column.ReaderType, column.ProviderType,
                 PlanObjectIdentity.For(column.Converter), column.DurationUnit, column.DurationPrecision,
                 column.DefaultOnNull, column.IsWideCountNarrowed, column.IsLobStreaming,
                 column.IsDynamicColumnsStore, column.PhysicalColumnName, column.RangeColumnRole,
@@ -69,6 +69,7 @@ internal sealed class MapperColumnShape : IEquatable<MapperColumnShape>
 
     private readonly record struct Column(
         int Index, string? Name, Type Type, bool Nullable, PropertyInfo? Property, PropertyInfo? MaterializerMember,
+        ConstructorInfo? MaterializerConstructor,
         Type? ReaderType, Type? ProviderType, object? ConverterIdentity, DurationUnit? DurationUnit,
         int DurationPrecision, bool DefaultOnNull, bool WideCount, bool Streaming, bool DynamicColumns,
         string? PhysicalColumnName, RangeColumnRole RangeRole, (bool LowerInclusive, bool UpperInclusive)? RangeBounds,

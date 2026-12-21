@@ -184,6 +184,57 @@ public sealed class SqliteStep3MaterializerProjectionTests : ProviderTestSuite
         row.State.Should().Be(S3MatState.Closed);
     }
 
+    /// <summary>#540 FA-01 boxed subcase: a boxed scalar projection (<c>Select(x =&gt; (object)x.Id)</c>)
+    /// materializes each row value as a boxed <see cref="int"/> through the prepared one-column path.</summary>
+    [Fact]
+    public void BoxedScalarProjection_ShouldMaterializeBoxedIds()
+    {
+        var rows = Context.From<S3MatRow>()
+            .Where(x => x.Id >= 8101 && x.Id <= 8103)
+            .OrderBy(x => x.Id)
+            .Select(x => (object)x.Id)
+            .ToList();
+
+        rows.Should().HaveCount(3);
+        rows.Should().OnlyContain(value => value is int, "every projected value is a boxed int, not null and not a string");
+        rows[0].GetType().Should().Be(typeof(int));
+        ((int)rows[0]).Should().Be(8101);
+        ((int)rows[1]).Should().Be(8102);
+        ((int)rows[2]).Should().Be(8103);
+    }
+
+    /// <summary>#540 OQ-540-1: a projection that uses the (string, int) constructor materializes
+    /// through that constructor, not through the first-declared (int, string) one.</summary>
+    [Fact]
+    public void MultiCtorProjection_UsingSecondConstructor_ShouldMaterializeThroughThatConstructor()
+    {
+        var rows = Context.From<S3MatRow>()
+            .Where(x => x.Id == 8102)
+            .Select(x => new S3MatDiffOrder(x.Name, x.Id))
+            .ToList();
+
+        rows.Should().ContainSingle();
+        rows[0].Origin.Should().Be("B(string,int)");
+        rows[0].Id.Should().Be(8102);
+        rows[0].Name.Should().Be("beta");
+    }
+
+    /// <summary>#540 OQ-540-1: a member-init projection beside a longer constructor assembles through
+    /// the parameterless constructor the projection used, binding by member.</summary>
+    [Fact]
+    public void MemberInitMultiCtorProjection_ShouldBindByMemberThroughTheParameterlessConstructor()
+    {
+        var rows = Context.From<S3MatRow>()
+            .Where(x => x.Id == 8102)
+            .Select(x => new S3MatMemberInitMulti { Name = x.Name, Id = x.Id })
+            .ToList();
+
+        rows.Should().ContainSingle();
+        rows[0].Origin.Should().Be("paramless");
+        rows[0].Id.Should().Be(8102);
+        rows[0].Name.Should().Be("beta");
+    }
+
     /// <summary>Marker table of the projection facts.</summary>
     [SqlTable("s3_mat_row")]
     public sealed class S3MatRow
@@ -224,6 +275,45 @@ public sealed class SqliteStep3MaterializerProjectionTests : ProviderTestSuite
 
     /// <summary>Positional-constructor projection type.</summary>
     public sealed record S3MatRecordDto(int Id, string? Name);
+
+    /// <summary>#540: (int, string) declared first, (string, int) second; Origin records the ctor that ran.</summary>
+    public sealed class S3MatDiffOrder
+    {
+        public S3MatDiffOrder(int id, string? name)
+        {
+            Id = id;
+            Name = name;
+            Origin = "A(int,string)";
+        }
+
+        public S3MatDiffOrder(string? name, int id)
+        {
+            Name = name;
+            Id = id;
+            Origin = "B(string,int)";
+        }
+
+        public string Origin { get; }
+        public int Id { get; }
+        public string? Name { get; }
+    }
+
+    /// <summary>#540: parameterless constructor beside a two-argument one; member-init uses the former.</summary>
+    public sealed class S3MatMemberInitMulti
+    {
+        public S3MatMemberInitMulti() => Origin = "paramless";
+
+        public S3MatMemberInitMulti(int id, string? name)
+        {
+            Id = id;
+            Name = name;
+            Origin = "2arg";
+        }
+
+        public string Origin { get; }
+        public int Id { get; set; }
+        public string? Name { get; set; }
+    }
 
     /// <summary>Member-init projection type (parameterless constructor).</summary>
     public sealed class S3MatInitDto

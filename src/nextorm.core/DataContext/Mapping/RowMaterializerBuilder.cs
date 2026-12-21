@@ -189,7 +189,8 @@ internal static class RowMaterializerBuilder
                 : BuildNonItemValue(columns[0], selectList, mapColumn, mapDynamicColumns, dynamicColumns, starStart);
         }
 
-        var ctorInfo = ConstructorInfoResolver.GetLongestPublicConstructor(resultType)
+        var ctorInfo = ResolveMaterializerConstructor(resultType, selectList)
+            ?? ConstructorInfoResolver.GetLongestPublicConstructor(resultType)
             ?? throw new QueryPreparationException($"Cannot get ctor from {resultType}");
         var ctorParams = ctorInfo.GetParameters();
 
@@ -305,6 +306,28 @@ internal static class RowMaterializerBuilder
         return Expression.Condition(anyNotNull, entity, nullValue);
     }
 
+    /// <summary>
+    /// Returns the constructor determinance the layout carries for <paramref name="resultType"/>: the
+    /// first column (in result-set order) whose recorded materializer constructor declares exactly
+    /// this result type. The declaring-type guard keeps an enclosing projection's constructor —
+    /// recorded on expanded entity-item columns — from being consumed while rebuilding the entity
+    /// item itself. Returns <see langword="null"/> when the layout carries no determinance for this
+    /// type, leaving the longest-public-constructor fallback in charge.
+    /// </summary>
+    private static ConstructorInfo? ResolveMaterializerConstructor(Type resultType, SelectExpression[] selectList)
+    {
+        for (var i = 0; i < selectList.Length; i++)
+        {
+            if (selectList[i].MaterializerConstructor is { } ctor
+                && ctor.DeclaringType == resultType)
+            {
+                return ctor;
+            }
+        }
+
+        return null;
+    }
+
     private static Expression BuildCore(
         Type resultType,
         ParameterExpression param,
@@ -326,7 +349,12 @@ internal static class RowMaterializerBuilder
             return Expression.Convert(body, resultType);
         }
 
-        var ctorInfo = ConstructorInfoResolver.GetLongestPublicConstructor(resultType);
+        // The layout may carry the constructor the projection actually used; it wins over the
+        // longest-public-constructor re-resolution, which diverges for multi-constructor result
+        // types. Layouts without determinance (whole-entity, Raw, manually built) keep the fallback.
+        // Ignored-column commands (Any/Count) keep the previous resolution: they never bind columns.
+        var ctorInfo = (!ignoreColumns ? ResolveMaterializerConstructor(resultType, selectList) : null)
+            ?? ConstructorInfoResolver.GetLongestPublicConstructor(resultType);
         if (ctorInfo is null)
         {
             // An implicit struct constructor has no ConstructorInfo. Only opt-in SQL
