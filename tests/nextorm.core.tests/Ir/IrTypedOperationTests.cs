@@ -1081,6 +1081,42 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonScalarComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var jsonbProbe = new StringConstructorCountProbe(9);
+        var jsonProbe = new StringConstructorCountProbe(10);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.to_jsonb(row.Id + ComputeRepeatCount(jsonbProbe.Count))
+            }), "to-jsonb-computed-arithmetic", jsonbProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.to_json(row.Id + ComputeRepeatCount(jsonProbe.Count))
+            }), "to-json-computed-arithmetic", jsonProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedPostgresJsonIntrospectionWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -1226,6 +1262,47 @@ public sealed class IrTypedOperationTests
             emitted.Should().Be(1);
             direct.Sql.Should().Be(legacy.Sql);
             direct.Parameters.Should().BeEquivalentTo(legacy.Parameters);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonBuildersComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var arrayProbe = new StringConstructorCountProbe(23);
+        var objectProbe = new StringConstructorCountProbe(24);
+        var capturedProbe = new StringConstructorCountProbe(25);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_build_array(row.Id + ComputeRepeatCount(arrayProbe.Count), row.Name)
+            }), "postgres-json-build-array-computed-arithmetic", arrayProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_build_object("value", row.Id + ComputeRepeatCount(objectProbe.Count))
+            }), "postgres-json-build-object-computed-arithmetic", objectProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.jsonb_array(row.Id + capturedProbe.Count)
+            }), "postgres-jsonb-array-captured-arithmetic", capturedProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
     }
 
@@ -1412,6 +1489,43 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonOperatorNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var rightProbe = new StringConstructorCountProbe(78);
+        var leftProbe = new StringConstructorCountProbe(79);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_contains(
+                    row.Name, new string('x', ComputeRepeatCount(rightProbe.Count)))
+            }), "json_contains-nested-constructor-right", rightProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_concat(
+                    new string('y', ComputeRepeatCount(leftProbe.Count)), row.Name)
+            }), "json_concat-nested-constructor-left", leftProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedPostgresJsonOperatorCapturedOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -1541,6 +1655,47 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonAggregatesComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var aggProbe = new StringConstructorCountProbe(26);
+        var objectProbe = new StringConstructorCountProbe(27);
+        var capturedProbe = new StringConstructorCountProbe(28);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_agg(row.Id + ComputeRepeatCount(aggProbe.Count))
+            }), "postgres-json-agg-computed-arithmetic", aggProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_object_agg(row.Name, row.Id + ComputeRepeatCount(objectProbe.Count))
+            }), "postgres-json-object-agg-computed-arithmetic", objectProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.jsonb_object_agg(row.Name, row.Id + capturedProbe.Count)
+            }), "postgres-jsonb-object-agg-captured-arithmetic", capturedProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedPostgresJsonExistsPathWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -1616,6 +1771,80 @@ public sealed class IrTypedOperationTests
             legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
             emitted.Should().Be(1, label);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonPathNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var documentProbe = new StringConstructorCountProbe(76);
+        var pathProbe = new StringConstructorCountProbe(77);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.jsonb_path_exists(
+                    new string('x', ComputeRepeatCount(documentProbe.Count)), "$.a")
+            }), "jsonb_path_exists-nested-constructor-document", documentProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.jsonb_path_query_array(
+                    row.Name, new string('y', ComputeRepeatCount(pathProbe.Count)))
+            }), "jsonb_path_query_array-nested-constructor-path", pathProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonPathTzNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var documentProbe = new StringConstructorCountProbe(74);
+        var pathProbe = new StringConstructorCountProbe(75);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.jsonb_path_exists_tz(
+                    new string('x', ComputeRepeatCount(documentProbe.Count)), "$.a", row.Name, false)
+            }), "jsonb_path_exists_tz-nested-constructor-document", documentProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.jsonb_path_match_tz(
+                    row.Name, new string('y', ComputeRepeatCount(pathProbe.Count)), row.Name, false)
+            }), "jsonb_path_match_tz-nested-constructor-path", pathProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
             directSql.Should().Be(legacy.Sql, label);
             SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
@@ -1738,6 +1967,78 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlServerTextJsonComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var computedProbe = new StringConstructorCountProbe(31);
+        var capturedProbe = new StringConstructorCountProbe(32);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.SqlServer.json_modify(row.Name, "$.a", row.Name + ComputeRepeatCount(computedProbe.Count))
+            }), "sqlserver-json-modify-computed-arithmetic", computedProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.SqlServer.json_modify(row.Name, "$.b", row.Name + capturedProbe.Count)
+            }), "sqlserver-json-modify-captured-arithmetic", capturedProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlServerTextJsonNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var isJsonProbe = new StringConstructorCountProbe(66);
+        var modifyProbe = new StringConstructorCountProbe(67);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.SqlServer.isjson(new string('x', ComputeRepeatCount(isJsonProbe.Count)))
+            }), "isjson-nested-string-constructor", isJsonProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.SqlServer.json_modify(
+                    row.Name, "$.a", new string('y', ComputeRepeatCount(modifyProbe.Count)))
+            }), "json-modify-nested-string-constructor-value", modifyProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedSqlServerXmlMethodsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -1830,6 +2131,43 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlServerXmlNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var valueProbe = new StringConstructorCountProbe(110);
+        var existProbe = new StringConstructorCountProbe(111);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.SqlServer.xml_value<string>(
+                    new string('x', ComputeRepeatCount(valueProbe.Count)), "/a", "nvarchar(max)")
+            }), "xml_value-nested-constructor-operand", valueProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.SqlServer.xml_exist(
+                    new string('y', row.Id + ComputeRepeatCount(existProbe.Count)), "/root")
+            }), "xml_exist-nested-constructor-computed-arithmetic-operand", existProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderXmlNodesApplyOperandWithoutSourceFallback()
     {
         using var ctx = new SqlServerDataContext(
@@ -1896,6 +2234,43 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonExtractPathNestedConstructorOperandWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var directProbe = new StringConstructorCountProbe(80);
+        var addProbe = new StringConstructorCountProbe(81);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_extract_path(
+                    new string('x', ComputeRepeatCount(directProbe.Count)), new[] { "a" })
+            }), "json_extract_path-nested-constructor-document", directProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.jsonb_extract_path_text(
+                    new string('y', row.Id + ComputeRepeatCount(addProbe.Count)), new[] { "a" })
+            }), "jsonb_extract_path_text-nested-constructor-computed-arithmetic-document", addProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedPostgresJsonExtractPathWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -1930,6 +2305,42 @@ public sealed class IrTypedOperationTests
             emitted.Should().Be(1);
             direct.Sql.Should().Be(legacy.Sql);
             direct.Parameters.Should().BeEquivalentTo(legacy.Parameters);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonAccessNestedConstructorDocumentOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var directProbe = new StringConstructorCountProbe(82);
+        var addProbe = new StringConstructorCountProbe(83);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_get(
+                    new string('x', ComputeRepeatCount(directProbe.Count)), "a")
+            }), "json_get-nested-constructor-document", directProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_get_path(new string('y', row.Id + ComputeRepeatCount(addProbe.Count)), new[] { "a" })
+            }), "json_get_path-nested-constructor-computed-arithmetic-document", addProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
     }
 
@@ -2013,6 +2424,43 @@ public sealed class IrTypedOperationTests
             emitted.Should().Be(1);
             direct.Sql.Should().Be(legacy.Sql);
             direct.Parameters.Should().BeEquivalentTo(legacy.Parameters);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonExistsArrayKeysNestedConstructorDocumentOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var anyProbe = new StringConstructorCountProbe(84);
+        var allProbe = new StringConstructorCountProbe(85);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_exists_any(
+                    new string('x', ComputeRepeatCount(anyProbe.Count)), new[] { "a" })
+            }), "json_exists_any-nested-constructor-document", anyProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_exists_all(
+                    new string('y', row.Id + ComputeRepeatCount(allProbe.Count)), new[] { "a", "b" })
+            }), "json_exists_all-nested-constructor-computed-arithmetic-document", allProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
     }
 
@@ -2187,6 +2635,89 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseJsonExtractNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var plainProbe = new StringConstructorCountProbe(92);
+        var pathProbe = new StringConstructorCountProbe(93);
+        var checkProbe = new StringConstructorCountProbe(94);
+        var nativeProbe = new StringConstructorCountProbe(95);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.json_extract_string(
+                    new string('x', ComputeRepeatCount(plainProbe.Count)), "a")
+            }), "json_extract_string-nested-constructor-document", plainProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.json_value(
+                    new string('y', ComputeRepeatCount(pathProbe.Count)), "$.a")
+            }), "json_value-nested-constructor-document", pathProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.is_valid_json(
+                    new string('z', row.Id + ComputeRepeatCount(checkProbe.Count)))
+            }), "is_valid_json-nested-constructor-computed-arithmetic-document", checkProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.to_json_string(new string('w', ComputeRepeatCount(nativeProbe.Count)))
+            }), "to_json_string-nested-constructor-document", nativeProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseJsonExtractComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var addProbe = new StringConstructorCountProbe(55);
+        var multiplyProbe = new StringConstructorCountProbe(56);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.json_key(row.Name, row.Id + ComputeRepeatCount(addProbe.Count))
+            }), "json_key-computed-arithmetic-index", addProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.json_key(row.Name, row.Id * ComputeRepeatCount(multiplyProbe.Count))
+            }), "json_key-computed-arithmetic-scaled-index", multiplyProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedClickHouseJsonExtractCapturedAndComputedOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -2314,6 +2845,41 @@ public sealed class IrTypedOperationTests
             emitted.Should().Be(1);
             direct.Sql.Should().Be(legacy.Sql);
             direct.Parameters.Should().BeEquivalentTo(legacy.Parameters);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseDictionaryAndRegionComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dictProbe = new StringConstructorCountProbe(40);
+        var regionProbe = new StringConstructorCountProbe(41);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.dict_get<string, int>("d", "name", row.Id + ComputeRepeatCount(dictProbe.Count))
+            }), "dict_get-computed-arithmetic-key", dictProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.region_to_name((uint)(row.Id + ComputeRepeatCount(regionProbe.Count)))
+            }), "region_to_name-computed-arithmetic-id", regionProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
     }
 
@@ -2616,6 +3182,78 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonbMutationComputedArithmeticValueOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var setProbe = new StringConstructorCountProbe(42);
+        var insertProbe = new StringConstructorCountProbe(43);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.jsonb_set(row.Name, new[] { "a" }, row.Id + ComputeRepeatCount(setProbe.Count))
+            }), "jsonb_set-computed-arithmetic-value", setProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.jsonb_insert(row.Name, new[] { "a" }, row.Id + ComputeRepeatCount(insertProbe.Count), false)
+            }), "jsonb_insert-flag-computed-arithmetic-value", insertProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonbSetLaxNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var valueProbe = new StringConstructorCountProbe(72);
+        var documentProbe = new StringConstructorCountProbe(73);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.jsonb_set_lax(
+                    row.Name, new[] { "a" }, new string('x', ComputeRepeatCount(valueProbe.Count)), true, "use_json_null")
+            }), "jsonb_set_lax-nested-constructor-value", valueProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.jsonb_set_lax(
+                    new string('y', ComputeRepeatCount(documentProbe.Count)), new[] { "a" }, row.Name, false, "use_json_null")
+            }), "jsonb_set_lax-nested-constructor-document", documentProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedPostgresJsonbMutationCapturedValueOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -2739,6 +3377,43 @@ public sealed class IrTypedOperationTests
             emitted.Should().Be(1);
             direct.Sql.Should().Be(legacy.Sql);
             direct.Parameters.Should().BeEquivalentTo(legacy.Parameters);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresArrayScalarNestedConstructorANDComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var values = new[] { 1, 2, 3 };
+        var elementProbe = new StringConstructorCountProbe(102);
+        var delimiterProbe = new StringConstructorCountProbe(103);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.array_append(values, row.Id + ComputeRepeatCount(elementProbe.Count))
+            }), "array_append-computed-arithmetic-element", elementProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.array_to_string(
+                    values, new string('x', ComputeRepeatCount(delimiterProbe.Count)))
+            }), "array_to_string-nested-constructor-delimiter", delimiterProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
     }
 
@@ -2968,6 +3643,42 @@ public sealed class IrTypedOperationTests
             emitted.Should().Be(1, label);
             directSql.Should().Be(legacy.Sql, label);
             directParameters.Should().BeEquivalentTo(legacy.Parameters, label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresArrayElementComputedArithmeticIndexOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var values = new[] { 1, 2, 3 };
+        var addProbe = new StringConstructorCountProbe(106);
+        var multiplyProbe = new StringConstructorCountProbe(107);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.array_element(values, row.Id + ComputeRepeatCount(addProbe.Count))
+            }), "array_element-computed-arithmetic-index", addProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.array_element(values, row.Id * ComputeRepeatCount(multiplyProbe.Count))
+            }), "array_element-computed-arithmetic-scaled-index", multiplyProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
     }
 
@@ -3416,6 +4127,44 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedRegexNestedConstructorInputOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var matchProbe = new StringConstructorCountProbe(70);
+        var replaceProbe = new StringConstructorCountProbe(71);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe, bool Predicate)[]
+        {
+            (ctx.From<TypedOpEntity>()
+                .Where(x => System.Text.RegularExpressions.Regex.IsMatch(
+                    new string('x', ComputeRepeatCount(matchProbe.Count)), "^a"))
+                .Select(x => x.Id), "regex-ismatch-nested-constructor-input", matchProbe, true),
+            (ctx.From<TypedOpEntity>()
+                .Select(x => System.Text.RegularExpressions.Regex.Replace(
+                    new string('y', ComputeRepeatCount(replaceProbe.Count)), "a", "b")),
+                "regex-replace-nested-constructor-input", replaceProbe, false),
+        };
+        foreach (var (command, label, probe, predicate) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = predicate ? analysis.Roots.Where! : analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = predicate
+                ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
+                : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedRegexComputedAndCapturedInputOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -3449,6 +4198,84 @@ public sealed class IrTypedOperationTests
             var legacy = RenderWith(legacyBuild, root, predicate, ir: false);
             directSql.Should().Be(legacy.Sql, label);
             SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedCapturedRegexReceiverWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var regex = new System.Text.RegularExpressions.Regex("^a", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var replaceRegex = new System.Text.RegularExpressions.Regex("[0-9]+", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var commands = new (QueryCommand Command, string Label, bool Predicate)[]
+        {
+            (ctx.From<TypedOpEntity>()
+                .Where(x => regex.IsMatch(x.Name!))
+                .Select(x => x.Id), "captured-regex-ismatch", true),
+            (ctx.From<TypedOpEntity>()
+                .Select(x => replaceRegex.Replace(x.Name!, "#")), "captured-regex-replace", false),
+        };
+        foreach (var (command, label, predicate) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = predicate ? analysis.Roots.Where! : analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var emitted = 0;
+            using var observation = QueryIrDiagnostics.Observe(item =>
+            {
+                if (ReferenceEquals(item.Command, command)
+                    && item.Stage == QueryIrDiagnostics.Stage.DecodedSqlCallEmitted)
+                    emitted++;
+            });
+            var direct = RenderWith(directBuild, root, predicate, ir: true);
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate, ir: false);
+            emitted.Should().Be(1, label);
+            direct.Sql.Should().Be(legacy.Sql, label);
+            SerializeParameters(direct.Parameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedRegexConstructorCapturedOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var pattern = "^a";
+        var options = System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+        var commands = new (QueryCommand Command, string Label, bool Predicate)[]
+        {
+            (ctx.From<TypedOpEntity>()
+                .Where(x => new System.Text.RegularExpressions.Regex(pattern).IsMatch(x.Name!))
+                .Select(x => x.Id), "regex-constructor-captured-pattern", true),
+            (ctx.From<TypedOpEntity>()
+                .Select(x => new System.Text.RegularExpressions.Regex(pattern, options).Replace(x.Name!, "#")),
+                "regex-constructor-captured-pattern-and-options", false),
+            (ctx.From<TypedOpEntity>()
+                .Where(x => new System.Text.RegularExpressions.Regex(pattern, options).IsMatch(x.Name!))
+                .Select(x => x.Id), "regex-constructor-captured-options-ismatch", true),
+        };
+        foreach (var (command, label, predicate) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = predicate ? analysis.Roots.Where! : analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var emitted = 0;
+            using var observation = QueryIrDiagnostics.Observe(item =>
+            {
+                if (ReferenceEquals(item.Command, command)
+                    && item.Stage == QueryIrDiagnostics.Stage.DecodedSqlCallEmitted)
+                    emitted++;
+            });
+            var direct = RenderWith(directBuild, root, predicate, ir: true);
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate, ir: false);
+            emitted.Should().Be(1, label);
+            direct.Sql.Should().Be(legacy.Sql, label);
+            SerializeParameters(direct.Parameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
     }
 
@@ -3606,6 +4433,115 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresOrderedSetAggregatesWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var fraction = 0.25;
+        var invalidFraction = 1.5;
+        var commands = new (QueryCommand Command, string Label)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.percentile_cont(0.5, () => (double)row.Id)
+            }), "percentile-cont-literal-fraction"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.percentile_disc(0.5, () => row.Id)
+            }), "percentile-disc-literal-fraction"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.median(() => (double)row.Id)
+            }), "median-order-lambda"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.mode(() => row.Name!)
+            }), "mode-order-lambda"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.percentile_cont(fraction, () => (double)row.Id)
+            }), "percentile-cont-captured-fraction"),
+        };
+        foreach (var (command, label) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var emitted = 0;
+            using var observation = QueryIrDiagnostics.Observe(item =>
+            {
+                if (ReferenceEquals(item.Command, command)
+                    && item.Stage == QueryIrDiagnostics.Stage.DecodedSqlCallEmitted)
+                    emitted++;
+            });
+            var direct = RenderWith(directBuild, root, predicate: false, ir: true);
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            emitted.Should().Be(1, label);
+            direct.Sql.Should().Be(legacy.Sql, label);
+            SerializeParameters(direct.Parameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+
+        var refusals = new (QueryCommand Command, Action<Exception> Assert, string Label)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.percentile(0.5, () => (double)row.Id)
+            }), ex => ex.Should().BeOfType<NotSupportedException>()
+                .Which.Message.Should().Be("The percentile function is not supported by PostgreSQL."),
+                "generic-percentile-refusal"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.percentile(-1, () => (double)row.Id)
+            }), ex => ex.Should().BeOfType<NotSupportedException>()
+                .Which.Message.Should().Be("The percentile function is not supported by PostgreSQL."),
+                "generic-percentile-refusal-before-fraction"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.percentile_cont(0.5, () => row.Id)
+            }), ex => ex.Should().BeOfType<NotSupportedException>()
+                .Which.Message.Should().Be("The percentile_cont function on PostgreSQL requires a floating-point sort expression."),
+                "percentile-cont-integer-sort"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.median(() => row.Id)
+            }), ex => ex.Should().BeOfType<NotSupportedException>()
+                .Which.Message.Should().Be("The percentile_cont function on PostgreSQL requires a floating-point sort expression."),
+                "median-integer-sort"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.percentile_cont(invalidFraction, () => (double)row.Id)
+            }), ex => ex.Should().BeOfType<ArgumentOutOfRangeException>()
+                .Which.Message.Should().StartWith("The fraction for percentile_cont on PostgreSQL must be finite and between 0 and 1 inclusive."),
+                "captured-invalid-fraction"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.percentile_cont(row.Id / 10.0, () => (double)row.Id)
+            }), ex => ex.Should().BeOfType<NotSupportedException>()
+                .Which.Message.Should().Be("The fraction for percentile_cont on PostgreSQL must be a constant or a captured scalar."),
+                "row-dependent-fraction"),
+        };
+        foreach (var (command, assert, label) in refusals)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var build = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            build.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var visitor = build.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            var act = () => IrSqlCompiler.TryEmit(visitor, root, predicate: false);
+            assert(act.Should().Throw<Exception>(label).Which);
+        }
+
+        var guardCommand = commands[0].Command;
+        var guardRoot = Prepare(guardCommand).Roots.Projection![0].Expression!;
+        var guardBuild = CreateBuild(guardCommand) with { Dialect = SqliteDialect.Instance };
+        guardBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var guard = guardBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+        FluentActions.Invoking(() => IrSqlCompiler.TryEmit(guard, guardRoot, predicate: false))
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("The ordered-set aggregates (percentile_cont/percentile_disc/mode) are not supported by this provider.");
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderNamedNullTreatmentAndProviderAverageWithoutFallback()
     {
         using var ctx = CreateContext();
@@ -3634,6 +4570,123 @@ public sealed class IrTypedOperationTests
                 return RenderWith(build, root, predicate: false, ir);
             }
         }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedValueTypeConstructorOperandWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var commands = new (QueryCommand Command, string Label, bool Predicate)[]
+        {
+            (ctx.From<TypedOpEntity>()
+                .Where(x => x.Created == new DateTime(2014, 3, 20))
+                .Select(x => x.Id), "literal-datetime-comparison", true),
+            (ctx.From<TypedOpEntity>()
+                .Select(x => new { V = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero) }),
+                "literal-datetimeoffset-projection", false),
+        };
+        foreach (var (command, label, predicate) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = predicate ? analysis.Roots.Where! : analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = predicate
+                ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
+                : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringConstructorOperandWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var commands = new (QueryCommand Command, string Label)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new { V = new string('*', 4) }), "literal-repeat"),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = new string('a', row.Name!.Length) }), "column-length-repeat"),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = new string('x', row.Id + 1) }), "computed-count-repeat"),
+        };
+        foreach (var (command, label) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringConstructorCapturedAndComputedCountsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var repeatCount = 3;
+        var capturedProbe = new StringConstructorCountProbe(4);
+        var computedProbe = new StringConstructorCountProbe(5);
+        var arithmeticComputedProbe = new StringConstructorCountProbe(6);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe? Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new { V = new string('c', repeatCount) }),
+                "captured-count-repeat", null),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = new string('d', row.Id + repeatCount) }),
+                "captured-arithmetic-count-repeat", null),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = new string('e', capturedProbe.Count) }),
+                "captured-getter-count-repeat", capturedProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = new string('f', ComputeRepeatCount(computedProbe.Count)) }),
+                "computed-source-count-repeat", computedProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = new string('g', row.Id + ComputeRepeatCount(arithmeticComputedProbe.Count)) }),
+                "computed-source-arithmetic-count-repeat", arithmeticComputedProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe?.Reads.Should().Be(1, label + " validation must not evaluate captured getters");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    private static int ComputeRepeatCount(int value) => value;
+
+    private static readonly DateTime StaticDateValue = new(2023, 5, 17, 13, 45, 30);
+
+    private static readonly Dictionary<string, int> StaticMapValue = new(StringComparer.Ordinal)
+    {
+        ["a"] = 1,
+        ["b"] = 2,
+    };
+
+    private sealed class StringConstructorCountProbe(int count)
+    {
+        public int Reads { get; private set; }
+        public int Count { get { Reads++; return count; } }
     }
 
     [Theory]
@@ -3807,6 +4860,83 @@ public sealed class IrTypedOperationTests
             emitted.Should().Be(1, label);
             direct.Sql.Should().Be(legacy.Sql, label);
             SerializeParameters(direct.Parameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedWindowKeyComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var partitionProbe = new StringConstructorCountProbe(115);
+        var orderProbe = new StringConstructorCountProbe(116);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.row_number().Over(
+                    () => row.ParentId + ComputeRepeatCount(partitionProbe.Count),
+                    () => row.Id,
+                    null)
+            }), "window-partition-key-computed-arithmetic", partitionProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.row_number().Over(
+                    () => row.ParentId,
+                    () => row.Id * ComputeRepeatCount(orderProbe.Count),
+                    null)
+            }), "window-order-key-computed-arithmetic", orderProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedWindowComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var sumProbe = new StringConstructorCountProbe(11);
+        var lagProbe = new StringConstructorCountProbe(12);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.sum_over(row.Id + ComputeRepeatCount(sumProbe.Count)).Over()
+            }), "window-sum-computed-arithmetic", sumProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.lag(row.Name!.Length + ComputeRepeatCount(lagProbe.Count), 1).Over()
+            }), "window-lag-computed-arithmetic", lagProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
     }
 
@@ -4137,6 +5267,72 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedInlineTupleElementNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var firstProbe = new StringConstructorCountProbe(98);
+        var secondProbe = new StringConstructorCountProbe(99);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row =>
+                Tuple.Create(new string('x', ComputeRepeatCount(firstProbe.Count)), row.ParentId).Item1),
+                "tuple-element-nested-constructor-first", firstProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                Tuple.Create(row.Id, new string('y', row.Id + ComputeRepeatCount(secondProbe.Count))).Item2),
+                "tuple-element-nested-constructor-computed-arithmetic-second", secondProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStructuredTupleFieldNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var directProbe = new StringConstructorCountProbe(100);
+        var addProbe = new StringConstructorCountProbe(101);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row =>
+                RowJson(Tuple.Create(row.Id, (string?)new string('x', ComputeRepeatCount(directProbe.Count))))),
+                "structured-tuple-nested-constructor-field", directProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                RowJson(Tuple.Create(row.Id, (string?)new string('y', row.Id + ComputeRepeatCount(addProbe.Count))))),
+                "structured-tuple-nested-constructor-computed-arithmetic-field", addProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedTupleOperandsWithCapturedAndComputedFieldsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -4234,6 +5430,79 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresRangeComputedArithmeticBoundsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var startProbe = new StringConstructorCountProbe(37);
+        var endProbe = new StringConstructorCountProbe(38);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.int4range(row.Id + ComputeRepeatCount(startProbe.Count), 10)
+            }), "int4range-computed-arithmetic-lower", startProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.int4range(row.Id, row.Id + ComputeRepeatCount(endProbe.Count))
+            }), "int4range-computed-arithmetic-upper", endProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedNullSafeComparisonNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var leftProbe = new StringConstructorCountProbe(112);
+        var rightProbe = new StringConstructorCountProbe(113);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.is_distinct_from(
+                    new string('x', row.Id + ComputeRepeatCount(leftProbe.Count)), row.Name)
+            }), "is-distinct-from-nested-constructor-left", leftProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.is_not_distinct_from(
+                    row.Name, new string('y', row.Id + ComputeRepeatCount(rightProbe.Count)))
+            }), "is-not-distinct-from-nested-constructor-right", rightProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedNullSafeComparisonComputedOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -4302,6 +5571,42 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedProviderScalarComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var computedProbe = new StringConstructorCountProbe(21);
+        var capturedProbe = new StringConstructorCountProbe(22);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.split_part(row.Name, "-", row.Id + ComputeRepeatCount(computedProbe.Count))
+            }), "postgres-split-part-computed-arithmetic", computedProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.split_part(row.Name, "-", row.Id + capturedProbe.Count)
+            }), "postgres-split-part-captured-arithmetic", capturedProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedPostgresJsonAccessComputedKeysWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -4325,6 +5630,42 @@ public sealed class IrTypedOperationTests
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
             IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonAccessComputedArithmeticKeysWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var callProbe = new StringConstructorCountProbe(29);
+        var arithmeticProbe = new StringConstructorCountProbe(30);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_get(row.Name, ComputeRepeatCount(callProbe.Count))
+            }), "json-get-computed-source-int-key", callProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.json_get_text(row.Name, row.Id + ComputeRepeatCount(arithmeticProbe.Count))
+            }), "json-get-text-computed-source-arithmetic-int-key", arithmeticProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -4372,6 +5713,44 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresVectorComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = new PostgresDataContext(
+            "Host=localhost;Database=nextorm;Username=postgres;Password=postgres",
+            new DataContextBuilder());
+        var startProbe = new StringConstructorCountProbe(35);
+        var countProbe = new StringConstructorCountProbe(36);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpVectorEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.subvector(row.Value, 2 + ComputeRepeatCount(startProbe.Count), 3)
+            }), "subvector-computed-arithmetic-start", startProbe),
+            (ctx.From<TypedOpVectorEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.subvector(row.Value, 2, 2 + ComputeRepeatCount(countProbe.Count))
+            }), "subvector-computed-arithmetic-count", countProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpVectorEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpVectorEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpVectorEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false, typeof(TypedOpVectorEntity));
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedMySqlScalarComputedOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -4407,6 +5786,42 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlScalarComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var computedProbe = new StringConstructorCountProbe(15);
+        var capturedProbe = new StringConstructorCountProbe(16);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.MySql.elt(row.Id + ComputeRepeatCount(computedProbe.Count), "a", "b")
+            }), "mysql-elt-computed-arithmetic", computedProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.MySql.elt(row.Id + capturedProbe.Count, "a", "b")
+            }), "mysql-elt-captured-arithmetic", capturedProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedClickHouseScalarComputedOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -4425,6 +5840,77 @@ public sealed class IrTypedOperationTests
         var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false, typeof(TypedOpStringEntity));
         directSql.Should().Be(legacy.Sql);
         SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseScalarComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var monthProbe = new StringConstructorCountProbe(19);
+        var dayProbe = new StringConstructorCountProbe(20);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.make_date(2020, row.Id + ComputeRepeatCount(monthProbe.Count), 1)
+            }), "clickhouse-make-date-month-computed-arithmetic", monthProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.make_date(2020, 1, row.Id + ComputeRepeatCount(dayProbe.Count))
+            }), "clickhouse-make-date-day-computed-arithmetic", dayProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseDateNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var directProbe = new StringConstructorCountProbe(86);
+        var addProbe = new StringConstructorCountProbe(87);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.to_day_of_year(new string('x', ComputeRepeatCount(directProbe.Count)))
+            }), "clickhouse-to-day-of-year-nested-constructor", directProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.to_date(new string('y', row.Id + ComputeRepeatCount(addProbe.Count)))
+            }), "clickhouse-to-date-nested-constructor-computed-arithmetic", addProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
     }
 
     [Fact]
@@ -4484,6 +5970,42 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqliteScalarComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var printfProbe = new StringConstructorCountProbe(13);
+        var formatProbe = new StringConstructorCountProbe(14);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sqlite.printf("%d", row.Id + ComputeRepeatCount(printfProbe.Count))
+            }), "sqlite-printf-computed-arithmetic", printfProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sqlite.format("%d", row.Id + ComputeRepeatCount(formatProbe.Count))
+            }), "sqlite-format-computed-arithmetic", formatProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = SqliteDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = SqliteDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedSqlServerScalarComputedOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -4511,6 +6033,77 @@ public sealed class IrTypedOperationTests
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlServerScalarComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var intProbe = new StringConstructorCountProbe(17);
+        var longProbe = new StringConstructorCountProbe(18);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.SqlServer.try_cast<int>(row.Id + ComputeRepeatCount(intProbe.Count))
+            }), "sqlserver-trycast-int-computed-arithmetic", intProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.SqlServer.try_cast<long>(row.Id + ComputeRepeatCount(longProbe.Count))
+            }), "sqlserver-trycast-long-computed-arithmetic", longProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedDateBuiltinComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var addProbe = new StringConstructorCountProbe(49);
+        var partsProbe = new StringConstructorCountProbe(50);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.date_add("day", row.Id + ComputeRepeatCount(addProbe.Count), row.Created)
+            }), "date-add-computed-arithmetic-amount", addProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.date_from_parts(row.Id + ComputeRepeatCount(partsProbe.Count), 2, 3)
+            }), "date-from-parts-computed-arithmetic-year", partsProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
             legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
             directSql.Should().Be(legacy.Sql, label);
@@ -4556,6 +6149,46 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedConditionalBuiltinComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var nullProbe = new StringConstructorCountProbe(46);
+        var iifProbe = new StringConstructorCountProbe(47);
+        var greatestProbe = new StringConstructorCountProbe(48);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.nullif(row.Id + ComputeRepeatCount(nullProbe.Count), 0)
+            }), "nullif-computed-arithmetic-value", nullProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.iif(row.Id > 0, row.Id + ComputeRepeatCount(iifProbe.Count), 0)
+            }), "iif-computed-arithmetic-branch", iifProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.greatest(row.Id + ComputeRepeatCount(greatestProbe.Count), row.ParentId)
+            }), "greatest-computed-arithmetic-element", greatestProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedConditionalBuiltinComputedOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -4583,6 +6216,41 @@ public sealed class IrTypedOperationTests
             directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
             IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPortableBinaryComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var lengthProbe = new StringConstructorCountProbe(44);
+        var scaleProbe = new StringConstructorCountProbe(45);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.crypt_gen_random(row.Id + ComputeRepeatCount(lengthProbe.Count))
+            }), "crypt-gen-random-computed-arithmetic-length", lengthProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.crypt_gen_random(row.Id * ComputeRepeatCount(scaleProbe.Count))
+            }), "crypt-gen-random-computed-arithmetic-scaled-length", scaleProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
             var directSql = directVisitor.ToString();
             var directParameters = directBuild.Params;
             var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
@@ -4660,6 +6328,41 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqliteFtsComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var highlightProbe = new StringConstructorCountProbe(53);
+        var weightProbe = new StringConstructorCountProbe(54);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sqlite.Highlight("docs_fts", row.Id + ComputeRepeatCount(highlightProbe.Count), "[", "]")
+            }), "sqlite-fts-highlight-computed-arithmetic-column", highlightProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sqlite.FTS5bm25("docs_fts", row.Id + ComputeRepeatCount(weightProbe.Count))
+            }), "sqlite-fts-bm25-computed-arithmetic-weight", weightProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = SqliteDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = SqliteDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedSqliteFtsComputedQueryOperandWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -4708,6 +6411,31 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseFoldComputedArithmeticAccumulatorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var probe = new StringConstructorCountProbe(114);
+        var command = ctx.From<TypedOpHigherOrderArrayEntity>().Select(row => new
+        {
+            V = SqlFunctions.ClickHouse.array_fold(
+                (acc, item) => acc + item, row.Values, 2 + ComputeRepeatCount(probe.Count))
+        });
+        var root = Prepare(command).Roots.Projection![0].Expression!;
+        var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpHigherOrderArrayEntity), false);
+        using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpHigherOrderArrayEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("clickhouse array_fold computed arithmetic accumulator");
+        probe.Reads.Should().Be(1, "clickhouse array_fold direct rendering must read the computed capture once");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpHigherOrderArrayEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false, typeof(TypedOpHigherOrderArrayEntity));
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedClickHouseFoldComputedAccumulatorWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -4752,6 +6480,43 @@ public sealed class IrTypedOperationTests
         var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false, typeof(TypedOpTupleEntity));
         directSql.Should().Be(legacy.Sql);
         SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedChooseAndMultiIfComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var chooseProbe = new StringConstructorCountProbe(51);
+        var multiIfProbe = new StringConstructorCountProbe(52);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe, ISqlDialect Dialect)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.SqlServer.choose(row.Id + ComputeRepeatCount(chooseProbe.Count), row.Name, "no")
+            }), "sqlserver-choose-computed-arithmetic-index", chooseProbe, SqlServerDialect.Instance),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.multi_if<int>(
+                    SqlFunctions.ClickHouse.when(row.Id > 0, row.Id + ComputeRepeatCount(multiIfProbe.Count)),
+                    SqlFunctions.ClickHouse.otherwise(0))
+            }), "clickhouse-multi-if-computed-arithmetic-branch", multiIfProbe, NextORM.ClickHouse.ClickHouseDialect.Instance),
+        };
+        foreach (var (command, label, probe, dialect) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
     }
 
     [Fact]
@@ -5098,6 +6863,80 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSplitArrayNestedConstructorReceiverOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var joinProbe = new StringConstructorCountProbe(104);
+        var splitProbe = new StringConstructorCountProbe(105);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe, ISqlDialect Dialect, bool Predicate)[]
+        {
+            (ctx.From<TypedOpEntity>()
+                .Where(row => string.Join(",", new string('x', row.Id + ComputeRepeatCount(joinProbe.Count)).Split(',')) == "a")
+                .Select(row => row.Id), "nested-join-split-nested-constructor-receiver", joinProbe, PostgresDialect.Instance, true),
+            (ctx.From<TypedOpEntity>()
+                .Select(row => new
+                {
+                    V = new string('y', row.Id + ComputeRepeatCount(splitProbe.Count)).Split(',')
+                }), "clickhouse-split-nested-constructor-computed-arithmetic-receiver", splitProbe,
+                NextORM.ClickHouse.ClickHouseDialect.Instance, false),
+        };
+        foreach (var (command, label, probe, dialect, predicate) in commands)
+        {
+            var root = predicate
+                ? Prepare(command).Roots.Where!
+                : Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = predicate
+                ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
+                : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringJoinNestedConstructorSeparatorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var directProbe = new StringConstructorCountProbe(108);
+        var concatProbe = new StringConstructorCountProbe(109);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row =>
+                string.Join(new string('x', row.Id + ComputeRepeatCount(directProbe.Count)), row.Name!.Split(','))),
+                "string-join-nested-constructor-computed-arithmetic-separator", directProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                string.Concat(
+                    string.Join(new string('y', ComputeRepeatCount(concatProbe.Count)), row.Name!.Split(',')), "!")),
+                "string-concat-join-nested-constructor-separator", concatProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedStringJoinAndSplitArrayOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -5189,6 +7028,45 @@ public sealed class IrTypedOperationTests
 
         [Column("right_geo")]
         public SqlServerGeometry? Right { get; set; }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedOrdinalComparisonNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var equalsProbe = new StringConstructorCountProbe(117);
+        var compareProbe = new StringConstructorCountProbe(118);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe, bool Predicate)[]
+        {
+            (ctx.From<TypedOpEntity>()
+                .Where(x => string.Equals(
+                    new string('x', x.Id + ComputeRepeatCount(equalsProbe.Count)), x.Name, StringComparison.Ordinal))
+                .Select(x => x.Id), "ordinal-equals-nested-constructor-operand", equalsProbe, true),
+            (ctx.From<TypedOpEntity>()
+                .Select(x => string.CompareOrdinal(
+                    new string('y', x.Id + ComputeRepeatCount(compareProbe.Count)), x.Name)),
+                "ordinal-compare-nested-constructor-operand", compareProbe, false),
+        };
+        foreach (var (command, label, probe, predicate) in commands)
+        {
+            var root = predicate
+                ? Prepare(command).Roots.Where!
+                : Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = predicate
+                ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
+                : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
     }
 
     [Fact]
@@ -5288,10 +7166,287 @@ public sealed class IrTypedOperationTests
             (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.like(row.Name + suffix, pattern))
                 .Select(row => row.Id), "like-computed-value"),
         };
-        foreach (var (command, _) in commands)
+        foreach (var (command, label) in commands)
         {
             var root = Prepare(command).Roots.Where!;
-            AssertIrMatchesLegacy(command, root, predicate: true);
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseStringSplitProjectionWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var commands = new (QueryCommand Command, string Label)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new { V = row.Name!.Split(',') }), "split-char-separator"),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = row.Name!.Split(",") }), "split-string-separator"),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = row.Name!.Split(new[] { '|' }) }), "split-char-array-separator"),
+        };
+        foreach (var (command, label) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedNestedStringJoinOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var commands = new (QueryCommand Command, string Label, bool Predicate)[]
+        {
+            (ctx.From<TypedOpEntity>()
+                .Where(row => string.Join(",", row.Name!.Split(',')) == "a")
+                .Select(row => row.Id), "predicate-nested-join-split", true),
+            (ctx.From<TypedOpEntity>().Select(row => new
+                {
+                    V = string.Concat(string.Join(",", row.Name!.Split(',')), "!")
+                }), "concat-nested-join-split", false),
+            (ctx.From<TypedOpEntity>().Select(row => new
+                {
+                    V = row.Name + string.Join(",", row.Name!.Split(','))
+                }), "operator-concat-nested-join-split", false),
+        };
+        foreach (var (command, label, predicate) in commands)
+        {
+            var root = predicate
+                ? Prepare(command).Roots.Where!
+                : Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = predicate
+                ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
+                : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringLikeNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var startsWithProbe = new StringConstructorCountProbe(88);
+        var likeProbe = new StringConstructorCountProbe(89);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>()
+                .Where(row => row.Name!.StartsWith(new string('x', ComputeRepeatCount(startsWithProbe.Count))))
+                .Select(row => row.Id), "starts-with-nested-constructor-pattern", startsWithProbe),
+            (ctx.From<TypedOpEntity>()
+                .Where(row => SqlFunctions.Sql.like(row.Name, new string('y', ComputeRepeatCount(likeProbe.Count))))
+                .Select(row => row.Id), "like-nested-constructor-pattern", likeProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Where!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringLikeComputedPatternsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var suffix = "z";
+        var commands = new (QueryCommand Command, string Label)[]
+        {
+            (ctx.From<TypedOpEntity>()
+                .Where(row => row.Name!.StartsWith(row.Name! + suffix)).Select(row => row.Id),
+                "starts-with-computed-pattern"),
+            (ctx.From<TypedOpEntity>()
+                .Where(row => SqlFunctions.Sql.like(row.Name, row.Name + suffix)).Select(row => row.Id),
+                "like-computed-pattern"),
+        };
+        foreach (var (command, label) in commands)
+        {
+            var root = Prepare(command).Roots.Where!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringLikeScalarProjectionsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var commands = new (QueryCommand Command, string Label)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new { V = row.Name!.StartsWith("a") }),
+                "starts-with-scalar-projection"),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = row.Name!.Contains("a") }),
+                "contains-scalar-projection"),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = row.Name!.EndsWith("a") }),
+                "ends-with-scalar-projection"),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = SqlFunctions.Sql.like(row.Name, "a%") }),
+                "like-scalar-projection"),
+        };
+        foreach (var (command, label) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringNullOrEmptyNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var directProbe = new StringConstructorCountProbe(68);
+        var addProbe = new StringConstructorCountProbe(69);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.IsNullOrEmpty(new string('x', ComputeRepeatCount(directProbe.Count)))
+            }), "isnullorempty-nested-constructor-computed", directProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.IsNullOrEmpty(new string('y', row.Id + ComputeRepeatCount(addProbe.Count)))
+            }), "isnullorempty-nested-constructor-computed-arithmetic", addProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringSearchComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var indexProbe = new StringConstructorCountProbe(64);
+        var comparisonProbe = new StringConstructorCountProbe(65);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = row.Name!.IndexOf("a", row.Id + ComputeRepeatCount(indexProbe.Count))
+            }), "indexof-computed-arithmetic-start", indexProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = row.Name!.IndexOf("A", row.Id + ComputeRepeatCount(comparisonProbe.Count), StringComparison.OrdinalIgnoreCase)
+            }), "indexof-comparison-computed-arithmetic-start", comparisonProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringSimpleMethodsComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var startProbe = new StringConstructorCountProbe(62);
+        var widthProbe = new StringConstructorCountProbe(63);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = row.Name!.Substring(row.Id + ComputeRepeatCount(startProbe.Count), 2)
+            }), "substring-computed-arithmetic-start", startProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = row.Name!.PadLeft(row.Id + ComputeRepeatCount(widthProbe.Count), 'x')
+            }), "padleft-computed-arithmetic-width", widthProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
     }
 
@@ -5341,6 +7496,46 @@ public sealed class IrTypedOperationTests
             legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
             emitted.Should().Be(1, label);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedScalarCallComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var absProbe = new StringConstructorCountProbe(57);
+        var powProbe = new StringConstructorCountProbe(58);
+        var convertProbe = new StringConstructorCountProbe(59);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = Math.Abs(row.Id + ComputeRepeatCount(absProbe.Count))
+            }), "math-abs-computed-arithmetic-operand", absProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = Math.Pow(row.Score!.Value, ComputeRepeatCount(powProbe.Count))
+            }), "math-pow-computed-arithmetic-exponent", powProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = Convert.ToInt64(row.Id + ComputeRepeatCount(convertProbe.Count))
+            }), "convert-computed-arithmetic-operand", convertProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
             directSql.Should().Be(legacy.Sql, label);
             SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
@@ -5448,6 +7643,90 @@ public sealed class IrTypedOperationTests
             .Where(x => SqlFunctions.Sql.like(SqlFunctions.Sql.collate(x.Name, "NOCASE"), "al%"))
             .Select(x => x.Id);
         AssertIrMatchesLegacy(command, Prepare(command).Roots.Where!, predicate: true);
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedCollateNestedConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var directProbe = new StringConstructorCountProbe(90);
+        var likeProbe = new StringConstructorCountProbe(91);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.collate(new string('x', ComputeRepeatCount(directProbe.Count)), "NOCASE")
+            }), "collate-nested-constructor-receiver", directProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.like(
+                    SqlFunctions.Sql.collate(
+                        new string('y', row.Id + ComputeRepeatCount(likeProbe.Count)), "NOCASE"), "al%")
+            }), "collate-like-nested-constructor-computed-arithmetic-receiver", likeProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedCollateComputedOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var suffix = "x";
+        var capturedName = "abc";
+        var commands = new (QueryCommand Command, string Label)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.collate(row.Name + suffix, "NOCASE")
+            }), "collate-computed-concat"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.collate(row.Name!.Substring(1, 2), "NOCASE")
+            }), "collate-computed-string-method"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.collate(capturedName, "NOCASE")
+            }), "collate-captured-receiver"),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.like(SqlFunctions.Sql.collate(row.Name + suffix, "NOCASE"), "al%")
+            }), "collate-computed-like-receiver"),
+        };
+        foreach (var (command, label) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var emitted = 0;
+            using var observation = QueryIrDiagnostics.Observe(item =>
+            {
+                if (ReferenceEquals(item.Command, command)
+                    && item.Stage == QueryIrDiagnostics.Stage.DecodedSqlCallEmitted)
+                    emitted++;
+            });
+            var direct = RenderWith(directBuild, root, predicate: false, ir: true);
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            emitted.Should().Be(1, label);
+            direct.Sql.Should().Be(legacy.Sql, label);
+            SerializeParameters(direct.Parameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
     }
 
     [Theory]
@@ -5802,6 +8081,3211 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringFormatDefaultProviderWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var commands = new (QueryCommand Command, string Label)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new { V = string.Format(default(IFormatProvider?), "{0}", row.Id) }),
+                "projection-default-provider"),
+            (ctx.From<TypedOpEntity>().Select(row => string.Format(default(IFormatProvider?), "{0:F2}", row.Id)),
+                "scalar-default-provider"),
+        };
+        foreach (var (command, label) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringFormatAndToStringCapturedMemberChainOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var toStringProbe = new StringConstructorCountProbe(5);
+        var formatProbe = new StringConstructorCountProbe(6);
+        var arithmeticProbe = new StringConstructorCountProbe(7);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(_ => toStringProbe.Count.ToString("D4")),
+                "tostring-captured-member-chain", toStringProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = string.Format("{0:D4}", formatProbe.Count) }),
+                "format-captured-member-chain", formatProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new { V = string.Format("{0:D4}", row.Id + arithmeticProbe.Count) }),
+                "format-captured-member-chain-arithmetic", arithmeticProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the captured getter once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseJsonPathAndNativeNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var pathProbe = new StringConstructorCountProbe(151);
+        var nativeProbe = new StringConstructorCountProbe(152);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.ClickHouse.json_value(
+                    new string('x', row.Id + ComputeRepeatCount(pathProbe.Count)), "$.a") + "!")
+            }), "format-concat-json-value-computed-constructor-document", pathProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.ClickHouse.to_json_string(
+                    row.Id + ComputeRepeatCount(nativeProbe.Count)) + "!"),
+                "concat-to-json-string-computed-arithmetic-value", nativeProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonbMutationNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var setProbe = new StringConstructorCountProbe(149);
+        var laxProbe = new StringConstructorCountProbe(150);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.jsonb_set(
+                    new string('x', row.Id + ComputeRepeatCount(setProbe.Count)), new[] { "a" }, "1") + "!")
+            }), "format-concat-jsonb-set-computed-constructor-document", setProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.Postgres.jsonb_set_lax(
+                    new string('y', row.Id + ComputeRepeatCount(laxProbe.Count)), new[] { "a" }, "1",
+                    true, "use_json_null") + "!"),
+                "concat-jsonb-set-lax-computed-constructor-document", laxProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonOperatorNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var leftProbe = new StringConstructorCountProbe(147);
+        var rightProbe = new StringConstructorCountProbe(148);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.jsonb_delete(
+                    new string('x', row.Id + ComputeRepeatCount(leftProbe.Count)), "a") + "!")
+            }), "format-concat-jsonb-delete-computed-constructor-document", leftProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.Postgres.json_concat(
+                    new string('y', row.Id + ComputeRepeatCount(rightProbe.Count)), "{}") + "!"),
+                "concat-json-concat-computed-constructor-document", rightProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresArrayToStringNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var values = new[] { 1, 2, 3 };
+        var formatProbe = new StringConstructorCountProbe(157);
+        var concatProbe = new StringConstructorCountProbe(158);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.array_to_string(
+                    values, new string('x', row.Id + ComputeRepeatCount(formatProbe.Count))) + "!")
+            }), "format-concat-array-to-string-computed-constructor-delimiter", formatProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.Postgres.array_to_string(
+                    values, new string('y', row.Id + ComputeRepeatCount(concatProbe.Count))) + "!"),
+                "concat-array-to-string-computed-constructor-delimiter", concatProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseArrayFunctionInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpArrayEntity>()
+            .Where(row => SqlFunctions.ClickHouse.array_string_concat(row.Values, ",") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpArrayEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-clickhouse-array-string-concat-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false, typeof(TypedOpArrayEntity));
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseRegionInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.ClickHouse.region_to_name((uint)row.Id) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-clickhouse-region-to-name-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseDictionaryInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.ClickHouse.dict_get<string, int>("d", "name", (int)row.Id) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-clickhouse-dict-get-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseJsonExtractArgsInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.ClickHouse.json_merge_patch(row.Name, "{}") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-clickhouse-json-merge-patch-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseJsonExtractCheckInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.ClickHouse.json_array_length(row.Name) == 2L)
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-clickhouse-json-array-length-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlStatementDigestInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.statement_digest(row.Name) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-statement-digest-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlSubstringIndexInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.substring_index(row.Name, "-", 1) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-substring-index-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlConvInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.conv(row.Name, 10, 16) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-conv-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlBinInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.bin(5UL) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-bin-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlMakeSetInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.make_set(5UL, "a", "b") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-make-set-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlExportSetInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.export_set(5UL, "Y", "N") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-export-set-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlInetNtoaInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.inet_ntoa(row.Id) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-inet-ntoa-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlFormatInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.format(row.Id, 2) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-format-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlQuoteInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.quote(row.Name) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-quote-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlDaynameInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.dayname(row.Created) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-dayname-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlDateFormatInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.date_format(row.Created, "%Y") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-date-format-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqliteTimediffInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Sqlite.timediff(row.Created, row.Created) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-sqlite-timediff-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqliteTypeofInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Sqlite.@typeof(row.Name) == "text")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-sqlite-typeof-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqliteJsonPatchInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Sqlite.json_patch(row.Name, "{}") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-sqlite-json-patch-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqliteHexInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Sqlite.hex(row.Name) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-sqlite-hex-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlitePrintfInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Sqlite.printf("%s", row.Name) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-sqlite-printf-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Sqlite.SqliteDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresArrayToJsonInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var values = new[] { "a", "b" };
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Postgres.array_to_json(values) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-postgres-array-to-json-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonbSetLaxInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Postgres.jsonb_set_lax(
+                row.Name, new[] { "a" }, "v", true, "use_json_null") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-postgres-jsonb-set-lax-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonbSetInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Postgres.jsonb_set(row.Name, new[] { "a" }, "v") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-postgres-jsonb-set-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonArrayBuilderInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Postgres.json_build_array(row.Name, "a") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-postgres-json-build-array-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonPathTzInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Postgres.jsonb_path_query_first_tz(row.Name, "$.a", row.Name, false) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-postgres-json-path-tz-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonOperatorInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Postgres.json_concat(row.Name, "a") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-postgres-json-concat-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseNativeJsonInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.ClickHouse.to_json_string(row.Id) == "1")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-clickhouse-to-json-string-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonScalarInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Postgres.json_typeof(row.Name) == "object")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-postgres-json-typeof-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlServerXmlInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.SqlServer.xml_value<string>(row.Name, "/a", "nvarchar(max)") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-sqlserver-xml-value-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlJsonInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.MySql.json_quote(row.Name) == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-mysql-json-quote-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.MySql.MySqlDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqliteJsonInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Sqlite.json_get_text(row.Name, "$.a") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command);
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-sqlite-json-get-text-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command);
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseJsonPathInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.ClickHouse.json_value(row.Name, "$.a") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-clickhouse-json-value-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseJsonExtractInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.ClickHouse.json_extract_string(row.Name, "$.a") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-clickhouse-json-extract-string-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonPathInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Postgres.json_value(row.Name, "$.a") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-postgres-json-value-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlServerTextJsonInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.SqlServer.json_value(row.Name, "$.a") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-sqlserver-json-value-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresArrayFunctionInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var values = new[] { 1, 2, 3 };
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => row.Id > 0 && SqlFunctions.Postgres.cardinality(values) == 3)
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-and-cardinality-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonAccessInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.Postgres.json_get_text(row.Name, "a") == "b")
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-json-get-text-not-null-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresArrayElementInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpArrayEntity>()
+            .Where(row => SqlFunctions.Postgres.array_element(row.Values, 1) > 0)
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpArrayEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-postgres-array-element-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false, typeof(TypedOpArrayEntity));
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedVectorDistanceInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var target = new Vector(new[] { 1f, 2f, 3f });
+        var command = ctx.From<TypedOpCoreVectorEntity>()
+            .Where(row => SqlFunctions.VectorDistance(
+                row.Embedding, target, VectorDistanceMetric.Cosine) < 1d)
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpCoreVectorEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpCoreVectorEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-vector-distance-less-than");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpCoreVectorEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false, typeof(TypedOpCoreVectorEntity));
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresScalarCatalogInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dialect = new NextORM.Postgres.PostgresDialect(new Version(19, 0));
+        var bytes = new byte[] { 0x31 };
+        var commands = new (QueryCommand Command, string Method)[]
+        {
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.split_part(row.Name, "-", 1) == "b").Select(row => row.Id), nameof(PostgresFunctions.split_part)),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.asin(row.Score) > 0).Select(row => row.Id), nameof(PostgresFunctions.asin)),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.current_date() == row.Created).Select(row => row.Id), nameof(PostgresFunctions.current_date)),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.ts_headline(row.Name!, "query") == "x").Select(row => row.Id), nameof(PostgresFunctions.ts_headline)),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.pg_typeof(row.Id) == "integer").Select(row => row.Id), nameof(PostgresFunctions.pg_typeof)),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.format("%s", row.Name) == "b").Select(row => row.Id), nameof(PostgresFunctions.format)),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.casefold(row.Name) == "b").Select(row => row.Id), nameof(PostgresFunctions.casefold)),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.crc32_bigint(bytes) == 0L).Select(row => row.Id), nameof(PostgresFunctions.crc32_bigint)),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.error_on_null(row.Name) == "b").Select(row => row.Id), nameof(PostgresFunctions.error_on_null)),
+        };
+
+        foreach (var (command, method) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Where!;
+            var decoded = Decode(analysis, root);
+            var call = decoded.Single(operation =>
+                operation.Symbol is MethodInfo symbol && symbol.Name == method);
+            call.HasCallReceiver.Should().BeTrue(method);
+            call.CallOperands.Should().NotBeNull(method);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+                $"where-postgres-scalar-catalog-{method}");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            directSql.Should().Be(legacy.Sql);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresScalarCatalogNestedInStringFormatAndConcatWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var predicateProbe = new StringConstructorCountProbe(159);
+        var formatProbe = new StringConstructorCountProbe(160);
+        var variadicProbe = new StringConstructorCountProbe(161);
+        var dialect = NextORM.Postgres.PostgresDialect.Instance;
+
+        var predicateCommand = ctx.From<TypedOpEntity>()
+            .Where(row => (SqlFunctions.Postgres.split_part(
+                new string('x', row.Id + ComputeRepeatCount(predicateProbe.Count)), "-", 1) + "!") == "b")
+            .Select(row => row.Id);
+        AssertCase(predicateCommand, Prepare(predicateCommand).Roots.Where!, predicate: true,
+            "predicate-concat-split-part-computed-constructor", predicateProbe);
+
+        var formatCommand = ctx.From<TypedOpEntity>().Select(row => new
+        {
+            V = string.Format("{0}", SqlFunctions.Postgres.md5(
+                new string('y', row.Id + ComputeRepeatCount(formatProbe.Count))) + "!")
+        });
+        AssertCase(formatCommand, Prepare(formatCommand).Roots.Projection![0].Expression!, predicate: false,
+            "format-concat-md5-computed-constructor", formatProbe);
+
+        var variadicCommand = ctx.From<TypedOpEntity>().Select(row => new
+        {
+            V = string.Format("{0}", SqlFunctions.Postgres.format("%s",
+                new string('z', row.Id + ComputeRepeatCount(variadicProbe.Count))) + "!")
+        });
+        AssertCase(variadicCommand, Prepare(variadicCommand).Roots.Projection![0].Expression!, predicate: false,
+            "format-concat-format-computed-constructor", variadicProbe);
+
+        void AssertCase(QueryCommand command, Expression root, bool predicate, string label,
+            StringConstructorCountProbe probe)
+        {
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = predicate
+                ? directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true)
+                : directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedCommonAggregateCatalogInPredicateComparisonsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dialect = NextORM.Postgres.PostgresDialect.Instance;
+        var concatProbe = new StringConstructorCountProbe(201);
+        var dateAddProbe = new StringConstructorCountProbe(202);
+        var datePartsProbe = new StringConstructorCountProbe(203);
+        var iifProbe = new StringConstructorCountProbe(204);
+        var sumProbe = new StringConstructorCountProbe(205);
+        var maxProbe = new StringConstructorCountProbe(206);
+        var commands = new (QueryCommand Command, string Method, string Label, StringConstructorCountProbe? Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.concat_ws(
+                new string('-', row.Id + ComputeRepeatCount(concatProbe.Count)), row.Name, "x") == "y")
+                .Select(row => row.Id), nameof(CommonFunctions.concat_ws), "concat-ws-computed-separator", concatProbe),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.date_trunc("month", row.Created) == row.Created)
+                .Select(row => row.Id), nameof(CommonFunctions.date_trunc), "date-trunc", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.extract("year", row.Created) == 2020)
+                .Select(row => row.Id), nameof(CommonFunctions.extract), "extract-year", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.date_add(
+                "day", row.Id + ComputeRepeatCount(dateAddProbe.Count), row.Created) == row.Created)
+                .Select(row => row.Id), nameof(CommonFunctions.date_add), "date-add-computed-amount", dateAddProbe),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.date_from_parts(
+                row.Id + ComputeRepeatCount(datePartsProbe.Count), 1, 1) == row.Created)
+                .Select(row => row.Id), nameof(CommonFunctions.date_from_parts), "date-from-parts-computed-year", datePartsProbe),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.nullif(row.Name, "x") == "y")
+                .Select(row => row.Id), nameof(CommonFunctions.nullif), "nullif", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.iif(
+                row.Id > 0, new string('x', row.Id + ComputeRepeatCount(iifProbe.Count)), "b") == "b")
+                .Select(row => row.Id), nameof(CommonFunctions.iif), "iif-computed-branch", iifProbe),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.greatest(row.Id, 1) == 2)
+                .Select(row => row.Id), nameof(CommonFunctions.greatest), "greatest", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.sum(
+                row.Id + ComputeRepeatCount(sumProbe.Count)) == 3)
+                .Select(row => row.Id), nameof(CommonFunctions.sum), "sum-computed-operand", sumProbe),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.avg((double)row.Id, () => row.Id > 0) == 1d)
+                .Select(row => row.Id), nameof(CommonFunctions.avg), "avg-filtered", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.count(row.Id, row.Name) == 2)
+                .Select(row => row.Id), nameof(CommonFunctions.count), "count-arguments", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.count(() => row.Id > 0) == 1)
+                .Select(row => row.Id), nameof(CommonFunctions.count), "count-filtered", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.max(
+                row.Id + ComputeRepeatCount(maxProbe.Count)) == 3)
+                .Select(row => row.Id), nameof(CommonFunctions.max), "max-computed-operand", maxProbe),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.stdev((double)row.Id) > 0d)
+                .Select(row => row.Id), nameof(CommonFunctions.stdev), "stdev", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.string_agg(
+                row.Name, ",", () => row.Id > 0) == "a")
+                .Select(row => row.Id), nameof(CommonFunctions.string_agg), "string-agg-filtered", null),
+            (ctx.From<TypedOpEntity>().Where(row => row.Id > 0 && SqlFunctions.Sql.contains(row.Name, "x"))
+                .Select(row => row.Id), nameof(CommonFunctions.contains), "contains-logical-predicate", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.regr_slope(row.Score, row.Amount) > 0)
+                .Select(row => row.Id), nameof(PostgresFunctions.regr_slope), "regr-slope", null),
+        };
+
+        foreach (var (command, method, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Where!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            if (probe is not null)
+                probe.Reads.Should().Be(1, label + " direct validation must not read the computed capture");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedCommonAggregateCatalogNestedInStringConstructorAndMapBodyWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dialect = NextORM.Postgres.PostgresDialect.Instance;
+        var concatProbe = new StringConstructorCountProbe(211);
+        var stringAggProbe = new StringConstructorCountProbe(212);
+        var iifProbe = new StringConstructorCountProbe(213);
+        var commands = new (QueryCommand Command, string Method, string Label, StringConstructorCountProbe? Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sql.concat_ws("-", row.Name,
+                    new string('x', row.Id + ComputeRepeatCount(concatProbe.Count))) + "!")
+            }), nameof(CommonFunctions.concat_ws), "concat-ws-under-format-concat", concatProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sql.string_agg(row.Name, ",", () => row.Id > 0)
+                    + new string('y', row.Id + ComputeRepeatCount(stringAggProbe.Count)))
+            }), nameof(CommonFunctions.string_agg), "string-agg-under-format-concat", stringAggProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sql.iif(SqlFunctions.Sql.contains(row.Name, "x"),
+                    new string('a', row.Id + ComputeRepeatCount(iifProbe.Count)), "b") + "!")
+            }), nameof(CommonFunctions.iif), "iif-fulltext-under-format-concat", iifProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.array_agg(row.Id))
+            }), nameof(PostgresFunctions.array_agg), "array-agg-under-format", null),
+        };
+
+        foreach (var (command, method, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            if (probe is not null)
+                probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlCatalogInPredicateComparisonsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dialect = NextORM.MySql.MySqlDialect.Instance;
+        var addDateProbe = new StringConstructorCountProbe(221);
+        var commands = new (QueryCommand Command, string Method, string Label, StringConstructorCountProbe? Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.find_in_set(row.Name, "a,b,c") == 1)
+                .Select(row => row.Id), nameof(MySqlFunctions.find_in_set), "find-in-set", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.md5(row.Name) == "x")
+                .Select(row => row.Id), nameof(MySqlFunctions.md5), "md5", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.strcmp(row.Name, "a") == 0)
+                .Select(row => row.Id), nameof(MySqlFunctions.strcmp), "strcmp", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.inet_aton(row.Name) > 0)
+                .Select(row => row.Id), nameof(MySqlFunctions.inet_aton), "inet-aton", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.ord(row.Name) == 1)
+                .Select(row => row.Id), nameof(MySqlFunctions.ord), "ord", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.log2(row.Score) > 0d)
+                .Select(row => row.Id), nameof(MySqlFunctions.log2), "log2", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.truncate(row.Score, 1) > 0d)
+                .Select(row => row.Id), nameof(MySqlFunctions.truncate), "truncate", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.bit_count(255UL) == 8L)
+                .Select(row => row.Id), nameof(MySqlFunctions.bit_count), "bit-count", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.charset(row.Name) == "utf8")
+                .Select(row => row.Id), nameof(MySqlFunctions.charset), "charset", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.json_depth(row.Name) == 1)
+                .Select(row => row.Id), nameof(MySqlFunctions.json_depth), "json-depth", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.json_set(row.Name, "$.a", "1") == "x")
+                .Select(row => row.Id), nameof(MySqlFunctions.json_set), "json-set", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.adddate(
+                row.Created, row.Id + ComputeRepeatCount(addDateProbe.Count)) == row.Created)
+                .Select(row => row.Id), nameof(MySqlFunctions.adddate), "adddate-computed-days", addDateProbe),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.from_unixtime(1672656000L) == row.Created)
+                .Select(row => row.Id), nameof(MySqlFunctions.from_unixtime), "from-unixtime", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.MySql.addtime(
+                row.Created, SqlFunctions.Parameter<TimeSpan>(0)) == row.Created)
+                .Select(row => row.Id), nameof(MySqlFunctions.addtime), "addtime-parameter", null),
+        };
+
+        foreach (var (command, method, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Where!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            if (probe is not null)
+                probe.Reads.Should().Be(1, label + " direct validation must not read the computed capture");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedMySqlCatalogNestedInStringConstructorAndMapBodyWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dialect = NextORM.MySql.MySqlDialect.Instance;
+        var md5Probe = new StringConstructorCountProbe(231);
+        var jsonProbe = new StringConstructorCountProbe(232);
+        var commands = new (QueryCommand Command, string Method, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.MySql.md5(
+                    new string('x', row.Id + ComputeRepeatCount(md5Probe.Count))) + "!")
+            }), nameof(MySqlFunctions.md5), "md5-under-format-concat", md5Probe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.MySql.json_set(row.Name, "$.a",
+                    new string('y', row.Id + ComputeRepeatCount(jsonProbe.Count))) + "!")
+            }), nameof(MySqlFunctions.json_set), "json-set-under-format-concat", jsonProbe),
+        };
+
+        foreach (var (command, method, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseCatalogInPredicateComparisonsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dialect = NextORM.ClickHouse.ClickHouseDialect.Instance;
+        var commands = new (QueryCommand Command, string Method, string Label)[]
+        {
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.initcap(row.Name) == "X")
+                .Select(row => row.Id), nameof(ClickHouseFunctions.initcap), "initcap"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.lower_utf8(row.Name) == "x")
+                .Select(row => row.Id), nameof(ClickHouseFunctions.lower_utf8), "lower-utf8"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.base64_encode(row.Name) == "x")
+                .Select(row => row.Id), nameof(ClickHouseFunctions.base64_encode), "base64-encode"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.domain(row.Name) == "x")
+                .Select(row => row.Id), nameof(ClickHouseFunctions.domain), "domain"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.md5(row.Name) == "x")
+                .Select(row => row.Id), nameof(ClickHouseFunctions.md5), "md5"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.log2(row.Score) > 0d)
+                .Select(row => row.Id), nameof(ClickHouseFunctions.log2), "log2"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.round_down(row.Score, 1.0) > 0d)
+                .Select(row => row.Id), nameof(ClickHouseFunctions.round_down), "round-down"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.to_year(row.Created) == 2020)
+                .Select(row => row.Id), nameof(ClickHouseFunctions.to_year), "to-year"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.timezone_offset(row.Created) == 0)
+                .Select(row => row.Id), nameof(ClickHouseFunctions.timezone_offset), "timezone-offset"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.to_uuid(row.Name) == SqlFunctions.ClickHouse.to_uuid(row.Name))
+                .Select(row => row.Id), nameof(ClickHouseFunctions.to_uuid), "to-uuid"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.to_int32(row.Id) == 1)
+                .Select(row => row.Id), nameof(ClickHouseFunctions.to_int32), "to-int32"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.bit_count(255UL) == (byte)8)
+                .Select(row => row.Id), nameof(ClickHouseFunctions.bit_count), "bit-count"),
+        };
+
+        foreach (var (command, method, label) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Where!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseCatalogNestedInStringConstructorAndMapBodyWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dialect = NextORM.ClickHouse.ClickHouseDialect.Instance;
+        var initProbe = new StringConstructorCountProbe(241);
+        var lowerProbe = new StringConstructorCountProbe(242);
+        var domainProbe = new StringConstructorCountProbe(243);
+        var md5Probe = new StringConstructorCountProbe(244);
+        var commands = new (QueryCommand Command, string Method, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.ClickHouse.initcap(
+                    new string('x', row.Id + ComputeRepeatCount(initProbe.Count))) + "!")
+            }), nameof(ClickHouseFunctions.initcap), "initcap-under-format-concat", initProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.ClickHouse.lower_utf8(
+                    new string('y', row.Id + ComputeRepeatCount(lowerProbe.Count))) + "!")
+            }), nameof(ClickHouseFunctions.lower_utf8), "lower-utf8-under-format-concat", lowerProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.ClickHouse.domain(
+                    new string('z', row.Id + ComputeRepeatCount(domainProbe.Count))) + "!")
+            }), nameof(ClickHouseFunctions.domain), "domain-under-format-concat", domainProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.ClickHouse.md5(
+                    new string('w', row.Id + ComputeRepeatCount(md5Probe.Count))) + "!")
+            }), nameof(ClickHouseFunctions.md5), "md5-under-format-concat", md5Probe),
+        };
+
+        foreach (var (command, method, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqliteCatalogInPredicateComparisonsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dialect = NextORM.Sqlite.SqliteDialect.Instance;
+        var commands = new (QueryCommand Command, string Method, string Label)[]
+        {
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sqlite.ifnull(row.Amount, 0) == 1)
+                .Select(row => row.Id), nameof(SqliteFunctions.ifnull), "ifnull"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sqlite.@if(row.Amount > 0, "a", "b") == "b")
+                .Select(row => row.Id), nameof(SqliteFunctions.@if), "if"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sqlite.acos(row.Score) > 0d)
+                .Select(row => row.Id), nameof(SqliteFunctions.acos), "acos"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sqlite.log10(row.Score) > 0d)
+                .Select(row => row.Id), nameof(SqliteFunctions.log10), "log10"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sqlite.mod(row.Score, 2.0) > 0d)
+                .Select(row => row.Id), nameof(SqliteFunctions.mod), "mod"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sqlite.unixepoch(row.Created) > 0)
+                .Select(row => row.Id), nameof(SqliteFunctions.unixepoch), "unixepoch"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sqlite.julianday(row.Created) > 0d)
+                .Select(row => row.Id), nameof(SqliteFunctions.julianday), "julianday"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sqlite.total(row.Id) > 0d)
+                .Select(row => row.Id), nameof(SqliteFunctions.total), "total"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sqlite.FTS5bm25("docs_fts") > 0d)
+                .Select(row => row.Id), nameof(SqliteFunctions.FTS5bm25), "fts5-bm25"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sqlite.Highlight("docs_fts", row.Id, "[", "]") == "x")
+                .Select(row => row.Id), nameof(SqliteFunctions.Highlight), "fts-highlight"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sqlite.RowId("docs_fts") == 1)
+                .Select(row => row.Id), nameof(SqliteFunctions.RowId), "fts-rowid"),
+        };
+
+        foreach (var (command, method, label) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Where!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqliteCatalogNestedInStringConstructorAndMapBodyWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dialect = NextORM.Sqlite.SqliteDialect.Instance;
+        var ifnullProbe = new StringConstructorCountProbe(251);
+        var ifProbe = new StringConstructorCountProbe(252);
+        var highlightProbe = new StringConstructorCountProbe(253);
+        var commands = new (QueryCommand Command, string Method, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sqlite.ifnull(
+                    new string('x', row.Id + ComputeRepeatCount(ifnullProbe.Count)), "b") + "!")
+            }), nameof(SqliteFunctions.ifnull), "ifnull-under-format-concat", ifnullProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sqlite.@if(row.Amount > 0,
+                    new string('y', row.Id + ComputeRepeatCount(ifProbe.Count)), "b") + "!")
+            }), nameof(SqliteFunctions.@if), "if-under-format-concat", ifProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sqlite.Highlight("docs_fts",
+                    row.Id + ComputeRepeatCount(highlightProbe.Count), "[", "]") + "!")
+            }), nameof(SqliteFunctions.Highlight), "fts-highlight-under-format-concat", highlightProbe),
+        };
+
+        foreach (var (command, method, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlServerCatalogInPredicateComparisonsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        using var server = new SqlServer17Context(
+            "Server=localhost,1433;Database=nextorm;User Id=sa;Password=test;TrustServerCertificate=True");
+        var dialect = server.Dialect;
+        var patProbe = new StringConstructorCountProbe(261);
+        var commands = new (QueryCommand Command, string Method, string Label, StringConstructorCountProbe? Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.patindex("%a%",
+                new string('x', row.Id + ComputeRepeatCount(patProbe.Count))) == 1)
+                .Select(row => row.Id), nameof(SqlServerFunctions.patindex), "patindex-computed-expression", patProbe),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.quotename(row.Name, "[") == "x")
+                .Select(row => row.Id), nameof(SqlServerFunctions.quotename), "quotename", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.soundex(row.Name) == "x")
+                .Select(row => row.Id), nameof(SqlServerFunctions.soundex), "soundex", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.difference(row.Name, "abc") == 1)
+                .Select(row => row.Id), nameof(SqlServerFunctions.difference), "difference", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.unicode(row.Name) == 1)
+                .Select(row => row.Id), nameof(SqlServerFunctions.unicode), "unicode", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.stuff(row.Name, 2, 3, "xy") == "x")
+                .Select(row => row.Id), nameof(SqlServerFunctions.stuff), "stuff", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.str(row.Score, 5, 2) == "x")
+                .Select(row => row.Id), nameof(SqlServerFunctions.str), "str", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.isdate(row.Name) == 1)
+                .Select(row => row.Id), nameof(SqlServerFunctions.isdate), "isdate", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.datename("month", row.Created) == "January")
+                .Select(row => row.Id), nameof(SqlServerFunctions.datename), "datename", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.json_array("a", row.Id, "b") == "x")
+                .Select(row => row.Id), nameof(SqlServerFunctions.json_array), "json-array", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.square(row.Score) > 0d)
+                .Select(row => row.Id), nameof(SqlServerFunctions.square), "square", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.left_shift(row.Amount, 1) > 0)
+                .Select(row => row.Id), nameof(SqlServerFunctions.left_shift), "left-shift", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.bit_count(row.Amount) == 1L)
+                .Select(row => row.Id), nameof(SqlServerFunctions.bit_count), "bit-count", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.product(row.Id) == 1)
+                .Select(row => row.Id), nameof(SqlServerFunctions.product), "product-aggregate", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.approx_count_distinct(row.Id) == 1L)
+                .Select(row => row.Id), nameof(SqlServerFunctions.approx_count_distinct), "approx-count-distinct", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.checksum_agg(row.Amount) == 1)
+                .Select(row => row.Id), nameof(SqlServerFunctions.checksum_agg), "checksum-agg", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.grouping_id(row.Id, row.Name) == 1)
+                .Select(row => row.Id), nameof(SqlServerFunctions.grouping_id), "grouping-id", null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.approx_percentile_cont(0.5, row.Score) == 1d)
+                .Select(row => row.Id), nameof(SqlServerFunctions.approx_percentile_cont), "approx-percentile-cont", null),
+        };
+
+        foreach (var (command, method, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Where!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            if (probe is not null)
+                probe.Reads.Should().Be(1, label + " direct validation must not read the computed capture");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlServerCatalogNestedInStringConstructorAndMapBodyWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        using var server = new SqlServer17Context(
+            "Server=localhost,1433;Database=nextorm;User Id=sa;Password=test;TrustServerCertificate=True");
+        var dialect = server.Dialect;
+        var quoteProbe = new StringConstructorCountProbe(271);
+        var jsonProbe = new StringConstructorCountProbe(272);
+        var commands = new (QueryCommand Command, string Method, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.SqlServer.quotename(
+                    new string('x', row.Id + ComputeRepeatCount(quoteProbe.Count))) + "!")
+            }), nameof(SqlServerFunctions.quotename), "quotename-under-format-concat", quoteProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.SqlServer.json_array("a",
+                    new string('y', row.Id + ComputeRepeatCount(jsonProbe.Count))) + "!")
+            }), nameof(SqlServerFunctions.json_array), "json-array-under-format-concat", jsonProbe),
+        };
+
+        foreach (var (command, method, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSessionInfoAndUuidCatalogInPredicateComparisonsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        using var sqlServer17 = new SqlServer17Context(
+            "Server=localhost,1433;Database=nextorm;User Id=sa;Password=test;TrustServerCertificate=True");
+        var postgres = new NextORM.Postgres.PostgresDialect(new Version(19, 0));
+        var concatProbe = new StringConstructorCountProbe(281);
+        var commands = new (QueryCommand Command, string Method, string Label, ISqlDialect Dialect, StringConstructorCountProbe? Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.current_user() == "x")
+                .Select(row => row.Id), nameof(CommonFunctions.current_user), "current-user", postgres, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.version() == "x")
+                .Select(row => row.Id), nameof(CommonFunctions.version), "version", postgres, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.pg_backend_pid() == 1)
+                .Select(row => row.Id), nameof(CommonFunctions.pg_backend_pid), "pg-backend-pid", postgres, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.inet_server_addr() == "x")
+                .Select(row => row.Id), nameof(CommonFunctions.inet_server_addr), "inet-server-addr", postgres, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.inet_client_port() == 1)
+                .Select(row => row.Id), nameof(CommonFunctions.inet_client_port), "inet-client-port", postgres, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.concat_ws(
+                new string('-', row.Id + ComputeRepeatCount(concatProbe.Count)),
+                SqlFunctions.Sql.current_user(), row.Name) == "x")
+                .Select(row => row.Id), nameof(CommonFunctions.concat_ws), "current-user-scalar-operand", postgres, concatProbe),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.gen_random_uuid() == SqlFunctions.Sql.gen_random_uuid())
+                .Select(row => row.Id), nameof(CommonFunctions.gen_random_uuid), "gen-random-uuid", postgres, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.uuidv7() == SqlFunctions.Sql.uuidv7())
+                .Select(row => row.Id), nameof(CommonFunctions.uuidv7), "uuidv7", postgres, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.host_name() == "x")
+                .Select(row => row.Id), nameof(ClickHouseFunctions.host_name), "clickhouse-host-name",
+                NextORM.ClickHouse.ClickHouseDialect.Instance, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.tcp_port() == 1)
+                .Select(row => row.Id), nameof(ClickHouseFunctions.tcp_port), "clickhouse-tcp-port",
+                NextORM.ClickHouse.ClickHouseDialect.Instance, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.server_name() == "x")
+                .Select(row => row.Id), nameof(SqlServerFunctions.server_name), "sqlserver-server-name",
+                sqlServer17.Dialect, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.suser_name() == "x")
+                .Select(row => row.Id), nameof(SqlServerFunctions.suser_name), "sqlserver-suser-name",
+                sqlServer17.Dialect, null),
+        };
+
+        foreach (var (command, method, label, dialect, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Where!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            if (probe is not null)
+                probe.Reads.Should().Be(1, label + " direct validation must not read the computed capture");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSessionInfoAndUuidCatalogNestedInStringConstructorAndMapBodyWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        using var sqlServer17 = new SqlServer17Context(
+            "Server=localhost,1433;Database=nextorm;User Id=sa;Password=test;TrustServerCertificate=True");
+        var postgres = new NextORM.Postgres.PostgresDialect(new Version(19, 0));
+        var commands = new (QueryCommand Command, string Method, string Label, ISqlDialect Dialect)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sql.current_user() + row.Name + "!")
+            }), nameof(CommonFunctions.current_user), "current-user-under-format-concat", postgres),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sql.uuidv7())
+            }), nameof(CommonFunctions.uuidv7), "uuidv7-under-format", postgres),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.SqlServer.server_name() + row.Name + "!")
+            }), nameof(SqlServerFunctions.server_name), "sqlserver-server-name-under-format-concat", sqlServer17.Dialect),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.ClickHouse.host_name() + row.Name + "!")
+            }), nameof(ClickHouseFunctions.host_name), "clickhouse-host-name-under-format-concat",
+                NextORM.ClickHouse.ClickHouseDialect.Instance),
+        };
+
+        foreach (var (command, method, label, dialect) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedBuiltinPortableAndCrossProviderCatalogInPredicateComparisonsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        using var sqlServer17 = new SqlServer17Context(
+            "Server=localhost,1433;Database=nextorm;User Id=sa;Password=test;TrustServerCertificate=True");
+        var postgres = NextORM.Postgres.PostgresDialect.Instance;
+        var clickHouse = NextORM.ClickHouse.ClickHouseDialect.Instance;
+        var chooseProbe = new StringConstructorCountProbe(291);
+        var commands = new (QueryCommand Command, string Method, string Label, ISqlDialect Dialect, StringConstructorCountProbe? Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.SqlServer.choose(
+                row.Id + ComputeRepeatCount(chooseProbe.Count), row.Name, "no") == "a")
+                .Select(row => row.Id), nameof(SqlServerFunctions.choose), "choose-computed-index",
+                sqlServer17.Dialect, chooseProbe),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.ClickHouse.multi_if(
+                SqlFunctions.ClickHouse.when(row.Id == 1, "a"), SqlFunctions.ClickHouse.otherwise("b")) == "a")
+                .Select(row => row.Id), nameof(ClickHouseFunctions.multi_if), "multi-if",
+                clickHouse, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.base64_encode(
+                SqlFunctions.Parameter<byte[]>(0)) == "x")
+                .Select(row => row.Id), nameof(CommonFunctions.base64_encode), "base64-encode",
+                postgres, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.left(row.Name, 2) == "ab")
+                .Select(row => row.Id), nameof(CommonFunctions.left), "cross-left",
+                postgres, null),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Sql.translate(row.Name, "a", "b") == "x")
+                .Select(row => row.Id), nameof(CommonFunctions.translate), "cross-translate",
+                postgres, null),
+        };
+
+        foreach (var (command, method, label, dialect, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Where!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            if (probe is not null)
+                probe.Reads.Should().Be(1, label + " direct validation must not read the computed capture");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedBuiltinPortableAndCrossProviderCatalogNestedInStringConstructorAndMapBodyWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        using var sqlServer17 = new SqlServer17Context(
+            "Server=localhost,1433;Database=nextorm;User Id=sa;Password=test;TrustServerCertificate=True");
+        var postgres = NextORM.Postgres.PostgresDialect.Instance;
+        var clickHouse = NextORM.ClickHouse.ClickHouseDialect.Instance;
+        var chooseProbe = new StringConstructorCountProbe(301);
+        var multiIfProbe = new StringConstructorCountProbe(302);
+        var commands = new (QueryCommand Command, string Method, string Label, ISqlDialect Dialect, StringConstructorCountProbe? Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.SqlServer.choose(
+                    row.Id + ComputeRepeatCount(chooseProbe.Count), row.Name, "no") + "!")
+            }), nameof(SqlServerFunctions.choose), "choose-under-format-concat",
+                sqlServer17.Dialect, chooseProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.ClickHouse.multi_if(
+                    SqlFunctions.ClickHouse.when(row.Id > 0,
+                        row.Name + ComputeRepeatCount(multiIfProbe.Count)), SqlFunctions.ClickHouse.otherwise("b")) + "!")
+            }), nameof(ClickHouseFunctions.multi_if), "multi-if-under-format-concat",
+                clickHouse, multiIfProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sql.base64_encode(
+                    SqlFunctions.Parameter<byte[]>(0)) + row.Name + "!")
+            }), nameof(CommonFunctions.base64_encode), "base64-encode-under-format-concat",
+                postgres, null),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sql.left(row.Name, 2) + "!")
+            }), nameof(CommonFunctions.left), "cross-left-under-format-concat",
+                postgres, null),
+        };
+
+        foreach (var (command, method, label, dialect, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            if (probe is not null)
+                probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresRangeOrderedSetVectorCatalogInPredicateComparisonsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dialect = NextORM.Postgres.PostgresDialect.Instance;
+        var target = PgVector.Parse("[1,2,3]");
+        var commands = new (QueryCommand Command, string Method, string Label, Type EntityType)[]
+        {
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.lower(
+                SqlFunctions.Postgres.int4range(row.Id, 10)) == 1)
+                .Select(row => row.Id), nameof(PostgresFunctions.lower), "range-lower", typeof(TypedOpEntity)),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.percentile_cont(
+                0.5, () => (double)row.Id) == 1d)
+                .Select(row => row.Id), nameof(PostgresFunctions.percentile_cont), "ordered-set-percentile-cont",
+                typeof(TypedOpEntity)),
+            (ctx.From<TypedOpVectorEntity>().Where(row => SqlFunctions.Postgres.l2_distance(row.Value, target) < 1d)
+                .Select(row => row.Id), nameof(PostgresFunctions.l2_distance), "vector-l2-distance",
+                typeof(TypedOpVectorEntity)),
+        };
+
+        foreach (var (command, method, label, entityType) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Where!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(entityType, false);
+            using var directVisitor = directBuild.CreateWhereVisitor(entityType, 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(entityType, false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false, entityType);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresRangeOrderedSetVectorCatalogNestedInStringConstructorAndMapBodyWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dialect = NextORM.Postgres.PostgresDialect.Instance;
+        var target = PgVector.Parse("[1,2,3]");
+        var commands = new (QueryCommand Command, string Method, string Label, Type EntityType)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.lower(
+                    SqlFunctions.Postgres.int4range(row.Id, 10)))
+            }), nameof(PostgresFunctions.lower), "range-lower-under-format", typeof(TypedOpEntity)),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.percentile_cont(0.5, () => (double)row.Id))
+            }), nameof(PostgresFunctions.percentile_cont), "ordered-set-under-format", typeof(TypedOpEntity)),
+            (ctx.From<TypedOpVectorEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.l2_distance(row.Value, target))
+            }), nameof(PostgresFunctions.l2_distance), "vector-l2-distance-under-format",
+                typeof(TypedOpVectorEntity)),
+        };
+
+        foreach (var (command, method, label, entityType) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var decoded = Decode(analysis, root);
+            decoded.Any(operation => operation.Symbol is MethodInfo symbol && symbol.Name == method).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(entityType, false);
+            using var directVisitor = directBuild.CreateColumnVisitor(entityType, 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(entityType, false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false, entityType);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedTableFunctionSourceArgumentsWithoutAuthoredFallback()
+    {
+        using var ctx = CreateContext();
+        var captured = 42L;
+        var labelText = "split";
+        var commands = new (QueryCommand Command, string Label, ISqlDialect Dialect, Type EntityType, int ArgumentIndex)[]
+        {
+            (ctx.From(() => SqlFunctions.Postgres.generate_series(1L, SqlFunctions.Sql.nullif(captured, 10L)))
+                .Select(r => r.Value), "postgres-generate-series-argument",
+                NextORM.Postgres.PostgresDialect.Instance, typeof(SqlFunctions.IGenerateSeriesRow), 1),
+            (ctx.From(() => SqlFunctions.SqlServer.string_split(SqlFunctions.Sql.nullif(labelText, "a"), ","))
+                .Select(r => r.Value), "sqlserver-string-split-argument",
+                NextORM.SqlServer.SqlServerDialect.Instance, typeof(SqlFunctions.IStringSplitRow), 0),
+            (ctx.From(() => SqlFunctions.ClickHouse.numbers(SqlFunctions.Sql.nullif(captured, 10L)))
+                .Select(r => r.Value), "clickhouse-numbers-argument",
+                NextORM.ClickHouse.ClickHouseDialect.Instance, typeof(SqlFunctions.INumbersRow), 0),
+        };
+
+        foreach (var (command, label, dialect, entityType, argumentIndex) in commands)
+        {
+            var analysis = Prepare(command);
+            var from = command.From!;
+            from.TableFunction.Should().NotBeNull(label);
+            var argument = from.TableFunction!.Arguments[argumentIndex];
+            analysis.TryGetExpression(argument, out _).Should().BeTrue(label);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(entityType, false);
+            var emitted = 0;
+            string directSql;
+            using (QueryIrDiagnostics.Observe(item =>
+            {
+                if (ReferenceEquals(item.Command, command)
+                    && item.Stage == QueryIrDiagnostics.Stage.DecodedSqlCallEmitted)
+                    emitted++;
+            }))
+            {
+                directSql = SqlSourceRenderer.MakeFrom(in directBuild, from,
+                    new FromRenderOptions(true, entityType, false));
+            }
+            emitted.Should().BeGreaterThan(0, label + " table-function argument must render through the decoded compiler");
+            var directParameters = directBuild.Params;
+            var legacyQuery = ctx.From<TypedOpEntity>().Select(row => row.Id);
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect, QueryProvider = legacyQuery };
+            legacyBuild.ColumnsProvider.Add(entityType, false);
+            var legacySql = SqlSourceRenderer.MakeFrom(in legacyBuild, from,
+                new FromRenderOptions(true, entityType, false));
+            directSql.Should().Be(legacySql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacyBuild.Params), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlServerIsJsonInPredicateComparisonWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => SqlFunctions.SqlServer.isjson(row.Name) == true)
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.SqlServer.SqlServerDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        legacy.Sql.Should().Be("(isjson(name)) = 1 = 1");
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.SqlServer.SqlServerDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-sqlserver-isjson-comparison");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedBooleanValuedProviderCallsInPredicateComparisonsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var commands = new (QueryCommand Command, string Label, ISqlDialect Dialect, Type EntityType)[]
+        {
+            (ctx.From<TypedOpEntity>()
+                .Where(row => SqlFunctions.Sqlite.json_valid(row.Name) == true)
+                .Select(row => row.Id), "sqlite-json-valid-comparison",
+                NextORM.Sqlite.SqliteDialect.Instance, typeof(TypedOpEntity)),
+            (ctx.From<TypedOpEntity>()
+                .Where(row => SqlFunctions.Postgres.regexp_like(row.Name, "a") == true)
+                .Select(row => row.Id), "postgres-regexp-like-comparison",
+                NextORM.Postgres.PostgresDialect.Instance, typeof(TypedOpEntity)),
+            (ctx.From<TypedOpArrayEntity>()
+                .Where(row => SqlFunctions.ClickHouse.has(row.Values, row.Id) == true)
+                .Select(row => row.Id), "clickhouse-has-comparison",
+                NextORM.ClickHouse.ClickHouseDialect.Instance, typeof(TypedOpArrayEntity)),
+            (ctx.From<TypedOpEntity>()
+                .Where(row => SqlFunctions.SqlServer.isjson(row.Name) != false)
+                .Select(row => row.Id), "sqlserver-isjson-inequality",
+                NextORM.SqlServer.SqlServerDialect.Instance, typeof(TypedOpEntity)),
+        };
+
+        foreach (var (command, label, dialect, entityType) in commands)
+        {
+            var root = Prepare(command).Roots.Where!;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(entityType, false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false, entityType);
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(entityType, false);
+            using var directVisitor = directBuild.CreateWhereVisitor(entityType, 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(label);
+            directVisitor.ToString().Should().Be(legacy.Sql, label);
+            SerializeParameters(directBuild.Params).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedBooleanValuedCallComparisonWithOneComputedCaptureRead()
+    {
+        using var ctx = CreateContext();
+        var probe = new StringConstructorCountProbe(263);
+        var command = ctx.From<TypedOpArrayEntity>()
+            .Where(row => SqlFunctions.ClickHouse.has(
+                row.Values, row.Id + ComputeRepeatCount(probe.Count)) == true)
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpArrayEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "clickhouse-has-computed-element-comparison");
+        probe.Reads.Should().Be(1,
+            "the validation pass must not read the computed capture before emission");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false, typeof(TypedOpArrayEntity));
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStaticFieldValuesInProjectionWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var commands = new (QueryCommand Command, string Label, ISqlDialect Dialect, Type EntityType)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.date_add("year", 1, StaticDateValue)
+            }), "static-date-add-projection", NextORM.SqlServer.SqlServerDialect.Instance, typeof(TypedOpEntity)),
+            (ctx.From<TypedOpMapEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.map_sort(StaticMapValue)
+            }), "static-map-sort-projection", NextORM.ClickHouse.ClickHouseDialect.Instance, typeof(TypedOpMapEntity)),
+            (ctx.From<TypedOpMapEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.map_filter((k, v) => v > 0, StaticMapValue)
+            }), "static-map-filter-projection", NextORM.ClickHouse.ClickHouseDialect.Instance, typeof(TypedOpMapEntity)),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.date_diff("day", StaticDateValue, StaticDateValue.AddDays(10))
+            }), "static-date-diff-computed-projection", NextORM.SqlServer.SqlServerDialect.Instance, typeof(TypedOpEntity)),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.SqlServer.date_bucket("day", 1, StaticDateValue)
+            }), "static-date-bucket-projection", NextORM.SqlServer.SqlServerDialect.Instance, typeof(TypedOpEntity)),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.extract("year", StaticDateValue)
+            }), "static-date-extract-projection", NextORM.SqlServer.SqlServerDialect.Instance, typeof(TypedOpEntity)),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.date_trunc("month", StaticDateValue)
+            }), "static-date-trunc-projection", NextORM.SqlServer.SqlServerDialect.Instance, typeof(TypedOpEntity)),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.Sql.date_diff_big("second", StaticDateValue, StaticDateValue.AddSeconds(5))
+            }), "static-date-diff-big-projection", NextORM.SqlServer.SqlServerDialect.Instance, typeof(TypedOpEntity)),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.SqlServer.datename("year", StaticDateValue)
+            }), "static-sqlserver-datename-projection", NextORM.SqlServer.SqlServerDialect.Instance, typeof(TypedOpEntity)),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = SqlFunctions.MySql.date_format(StaticDateValue, "%Y/%m/%d")
+            }), "static-mysql-date-format-projection", NextORM.MySql.MySqlDialect.Instance, typeof(TypedOpEntity)),
+        };
+
+        foreach (var (command, label, dialect, entityType) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = dialect };
+            directBuild.ColumnsProvider.Add(entityType, false);
+            using var directVisitor = directBuild.CreateColumnVisitor(entityType, 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = dialect };
+            legacyBuild.ColumnsProvider.Add(entityType, false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false, entityType);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRefuseCapturedNonInlineMapLambdaWithNotSupportedException()
+    {
+        using var ctx = CreateContext();
+        Expression<Func<string, int, bool>> predicate = (k, v) => v > 0;
+        var command = ctx.From<TypedOpMapEntity>().Select(row => new
+        {
+            V = SqlFunctions.ClickHouse.map_filter(predicate, SqlFunctions.ClickHouse.map(Tuple.Create("b", 2)))
+        });
+        var root = Prepare(command).Roots.Projection![0].Expression!;
+        var build = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+        build.ColumnsProvider.Add(typeof(TypedOpMapEntity), false);
+        using var visitor = build.CreateColumnVisitor(typeof(TypedOpMapEntity), 0, true);
+        FluentActions.Invoking(() => IrSqlCompiler.TryEmit(visitor, root, predicate: false))
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*requires an inline lambda argument*");
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedNullSafeComparisonNestedInPredicateLogicalOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var probe = new StringConstructorCountProbe(174);
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => row.Id > 0 || SqlFunctions.Sql.is_not_distinct_from(
+                row.Name, new string('x', row.Id + ComputeRepeatCount(probe.Count))))
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command);
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-or-else-null-safe-comparison-nested-constructor");
+        probe.Reads.Should().Be(1, "direct rendering must read the computed capture once");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command);
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedRegexPredicateNestedInPredicateLogicalOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var probe = new StringConstructorCountProbe(173);
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => row.Id > 0 || System.Text.RegularExpressions.Regex.IsMatch(
+                new string('x', row.Id + ComputeRepeatCount(probe.Count)), "^a"))
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-or-else-regex-ismatch-nested-constructor");
+        probe.Reads.Should().Be(1, "direct rendering must read the computed capture once");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringLikeNestedInPredicateLogicalOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var probe = new StringConstructorCountProbe(172);
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => row.Id > 0 || row.Name!.StartsWith(
+                new string('x', row.Id + ComputeRepeatCount(probe.Count))))
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command);
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-or-else-startswith-nested-constructor");
+        probe.Reads.Should().Be(1, "direct rendering must read the computed capture once");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command);
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedNullOrEmptyNestedInPredicateLogicalOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var probe = new StringConstructorCountProbe(171);
+        var command = ctx.From<TypedOpEntity>()
+            .Where(row => row.Id > 0 || string.IsNullOrEmpty(
+                new string('x', row.Id + ComputeRepeatCount(probe.Count))))
+            .Select(row => row.Id);
+        var root = Prepare(command).Roots.Where!;
+        var directBuild = CreateBuild(command);
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateWhereVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: true).Should().BeTrue(
+            "where-or-else-isnullorempty-nested-constructor");
+        probe.Reads.Should().Be(1, "direct rendering must read the computed capture once");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command);
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedOrdinalComparisonFormatValueOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var compareOrdinalProbe = new StringConstructorCountProbe(169);
+        var compareProbe = new StringConstructorCountProbe(170);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", string.CompareOrdinal(
+                    new string('x', row.Id + ComputeRepeatCount(compareOrdinalProbe.Count)), row.Name))
+            }), "format-compareordinal-computed-constructor-operand", compareOrdinalProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", string.Compare(
+                    new string('y', row.Id + ComputeRepeatCount(compareProbe.Count)), row.Name,
+                    StringComparison.Ordinal))
+            }), "format-compare-ordinal-computed-constructor-operand", compareProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresArrayElementNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var values = new[] { "a", "b", "c" };
+        var addProbe = new StringConstructorCountProbe(167);
+        var multiplyProbe = new StringConstructorCountProbe(168);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.array_element(
+                    values, row.Id + ComputeRepeatCount(addProbe.Count)) + "!")
+            }), "format-concat-array-element-computed-arithmetic-index", addProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.Postgres.array_element(
+                    values, row.Id * ComputeRepeatCount(multiplyProbe.Count)) + "!"),
+                "concat-array-element-scaled-computed-index", multiplyProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedWindowFunctionNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var formatProbe = new StringConstructorCountProbe(165);
+        var concatProbe = new StringConstructorCountProbe(166);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sql.first_value(row.Name!).Over(
+                    () => row.ParentId + ComputeRepeatCount(formatProbe.Count), () => row.Id) + "!")
+            }), "format-concat-window-computed-arithmetic-partition-key", formatProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.Sql.first_value(row.Name!).Over(
+                    () => row.ParentId, () => row.Id + ComputeRepeatCount(concatProbe.Count)) + "!"),
+                "concat-window-computed-arithmetic-order-key", concatProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedDynamicStoreIndexerNestedUnderConcatWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        IDataContext db = ctx;
+        var command = db.From("typed_dynamic").BindEntity<TypedDynamicRow>(["id", "extra"])
+            .Select(row => new
+            {
+                V = string.Format("{0}", (string?)row.Extra["extra"] + "!")
+            });
+        var root = Prepare((QueryCommand)command).Roots.Projection![0].Expression!;
+        var directBuild = CreateBuild((QueryCommand)command);
+        directBuild.ColumnsProvider.Add(typeof(TypedDynamicRow), false);
+        using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedDynamicRow), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("dynamic-store-indexer-under-format-concat");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild((QueryCommand)command);
+        legacyBuild.ColumnsProvider.Add(typeof(TypedDynamicRow), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false, typeof(TypedDynamicRow));
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedInlineTupleElementNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var formatProbe = new StringConstructorCountProbe(163);
+        var concatProbe = new StringConstructorCountProbe(164);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", Tuple.Create(
+                    row.Id, new string('x', row.Id + ComputeRepeatCount(formatProbe.Count))).Item2 + "!")
+            }), "format-concat-inline-tuple-element-computed-constructor", formatProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                Tuple.Create(
+                    row.Id, new string('y', row.Id + ComputeRepeatCount(concatProbe.Count))).Item2 + "!"),
+                "concat-inline-tuple-element-computed-constructor", concatProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringFormatRegexAndCollateValueOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var regexProbe = new StringConstructorCountProbe(161);
+        var collateProbe = new StringConstructorCountProbe(162);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", System.Text.RegularExpressions.Regex.Replace(
+                    new string('x', row.Id + ComputeRepeatCount(regexProbe.Count)), "a", "b"))
+            }), "format-regex-replace-computed-constructor-value", regexProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sql.collate(
+                    new string('y', row.Id + ComputeRepeatCount(collateProbe.Count)), "NOCASE"))
+            }), "format-collate-computed-constructor-value", collateProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseArrayFunctionNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var formatProbe = new StringConstructorCountProbe(159);
+        var concatProbe = new StringConstructorCountProbe(160);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpArrayEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.ClickHouse.array_string_concat(
+                    row.Values, new string('x', row.Id + ComputeRepeatCount(formatProbe.Count))) + "!")
+            }), "format-concat-array-string-concat-computed-constructor-delimiter", formatProbe),
+            (ctx.From<TypedOpArrayEntity>().Select(row =>
+                SqlFunctions.ClickHouse.array_string_concat(
+                    row.Values, new string('y', row.Id + ComputeRepeatCount(concatProbe.Count))) + "!"),
+                "concat-array-string-concat-computed-constructor-delimiter", concatProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpArrayEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseDictionaryAndRegionNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var dictProbe = new StringConstructorCountProbe(155);
+        var regionProbe = new StringConstructorCountProbe(156);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.ClickHouse.dict_get<string, int>(
+                    new string('x', row.Id + ComputeRepeatCount(dictProbe.Count)), "name", row.Id) + "!")
+            }), "format-concat-dict-get-computed-constructor-dict", dictProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.ClickHouse.region_to_name(
+                    (uint)(row.Id + ComputeRepeatCount(regionProbe.Count))) + "!"),
+                "concat-region-to-name-computed-arithmetic-id", regionProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonAggregateNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var aggProbe = new StringConstructorCountProbe(153);
+        var objectProbe = new StringConstructorCountProbe(154);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.jsonb_agg(
+                    new string('x', row.Id + ComputeRepeatCount(aggProbe.Count))) + "!")
+            }), "format-concat-jsonb-agg-computed-constructor-value", aggProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.Postgres.json_object_agg(
+                    row.Name!, new string('y', row.Id + ComputeRepeatCount(objectProbe.Count))) + "!"),
+                "concat-json-object-agg-computed-constructor-value", objectProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonBuilderNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var arrayProbe = new StringConstructorCountProbe(145);
+        var objectProbe = new StringConstructorCountProbe(146);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.jsonb_build_array(
+                    new string('x', row.Id + ComputeRepeatCount(arrayProbe.Count))) + "!")
+            }), "format-concat-jsonb-build-array-computed-constructor-element", arrayProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.Postgres.json_build_object(
+                    "k", new string('y', row.Id + ComputeRepeatCount(objectProbe.Count))) + "!"),
+                "concat-json-build-object-computed-constructor-value", objectProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonScalarNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var prettyProbe = new StringConstructorCountProbe(143);
+        var typeProbe = new StringConstructorCountProbe(144);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.jsonb_pretty(
+                    new string('x', row.Id + ComputeRepeatCount(prettyProbe.Count))) + "!")
+            }), "format-concat-jsonb-pretty-computed-constructor-document", prettyProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.Postgres.json_typeof(
+                    new string('y', row.Id + ComputeRepeatCount(typeProbe.Count))) + "!"),
+                "concat-json-typeof-computed-constructor-document", typeProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonPathNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var firstProbe = new StringConstructorCountProbe(140);
+        var valueProbe = new StringConstructorCountProbe(141);
+        var tzProbe = new StringConstructorCountProbe(142);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.jsonb_path_query_first(
+                    new string('x', row.Id + ComputeRepeatCount(firstProbe.Count)), "$.a") + "!")
+            }), "format-concat-jsonb-path-query-first-computed-constructor-document", firstProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.Postgres.json_value(
+                    new string('y', row.Id + ComputeRepeatCount(valueProbe.Count)), "$.a") + "!"),
+                "concat-json-value-computed-constructor-document", valueProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.jsonb_path_query_first_tz(
+                    new string('z', row.Id + ComputeRepeatCount(tzProbe.Count)), "$.a", "{}", false) + "!")
+            }), "format-concat-jsonb-path-query-first-tz-computed-constructor-document", tzProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseJsonArgFunctionsNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var keyProbe = new StringConstructorCountProbe(138);
+        var mergeProbe = new StringConstructorCountProbe(139);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.ClickHouse.json_key(
+                    new string('x', row.Id + ComputeRepeatCount(keyProbe.Count)), "a") + "!")
+            }), "format-concat-json-key-computed-constructor-document", keyProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.ClickHouse.json_merge_patch(
+                    new string('y', row.Id + ComputeRepeatCount(mergeProbe.Count)), "{}") + "!"),
+                "concat-json-merge-patch-computed-constructor-document", mergeProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseJsonExtractNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var extractProbe = new StringConstructorCountProbe(136);
+        var simpleProbe = new StringConstructorCountProbe(137);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.ClickHouse.json_extract_string(
+                    new string('x', row.Id + ComputeRepeatCount(extractProbe.Count)), "$.a") + "!")
+            }), "format-concat-json-extract-string-computed-constructor-document", extractProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.ClickHouse.simple_json_extract_string(
+                    new string('y', row.Id + ComputeRepeatCount(simpleProbe.Count)), "a") + "!"),
+                "concat-simple-json-extract-string-computed-constructor-document", simpleProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.ClickHouse.ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlServerXmlNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var queryProbe = new StringConstructorCountProbe(134);
+        var valueProbe = new StringConstructorCountProbe(135);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.SqlServer.xml_query(
+                    new string('x', row.Id + ComputeRepeatCount(queryProbe.Count)), "/a") + "!")
+            }), "format-concat-xml-query-computed-constructor-receiver", queryProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.SqlServer.xml_value<string>(
+                    new string('y', row.Id + ComputeRepeatCount(valueProbe.Count)), "/a", "nvarchar(max)") + "!"),
+                "concat-xml-value-computed-constructor-receiver", valueProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedSqlServerTextJsonNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var modifyProbe = new StringConstructorCountProbe(132);
+        var valueProbe = new StringConstructorCountProbe(133);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.SqlServer.json_modify(
+                    new string('x', row.Id + ComputeRepeatCount(modifyProbe.Count)), "$.a", "b") + "!")
+            }), "format-concat-json-modify-computed-constructor-document", modifyProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.SqlServer.json_value(
+                    new string('y', row.Id + ComputeRepeatCount(valueProbe.Count)), "$.a") + "!"),
+                "concat-json-value-computed-constructor-document", valueProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = SqlServerDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresJsonAccessNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var accessProbe = new StringConstructorCountProbe(130);
+        var extractProbe = new StringConstructorCountProbe(131);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Postgres.json_get_text(
+                    new string('x', row.Id + ComputeRepeatCount(accessProbe.Count)), "a") + "!")
+            }), "format-concat-json-get-text-computed-constructor-document", accessProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.Postgres.jsonb_extract_path_text(
+                    new string('y', row.Id + ComputeRepeatCount(extractProbe.Count)), new[] { "a" }) + "!"),
+                "concat-jsonb-extract-path-text-computed-constructor-document", extractProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = NextORM.Postgres.PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedCollateNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var formatProbe = new StringConstructorCountProbe(128);
+        var concatProbe = new StringConstructorCountProbe(129);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", SqlFunctions.Sql.collate(
+                    new string('x', row.Id + ComputeRepeatCount(formatProbe.Count)), "NOCASE") + "!")
+            }), "format-concat-collate-computed-arithmetic-constructor", formatProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                SqlFunctions.Sql.collate(
+                    new string('y', row.Id + ComputeRepeatCount(concatProbe.Count)), "NOCASE") + "!"),
+                "concat-collate-computed-arithmetic-constructor", concatProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedRegexNestedUnderConcatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var formatProbe = new StringConstructorCountProbe(126);
+        var concatProbe = new StringConstructorCountProbe(127);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", System.Text.RegularExpressions.Regex.Replace(
+                    new string('x', row.Id + ComputeRepeatCount(formatProbe.Count)), "a", "b") + "!")
+            }), "format-concat-regex-replace-computed-arithmetic-constructor", formatProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = System.Text.RegularExpressions.Regex.Replace(
+                    new string('y', row.Id + ComputeRepeatCount(concatProbe.Count)), "a", "b") + "!"
+            }), "concat-regex-replace-computed-arithmetic-constructor", concatProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringFormatNestedFormatAndToStringUnderConcatWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var nestedProbe = new StringConstructorCountProbe(124);
+        var toStringProbe = new StringConstructorCountProbe(125);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", string.Format("{0:D4}", row.Id + ComputeRepeatCount(nestedProbe.Count)) + "!")
+            }), "format-concat-nested-format-computed-arithmetic", nestedProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", (row.Id + ComputeRepeatCount(toStringProbe.Count)).ToString("D4") + "!")
+            }), "format-concat-formatted-tostring-computed-arithmetic", toStringProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringFormatNestedFormatOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var nestedProbe = new StringConstructorCountProbe(119);
+        var toStringProbe = new StringConstructorCountProbe(120);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", string.Format("{0:D4}", row.Id + ComputeRepeatCount(nestedProbe.Count)))
+            }), "format-nested-format-computed-arithmetic", nestedProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", (row.Id + ComputeRepeatCount(toStringProbe.Count)).ToString("D4"))
+            }), "format-nested-tostring-computed-arithmetic", toStringProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringFormatComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var formatProbe = new StringConstructorCountProbe(7);
+        var toStringProbe = new StringConstructorCountProbe(8);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0:D4}", row.Id + ComputeRepeatCount(formatProbe.Count))
+            }), "format-computed-arithmetic", formatProbe),
+            (ctx.From<TypedOpEntity>().Select(row =>
+                (row.Id + ComputeRepeatCount(toStringProbe.Count)).ToString("D4")),
+                "tostring-computed-arithmetic", toStringProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedStringFormatNestedStringConstructorOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var computedProbe = new StringConstructorCountProbe(39);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe? Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", new string('x', 3))
+            }), "format-nested-string-constructor-literal", null),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", new string('y', ComputeRepeatCount(computedProbe.Count)))
+            }), "format-nested-string-constructor-computed", computedProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = string.Format("{0}", row.Name + new string('z', 2))
+            }), "format-concat-nested-string-constructor", null),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe?.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedStringFormatWithComputedArguments()
     {
         using var ctx = CreateContext();
@@ -6055,6 +11539,41 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedDateArithmeticComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var daysProbe = new StringConstructorCountProbe(60);
+        var secondsProbe = new StringConstructorCountProbe(61);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = row.Created.AddDays(ComputeRepeatCount(daysProbe.Count))
+            }), "adddays-computed-arithmetic-amount", daysProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = row.Created.AddSeconds(row.Id + ComputeRepeatCount(secondsProbe.Count))
+            }), "addseconds-computed-arithmetic-amount", secondsProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedDateArithmeticCapturedAndComputedOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -6090,6 +11609,100 @@ public sealed class IrTypedOperationTests
             legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
             var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
             emitted.Should().Be(1, label);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedScalarMemberStringCallComputedReceiverOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var substringProbe = new StringConstructorCountProbe(122);
+        var padProbe = new StringConstructorCountProbe(123);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = row.Name!.Substring(ComputeRepeatCount(substringProbe.Count), 2).Length
+            }), "string-length-substring-computed-argument-receiver", substringProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = row.Name!.PadLeft(ComputeRepeatCount(padProbe.Count), 'x').Length
+            }), "string-length-padleft-computed-argument-receiver", padProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedScalarMemberDateTimeArithmeticComputedReceiverOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var daysProbe = new StringConstructorCountProbe(121);
+        var command = ctx.From<TypedOpEntity>().Select(row => new
+        {
+            V = row.Created.AddDays(ComputeRepeatCount(daysProbe.Count)).Year
+        });
+        var root = Prepare(command).Roots.Projection![0].Expression!;
+        var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+        directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+        IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue("datetime-datepart-computed-arithmetic-receiver");
+        daysProbe.Reads.Should().Be(1, "datetime date-part direct rendering must read the computed capture once");
+        var directSql = directVisitor.ToString();
+        var directParameters = directBuild.Params;
+        var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+        legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+        var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
+        directSql.Should().Be(legacy.Sql);
+        SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters));
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedScalarMemberNestedConstructorReceiverOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var directProbe = new StringConstructorCountProbe(96);
+        var addProbe = new StringConstructorCountProbe(97);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = new string('x', ComputeRepeatCount(directProbe.Count)).Length
+            }), "string-length-nested-constructor-receiver", directProbe),
+            (ctx.From<TypedOpEntity>().Select(row => new
+            {
+                V = new string('y', row.Id + ComputeRepeatCount(addProbe.Count)).Length
+            }), "string-length-nested-constructor-computed-arithmetic-receiver", addProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command);
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command);
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false);
             directSql.Should().Be(legacy.Sql, label);
             SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
@@ -7359,6 +12972,33 @@ public sealed class IrTypedOperationTests
         var regressionAct = () => IrSqlCompiler.TryEmit(regressionGuard, regressionRoot, predicate: false);
         regressionAct.Should().Throw<NotSupportedException>()
             .WithMessage("The regr_* aggregates are not supported by this provider.");
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresArrayAggComparisonsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var values = new[] { 1, 2 };
+        var commands = new (QueryCommand Command, string Label)[]
+        {
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.array_agg(row.Id) != null), "array-agg-null-inequality"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.array_agg(row.Id) == null), "array-agg-null-equality"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.array_agg(row.Id) == values), "array-agg-captured-equality"),
+            (ctx.From<TypedOpEntity>().Where(row => SqlFunctions.Postgres.array_agg(row.Id) != values), "array-agg-captured-inequality"),
+        };
+
+        foreach (var (command, label) in commands)
+        {
+            var root = Prepare(command).Roots.Where!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var direct = RenderWith(directBuild, root, predicate: true, ir: true);
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: true, ir: false);
+            direct.Sql.Should().Be(legacy.Sql, label);
+            SerializeParameters(direct.Parameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
     }
 
     [Fact]
@@ -13217,6 +18857,88 @@ public sealed class IrTypedOperationTests
     }
 
     [Fact]
+    public void SqlCompiler_ShouldRenderDecodedPostgresRangeConstructorsAndMultirangesWithoutSourceFallback()
+    {
+        using var ctx = new PostgresDataContext("Host=localhost", new DataContextBuilder());
+        var window = new Range<int>(1, 10);
+        var ranges = new[] { new Range<int>(1, 5), new Range<int>(4, 8) };
+        var commands = new (QueryCommand Command, string Label)[]
+        {
+            (ctx.From<TypedOpRangeEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.overlaps(new Range<int>(1, 5), new Range<int>(4, 8))
+            }), "overlaps-inline-range-constructors"),
+            (ctx.From<TypedOpRangeEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.overlaps(row.During, new Range<int>(4, 8))
+            }), "overlaps-column-and-inline-range"),
+            (ctx.From<TypedOpRangeEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.multirange(new Range<int>(1, 5))
+            }), "multirange-inline-range-constructor"),
+            (ctx.From<TypedOpRangeEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.overlaps(
+                    new[] { new Range<int>(1, 5) },
+                    new[] { new Range<int>(4, 8) })
+            }), "overlaps-inline-range-arrays"),
+            (ctx.From<TypedOpRangeEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.range_union(
+                    new[] { new Range<int>(1, 5) },
+                    new[] { new Range<int>(4, 8) })
+            }), "range-union-inline-range-arrays"),
+            (ctx.From<TypedOpRangeEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.range_merge(new[] { new Range<int>(1, 2), new Range<int>(5, 6) })
+            }), "range-merge-inline-range-array"),
+            (ctx.From<TypedOpRangeEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.overlaps(ranges, new Range<int>(4, 8))
+            }), "overlaps-captured-array-and-inline-range"),
+            (ctx.From<TypedOpRangeEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.isempty(SqlFunctions.Postgres.multirange(window))
+            }), "isempty-nested-multirange-call"),
+            (ctx.From<TypedOpRangeEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.range_contains(new[] { new Range<int>(1, 5) }, 3)
+            }), "range-contains-inline-range-array-and-value"),
+            (ctx.From<TypedOpRangeEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.lower(new[] { new Range<int>(1, 5) })
+            }), "lower-inline-range-array"),
+            (ctx.From<TypedOpRangeEntity>().Select(row => new
+            {
+                V = SqlFunctions.Postgres.overlaps(row.Spans, window)
+            }), "overlaps-multirange-column"),
+        };
+        foreach (var (command, label) in commands)
+        {
+            var root = Prepare(command).Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpRangeEntity), false);
+            var emitted = 0;
+            using var observation = QueryIrDiagnostics.Observe(item =>
+            {
+                if (ReferenceEquals(item.Command, command)
+                    && item.Stage == QueryIrDiagnostics.Stage.DecodedSqlCallEmitted)
+                    emitted++;
+            });
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpRangeEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = PostgresDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpRangeEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false, typeof(TypedOpRangeEntity));
+            emitted.Should().Be(1, label);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
     public void SqlCompiler_ShouldRenderDecodedClickHouseArrayScalarCapturedAndComputedOperandsWithoutSourceFallback()
     {
         using var ctx = CreateContext();
@@ -13256,6 +18978,42 @@ public sealed class IrTypedOperationTests
             legacyBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
             var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false, typeof(TypedOpArrayEntity));
             emitted.Should().Be(1, label);
+            directSql.Should().Be(legacy.Sql, label);
+            SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
+        }
+    }
+
+    [Fact]
+    public void SqlCompiler_ShouldRenderDecodedClickHouseArrayComputedArithmeticOperandsWithoutSourceFallback()
+    {
+        using var ctx = CreateContext();
+        var computedProbe = new StringConstructorCountProbe(33);
+        var capturedProbe = new StringConstructorCountProbe(34);
+        var commands = new (QueryCommand Command, string Label, StringConstructorCountProbe Probe)[]
+        {
+            (ctx.From<TypedOpArrayEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.array_remove(row.Values, row.Id + ComputeRepeatCount(computedProbe.Count))
+            }), "clickhouse-array-remove-computed-arithmetic", computedProbe),
+            (ctx.From<TypedOpArrayEntity>().Select(row => new
+            {
+                V = SqlFunctions.ClickHouse.array_push_back(row.Values, row.Id + capturedProbe.Count)
+            }), "clickhouse-array-push-back-captured-arithmetic", capturedProbe),
+        };
+        foreach (var (command, label, probe) in commands)
+        {
+            var analysis = Prepare(command);
+            var root = analysis.Roots.Projection![0].Expression!;
+            var directBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
+            directBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
+            using var directVisitor = directBuild.CreateColumnVisitor(typeof(TypedOpArrayEntity), 0, true);
+            IrSqlCompiler.TryEmit(directVisitor, root, predicate: false).Should().BeTrue(label);
+            probe.Reads.Should().Be(1, label + " direct rendering must read the computed capture once");
+            var directSql = directVisitor.ToString();
+            var directParameters = directBuild.Params;
+            var legacyBuild = CreateBuild(command) with { Dialect = ClickHouseDialect.Instance };
+            legacyBuild.ColumnsProvider.Add(typeof(TypedOpArrayEntity), false);
+            var legacy = RenderWith(legacyBuild, root, predicate: false, ir: false, typeof(TypedOpArrayEntity));
             directSql.Should().Be(legacy.Sql, label);
             SerializeParameters(directParameters).Should().Be(SerializeParameters(legacy.Parameters), label);
         }
@@ -14398,6 +20156,9 @@ public sealed class TypedOpRangeEntity
 
     [Column("during")]
     public Range<int> During { get; set; }
+
+    [Column("spans")]
+    public Range<int>[] Spans { get; set; } = [];
 }
 
 [SqlTable("ir_typed_op_vector")]

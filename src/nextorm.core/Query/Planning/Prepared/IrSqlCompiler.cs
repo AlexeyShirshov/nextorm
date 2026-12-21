@@ -171,6 +171,22 @@ internal static class IrSqlCompiler
             visitor.Builder!.Append(rangeSql);
             return true;
         }
+        if (call.Symbol is MethodInfo { DeclaringType: var orderedOwner } orderedMethod
+            && orderedOwner == typeof(PostgresFunctions)
+            && !orderedMethod.IsStatic
+            && call.HasCallReceiver
+            && (orderedMethod.Name is nameof(PostgresFunctions.percentile_cont)
+                or nameof(PostgresFunctions.percentile_disc)
+                or nameof(PostgresFunctions.median)
+                or nameof(PostgresFunctions.mode)
+                or nameof(PostgresFunctions.percentile))
+            && call.CallOperands is { Length: 2 or 3 } orderedArguments
+            && TryRenderDecodedPostgresOrderedSetAggregate(visitor, analysis, operations, orderedMethod, orderedArguments, out var orderedSql))
+        {
+            visitor.NeedAliasForColumn = true;
+            visitor.Builder!.Append(orderedSql);
+            return true;
+        }
         if (call.Symbol is MethodInfo { DeclaringType: var scalarOwner } scalarMethod
             && scalarOwner is not null
             && !scalarMethod.IsStatic
@@ -689,6 +705,16 @@ internal static class IrSqlCompiler
             visitor.Builder!.Append(joined);
             return true;
         }
+        if (!predicate
+            && call.Symbol is MethodInfo { DeclaringType: var splitProjectionOwner, Name: nameof(string.Split) } splitProjectionMethod
+            && splitProjectionOwner == typeof(string) && !splitProjectionMethod.IsStatic
+            && TryRenderDecodedClickHouseSplitArrayOperand(visitor, analysis, operations,
+                operations[0].NodeType == ExpressionType.Lambda ? 1 : 0, out var splitProjectionSql))
+        {
+            visitor.NeedAliasForColumn = true;
+            visitor.Builder!.Append(splitProjectionSql);
+            return true;
+        }
         if (!predicate && TryRenderDecodedFormat(visitor, operations, call, out var formatted, analysis))
         {
             visitor.NeedAliasForColumn = true;
@@ -757,13 +783,13 @@ internal static class IrSqlCompiler
 
         if (call.Symbol is MethodInfo { DeclaringType: var owner } function && owner == typeof(CommonFunctions))
         {
-            if (!predicate && TryRenderDecodedString(visitor, operations, call, false, out var collated))
+            if (!predicate && TryRenderDecodedString(visitor, operations, call, false, out var collated, analysis: analysis))
             {
                 visitor.NeedAliasForColumn = true;
                 visitor.Builder!.Append(collated);
                 return true;
             }
-            if (!predicate || function.Name != nameof(CommonFunctions.like)
+            if (function.Name != nameof(CommonFunctions.like)
                 || call.CallOperands is not { Length: 3 or 4 } like
                 || !TryRenderDecodedLikeOperand(visitor, analysis, operations, like[1], false, out var value))
                 return false;
@@ -775,7 +801,7 @@ internal static class IrSqlCompiler
                     return false;
                 escapeClause = visitor.Dialect.MakeLikeEscape(literal.LiteralValue.ToString()!, visitor.KeywordCase);
             }
-            if (!TryRenderStringArgument(visitor, analysis, operations[like[2]], null, out var likePattern, out _))
+            if (!TryRenderStringArgument(visitor, analysis, operations, like[2], null, out var likePattern, out _))
                 return false;
             visitor.NeedAliasForColumn = true;
             visitor.Builder!.Append(visitor.Dialect.MakeBooleanPredicate(
@@ -783,7 +809,7 @@ internal static class IrSqlCompiler
             return true;
         }
 
-        if (!predicate || call.Symbol is not MethodInfo { DeclaringType: var declaring } stringMethod
+        if (call.Symbol is not MethodInfo { DeclaringType: var declaring } stringMethod
             || declaring != typeof(string) || !call.HasCallReceiver
             || call.CallOperands is not { Length: 2 or 3 } operands)
             return false;
@@ -813,7 +839,7 @@ internal static class IrSqlCompiler
 
         if (!TryRenderDecodedLikeOperand(visitor, analysis, operations, operands[0], ordinal, out var receiver))
             return false;
-        if (!TryRenderStringArgument(visitor, analysis, operations[operands[1]], position, out var pattern, out var escaped))
+        if (!TryRenderStringArgument(visitor, analysis, operations, operands[1], position, out var pattern, out var escaped))
             return false;
         visitor.NeedAliasForColumn = true;
         visitor.Builder!.Append(StringFunctionTranslator.RenderStringLike(visitor, receiver, pattern, escaped, ordinal, ignoreCase));
@@ -881,7 +907,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedPostgresJsonScalarFunction(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int valueIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int valueIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (method.Name is nameof(PostgresFunctions.json_scalar) or nameof(PostgresFunctions.json)
@@ -889,8 +915,11 @@ internal static class IrSqlCompiler
             JsonSqlTranslator.RequireJsonSupport(visitor, method.Name);
         else
             JsonSqlTranslator.RequireJsonSupport(visitor);
-        if (method.GetParameters().Length != 1
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, valueIndex, out var value))
+        if (method.GetParameters().Length != 1)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, valueIndex, out var value))
             return false;
         sql = method.Name switch
         {
@@ -904,20 +933,23 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedPostgresJsonPathFunction(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int documentIndex, int pathIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int documentIndex, int pathIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonSqlTranslator.RequireJsonSupport(visitor);
-        if (method.GetParameters().Length is not (2 or 3)
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, documentIndex, out var document)
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, pathIndex, out var path))
+        if (method.GetParameters().Length is not (2 or 3))
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, documentIndex, out var document)
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, pathIndex, out var path))
             return false;
         sql = $"{method.Name}({document}{visitor.Kw(", cast(")}{path}{visitor.Kw(" as jsonpath))")}";
         return true;
     }
 
     private static bool TryRenderDecodedPostgresJsonOperator(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int leftIndex, int rightIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int leftIndex, int rightIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonSqlTranslator.RequireJsonSupport(visitor);
@@ -929,9 +961,12 @@ internal static class IrSqlCompiler
             nameof(PostgresFunctions.json_concat) => "||",
             _ => null,
         };
-        if (op is null || method.GetParameters().Length != 2
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, leftIndex, out var left)
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, rightIndex, out var right))
+        if (op is null || method.GetParameters().Length != 2)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, leftIndex, out var left)
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, rightIndex, out var right))
             return false;
         sql = $"({left} {op} {right})";
         return true;
@@ -948,7 +983,7 @@ internal static class IrSqlCompiler
         var parts = new string[parameters.Length];
         for (var i = 0; i < parts.Length; i++)
         {
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[i + 1], out parts[i]))
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[i + 1], out parts[i]))
                 return false;
         }
         sql = $"{method.Name}({string.Join(", ", parts)})";
@@ -956,14 +991,17 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedPostgresJsonPathTz(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int documentIndex, int pathIndex, int variablesIndex, int silentIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int documentIndex, int pathIndex, int variablesIndex, int silentIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonSqlTranslator.RequireJsonSupport(visitor, method.Name);
-        if (method.GetParameters().Length != 4
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, documentIndex, out var document)
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, pathIndex, out var path)
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, variablesIndex, out var variables))
+        if (method.GetParameters().Length != 4)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, documentIndex, out var document)
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, pathIndex, out var path)
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, variablesIndex, out var variables))
             return false;
         var silentOperandIndex = silentIndex;
         var silentOperand = operations[silentIndex];
@@ -977,24 +1015,26 @@ internal static class IrSqlCompiler
             && childType == typeof(bool)
             && operations[silentChild].Operand is { Kind: IrOperandKind.Literal, LiteralValue: bool })
             silentOperandIndex = silentChild;
-        if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, silentOperandIndex, out var silent))
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, silentOperandIndex, out var silent))
             return false;
         sql = $"{method.Name}({visitor.Kw("cast(")}{document}{visitor.Kw(" as jsonb), cast(")}{path}{visitor.Kw(" as jsonpath), cast(")}{variables}{visitor.Kw(" as jsonb), ")}{silent})";
         return true;
     }
 
     private static bool TryRenderDecodedSqlServerTextJson(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         TextJsonSqlTranslator.RequireSupport(visitor);
         var parameters = method.GetParameters();
         if (parameters.Length == 0 || callOperands.Length != parameters.Length + 1)
             return false;
+        if (validateOnly)
+            return true;
         var rendered = new string[parameters.Length];
         for (var i = 0; i < rendered.Length; i++)
         {
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
                 return false;
         }
         sql = method.Name == nameof(SqlServerFunctions.isjson)
@@ -1004,7 +1044,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedSqlServerXml(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         var name = method.Name switch
@@ -1023,7 +1063,14 @@ internal static class IrSqlCompiler
         var expected = name == "value" ? 3 : 2;
         if (method.GetParameters().Length != expected || callOperands.Length != expected + 1)
             throw new NotSupportedException($"The {name} XML data-type method requires {expected} arguments.");
-        if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[1], out var operand))
+        if (validateOnly)
+        {
+            for (var i = 1; i < expected; i++)
+                if (operations[callOperands[i + 1]].Operand is not { Kind: IrOperandKind.Literal, LiteralValue: string })
+                    throw new NotSupportedException($"The {name} XML data-type method requires constant string arguments (T-SQL accepts only literals).");
+            return true;
+        }
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[1], out var operand))
             return false;
         var rendered = new string[expected - 1];
         for (var i = 1; i < expected; i++)
@@ -1041,7 +1088,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedPostgresJsonAccess(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int documentIndex, int keyIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int documentIndex, int keyIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonSqlTranslator.RequireJsonSupport(visitor);
@@ -1059,6 +1106,21 @@ internal static class IrSqlCompiler
             or nameof(PostgresFunctions.json_get_path_text);
         var isInteger = !isPath && operations[keyIndex].ResultType == typeof(int);
         var castType = isPath ? "text[]" : isInteger ? "integer" : "text";
+        if (validateOnly)
+        {
+            using var validation = visitor.Clone();
+            var before = validation.Params.Count;
+            try
+            {
+                return TryRenderDecodedPostgresJsonAccess(validation, analysis, operations, method,
+                    documentIndex, keyIndex, out sql, validateOnly: false);
+            }
+            finally
+            {
+                if (validation.Params.Count > before)
+                    validation.Params.RemoveRange(before, validation.Params.Count - before);
+            }
+        }
         if (!TryRenderDecodedPostgresJsonAccessDocument(visitor, analysis, operations, documentIndex, out var document)
             || !TryRenderDecodedPostgresJsonAccessKey(visitor, analysis, operations, keyIndex, isPath, isInteger, out var key))
             return false;
@@ -1093,7 +1155,7 @@ internal static class IrSqlCompiler
         }
         if (documentOperation.Operand.Kind == IrOperandKind.Column)
             return TryRenderPureOperand(visitor, operations, documentOperation, out document);
-        if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, effectiveIndex, out var rendered))
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, effectiveIndex, out var rendered))
             return false;
         var rawClientValue = documentOperation.Operand.Kind is IrOperandKind.CaptureSlot or IrOperandKind.PositionalParameter
             || documentOperation.NodeType == ExpressionType.NewArrayInit;
@@ -1120,7 +1182,7 @@ internal static class IrSqlCompiler
                 }
                 return TryRenderDecodedScalarCaptureParameter(visitor, analysis, operations, keyIndex, out key)
                     || TryRenderPureOperand(visitor, operations, keyOperation, out key)
-                    || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, keyIndex, out key);
+                    || TryRenderDecodedStringConstructorCount(visitor, analysis, operations, keyIndex, out key);
             }
             if (keyOperation.NodeType == ExpressionType.Constant
                 && keyOperation.Operand is { Kind: IrOperandKind.Literal, LiteralValue: var literal }
@@ -1133,7 +1195,7 @@ internal static class IrSqlCompiler
             }
             return TryRenderDecodedScalarCaptureParameter(visitor, analysis, operations, keyIndex, out key)
                 || TryRenderPureOperand(visitor, operations, keyOperation, out key)
-                || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, keyIndex, out key);
+                || TryRenderDecodedStringConstructorCount(visitor, analysis, operations, keyIndex, out key);
         }
         if (keyOperation.NodeType == ExpressionType.NewArrayInit && keyOperation.ArrayElements is { Length: > 0 } elements)
         {
@@ -1173,6 +1235,46 @@ internal static class IrSqlCompiler
         return true;
     }
 
+    // A static field or property operand follows the legacy member translator: the member value is
+    // evaluated once at emission and bound as a parameter named after the member. The validation pass
+    // returns success without running the getter, so no user code runs there; every supported static
+    // member remains renderable in the emission pass.
+    private static bool TryRenderDecodedStaticMember(BaseExpressionVisitor visitor, IrOperation operation,
+        out string sql, bool emit = true)
+    {
+        sql = "";
+        if (operation.NodeType != ExpressionType.MemberAccess
+            || operation.Operand is not { Kind: IrOperandKind.StaticMember, Member: { } member }
+            || member is not (FieldInfo or PropertyInfo)
+            || (member is PropertyInfo property && IsScalarMember(property) && property.GetMethod?.IsStatic == true))
+            return false;
+        if (!emit)
+            return true;
+        if (member.DeclaringType == typeof(string) && member.Name == nameof(string.Empty))
+        {
+            sql = visitor.Dialect.EmptyString;
+            return true;
+        }
+        Expression source;
+        try
+        {
+            source = member is FieldInfo field
+                ? Expression.Field(null, field)
+                : Expression.Property(null, (PropertyInfo)member);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        using var target = visitor.Clone();
+        var value = ValueExpressionAccessor.Evaluate(source, target.QueryProvider, target.Logger);
+        var name = target.Options.ParameterNamePrefix + member.Name;
+        var captured = target.TryAddCapturedParameter(name, value, source);
+        target.EmitParameter(captured);
+        sql = target.ToString();
+        return true;
+    }
+
     private static bool TryRenderDecodedScalarCaptureParameter(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, int operandIndex, out string sql, ParameterTypeInfo? typeInfo = null)
     {
@@ -1195,7 +1297,7 @@ internal static class IrSqlCompiler
     {
         sql = "";
         JsonSqlTranslator.RequireJsonSupport(visitor, method.Name);
-        if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, documentIndex, out var document)
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, documentIndex, out var document)
             || !TryRenderDecodedArrayParameter(visitor, analysis, operations, pathIndex, out var path))
             return false;
         var documentType = method.Name.StartsWith("jsonb_", StringComparison.Ordinal) ? "jsonb" : "json";
@@ -1204,7 +1306,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedStringJoin(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, IrOperation call, out string sql)
+        IrOperation[] operations, IrOperation call, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (call.Symbol is not MethodInfo { DeclaringType: var owner, Name: nameof(string.Join), IsStatic: true } method
@@ -1220,8 +1322,14 @@ internal static class IrSqlCompiler
                 && !ReferencesDecodedLambdaParameter(operations, arrayIndex))
             || !visitor.Dialect.SupportsArrays)
             return false;
+        if (validateOnly)
+        {
+            return TryReadDecodedSplitShape(operations, arrayIndex,
+                    out _, out var separatorSplitIndex, out var separatorIsChar)
+                && (!separatorIsChar || TryReadDecodedSplitSeparatorText(operations[separatorSplitIndex], out _));
+        }
         if (!TryRenderDecodedPostgresSplitArrayOperand(visitor, analysis, operations, arrayIndex, out var array)
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, separatorIndex, out var separator))
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, separatorIndex, out var separator))
             return false;
         sql = $"array_to_string({array}, {separator})";
         return true;
@@ -1323,7 +1431,7 @@ internal static class IrSqlCompiler
         if (!visitor.Dialect.SupportsArrays
             || !TryReadDecodedSplitShape(operations, operandIndex,
                 out var receiverIndex, out var separatorIndex, out var separatorIsChar)
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, receiverIndex, out var value))
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, receiverIndex, out var value))
             return false;
         string separator;
         if (separatorIsChar)
@@ -1332,7 +1440,7 @@ internal static class IrSqlCompiler
                 return false;
             separator = visitor.RenderStringLiteral(separatorText);
         }
-        else if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, separatorIndex, out separator))
+        else if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, separatorIndex, out separator))
             return false;
         sql = $"string_to_array({value}, {separator})";
         return true;
@@ -1347,7 +1455,7 @@ internal static class IrSqlCompiler
                 out var receiverIndex, out var separatorIndex, out _)
             || !TryReadDecodedSplitSeparatorText(operations[separatorIndex], out var separator)
             || separator.Length != 1
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, receiverIndex, out var value))
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, receiverIndex, out var value))
             return false;
         sql = stringSplit.Render(visitor.RenderStringLiteral(separator), value);
         return true;
@@ -1447,16 +1555,19 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedPostgresJsonbSetInsert(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonSqlTranslator.RequireJsonSupport(visitor);
         var parameters = method.GetParameters();
-        if (parameters.Length is not (3 or 4) || callOperands.Length != parameters.Length + 1
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[1], out var document)
+        if (parameters.Length is not (3 or 4) || callOperands.Length != parameters.Length + 1)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[1], out var document)
             || !TryRenderDecodedArrayParameter(visitor, analysis, operations, callOperands[2], out var path))
             return false;
-        if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[3], out var value))
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[3], out var value))
             return false;
         if (parameters.Length == 3)
         {
@@ -1478,7 +1589,7 @@ internal static class IrSqlCompiler
             flagIndex = flagChild;
             flag = operations[flagChild];
         }
-        if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, flagIndex, out var flagSql))
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, flagIndex, out var flagSql))
             return false;
         sql = $"{method.Name}({document}, {path}, {value}, {flagSql})";
         return true;
@@ -1486,15 +1597,18 @@ internal static class IrSqlCompiler
 
     private static bool TryRenderDecodedPostgresJsonbSetLax(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, MethodInfo method, int documentIndex, int pathIndex, int valueIndex, int createIndex,
-        int treatmentIndex, out string sql)
+        int treatmentIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonSqlTranslator.RequireJsonSupport(visitor, method.Name);
-        if (method.GetParameters().Length != 5
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, documentIndex, out var document)
+        if (method.GetParameters().Length != 5)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, documentIndex, out var document)
             || !TryRenderDecodedArrayParameter(visitor, analysis, operations, pathIndex, out var path))
             return false;
-        if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, valueIndex, out var value))
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, valueIndex, out var value))
             return false;
         var createFlagIndex = createIndex;
         var createFlag = operations[createIndex];
@@ -1511,8 +1625,8 @@ internal static class IrSqlCompiler
             createFlagIndex = createChild;
             createFlag = operations[createChild];
         }
-        if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, createFlagIndex, out var create)
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, treatmentIndex, out var treatment))
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, createFlagIndex, out var create)
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, treatmentIndex, out var treatment))
             return false;
         sql = string.Concat(
             "jsonb_set_lax(", visitor.Kw("cast("), document, visitor.Kw(" as jsonb), cast("),
@@ -1522,20 +1636,23 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedClickHouseJsonExtractPlain(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int leftIndex, int rightIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int leftIndex, int rightIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonExtractSqlTranslator.RequireSupport(visitor);
-        if (method.GetParameters().Length != 2
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, leftIndex, out var left)
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, rightIndex, out var right))
+        if (method.GetParameters().Length != 2)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, leftIndex, out var left)
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, rightIndex, out var right))
             return false;
         sql = visitor.Dialect.MakeJsonExtract(method.Name, [left, right]);
         return true;
     }
 
     private static bool TryRenderDecodedClickHouseJsonExtractArgs(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonExtractSqlTranslator.RequireSupport(visitor);
@@ -1548,10 +1665,12 @@ internal static class IrSqlCompiler
         if (valueType is not null && Nullable.GetUnderlyingType(valueType) is not null)
             throw new NotSupportedException(
                 "The JSONExtractKeysAndValues value type must be a non-nullable ClickHouse type.");
+        if (validateOnly)
+            return true;
         var rendered = new string[parameters.Length + (valueType is null ? 0 : 1)];
         for (var i = 0; i < parameters.Length; i++)
         {
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
                 return false;
         }
         if (valueType is not null)
@@ -1561,54 +1680,65 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedClickHouseJsonExtractPath(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int leftIndex, int rightIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int leftIndex, int rightIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonExtractSqlTranslator.RequireSupport(visitor, jsonPath: true);
-        if (method.GetParameters().Length != 2
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, leftIndex, out var left)
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, rightIndex, out var right))
+        if (method.GetParameters().Length != 2)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, leftIndex, out var left)
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, rightIndex, out var right))
             return false;
         sql = visitor.Dialect.MakeJsonExtract(method.Name, [left, right]);
         return true;
     }
 
     private static bool TryRenderDecodedClickHouseJsonExtractCheck(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int argumentIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int argumentIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonExtractSqlTranslator.RequireSupport(visitor);
-        if (method.GetParameters().Length != 1
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, argumentIndex, out var value))
+        if (method.GetParameters().Length != 1)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, argumentIndex, out var value))
             return false;
         sql = visitor.Dialect.MakeJsonExtract(method.Name, [value]);
         return true;
     }
 
     private static bool TryRenderDecodedClickHouseNativeJson(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int argumentIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int argumentIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonExtractSqlTranslator.RequireSupport(visitor, nativeJson: true);
-        if (method.GetParameters().Length != 1
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, argumentIndex, out var value))
+        if (method.GetParameters().Length != 1)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, argumentIndex, out var value))
             return false;
         sql = visitor.Dialect.MakeJsonExtract(method.Name, [value]);
         return true;
     }
 
     private static bool TryRenderDecodedClickHouseDictionary(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         DictionarySqlTranslator.RequireSupport(visitor);
         var parameters = method.GetParameters();
         if (parameters.Length is < 2 or > 4 || callOperands.Length != parameters.Length + 1)
             return false;
+        if (validateOnly)
+            return true;
         var rendered = new string[parameters.Length];
         for (var i = 0; i < parameters.Length; i++)
         {
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
                 return false;
         }
         sql = visitor.Dialect.MakeDictionaryFunction(method.Name, rendered);
@@ -1616,18 +1746,20 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedClickHouseRegion(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         DictionarySqlTranslator.RequireSupport(visitor);
         var parameters = method.GetParameters();
         if (parameters.Length is < 1 or > 3 || callOperands.Length != parameters.Length + 1)
             return false;
+        if (validateOnly)
+            return true;
         var numericArguments = method.Name == nameof(ClickHouseFunctions.region_in) ? 2 : 1;
         var rendered = new string[parameters.Length];
         for (var i = 0; i < parameters.Length; i++)
         {
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[i + 1], out var argument))
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[i + 1], out var argument))
                 return false;
             rendered[i] = i < numericArguments ? $"toUInt32({argument})" : argument;
         }
@@ -1657,7 +1789,8 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedClickHouseArrayFunction(BaseExpressionVisitor visitor,
-        QueryAnalysis analysis, IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        QueryAnalysis analysis, IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql,
+        bool validateOnly = false, bool emit = true)
     {
         sql = "";
         var sqlName = method.Name switch
@@ -1736,17 +1869,32 @@ internal static class IrSqlCompiler
         if (optionalDelimiter && (suppliedArguments == 1
             || operations[callOperands[2]].Operand is { Kind: IrOperandKind.Literal, LiteralValue: null }))
             renderCount = 1;
+        if (validateOnly)
+        {
+            using var validation = visitor.Clone();
+            var before = validation.Params.Count;
+            try
+            {
+                return TryRenderDecodedClickHouseArrayFunction(validation, analysis, operations, method,
+                    callOperands, out sql, validateOnly: false, emit: false);
+            }
+            finally
+            {
+                if (validation.Params.Count > before)
+                    validation.Params.RemoveRange(before, validation.Params.Count - before);
+            }
+        }
         var rendered = new string[renderCount];
         for (var i = 0; i < renderCount; i++)
         {
             if (parameters[i].ParameterType.IsArray)
             {
-                if (!TryRenderDecodedClickHouseArrayArgument(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
+                if (!TryRenderDecodedClickHouseArrayArgument(visitor, analysis, operations, callOperands[i + 1], out rendered[i], emit))
                     return false;
             }
             else
             {
-                if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[i + 1], out rendered[i], emit))
                     return false;
             }
         }
@@ -1782,7 +1930,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedClickHouseArrayArgument(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, int operandIndex, out string sql)
+        IrOperation[] operations, int operandIndex, out string sql, bool emit = true)
     {
         if (TryRenderDecodedArrayParameter(visitor, analysis, operations, operandIndex, out sql))
             return true;
@@ -1808,7 +1956,8 @@ internal static class IrSqlCompiler
             if (IsDecodedClickHouseHigherOrderArrayMethod(nestedMethod))
                 return TryRenderDecodedClickHouseHigherOrderArray(visitor, analysis, operations, nestedMethod,
                     nestedOperands, out sql);
-            return TryRenderDecodedClickHouseArrayFunction(visitor, analysis, operations, nestedMethod, nestedOperands, out sql);
+            return TryRenderDecodedClickHouseArrayFunction(visitor, analysis, operations, nestedMethod, nestedOperands,
+                out sql, emit: emit);
         }
         sql = "";
         return false;
@@ -1829,7 +1978,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedPostgresArrayElement(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (!visitor.Dialect.SupportsArrays)
@@ -1851,13 +2000,16 @@ internal static class IrSqlCompiler
         if (arrayType == typeof(byte[]) || RangeTypeFacts.IsRangeArray(arrayType)
             || (arrayType.GetElementType() is { IsArray: true } element && element != typeof(byte[])))
             throw new NotSupportedException("array_element requires a PostgreSQL array, not bytea, multirange, or a jagged array.");
-        if (!parameters[arrayParameterIndex].ParameterType.IsArray
-            || !TryRenderDecodedArrayParameter(visitor, analysis, operations, callOperands[1], out var array))
+        if (!parameters[arrayParameterIndex].ParameterType.IsArray)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedArrayParameter(visitor, analysis, operations, callOperands[1], out var array))
             return false;
         var indices = new string[parameters.Length - arrayParameterIndex - 1];
         for (var i = arrayParameterIndex + 1; i < parameters.Length; i++)
         {
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[i + operandShift], out var index))
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[i + operandShift], out var index))
                 return false;
             indices[i - arrayParameterIndex - 1] = index;
         }
@@ -1986,13 +2138,20 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedPostgresArrayFunction(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         ArraySqlTranslator.RequireArraySupport(visitor);
         var parameters = method.GetParameters();
         if (parameters.Length is < 1 or > 3 || callOperands.Length != parameters.Length + 1)
             return false;
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            if (parameters[i].ParameterType.IsArray && !IsDecodedArrayOperand(operations, callOperands[i + 1]))
+                return false;
+        }
+        if (validateOnly)
+            return true;
         var rendered = new string[parameters.Length];
         for (var i = 0; i < parameters.Length; i++)
         {
@@ -2003,7 +2162,7 @@ internal static class IrSqlCompiler
             }
             else
             {
-                if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
                     return false;
             }
         }
@@ -2012,12 +2171,15 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedPostgresArrayToJson(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int arrayIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int arrayIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonSqlTranslator.RequireJsonSupport(visitor);
-        if (method.GetParameters().Length != 1
-            || !TryRenderDecodedArrayParameter(visitor, analysis, operations, arrayIndex, out var array))
+        if (method.GetParameters().Length != 1)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedArrayParameter(visitor, analysis, operations, arrayIndex, out var array))
             return false;
         sql = $"{method.Name}({array})";
         return true;
@@ -2035,7 +2197,7 @@ internal static class IrSqlCompiler
             _ => null,
         };
         if (operatorSql is null || method.GetParameters().Length != 2
-            || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, documentIndex, out var document)
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, documentIndex, out var document)
             || !TryRenderDecodedArrayParameter(visitor, analysis, operations, pathIndex, out var path))
             return false;
         sql = $"({document} {operatorSql} {path})";
@@ -2043,7 +2205,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedPostgresJsonArrayBuilder(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int arrayIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int arrayIndex, out string sql, bool validateOnly = false)
     {
         sql = "";
         JsonSqlTranslator.RequireJsonSupport(visitor);
@@ -2052,6 +2214,8 @@ internal static class IrSqlCompiler
         var array = operations[arrayIndex];
         if (array.NodeType != ExpressionType.NewArrayInit || array.ArrayElements is not { } elements)
             return false;
+        if (validateOnly)
+            return true;
         var parts = new string[elements.Length];
         for (var i = 0; i < elements.Length; i++)
         {
@@ -2061,7 +2225,7 @@ internal static class IrSqlCompiler
                 && value.ResultType == typeof(object) && value.OperatorMethod is null
                 && value.ChildIndex is int unboxed)
                 valueIndex = unboxed;
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, valueIndex, out parts[i]))
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, valueIndex, out parts[i]))
                 return false;
         }
         sql = method.Name == nameof(PostgresFunctions.jsonb_array)
@@ -2408,11 +2572,10 @@ internal static class IrSqlCompiler
 
     private static bool TryRenderDecodedDateBuiltinOperand(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, int operandIndex, out string sql)
-        => TryRenderDecodedAggregateOperand(visitor, analysis, operations, operandIndex, out sql)
-            || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+        => TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
 
     private static bool TryRenderDecodedDatePartBuiltin(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (callOperands.Length != 3)
@@ -2428,6 +2591,8 @@ internal static class IrSqlCompiler
             throw new NotSupportedException("'epoch' is a numeric date part; use date_part.");
         if (!visitor.Dialect.SupportsDatePart(part))
             throw new NotSupportedException($"'{part}' is not a supported date part for this provider.");
+        if (validateOnly)
+            return true;
         if (!TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[2], out var value))
             return false;
         sql = visitor.Dialect.MakeDatePart(part, value);
@@ -2435,11 +2600,14 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedFullTextBuiltin(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
-        if (callOperands.Length != 3
-            || !TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[1], out var column)
+        if (callOperands.Length != 3)
+            return false;
+        if (validateOnly)
+            return true;
+        if (!TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[1], out var column)
             || !TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[2], out var search))
             return false;
         sql = visitor.Dialect.MakeBooleanPredicate(
@@ -2595,7 +2763,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedDateBuiltin(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (method.Name == nameof(CommonFunctions.date_trunc))
@@ -2607,6 +2775,8 @@ internal static class IrSqlCompiler
             field = field.ToLowerInvariant();
             if (!visitor.Dialect.SupportsDateTruncField(field))
                 throw new NotSupportedException($"'{field}' is not a supported date_trunc field for this provider.");
+            if (validateOnly)
+                return true;
             if (!TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[2], out var value))
                 return false;
             sql = visitor.Dialect.MakeDateTrunc(field, value);
@@ -2621,6 +2791,8 @@ internal static class IrSqlCompiler
             field = field.ToLowerInvariant();
             if (!visitor.Dialect.SupportsDateAddField(field))
                 throw new NotSupportedException($"'{field}' is not a supported date_add field for this provider.");
+            if (validateOnly)
+                return true;
             if (!TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[2], out var amount)
                 || !TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[3], out var value))
                 return false;
@@ -2636,6 +2808,8 @@ internal static class IrSqlCompiler
             field = field.ToLowerInvariant();
             if (!visitor.Dialect.SupportsDateDiffField(field))
                 throw new NotSupportedException($"'{field}' is not a supported date_diff field for this provider.");
+            if (validateOnly)
+                return true;
             if (!TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[2], out var start)
                 || !TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[3], out var end))
                 return false;
@@ -2646,16 +2820,22 @@ internal static class IrSqlCompiler
         }
         if (method.Name == nameof(CommonFunctions.end_of_month))
         {
-            if (callOperands.Length != 2
-                || !TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[1], out var value))
+            if (callOperands.Length != 2)
+                return false;
+            if (validateOnly)
+                return true;
+            if (!TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[1], out var value))
                 return false;
             sql = visitor.Dialect.MakeEndOfMonth(value);
             return true;
         }
         if (method.Name == nameof(CommonFunctions.date_from_parts))
         {
-            if (callOperands.Length != 4
-                || !TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[1], out var year)
+            if (callOperands.Length != 4)
+                return false;
+            if (validateOnly)
+                return true;
+            if (!TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[1], out var year)
                 || !TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[2], out var month)
                 || !TryRenderDecodedDateBuiltinOperand(visitor, analysis, operations, callOperands[3], out var day))
                 return false;
@@ -2671,8 +2851,7 @@ internal static class IrSqlCompiler
         sql = "";
         var parameters = method.GetParameters();
         if (parameters.Length != 1 || callOperands.Length != 2
-            || !(TryRenderDecodedAggregateOperand(visitor, analysis, operations, callOperands[1], out var operand)
-                || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[1], out operand)))
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[1], out var operand))
             return false;
         sql = method.Name switch
         {
@@ -2691,17 +2870,19 @@ internal static class IrSqlCompiler
 
     private static bool TryRenderDecodedConditionalBuiltinOperand(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, int operandIndex, out string sql)
-        => TryRenderDecodedAggregateOperand(visitor, analysis, operations, operandIndex, out sql)
-            || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+        => TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
 
     private static bool TryRenderDecodedConditionalBuiltin(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (method.Name == nameof(CommonFunctions.nullif))
         {
-            if (callOperands.Length != 3
-                || !TryRenderDecodedConditionalBuiltinOperand(visitor, analysis, operations, callOperands[1], out var value)
+            if (callOperands.Length != 3)
+                return false;
+            if (validateOnly)
+                return true;
+            if (!TryRenderDecodedConditionalBuiltinOperand(visitor, analysis, operations, callOperands[1], out var value)
                 || !TryRenderDecodedConditionalBuiltinOperand(visitor, analysis, operations, callOperands[2], out var other))
                 return false;
             sql = visitor.Dialect.MakeNullIf(value, other);
@@ -2709,8 +2890,11 @@ internal static class IrSqlCompiler
         }
         if (method.Name == nameof(CommonFunctions.iif))
         {
-            if (visitor.Dialect.Iif is not { } iif || callOperands.Length != 4
-                || !TryRenderDecodedConditionalBuiltinOperand(visitor, analysis, operations, callOperands[1], out var condition)
+            if (visitor.Dialect.Iif is not { } iif || callOperands.Length != 4)
+                return false;
+            if (validateOnly)
+                return true;
+            if (!TryRenderDecodedConditionalBuiltinOperand(visitor, analysis, operations, callOperands[1], out var condition)
                 || !TryRenderDecodedConditionalBuiltinOperand(visitor, analysis, operations, callOperands[2], out var whenTrue)
                 || !TryRenderDecodedConditionalBuiltinOperand(visitor, analysis, operations, callOperands[3], out var whenFalse))
                 return false;
@@ -2722,12 +2906,15 @@ internal static class IrSqlCompiler
             if (callOperands.Length != 2)
                 return false;
             var valuesOperation = operations[callOperands[1]];
+            if (valuesOperation.NodeType == ExpressionType.NewArrayInit
+                && valuesOperation.ArrayElements is { Length: 0 })
+                throw new NotSupportedException("greatest/least requires at least one argument.");
+            if (validateOnly)
+                return true;
             string[] rendered;
             if (valuesOperation.NodeType == ExpressionType.NewArrayInit
                 && valuesOperation.ArrayElements is { } elements)
             {
-                if (elements.Length == 0)
-                    throw new NotSupportedException("greatest/least requires at least one argument.");
                 rendered = new string[elements.Length];
                 for (var i = 0; i < elements.Length; i++)
                     if (!TryRenderDecodedConditionalBuiltinOperand(visitor, analysis, operations, elements[i], out rendered[i]))
@@ -2746,7 +2933,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedSqliteNativeScalar(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (visitor.Dialect.SqliteFunctions is not { } sqliteFunctions)
@@ -2756,7 +2943,7 @@ internal static class IrSqlCompiler
             or nameof(SqliteFunctions.Rank) or nameof(SqliteFunctions.RowId)
             or nameof(SqliteFunctions.FTS3Offsets) or nameof(SqliteFunctions.FTS3MatchInfo)
             or nameof(SqliteFunctions.FTS3Snippet))
-            return TryRenderDecodedSqliteFtsScalar(visitor, analysis, operations, method, callOperands, out sql);
+            return TryRenderDecodedSqliteFtsScalar(visitor, analysis, operations, method, callOperands, out sql, validateOnly);
         if (method.Name is nameof(SqliteFunctions.printf) or nameof(SqliteFunctions.format)
             or nameof(SqliteFunctions.@char)
             or nameof(SqliteFunctions.json_array) or nameof(SqliteFunctions.json_object)
@@ -2770,21 +2957,21 @@ internal static class IrSqlCompiler
                 ? 0 : 1;
             if (callOperands.Length != leading + 2)
                 return false;
-            var renderedValues = new List<string>();
-            for (var i = 0; i < leading; i++)
-            {
-                if (!TryRenderDecodedAggregateOperand(visitor, analysis, operations, callOperands[i + 1], out var fixedValue)
-                    && !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[i + 1], out fixedValue))
-                    return false;
-                renderedValues.Add(fixedValue);
-            }
             var variadic = operations[callOperands[leading + 1]];
             if (variadic.NodeType != ExpressionType.NewArrayInit || variadic.ArrayElements is not { } elements)
                 return false;
+            if (validateOnly)
+                return true;
+            var renderedValues = new List<string>();
+            for (var i = 0; i < leading; i++)
+            {
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[i + 1], out var fixedValue))
+                    return false;
+                renderedValues.Add(fixedValue);
+            }
             for (var i = 0; i < elements.Length; i++)
             {
-                if (!TryRenderDecodedAggregateOperand(visitor, analysis, operations, elements[i], out var elementValue)
-                    && !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, elements[i], out elementValue))
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, elements[i], out var elementValue))
                     return false;
                 renderedValues.Add(elementValue);
             }
@@ -2792,17 +2979,20 @@ internal static class IrSqlCompiler
             return true;
         }
         var parameters = method.GetParameters();
+        if (callOperands.Length != parameters.Length + 1)
+            return false;
+        if (validateOnly)
+            return true;
         var rendered = new string[parameters.Length];
         for (var i = 0; i < parameters.Length; i++)
-            if (!TryRenderDecodedAggregateOperand(visitor, analysis, operations, callOperands[i + 1], out rendered[i])
-                && !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[i + 1], out rendered[i]))
                 return false;
         sql = sqliteFunctions.Render(method.Name, rendered);
         return true;
     }
 
     private static bool TryRenderDecodedSqliteFtsScalar(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (visitor.Dialect.SqliteFunctions is not { } sqliteFunctions || callOperands.Length < 2)
@@ -2827,15 +3017,22 @@ internal static class IrSqlCompiler
             if (!TryReadDecodedFtsString(operations, callOperands[1], out var token) || token.Length == 0)
                 throw new NotSupportedException(
                     $"The first argument of the SQLite function '{name}' must be a constant non-empty table/alias token; a computed value is not accepted.");
-            rendered.Add(visitor.Dialect.QuoteIdentifier(token));
+            if (!validateOnly)
+                rendered.Add(visitor.Dialect.QuoteIdentifier(token));
             firstHandled = true;
         }
         else if (name == nameof(SqliteFunctions.Match))
         {
             if (TryReadDecodedFtsString(operations, callOperands[1], out var token) && token.Length > 0)
-                rendered.Add(visitor.Dialect.QuoteIdentifier(token));
+            {
+                if (!validateOnly)
+                    rendered.Add(visitor.Dialect.QuoteIdentifier(token));
+            }
             else if (TryRenderDecodedFtsMappedColumn(visitor, analysis, operations, callOperands[1], out var column))
-                rendered.Add(column);
+            {
+                if (!validateOnly)
+                    rendered.Add(column);
+            }
             else
                 throw new NotSupportedException(
                     $"The first argument of the SQLite function '{name}' must be a mapped column or a constant non-empty table/alias token; a computed value is not accepted.");
@@ -2851,10 +3048,11 @@ internal static class IrSqlCompiler
                 var weights = operations[callOperands[2]];
                 if (weights.NodeType != ExpressionType.NewArrayInit || weights.ArrayElements is not { } elements)
                     return false;
+                if (validateOnly)
+                    return true;
                 for (var i = 0; i < elements.Length; i++)
                 {
-                    if (!TryRenderDecodedAggregateOperand(visitor, analysis, operations, elements[i], out var weight)
-                        && !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, elements[i], out weight))
+                    if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, elements[i], out var weight))
                         return false;
                     rendered.Add(weight);
                 }
@@ -2864,6 +3062,8 @@ internal static class IrSqlCompiler
         }
         else
         {
+            if (validateOnly)
+                return true;
             for (var p = firstHandled ? 1 : 0; p < parameters.Length; p++)
             {
                 var argumentIndex = callOperands[p + 1];
@@ -2872,8 +3072,7 @@ internal static class IrSqlCompiler
                     rendered.Add(visitor.EmitStableStringParameter(constant)!);
                     continue;
                 }
-                if (!TryRenderDecodedAggregateOperand(visitor, analysis, operations, argumentIndex, out var argument)
-                    && !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, argumentIndex, out argument))
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, argumentIndex, out var argument))
                     return false;
                 rendered.Add(argument);
             }
@@ -2913,13 +3112,17 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedMySqlNativeScalar(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (visitor.Dialect.MySqlFunctions is not { } mySqlFunctions)
             return false;
         var name = method.Name;
         var parameters = method.GetParameters();
+        if (callOperands.Length != parameters.Length + 1)
+            return false;
+        if (validateOnly)
+            return true;
         if (name is nameof(MySqlFunctions.json_array) or nameof(MySqlFunctions.json_object)
             or nameof(MySqlFunctions.json_merge) or nameof(MySqlFunctions.json_contains_path)
             or nameof(MySqlFunctions.json_search) or nameof(MySqlFunctions.member_of)
@@ -3193,8 +3396,7 @@ internal static class IrSqlCompiler
                 return false;
             return true;
         }
-        return TryRenderDecodedAggregateOperand(visitor, analysis, operations, operandIndex, out sql)
-            || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+        return TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
     }
 
     private static bool TryRenderDecodedMySqlJsonGrammarScalar(BaseExpressionVisitor visitor, QueryAnalysis analysis,
@@ -3503,8 +3705,7 @@ internal static class IrSqlCompiler
 
     private static bool TryRenderDecodedSqlServerScalarOperand(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, int operandIndex, out string sql)
-        => TryRenderDecodedAggregateOperand(visitor, analysis, operations, operandIndex, out sql)
-            || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+        => TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
 
     private static bool TryRenderDecodedSqlServerScalar(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
@@ -3700,8 +3901,7 @@ internal static class IrSqlCompiler
 
     private static bool TryRenderDecodedChooseOperand(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, int operandIndex, out string sql)
-        => TryRenderDecodedAggregateOperand(visitor, analysis, operations, operandIndex, out sql)
-            || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+        => TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
 
     private static bool TryRenderDecodedChoose(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, int[] callOperands, out string sql)
@@ -3732,11 +3932,10 @@ internal static class IrSqlCompiler
 
     private static bool TryRenderDecodedMultiIfOperand(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, int operandIndex, out string sql)
-        => TryRenderDecodedAggregateOperand(visitor, analysis, operations, operandIndex, out sql)
-            || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+        => TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
 
     private static bool TryRenderDecodedMultiIf(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (visitor.Dialect.MultiIf is not { } multiIf || callOperands.Length != 2)
@@ -3775,6 +3974,8 @@ internal static class IrSqlCompiler
             throw new NotSupportedException("multiIf requires a final otherwise(...) branch.");
         if (branches.Count < 2)
             throw new NotSupportedException("multiIf requires at least one when(...) branch.");
+        if (validateOnly)
+            return true;
         var rendered = new List<string>(branches.Count * 2);
         for (var i = 0; i < branches.Count; i++)
         {
@@ -3886,13 +4087,25 @@ internal static class IrSqlCompiler
 
     private static bool TryRenderDecodedProviderScalarOperand(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, int operandIndex, out string sql)
-        => TryRenderDecodedScalarOperand(visitor, analysis, operations, operandIndex, out sql)
-            || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+        => TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql)
+            || TryRenderDecodedScalarOperand(visitor, analysis, operations, operandIndex, out sql);
 
     private static bool TryRenderDecodedProviderScalarCall(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql,
+        bool validateOnly = false, bool requireBatchedScalarCatalog = false)
     {
         sql = "";
+        if (SessionInfoFunctionTranslator.TryRender(visitor, method, out sql))
+            return true;
+        if (UuidFunctionTranslator.TryRender(visitor, method, out sql))
+            return true;
+        if (TryRenderDecodedPostgresRangeCall(visitor, analysis, operations, method, callOperands, out sql, validateOnly))
+            return true;
+        if (TryRenderDecodedPostgresOrderedSetAggregate(visitor, analysis, operations, method, callOperands,
+                out sql, validateOnly))
+            return true;
+        if (TryRenderDecodedPostgresVectorCall(visitor, analysis, operations, method, callOperands, out sql, validateOnly))
+            return true;
         var declaring = method.DeclaringType;
         var directExtended = declaring == typeof(PostgresFunctions)
             && method.Name is nameof(PostgresFunctions.split_part)
@@ -4733,6 +4946,29 @@ internal static class IrSqlCompiler
                 or nameof(PostgresFunctions.json_objectagg_unique)
                 or nameof(PostgresFunctions.jsonb_objectagg)
                 or nameof(PostgresFunctions.grouping);
+        var postgresScalarBatch = directExtended || directMath || directKeyword || directTextSearch
+            || directSetseed || directPostgresHelper || directVariadic || directCrypto
+            || directCrcBigint || directPostgresVersionedScalar || directErrorOnNull || directTid;
+        var commonAggregateBatch = directConcatWs || directAggregate || directCommonVariabilityAggregate
+            || directCommonAverageSumAggregate || directCommonCountAggregate || directCommonMinMaxAggregate
+            || directStringAgg || directArrayAgg || directDatePart || directFullText
+            || directDateBuiltin || directConditional;
+        var mysqlScalarBatch = directMySqlScalar;
+        var sqliteScalarBatch = directSqliteScalar;
+        var sqlServerScalarBatch = directSqlServerStringScalar || directSqlServerAggregate;
+        var builtinBatch = crossProvider || directChoose || directClickHouseMultiIf || directPortableBinary;
+        var clickHouseScalarBatch = visitor.Dialect.SupportsHigherOrderArrayFunctions
+            && (directClickHouseDateConversion || directClickHouseBit || directClickHouseUrlIp
+                || directClickHouseHash || directClickHouseNumeric || directClickHouseRounding
+                || directClickHouseDateTime || directClickHouseEncoding || directClickHouseUuid
+                || directClickHouseString || directClickHouseStringExtra || directClickHouseReinterpret
+                || directClickHouseConversion || directClickHouseBitmapMap || directClickHouseArraySet
+                || directClickHouseTuple || directClickHouseMap || directClickHouseHigherOrderArray
+                || directClickHouseBranch || directClickHouseCatalogue || directClickHouseSequence
+                || directClickHouseAggregate);
+        if (requireBatchedScalarCatalog && !postgresScalarBatch && !commonAggregateBatch && !mysqlScalarBatch
+            && !clickHouseScalarBatch && !sqliteScalarBatch && !sqlServerScalarBatch && !builtinBatch)
+            return false;
         if (!directExtended && !directMath && !directKeyword && !directTextSearch && !directSetseed
             && !directPostgresHelper && !directVariadic && !directConcatWs && !directCrypto
             && !directCrcBigint && !directPostgresVersionedScalar && !directErrorOnNull && !directTid && !directAggregate
@@ -5162,6 +5398,157 @@ internal static class IrSqlCompiler
                 $"and '{method.ReturnType.Name}' is not a single-column CLR shape this provider can read back. Use a column " +
                 "whose CLR type is a primitive, string, date/time, decimal, Guid or byte array, or project the value " +
                 "with an explicit conversion.");
+
+        if (validateOnly)
+        {
+            if (postgresScalarBatch)
+            {
+                if (directMath && method.Name == nameof(PostgresFunctions.random) && parameters.Length == 2
+                    && visitor.Dialect is not SqlDialectBase { SupportsTemporalRandom: true })
+                    throw new NotSupportedException(
+                        "Temporal random(min, max) requires a PostgreSQL dialect configured for version 19 or later.");
+                if (directVariadic)
+                {
+                    var arrayOperation = operations[callOperands[parameters.Length]];
+                    if (arrayOperation.NodeType != ExpressionType.NewArrayInit || arrayOperation.ArrayElements is null)
+                        return false;
+                }
+                return true;
+            }
+            if (directConcatWs)
+            {
+                var arrayOperation = operations[callOperands[parameters.Length]];
+                return arrayOperation.NodeType == ExpressionType.NewArrayInit && arrayOperation.ArrayElements is not null;
+            }
+            if (directAggregate)
+                return true;
+            if (directCommonVariabilityAggregate)
+                return parameters.Length == 1;
+            if (directCommonAverageSumAggregate)
+            {
+                if (parameters.Length is not (1 or 2) || callOperands.Length != parameters.Length + 1)
+                    return false;
+                if (parameters.Length == 2)
+                {
+                    if (visitor.Dialect.AggregateFilterStyle == AggregateFilterStyle.None)
+                        throw new NotSupportedException("The FILTER clause is not supported by this provider.");
+                    if (!TryValidateDecodedFilterPredicate(visitor, analysis, operations, callOperands[2]))
+                        return false;
+                }
+                return true;
+            }
+            if (directCommonCountAggregate)
+            {
+                if (parameters.Length != 1)
+                    return false;
+                if (parameters[0].ParameterType == typeof(Expression<Func<bool>>))
+                {
+                    if (callOperands.Length != 2)
+                        return false;
+                    if (visitor.Dialect.AggregateFilterStyle == AggregateFilterStyle.None)
+                        throw new NotSupportedException("The FILTER clause is not supported by this provider.");
+                    return TryValidateDecodedFilterPredicate(visitor, analysis, operations, callOperands[1]);
+                }
+                var arrayOperation = operations[callOperands[1]];
+                return arrayOperation.NodeType == ExpressionType.NewArrayInit && arrayOperation.ArrayElements is not null;
+            }
+            if (directCommonMinMaxAggregate)
+            {
+                if (parameters.Length is not (1 or 2) || callOperands.Length != parameters.Length + 1)
+                    return false;
+                if (parameters.Length == 2)
+                {
+                    if (visitor.Dialect.AggregateFilterStyle == AggregateFilterStyle.None)
+                        throw new NotSupportedException("The FILTER clause is not supported by this provider.");
+                    if (!TryValidateDecodedFilterPredicate(visitor, analysis, operations, callOperands[2]))
+                        return false;
+                }
+                return true;
+            }
+            if (directStringAgg)
+            {
+                if (parameters.Length is not (2 or 3) || callOperands.Length != parameters.Length + 1)
+                    return false;
+                if (parameters.Length == 3
+                    && !TryValidateDecodedFilterPredicate(visitor, analysis, operations, callOperands[3]))
+                    return false;
+                if (ReferenceEquals(SqlStringLiteralPolicies.For(visitor.Dialect), SqlStringLiteralPolicy.MySql))
+                {
+                    var delimiterOperation = operations[callOperands[2]];
+                    var constantSeparator = delimiterOperation.NodeType == ExpressionType.Constant
+                        && delimiterOperation.Operand is { Kind: IrOperandKind.Literal, LiteralValue: string or char }
+                        ? delimiterOperation.Operand.LiteralValue switch
+                        {
+                            string value => value,
+                            char value => value.ToString(),
+                            _ => null,
+                        }
+                        : null;
+                    if (constantSeparator is null)
+                        throw new NotSupportedException(
+                            "The GROUP_CONCAT separator on MySQL/MariaDB requires a non-null constant string literal: " +
+                            "the SEPARATOR grammar accepts a text token, not a parameter or an expression.");
+                }
+                return true;
+            }
+            if (directArrayAgg)
+            {
+                if (parameters.Length is not (1 or 2) || callOperands.Length != parameters.Length + 1)
+                    return false;
+                return parameters.Length != 2
+                    || TryValidateDecodedFilterPredicate(visitor, analysis, operations, callOperands[2]);
+            }
+            if (directDatePart)
+                return TryRenderDecodedDatePartBuiltin(visitor, analysis, operations, method, callOperands,
+                    out sql, validateOnly: true);
+            if (directFullText)
+                return TryRenderDecodedFullTextBuiltin(visitor, analysis, operations, method, callOperands,
+                    out sql, validateOnly: true);
+            if (directDateBuiltin)
+                return TryRenderDecodedDateBuiltin(visitor, analysis, operations, method, callOperands,
+                    out sql, validateOnly: true);
+            if (directConditional)
+                return TryRenderDecodedConditionalBuiltin(visitor, analysis, operations, method, callOperands,
+                    out sql, validateOnly: true);
+            if (mysqlScalarBatch)
+                return true;
+            if (clickHouseScalarBatch)
+            {
+                if (directClickHouseHigherOrderArray)
+                    return TryRenderDecodedClickHouseHigherOrderArray(visitor, analysis, operations, method,
+                        callOperands, out sql, validateOnly: true);
+                return true;
+            }
+            if (sqliteScalarBatch)
+                return TryRenderDecodedSqliteNativeScalar(visitor, analysis, operations, method, callOperands,
+                    out sql, validateOnly: true);
+            if (sqlServerScalarBatch)
+            {
+                if (method.Name is nameof(SqlServerFunctions.left_shift) or nameof(SqlServerFunctions.right_shift)
+                    or nameof(SqlServerFunctions.bit_count) or nameof(SqlServerFunctions.get_bit)
+                    or nameof(SqlServerFunctions.set_bit))
+                {
+                    if (callOperands.Length < 2
+                        || operations[callOperands[1]].NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked)
+                        return false;
+                    var bitOperandType = Nullable.GetUnderlyingType(method.GetParameters()[0].ParameterType)
+                        ?? method.GetParameters()[0].ParameterType;
+                    if (bitOperandType != typeof(byte) && bitOperandType != typeof(short)
+                        && bitOperandType != typeof(int) && bitOperandType != typeof(long))
+                        throw new NotSupportedException(
+                            $"The bit-manipulation operand type '{bitOperandType.Name}' has no SQL Server equivalent.");
+                }
+                return true;
+            }
+            if (builtinBatch)
+            {
+                if (directClickHouseMultiIf)
+                    return TryRenderDecodedMultiIf(visitor, analysis, operations, method, callOperands,
+                        out sql, validateOnly: true);
+                return true;
+            }
+            return false;
+        }
 
         if (directSqlServerAggregate)
         {
@@ -6075,7 +6462,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedPostgresRangeCall(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (method.DeclaringType != typeof(PostgresFunctions) || method.IsStatic)
@@ -6133,6 +6520,8 @@ internal static class IrSqlCompiler
             || (sqlOperator is null && parameters.Length is < 1 or > 3)
             || callOperands.Length != parameters.Length + 1)
             return false;
+        if (validateOnly)
+            return true;
 
         var arguments = new string[parameters.Length];
         for (var i = 0; i < parameters.Length; i++)
@@ -6225,7 +6614,24 @@ internal static class IrSqlCompiler
                 && operation.CallOperands is { } nestedRangeOperands
                 && TryRenderDecodedPostgresRangeCall(visitor, analysis, operations, nestedRange, nestedRangeOperands, out sql))
                 return true;
+            if (operation.NodeType == ExpressionType.New
+                && operation.Symbol is ConstructorInfo rangeConstructor
+                && rangeConstructor.DeclaringType == operation.ResultType
+                && TryRenderDecodedPostgresRangeConstructorParameter(visitor, operations, operandIndex, out sql))
+                return true;
             return TryRenderPureOperand(visitor, operations, operation, out sql);
+        }
+        if (RangeTypeFacts.IsRangeArray(operation.ResultType))
+        {
+            if (operation.NodeType == ExpressionType.Call && operation.HasCallReceiver
+                && operation.Symbol is MethodInfo nestedArrayRange
+                && nestedArrayRange.DeclaringType == typeof(PostgresFunctions) && !nestedArrayRange.IsStatic
+                && operation.CallOperands is { } nestedArrayRangeOperands
+                && TryRenderDecodedPostgresRangeCall(visitor, analysis, operations, nestedArrayRange, nestedArrayRangeOperands, out sql))
+                return true;
+            if (TryRenderDecodedPostgresRangeArrayParameter(visitor, operations, operandIndex, out sql))
+                return true;
+            return TryRenderDecodedArrayParameter(visitor, analysis, operations, operandIndex, out sql);
         }
         var scalar = operation;
         while (scalar.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
@@ -6245,7 +6651,192 @@ internal static class IrSqlCompiler
         }
         return TryRenderPureOperand(visitor, operations, scalar, out sql)
             || TryRenderDecodedScalarCaptureParameter(visitor, analysis, operations, operandIndex, out sql)
-            || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+            || TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
+    }
+
+    private static bool TryRenderDecodedPostgresRangeConstructorParameter(BaseExpressionVisitor visitor,
+        IrOperation[] operations, int operandIndex, out string sql)
+    {
+        sql = "";
+        if (!TryReadDecodedStableRangeValue(operations, operandIndex, out var value) || value is null)
+            return false;
+        using var foldedVisitor = visitor.Clone();
+        foldedVisitor.EmitPreparedFoldedParameter(value, stable: true, source: null);
+        sql = foldedVisitor.ToString();
+        return true;
+    }
+
+    private static bool TryRenderDecodedPostgresRangeArrayParameter(BaseExpressionVisitor visitor,
+        IrOperation[] operations, int operandIndex, out string sql)
+    {
+        sql = "";
+        var operation = operations[operandIndex];
+        if (operation.NodeType != ExpressionType.NewArrayInit
+            || operation.ArrayElements is not { } elements
+            || !RangeTypeFacts.IsRangeArray(operation.ResultType)
+            || operation.ResultType.GetArrayRank() != 1)
+            return false;
+        var elementType = operation.ResultType.GetElementType()!;
+        var folded = System.Array.CreateInstance(elementType, elements.Length);
+        for (var i = 0; i < elements.Length; i++)
+        {
+            if (!TryReadDecodedStableRangeValue(operations, elements[i], out var item)
+                || item is null
+                || !elementType.IsInstanceOfType(item))
+                return false;
+            folded.SetValue(item, i);
+        }
+        using var foldedVisitor = visitor.Clone();
+        var name = foldedVisitor.ParameterProvider.GetParamName();
+        var parameter = new Parameter(name, folded)
+        {
+            Source = ParameterSource.TryCreate(Expression.Constant(folded, operation.ResultType))
+        };
+        foldedVisitor.Params.Add(parameter);
+        foldedVisitor.EmitParameter(parameter);
+        sql = foldedVisitor.ToString();
+        return true;
+    }
+
+    private static bool TryReadDecodedStableRangeValue(IrOperation[] operations, int operandIndex, out object? value)
+    {
+        value = null;
+        if ((uint)operandIndex >= (uint)operations.Length)
+            return false;
+        var operation = operations[operandIndex];
+        while (operation.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
+            && operation.OperatorMethod is null
+            && operation.ChildIndex is int child
+            && (uint)child < (uint)operations.Length)
+        {
+            operation = operations[child];
+        }
+        if (operation.NodeType == ExpressionType.Constant
+            && operation.Operand is { Kind: IrOperandKind.Literal })
+        {
+            value = operation.Operand.LiteralValue;
+            return true;
+        }
+        if (operation.NodeType != ExpressionType.New
+            || operation.Symbol is not ConstructorInfo constructor
+            || constructor.DeclaringType != operation.ResultType
+            || !RangeTypeFacts.TryGetRangeBoundType(operation.ResultType, out _)
+            && !RangeTypeFacts.IsRangeArray(operation.ResultType)
+            || operation.ConstructorOperands is not { } operandIndices)
+            return false;
+        var parameters = constructor.GetParameters();
+        if (parameters.Length != operandIndices.Length)
+            return false;
+        var arguments = new object?[operandIndices.Length];
+        for (var i = 0; i < arguments.Length; i++)
+        {
+            if (!TryReadDecodedStableRangeValue(operations, operandIndices[i], out arguments[i]))
+                return false;
+            if (arguments[i] is null)
+            {
+                if (parameters[i].ParameterType.IsValueType
+                    && Nullable.GetUnderlyingType(parameters[i].ParameterType) is null)
+                    return false;
+                continue;
+            }
+            var targetType = Nullable.GetUnderlyingType(parameters[i].ParameterType)
+                ?? parameters[i].ParameterType;
+            if (!targetType.IsInstanceOfType(arguments[i]))
+                return false;
+        }
+        try
+        {
+            value = constructor.Invoke(arguments);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryRenderDecodedPostgresOrderedSetAggregate(BaseExpressionVisitor visitor,
+        QueryAnalysis analysis, IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql,
+        bool validateOnly = false)
+    {
+        sql = "";
+        if (method.DeclaringType != typeof(PostgresFunctions) || method.IsStatic)
+            return false;
+        var isPercentileCont = method.Name == nameof(PostgresFunctions.percentile_cont);
+        var isPercentileDisc = method.Name == nameof(PostgresFunctions.percentile_disc);
+        var isMedian = method.Name == nameof(PostgresFunctions.median);
+        var isMode = method.Name == nameof(PostgresFunctions.mode);
+        var isGenericPercentile = method.Name == nameof(PostgresFunctions.percentile);
+        if (!isPercentileCont && !isPercentileDisc && !isMedian && !isMode && !isGenericPercentile)
+            return false;
+        var hasFraction = isPercentileCont || isPercentileDisc || isGenericPercentile;
+        var parameters = method.GetParameters();
+        if (parameters.Length != (hasFraction ? 2 : 1) || callOperands.Length != parameters.Length + 1)
+            return false;
+        if (isGenericPercentile)
+            throw new NotSupportedException("The percentile function is not supported by PostgreSQL.");
+        if (!visitor.Dialect.SupportsOrderedAggregates || (hasFraction && !visitor.Dialect.SupportsOrderedPercentiles))
+            throw new NotSupportedException(
+                "The ordered-set aggregates (percentile_cont/percentile_disc/mode) are not supported by this provider.");
+        if (hasFraction)
+        {
+            var provider = AdvancedAggregateTranslator.ProviderLabel(visitor.Dialect);
+            var fractionIndex = callOperands[1];
+            var fractionScalar = operations[fractionIndex];
+            while (fractionScalar.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
+                && fractionScalar.OperatorMethod is null
+                && fractionScalar.ChildIndex is int fractionChild
+                && (uint)fractionChild < (uint)operations.Length)
+                fractionScalar = operations[fractionChild];
+            if ((ReferencesQueryOperand(operations, fractionIndex)
+                    && fractionScalar.Operand.Kind != IrOperandKind.PositionalParameter)
+                || !TryReadDecodedFraction(visitor, analysis, operations, fractionIndex, out var fraction))
+                throw new NotSupportedException(
+                    $"The fraction for {method.Name} on {provider} must be a constant or a captured scalar.");
+            AdvancedAggregateTranslator.ValidateFraction(fraction, method.Name, provider);
+        }
+        var orderIndex = callOperands[hasFraction ? 2 : 1];
+        if (!TryReadDecodedZeroParameterLambdaBody(operations, orderIndex, out var orderBody))
+            return false;
+        var orderType = Nullable.GetUnderlyingType(operations[orderBody].ResultType)
+            ?? operations[orderBody].ResultType;
+        if ((isPercentileCont || isMedian) && orderType != typeof(double) && orderType != typeof(float))
+            throw new NotSupportedException(
+                "The percentile_cont function on PostgreSQL requires a floating-point sort expression.");
+        if (validateOnly)
+            return true;
+        var fractionSql = "";
+        if (hasFraction
+            && !TryRenderDecodedAggregateOperand(visitor, analysis, operations, callOperands[1], out fractionSql))
+            return false;
+        if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, orderBody, out var orderSql))
+            return false;
+        var aggregate = isMedian
+            ? "percentile_cont(0.5)"
+            : isMode
+                ? "mode()"
+                : $"{method.Name}({fractionSql})";
+        sql = visitor.Dialect.MakeWithinGroup(aggregate, orderSql, visitor.KeywordCase);
+        return true;
+    }
+
+    private static bool TryReadDecodedZeroParameterLambdaBody(IrOperation[] operations, int operandIndex, out int bodyIndex)
+    {
+        bodyIndex = -1;
+        if ((uint)operandIndex >= (uint)operations.Length)
+            return false;
+        var operation = operations[operandIndex];
+        if (operation.NodeType == ExpressionType.Quote
+            && operation.ChildIndex is int quoted
+            && (uint)quoted < (uint)operations.Length)
+            operation = operations[quoted];
+        if (operation.NodeType != ExpressionType.Lambda
+            || operation.ParameterTypes is not { Length: 0 }
+            || operation.ChildIndex is not int body
+            || (uint)body >= (uint)operations.Length)
+            return false;
+        bodyIndex = body;
+        return true;
     }
 
     private static bool TryGetDecodedEnum<TEnum>(IrOperation[] operations, int operandIndex, out TEnum value)
@@ -6389,7 +6980,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedPostgresVectorCall(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (method.DeclaringType != typeof(PostgresFunctions) || method.IsStatic
@@ -6417,6 +7008,8 @@ internal static class IrSqlCompiler
         var parameters = method.GetParameters();
         if (parameters.Length is < 1 or > 3 || callOperands.Length != parameters.Length + 1)
             return false;
+        if (validateOnly)
+            return true;
         var sqlOperator = method.Name switch
         {
             nameof(PostgresFunctions.l2_distance) => "<->",
@@ -6455,7 +7048,7 @@ internal static class IrSqlCompiler
         {
             return TryRenderPureOperand(visitor, operations, operation, out sql)
                 || TryRenderDecodedScalarCaptureParameter(visitor, analysis, operations, operandIndex, out sql)
-                || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+                || TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
         }
 
         string operandSql;
@@ -6529,22 +7122,31 @@ internal static class IrSqlCompiler
     private static bool TryRenderDecodedLikeOperand(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, int operandIndex, bool suppressCollation, out string sql)
     {
-        if (TryRenderDecodedString(visitor, operations, operations[operandIndex], suppressCollation, out sql))
-            return true;
-        if (suppressCollation)
+        if (suppressCollation && !visitor.SuppressColumnCollation)
         {
-            sql = "";
-            return false;
+            visitor.SuppressColumnCollation = true;
+            try
+            {
+                return TryRenderDecodedLikeOperand(visitor, analysis, operations, operandIndex, suppressCollation, out sql);
+            }
+            finally
+            {
+                visitor.SuppressColumnCollation = false;
+            }
         }
-        return TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+        if (TryRenderDecodedString(visitor, operations, operations[operandIndex], suppressCollation, out sql,
+            analysis: analysis))
+            return true;
+        return TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
     }
 
-    private static bool TryRenderStringArgument(BaseExpressionVisitor visitor, QueryAnalysis analysis, IrOperation operation,
-        LikePosition? position, out string sql, out bool escaped)
+    private static bool TryRenderStringArgument(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        IrOperation[] operations, int operandIndex, LikePosition? position, out string sql, out bool escaped)
     {
         escaped = false;
         sql = "";
         var (prefix, suffix) = position is { } match ? StringFunctionTranslator.LikeAffixes(match) : ("", "");
+        var operation = operations[operandIndex];
         var operand = operation.Operand;
         if (operand is { Kind: IrOperandKind.Literal, LiteralValue: string literal })
         {
@@ -6569,22 +7171,67 @@ internal static class IrSqlCompiler
             return true;
         }
 
-        if (operand.Kind != IrOperandKind.CaptureSlot || operand.ValueType != typeof(string)
-            || (uint)operand.SlotIndex >= (uint)analysis.Captures.Length
-            || (uint)operand.SlotIndex >= (uint)analysis.SlotSources.Length)
-            return false;
+        if (operand is { Kind: IrOperandKind.CaptureSlot, ValueType: var captureType, SlotIndex: var slot }
+            && captureType == typeof(string)
+            && (uint)slot < (uint)analysis.Captures.Length
+            && (uint)slot < (uint)analysis.SlotSources.Length)
+        {
+            using var argumentVisitor = visitor.Clone();
+            new Operand(typeof(string), null, null, null, slot).Emit(argumentVisitor, analysis);
+            sql = position is not null
+                ? StringFunctionTranslator.BuildRuntimeLikePattern(visitor, argumentVisitor.ToString(), prefix, suffix)
+                : argumentVisitor.ToString();
+            return true;
+        }
 
-        using var argumentVisitor = visitor.Clone();
-        new Operand(typeof(string), null, null, null, operand.SlotIndex).Emit(argumentVisitor, analysis);
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out var rendered))
+            return false;
         sql = position is not null
-            ? StringFunctionTranslator.BuildRuntimeLikePattern(visitor, argumentVisitor.ToString(), prefix, suffix)
-            : argumentVisitor.ToString();
+            ? StringFunctionTranslator.BuildRuntimeLikePattern(visitor, rendered, prefix, suffix)
+            : rendered;
+        return true;
+    }
+
+    private static bool TryRenderDecodedCollateCall(BaseExpressionVisitor visitor, QueryAnalysis? analysis,
+        IrOperation[] operations, IrOperation operation, out string sql)
+    {
+        sql = "";
+        if (operation.Symbol is not MethodInfo { DeclaringType: var owner, Name: nameof(CommonFunctions.collate), IsStatic: false }
+            || owner != typeof(CommonFunctions)
+            || !operation.HasCallReceiver
+            || operation.CallOperands is not [_, var operandIndex, var identifierIndex])
+            return false;
+        if (operations[identifierIndex].Operand is not { Kind: IrOperandKind.Literal, LiteralValue: string collation })
+            throw new NotSupportedException("The SqlFunctions.Sql.collate collation name must be a constant string.");
+        if (!visitor.Dialect.SupportsCollation)
+            throw new NotSupportedException("Per-expression collation (SqlFunctions.Sql.collate) is not supported by this provider.");
+        using var renderer = visitor.Clone();
+        renderer.SuppressColumnCollation = true;
+        if (!TryRenderDecodedString(renderer, operations, operations[operandIndex], true, out var value)
+            && (analysis is null
+                || !TryRenderDecodedStringConstructorCount(renderer, analysis, operations, operandIndex, out value)))
+            return false;
+        sql = visitor.Dialect.MakeCollate(value, collation, visitor.KeywordCase);
         return true;
     }
 
     private static bool TryRenderDecodedString(BaseExpressionVisitor visitor, IrOperation[] operations,
-        IrOperation operation, bool suppressCollation, out string sql, Type? admittedColumnType = null)
+        IrOperation operation, bool suppressCollation, out string sql, Type? admittedColumnType = null,
+        QueryAnalysis? analysis = null)
     {
+        if (suppressCollation && !visitor.SuppressColumnCollation)
+        {
+            visitor.SuppressColumnCollation = true;
+            try
+            {
+                return TryRenderDecodedString(visitor, operations, operation, suppressCollation, out sql,
+                    admittedColumnType, analysis);
+            }
+            finally
+            {
+                visitor.SuppressColumnCollation = false;
+            }
+        }
         if (operation.ResultType == typeof(string) && TryRenderRegex(visitor, null, operations, operation, out sql))
             return true;
 
@@ -6595,16 +7242,9 @@ internal static class IrSqlCompiler
         sql = "";
         if (TryRenderDecodedPositionalParameter(visitor, operation.Operand, out sql))
             return true;
-        if (operation.Symbol is MethodInfo { DeclaringType: var owner, Name: nameof(CommonFunctions.collate) }
-            && owner == typeof(CommonFunctions) && operation.CallOperands is [_, var operand, var identifier]
-            && operations[identifier].Operand is { Kind: IrOperandKind.Literal, LiteralValue: string collation })
-        {
-            if (!visitor.Dialect.SupportsCollation
-                || !TryRenderDecodedString(visitor, operations, operations[operand], true, out var value))
-                return false;
-            sql = visitor.Dialect.MakeCollate(value, collation, visitor.KeywordCase);
-            return true;
-        }
+        if (operation.Symbol is MethodInfo { DeclaringType: var collateOwner, Name: nameof(CommonFunctions.collate) }
+            && collateOwner == typeof(CommonFunctions))
+            return TryRenderDecodedCollateCall(visitor, analysis, operations, operation, out sql);
 
         if (operation.Operand is not { Kind: IrOperandKind.Column, ValueType: var type,
                 Member: PropertyInfo property, SourceType: { } source } columnOperand
@@ -6682,7 +7322,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderRegex(BaseExpressionVisitor visitor, QueryAnalysis? analysis,
-        IrOperation[] operations, IrOperation operation, out string sql)
+        IrOperation[] operations, IrOperation operation, out string sql, bool emit = true)
     {
         sql = "";
         if (operation.Symbol is not MethodInfo { DeclaringType: var owner } method
@@ -6696,16 +7336,24 @@ internal static class IrSqlCompiler
         {
             fragment = "";
             var operand = operations[operandIndex];
+            if (!emit)
+            {
+                if (analysis is null)
+                    return TryRenderDecodedString(visitor, operations, operand, false, out fragment);
+                if (TryReadDecodedStringConstructor(operations, operandIndex, out _, out var countIndex))
+                    return ValidateDecodedStringConstructorCount(visitor, analysis, operations, countIndex);
+                return ValidateDecodedStringConstructorCount(visitor, analysis, operations, operandIndex);
+            }
             return TryRenderDecodedString(visitor, operations, operand, false, out fragment)
                 || (analysis is not null
-                    && TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out fragment));
+                    && TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out fragment));
         }
 
         var replace = method.Name == nameof(Regex.Replace);
         if (operation.HasCallReceiver)
         {
             if (arguments.Length != (replace ? 3 : 2)
-                || !TryDecodeRegexReceiver(operations, operations[arguments[0]], out var receiverPattern, out var receiverOptions)
+                || !TryDecodeRegexReceiver(visitor, analysis, operations, arguments[0], out var receiverPattern, out var receiverOptions)
                 || operations[arguments[1]].ResultType != typeof(string))
                 return false;
             string? receiverReplacement = null;
@@ -6749,23 +7397,48 @@ internal static class IrSqlCompiler
         return true;
     }
 
-    private static bool TryDecodeRegexReceiver(IrOperation[] operations, IrOperation receiver,
-        out string pattern, out RegexOptions options)
+    private static bool TryDecodeRegexReceiver(BaseExpressionVisitor visitor, QueryAnalysis? analysis,
+        IrOperation[] operations, int receiverIndex, out string pattern, out RegexOptions options)
     {
         pattern = "";
         options = RegexOptions.None;
+        var index = receiverIndex;
+        var receiver = operations[index];
+        while (receiver.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
+            && receiver.OperatorMethod is null
+            && receiver.ChildIndex is int child
+            && (uint)child < (uint)operations.Length)
+        {
+            index = child;
+            receiver = operations[child];
+        }
         if (receiver.Operand is { Kind: IrOperandKind.Literal, LiteralValue: Regex regex })
         {
             (pattern, options) = RegexSqlTranslator.DescribeRegex(regex);
             return true;
         }
+        if (receiver.Operand is { Kind: IrOperandKind.CaptureSlot, SlotIndex: var slot }
+            && analysis is not null
+            && (uint)slot < (uint)analysis.Captures.Length
+            && typeof(Regex).IsAssignableFrom(analysis.Captures[slot].ValueType))
+        {
+            var values = CapturedValueCache.Current ?? new CapturedValueCache(analysis);
+            if (values.ReadSlot(analysis, slot, visitor.QueryProvider) is not Regex captured)
+                return false;
+            (pattern, options) = RegexSqlTranslator.DescribeRegex(captured);
+            return true;
+        }
         if (receiver.Symbol is not ConstructorInfo { DeclaringType: var owner } || owner != typeof(Regex)
-            || receiver.ConstructorOperands is not { Length: 1 or 2 } args
-            || operations[args[0]].Operand is not { Kind: IrOperandKind.Literal, LiteralValue: string text })
+            || receiver.ConstructorOperands is not { Length: 1 or 2 } args)
+            return false;
+        var literalPattern = IsDecodedRegexLiteral(operations, args[0]);
+        if (!TryReadDecodedRegexValue(visitor, analysis, operations, args[0], out string text))
             return false;
         if (args.Length == 2)
         {
-            if (operations[args[1]].Operand is not { Kind: IrOperandKind.Literal, LiteralValue: RegexOptions flags })
+            if (literalPattern && !IsDecodedRegexLiteral(operations, args[1]))
+                return false;
+            if (!TryReadDecodedRegexValue(visitor, analysis, operations, args[1], out RegexOptions flags))
                 return false;
             options = flags;
         }
@@ -6773,8 +7446,54 @@ internal static class IrSqlCompiler
         return true;
     }
 
+    private static bool IsDecodedRegexLiteral(IrOperation[] operations, int operandIndex)
+    {
+        var operation = operations[operandIndex];
+        while (operation.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
+            && operation.OperatorMethod is null
+            && operation.ChildIndex is int child
+            && (uint)child < (uint)operations.Length)
+            operation = operations[child];
+        return operation.Operand is { Kind: IrOperandKind.Literal };
+    }
+
+    private static bool TryReadDecodedRegexValue<T>(BaseExpressionVisitor visitor, QueryAnalysis? analysis,
+        IrOperation[] operations, int operandIndex, out T value)
+    {
+        value = default!;
+        var index = operandIndex;
+        var operation = operations[index];
+        while (operation.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
+            && operation.OperatorMethod is null
+            && operation.ChildIndex is int child
+            && (uint)child < (uint)operations.Length)
+        {
+            index = child;
+            operation = operations[child];
+        }
+        if (operation.Operand is { Kind: IrOperandKind.Literal, LiteralValue: T literal })
+        {
+            value = literal;
+            return true;
+        }
+        if (operation.Operand is { Kind: IrOperandKind.CaptureSlot, SlotIndex: var slot }
+            && analysis is not null
+            && (uint)slot < (uint)analysis.Captures.Length
+            && typeof(T).IsAssignableFrom(analysis.Captures[slot].ValueType))
+        {
+            var values = CapturedValueCache.Current ?? new CapturedValueCache(analysis);
+            if (values.ReadSlot(analysis, slot, visitor.QueryProvider) is T captured)
+            {
+                value = captured;
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static bool TryRenderScalarCall(BaseExpressionVisitor visitor, IrOperation[] operations,
-        IrOperation operation, out string sql, QueryAnalysis? analysis = null)
+        IrOperation operation, out string sql, QueryAnalysis? analysis = null, bool emit = true,
+        bool allowDecodedProviderScalar = false)
     {
         sql = "";
         if (operation.Symbol is not MethodInfo method || operation.CallOperands is not { } arguments)
@@ -6782,6 +7501,428 @@ internal static class IrSqlCompiler
         if (method.DeclaringType == typeof(SqlFunctions) && method.Name == nameof(SqlFunctions.Column))
             return TryRenderDecodedColumnMarker(visitor, operations, operation, out sql);
         if (TryRenderDecodedPivotMarker(visitor, operations, operation, out sql))
+            return true;
+        if (method.DeclaringType == typeof(SqlServerFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && (method.Name is nameof(SqlServerFunctions.xml_value)
+                    or nameof(SqlServerFunctions.xml_query))
+            && arguments.Length is 3 or 4)
+            return TryRenderDecodedSqlServerXml(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if (method.DeclaringType == typeof(SqlServerFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && (method.Name is nameof(SqlServerFunctions.json_value)
+                    or nameof(SqlServerFunctions.json_query)
+                    or nameof(SqlServerFunctions.json_modify)
+                    or nameof(SqlServerFunctions.isjson))
+            && arguments.Length is 2 or 3 or 4)
+            return TryRenderDecodedSqlServerTextJson(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if (method.DeclaringType == typeof(PostgresFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && (method.Name is nameof(PostgresFunctions.cardinality)
+                    or nameof(PostgresFunctions.array_length)
+                    or nameof(PostgresFunctions.array_ndims)
+                    or nameof(PostgresFunctions.array_lower)
+                    or nameof(PostgresFunctions.array_upper)
+                    or nameof(PostgresFunctions.array_to_string)
+                    or nameof(PostgresFunctions.array_position)
+                    or nameof(PostgresFunctions.array_append)
+                    or nameof(PostgresFunctions.array_prepend)
+                    or nameof(PostgresFunctions.array_cat)
+                    or nameof(PostgresFunctions.array_remove)
+                    or nameof(PostgresFunctions.array_replace)
+                    or nameof(PostgresFunctions.array_fill)
+                    or nameof(PostgresFunctions.array_dims)
+                    or nameof(PostgresFunctions.array_positions)
+                    or nameof(PostgresFunctions.array_shuffle)
+                    or nameof(PostgresFunctions.array_sample)
+                    or nameof(PostgresFunctions.trim_array)
+                    or nameof(PostgresFunctions.string_to_array))
+            && arguments.Length is 2 or 3 or 4)
+            return TryRenderDecodedPostgresArrayFunction(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(PostgresFunctions.json_get)
+                or nameof(PostgresFunctions.json_get_text)
+                or nameof(PostgresFunctions.json_get_path)
+                or nameof(PostgresFunctions.json_get_path_text))
+            && method.DeclaringType == typeof(PostgresFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && operation.CallOperands is [_, var jsonAccessDocument, var jsonAccessKey])
+            return TryRenderDecodedPostgresJsonAccess(visitor, analysis, operations, method,
+                jsonAccessDocument, jsonAccessKey, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(MySqlFunctions.date_format)
+                or nameof(MySqlFunctions.time_format))
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 3)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(MySqlFunctions.dayname)
+                or nameof(MySqlFunctions.monthname))
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if (method.Name == nameof(MySqlFunctions.inet_ntoa)
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(MySqlFunctions.statement_digest)
+                or nameof(MySqlFunctions.statement_digest_text))
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if (method.Name == nameof(MySqlFunctions.substring_index)
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 4)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if (method.Name == nameof(MySqlFunctions.conv)
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 4)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(MySqlFunctions.bin)
+                or nameof(MySqlFunctions.oct))
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if (method.Name == nameof(MySqlFunctions.make_set)
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 3)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if (method.Name == nameof(MySqlFunctions.export_set)
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length is 4 or 5 or 6)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if (method.Name == nameof(MySqlFunctions.format)
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 3)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(MySqlFunctions.quote)
+                or nameof(MySqlFunctions.soundex)
+                or nameof(MySqlFunctions.hex))
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(MySqlFunctions.json_quote)
+                or nameof(MySqlFunctions.json_pretty)
+                or nameof(MySqlFunctions.json_type)
+                or nameof(MySqlFunctions.json_compact)
+                or nameof(MySqlFunctions.json_detailed)
+                or nameof(MySqlFunctions.json_loose))
+            && method.DeclaringType == typeof(MySqlFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver)
+            return TryRenderDecodedMySqlNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(SqliteFunctions.json_get_text)
+                or nameof(SqliteFunctions.json_get)
+                or nameof(SqliteFunctions.json_type)
+                or nameof(SqliteFunctions.json_pretty)
+                or nameof(SqliteFunctions.json_quote)
+                or nameof(SqliteFunctions.json_extract))
+            && method.DeclaringType == typeof(SqliteFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length >= 2)
+            return TryRenderDecodedSqliteNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if (method.Name == nameof(SqliteFunctions.timediff)
+            && method.DeclaringType == typeof(SqliteFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 3)
+            return TryRenderDecodedSqliteNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(SqliteFunctions.@typeof)
+                or nameof(SqliteFunctions.unicode)
+                or nameof(SqliteFunctions.octet_length))
+            && method.DeclaringType == typeof(SqliteFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedSqliteNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(SqliteFunctions.json)
+                or nameof(SqliteFunctions.json_patch)
+                or nameof(SqliteFunctions.json_group_array)
+                or nameof(SqliteFunctions.json_group_object))
+            && method.DeclaringType == typeof(SqliteFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length is 2 or 3)
+            return TryRenderDecodedSqliteNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(SqliteFunctions.hex)
+                or nameof(SqliteFunctions.quote)
+                or nameof(SqliteFunctions.soundex))
+            && method.DeclaringType == typeof(SqliteFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedSqliteNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(SqliteFunctions.printf)
+                or nameof(SqliteFunctions.format)
+                or nameof(SqliteFunctions.@char)
+                or nameof(SqliteFunctions.json_array)
+                or nameof(SqliteFunctions.json_object)
+                or nameof(SqliteFunctions.json_array_insert)
+                or nameof(SqliteFunctions.json_insert)
+                or nameof(SqliteFunctions.json_replace)
+                or nameof(SqliteFunctions.json_set)
+                or nameof(SqliteFunctions.json_remove))
+            && method.DeclaringType == typeof(SqliteFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length >= 2)
+            return TryRenderDecodedSqliteNativeScalar(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(ClickHouseFunctions.json_all_paths)
+                or nameof(ClickHouseFunctions.json_all_paths_with_types)
+                or nameof(ClickHouseFunctions.to_json_string)
+                or nameof(ClickHouseFunctions.json_dynamic_paths)
+                or nameof(ClickHouseFunctions.json_dynamic_paths_with_types)
+                or nameof(ClickHouseFunctions.json_shared_data_paths)
+                or nameof(ClickHouseFunctions.json_shared_data_paths_with_types))
+            && method.DeclaringType == typeof(ClickHouseFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedClickHouseNativeJson(visitor, analysis, operations, method,
+                arguments[1], out sql, validateOnly: !emit);
+        if ((method.Name is nameof(ClickHouseFunctions.json_value)
+                or nameof(ClickHouseFunctions.json_query))
+            && method.DeclaringType == typeof(ClickHouseFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 3)
+            return TryRenderDecodedClickHouseJsonExtractPath(visitor, analysis, operations, method,
+                arguments[1], arguments[2], out sql, validateOnly: !emit);
+        if ((method.Name is nameof(ClickHouseFunctions.length)
+                or nameof(ClickHouseFunctions.has)
+                or nameof(ClickHouseFunctions.index_of)
+                or nameof(ClickHouseFunctions.has_any)
+                or nameof(ClickHouseFunctions.has_all)
+                or nameof(ClickHouseFunctions.starts_with)
+                or nameof(ClickHouseFunctions.ends_with)
+                or nameof(ClickHouseFunctions.has_substr)
+                or nameof(ClickHouseFunctions.array_distinct)
+                or nameof(ClickHouseFunctions.array_avg)
+                or nameof(ClickHouseFunctions.array_sum)
+                or nameof(ClickHouseFunctions.array_min)
+                or nameof(ClickHouseFunctions.array_max)
+                or nameof(ClickHouseFunctions.array_product)
+                or nameof(ClickHouseFunctions.count_equal)
+                or nameof(ClickHouseFunctions.array_sort)
+                or nameof(ClickHouseFunctions.array_reverse)
+                or nameof(ClickHouseFunctions.array_join)
+                or nameof(ClickHouseFunctions.array_string_concat)
+                or nameof(ClickHouseFunctions.split_by_char)
+                or nameof(ClickHouseFunctions.range)
+                or nameof(ClickHouseFunctions.array_enumerate)
+                or nameof(ClickHouseFunctions.array_cum_sum)
+                or nameof(ClickHouseFunctions.array_slice)
+                or nameof(ClickHouseFunctions.array_push_back)
+                or nameof(ClickHouseFunctions.array_element)
+                or nameof(ClickHouseFunctions.array_enumerate_dense)
+                or nameof(ClickHouseFunctions.array_zip)
+                or nameof(ClickHouseFunctions.array_difference)
+                or nameof(ClickHouseFunctions.array_compact)
+                or nameof(ClickHouseFunctions.array_pop_back)
+                or nameof(ClickHouseFunctions.array_pop_front)
+                or nameof(ClickHouseFunctions.array_push_front)
+                or nameof(ClickHouseFunctions.array_resize)
+                or nameof(ClickHouseFunctions.array_rotate_left)
+                or nameof(ClickHouseFunctions.array_rotate_right)
+                or nameof(ClickHouseFunctions.array_reverse_sort)
+                or nameof(ClickHouseFunctions.array_shingles)
+                or nameof(ClickHouseFunctions.array_with_constant)
+                or nameof(ClickHouseFunctions.array_jaccard_index)
+                or nameof(ClickHouseFunctions.array_similarity)
+                or nameof(ClickHouseFunctions.array_shift_left)
+                or nameof(ClickHouseFunctions.array_shift_right)
+                or nameof(ClickHouseFunctions.array_random_sample)
+                or nameof(ClickHouseFunctions.array_partial_sort)
+                or nameof(ClickHouseFunctions.array_remove)
+                or nameof(ClickHouseFunctions.array_top_k)
+                or nameof(ClickHouseFunctions.array_bottom_k)
+                or nameof(ClickHouseFunctions.array_transpose)
+                or nameof(ClickHouseFunctions.array_cum_sum_non_negative))
+            && method.DeclaringType == typeof(ClickHouseFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length is >= 2 and <= 5)
+            return TryRenderDecodedClickHouseArrayFunction(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit, emit: emit);
+        if ((method.Name is nameof(ClickHouseFunctions.region_to_name)
+                or nameof(ClickHouseFunctions.region_to_city)
+                or nameof(ClickHouseFunctions.region_to_area)
+                or nameof(ClickHouseFunctions.region_to_district)
+                or nameof(ClickHouseFunctions.region_to_country)
+                or nameof(ClickHouseFunctions.region_to_continent)
+                or nameof(ClickHouseFunctions.region_to_top_continent)
+                or nameof(ClickHouseFunctions.region_to_population)
+                or nameof(ClickHouseFunctions.region_hierarchy)
+                or nameof(ClickHouseFunctions.region_in))
+            && method.DeclaringType == typeof(ClickHouseFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length is >= 2 and <= 4)
+            return TryRenderDecodedClickHouseRegion(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(ClickHouseFunctions.dict_get)
+                or nameof(ClickHouseFunctions.dict_get_or_default)
+                or nameof(ClickHouseFunctions.dict_get_or_null)
+                or nameof(ClickHouseFunctions.dict_get_all)
+                or nameof(ClickHouseFunctions.dict_get_descendants)
+                or nameof(ClickHouseFunctions.dict_has)
+                or nameof(ClickHouseFunctions.dict_get_hierarchy)
+                or nameof(ClickHouseFunctions.dict_get_children)
+                or nameof(ClickHouseFunctions.dict_is_in))
+            && method.DeclaringType == typeof(ClickHouseFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length is >= 3 and <= 5)
+            return TryRenderDecodedClickHouseDictionary(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(ClickHouseFunctions.json_key)
+                or nameof(ClickHouseFunctions.json_merge_patch)
+                or nameof(ClickHouseFunctions.json_extract_keys)
+                or nameof(ClickHouseFunctions.json_extract_array_raw)
+                or nameof(ClickHouseFunctions.json_extract_keys_and_values)
+                or nameof(ClickHouseFunctions.json_extract_keys_and_values_raw))
+            && method.DeclaringType == typeof(ClickHouseFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length is >= 2 and <= 4)
+            return TryRenderDecodedClickHouseJsonExtractArgs(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(ClickHouseFunctions.is_valid_json)
+                or nameof(ClickHouseFunctions.json_array_length))
+            && method.DeclaringType == typeof(ClickHouseFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedClickHouseJsonExtractCheck(visitor, analysis, operations, method,
+                arguments[1], out sql, validateOnly: !emit);
+        if ((method.Name is nameof(ClickHouseFunctions.json_extract_string)
+                or nameof(ClickHouseFunctions.json_extract_raw)
+                or nameof(ClickHouseFunctions.json_type)
+                or nameof(ClickHouseFunctions.visit_param_extract_string)
+                or nameof(ClickHouseFunctions.visit_param_extract_raw)
+                or nameof(ClickHouseFunctions.simple_json_extract_string)
+                or nameof(ClickHouseFunctions.simple_json_extract_raw))
+            && method.DeclaringType == typeof(ClickHouseFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 3)
+            return TryRenderDecodedClickHouseJsonExtractPlain(visitor, analysis, operations, method,
+                arguments[1], arguments[2], out sql, validateOnly: !emit);
+        if (method.Name == nameof(PostgresFunctions.array_to_json)
+            && method.DeclaringType == typeof(PostgresFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedPostgresArrayToJson(visitor, analysis, operations, method,
+                arguments[1], out sql, validateOnly: !emit);
+        if (method.Name == nameof(PostgresFunctions.jsonb_set_lax)
+            && method.DeclaringType == typeof(PostgresFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && method.GetParameters().Length == 5
+            && arguments.Length == 6)
+            return TryRenderDecodedPostgresJsonbSetLax(visitor, analysis, operations, method,
+                arguments[1], arguments[2], arguments[3], arguments[4], arguments[5], out sql, validateOnly: !emit);
+        if ((method.Name is nameof(PostgresFunctions.jsonb_set) or nameof(PostgresFunctions.jsonb_insert))
+            && method.DeclaringType == typeof(PostgresFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && method.GetParameters().Length is 3 or 4
+            && arguments.Length is 4 or 5)
+            return TryRenderDecodedPostgresJsonbSetInsert(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if ((method.Name is nameof(PostgresFunctions.json_build_array)
+                or nameof(PostgresFunctions.jsonb_build_array)
+                or nameof(PostgresFunctions.json_build_object)
+                or nameof(PostgresFunctions.jsonb_build_object)
+                or nameof(PostgresFunctions.json_array)
+                or nameof(PostgresFunctions.jsonb_array))
+            && method.DeclaringType == typeof(PostgresFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedPostgresJsonArrayBuilder(visitor, analysis, operations, method,
+                arguments[1], out sql, validateOnly: !emit);
+        if ((method.Name is nameof(PostgresFunctions.jsonb_path_exists_tz)
+                or nameof(PostgresFunctions.jsonb_path_match_tz)
+                or nameof(PostgresFunctions.jsonb_path_query_array_tz)
+                or nameof(PostgresFunctions.jsonb_path_query_first_tz))
+            && method.DeclaringType == typeof(PostgresFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 5)
+            return TryRenderDecodedPostgresJsonPathTz(visitor, analysis, operations, method,
+                arguments[1], arguments[2], arguments[3], arguments[4], out sql, validateOnly: !emit);
+        if ((method.Name is nameof(PostgresFunctions.json_contains)
+                or nameof(PostgresFunctions.json_exists)
+                or nameof(PostgresFunctions.jsonb_delete)
+                or nameof(PostgresFunctions.json_concat))
+            && method.DeclaringType == typeof(PostgresFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 3)
+            return TryRenderDecodedPostgresJsonOperator(visitor, analysis, operations, method,
+                arguments[1], arguments[2], out sql, validateOnly: !emit);
+        if ((method.Name is nameof(PostgresFunctions.to_json)
+                or nameof(PostgresFunctions.to_jsonb)
+                or nameof(PostgresFunctions.json_array_length)
+                or nameof(PostgresFunctions.jsonb_array_length)
+                or nameof(PostgresFunctions.json_typeof)
+                or nameof(PostgresFunctions.jsonb_typeof)
+                or nameof(PostgresFunctions.jsonb_strip_nulls)
+                or nameof(PostgresFunctions.jsonb_pretty)
+                or nameof(PostgresFunctions.json_scalar)
+                or nameof(PostgresFunctions.row_to_json)
+                or nameof(PostgresFunctions.json_cast)
+                or nameof(PostgresFunctions.json)
+                or nameof(PostgresFunctions.json_serialize)
+                or nameof(PostgresFunctions.jsonpath))
+            && method.DeclaringType == typeof(PostgresFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 2)
+            return TryRenderDecodedPostgresJsonScalarFunction(visitor, analysis, operations, method,
+                arguments[1], out sql, validateOnly: !emit);
+        if ((method.Name is nameof(PostgresFunctions.jsonb_path_query_first)
+                or nameof(PostgresFunctions.jsonb_path_query_array)
+                or nameof(PostgresFunctions.json_value)
+                or nameof(PostgresFunctions.json_query))
+            && method.DeclaringType == typeof(PostgresFunctions) && !method.IsStatic
+            && analysis is not null && operation.HasCallReceiver
+            && arguments.Length == 3)
+            return TryRenderDecodedPostgresJsonPathFunction(visitor, analysis, operations, method,
+                arguments[1], arguments[2], out sql, validateOnly: !emit);
+        if (method.DeclaringType == typeof(SqlFunctions) && method.IsStatic
+            && method.Name is nameof(SqlFunctions.VectorDistance) or nameof(SqlFunctions.VectorSearchDistance)
+            && analysis is not null)
+        {
+            if (emit)
+                return TryRenderDecodedVectorDistanceMarker(visitor, analysis, operations, method, arguments, out sql);
+            using var validation = visitor.Clone();
+            return TryRenderDecodedVectorDistanceMarker(validation, analysis, operations, method, arguments, out sql);
+        }
+        if (method.Name == nameof(PostgresFunctions.array_element)
+            && (method.DeclaringType == typeof(PostgresFunctions) || method.DeclaringType == typeof(PostgresArrayElementExtensions))
+            && analysis is not null
+            && arguments.Length is >= 3 and <= 8
+            && (method.IsStatic ? !operation.HasCallReceiver : operation.HasCallReceiver))
+            return TryRenderDecodedPostgresArrayElement(visitor, analysis, operations, method,
+                arguments, out sql, validateOnly: !emit);
+        if (allowDecodedProviderScalar
+            && (method.DeclaringType == typeof(PostgresFunctions) || method.DeclaringType == typeof(CommonFunctions)
+                || method.DeclaringType == typeof(MySqlFunctions) || method.DeclaringType == typeof(ClickHouseFunctions)
+                || method.DeclaringType == typeof(SqliteFunctions) || method.DeclaringType == typeof(SqlServerFunctions))
+            && !method.IsStatic && analysis is not null && operation.HasCallReceiver
+            && TryRenderDecodedProviderScalarCall(visitor, analysis, operations, method, arguments, out sql,
+                validateOnly: !emit, requireBatchedScalarCatalog: true))
             return true;
         if (operation.HasCallReceiver)
         {
@@ -6795,7 +7936,7 @@ internal static class IrSqlCompiler
                 return false;
             bool RenderArgument(int index, out string fragment)
                 => analysis is not null
-                    ? TryRenderDecodedMapLambdaBody(visitor, analysis, operations, arguments[index], out fragment)
+                    ? TryRenderDecodedStringConstructorCount(visitor, analysis, operations, arguments[index], out fragment, emit)
                     : TryRenderPureOperand(visitor, operations, operations[arguments[index]], out fragment);
             if (!RenderArgument(0, out var date) || !RenderArgument(1, out var amount))
                 return false;
@@ -6835,7 +7976,7 @@ internal static class IrSqlCompiler
                 types[i] = operand.ResultType;
             if (analysis is not null)
             {
-                if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out parts[i]))
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out parts[i], emit))
                     return false;
             }
             else if (!TryRenderPureOperand(visitor, operations, operand, out parts[i]))
@@ -6885,7 +8026,7 @@ internal static class IrSqlCompiler
         bool RenderSpatialOperand(IrOperation operand, int operandIndex, Type parameterType, out string fragment)
         {
             if (analysis is not null
-                && TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out fragment))
+                && TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out fragment, emit))
                 return true;
             return TryRenderDecodedString(visitor, operations, operand, false, out fragment, parameterType)
                 || TryRenderPureOperand(visitor, operations, operand, out fragment);
@@ -7005,7 +8146,7 @@ internal static class IrSqlCompiler
         sql = "";
         bool RenderArgument(int index, out string fragment)
             => analysis is not null
-                ? TryRenderDecodedMapLambdaBody(visitor, analysis, operations, arguments[index], out fragment)
+                ? TryRenderDecodedStringConstructorCount(visitor, analysis, operations, arguments[index], out fragment)
                 : TryRenderPureOperand(visitor, operations, operations[arguments[index]], out fragment);
         if (method is nameof(string.ToUpper) or nameof(string.ToLower) && arguments.Length == 2
             && operations[arguments[1]].Symbol is PropertyInfo
@@ -7098,19 +8239,29 @@ internal static class IrSqlCompiler
         bool Render(int operationIndex, out string fragment)
         {
             var argument = operations[operationIndex];
-            if (comparison is not null && argument.Operand.Kind == IrOperandKind.Column)
-                return TryRenderDecodedString(visitor, operations, argument, true, out fragment);
-            if (analysis is not null)
-                return TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operationIndex, out fragment);
-            if (comparison is null || argument.Operand.Kind == IrOperandKind.Literal)
-                return TryRenderPureOperand(visitor, operations, argument, out fragment);
-            fragment = "";
-            return false;
+            var previous = visitor.SuppressColumnCollation;
+            if (comparison is not null)
+                visitor.SuppressColumnCollation = true;
+            try
+            {
+                if (comparison is not null && argument.Operand.Kind == IrOperandKind.Column)
+                    return TryRenderDecodedString(visitor, operations, argument, true, out fragment);
+                if (analysis is not null)
+                    return TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operationIndex, out fragment);
+                if (comparison is null || argument.Operand.Kind == IrOperandKind.Literal)
+                    return TryRenderPureOperand(visitor, operations, argument, out fragment);
+                fragment = "";
+                return false;
+            }
+            finally
+            {
+                visitor.SuppressColumnCollation = previous;
+            }
         }
     }
 
     private static bool TryRenderStringNullOrEmpty(BaseExpressionVisitor visitor, QueryAnalysis? analysis,
-        IrOperation[] operations, IrOperation call, out string sql)
+        IrOperation[] operations, IrOperation call, out string sql, bool emit = true)
     {
         sql = "";
         if (call.Symbol is not MethodInfo { DeclaringType: var type, IsStatic: true, Name: nameof(string.IsNullOrEmpty) }
@@ -7118,7 +8269,13 @@ internal static class IrSqlCompiler
             return false;
         if (analysis is not null)
         {
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, argument, out var rendered))
+            if (!emit)
+            {
+                if (TryReadDecodedStringConstructor(operations, argument, out _, out var countIndex))
+                    return ValidateDecodedStringConstructorCount(visitor, analysis, operations, countIndex);
+                return ValidateDecodedStringConstructorCount(visitor, analysis, operations, argument);
+            }
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, argument, out var rendered))
                 return false;
             sql = StringFunctionTranslator.RenderIsNullOrEmpty(visitor, rendered);
             return true;
@@ -7175,7 +8332,7 @@ internal static class IrSqlCompiler
                     || property.Name is nameof(DateTime.Now) or nameof(DateTime.UtcNow));
 
     private static bool TryRenderScalarMember(BaseExpressionVisitor visitor, IrOperation[] operations,
-        IrOperation operation, out string sql, QueryAnalysis? analysis = null)
+        IrOperation operation, out string sql, QueryAnalysis? analysis = null, bool emit = true)
     {
         sql = "";
         if (operation.NodeType != ExpressionType.MemberAccess
@@ -7202,9 +8359,28 @@ internal static class IrSqlCompiler
             return false;
         var source = operations[receiver];
         bool RenderReceiver(out string fragment)
-            => analysis is not null
-                ? TryRenderDecodedMapLambdaBody(visitor, analysis, operations, receiver, out fragment)
-                : TryRenderPureOperand(visitor, operations, source, out fragment);
+        {
+            if (analysis is null)
+                return TryRenderPureOperand(visitor, operations, source, out fragment);
+            if (emit)
+                return TryRenderDecodedStringConstructorCount(visitor, analysis, operations, receiver, out fragment);
+            if (TryReadDecodedStringConstructor(operations, receiver, out _, out var countIndex))
+            {
+                fragment = "";
+                return ValidateDecodedStringConstructorCount(visitor, analysis, operations, countIndex);
+            }
+            if (TryValidateDecodedScalarMemberDateTimeReceiver(visitor, analysis, operations, receiver))
+            {
+                fragment = "";
+                return true;
+            }
+            if (TryValidateDecodedScalarMemberStringCallReceiver(visitor, analysis, operations, receiver))
+            {
+                fragment = "";
+                return true;
+            }
+            return TryRenderDecodedMapLambdaBody(visitor, analysis, operations, receiver, out fragment, emit);
+        }
         if (property.DeclaringType == typeof(DateTimeOffset))
         {
             if (!visitor.Dialect.SupportsDateTimeOffsetTranslation
@@ -7218,6 +8394,90 @@ internal static class IrSqlCompiler
         sql = property.DeclaringType == typeof(string)
             ? visitor.Dialect.MakeStringLength(value)
             : visitor.Dialect.MakeDatePart(MemberTranslator.ResolveDatePart(property.Name)!, value);
+        return true;
+    }
+
+    private static bool TryValidateDecodedScalarMemberDateTimeReceiver(BaseExpressionVisitor visitor,
+        QueryAnalysis analysis, IrOperation[] operations, int receiverIndex)
+    {
+        var call = operations[receiverIndex];
+        if (call.NodeType != ExpressionType.Call || call.Symbol is not MethodInfo method
+            || !call.HasCallReceiver || call.CallOperands is not [var dateIndex, var amountIndex])
+            return false;
+        var offset = method.DeclaringType == typeof(DateTimeOffset);
+        if ((!offset && method.DeclaringType != typeof(DateTime))
+            || DateTimeFunctionTranslator.ResolveField(method.Name) is null
+            || !(offset ? visitor.Dialect.SupportsDateTimeOffsetTranslation : visitor.Dialect.SupportsDateArithmetic))
+            return false;
+        return ValidateDecodedScalarMemberOperandNoRead(visitor, analysis, operations, dateIndex)
+            && ValidateDecodedScalarMemberOperandNoRead(visitor, analysis, operations, amountIndex);
+    }
+
+    private static bool ValidateDecodedScalarMemberOperandNoRead(BaseExpressionVisitor visitor,
+        QueryAnalysis analysis, IrOperation[] operations, int operandIndex)
+    {
+        if (TryValidateDecodedScalarMemberDateTimeReceiver(visitor, analysis, operations, operandIndex)
+            || TryValidateDecodedScalarMemberStringCallReceiver(visitor, analysis, operations, operandIndex))
+            return true;
+        var operation = operations[operandIndex];
+        if (operation.Operand.Kind is IrOperandKind.Literal or IrOperandKind.Column or IrOperandKind.CaptureSlot
+            or IrOperandKind.StaticMember or IrOperandKind.PositionalParameter)
+            return true;
+        if (operation.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
+            && operation.OperatorMethod is null
+            && operation.ChildIndex is int convertedIndex
+            && (uint)convertedIndex < (uint)operations.Length
+            && (TypeFacts.TryGetNumericConversion(operations[convertedIndex].ResultType, operation.ResultType, out _)
+                || (Nullable.GetUnderlyingType(operations[convertedIndex].ResultType)
+                    ?? operations[convertedIndex].ResultType)
+                == (Nullable.GetUnderlyingType(operation.ResultType)
+                    ?? operation.ResultType)
+                || operation.ResultType == typeof(object)))
+            return ValidateDecodedScalarMemberOperandNoRead(visitor, analysis, operations, convertedIndex);
+        if (TryReadDecodedStringConstructor(operations, operandIndex, out _, out var countIndex))
+            return ValidateDecodedStringConstructorCount(visitor, analysis, operations, countIndex);
+        return ValidateDecodedStringConstructorCount(visitor, analysis, operations, operandIndex);
+    }
+
+    private static bool TryValidateDecodedScalarMemberStringCallReceiver(BaseExpressionVisitor visitor,
+        QueryAnalysis analysis, IrOperation[] operations, int receiverIndex)
+    {
+        var call = operations[receiverIndex];
+        if (call.NodeType != ExpressionType.Call || call.Symbol is not MethodInfo method
+            || !call.HasCallReceiver || method.DeclaringType != typeof(string)
+            || call.CallOperands is not { Length: > 0 } arguments)
+            return false;
+        if (method.Name is nameof(string.PadLeft) or nameof(string.PadRight))
+        {
+            if (arguments.Length is not (2 or 3) || operations[arguments[1]].ResultType != typeof(int)
+                || (arguments.Length == 3 && operations[arguments[2]].Operand is not
+                    { Kind: IrOperandKind.Literal, LiteralValue: char }))
+                return false;
+        }
+        else
+        {
+            var supported = method.Name switch
+            {
+                nameof(string.ToUpper) or nameof(string.ToUpperInvariant) or nameof(string.ToLower)
+                    or nameof(string.ToLowerInvariant) or nameof(string.Trim) or nameof(string.TrimStart)
+                    or nameof(string.TrimEnd) => arguments.Length == 1,
+                nameof(string.Substring) or nameof(string.Remove) => arguments.Length is 2 or 3
+                    && operations[arguments[1]].ResultType == typeof(int)
+                    && (arguments.Length == 2 || operations[arguments[2]].ResultType == typeof(int)),
+                nameof(string.Replace) => arguments.Length == 3
+                    && operations[arguments[1]].ResultType == typeof(string)
+                    && operations[arguments[2]].ResultType == typeof(string),
+                nameof(string.Insert) => arguments.Length == 3
+                    && operations[arguments[1]].ResultType == typeof(int)
+                    && operations[arguments[2]].ResultType == typeof(string),
+                _ => false,
+            };
+            if (!supported)
+                return false;
+        }
+        foreach (var argument in arguments)
+            if (!ValidateDecodedScalarMemberOperandNoRead(visitor, analysis, operations, argument))
+                return false;
         return true;
     }
 
@@ -7311,9 +8571,18 @@ internal static class IrSqlCompiler
             if (value.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
                 && TryRenderDecodedNumericConversion(visitor, analysis, operations, valueIndex, out sqlValue))
                 return true;
+            if (TryGetDecodedStringConstructorArithmetic(value, out _, out _, out _)
+                && TryRenderDecodedStringConstructorCount(visitor, analysis, operations, valueIndex, out sqlValue))
+                return true;
+            if (TryRenderDecodedStringConstructor(visitor, analysis, operations, valueIndex, out sqlValue))
+                return true;
             if (TryRenderDecodedAggregateOperand(visitor, analysis, operations, valueIndex, out sqlValue))
                 return true;
-            if (TryRenderDecodedMapLambdaBody(visitor, analysis, operations, valueIndex, out sqlValue))
+            if (value.NodeType == ExpressionType.Call
+                && (TryRenderDecodedFormat(visitor, operations, value, out sqlValue, analysis)
+                    || TryRenderFormattedToString(visitor, operations, value, out sqlValue, analysis)))
+                return true;
+            if (TryRenderDecodedStringConstructorCount(visitor, analysis, operations, valueIndex, out sqlValue))
                 return true;
         }
         if (value.Operand is { Kind: IrOperandKind.Column }
@@ -7422,7 +8691,7 @@ internal static class IrSqlCompiler
             if (selected.Operand.Kind == IrOperandKind.Column)
                 return TryRenderDecodedString(visitor, operations, selected, false, out sql);
             return analysis is not null
-                && TryRenderDecodedMapLambdaBody(visitor, analysis, operations, selectedIndex, out sql);
+                && TryRenderDecodedStringConstructorCount(visitor, analysis, operations, selectedIndex, out sql);
         }
         if (!visitor.Dialect.SupportsTupleFunctions || visitor.Dialect.Tuple is not { } tupleRenderer)
             return false;
@@ -7465,7 +8734,7 @@ internal static class IrSqlCompiler
         {
             if (analysis is not null)
             {
-                if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operands[i], out fields[i]))
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operands[i], out fields[i]))
                     return false;
             }
             else if (!TryRenderPureOperand(visitor, operations, operations[operands[i]], out fields[i]))
@@ -7543,7 +8812,7 @@ internal static class IrSqlCompiler
                     if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, arguments[1], out orderedSetFraction))
                         return false;
                 }
-                if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, arguments[^1], out argument))
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, arguments[^1], out argument))
                     return false;
                 break;
             case "row_number" or "rank" or "dense_rank" when arguments.Length == 1:
@@ -7554,11 +8823,11 @@ internal static class IrSqlCompiler
             case "percent_rank" or "cume_dist" when arguments.Length == 1 && visitor.Dialect.SupportsPercentRankCumeDist:
                 break;
             case "ntile" when arguments.Length == 2:
-                if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, arguments[1], out argument))
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, arguments[1], out argument))
                     return false;
                 break;
             case "count" or "sum" or "avg" or "min" or "max" when arguments.Length == 2:
-                if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, arguments[1], out argument))
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, arguments[1], out argument))
                     return false;
                 if (mapped == "avg")
                     argument = visitor.Dialect.MakeAverageArgument(argument, operations[arguments[1]].ResultType);
@@ -7569,7 +8838,7 @@ internal static class IrSqlCompiler
                     return false;
                 var fragments = new string[arguments.Length - 1];
                 for (var i = 1; i < arguments.Length; i++)
-                    if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, arguments[i], out fragments[i - 1]))
+                    if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, arguments[i], out fragments[i - 1]))
                         return false;
                 argument = string.Join(", ", fragments);
                 break;
@@ -7586,7 +8855,7 @@ internal static class IrSqlCompiler
                     return false;
                 var providerArguments = new string[arguments.Length - 1];
                 for (var i = 0; i < providerArguments.Length; i++)
-                    if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, arguments[i + 1], out providerArguments[i]))
+                    if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, arguments[i + 1], out providerArguments[i]))
                         return false;
                 if (parameterCount > 0)
                     functionParameters = string.Join(", ", providerArguments.AsSpan(0, parameterCount).ToArray());
@@ -7834,6 +9103,36 @@ internal static class IrSqlCompiler
             return true;
         if (operation.Operand is { Kind: IrOperandKind.Column })
             return TryRenderDecodedString(visitor, operations, operation, false, out sql, operation.ResultType);
+        if (operation.Operand is { Kind: IrOperandKind.StaticMember, Member: { } staticMember }
+            && staticMember is FieldInfo or PropertyInfo)
+        {
+            Expression staticSource;
+            try
+            {
+                staticSource = staticMember is FieldInfo staticField
+                    ? Expression.Field(null, staticField)
+                    : Expression.Property(null, (PropertyInfo)staticMember);
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+            var staticValue = InValuesEvaluator.Evaluate(staticSource, visitor.QueryProvider);
+            if (staticValue is null)
+                throw new NotSupportedException(
+                    $"{operation.ResultType.Name} map operand must not be null; the map helpers require a map value " +
+                    "or an inline map(...) constructor.");
+            if (!IsClickHouseMapValue(staticValue))
+                throw new NotSupportedException(
+                    $"{staticValue.GetType().Name} map operand must be a dictionary; the map helpers require a map " +
+                    "value or an inline map(...) constructor.");
+            using var staticVisitor = visitor.Clone();
+            var staticName = staticVisitor.ParameterProvider.GetParamName();
+            var staticParameter = staticVisitor.TryAddCapturedParameter(staticName, staticValue, staticSource);
+            staticVisitor.EmitParameter(staticParameter);
+            sql = staticVisitor.ToString();
+            return true;
+        }
         if (operation.Operand is { Kind: IrOperandKind.CaptureSlot, SlotIndex: var slot }
             && (uint)slot < (uint)analysis.Captures.Length
             && (uint)slot < (uint)analysis.SlotSources.Length)
@@ -8000,15 +9299,17 @@ internal static class IrSqlCompiler
         var lambdaOperation = operations[lambdaIndex];
         if (lambdaOperation.NodeType == ExpressionType.Quote
             && lambdaOperation.ChildIndex is int quoted
-            && (uint)quoted < (uint)operations.Length)
+            && (uint)quoted < (uint)operations.Length
+            && operations[quoted].NodeType == ExpressionType.Lambda)
         {
             lambdaIndex = quoted;
             lambdaOperation = operations[quoted];
         }
-
-        if (lambdaOperation.NodeType != ExpressionType.Lambda
-            || lambdaOperation.ChildIndex is not int bodyIndex
-            || (uint)bodyIndex >= (uint)operations.Length)
+        if (lambdaOperation.NodeType != ExpressionType.Lambda)
+            throw new NotSupportedException(
+                $"The {method.Name} function requires an inline lambda argument: a lambda held in a variable " +
+                "or a delegate is not part of the query expression tree, so its body cannot be translated.");
+        if (lambdaOperation.ChildIndex is not int bodyIndex || (uint)bodyIndex >= (uint)operations.Length)
             return false;
         if (lambdaOperation.ParameterTypes is { Length: var parameterCount } && parameterCount != 2)
             throw new NotSupportedException($"The {method.Name} lambda must have exactly two parameters (key, value).");
@@ -8227,13 +9528,13 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedLambdaBody(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, int operandIndex, out string sql)
+        IrOperation[] operations, int operandIndex, out string sql, bool emit = true)
     {
         var previousForceAlias = visitor.ForceAlias;
         visitor.ForceAlias = true;
         try
         {
-            return TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+            return TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql, emit);
         }
         finally
         {
@@ -8242,7 +9543,7 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedMapLambdaBody(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, int operandIndex, out string sql)
+        IrOperation[] operations, int operandIndex, out string sql, bool emit = true)
     {
         sql = "";
         var originalOperation = operations[operandIndex];
@@ -8257,9 +9558,9 @@ internal static class IrSqlCompiler
                 || conditionalOperation.RightChildIndex is not int whenTrueIndex
                 || conditionalOperation.FalseChildIndex is not int whenFalseIndex)
                 return false;
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, testIndex, out var test)
-                || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, whenTrueIndex, out var whenTrue)
-                || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, whenFalseIndex, out var whenFalse))
+            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, testIndex, out var test, emit)
+                || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, whenTrueIndex, out var whenTrue, emit)
+                || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, whenFalseIndex, out var whenFalse, emit))
                 return false;
             var caseSql = $"{visitor.Kw("case when ")}{test}{visitor.Kw(" then ")}{whenTrue}" +
                           $"{visitor.Kw(" else ")}{whenFalse}{visitor.Kw(" end")}";
@@ -8272,12 +9573,23 @@ internal static class IrSqlCompiler
             && originalOperation.ChildIndex is int convertedIndex
             && (uint)convertedIndex < (uint)operations.Length)
         {
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, convertedIndex, out var converted))
+            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, convertedIndex, out var converted, emit))
                 return false;
             var convertedType = operations[convertedIndex].ResultType;
             sql = TypeFacts.TryGetNumericConversion(convertedType, originalOperation.ResultType, out var numericTarget)
                 ? $"{visitor.Kw("cast(")}{converted}{visitor.Kw(" as ")}{visitor.Dialect.MakeTypeName(numericTarget)})"
                 : converted;
+            return true;
+        }
+
+        if (originalOperation.Operand.Kind != IrOperandKind.CaptureSlot
+            && originalOperation.NodeType == ExpressionType.MemberAccess
+            && TryGetDecodedCapturedMemberChainSlot(analysis, operations, conditionalIndex, out var memberChainSlot))
+        {
+            using var captureVisitor = visitor.Clone();
+            new Operand(operations[conditionalIndex].ResultType, null, null, null, memberChainSlot)
+                .Emit(captureVisitor, analysis);
+            sql = captureVisitor.ToString();
             return true;
         }
 
@@ -8293,7 +9605,7 @@ internal static class IrSqlCompiler
                 if (leftIsNull != rightIsNull)
                 {
                     var otherIndex = leftIsNull ? rightIndex : leftIndex;
-                    if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, otherIndex, out var other))
+                    if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, otherIndex, out var other, emit))
                         return false;
                     var presenceOp = operation.NodeType == ExpressionType.Equal
                         ? visitor.Kw(" is ")
@@ -8305,8 +9617,8 @@ internal static class IrSqlCompiler
             }
             if (operation.NodeType == ExpressionType.Add && operation.ResultType == typeof(string))
             {
-                if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, leftIndex, out var concatLeft)
-                    || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, rightIndex, out var concatRight))
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, leftIndex, out var concatLeft, emit)
+                    || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, rightIndex, out var concatRight, emit))
                     return false;
                 sql = $"({visitor.Dialect.MakeConcat([concatLeft, concatRight])})";
                 return true;
@@ -8339,8 +9651,8 @@ internal static class IrSqlCompiler
             };
             if (infix is not null)
             {
-                if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, leftIndex, out var left)
-                    || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, rightIndex, out var right))
+                if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, leftIndex, out var left, emit)
+                    || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, rightIndex, out var right, emit))
                     return false;
                 sql = $"({left}{infix}{right})";
                 return true;
@@ -8358,6 +9670,11 @@ internal static class IrSqlCompiler
             return true;
         }
         if (originalOperation.NodeType == ExpressionType.Call
+            && originalOperation.Symbol is MethodInfo { DeclaringType: var nestedJoinOwner, Name: nameof(string.Join), IsStatic: true }
+            && nestedJoinOwner == typeof(string)
+            && TryRenderDecodedStringJoin(visitor, analysis, operations, originalOperation, out sql))
+            return true;
+        if (originalOperation.NodeType == ExpressionType.Call
             && !originalOperation.HasCallReceiver
             && originalOperation.Symbol is MethodInfo { DeclaringType: var concatOwner, Name: nameof(string.Concat), IsStatic: true } concatMethod
             && concatOwner == typeof(string)
@@ -8366,7 +9683,7 @@ internal static class IrSqlCompiler
         {
             var concatParts = new string[concatOperands.Length];
             for (var i = 0; i < concatParts.Length; i++)
-                if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, concatOperands[i], out concatParts[i]))
+                if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, concatOperands[i], out concatParts[i], emit))
                     return false;
             sql = $"({visitor.Dialect.MakeConcat(concatParts)})";
             return true;
@@ -8379,8 +9696,8 @@ internal static class IrSqlCompiler
             && !TypeFacts.IsBoolean(originalOperation.ResultType)
             && originalOperation.ChildIndex is int coalesceLeft && originalOperation.RightChildIndex is int coalesceRight)
         {
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, coalesceLeft, out var coalesceLeftSql)
-                || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, coalesceRight, out var coalesceRightSql))
+            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, coalesceLeft, out var coalesceLeftSql, emit)
+                || !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, coalesceRight, out var coalesceRightSql, emit))
                 return false;
             sql = PredicateTranslator.RenderCoalesce(visitor, originalOperation.ResultType, coalesceLeftSql, coalesceRightSql);
             return true;
@@ -8390,22 +9707,23 @@ internal static class IrSqlCompiler
             && !TypeFacts.IsBoolean(originalOperation.ResultType)
             && originalOperation.ChildIndex is int unaryChild)
         {
-            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, unaryChild, out var unarySql))
+            if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, unaryChild, out var unarySql, emit))
                 return false;
             sql = visitor.Dialect.MakeOnesComplement(unarySql);
             return true;
         }
         if (originalOperation.NodeType == ExpressionType.MemberAccess
-            && TryRenderScalarMember(visitor, operations, originalOperation, out sql, analysis))
+            && TryRenderScalarMember(visitor, operations, originalOperation, out sql, analysis, emit))
             return true;
         if (originalOperation.NodeType == ExpressionType.Call
-            && TryRenderScalarCall(visitor, operations, originalOperation, out sql, analysis))
+            && TryRenderScalarCall(visitor, operations, originalOperation, out sql, analysis, emit,
+                allowDecodedProviderScalar: true))
             return true;
         return TryRenderDecodedAggregateOperand(visitor, analysis, operations, operandIndex, out sql);
     }
 
     private static bool TryRenderDecodedNullSafeComparison(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int leftIndex, int rightIndex, out string sql)
+        IrOperation[] operations, MethodInfo method, int leftIndex, int rightIndex, out string sql, bool emit = true)
     {
         sql = "";
         var distinct = method.Name == nameof(CommonFunctions.is_distinct_from);
@@ -8449,7 +9767,7 @@ internal static class IrSqlCompiler
         {
             var operandIndex = leftIsNull ? rightOperandIndex : leftOperandIndex;
             var typeInfo = leftIsNull ? rightTypeInfo : leftTypeInfo;
-            if (!TryRenderDecodedNullSafeOperand(visitor, analysis, operations, operandIndex, typeInfo, out var operand))
+            if (!TryRenderDecodedNullSafeOperand(visitor, analysis, operations, operandIndex, typeInfo, out var operand, emit))
                 return false;
             predicate = $"({operand}{visitor.Kw(distinct ? " is not null" : " is null")})";
         }
@@ -8458,15 +9776,15 @@ internal static class IrSqlCompiler
             && !IsDecodedQuerySourceReference(operations, leftOperandIndex)
             && !IsDecodedQuerySourceReference(operations, rightOperandIndex))
         {
-            if (!TryRenderDecodedNullSafeOperand(visitor, analysis, operations, leftOperandIndex, leftTypeInfo, out var fastLeft)
-                || !TryRenderDecodedNullSafeOperand(visitor, analysis, operations, rightOperandIndex, rightTypeInfo, out var fastRight))
+            if (!TryRenderDecodedNullSafeOperand(visitor, analysis, operations, leftOperandIndex, leftTypeInfo, out var fastLeft, emit)
+                || !TryRenderDecodedNullSafeOperand(visitor, analysis, operations, rightOperandIndex, rightTypeInfo, out var fastRight, emit))
                 return false;
             predicate = $"({fastLeft}{(distinct ? " <> " : " = ")}{fastRight})";
         }
         else
         {
-            if (!TryRenderDecodedNullSafeOperand(visitor, analysis, operations, leftOperandIndex, leftTypeInfo, out var sqlLeft)
-                || !TryRenderDecodedNullSafeOperand(visitor, analysis, operations, rightOperandIndex, rightTypeInfo, out var sqlRight))
+            if (!TryRenderDecodedNullSafeOperand(visitor, analysis, operations, leftOperandIndex, leftTypeInfo, out var sqlLeft, emit)
+                || !TryRenderDecodedNullSafeOperand(visitor, analysis, operations, rightOperandIndex, rightTypeInfo, out var sqlRight, emit))
                 return false;
             predicate = distinct
                 ? capability.RenderDistinct(sqlLeft, sqlRight)
@@ -8478,9 +9796,15 @@ internal static class IrSqlCompiler
     }
 
     private static bool TryRenderDecodedNullSafeOperand(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, int operandIndex, ParameterTypeInfo? typeInfo, out string sql)
+        IrOperation[] operations, int operandIndex, ParameterTypeInfo? typeInfo, out string sql, bool emit = true)
     {
         sql = "";
+        if (!emit)
+        {
+            if (TryReadDecodedStringConstructor(operations, operandIndex, out _, out var countIndex))
+                return ValidateDecodedStringConstructorCount(visitor, analysis, operations, countIndex);
+            return ValidateDecodedStringConstructorCount(visitor, analysis, operations, operandIndex);
+        }
         var scalar = operations[operandIndex];
         var scalarIndex = operandIndex;
         while (scalar.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
@@ -8500,7 +9824,7 @@ internal static class IrSqlCompiler
         if (TryRenderDecodedInfixOperand(visitor, analysis, operations, scalar, out sql))
             return true;
         return TryRenderDecodedScalarOperand(visitor, analysis, operations, operandIndex, out sql)
-            || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+            || TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
     }
 
     private static int UnwrapDecodedTransparentConvert(IrOperation[] operations, int operandIndex)
@@ -8600,7 +9924,7 @@ internal static class IrSqlCompiler
                 or nameof(ClickHouseFunctions.array_reverse_split) or nameof(ClickHouseFunctions.array_fold);
 
     private static bool TryRenderDecodedClickHouseHigherOrderArray(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql)
+        IrOperation[] operations, MethodInfo method, int[] callOperands, out string sql, bool validateOnly = false)
     {
         sql = "";
         if (!IsDecodedClickHouseHigherOrderArrayMethod(method) || callOperands.Length < 3)
@@ -8630,6 +9954,8 @@ internal static class IrSqlCompiler
                 return false;
             if (!CanRenderDecodedHigherOrderArrayBody(operations, bodyIndex))
                 return false;
+            if (validateOnly)
+                return true;
             var accumulatorName = IdentifierOrEmpty(declarations[0].Name, "acc");
             var itemName = IdentifierOrEmpty(declarations[1].Name, "x");
             ResolveDecodedLambdaParameterNames(operations, bodyIndex, new Dictionary<int, string>
@@ -8640,8 +9966,7 @@ internal static class IrSqlCompiler
             if (!TryRenderDecodedLambdaBody(visitor, analysis, operations, bodyIndex, out var foldBody)
                 || !TryRenderDecodedClickHouseArrayArgument(visitor, analysis, operations, callOperands[2], out var foldArray))
                 return false;
-            if (!TryRenderDecodedAggregateOperand(visitor, analysis, operations, callOperands[3], out var foldAccumulator)
-                && !TryRenderDecodedMapLambdaBody(visitor, analysis, operations, callOperands[3], out foldAccumulator))
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, callOperands[3], out var foldAccumulator))
                 return false;
             var accumulatorType = ArraySqlTranslator.DeclaredTypeName(visitor.Dialect, method.ReturnType);
             var foldCall = $"arrayFold(({accumulatorName}, {itemName}) -> {foldBody}, {foldArray}, cast({foldAccumulator} as {accumulatorType}))";
@@ -8676,6 +10001,8 @@ internal static class IrSqlCompiler
             return false;
         if (!CanRenderDecodedHigherOrderArrayBody(operations, bodyIndex))
             return false;
+        if (validateOnly)
+            return true;
         var lambdaNames = new string[declarations.Length];
         var parameterNames = new Dictionary<int, string>(declarations.Length);
         for (var i = 0; i < declarations.Length; i++)
@@ -9248,8 +10575,7 @@ internal static class IrSqlCompiler
         if (operations[operandIndex].NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
             && TryRenderDecodedNumericConversion(visitor, analysis, operations, operandIndex, out sql))
             return true;
-        return TryRenderDecodedAggregateOperand(visitor, analysis, operations, operandIndex, out sql)
-            || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+        return TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
     }
 
     private static bool TryRenderDecodedClickHouseDateConversion(BaseExpressionVisitor visitor, QueryAnalysis analysis,
@@ -9309,8 +10635,7 @@ internal static class IrSqlCompiler
                 return true;
             return false;
         }
-        return TryRenderDecodedAggregateOperand(visitor, analysis, operations, operandIndex, out sql)
-            || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql);
+        return TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out sql);
     }
 
     private static bool TryDecodeWindowFrame(BaseExpressionVisitor visitor, QueryAnalysis analysis,
@@ -9803,7 +11128,7 @@ internal static class IrSqlCompiler
             if (!TryRenderPureOperand(visitor, operations, operand, out sql))
                 return false;
         }
-        else if (!TryRenderDecodedMapLambdaBody(visitor, analysis, operations, bodyIndex, out sql))
+        else if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, bodyIndex, out sql))
             return false;
         if (descending)
             sql += visitor.Kw(" desc");
@@ -9947,6 +11272,13 @@ internal static class IrSqlCompiler
             && TryCompileCallWithComputedArguments(visitor, analysis, program, ref cursor, node, emit))
             return true;
 
+        if (op == ExpressionType.New
+            && TryCompileValueTypeConstructorOperand(visitor, analysis, program, ref cursor, node, emit))
+            return true;
+        if (op == ExpressionType.New
+            && TryCompileStringConstructorOperand(visitor, analysis, program, ref cursor, node, emit))
+            return true;
+
         if (op == ExpressionType.Not && node.Payload is Type notType && TypeFacts.IsBoolean(notType))
             return CompileLogicalNot(visitor, analysis, program, ref cursor, emit);
         if (op == ExpressionType.MemberAccess &&
@@ -9989,7 +11321,7 @@ internal static class IrSqlCompiler
             if (IrOperationDecoder.TryDecodeOperand(program, ref end, analysis.Captures, node, out var decoded)
                 && (op == ExpressionType.Call
                     ? TryRenderPureCallOperand(visitor, analysis, decoded, predicate, emit, out var fragment)
-                    : TryRenderScalarMember(visitor, decoded, decoded[0], out fragment, analysis)
+                    : TryRenderScalarMember(visitor, decoded, decoded[0], out fragment, analysis, emit)
                         || TryRenderInlineTupleElement(visitor, decoded, decoded[0], out fragment, analysis)
                         || TryRenderDynamicStoreFact(visitor, decoded, decoded[0], predicate, out fragment)))
             {
@@ -10082,6 +11414,9 @@ internal static class IrSqlCompiler
             or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual;
         if (predicate && isComparison && TryCompileTupleComparison(
                 visitor, analysis, program, ref cursor, infix, emit))
+            return true;
+        if (predicate && op is ExpressionType.Equal or ExpressionType.NotEqual
+            && TryCompileArrayAggComparison(visitor, analysis, program, ref cursor, op, infix, emit))
             return true;
         if (predicate && op is ExpressionType.Equal or ExpressionType.NotEqual
             && TryCompileLiteralNullComparison(visitor, analysis, program, ref cursor, op, emit))
@@ -10524,6 +11859,95 @@ internal static class IrSqlCompiler
         return false;
     }
 
+    private static bool TryCompileArrayAggComparison(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        PackedShapeTokens program, ref PackedShapeTokens.Cursor cursor, ExpressionType operation, string infix,
+        bool emit)
+    {
+        var end = cursor;
+        var leftToken = end.Next(program);
+        if (!IrOperationDecoder.TryDecodeOperand(program, ref end, analysis.Captures, leftToken, out var leftOps))
+            return false;
+        var rightToken = end.Next(program);
+        if (!IrOperationDecoder.TryDecodeOperand(program, ref end, analysis.Captures, rightToken, out var rightOps))
+            return false;
+
+        var leftIndex = UnwrapBoxedComparisonOperand(leftOps, 0);
+        var rightIndex = UnwrapBoxedComparisonOperand(rightOps, 0);
+        if (!TryReadDecodedArrayAggCall(leftOps, leftIndex, out var aggMethod, out var aggOperands))
+            return false;
+        var other = rightOps[rightIndex];
+        var otherIsNull = other.NodeType == ExpressionType.Constant
+            && other.Operand is { Kind: IrOperandKind.Literal, LiteralValue: null };
+        var otherIsCapture = !otherIsNull
+            && other.ResultType == leftOps[leftIndex].ResultType
+            && TryGetDecodedCapturedMemberChainSlot(analysis, rightOps, rightIndex, out _);
+        if (!otherIsNull && !otherIsCapture)
+            return false;
+
+        if (!TryRenderDecodedProviderScalarCall(visitor, analysis, leftOps, aggMethod, aggOperands,
+                out var aggregateSql, validateOnly: !emit, requireBatchedScalarCatalog: true))
+            return false;
+
+        if (otherIsNull)
+        {
+            if (emit)
+            {
+                visitor.Builder!.Append(aggregateSql);
+                visitor.Builder!.Append(visitor.Kw(operation == ExpressionType.Equal ? " is null" : " is not null"));
+            }
+            cursor = end;
+            return true;
+        }
+
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, rightOps, rightIndex, out var otherSql, emit))
+            return false;
+        if (emit)
+        {
+            visitor.Builder!.Append(aggregateSql);
+            visitor.Builder!.Append(infix);
+            visitor.Builder!.Append(otherSql);
+        }
+        cursor = end;
+        return true;
+
+        static int UnwrapBoxedComparisonOperand(IrOperation[] operations, int index)
+        {
+            while ((uint)index < (uint)operations.Length)
+            {
+                var operation = operations[index];
+                if (operation.NodeType is not (ExpressionType.Convert or ExpressionType.ConvertChecked)
+                    || operation.OperatorMethod is not null
+                    || operation.ResultType != typeof(object)
+                    || operation.ChildIndex is not int child
+                    || (uint)child >= (uint)operations.Length)
+                    break;
+                index = child;
+            }
+            return index;
+        }
+
+        static bool TryReadDecodedArrayAggCall(IrOperation[] operations, int index,
+            out MethodInfo method, out int[] operands)
+        {
+            method = null!;
+            operands = [];
+            if ((uint)index >= (uint)operations.Length)
+                return false;
+            var operation = operations[index];
+            if (operation.NodeType != ExpressionType.Call
+                || operation.Symbol is not MethodInfo arrayAggMethod
+                || arrayAggMethod.DeclaringType != typeof(PostgresFunctions)
+                || arrayAggMethod.Name != nameof(PostgresFunctions.array_agg)
+                || !operation.HasCallReceiver
+                || operation.CallOperands is not { Length: 2 } arrayAggOperands
+                || arrayAggMethod.GetParameters().Length != 1)
+                return false;
+            method = arrayAggMethod;
+            operands = arrayAggOperands;
+            return true;
+        }
+    }
+
     private static bool TryCompileLiteralNullComparison(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         PackedShapeTokens program, ref PackedShapeTokens.Cursor cursor, ExpressionType operation, bool emit)
     {
@@ -10760,6 +12184,75 @@ internal static class IrSqlCompiler
         return true;
     }
 
+    private static bool TryRenderDecodedStringLikePredicate(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        IrOperation[] operations, IrOperation call, out string sql, bool emit)
+    {
+        sql = "";
+        if (call.Symbol is MethodInfo { DeclaringType: var declaring } stringMethod
+            && declaring == typeof(string) && call.HasCallReceiver
+            && call.CallOperands is { Length: 2 or 3 } operands)
+        {
+            LikePosition? position = stringMethod.Name switch
+            {
+                nameof(string.StartsWith) => LikePosition.StartsWith,
+                nameof(string.EndsWith) => LikePosition.EndsWith,
+                nameof(string.Contains) => LikePosition.Contains,
+                _ => null
+            };
+            if (position is null || operations[operands[1]].ResultType != typeof(string))
+                return false;
+            var ordinal = operands.Length == 3;
+            var ignoreCase = false;
+            if (ordinal)
+            {
+                if (operations[operands[2]].Operand is not { Kind: IrOperandKind.Literal,
+                        LiteralValue: StringComparison comparison }
+                    || comparison is not (StringComparison.Ordinal or StringComparison.OrdinalIgnoreCase)
+                    || !visitor.Dialect.SupportsOrdinalComparison)
+                    return false;
+                ignoreCase = comparison == StringComparison.OrdinalIgnoreCase;
+                if (!ignoreCase && !visitor.Dialect.SupportsOrdinalLike)
+                    return false;
+            }
+            if (!emit)
+                return ValidateLikeOperand(operands[0]) && ValidateLikeOperand(operands[1]);
+            if (!TryRenderDecodedLikeOperand(visitor, analysis, operations, operands[0], ordinal, out var receiver)
+                || !TryRenderStringArgument(visitor, analysis, operations, operands[1], position, out var pattern, out var escaped))
+                return false;
+            sql = StringFunctionTranslator.RenderStringLike(visitor, receiver, pattern, escaped, ordinal, ignoreCase);
+            return true;
+        }
+        if (call.Symbol is MethodInfo { DeclaringType: var commonOwner, Name: nameof(CommonFunctions.like) } likeMethod
+            && commonOwner == typeof(CommonFunctions) && call.HasCallReceiver
+            && call.CallOperands is { Length: 3 or 4 } like)
+        {
+            var escapeClause = "";
+            if (like.Length == 4)
+            {
+                var literal = operations[like[3]].Operand;
+                if (literal.Kind != IrOperandKind.Literal || literal.LiteralValue is not (string or char))
+                    return false;
+                escapeClause = visitor.Dialect.MakeLikeEscape(literal.LiteralValue.ToString()!, visitor.KeywordCase);
+            }
+            if (!emit)
+                return ValidateLikeOperand(like[1]) && ValidateLikeOperand(like[2]);
+            if (!TryRenderDecodedLikeOperand(visitor, analysis, operations, like[1], false, out var value)
+                || !TryRenderStringArgument(visitor, analysis, operations, like[2], null, out var likePattern, out _))
+                return false;
+            sql = visitor.Dialect.MakeBooleanPredicate(
+                $"{value} {visitor.Kw("like")} {likePattern}{escapeClause}", visitor.IsPredicateContext);
+            return true;
+        }
+        return false;
+
+        bool ValidateLikeOperand(int operandIndex)
+        {
+            if (TryReadDecodedStringConstructor(operations, operandIndex, out _, out var countIndex))
+                return ValidateDecodedStringConstructorCount(visitor, analysis, operations, countIndex);
+            return ValidateDecodedStringConstructorCount(visitor, analysis, operations, operandIndex);
+        }
+    }
+
     private static bool TryRenderPureCallOperand(BaseExpressionVisitor visitor, QueryAnalysis analysis,
         IrOperation[] operations, bool predicate, bool emit, out string sql)
     {
@@ -10774,28 +12267,51 @@ internal static class IrSqlCompiler
             && ScalarFunctionTranslator.ResolveSpatialMethod(spatialMethod) is not null
             && TryRenderDecodedSpatialCall(visitor, analysis, operations, call, emit, out sql))
             return true;
+        if (!predicate && call.Symbol is MethodInfo { DeclaringType: var joinOwner, Name: nameof(string.Join), IsStatic: true }
+            && joinOwner == typeof(string)
+            && TryRenderDecodedStringJoin(visitor, analysis, operations, call, out sql, validateOnly: !emit))
+            return true;
         if (!predicate && (TryRenderDecodedFormat(visitor, operations, call, out sql)
             || TryRenderFormattedToString(visitor, operations, call, out sql)))
             return true;
-        if (predicate && TryRenderStringNullOrEmpty(visitor, null, operations, call, out sql))
+        if (predicate && call.Symbol is MethodInfo { DeclaringType: var nullSafeOwner } nullSafeMethod
+            && typeof(CommonFunctions).IsAssignableFrom(nullSafeOwner)
+            && nullSafeMethod.Name is nameof(CommonFunctions.is_distinct_from) or nameof(CommonFunctions.is_not_distinct_from)
+            && call.HasCallReceiver
+            && call.CallOperands is [_, var nullSafeLeft, var nullSafeRight]
+            && TryRenderDecodedNullSafeComparison(visitor, analysis, operations, nullSafeMethod,
+                nullSafeLeft, nullSafeRight, out sql, emit))
+            return true;
+        if (predicate && call.Symbol is MethodInfo { DeclaringType: var fullTextOwner } fullTextMethod
+            && fullTextOwner == typeof(CommonFunctions)
+            && fullTextMethod.Name is nameof(CommonFunctions.contains) or nameof(CommonFunctions.freetext)
+            && !fullTextMethod.IsStatic && call.HasCallReceiver
+            && call.CallOperands is { Length: >= 1 } fullTextArguments
+            && TryRenderDecodedProviderScalarCall(visitor, analysis, operations, fullTextMethod, fullTextArguments,
+                out sql, validateOnly: !emit, requireBatchedScalarCatalog: true))
+            return true;
+        if (predicate && TryRenderDecodedStringLikePredicate(visitor, analysis, operations, call, out sql, emit))
+            return true;
+        if (predicate && TryRenderStringNullOrEmpty(visitor, analysis, operations, call, out sql, emit))
             return true;
         if (call.Symbol is MethodInfo { DeclaringType: var type } && type == typeof(string)
-            && TryRenderOrdinalComparison(visitor, analysis, operations, call, predicate, out sql))
+            && TryRenderOrdinalComparison(visitor, analysis, operations, call, predicate, out sql, emit))
             return true;
         if (call.Symbol is MethodInfo { DeclaringType: var owner } && owner == typeof(Regex))
         {
             if (predicate == (call.ResultType == typeof(bool)))
-                return TryRenderRegex(visitor, analysis, operations, call, out sql);
+                return TryRenderRegex(visitor, analysis, operations, call, out sql, emit);
         }
-        else if (!predicate && call.ResultType != typeof(bool))
-            return TryRenderScalarCall(visitor, operations, call, out sql);
+        else if (!predicate)
+            return TryRenderScalarCall(visitor, operations, call, out sql, analysis, emit,
+                allowDecodedProviderScalar: true);
 
         sql = "";
         return false;
     }
 
     private static bool TryRenderOrdinalComparison(BaseExpressionVisitor visitor, QueryAnalysis analysis,
-        IrOperation[] operations, IrOperation call, bool predicate, out string sql)
+        IrOperation[] operations, IrOperation call, bool predicate, out string sql, bool emit = true)
     {
         sql = "";
         if (!visitor.Dialect.SupportsOrdinalComparison || call.Symbol is not MethodInfo method
@@ -10830,8 +12346,760 @@ internal static class IrSqlCompiler
                 return false;
             if (operand.Operand.Kind == IrOperandKind.Literal)
                 return TryRenderPureOperand(visitor, operations, operand, out fragment);
-            return TryRenderDecodedString(visitor, operations, operand, true, out fragment)
-                || TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out fragment);
+            var previous = visitor.SuppressColumnCollation;
+            visitor.SuppressColumnCollation = true;
+            try
+            {
+                if (!emit && TryReadDecodedStringConstructor(operations, operandIndex, out _, out var countIndex))
+                    return ValidateDecodedStringConstructorCount(visitor, analysis, operations, countIndex);
+                return TryRenderDecodedString(visitor, operations, operand, true, out fragment)
+                    || TryRenderDecodedStringConstructorCount(visitor, analysis, operations, operandIndex, out fragment);
+            }
+            finally
+            {
+                visitor.SuppressColumnCollation = previous;
+            }
+        }
+    }
+
+    private static bool TryCompileValueTypeConstructorOperand(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        PackedShapeTokens program, ref PackedShapeTokens.Cursor cursor, RawShapeToken node, bool emit)
+    {
+        var end = cursor;
+        if (!IrOperationDecoder.TryDecodeOperand(program, ref end, analysis.Captures, node, out var operations)
+            || operations.Length == 0
+            || operations[0].NodeType != ExpressionType.New
+            || operations[0].Symbol is not ConstructorInfo constructor
+            || operations[0].ResultType == typeof(string)
+            || !operations[0].ResultType.IsValueType
+            || TypeFacts.IsTupleLike(operations[0].ResultType)
+            || constructor.DeclaringType != operations[0].ResultType
+            || !TryReadDecodedStableValue(operations, 0, out var value))
+            return false;
+        cursor = end;
+        if (emit)
+            visitor.EmitPreparedFoldedParameter(value, stable: true, source: null);
+        return true;
+    }
+
+    private static bool TryCompileStringConstructorOperand(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        PackedShapeTokens program, ref PackedShapeTokens.Cursor cursor, RawShapeToken node, bool emit)
+    {
+        var end = cursor;
+        if (!IrOperationDecoder.TryDecodeOperand(program, ref end, analysis.Captures, node, out var operations)
+            || !TryReadDecodedStringConstructor(operations, 0, out var character, out var countIndex))
+            return false;
+        if (!emit)
+        {
+            if (!ValidateDecodedStringConstructorCount(visitor, analysis, operations, countIndex))
+                return false;
+            cursor = end;
+            return true;
+        }
+        if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, countIndex, out var count))
+            return false;
+        cursor = end;
+        visitor.NeedAliasForColumn = true;
+        visitor.Builder!.Append(visitor.Dialect.MakeRepeat(
+            visitor.RenderStringLiteral(character), count));
+        return true;
+    }
+
+    private static bool TryRenderDecodedStringConstructor(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        IrOperation[] operations, int operandIndex, out string sql)
+    {
+        sql = "";
+        if (!TryReadDecodedStringConstructor(operations, operandIndex, out var character, out var countIndex)
+            || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, countIndex, out var count))
+            return false;
+        sql = visitor.Dialect.MakeRepeat(visitor.RenderStringLiteral(character), count);
+        return true;
+    }
+
+    private static bool TryReadDecodedStringConstructor(IrOperation[] operations, int rootIndex,
+        out string character, out int countIndex)
+    {
+        character = "";
+        countIndex = -1;
+        if ((uint)rootIndex >= (uint)operations.Length)
+            return false;
+        var root = operations[rootIndex];
+        if (root.NodeType != ExpressionType.New
+            || root.ResultType != typeof(string)
+            || root.Symbol is not ConstructorInfo constructor
+            || constructor.DeclaringType != typeof(string)
+            || constructor.GetParameters() is not [var characterParameter, var countParameter]
+            || characterParameter.ParameterType != typeof(char)
+            || countParameter.ParameterType != typeof(int)
+            || root.ConstructorOperands is not [var characterIndex, var count]
+            || (uint)characterIndex >= (uint)operations.Length
+            || (uint)count >= (uint)operations.Length
+            || operations[count].ResultType != typeof(int))
+            return false;
+        var charOperation = operations[characterIndex];
+        if (charOperation.NodeType != ExpressionType.Constant
+            || charOperation.Operand is not { Kind: IrOperandKind.Literal, LiteralValue: var literal })
+            return false;
+        if (literal is char c)
+            character = c.ToString();
+        else if (literal is string s)
+            character = s;
+        else
+            return false;
+        countIndex = count;
+        return true;
+    }
+
+    private static bool ValidateDecodedStringConstructorCount(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        IrOperation[] operations, int operandIndex)
+    {
+        if ((uint)operandIndex >= (uint)operations.Length)
+            return false;
+        var operation = operations[operandIndex];
+        if (analysis.FindComputedSource(operation.InstructionIndex) is { } computed)
+            return InvocationSlotBinder.TryResolveSourceHandles(computed, analysis.Captures, analysis.Handles, out _);
+        if (TryGetDecodedCapturedMemberChainSlot(analysis, operations, operandIndex, out _))
+            return true;
+        if (TryGetDecodedStringConstructorArithmetic(operation, out var left, out var right, out _))
+            return ValidateDecodedStringConstructorCount(visitor, analysis, operations, left)
+                && ValidateDecodedStringConstructorCount(visitor, analysis, operations, right);
+        if (HasDecodedStringConstructorDynamicOperand(analysis, operations, operandIndex))
+            return false;
+        using var validation = visitor.Clone();
+        return TryRenderDecodedMapLambdaBody(validation, analysis, operations, operandIndex, out _, emit: false);
+    }
+
+    private static bool TryRenderDecodedStringConstructorCount(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        IrOperation[] operations, int operandIndex, out string sql, bool emit = true)
+    {
+        sql = "";
+        if ((uint)operandIndex >= (uint)operations.Length)
+            return false;
+        var operation = operations[operandIndex];
+        if (analysis.FindComputedSource(operation.InstructionIndex) is { } computed)
+        {
+            if (!InvocationSlotBinder.TryResolveSourceHandles(computed, analysis.Captures, analysis.Handles, out var handles))
+                return false;
+            if (!emit)
+            {
+                sql = "";
+                return true;
+            }
+            if (visitor.QueryProvider is not QueryCommand command
+                || !computed.TryEvaluate(command, handles, out var value))
+                return false;
+            using var child = visitor.Clone();
+            child.EmitPreparedFoldedParameter(value, stable: false, computed);
+            sql = child.ToString();
+            return true;
+        }
+        if (TryGetDecodedCapturedMemberChainSlot(analysis, operations, operandIndex, out var captureSlot))
+        {
+            if (!emit)
+            {
+                sql = "";
+                return true;
+            }
+            using var captureVisitor = visitor.Clone();
+            new Operand(operation.ResultType, null, null, null, captureSlot).Emit(captureVisitor, analysis);
+            sql = captureVisitor.ToString();
+            return true;
+        }
+        if (TryRenderDecodedStaticMember(visitor, operation, out sql, emit))
+            return true;
+        if (operation.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
+            && operation.OperatorMethod is null
+            && operation.ChildIndex is int convertedIndex
+            && (uint)convertedIndex < (uint)operations.Length)
+        {
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, convertedIndex, out var converted, emit))
+                return false;
+            var convertedType = operations[convertedIndex].ResultType;
+            sql = TypeFacts.TryGetNumericConversion(convertedType, operation.ResultType, out var numericTarget)
+                ? $"{visitor.Kw("cast(")}{converted}{visitor.Kw(" as ")}{visitor.Dialect.MakeTypeName(numericTarget)})"
+                : converted;
+            return true;
+        }
+        if (TryRenderDecodedStringConstructor(visitor, analysis, operations, operandIndex, out sql))
+            return true;
+        if (TryGetDecodedStringConstructorArithmetic(operation, out var left, out var right, out var infix))
+        {
+            if (!TryRenderDecodedStringConstructorCount(visitor, analysis, operations, left, out var leftSql, emit)
+                || !TryRenderDecodedStringConstructorCount(visitor, analysis, operations, right, out var rightSql, emit))
+                return false;
+            sql = $"({leftSql}{infix}{rightSql})";
+            return true;
+        }
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && (TryRenderDecodedFormat(visitor, operations, operation, out sql, analysis)
+                || TryRenderFormattedToString(visitor, operations, operation, out sql, analysis)))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && TryRenderRegex(visitor, analysis, operations, operation, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && TryRenderDecodedCollateCall(visitor, analysis, operations, operation, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var jsonAggregateOwner } jsonAggregateMethod
+            && jsonAggregateOwner == typeof(PostgresFunctions)
+            && !jsonAggregateMethod.IsStatic
+            && (jsonAggregateMethod.Name is nameof(PostgresFunctions.json_agg)
+                    or nameof(PostgresFunctions.jsonb_agg)
+                    or nameof(PostgresFunctions.json_object_agg)
+                    or nameof(PostgresFunctions.jsonb_object_agg))
+            && operation.CallOperands is { Length: 2 or 3 } jsonAggregateArguments
+            && TryRenderDecodedPostgresJsonAggregate(visitor, analysis, operations, jsonAggregateMethod,
+                jsonAggregateArguments, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var jsonbSetLaxOwner, Name: nameof(PostgresFunctions.jsonb_set_lax) } jsonbSetLaxMethod
+            && jsonbSetLaxOwner == typeof(PostgresFunctions)
+            && !jsonbSetLaxMethod.IsStatic
+            && jsonbSetLaxMethod.GetParameters().Length == 5
+            && operation.CallOperands is [_, var jsonbSetLaxDocument, var jsonbSetLaxPath,
+                var jsonbSetLaxValue, var jsonbSetLaxCreate, var jsonbSetLaxTreatment]
+            && TryRenderDecodedPostgresJsonbSetLax(visitor, analysis, operations, jsonbSetLaxMethod,
+                jsonbSetLaxDocument, jsonbSetLaxPath, jsonbSetLaxValue, jsonbSetLaxCreate, jsonbSetLaxTreatment,
+                out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var jsonbSetOwner } jsonbSetMethod
+            && jsonbSetOwner == typeof(PostgresFunctions)
+            && !jsonbSetMethod.IsStatic
+            && (jsonbSetMethod.Name is nameof(PostgresFunctions.jsonb_set)
+                    or nameof(PostgresFunctions.jsonb_insert))
+            && jsonbSetMethod.GetParameters().Length is 3 or 4
+            && operation.CallOperands is { Length: 4 or 5 } jsonbSetArguments
+            && TryRenderDecodedPostgresJsonbSetInsert(visitor, analysis, operations, jsonbSetMethod,
+                jsonbSetArguments, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var jsonOperatorOwner } jsonOperatorMethod
+            && jsonOperatorOwner == typeof(PostgresFunctions)
+            && !jsonOperatorMethod.IsStatic
+            && (jsonOperatorMethod.Name is nameof(PostgresFunctions.jsonb_delete)
+                    or nameof(PostgresFunctions.json_concat))
+            && operation.CallOperands is [_, var jsonOperatorLeft, var jsonOperatorRight]
+            && TryRenderDecodedPostgresJsonOperator(visitor, analysis, operations, jsonOperatorMethod,
+                jsonOperatorLeft, jsonOperatorRight, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var jsonBuilderOwner } jsonBuilderMethod
+            && jsonBuilderOwner == typeof(PostgresFunctions)
+            && !jsonBuilderMethod.IsStatic
+            && (jsonBuilderMethod.Name is nameof(PostgresFunctions.json_build_array)
+                    or nameof(PostgresFunctions.jsonb_build_array)
+                    or nameof(PostgresFunctions.json_build_object)
+                    or nameof(PostgresFunctions.jsonb_build_object)
+                    or nameof(PostgresFunctions.json_array)
+                    or nameof(PostgresFunctions.jsonb_array))
+            && operation.CallOperands is [_, var jsonBuilderArray]
+            && TryRenderDecodedPostgresJsonArrayBuilder(visitor, analysis, operations,
+                jsonBuilderMethod, jsonBuilderArray, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var jsonScalarOwner } jsonScalarMethod
+            && jsonScalarOwner == typeof(PostgresFunctions)
+            && !jsonScalarMethod.IsStatic
+            && (jsonScalarMethod.Name is nameof(PostgresFunctions.to_json)
+                    or nameof(PostgresFunctions.to_jsonb)
+                    or nameof(PostgresFunctions.json_typeof)
+                    or nameof(PostgresFunctions.jsonb_typeof)
+                    or nameof(PostgresFunctions.jsonb_strip_nulls)
+                    or nameof(PostgresFunctions.jsonb_pretty)
+                    or nameof(PostgresFunctions.json_scalar)
+                    or nameof(PostgresFunctions.row_to_json)
+                    or nameof(PostgresFunctions.json_cast)
+                    or nameof(PostgresFunctions.json)
+                    or nameof(PostgresFunctions.json_serialize)
+                    or nameof(PostgresFunctions.jsonpath))
+            && operation.CallOperands is [_, var jsonScalarValue]
+            && TryRenderDecodedPostgresJsonScalarFunction(visitor, analysis, operations,
+                jsonScalarMethod, jsonScalarValue, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var jsonPathOwner } jsonPathMethod
+            && jsonPathOwner == typeof(PostgresFunctions)
+            && !jsonPathMethod.IsStatic
+            && (jsonPathMethod.Name is nameof(PostgresFunctions.jsonb_path_query_first)
+                    or nameof(PostgresFunctions.jsonb_path_query_array)
+                    or nameof(PostgresFunctions.json_value)
+                    or nameof(PostgresFunctions.json_query))
+            && operation.CallOperands is [_, var jsonPathDocument, var jsonPathText]
+            && TryRenderDecodedPostgresJsonPathFunction(visitor, analysis, operations, jsonPathMethod,
+                jsonPathDocument, jsonPathText, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var jsonPathTzOwner } jsonPathTzMethod
+            && jsonPathTzOwner == typeof(PostgresFunctions)
+            && !jsonPathTzMethod.IsStatic
+            && (jsonPathTzMethod.Name is nameof(PostgresFunctions.jsonb_path_query_array_tz)
+                    or nameof(PostgresFunctions.jsonb_path_query_first_tz))
+            && operation.CallOperands is [_, var jsonPathTzDocument, var jsonPathTzText, var jsonPathTzVariables, var jsonPathTzSilent]
+            && TryRenderDecodedPostgresJsonPathTz(visitor, analysis, operations, jsonPathTzMethod,
+                jsonPathTzDocument, jsonPathTzText, jsonPathTzVariables, jsonPathTzSilent, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.Symbol is MethodInfo { Name: nameof(PostgresFunctions.array_element), DeclaringType: var arrayElementOwner } arrayElementMethod
+            && (arrayElementOwner == typeof(PostgresFunctions) || arrayElementOwner == typeof(PostgresArrayElementExtensions))
+            && operation.CallOperands is { Length: >= 3 and <= 8 } arrayElementArguments
+            && (arrayElementMethod.IsStatic ? !operation.HasCallReceiver : operation.HasCallReceiver)
+            && TryRenderDecodedPostgresArrayElement(visitor, analysis, operations,
+                arrayElementMethod, arrayElementArguments, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var arrayToJsonOwner, Name: nameof(PostgresFunctions.array_to_json) } arrayToJsonMethod
+            && arrayToJsonOwner == typeof(PostgresFunctions)
+            && !arrayToJsonMethod.IsStatic
+            && operation.CallOperands is [_, var arrayToJsonOperand]
+            && TryRenderDecodedPostgresArrayToJson(visitor, analysis, operations,
+                arrayToJsonMethod, arrayToJsonOperand, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var postgresArrayOwner } postgresArrayMethod
+            && postgresArrayOwner == typeof(PostgresFunctions)
+            && !postgresArrayMethod.IsStatic
+            && (postgresArrayMethod.Name is nameof(PostgresFunctions.cardinality)
+                    or nameof(PostgresFunctions.array_length)
+                    or nameof(PostgresFunctions.array_ndims)
+                    or nameof(PostgresFunctions.array_lower)
+                    or nameof(PostgresFunctions.array_upper)
+                    or nameof(PostgresFunctions.array_to_string)
+                    or nameof(PostgresFunctions.array_position)
+                    or nameof(PostgresFunctions.array_append)
+                    or nameof(PostgresFunctions.array_prepend)
+                    or nameof(PostgresFunctions.array_cat)
+                    or nameof(PostgresFunctions.array_remove)
+                    or nameof(PostgresFunctions.array_replace)
+                    or nameof(PostgresFunctions.array_fill)
+                    or nameof(PostgresFunctions.array_dims)
+                    or nameof(PostgresFunctions.array_positions)
+                    or nameof(PostgresFunctions.array_shuffle)
+                    or nameof(PostgresFunctions.array_sample)
+                    or nameof(PostgresFunctions.trim_array)
+                    or nameof(PostgresFunctions.string_to_array))
+            && operation.CallOperands is { Length: 2 or 3 or 4 } postgresArrayArguments
+            && TryRenderDecodedPostgresArrayFunction(visitor, analysis, operations,
+                postgresArrayMethod, postgresArrayArguments, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var clickHouseArrayOwner } clickHouseArrayMethod
+            && clickHouseArrayOwner == typeof(ClickHouseFunctions)
+            && !clickHouseArrayMethod.IsStatic
+            && (clickHouseArrayMethod.Name is nameof(ClickHouseFunctions.length)
+                    or nameof(ClickHouseFunctions.has)
+                    or nameof(ClickHouseFunctions.index_of)
+                    or nameof(ClickHouseFunctions.has_any)
+                    or nameof(ClickHouseFunctions.has_all)
+                    or nameof(ClickHouseFunctions.starts_with)
+                    or nameof(ClickHouseFunctions.ends_with)
+                    or nameof(ClickHouseFunctions.has_substr)
+                    or nameof(ClickHouseFunctions.array_distinct)
+                    or nameof(ClickHouseFunctions.array_avg)
+                    or nameof(ClickHouseFunctions.array_sum)
+                    or nameof(ClickHouseFunctions.array_min)
+                    or nameof(ClickHouseFunctions.array_max)
+                    or nameof(ClickHouseFunctions.array_product)
+                    or nameof(ClickHouseFunctions.count_equal)
+                    or nameof(ClickHouseFunctions.array_sort)
+                    or nameof(ClickHouseFunctions.array_reverse)
+                    or nameof(ClickHouseFunctions.array_join)
+                    or nameof(ClickHouseFunctions.array_string_concat)
+                    or nameof(ClickHouseFunctions.split_by_char)
+                    or nameof(ClickHouseFunctions.range)
+                    or nameof(ClickHouseFunctions.array_enumerate)
+                    or nameof(ClickHouseFunctions.array_cum_sum)
+                    or nameof(ClickHouseFunctions.array_slice)
+                    or nameof(ClickHouseFunctions.array_push_back)
+                    or nameof(ClickHouseFunctions.array_element)
+                    or nameof(ClickHouseFunctions.array_enumerate_dense)
+                    or nameof(ClickHouseFunctions.array_zip)
+                    or nameof(ClickHouseFunctions.array_difference)
+                    or nameof(ClickHouseFunctions.array_compact)
+                    or nameof(ClickHouseFunctions.array_pop_back)
+                    or nameof(ClickHouseFunctions.array_pop_front)
+                    or nameof(ClickHouseFunctions.array_push_front)
+                    or nameof(ClickHouseFunctions.array_resize)
+                    or nameof(ClickHouseFunctions.array_rotate_left)
+                    or nameof(ClickHouseFunctions.array_rotate_right)
+                    or nameof(ClickHouseFunctions.array_reverse_sort)
+                    or nameof(ClickHouseFunctions.array_shingles)
+                    or nameof(ClickHouseFunctions.array_with_constant)
+                    or nameof(ClickHouseFunctions.array_jaccard_index)
+                    or nameof(ClickHouseFunctions.array_similarity)
+                    or nameof(ClickHouseFunctions.array_shift_left)
+                    or nameof(ClickHouseFunctions.array_shift_right)
+                    or nameof(ClickHouseFunctions.array_random_sample)
+                    or nameof(ClickHouseFunctions.array_partial_sort)
+                    or nameof(ClickHouseFunctions.array_remove)
+                    or nameof(ClickHouseFunctions.array_top_k)
+                    or nameof(ClickHouseFunctions.array_bottom_k)
+                    or nameof(ClickHouseFunctions.array_transpose)
+                    or nameof(ClickHouseFunctions.array_cum_sum_non_negative))
+            && operation.CallOperands is { Length: >= 2 and <= 5 } clickHouseArrayArguments
+            && TryRenderDecodedClickHouseArrayFunction(visitor, analysis, operations,
+                clickHouseArrayMethod, clickHouseArrayArguments, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var dictionaryOwner } dictionaryMethod
+            && dictionaryOwner == typeof(ClickHouseFunctions)
+            && !dictionaryMethod.IsStatic
+            && (dictionaryMethod.Name is nameof(ClickHouseFunctions.dict_get)
+                    or nameof(ClickHouseFunctions.dict_get_or_default)
+                    or nameof(ClickHouseFunctions.dict_get_or_null)
+                    or nameof(ClickHouseFunctions.dict_get_all)
+                    or nameof(ClickHouseFunctions.dict_get_descendants)
+                    or nameof(ClickHouseFunctions.dict_has)
+                    or nameof(ClickHouseFunctions.dict_get_hierarchy)
+                    or nameof(ClickHouseFunctions.dict_get_children)
+                    or nameof(ClickHouseFunctions.dict_is_in))
+            && operation.CallOperands is { Length: >= 3 } dictionaryArguments
+            && TryRenderDecodedClickHouseDictionary(visitor, analysis, operations,
+                dictionaryMethod, dictionaryArguments, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var regionOwner } regionMethod
+            && regionOwner == typeof(ClickHouseFunctions)
+            && !regionMethod.IsStatic
+            && (regionMethod.Name is nameof(ClickHouseFunctions.region_to_name)
+                    or nameof(ClickHouseFunctions.region_to_city)
+                    or nameof(ClickHouseFunctions.region_to_area)
+                    or nameof(ClickHouseFunctions.region_to_district)
+                    or nameof(ClickHouseFunctions.region_to_country)
+                    or nameof(ClickHouseFunctions.region_to_continent)
+                    or nameof(ClickHouseFunctions.region_to_top_continent)
+                    or nameof(ClickHouseFunctions.region_to_population)
+                    or nameof(ClickHouseFunctions.region_hierarchy)
+                    or nameof(ClickHouseFunctions.region_in))
+            && operation.CallOperands is { Length: >= 2 and <= 4 } regionArguments
+            && TryRenderDecodedClickHouseRegion(visitor, analysis, operations, regionMethod, regionArguments, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var clickHouseJsonArgsOwner } clickHouseJsonArgsMethod
+            && clickHouseJsonArgsOwner == typeof(ClickHouseFunctions)
+            && !clickHouseJsonArgsMethod.IsStatic
+            && (clickHouseJsonArgsMethod.Name is nameof(ClickHouseFunctions.json_key)
+                    or nameof(ClickHouseFunctions.json_merge_patch))
+            && operation.CallOperands is { } clickHouseJsonArgs
+            && TryRenderDecodedClickHouseJsonExtractArgs(visitor, analysis, operations,
+                clickHouseJsonArgsMethod, clickHouseJsonArgs, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var clickHouseJsonOwner } clickHouseJsonMethod
+            && clickHouseJsonOwner == typeof(ClickHouseFunctions)
+            && !clickHouseJsonMethod.IsStatic
+            && (clickHouseJsonMethod.Name is nameof(ClickHouseFunctions.json_extract_string)
+                    or nameof(ClickHouseFunctions.json_extract_raw)
+                    or nameof(ClickHouseFunctions.json_type)
+                    or nameof(ClickHouseFunctions.visit_param_extract_string)
+                    or nameof(ClickHouseFunctions.visit_param_extract_raw)
+                    or nameof(ClickHouseFunctions.simple_json_extract_string)
+                    or nameof(ClickHouseFunctions.simple_json_extract_raw))
+            && operation.CallOperands is [_, var clickHouseJsonLeft, var clickHouseJsonRight]
+            && TryRenderDecodedClickHouseJsonExtractPlain(visitor, analysis, operations,
+                clickHouseJsonMethod, clickHouseJsonLeft, clickHouseJsonRight, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var clickHouseJsonPathOwner } clickHouseJsonPathMethod
+            && clickHouseJsonPathOwner == typeof(ClickHouseFunctions)
+            && !clickHouseJsonPathMethod.IsStatic
+            && (clickHouseJsonPathMethod.Name is nameof(ClickHouseFunctions.json_value)
+                    or nameof(ClickHouseFunctions.json_query))
+            && operation.CallOperands is [_, var clickHouseJsonPathLeft, var clickHouseJsonPathRight]
+            && TryRenderDecodedClickHouseJsonExtractPath(visitor, analysis, operations,
+                clickHouseJsonPathMethod, clickHouseJsonPathLeft, clickHouseJsonPathRight, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var clickHouseNativeJsonOwner } clickHouseNativeJsonMethod
+            && clickHouseNativeJsonOwner == typeof(ClickHouseFunctions)
+            && !clickHouseNativeJsonMethod.IsStatic
+            && (clickHouseNativeJsonMethod.Name is nameof(ClickHouseFunctions.json_all_paths)
+                    or nameof(ClickHouseFunctions.json_all_paths_with_types)
+                    or nameof(ClickHouseFunctions.to_json_string)
+                    or nameof(ClickHouseFunctions.json_dynamic_paths)
+                    or nameof(ClickHouseFunctions.json_dynamic_paths_with_types)
+                    or nameof(ClickHouseFunctions.json_shared_data_paths)
+                    or nameof(ClickHouseFunctions.json_shared_data_paths_with_types))
+            && operation.CallOperands is [_, var clickHouseNativeJsonArgument]
+            && TryRenderDecodedClickHouseNativeJson(visitor, analysis, operations,
+                clickHouseNativeJsonMethod, clickHouseNativeJsonArgument, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var xmlOwner } xmlMethod
+            && xmlOwner == typeof(SqlServerFunctions)
+            && (xmlMethod.Name is nameof(SqlServerFunctions.xml_value)
+                    or nameof(SqlServerFunctions.xml_query))
+            && operation.CallOperands is { } xmlArguments
+            && TryRenderDecodedSqlServerXml(visitor, analysis, operations, xmlMethod,
+                xmlArguments, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var textJsonOwner } textJsonMethod
+            && textJsonOwner == typeof(SqlServerFunctions)
+            && (textJsonMethod.Name is nameof(SqlServerFunctions.json_value)
+                    or nameof(SqlServerFunctions.json_query)
+                    or nameof(SqlServerFunctions.json_modify))
+            && operation.CallOperands is { } textJsonArguments
+            && TryRenderDecodedSqlServerTextJson(visitor, analysis, operations, textJsonMethod,
+                textJsonArguments, out sql))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(string)
+            && operation.HasCallReceiver
+            && operation.Symbol is MethodInfo { DeclaringType: var jsonOwner } jsonMethod
+            && jsonOwner == typeof(PostgresFunctions)
+            && !jsonMethod.IsStatic
+            && operation.CallOperands is [_, var jsonDocument, var jsonArgument])
+        {
+            if ((jsonMethod.Name is nameof(PostgresFunctions.json_get)
+                    or nameof(PostgresFunctions.json_get_text)
+                    or nameof(PostgresFunctions.json_get_path)
+                    or nameof(PostgresFunctions.json_get_path_text))
+                && TryRenderDecodedPostgresJsonAccess(visitor, analysis, operations, jsonMethod,
+                    jsonDocument, jsonArgument, out sql))
+                return true;
+            if ((jsonMethod.Name is nameof(PostgresFunctions.json_extract_path)
+                    or nameof(PostgresFunctions.json_extract_path_text)
+                    or nameof(PostgresFunctions.jsonb_extract_path)
+                    or nameof(PostgresFunctions.jsonb_extract_path_text))
+                && TryRenderDecodedPostgresJsonExtractPath(visitor, analysis, operations, jsonMethod,
+                    jsonDocument, jsonArgument, out sql))
+                return true;
+        }
+        if (operation.NodeType == ExpressionType.Call
+            && operation.ResultType == typeof(int)
+            && operation.Symbol is MethodInfo { DeclaringType: var ordinalOwner } ordinalMethod
+            && ordinalOwner == typeof(string)
+            && (ordinalMethod.Name is nameof(string.Compare) or nameof(string.CompareOrdinal))
+            && TryRenderOrdinalComparison(visitor, analysis, operations, operation, predicate: false, out sql, emit: true))
+            return true;
+        if (operation.NodeType == ExpressionType.Call
+            && operation.HasCallReceiver
+            && (TryRenderDecodedWindow(visitor, analysis, operations, operation, out sql)
+                || TryRenderBoundPercentile(visitor, analysis, operations, operation, out sql)
+                || TryRenderCapturedWindowSpecification(visitor, analysis, operations, operation, out sql)
+                || TryRenderCapturedWindowKey(visitor, analysis, operations, operation, out sql)))
+            return true;
+        if (operation.NodeType == ExpressionType.MemberAccess
+            && TryRenderInlineTupleElement(visitor, operations, operation, out sql, analysis))
+            return true;
+        if (operation.NodeType is ExpressionType.Call or ExpressionType.MemberAccess
+            && TryRenderDynamicStoreFact(visitor, operations, operation, predicate: false, out sql))
+            return true;
+        return TryRenderDecodedMapLambdaBody(visitor, analysis, operations, operandIndex, out sql, emit);
+    }
+
+    private static bool TryGetDecodedCapturedMemberChainSlot(QueryAnalysis analysis, IrOperation[] operations,
+        int operandIndex, out int captureSlot)
+    {
+        captureSlot = -1;
+        if ((uint)operandIndex >= (uint)operations.Length)
+            return false;
+        var operation = operations[operandIndex];
+        if (operation.Operand.Kind == IrOperandKind.CaptureSlot)
+        {
+            var directSlot = operation.Operand.SlotIndex;
+            if (!IsValidDecodedCaptureSlot(analysis, directSlot))
+                return false;
+            var directCapture = analysis.Captures[directSlot];
+            if (directCapture.ValueType != operation.ResultType
+                || directCapture.Path is not { Length: > 0 } directPath
+                || operation.Symbol is not null && !ReferenceEquals(directPath[^1], operation.Symbol))
+                return false;
+            captureSlot = directSlot;
+            return true;
+        }
+        if (operation.NodeType != ExpressionType.MemberAccess
+            || operation.Operand.Kind != IrOperandKind.None
+            || operation.Symbol is null
+            || operation.ChildIndex is not int child
+            || !TryFindDecodedCaptureSlot(operations, child, out var slot)
+            || !IsValidDecodedCaptureSlot(analysis, slot))
+            return false;
+        var capture = analysis.Captures[slot];
+        if (capture.ValueType != operation.ResultType
+            || capture.Path is not { Length: > 0 } path
+            || !ReferenceEquals(path[^1], operation.Symbol))
+            return false;
+        captureSlot = slot;
+        return true;
+    }
+
+    private static bool TryFindDecodedCaptureSlot(IrOperation[] operations, int operandIndex, out int slot)
+    {
+        slot = -1;
+        while ((uint)operandIndex < (uint)operations.Length)
+        {
+            var operation = operations[operandIndex];
+            if (operation.Operand.Kind == IrOperandKind.CaptureSlot)
+            {
+                slot = operation.Operand.SlotIndex;
+                return true;
+            }
+            if (operation.NodeType != ExpressionType.MemberAccess
+                || operation.Operand.Kind != IrOperandKind.None
+                || operation.ChildIndex is not int child)
+                break;
+            operandIndex = child;
+        }
+        return false;
+    }
+
+    private static bool IsValidDecodedCaptureSlot(QueryAnalysis analysis, int slot)
+        => (uint)slot < (uint)analysis.Captures.Length
+            && (uint)slot < (uint)analysis.SlotSources.Length;
+
+    private static bool TryGetDecodedStringConstructorArithmetic(IrOperation operation,
+        out int left, out int right, out string infix)
+    {
+        left = -1;
+        right = -1;
+        infix = "";
+        if (operation.OperatorMethod is not null || operation.HasConversion
+            || operation.ResultType != typeof(int)
+            || operation.ChildIndex is not int leftIndex || operation.RightChildIndex is not int rightIndex)
+            return false;
+        infix = operation.NodeType switch
+        {
+            ExpressionType.Add or ExpressionType.AddChecked => " + ",
+            ExpressionType.Subtract or ExpressionType.SubtractChecked => " - ",
+            ExpressionType.Multiply or ExpressionType.MultiplyChecked => " * ",
+            ExpressionType.Divide => " / ",
+            ExpressionType.Modulo => " % ",
+            _ => "",
+        };
+        if (infix.Length == 0)
+            return false;
+        left = leftIndex;
+        right = rightIndex;
+        return true;
+    }
+
+    private static bool HasDecodedStringConstructorDynamicOperand(QueryAnalysis analysis,
+        IrOperation[] operations, int operandIndex)
+    {
+        if ((uint)operandIndex >= (uint)operations.Length)
+            return true;
+        var operation = operations[operandIndex];
+        if (operation.Operand.Kind is IrOperandKind.CaptureSlot or IrOperandKind.LambdaParameter
+            || analysis.FindComputedSource(operation.InstructionIndex) is not null)
+            return true;
+        if (operation.ChildIndex is int child
+            && HasDecodedStringConstructorDynamicOperand(analysis, operations, child))
+            return true;
+        if (operation.RightChildIndex is int right
+            && HasDecodedStringConstructorDynamicOperand(analysis, operations, right))
+            return true;
+        if (operation.FalseChildIndex is int falseChild
+            && HasDecodedStringConstructorDynamicOperand(analysis, operations, falseChild))
+            return true;
+        if (operation.LookupKeyIndex is int key
+            && HasDecodedStringConstructorDynamicOperand(analysis, operations, key))
+            return true;
+        if (operation.CallOperands is { } callOperands)
+            foreach (var operand in callOperands)
+                if (HasDecodedStringConstructorDynamicOperand(analysis, operations, operand))
+                    return true;
+        if (operation.ConstructorOperands is { } constructorOperands)
+            foreach (var operand in constructorOperands)
+                if (HasDecodedStringConstructorDynamicOperand(analysis, operations, operand))
+                    return true;
+        if (operation.ArrayElements is { } elements)
+            foreach (var element in elements)
+                if (HasDecodedStringConstructorDynamicOperand(analysis, operations, element))
+                    return true;
+        return false;
+    }
+
+    private static bool TryReadDecodedStableValue(IrOperation[] operations, int operandIndex, out object? value)
+    {
+        value = null;
+        if ((uint)operandIndex >= (uint)operations.Length)
+            return false;
+        var operation = operations[operandIndex];
+        if (operation.NodeType == ExpressionType.Constant
+            && operation.Operand is { Kind: IrOperandKind.Literal })
+        {
+            value = operation.Operand.LiteralValue;
+            return true;
+        }
+        if (operation.NodeType != ExpressionType.New
+            || operation.Symbol is not ConstructorInfo constructor
+            || constructor.DeclaringType != operation.ResultType
+            || !operation.ResultType.IsValueType
+            || operation.ConstructorOperands is not { } operandIndices)
+            return false;
+        var parameters = constructor.GetParameters();
+        if (parameters.Length != operandIndices.Length)
+            return false;
+        var arguments = new object?[operandIndices.Length];
+        for (var i = 0; i < arguments.Length; i++)
+        {
+            if (!TryReadDecodedStableValue(operations, operandIndices[i], out arguments[i]))
+                return false;
+            if (arguments[i] is null)
+            {
+                if (parameters[i].ParameterType.IsValueType
+                    && Nullable.GetUnderlyingType(parameters[i].ParameterType) is null)
+                    return false;
+                continue;
+            }
+            var targetType = Nullable.GetUnderlyingType(parameters[i].ParameterType)
+                ?? parameters[i].ParameterType;
+            if (!targetType.IsInstanceOfType(arguments[i]))
+                return false;
+        }
+        try
+        {
+            value = constructor.Invoke(arguments);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
@@ -10839,6 +13107,37 @@ internal static class IrSqlCompiler
         PackedShapeTokens program, ref PackedShapeTokens.Cursor cursor, RawShapeToken operand,
         bool predicate, bool comparison, bool emit)
     {
+        if (comparison && operand.Kind == RawShapeTokenKind.Node
+            && operand.Payload is Type booleanWrapperType
+            && (booleanWrapperType == typeof(object) || TypeFacts.IsBoolean(booleanWrapperType)))
+        {
+            var end = cursor;
+            if (IrOperationDecoder.TryDecodeOperand(program, ref end, analysis.Captures, operand, out var booleanOps))
+            {
+                var booleanIndex = 0;
+                while (booleanIndex >= 0 && booleanOps[booleanIndex].NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked)
+                {
+                    var conversion = booleanOps[booleanIndex];
+                    if (conversion.OperatorMethod is not null || conversion.HasConversion
+                        || (conversion.ResultType != typeof(bool) && conversion.ResultType != typeof(bool?)
+                            && conversion.ResultType != typeof(object))
+                        || conversion.ChildIndex is not int conversionChild)
+                    {
+                        booleanIndex = -1;
+                        break;
+                    }
+                    booleanIndex = conversionChild;
+                }
+                if (booleanIndex >= 0 && booleanOps[booleanIndex].NodeType == ExpressionType.Constant
+                    && booleanOps[booleanIndex].Operand is { Kind: IrOperandKind.Literal, LiteralValue: bool booleanValue })
+                {
+                    cursor = end;
+                    if (emit)
+                        visitor.TryEmitValue(typeof(bool), booleanValue);
+                    return true;
+                }
+            }
+        }
         if (comparison && TryCompileNaturalLiteral(visitor, program, ref cursor, operand, emit))
             return true;
         if (comparison && TryCompileAliasedIntegral(visitor, analysis, program, ref cursor, operand, emit))
@@ -11082,7 +13381,9 @@ internal static class IrSqlCompiler
         var underlying = Nullable.GetUnderlyingType(type) ?? type;
         if (!(underlying == typeof(int) || underlying == typeof(long) || underlying == typeof(short)
                 || underlying == typeof(byte) || underlying == typeof(double) || underlying == typeof(float)
-                 || underlying == typeof(decimal) || type == typeof(string) || (allowBoolean && underlying == typeof(bool))))
+                 || underlying == typeof(decimal) || underlying == typeof(DateTime)
+                 || underlying == typeof(DateTimeOffset) || type == typeof(string)
+                 || (allowBoolean && underlying == typeof(bool))))
             return false;
 
         switch ((ExpressionType)node.Bits)

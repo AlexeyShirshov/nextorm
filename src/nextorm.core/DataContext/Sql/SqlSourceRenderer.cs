@@ -1283,7 +1283,8 @@ internal static class SqlSourceRenderer
                 else
                 {
                     using var visitor = new BaseExpressionVisitor(new VisitorOptions(entityType ?? typeof(object), ctx.Dialect, ctx.ColumnsProvider, 0, ctx.AliasProvider, ctx.ParameterProvider, ctx.QueryProvider, true, false, ctx.Params, ctx.Logger) { QuoteIdentifiers = ctx.QuoteIdentifiers, NamingConvention = ctx.NamingConvention, KeywordCase = ctx.KeywordCase, ParameterNamePrefix = ctx.ParameterNamePrefix });
-                    visitor.Visit(arguments[i]);
+                    if (!IrSqlCompiler.TryEmit(visitor, arguments[i], predicate: false))
+                        visitor.Visit(arguments[i]);
                     renderedArgument = visitor.ToString();
                 }
 
@@ -1362,7 +1363,8 @@ internal static class SqlSourceRenderer
             ParameterNamePrefix = ctx.ParameterNamePrefix
         });
 
-        visitor.Visit(topK);
+        if (!IrSqlCompiler.TryEmit(visitor, topK, predicate: false))
+            visitor.Visit(topK);
         return visitor.ToString();
     }
 
