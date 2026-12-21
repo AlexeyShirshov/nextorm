@@ -169,4 +169,130 @@ public class InvocationSlotBinderTests
         InvocationSlotBinder.BindHits.Should().Be(binderHits + 1,
             "the raw binder counts as the fast compiled-reader path, not a full refresh");
     }
+
+    // ---- #539 B2 pinning: raw surface (form 1 RawShape, form 6 RawSqlOverride) ----
+
+    private sealed class TwoPathCountingHolder
+    {
+        public CountingHolder First { get; } = new();
+        public CountingHolder Second { get; } = new();
+    }
+
+    private sealed class RawParamsFlat
+    {
+        public int Zebra { get; set; }
+        public int Alpha { get; set; }
+        public int Middle { get; set; }
+    }
+
+    private class RawParamsBase
+    {
+        public int Zebra { get; set; }
+        public int Alpha { get; set; }
+    }
+
+    private sealed class RawParamsDerived : RawParamsBase
+    {
+        public int Middle { get; set; }
+    }
+
+    private sealed class RawParamsDerivedHide : RawParamsBase
+    {
+        public new int Zebra { get; set; }
+        public int Middle { get; set; }
+    }
+
+    [Fact]
+    public void RawShape_TwoPathsToSameLeaf_ShouldRecordDistinctFullPaths()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        var holder = new TwoPathCountingHolder();
+        Expression<Func<BinderEntity, bool>> condition
+            = x => x.Id > holder.First.Value && x.Id < holder.Second.Value;
+        var shape = QueryCommand.CaptureRawShape(CapturedCommand(ctx, condition));
+
+        shape.Should().NotBeNull("a plain captured predicate has a publishable raw shape");
+        shape!.Captures.Should().HaveCount(2);
+        shape.Captures![0].Name.Should().Be(nameof(ValueHolder.Value));
+        shape.Captures[1].Name.Should().Be(nameof(ValueHolder.Value));
+        shape.Captures[0].Path.Select(m => m.Name).Should().Equal("holder", "First", "Value");
+        shape.Captures[1].Path.Select(m => m.Name).Should().Equal("holder", "Second", "Value");
+        shape.Captures[0].ClosureType.Should().Be(shape.Captures[1].ClosureType,
+            "one closure carries both paths; the full path, not the leaf name, separates them");
+    }
+
+    [Fact]
+    public void RawHit_OneLocalTwoPaths_ShouldBindCurrentValuesDistinctly()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        var holder = new TwoPathCountingHolder();
+        holder.First.Value = 5;
+        holder.Second.Value = 50;
+        Expression<Func<BinderEntity, bool>> condition
+            = x => x.Id > holder.First.Value && x.Id < holder.Second.Value;
+
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, condition), false, true, CancellationToken.None);
+        first.Values.Should().Equal([5, 50]);
+
+        holder.First.Value = 6;
+        holder.Second.Value = 60;
+        holder.First.Reads = 0;
+        holder.Second.Reads = 0;
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, condition), false, true, CancellationToken.None);
+
+        second.Values.Should().Equal([6, 60],
+            "on the raw surface two paths to one leaf name bind to their own parameter positions");
+        holder.First.Reads.Should().Be(1);
+        holder.Second.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public void RawSqlOverrideFlatPoco_ShouldKeepDeclarationOrder()
+    {
+        var raw = new RawSqlOverride("SELECT @Zebra,@Alpha,@Middle",
+            new RawParamsFlat { Zebra = 1, Alpha = 2, Middle = 3 });
+
+        raw.ParameterNames.ToArray().Should().Equal(["Zebra", "Alpha", "Middle"],
+            "a flat POCO lists its public properties in reflection order");
+        raw.MakeParams().Select(p => p.Value).Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public void RawSqlOverrideInheritedPoco_ShouldListDerivedThenBaseWithoutDuplicates()
+    {
+        var raw = new RawSqlOverride("SELECT @Zebra,@Alpha,@Middle",
+            new RawParamsDerived { Zebra = 1, Alpha = 2, Middle = 3 });
+
+        raw.ParameterNames.ToArray().Should().Equal(["Middle", "Zebra", "Alpha"],
+            "inherited public properties follow the derived ones in reflection order");
+        raw.ParameterNames.ToArray().Should().OnlyHaveUniqueItems(
+            "each inherited property contributes exactly one parameter name");
+        raw.MakeParams().Select(p => p.Value).Should().Equal(3, 1, 2);
+        raw.ReadValues().Should().Equal([3, 1, 2]);
+    }
+
+    [Fact]
+    public void RawSqlOverrideHiddenMember_ShouldKeepMostDerivedWithoutDuplicate()
+    {
+        var poco = new RawParamsDerivedHide { Middle = 30, Alpha = 20 };
+        poco.Zebra = 222;
+        ((RawParamsBase)poco).Zebra = 111;
+
+        var raw = new RawSqlOverride("SELECT @Zebra,@Alpha,@Middle", poco);
+
+        raw.ParameterNames.ToArray().Should().Equal("Zebra", "Middle", "Alpha");
+        raw.ParameterNames.ToArray().Should().OnlyHaveUniqueItems(
+            "a hidden base member contributes no second parameter of the same name");
+        raw.MakeParams().Select(p => p.Value).Should().Equal([222, 30, 20],
+            "the hiding derived member is the one that binds");
+        raw.ReadValues().Should().Equal([222, 30, 20]);
+    }
 }

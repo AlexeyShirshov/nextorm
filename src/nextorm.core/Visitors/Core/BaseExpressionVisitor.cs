@@ -307,16 +307,19 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
     internal Parameter TryAddCapturedParameter(string name, object? value, Expression source, bool recordCaptureName = true)
     {
         var key = new ExpressionKey(source, _queryProvider);
+        var normalized = NormalizeParameterValue(value);
         for (var i = 0; i < _params.Count; i++)
         {
             // The name is part of the identity: a batch renders several statements that share one
             // parameter list with a per-statement prefix, so the same captured source has to stay a
-            // distinct parameter in each statement.
-            if (_params[i].Name == name && _params[i].CapturedKey is { } existing && existing.Equals(key))
+            // distinct parameter in each statement. The live value is part of it too: folded
+            // operands (set operations) can carry structurally equal capture sources rooted at
+            // different closure instances, and merging those into the first occurrence's parameter
+            // would bind the wrong holder's value to the later operand.
+            if (_params[i].Name == name && _params[i].CapturedKey is { } existing && existing.Equals(key)
+                && Equals(_params[i].Value, normalized))
                 return _params[i];
         }
-
-        var normalized = NormalizeParameterValue(value);
         var typeInfo = ParameterTypeContext;
         ParameterNormalization? normalization = ConverterContext is { } converterScope
             ? new ParameterNormalization(converterScope.Converter, converterScope.ModelType, null)

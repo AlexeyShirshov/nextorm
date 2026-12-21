@@ -717,4 +717,399 @@ public class PreparedSlotBinderTests
         command.Prep?.Analysis.Should().BeNull(
             "reset invalidates the analysis so its live handles cannot leak through the prepared slot");
     }
+
+    // ---- #539 B2 pinning: deterministic slot numbering by form class (preparation r2 §2/§4) ----
+
+    private sealed class LoggedHolder
+    {
+        public string Tag = "";
+        public List<string>? Log;
+        public int Reads;
+        private int _value;
+
+        public int Value
+        {
+            get
+            {
+                Reads++;
+                Log?.Add(Tag);
+                return _value;
+            }
+            set => _value = value;
+        }
+    }
+
+    private sealed class TwoPathHolder
+    {
+        public CountingHolder First { get; } = new();
+        public CountingHolder Second { get; } = new();
+    }
+
+    private static string Descriptor(ShapeCapture capture)
+        => $"{capture.Name}|{capture.ValueType.FullName}|{string.Join(".", capture.Path.Select(m => m.Name))}|{capture.ClosureType.FullName}";
+
+    private static string[] Descriptors(QueryAnalysis analysis)
+        => analysis.Captures.Select(Descriptor).ToArray();
+
+    [Fact]
+    public void RepeatedCapture_ShouldKeepTwoSlotDescriptorsAndReadOncePerGroup()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        static Expression<Func<BinderEntity, bool>> Condition(CountingHolder holder)
+            => x => x.Id > holder.Value && x.Id != holder.Value;
+
+        static QueryCommand<int> Command(IDataContext context, CountingHolder holder)
+            => CapturedCommand(context, Condition(holder));
+
+        var firstHolder = new CountingHolder { Value = 5 };
+        var firstCommand = Command(ctx, firstHolder);
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            firstCommand, false, true, CancellationToken.None);
+        first.Values.Should().Equal([5], "two occurrences of one path bind one parameter on the miss");
+
+        var analysis = firstCommand.Prep!.Analysis!;
+        analysis.Captures.Length.Should().Be(2, "each occurrence owns a slot; grouping happens only at bind");
+        var repeated = Descriptors(analysis)[0];
+        Descriptors(analysis).Should().Equal([repeated, repeated],
+            "repeated occurrences record equal slot descriptors");
+        analysis.Handles.Length.Should().Be(2);
+        ReferenceEquals(analysis.Handles[0], analysis.Handles[1]).Should().BeTrue(
+            "both occurrences read through the one live closure of the group");
+
+        var secondHolder = new CountingHolder { Value = 9 };
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            Command(ctx, secondHolder), false, true, CancellationToken.None);
+        second.Values.Should().Equal([9]);
+        secondHolder.Reads.Should().Be(1, "the group reads its member once, not once per occurrence");
+        firstHolder.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public void SameLeafFromDifferentLocals_ShouldKeepDistinctSlotsAndBindBoth()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        static Expression<Func<BinderEntity, bool>> Condition(CountingHolder a, CountingHolder b)
+            => x => x.Id > a.Value && x.Id < b.Value;
+
+        static QueryCommand<int> Command(IDataContext context, CountingHolder a, CountingHolder b)
+            => CapturedCommand(context, Condition(a, b));
+
+        var a1 = new CountingHolder { Value = 3 };
+        var b1 = new CountingHolder { Value = 30 };
+        var firstCommand = Command(ctx, a1, b1);
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            firstCommand, false, true, CancellationToken.None);
+        first.Values.Should().Equal([3, 30]);
+
+        var analysis = firstCommand.Prep!.Analysis!;
+        analysis.Captures.Length.Should().Be(2);
+        analysis.Captures.Select(c => string.Join(".", c.Path.Select(m => m.Name)))
+            .Should().Equal("a.Value", "b.Value");
+        ReferenceEquals(analysis.Handles[0], analysis.Handles[1]).Should().BeTrue(
+            "both locals live on the one closure of the lambda; the distinction is Path[0]");
+
+        var a2 = new CountingHolder { Value = 4 };
+        var b2 = new CountingHolder { Value = 40 };
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            Command(ctx, a2, b2), false, true, CancellationToken.None);
+        second.Values.Should().Equal([4, 40],
+            "same leaf name from different locals binds to its own parameter position");
+        a2.Reads.Should().Be(1);
+        b2.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public void SameLeafFromOneLocalViaDifferentIntermediates_ShouldBindBoth()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        static Expression<Func<BinderEntity, bool>> Condition(TwoPathHolder holder)
+            => x => x.Id > holder.First.Value && x.Id < holder.Second.Value;
+
+        static QueryCommand<int> Command(IDataContext context, TwoPathHolder holder)
+            => CapturedCommand(context, Condition(holder));
+
+        var first = new TwoPathHolder();
+        first.First.Value = 5;
+        first.Second.Value = 50;
+        var firstCommand = Command(ctx, first);
+        var firstBound = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            firstCommand, false, true, CancellationToken.None);
+        firstBound.Values.Should().Equal([5, 50]);
+
+        var analysis = firstCommand.Prep!.Analysis!;
+        analysis.Captures.Length.Should().Be(2);
+        analysis.Captures.Select(c => string.Join(".", c.Path.Select(m => m.Name)))
+            .Should().Equal("holder.First.Value", "holder.Second.Value");
+
+        var second = new TwoPathHolder();
+        second.First.Value = 6;
+        second.Second.Value = 60;
+        var secondBound = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            Command(ctx, second), false, true, CancellationToken.None);
+        secondBound.Values.Should().Equal([6, 60],
+            "two paths from one closure to the same leaf name stay separate parameters");
+        second.First.Reads.Should().Be(1);
+        second.Second.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public void NestedCaptureChain_ShouldKeepOneSlotWithFullPath()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        static Expression<Func<BinderEntity, bool>> Condition(TwoPathHolder holder)
+            => x => x.Id > holder.First.Value;
+
+        static QueryCommand<int> Command(IDataContext context, TwoPathHolder holder)
+            => CapturedCommand(context, Condition(holder));
+
+        var holder = new TwoPathHolder();
+        holder.First.Value = 11;
+        var command = Command(ctx, holder);
+        var bound = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            command, false, true, CancellationToken.None);
+        bound.Values.Should().Equal([11]);
+
+        var capture = command.Prep!.Analysis!.Captures.Should().ContainSingle().Subject;
+        capture.Path.Select(m => m.Name).Should().Equal(["holder", "First", "Value"],
+            "a nested chain is one slot whose path walks the closure down to the leaf");
+        capture.Name.Should().Be(nameof(CountingHolder.Value));
+        capture.ValueType.Should().Be(typeof(int));
+    }
+
+    [Fact]
+    public void Getters_ShouldReadOncePerDistinctPathInFirstAppearanceOrder()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        static Expression<Func<BinderEntity, bool>> Condition(LoggedHolder h1, LoggedHolder h2, LoggedHolder h3)
+            => x => x.Id > h1.Value && x.Id < h2.Value && x.Id != h3.Value && x.Id >= h1.Value;
+
+        static QueryCommand<int> Command(IDataContext context, LoggedHolder h1, LoggedHolder h2, LoggedHolder h3)
+            => CapturedCommand(context, Condition(h1, h2, h3));
+
+        var log = new List<string>();
+        var h1 = new LoggedHolder { Tag = "h1", Log = log, Value = 1 };
+        var h2 = new LoggedHolder { Tag = "h2", Log = log, Value = 2 };
+        var h3 = new LoggedHolder { Tag = "h3", Log = log, Value = 3 };
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            Command(ctx, h1, h2, h3), false, true, CancellationToken.None);
+        first.Values.Should().Equal([1, 2, 3]);
+
+        log.Clear();
+        var g1 = new LoggedHolder { Tag = "h1", Log = log, Value = 10 };
+        var g2 = new LoggedHolder { Tag = "h2", Log = log, Value = 20 };
+        var g3 = new LoggedHolder { Tag = "h3", Log = log, Value = 30 };
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            Command(ctx, g1, g2, g3), false, true, CancellationToken.None);
+        second.Values.Should().Equal([10, 20, 30]);
+        log.Should().Equal(["h1", "h2", "h3"],
+            "each distinct path is read once, in first-appearance order");
+        g1.Reads.Should().Be(1);
+        g2.Reads.Should().Be(1);
+        g3.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public void Repreparation_ShouldKeepSlotDescriptorsAndIntraProcessFingerprint()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        static Expression<Func<BinderEntity, bool>> Condition(CountingHolder a, CountingHolder b)
+            => x => x.Id > a.Value && x.Id < b.Value;
+
+        static QueryCommand<int> Command(IDataContext context, CountingHolder a, CountingHolder b)
+            => CapturedCommand(context, Condition(a, b));
+
+        var firstCommand = Command(ctx, new CountingHolder { Value = 1 }, new CountingHolder { Value = 2 });
+        _ = ctx.GetPreparedQueryCommand(firstCommand, false, true, CancellationToken.None);
+        var secondCommand = Command(ctx, new CountingHolder { Value = 7 }, new CountingHolder { Value = 8 });
+        _ = ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
+
+        var firstAnalysis = firstCommand.Prep!.Analysis!;
+        var secondAnalysis = secondCommand.Prep!.Analysis!;
+        Descriptors(secondAnalysis).Should().Equal(Descriptors(firstAnalysis),
+            "an equivalent form renumbered identically keeps its slot descriptors");
+        firstAnalysis.Body!.Fingerprint.Should().Be(secondAnalysis.Body!.Fingerprint,
+            "the body fingerprint is equal inside one process; cross-process equality is not claimed");
+        secondAnalysis.Handles[0].Should().NotBeSameAs(firstAnalysis.Handles[0],
+            "handles stay per-command even when descriptors match");
+    }
+
+    [Fact]
+    public void PositionalMixedWithCapture_ShouldConsumeNoCaptureSlot()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        static Expression<Func<BinderEntity, bool>> Condition(CountingHolder holder)
+            => x => x.Id > holder.Value && x.Id < SqlFunctions.Parameter<int>(0);
+
+        static QueryCommand<int> Command(IDataContext context, CountingHolder holder)
+            => CapturedCommand(context, Condition(holder));
+
+        var firstHolder = new CountingHolder { Value = 1 };
+        var firstCommand = Command(ctx, firstHolder);
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            firstCommand, false, true, CancellationToken.None);
+        first.Values![0].Should().Be(1);
+        firstCommand.Prep!.Analysis!.Captures.Length.Should().Be(1,
+            "the positional parameter occupies no capture slot");
+
+        var secondHolder = new CountingHolder { Value = 2 };
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            Command(ctx, secondHolder), false, true, CancellationToken.None);
+        second.Values.Should().Equal([2, DBNull.Value]);
+    }
+
+    [Fact]
+    public void PurePositional_ShouldEmitNamedParametersWithoutCaptureSlots()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        static Expression<Func<BinderEntity, bool>> Single()
+            => x => x.Id > SqlFunctions.Parameter<int>(3);
+
+        static Expression<Func<BinderEntity, bool>> Distinct()
+            => x => x.Id > SqlFunctions.Parameter<int>(3) && x.Id < SqlFunctions.Parameter<int>(4);
+
+        var singleCommand = CapturedCommand(ctx, Single());
+        var single = ctx.GetPreparedQueryCommand(singleCommand, false, true, CancellationToken.None);
+        single.Should().BeOfType<DbPreparedQueryCommand<int>>();
+        single.Should().NotBeOfType<BoundQueryInvocation<int>>();
+        singleCommand.Prep!.Analysis!.Captures.Should().BeEmpty();
+        var singlePlan = (DbPreparedQueryCommand<int>)single;
+        singlePlan.DbCommand.Parameters.Cast<DbParameter>().Select(p => p.ParameterName)
+            .Should().Equal("norm_p3");
+        singlePlan.SqlStmt.Should().Contain("@norm_p3");
+
+        var distinctCommand = CapturedCommand(ctx, Distinct());
+        var distinct = (DbPreparedQueryCommand<int>)ctx.GetPreparedQueryCommand(
+            distinctCommand, false, true, CancellationToken.None);
+        distinctCommand.Prep!.Analysis!.Captures.Should().BeEmpty();
+        distinct.DbCommand.Parameters.Cast<DbParameter>().Select(p => p.ParameterName)
+            .Should().Equal("norm_p3", "norm_p4");
+    }
+
+    [Fact]
+    public void PurePositionalDuplicateIndex_ShouldEmitOneParameterPerOccurrence()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        static Expression<Func<BinderEntity, bool>> Duplicate()
+            => x => x.Id > SqlFunctions.Parameter<int>(3) && x.Id < SqlFunctions.Parameter<int>(3);
+
+        var command = CapturedCommand(ctx, Duplicate());
+        var prepared = ctx.GetPreparedQueryCommand(command, false, true, CancellationToken.None);
+
+        prepared.Should().BeOfType<DbPreparedQueryCommand<int>>(
+            "a pure positional form has no capture slots to bind through a bound invocation");
+        command.Prep!.Analysis!.Captures.Should().BeEmpty(
+            "a duplicated author index still occupies no capture slot");
+        var plan = (DbPreparedQueryCommand<int>)prepared;
+        plan.DbCommand.Parameters.Cast<DbParameter>().Select(p => p.ParameterName)
+            .Should().Equal(["norm_p3", "norm_p3"],
+                "each occurrence of the duplicated index emits its own positional parameter");
+        plan.SqlStmt!.Split("@norm_p3").Should().HaveCount(3,
+            "the placeholder appears once per occurrence in the SQL text");
+    }
+
+    [Fact]
+    public void FoldedSetOperationSameIdentityDifferentHolders_ShouldBindDistinctValues()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        // Both operands come from the same lambda site, so their capture slots have equal
+        // Name+ClosureType+Path; the holders behind them are different instances.
+        static Expression<Func<BinderEntity, bool>> Condition(CountingHolder holder)
+            => x => x.Id > holder.Value;
+
+        var left = new CountingHolder { Value = 1 };
+        var right = new CountingHolder { Value = 10 };
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, Condition(left)).Except(CapturedCommand(ctx, Condition(right))),
+            false, true, CancellationToken.None);
+        first.Values.Should().Equal([1, 10],
+            "folded captures with equal identity but different live holders must not merge into one parameter");
+
+        var left2 = new CountingHolder { Value = 2 };
+        var right2 = new CountingHolder { Value = 20 };
+        var secondCommand = CapturedCommand(ctx, Condition(left2)).Except(CapturedCommand(ctx, Condition(right2)));
+        var second = ctx.GetPreparedQueryCommand(secondCommand, false, true, CancellationToken.None);
+        var secondBound = second as BoundQueryInvocation<int>;
+        secondBound.Should().NotBeNull("the folded form rebinds through its slots on re-preparation");
+        secondBound!.Values.Should().Equal([2, 20]);
+        left2.Reads.Should().Be(1);
+        right2.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public void FoldedSetOperationDifferentOwners_ShouldBindDistinctValues()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        static Expression<Func<BinderEntity, bool>> LeftCondition(CountingHolder a)
+            => x => x.Id > a.Value;
+
+        static Expression<Func<BinderEntity, bool>> RightCondition(CountingHolder b)
+            => x => x.Id > b.Value;
+
+        var a1 = new CountingHolder { Value = 3 };
+        var b1 = new CountingHolder { Value = 30 };
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, LeftCondition(a1)).Except(CapturedCommand(ctx, RightCondition(b1))),
+            false, true, CancellationToken.None);
+        first.Values.Should().Equal([3, 30]);
+
+        var a2 = new CountingHolder { Value = 4 };
+        var b2 = new CountingHolder { Value = 40 };
+        var second = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            CapturedCommand(ctx, LeftCondition(a2)).Except(CapturedCommand(ctx, RightCondition(b2))),
+            false, true, CancellationToken.None);
+        second.Values.Should().Equal([4, 40],
+            "different owners in folded operands keep separate parameters");
+        a2.Reads.Should().Be(1);
+        b2.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public void CapturedCollection_ShouldOccupyOneSlot()
+    {
+        using var ctx = new BinderTestContext();
+        _ = ctx.From<BinderEntity>();
+        ctx.PurgeQueryCache();
+
+        var firstCommand = CapturedCommand(ctx, CapturedListCondition([3, 1, 4]));
+        var first = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(
+            firstCommand, false, true, CancellationToken.None);
+        first.Values.Should().Equal([3, 1, 4]);
+
+        var analysis = firstCommand.Prep!.Analysis!;
+        analysis.Captures.Length.Should().Be(1, "the whole collection is one capture slot");
+        analysis.Captures[0].ValueType.Should().Be(typeof(int[]));
+    }
 }
