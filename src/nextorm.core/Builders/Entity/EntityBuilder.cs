@@ -5410,7 +5410,23 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     private QueryCommand? ResolveJoinBase()
     {
         if (_query is null)
-            return _condition is not null ? ToCommand() : null;
+        {
+            if (_condition is null)
+                return null;
+
+            // #541 U5: a Where-only builder whose condition carries a correlated subquery keeps
+            // its condition on the joined projection (re-rooted by ApplyWhereToJoined) instead of
+            // wrapping it in a derived base subquery: the subquery's registry markers and outer
+            // references are registered while preparing that base and do not resolve against the
+            // joined root (the render crashes resolving them). Alias-projection builders keep the
+            // derived-base shape (their Where handling is ApplyWhereToAliasJoined's).
+            if (!typeof(TEntity).TryGetProjectionDimension(out _)
+                && HasNoNonWhereModifiers()
+                && ConditionContainsSubquery(_condition))
+                return null;
+
+            return ToCommand();
+        }
 
         if (RequireContext is InMemoryDataContext)
             throw new NotSupportedException(
@@ -5464,7 +5480,13 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
     /// </summary>
     private void ApplyWhereToJoined<TJoinEntity>(JoinedEntityBuilder<TEntity, TJoinEntity> joined)
     {
-        if (_query is null || _condition is null)
+        if (_condition is null)
+            return;
+
+        // A plain-entity pre-join Where normally becomes the derived base subquery (its
+        // condition already lives there); only re-root it when no derived base carries it —
+        // the derived-source case above and the #541 U5 subquery case in ResolveJoinBase.
+        if (_query is null && joined.Query is not null)
             return;
 
         var param = Expression.Parameter(typeof(Projection<TEntity, TJoinEntity>), _condition.Parameters[0].Name);
@@ -5472,6 +5494,42 @@ public partial class EntityBuilder<TEntity> : ICloneable, IEagerLoadNodeSource, 
         var body = new ReplaceTargetParameterVisitor(_condition.Parameters[0], item1).Visit(_condition.Body);
         joined.Condition = Expression.Lambda<Func<Projection<TEntity, TJoinEntity>, bool>>(body, param);
     }
+    /// <summary>
+    /// True when the condition lambda calls a subquery surface: a <c>SqlFunctions.Sql</c> built-in
+    /// (<c>exists</c> and siblings) or a builder terminal/receiver call (scalar subquery terminals
+    /// such as <c>First()</c> over a subquery builder). Used only to choose the joined-projection
+    /// carry path in <see cref="ResolveJoinBase"/>; ordinary predicate method calls do not match.
+    /// </summary>
+    private static bool ConditionContainsSubquery(LambdaExpression condition)
+    {
+        var finder = new SubqueryCallFinder();
+        finder.Visit(condition.Body);
+        return finder.Found;
+    }
+
+    private sealed class SubqueryCallFinder : ExpressionVisitor
+    {
+        public bool Found { get; private set; }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            var declaring = node.Method.DeclaringType;
+            if (declaring is not null
+                && declaring.Name == "Sql"
+                && declaring.DeclaringType == typeof(SqlFunctions))
+                Found = true;
+            else if (IsBuilderType(node.Object?.Type)
+                || (node.Object is null && node.Arguments.Count > 0 && IsBuilderType(node.Arguments[0].Type)))
+                Found = true;
+
+            return base.VisitMethodCall(node);
+        }
+
+        private static bool IsBuilderType(Type? type)
+            => type is { IsGenericType: true }
+                && type.GetGenericTypeDefinition().Name.StartsWith("EntityBuilder", StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Replaces one specific parameter node (by reference) inside an expression, leaving parameters of
     /// the same type untouched.

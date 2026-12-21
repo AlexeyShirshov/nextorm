@@ -32,13 +32,25 @@ internal static class CteHoister
             return ctes;
 
         // A single declaration with no nested declarations needs no flattening, deduplication or
-        // reordering, so the walker (and its collections) can be skipped entirely.
+        // reordering, so the walker (and its collections) can be skipped entirely — except for a
+        // self-reference without Recursive, which the walker would reject as a declaration cycle
+        // (the matching self-edge is exempt only for a recursive declaration). Refuse it here
+        // with the same cycle refusal instead of letting it reach the database.
         if (ctes.Count == 1)
         {
             var only = ctes[0];
             var body = only.Mutation?.Source ?? only.Query;
             if (body.Ctes is not { Count: > 0 })
+            {
+                if (!only.Recursive
+                    && Walker.CollectReferencedNames(body, [only.Name]).Contains(only.Name))
+                {
+                    throw new InvalidOperationException(
+                        $"The common table expression '{only.Name}' is part of a declaration cycle and cannot be hoisted.");
+                }
+
                 return ctes;
+            }
         }
 
         var walker = new Walker();

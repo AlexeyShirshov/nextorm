@@ -202,7 +202,11 @@ internal static class NormSqlTranslator
         var lookup = operand is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } conversion
             ? conversion.Operand
             : operand;
-        var registry = visitor.QueryProvider;
+        // Nested commands resolve ReferencedQueries against the root registry (see
+        // CorrelatedQueryExpressionVisitor): a marker registered by an ancestor scope — for
+        // example a correlated EXISTS written before a JOIN was appended — lives on the root
+        // command's list, not on the nested/source command this visitor was created for.
+        IQueryRegistry registry = (visitor.QueryProvider as QueryCommand)?.RootRegistry ?? visitor.QueryProvider;
         if (lookup is IndexExpression
             {
                 Indexer: { } item,
@@ -210,9 +214,11 @@ internal static class NormSqlTranslator
                 Arguments: [ConstantExpression { Value: int index }]
             }
             && item == ReferencedQueryItem && references.Member == ReferencedQueriesProperty
-            && parameter.Type == typeof(IQueryRegistry))
+            && parameter.Type == typeof(IQueryRegistry)
+            && registry.ReferencedQueries is { } referencedQueries
+            && index >= 0 && index < referencedQueries.Count)
         {
-            var referenced = registry.ReferencedQueries[index];
+            var referenced = referencedQueries[index];
             if (operand.Type.IsInstanceOfType(referenced))
                 return referenced;
         }

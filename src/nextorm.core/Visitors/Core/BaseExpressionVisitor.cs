@@ -320,6 +320,34 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
                 && Equals(_params[i].Value, normalized))
                 return _params[i];
         }
+        // Two distinct captures can share one leaf name (a parent local and a child subquery's
+        // holder field both named "threshold"): they stay distinct parameters above (different
+        // key/value), so the later name must be uniquified — two same-named DbParameters in one
+        // command cannot be bound by name-based providers (Microsoft.Data.Sqlite refuses with
+        // "Must add values for the following parameters"), and sharing one entry would bind the
+        // wrong holder's value to the later occurrence. The suffix is a pure function of the
+        // registration order in this list, so the param-collection and emission passes agree.
+        var uniqueName = name;
+        var suffix = 0;
+        while (true)
+        {
+            var collides = false;
+            for (var i = 0; i < _params.Count; i++)
+            {
+                if (_params[i].Name == uniqueName)
+                {
+                    collides = true;
+                    break;
+                }
+            }
+
+            if (!collides)
+                break;
+
+            suffix++;
+            uniqueName = name + "_" + suffix;
+        }
+
         var typeInfo = ParameterTypeContext;
         ParameterNormalization? normalization = ConverterContext is { } converterScope
             ? new ParameterNormalization(converterScope.Converter, converterScope.ModelType, null)
@@ -327,7 +355,7 @@ public class BaseExpressionVisitor : ExpressionVisitor, ICloneable, IDisposable
                 ? new ParameterNormalization(null, null, durationUnit)
                 : null;
         var captureName = recordCaptureName ? ValueListBinding.TryGetCaptureLeafName(source) : null;
-        var parameter = new Parameter(name, normalized)
+        var parameter = new Parameter(uniqueName, normalized)
         {
             CapturedKey = key,
             CaptureName = captureName,

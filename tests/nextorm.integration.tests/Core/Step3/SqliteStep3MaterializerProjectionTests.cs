@@ -184,6 +184,88 @@ public sealed class SqliteStep3MaterializerProjectionTests : ProviderTestSuite
         row.State.Should().Be(S3MatState.Closed);
     }
 
+    /// <summary>#541 F12: parent and child captures with the same leaf name (both closure-kind)
+    /// bind their own values; the folded slots must not collapse into one SQL parameter.</summary>
+    [Fact]
+    public void SameNameClosureCapturesInParentAndChild_ShouldBindDistinctValues()
+    {
+        var threshold = 2;
+        var holder = new S3MatThresholdHolder { threshold = 8102 };
+
+        var rows = Context.From<S3MatRow>()
+            .Where(x => x.Qty > threshold)
+            .OrderBy(x => x.Id)
+            .Select(x => new
+            {
+                x.Id,
+                Has = SqlFunctions.Sql.exists(
+                    Context.From<S3MatAlt>().Where(a => a.Id >= holder.threshold && a.Id == x.Id)),
+            })
+            .ToList();
+
+        rows.Should().HaveCount(2);
+        rows[0].Id.Should().Be(8102);
+        rows[0].Has.Should().BeFalse();
+        rows[1].Id.Should().Be(8103);
+        rows[1].Has.Should().BeTrue();
+    }
+
+    /// <summary>#541 F12: a parent closure capture and a child static capture with the same leaf
+    /// name bind their own values.</summary>
+    [Fact]
+    public void SameNameClosureAndStaticCaptures_ShouldBindDistinctValues()
+    {
+        var threshold = 2;
+
+        var rows = Context.From<S3MatRow>()
+            .Where(x => x.Qty > threshold)
+            .OrderBy(x => x.Id)
+            .Select(x => new
+            {
+                x.Id,
+                Has = SqlFunctions.Sql.exists(
+                    Context.From<S3MatAlt>().Where(a => a.Id >= S3MatStaticThreshold.threshold && a.Id == x.Id)),
+            })
+            .ToList();
+
+        rows.Should().HaveCount(2);
+        rows[0].Id.Should().Be(8102);
+        rows[0].Has.Should().BeFalse();
+        rows[1].Id.Should().Be(8103);
+        rows[1].Has.Should().BeTrue();
+    }
+
+    /// <summary>#541 F9: a single CTE declaration that references itself without Recursive is refused
+    /// at preparation by the hoister with the same declaration-cycle refusal as a mutual cycle.</summary>
+    [Fact]
+    public void SelfReferencingCteWithoutRecursive_ShouldRefuseAtPreparation()
+    {
+        var body = Context.From("selfref").Select(t => new { Id = t["id"].AsInt });
+        var q = Context.With("selfref", body).From("selfref").Select(t => new { Id = t["id"].AsInt });
+
+        FluentActions.Invoking(() => q.ToList())
+            .Should().Throw<InvalidOperationException>()
+            .WithMessage("*part of a declaration cycle*");
+    }
+
+    /// <summary>#541 U5: a correlated EXISTS in a Where added before a derived JOIN still binds and
+    /// executes (mixed-graph folding must not shift or lose the referenced subquery).</summary>
+    [Fact]
+    public void WhereBeforeJoin_CorrelatedExists_ShouldExecuteWithDerivedJoin()
+    {
+        var rows = Context.From<S3MatRow>()
+            .Where(x => x.Qty > 2 && SqlFunctions.Sql.exists(
+                Context.From<S3MatAlt>().Where(a => a.Id >= 8102 && a.Id == x.Id)))
+            .Join(Context.From(Context.From<S3MatAlt>().Select(a => new { a.Id, a.Label })),
+                (row, alt) => row.Id == alt.Id)
+            .Select(p => new { p.Item1.Id, p.Item2.Label })
+            .ToList();
+
+        rows.Should().ContainSingle();
+        rows[0].Id.Should().Be(8103);
+        rows[0].Label.Should().Be("alt-c");
+    }
+
     /// <summary>#540 FA-01 boxed subcase: a boxed scalar projection (<c>Select(x =&gt; (object)x.Id)</c>)
     /// materializes each row value as a boxed <see cref="int"/> through the prepared one-column path.</summary>
     [Fact]
@@ -275,6 +357,18 @@ public sealed class SqliteStep3MaterializerProjectionTests : ProviderTestSuite
 
     /// <summary>Positional-constructor projection type.</summary>
     public sealed record S3MatRecordDto(int Id, string? Name);
+
+    /// <summary>#541 F12: instance holder whose field shares the leaf name "threshold" with the parent capture.</summary>
+    public sealed class S3MatThresholdHolder
+    {
+        public int threshold;
+    }
+
+    /// <summary>#541 F12: static holder whose field shares the leaf name "threshold" with the parent capture.</summary>
+    public static class S3MatStaticThreshold
+    {
+        internal static int threshold = 8102;
+    }
 
     /// <summary>#540: (int, string) declared first, (string, int) second; Origin records the ctor that ran.</summary>
     public sealed class S3MatDiffOrder

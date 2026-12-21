@@ -150,6 +150,20 @@ internal sealed class InvocationSlotBinder
                 if (string.Equals(parameters[j].Name, parameter.Name, StringComparison.Ordinal))
                     return false;
             }
+
+            // Two distinct captures can share one leaf name (parent and folded child slots).
+            // Their parameters carry uniquified names after registration, but the slot binder
+            // matches slots to parameters by leaf name, so a stored plan could not rebind the
+            // later capture to its own parameter. Keep such a plan unprovable: every invocation
+            // takes the miss path and renders with the uniquified names and correct values.
+            if (parameter.CaptureName is { } captureName)
+            {
+                for (var j = 0; j < i; j++)
+                {
+                    if (string.Equals(parameters[j].CaptureName, captureName, StringComparison.Ordinal))
+                        return false;
+                }
+            }
         }
 
         return true;
