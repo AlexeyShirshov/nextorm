@@ -17,6 +17,31 @@ internal static class IrSqlCompiler
             || !analysis.TryGetExpression(root, out var cursor))
             return false;
 
+        return TryEmitCore(visitor, command, analysis, program, cursor, root, predicate);
+    }
+
+    /// <summary>
+    /// Emits one packed-IR root registered by cursor (issue #542 RES column cursors): the same
+    /// decode/compile pipeline as <see cref="TryEmit"/> without an authored expression object.
+    /// </summary>
+    internal static bool TryEmitFromCursor(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        PackedShapeTokens.Cursor cursor, bool predicate)
+        => TryEmitFromCursor(visitor, analysis, analysis.Body, cursor, predicate);
+
+    internal static bool TryEmitFromCursor(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        PackedShapeTokens? program, PackedShapeTokens.Cursor cursor, bool predicate)
+    {
+        if (visitor.IsParamMode || program is null)
+            return false;
+
+        return TryEmitCore(visitor, visitor.QueryProvider as QueryCommand, analysis, program, cursor, root: null, predicate);
+    }
+
+    private static bool TryEmitCore(BaseExpressionVisitor visitor, QueryCommand? command, QueryAnalysis analysis,
+        PackedShapeTokens program, PackedShapeTokens.Cursor cursorStart, Expression? root, bool predicate)
+    {
+        var cursor = cursorStart;
+
         var node = cursor.Next(program);
         if (node.Kind != RawShapeTokenKind.Node)
             return false;
@@ -33,9 +58,12 @@ internal static class IrSqlCompiler
             return false;
 
         if ((ExpressionType)node.Bits is ExpressionType.Call or ExpressionType.New or ExpressionType.MemberAccess
-            && TryEmitDecodedCall(visitor, analysis, program, root, predicate))
+            && (root is not null
+                ? TryEmitDecodedCall(visitor, analysis, program, root, predicate)
+                : TryEmitDecodedCallFromCursor(visitor, analysis, program, cursorStart, predicate)))
         {
-            QueryIrDiagnostics.OnDecodedSqlCallEmitted(command, analysis);
+            if (command is not null)
+                QueryIrDiagnostics.OnDecodedSqlCallEmitted(command, analysis);
             return true;
         }
 
@@ -47,7 +75,7 @@ internal static class IrSqlCompiler
             return false;
         if (!Compile(visitor, analysis, program, ref cursor, node, predicate, emit: true))
             throw new InvalidOperationException("The resolved SQL operand changed during rendering.");
-        if (predicate)
+        if (predicate && command is not null)
             QueryIrDiagnostics.OnDecodedSqlPredicateEmitted(command, analysis);
         return true;
     }
@@ -59,6 +87,21 @@ internal static class IrSqlCompiler
             || !IrOperationDecoder.TryDecode(program, ref cursor, analysis.Captures, out var operations, analysis))
             return false;
 
+        return TryEmitDecodedOperations(visitor, analysis, program, operations, predicate);
+    }
+
+    private static bool TryEmitDecodedCallFromCursor(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        PackedShapeTokens program, PackedShapeTokens.Cursor cursor, bool predicate)
+    {
+        if (!IrOperationDecoder.TryDecode(program, ref cursor, analysis.Captures, out var operations, analysis))
+            return false;
+
+        return TryEmitDecodedOperations(visitor, analysis, program, operations, predicate);
+    }
+
+    private static bool TryEmitDecodedOperations(BaseExpressionVisitor visitor, QueryAnalysis analysis,
+        PackedShapeTokens program, IrOperation[] operations, bool predicate)
+    {
         var call = operations[operations[0].NodeType == ExpressionType.Lambda ? 1 : 0];
         if (call.Symbol is MethodInfo refusedMethod
             && JsonExtractSqlTranslator.TryGetRefusal(refusedMethod, out var refusal))
@@ -1538,16 +1581,18 @@ internal static class IrSqlCompiler
         }
         if (arrayOperation.Operand is not { Kind: IrOperandKind.CaptureSlot, SlotIndex: var slot }
             || (uint)slot >= (uint)analysis.Captures.Length
-            || (uint)slot >= (uint)analysis.SlotSources.Length)
+            || (uint)slot >= (uint)(analysis.Result?.Slots.Length ?? analysis.SlotSources.Length))
             return false;
-        var source = analysis.SlotSources[slot];
+        var slotSource = analysis.Result is { } result && (uint)slot < (uint)result.Slots.Length
+            ? result.TryCreateSlotSource(slot)
+            : ParameterSource.TryCreate(analysis.SlotSources[slot]);
         var values = CapturedValueCache.Current ?? new CapturedValueCache(analysis);
         var capturedValue = values.ReadSlot(analysis, slot, visitor.QueryProvider);
         if (capturedValue is not System.Collections.IEnumerable)
             return false;
         using var capturedVisitor = visitor.Clone();
         var name = capturedVisitor.ParameterProvider.GetParamName();
-        var parameter = new Parameter(name, capturedValue) { Source = ParameterSource.TryCreate(source) };
+        var parameter = new Parameter(name, capturedValue) { Source = slotSource };
         capturedVisitor.Params.Add(parameter);
         capturedVisitor.EmitParameter(parameter);
         sql = capturedVisitor.ToString();
@@ -2121,16 +2166,18 @@ internal static class IrSqlCompiler
         }
         if (arrayOperation.Operand is not { Kind: IrOperandKind.CaptureSlot, SlotIndex: var slot }
             || (uint)slot >= (uint)analysis.Captures.Length
-            || (uint)slot >= (uint)analysis.SlotSources.Length)
+            || (uint)slot >= (uint)(analysis.Result?.Slots.Length ?? analysis.SlotSources.Length))
             return false;
-        var source = analysis.SlotSources[slot];
+        var slotSource = analysis.Result is { } result && (uint)slot < (uint)result.Slots.Length
+            ? result.TryCreateSlotSource(slot)
+            : ParameterSource.TryCreate(analysis.SlotSources[slot]);
         var values = CapturedValueCache.Current ?? new CapturedValueCache(analysis);
         var capturedValue = values.ReadSlot(analysis, slot, visitor.QueryProvider);
         if (capturedValue is not System.Collections.IEnumerable)
             return false;
         using var capturedVisitor = visitor.Clone();
         var name = capturedVisitor.ParameterProvider.GetParamName();
-        var parameter = new Parameter(name, capturedValue) { Source = ParameterSource.TryCreate(source) };
+        var parameter = new Parameter(name, capturedValue) { Source = slotSource };
         capturedVisitor.Params.Add(parameter);
         capturedVisitor.EmitParameter(parameter);
         sql = capturedVisitor.ToString();
@@ -9135,9 +9182,11 @@ internal static class IrSqlCompiler
         }
         if (operation.Operand is { Kind: IrOperandKind.CaptureSlot, SlotIndex: var slot }
             && (uint)slot < (uint)analysis.Captures.Length
-            && (uint)slot < (uint)analysis.SlotSources.Length)
+            && (uint)slot < (uint)(analysis.Result?.Slots.Length ?? analysis.SlotSources.Length))
         {
-            var source = analysis.SlotSources[slot];
+            var slotSource = analysis.Result is { } result && (uint)slot < (uint)result.Slots.Length
+                ? result.TryCreateSlotSource(slot)
+                : ParameterSource.TryCreate(analysis.SlotSources[slot]);
             var values = CapturedValueCache.Current ?? new CapturedValueCache(analysis);
             var capturedValue = values.ReadSlot(analysis, slot, visitor.QueryProvider);
             if (capturedValue is null)
@@ -9150,7 +9199,7 @@ internal static class IrSqlCompiler
                     "value or an inline map(...) constructor.");
             using var capturedVisitor = visitor.Clone();
             var name = capturedVisitor.ParameterProvider.GetParamName();
-            var parameter = new Parameter(name, capturedValue) { Source = ParameterSource.TryCreate(source) };
+            var parameter = new Parameter(name, capturedValue) { Source = slotSource };
             capturedVisitor.Params.Add(parameter);
             capturedVisitor.EmitParameter(parameter);
             sql = capturedVisitor.ToString();
@@ -13483,7 +13532,13 @@ internal static class IrSqlCompiler
             }
             else if (Slot >= 0)
             {
-                var source = analysis.SlotSources[Slot];
+                // The slot identity for parameter registration comes from the preparation
+                // result descriptor when present (issue #542), so emission does not read
+                // analysis.SlotSources; the value itself is read by descriptor path.
+                var source = analysis.Result is { } result && (uint)Slot < (uint)result.Slots.Length
+                    ? result.BuildSlotSourceExpression(Slot, Slot < analysis.Handles.Length ? analysis.Handles[Slot] : null)
+                        ?? analysis.SlotSources[Slot]
+                    : analysis.SlotSources[Slot];
                 var name = visitor.Options.ParameterNamePrefix + analysis.Captures[Slot].Name;
                 var values = capturedValues ?? CapturedValueCache.Current ?? new CapturedValueCache(analysis);
                 visitor.EmitParameter(visitor.TryAddCapturedParameter(name, values.ReadSlot(analysis, Slot, visitor.QueryProvider), source));

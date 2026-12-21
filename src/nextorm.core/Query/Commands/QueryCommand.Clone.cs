@@ -45,6 +45,7 @@ public partial class QueryCommand
         {
             var preparedTarget = dst.Prepared;
             preparedTarget.Analysis = null;
+            preparedTarget.Result = prepared.Result;
             preparedTarget.GroupingList = prepared.GroupingList;
             preparedTarget.LimitByColumns = prepared.LimitByColumns;
             preparedTarget.DistinctOnColumns = prepared.DistinctOnColumns;

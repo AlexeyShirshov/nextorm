@@ -230,7 +230,7 @@ public sealed class QueryPlan : IEquatable<QueryPlan>
         // Publication slots come from the live command's analysis, read before the swap below:
         // the skeleton clone carries no analysis (and no live handles).
         if (captureSlots && _shape is not null && QueryCommand.IsPrepared)
-            preparedCaptures = QueryCommand.EnsureAnalysis().Captures;
+            preparedCaptures = QueryCommand.Prep?.Result?.Captures ?? QueryCommand.EnsureAnalysis().Captures;
 
         var newCmd = QueryCommand.CloneForCache();
         if (detachSqlExpressions)

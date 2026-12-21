@@ -1691,7 +1691,21 @@ internal static class SqlSourceRenderer
             && selExp.Expression is { } selection
             && TypeFacts.IsBoolean(selection.Type)
             && TypeFacts.IsNullSafePredicateRoot(selection);
-        if (selExp.Expression is not { } expression || !IrSqlCompiler.TryEmit(visitor, expression, predicate: false))
+        // Issue #542 (M1-render): a column whose authored expression was released after
+        // preparation still renders from its preparation-result packed-IR cursor.
+        var emittedFromResult = false;
+        if (selExp.Expression is null
+            && ctx.QueryProvider is QueryCommand columnCommand
+            && columnCommand.Prep?.Analysis is { } columnAnalysis
+            && columnAnalysis.Result is { } columnResult
+            && (uint)selExp.Index < (uint)columnResult.ColumnCursors.Length
+            && columnResult.ColumnCursors[selExp.Index] is { } columnCursor)
+        {
+            emittedFromResult = IrSqlCompiler.TryEmitFromCursor(visitor, columnAnalysis, columnResult.ColumnProgram, columnCursor, predicate: false);
+        }
+
+        if (!emittedFromResult
+            && (selExp.Expression is not { } expression || !IrSqlCompiler.TryEmit(visitor, expression, predicate: false)))
             visitor.Visit(selExp.Expression);
 
         if (ctx.ParamMode) return (false, string.Empty);

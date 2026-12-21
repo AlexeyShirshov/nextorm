@@ -86,7 +86,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     private IPreparedQueryCommand<TResult> PrepareCore(PrepareOptions options, bool streaming, CancellationToken cancellationToken)
     {
         PrepareOptions.Validate(options);
-        return _dataContext!.GetPreparedQueryCommand(this, streaming, false, options.Cache, cancellationToken);
+        return RequireExecutionContext().GetPreparedQueryCommand(this, streaming, false, options.Cache, cancellationToken);
     }
     /// <summary>
     /// Prepares the command and returns an async enumerator over its rows.
@@ -103,7 +103,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>An async enumerator over the result rows.</returns>
     public IAsyncEnumerator<TResult> CreateAsyncEnumerator(CancellationToken cancellationToken, params object[]? @params)
     {
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, true, true, cancellationToken);
+        var preparedCommand = RequireExecutionContext().GetPreparedQueryCommand(this, true, true, cancellationToken);
 
         return _dataContext.CreateAsyncEnumerator<TResult>(preparedCommand, @params, cancellationToken);
     }
@@ -122,7 +122,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing an enumerator over the result rows.</returns>
     public Task<IEnumerator<TResult>> CreateEnumeratorAsync(CancellationToken cancellationToken, params object[]? @params)
     {
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, true, true, cancellationToken);
+        var preparedCommand = RequireExecutionContext().GetPreparedQueryCommand(this, true, true, cancellationToken);
 
         return _dataContext.CreateEnumeratorAsync<TResult>(preparedCommand, @params, cancellationToken);
     }
@@ -140,7 +140,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
         [EnumeratorCancellation] CancellationToken cancellationToken,
         params object[] @params)
     {
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, true, true, cancellationToken);
+        var preparedCommand = RequireExecutionContext().GetPreparedQueryCommand(this, true, true, cancellationToken);
 
         await using var enumerator = _dataContext.CreateAsyncEnumerator<TResult>(preparedCommand, @params, cancellationToken);
         while (await enumerator.MoveNextAsync().ConfigureAwait(false))
@@ -303,7 +303,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <param name="params">Positional parameter values, bound in the order they appear in the SQL.</param>
     /// <returns>A sequence over the result rows.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<TResult> ToEnumerable(params object[] @params) => _dataContext!.GetEnumerable(_dataContext.GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
+    public IEnumerable<TResult> ToEnumerable(params object[] @params) => RequireExecutionContext().GetEnumerable(RequireExecutionContext().GetPreparedQueryCommand(this, true, true, CancellationToken.None), @params);
     /// <summary>
     /// Evaluates the entity access policies for this query without executing it, through the standard
     /// preparation flow: a cache hit reuses the stored plan's requirements, a cache miss builds and
@@ -363,7 +363,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     private IPreparedQueryCommand<TResult> PrepareListInvocation(CancellationToken token)
     {
         if (_dataContext is not DataContext context || context is SourceDataContext)
-            return _dataContext!.GetPreparedQueryCommand(this, false, true, token);
+            return RequireExecutionContext().GetPreparedQueryCommand(this, false, true, token);
 
         using var activity = QueryActivities.Source.StartActivity(QueryActivities.QueryPrepare);
         using var metrics = context.BeginPreparationMetrics();
@@ -517,7 +517,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
                 PrepareCommand(false, CancellationToken.None);
             }
 
-            queryCommand = EntityBuilderExtensions.GetAnyCommand(_dataContext!, this);
+            queryCommand = EntityBuilderExtensions.GetAnyCommand(RequireExecutionContext(), this);
         }
 
         var preparedCommand = _dataContext!.GetPreparedQueryCommand(queryCommand, false, true, CancellationToken.None);
@@ -546,7 +546,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
                 PrepareCommand(false, cancellationToken);
             }
 
-            queryCommand = EntityBuilderExtensions.GetAnyCommand(_dataContext!, this);
+            queryCommand = EntityBuilderExtensions.GetAnyCommand(RequireExecutionContext(), this);
         }
 
         var preparedCommand = _dataContext!.GetPreparedQueryCommand(queryCommand, false, true, cancellationToken);
@@ -557,7 +557,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>The scalar value, or <c>null</c> when the query returns no rows.</returns>
     public TResult? ExecuteScalar(params ReadOnlySpan<object?> @params)
     {
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, CancellationToken.None);
+        var preparedCommand = RequireExecutionContext().GetPreparedQueryCommand(this, false, true, CancellationToken.None);
         return _dataContext.ExecuteScalar<TResult>(preparedCommand, @params, false);
     }
     /// <summary>Asynchronously executes the command and returns the first column of the first row as a scalar.</summary>
@@ -566,7 +566,7 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
     /// <returns>A task producing the scalar value, or <c>null</c> when the query returns no rows.</returns>
     public Task<TResult?> ExecuteScalarAsync(CancellationToken cancellationToken, params object[] @params)
     {
-        var preparedCommand = _dataContext!.GetPreparedQueryCommand(this, false, true, cancellationToken);
+        var preparedCommand = RequireExecutionContext().GetPreparedQueryCommand(this, false, true, cancellationToken);
         return _dataContext.ExecuteScalar<TResult>(preparedCommand, @params, false, cancellationToken);
     }
 
@@ -673,6 +673,8 @@ public sealed partial class QueryCommand<TResult> : QueryCommand
 
     private IPreparedQueryCommand<TResult> PrepareCardinalityCommand(int limit, CancellationToken token)
     {
+        RequireExecutionContext();
+
         if (_dataContext is SourceDataContext source)
         {
             var command = Clone();

@@ -17,6 +17,9 @@ namespace NextORM.Core;
 internal sealed class QueryCommandPreparedState
 {
     internal QueryAnalysis? Analysis;
+    // The self-contained preparation result (issue #542 RES), set from the analysis at
+    // preparation time and carried by reference into clones (immutable carrier).
+    internal PreparationResult? Result;
     // Set only for the duration of a cache-enabled planner call, never copied.
     internal Type? ProbeContext;
     internal QueryPlanStore.Entry? ProgramMatch;
@@ -149,6 +152,17 @@ public partial class QueryCommand
 
     /// <summary>The prepared payload without creating it; reads use this and stay allocation-free.</summary>
     internal QueryCommandPreparedState? Prep => _preparedState;
+
+    /// <summary>
+    /// Returns the data context an execution terminal must run against, or refuses a detached
+    /// plan-cache clone (CloneForCache): such a clone is a cache carrier detached
+    /// from any data context (its <c>_exp</c> is released), so executing it directly fails cleanly
+    /// here instead of dereferencing the missing context deeper in the planner.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_dataContext))]
+    internal IDataContext RequireExecutionContext()
+        => _dataContext ?? throw new InvalidOperationException(
+            "This command is a detached plan-cache clone (CloneForCache) and cannot be executed directly; execute the originating command instead.");
 
     // Prepared clones, and the shared terminal whose subquery was replaced, can already have
     // normalised fields but no valid analysis. Never borrow the published plan's receivers.

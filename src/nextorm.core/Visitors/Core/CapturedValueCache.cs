@@ -116,12 +116,17 @@ internal sealed class CapturedValueCache
     internal object? ReadSlot(QueryAnalysis analysis, int slot, IQueryRegistry registry)
     {
         var receiver = analysis.Handles[slot] ?? throw new NullReferenceException();
-        var node = analysis.SlotSources[slot];
         var capture = analysis.Captures[slot];
-        if (FindEntry(receiver, node, capture.Path) is { } hit)
+        // The cache identity is the RES slot descriptor when the preparation result carries one
+        // (issue #542), so slot reads do not touch analysis.SlotSources; the value itself always
+        // comes from the descriptor path walk over the live receiver.
+        object sourceKey = analysis.Result is { } result && (uint)slot < (uint)result.Slots.Length
+            ? result.Slots[slot]
+            : analysis.SlotSources[slot];
+        if (FindEntry(receiver, sourceKey, capture.Path) is { } hit)
             return hit.Value;
         var value = ValueExpressionAccessor.ReadSlot(capture, receiver, registry);
-        AddEntry(new Entry(node, receiver, capture.Path, value));
+        AddEntry(new Entry(sourceKey, receiver, capture.Path, value));
         return value;
     }
 
@@ -129,7 +134,7 @@ internal sealed class CapturedValueCache
     // the closure instance is the bucket/scan key by reference, then the source node itself or the
     // closure-down member path decides the hit. A null irPath means the caller's path comes from
     // the node, matched without allocating.
-    private Entry? FindEntry(object closure, MemberExpression node, MemberInfo[]? irPath)
+    private Entry? FindEntry(object closure, object node, MemberInfo[]? irPath)
     {
         if (_byClosure is not null)
         {
@@ -140,7 +145,7 @@ internal sealed class CapturedValueCache
             {
                 var entry = bucket[i];
                 if (ReferenceEquals(entry.Source, node)
-                    || (irPath is not null ? entry.MatchesPath(irPath) : entry.Matches(node)))
+                    || (irPath is not null ? entry.MatchesPath(irPath) : node is MemberExpression memberNode && entry.Matches(memberNode)))
                     return entry;
             }
 
@@ -155,7 +160,7 @@ internal sealed class CapturedValueCache
             var entry = entries[i];
             if (ReferenceEquals(entry.Source, node)
                 || (ReferenceEquals(entry.Closure, closure)
-                    && (irPath is not null ? entry.MatchesPath(irPath) : entry.Matches(node))))
+                    && (irPath is not null ? entry.MatchesPath(irPath) : node is MemberExpression memberNode && entry.Matches(memberNode))))
             {
                 return entry;
             }
@@ -228,9 +233,9 @@ internal sealed class CapturedValueCache
         return path;
     }
 
-    private sealed class Entry(Expression source, object? closure, MemberInfo[] path, object? value)
+    private sealed class Entry(object source, object? closure, MemberInfo[] path, object? value)
     {
-        internal Expression Source { get; } = source;
+        internal object Source { get; } = source;
         internal object? Closure { get; } = closure;
         internal object? Value { get; } = value;
         // Closure-down order: Path[0] is the member read directly from the closure instance.

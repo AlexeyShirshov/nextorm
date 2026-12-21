@@ -85,6 +85,51 @@ internal sealed class ParameterSource
     }
 
     /// <summary>
+    /// Builds the source of one capture slot from its descriptor alone (issue #542 RES): the reader
+    /// walks the descriptor path from the invocation handle at index 0 (closure slots), or evaluates
+    /// the static member chain directly (static slots, no slot consumed). Returns <see langword="null"/>
+    /// when the descriptor cannot be turned into a reader.
+    /// </summary>
+    internal static ParameterSource? FromCaptureSlot(ShapeCapture capture, bool isStatic)
+    {
+        try
+        {
+            var handles = Expression.Parameter(typeof(object?[]), "handles");
+            Expression expression;
+            var start = 0;
+            if (isStatic)
+            {
+                if (capture.Path.Length == 0)
+                    return null;
+
+                expression = MemberAccess(null, capture.Path[0]);
+                start = 1;
+            }
+            else
+            {
+                expression = Expression.Convert(
+                    Expression.ArrayIndex(handles, Expression.Constant(0)), capture.ClosureType);
+            }
+
+            for (var i = start; i < capture.Path.Length; i++)
+                expression = MemberAccess(expression, capture.Path[i]);
+
+            var reader = Expression.Lambda<Func<object?[], object?>>(
+                Expression.Convert(expression, typeof(object)), handles);
+            return new ParameterSource(isStatic ? [] : [capture], reader, commandReader: null, transform: null);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static Expression MemberAccess(Expression? root, MemberInfo member)
+        => member is PropertyInfo property
+            ? Expression.Property(root, property)
+            : Expression.Field(root, (FieldInfo)member);
+
+    /// <summary>
     /// Builds the source of an inline <c>byte[]</c> argument whose elements are compile-time byte
     /// literals or captured byte values: the reader composes the current bytes from the live handle
     /// slots so a cached plan refreshes the parameter without re-rendering the statement.

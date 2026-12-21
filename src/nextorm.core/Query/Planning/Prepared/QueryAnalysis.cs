@@ -104,6 +104,13 @@ internal sealed class QueryAnalysis
     internal readonly QueryIrCommand Roots;
     internal PackedShapeTokens? Shape { get; }
     internal PackedShapeTokens? Body { get; }
+
+    /// <summary>
+    /// The self-contained preparation result (issue #542 RES): packed IR, structural fingerprint and
+    /// slot descriptors captured from this analysis at preparation time. Post-preparation routes on
+    /// the (а) paths source IR, hash and slots from here instead of SlotSources or command fields.
+    /// </summary>
+    internal PreparationResult Result { get; }
     internal int BodySlots { get; }
     /// <summary>
     /// Whether a tuple-valued <c>IN</c>/<c>Contains</c> appears outside this command's keyed
@@ -177,7 +184,69 @@ internal sealed class QueryAnalysis
         for (slot = 0; slot < SlotSources.Length; slot++)
             if (ReferenceEquals(SlotSources[slot], node))
                 return true;
+
+        // RES fallback (issue #542): match by descriptor path and live receiver identity when the
+        // authored slot-source node itself is not the registered instance (or sources were stripped).
+        var path = BuildMemberPath(node, out var rootValue);
+        if (path is not null)
+        {
+            var slots = Result.Slots;
+            for (slot = 0; slot < slots.Length; slot++)
+            {
+                var descriptor = slots[slot];
+                if (descriptor.IsStatic)
+                    continue;
+
+                if (slot < Handles.Length
+                    && ReferenceEquals(Handles[slot], rootValue)
+                    && PathsEqual(descriptor.Capture.Path, path))
+                    return true;
+            }
+        }
+
+        slot = 0;
         return false;
+    }
+
+    /// <summary>
+    /// The closure-down member path of <paramref name="node"/> plus its root constant value, or
+    /// <see langword="null"/> when the chain does not end at a constant closure root.
+    /// </summary>
+    private static System.Reflection.MemberInfo[]? BuildMemberPath(MemberExpression node, out object? rootValue)
+    {
+        rootValue = null;
+        var count = 0;
+        for (Expression? current = node; current is MemberExpression; current = ((MemberExpression)current).Expression)
+            count++;
+
+        var path = new System.Reflection.MemberInfo[count];
+        var index = count;
+        Expression? currentNode = node;
+        while (currentNode is MemberExpression member)
+        {
+            path[--index] = member.Member;
+            currentNode = member.Expression;
+        }
+
+        if (currentNode is not ConstantExpression constant)
+            return null;
+
+        rootValue = constant.Value;
+        return path;
+    }
+
+    private static bool PathsEqual(System.Reflection.MemberInfo[] left, System.Reflection.MemberInfo[] right)
+    {
+        if (left.Length != right.Length)
+            return false;
+
+        for (var i = 0; i < left.Length; i++)
+        {
+            if (!ReferenceEquals(left[i], right[i]))
+                return false;
+        }
+
+        return true;
     }
 
     internal static QueryAnalysis Rebuild(QueryCommand command)
@@ -289,6 +358,8 @@ internal sealed class QueryAnalysis
         SlotSources = writer.SlotSources.ToArray();
         Handles = writer.HandleCount == 0 ? [] : new object?[writer.HandleCount];
         writer.CopyHandlesTo(Handles);
+        Result = PreparationResult.FromAnalysis(this, command.SelectList, command.Prep?.Result);
+        command.Prepared.Result = Result;
         if (writer.Children is { Count: > 0 } children)
             _children = children.ToArray();
     }

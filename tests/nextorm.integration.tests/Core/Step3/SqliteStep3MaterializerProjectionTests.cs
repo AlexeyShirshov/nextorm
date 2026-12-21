@@ -248,6 +248,122 @@ public sealed class SqliteStep3MaterializerProjectionTests : ProviderTestSuite
             .WithMessage("*part of a declaration cycle*");
     }
 
+    /// <summary>#542 C2: a detached plan-cache clone is a carrier, not an executable command —
+    /// direct execution refuses cleanly instead of failing with a NullReferenceException.</summary>
+    [Fact]
+    public void CacheCloneExecution_ShouldRefuseCleanlyInsteadOfNullReference()
+    {
+        var command = (QueryCommand<int>)Context.From<S3MatRow>()
+            .Where(x => x.Qty > 2)
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id);
+        command.PrepareCommand(false, CancellationToken.None);
+        var clone = (QueryCommand<int>)command.CloneForCache();
+
+        FluentActions.Invoking(() => clone.ToList())
+            .Should().Throw<InvalidOperationException>()
+            .WithMessage("*detached plan-cache clone*");
+    }
+
+    /// <summary>#542 C1-SlotSources: with the analysis slot sources stripped after preparation, SQL
+    /// compilation and execution still work from the preparation result alone.</summary>
+    [Fact]
+    public void StripSlotSourcesAfterPreparation_ShouldStillCompileAndExecute()
+    {
+        var threshold = 2;
+        var command = (QueryCommand<int>)Context.From<S3MatRow>()
+            .Where(x => x.Qty > threshold)
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id);
+        command.PrepareCommand(false, CancellationToken.None);
+        var analysis = command.Prep!.Analysis!;
+        var field = typeof(QueryAnalysis).GetField(
+            "<SlotSources>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        field!.SetValue(analysis, Array.Empty<System.Linq.Expressions.MemberExpression>());
+
+        var rows = command.ToList();
+
+        rows.Should().Equal(8102, 8103);
+
+        // A fresh command with a new holder value rebinds through the published plan's slots.
+        threshold = 6;
+
+        var rows2 = Context.From<S3MatRow>()
+            .Where(x => x.Qty > threshold)
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id)
+            .ToList();
+
+        rows2.Should().Equal(8102);
+    }
+
+    /// <summary>#542 RES: the preparation result carried on the prepared command holds the packed
+    /// IR, its fingerprint and the slot descriptors, with one cursor per select-list column.</summary>
+    [Fact]
+    public void PreparationResult_ShouldCarryIrHashAndSlots()
+    {
+        var threshold = 2;
+        var command = (QueryCommand<int>)Context.From<S3MatRow>()
+            .Where(x => x.Qty > threshold)
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id);
+        command.PrepareCommand(false, CancellationToken.None);
+
+        var result = command.Prep!.Result;
+
+        result.Should().NotBeNull();
+        result!.Fingerprint.Should().Be(command.Prep!.Analysis!.Shape!.Fingerprint);
+        result.Captures.Should().HaveCount(1);
+        result.Slots.Should().HaveCount(1);
+        result.Slots[0].CaptureName.Should().Be(nameof(threshold));
+        result.ColumnCursors.Should().HaveCount(command.SelectList!.Length);
+    }
+
+    /// <summary>#542 H2: the production two-argument plan comparer equates two preparations that
+    /// share one holder instance (and their hashes), and distinguishes a different holder.</summary>
+    [Fact]
+    public void PreparedPlanComparer_SameHolder_ShouldEquateAndHashEqual()
+    {
+        var threshold = 2;
+        var first = (QueryCommand<int>)Context.From<S3MatRow>()
+            .Where(x => x.Qty > threshold).Select(x => x.Id);
+        var second = (QueryCommand<int>)Context.From<S3MatRow>()
+            .Where(x => x.Qty > threshold).Select(x => x.Id);
+        var otherHolder = new S3MatThresholdHolder { threshold = 2 };
+        var differentHolder = (QueryCommand<int>)Context.From<S3MatRow>()
+            .Where(x => x.Qty > otherHolder.threshold).Select(x => x.Id);
+        first.PrepareCommand(false, CancellationToken.None);
+        second.PrepareCommand(false, CancellationToken.None);
+        differentHolder.PrepareCommand(false, CancellationToken.None);
+
+        var comparer = first.GetPreparedPlanComparer();
+
+        comparer.Equals(first, second).Should().BeTrue();
+        comparer.GetHashCode(first).Should().Be(comparer.GetHashCode(second));
+        comparer.Equals(first, differentHolder).Should().BeFalse(
+            "a different holder instance is a different slot identity, as the #539 binder contract pins");
+    }
+
+    /// <summary>#542 M1-render: with every column expression stripped after preparation, the select
+    /// list still renders from layout descriptors and materializes the DTO rows.</summary>
+    [Fact]
+    public void StripColumnExpressionsAfterPreparation_ShouldStillRenderAndMaterialize()
+    {
+        var command = (QueryCommand<S3MatInitDto>)Context.From<S3MatRow>()
+            .Where(x => x.Id == 8102)
+            .Select(x => new S3MatInitDto { Id = x.Id, Name = x.Name, Qty = x.Qty });
+        command.PrepareCommand(false, CancellationToken.None);
+        foreach (var column in command.SelectList!)
+            column.Expression = null;
+
+        var rows = command.ToList();
+
+        rows.Should().ContainSingle();
+        rows[0].Id.Should().Be(8102);
+        rows[0].Name.Should().Be("beta");
+        rows[0].Qty.Should().Be(7);
+    }
+
     /// <summary>#541 U5: a correlated EXISTS in a Where added before a derived JOIN still binds and
     /// executes (mixed-graph folding must not shift or lose the referenced subquery).</summary>
     [Fact]
