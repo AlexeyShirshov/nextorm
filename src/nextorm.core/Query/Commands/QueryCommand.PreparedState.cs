@@ -20,9 +20,6 @@ internal sealed class QueryCommandPreparedState
     // The self-contained preparation result (issue #542 RES), set from the analysis at
     // preparation time and carried by reference into clones (immutable carrier).
     internal PreparationResult? Result;
-    // Set only for the duration of a cache-enabled planner call, never copied.
-    internal Type? ProbeContext;
-    internal QueryPlanStore.Entry? ProgramMatch;
     /// <summary>The prepared grouping columns.</summary>
     public SelectExpression[]? GroupingList;
     /// <summary>The prepared <c>LIMIT BY</c> columns.</summary>

@@ -94,7 +94,7 @@ public sealed class PlanSearchAdmissionTests
         AssertIrReadyBeforeLookup(events, command);
         LookupCount(events, command).Should().Be(1, "exactly one lookup trace per hit call (dedup)");
         PublishCount(events, command).Should().Be(0, "a hit does not publish");
-        Observed($"ord-hit lookup={LookupCount(events, command)} publish={PublishCount(events, command)}");
+        Observed($"ord-hit readyIdx={IndexOf(events, QueryIrDiagnostics.Stage.IrReady, command)} lookupIdx={IndexOf(events, QueryIrDiagnostics.Stage.PlanLookup, command)} lookup={LookupCount(events, command)} publish={PublishCount(events, command)}");
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class PlanSearchAdmissionTests
         publish.Should().BeGreaterThan(lookup, "publication happens after the miss lookup");
         LookupCount(events, command).Should().Be(1);
         PublishCount(events, command).Should().Be(1);
-        Observed($"ord-miss lookup={LookupCount(events, command)} publish={PublishCount(events, command)}");
+        Observed($"ord-miss readyIdx={IndexOf(events, QueryIrDiagnostics.Stage.IrReady, command)} lookupIdx={lookup} publishIdx={publish} lookup={LookupCount(events, command)} publish={PublishCount(events, command)}");
     }
 
     [Fact]
@@ -200,6 +200,7 @@ public sealed class PlanSearchAdmissionTests
         }
 
         LookupCount(controlEvents, control).Should().BeGreaterThanOrEqualTo(1, "positive control after re-enable");
+        Observed($"flag-qcacheoff lookup=0 publish=0 control={LookupCount(controlEvents, control)}");
     }
 
     [Fact]
@@ -489,7 +490,15 @@ public sealed class PlanSearchAdmissionTests
         IndexOf(events, QueryIrDiagnostics.Stage.IrReady, command).Should().BeGreaterThanOrEqualTo(0);
         LookupCount(events, command).Should().Be(0, "actual streaming rows zero storeInCache locally before both searches");
         PublishCount(events, command).Should().Be(0);
-        Observed($"unshare-streamrows lookup={LookupCount(events, command)} publish={PublishCount(events, command)}");
+        var streamControl = NormalCommand(ctx, 0);
+        var controlEvents = Capture(out var controlScope);
+        using (controlScope)
+        {
+            _ = ctx.GetPreparedQueryCommand(streamControl, false, true, token);
+        }
+
+        LookupCount(controlEvents, streamControl).Should().BeGreaterThanOrEqualTo(1, "positive control in the same batch");
+        Observed($"unshare-streamrows lookup={LookupCount(events, command)} publish={PublishCount(events, command)} control={LookupCount(controlEvents, streamControl)}");
     }
 
     [Fact]
@@ -563,5 +572,101 @@ public sealed class PlanSearchAdmissionTests
         events.Should().NotContain(e => e.Stage == QueryIrDiagnostics.Stage.PlanLookup
             || e.Stage == QueryIrDiagnostics.Stage.PlanPublish);
         Observed($"ord-inmem readyIdx={ready} lookupTotal={events.Count(e => e.Stage == QueryIrDiagnostics.Stage.PlanLookup)}");
+    }
+
+    [Fact]
+    public void CteWarm_SingleSearchByShapeAfterDoublePack()
+    {
+        using var ctx = CreateSqlite();
+        var token = TestContext.Current.CancellationToken;
+        ctx.PurgeQueryCache();
+
+        QueryCommand<int> BuildCte()
+        {
+            var body = ctx.From<SimpleEntity>().Where(x => x.Id > 1).Select(x => new { x.Id });
+            return (QueryCommand<int>)ctx.With("recent", body).From("recent").Select(t => t["id"].AsInt);
+        }
+
+        var first = ctx.GetPreparedQueryCommand(BuildCte(), false, true, token);
+        var firstPlan = BoundQueryInvocation<int>.GetPlan(first);
+
+        var command = BuildCte();
+        var events = Capture(out var scope);
+        IPreparedQueryCommand<int> second;
+        using (scope)
+        {
+            second = ctx.GetPreparedQueryCommand(command, false, true, token);
+        }
+
+        AssertIrReadyBeforeLookup(events, command);
+        LookupCount(events, command).Should().Be(1, "the warm CTE hit is one logical search by the CTE-inclusive Shape");
+        PublishCount(events, command).Should().Be(0);
+        BoundQueryInvocation<int>.GetPlan(second).Should().BeSameAs(firstPlan, "the warm CTE plan is reused");
+        Observed($"cte-warm readyIdx={IndexOf(events, QueryIrDiagnostics.Stage.IrReady, command)} lookupIdx={IndexOf(events, QueryIrDiagnostics.Stage.PlanLookup, command)} lookup={LookupCount(events, command)} publish={PublishCount(events, command)} samePlan={ReferenceEquals(BoundQueryInvocation<int>.GetPlan(second), firstPlan)}");
+    }
+
+    [Fact]
+    public void ReentryRefresh_InGrow_SingleSearchOnUpdatedKey()
+    {
+        using var ctx = CreateSqlite();
+        var token = TestContext.Current.CancellationToken;
+        ctx.PurgeQueryCache();
+
+        var ids = new List<int> { 41 };
+        QueryCommand<int> Build() => (QueryCommand<int>)ctx.From<SimpleEntity>().Where(x => ids.Contains(x.Id)).Select(x => x.Id);
+
+        var firstEvents = Capture(out var firstScope);
+        using (firstScope)
+        {
+            _ = ctx.GetPreparedQueryCommand(Build(), false, true, token);
+        }
+
+        ids.Add(42);
+        var second = Build();
+        var events = Capture(out var scope);
+        BoundQueryInvocation<int> bound;
+        using (scope)
+        {
+            bound = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(second, false, true, token);
+        }
+
+        AssertIrReadyBeforeLookup(events, second);
+        LookupCount(events, second).Should().Be(1, "after the refresh exactly one search runs on the updated key");
+        bound.Values.Should().Equal([41, 42]);
+        Observed($"reentry-refresh firstLookup={LookupCount(firstEvents, second)} secondLookup={LookupCount(events, second)} values=41,42");
+    }
+
+    [Fact]
+    public void ReentryRebuild_NestedGrow_SingleSearchAfterRebuild()
+    {
+        using var ctx = CreateSqlite();
+        var token = TestContext.Current.CancellationToken;
+        ctx.PurgeQueryCache();
+
+        var ids = new List<int> { 1 };
+        QueryCommand<int> Build()
+        {
+            var inner = ctx.From<SimpleEntity>().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id });
+            return (QueryCommand<int>)ctx.From(inner).Select(t => t.Id);
+        }
+
+        var parent = Build();
+        _ = ctx.GetPreparedQueryCommand(parent, false, true, token);
+        var shapeBefore = parent.Prep!.Analysis!.Shape;
+
+        ids.Add(2);
+        parent.RefreshInValuesShape();
+        var events = Capture(out var scope);
+        BoundQueryInvocation<int> bound;
+        using (scope)
+        {
+            bound = (BoundQueryInvocation<int>)ctx.GetPreparedQueryCommand(parent, false, true, token);
+        }
+
+        parent.Prep!.Analysis!.Shape.Should().NotBeSameAs(shapeBefore, "the rebuild produced the updated program");
+        AssertIrReadyBeforeLookup(events, parent);
+        LookupCount(events, parent).Should().Be(1, "exactly one search after the rebuild, on the rebuilt Shape");
+        bound.Values.Should().Equal([1, 2]);
+        Observed($"reentry-rebuild readyIdx={IndexOf(events, QueryIrDiagnostics.Stage.IrReady, parent)} lookupIdx={IndexOf(events, QueryIrDiagnostics.Stage.PlanLookup, parent)} lookup={LookupCount(events, parent)} rebuilt={!ReferenceEquals(parent.Prep!.Analysis!.Shape, shapeBefore)}");
     }
 }

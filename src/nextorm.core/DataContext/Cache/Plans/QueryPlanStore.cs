@@ -85,19 +85,45 @@ internal static class QueryPlanStore
             command.ApplyPreparationFrom(Recipe, Shape);
     }
 
-    // Acquire the immutable program and its holder from the same bucket snapshot. The caller has
-    // already completed the command's IR (shape, fingerprint, captures, handles and slots), so this
-    // is the first factual plan search of a warm preparation, never an analysis-time probe.
-    internal static Entry? FindProgram(Type contextType, QueryCommand command, PackedShapeTokens shape)
+    // The single logical plan search (issue #546): exactly one bucket snapshot is read per
+    // admitted call. The fingerprint probe (core/streaming-requested cells) accepts the first
+    // entry whose stored program can be shared with the candidate shape, falling back within
+    // the same snapshot to plan equality (weak-owner sharing via RetainMatch). The plan-hash
+    // probe (raw-SQL / rendered-shape cells) matches by candidate equality in its hash bucket.
+    // The caller has already completed the command's IR, so this is the first factual plan
+    // search of the preparation, never an analysis-time probe.
+    internal static bool Search(Type contextType, QueryCommand command, PackedShapeTokens? shape, QueryPlan candidate,
+        bool fingerprintProbe, out IDbCommandHolder? holder, out QueryPlan? storedPlan)
     {
+        holder = null;
+        storedPlan = null;
         var store = Volatile.Read(ref _store);
-        if (store.Plans.TryGetValue((contextType, shape.Fingerprint), out var bucket))
+        var key = fingerprintProbe ? shape!.Fingerprint : candidate.GetHashCode();
+        if (!store.Plans.TryGetValue((contextType, key), out var bucket))
+            return false;
+
+        if (fingerprintProbe)
         {
             foreach (var reference in bucket.Entries)
-                if (reference.Get() is { } entry && entry.Plan.CanShareProgram(command, shape))
-                    return entry;
+            {
+                if (reference.Get() is { } entry && entry.Plan.CanShareProgram(command, shape!))
+                {
+                    holder = entry.Holder;
+                    storedPlan = entry.Plan;
+                    return true;
+                }
+            }
         }
-        return null;
+
+        if (Find(bucket.Entries, candidate) is { } existing)
+        {
+            var match = RetainMatch(store, bucket, candidate, existing);
+            holder = match.Holder;
+            storedPlan = match.Plan;
+            return true;
+        }
+
+        return false;
     }
 
     internal static bool TryGet(Type contextType, QueryPlan plan, out IDbCommandHolder? holder, out QueryPlan? storedPlan)

@@ -1187,38 +1187,9 @@ internal sealed partial class QueryPlanner : IQueryPlanner
             storeInCache = false;
         }
 
-        // First factual plan search of a cacheable preparation. It runs only after IR readiness and
-        // the analysis shape/fingerprint/captures/handles/slots are complete; program match is an
-        // optimization on this post-IR search, never an analysis-time probe.
-        QueryPlanStore.Entry? programMatch = null;
-        var lookupTraced = false;
-        if (storeInCache && queryCommand.Cache && ext is null && !streamingRowsRequested
-            && !queryCommand.HasUnkeyedSqlShape && !queryCommand.HasUnkeyedTupleInValues
-            && analysis.Shape is { } programShape)
-        {
-            var state = queryCommand.Prepared;
-            var previousContext = state.ProbeContext;
-            var previousMatch = state.ProgramMatch;
-            state.ProbeContext = _contextType;
-            state.ProgramMatch = null;
-            try
-            {
-                QueryIrDiagnostics.OnPlanLookup(queryCommand, analysis);
-                lookupTraced = true;
-                programMatch = QueryPlanStore.FindProgram(_contextType, queryCommand, programShape);
-                if (programMatch is not null)
-                {
-                    state.ProgramMatch = programMatch;
-                    queryCommand.CacheStoredPlanKey(programMatch.Plan, null);
-                }
-            }
-            finally
-            {
-                state.ProbeContext = previousContext;
-                state.ProgramMatch = previousMatch;
-            }
-        }
-
+        // The first factual plan search of a cacheable preparation is the single logical search
+        // below: it runs only after IR readiness and the analysis shape/fingerprint/captures/
+        // handles/slots are complete, reads the store exactly once, and traces exactly once.
         List<Parameter>? renderedParameters = null;
         RenderedSqlPlanShape? renderedShape = null;
         object?[]? boundValues = null;
@@ -1248,23 +1219,14 @@ internal sealed partial class QueryPlanner : IQueryPlanner
                 else
                 {
                     var probeStarted = metrics?.Start(QueryPreparationEvents.CacheProbe);
-                    QueryPlan? storedPlan;
-                    bool cacheHit;
-                    if (programMatch is not null && ReferenceEquals(programMatch.Plan, queryPlan))
-                    {
-                        storedPlan = programMatch.Plan;
-                        planCache = programMatch.Holder;
-                        cacheHit = true;
-                    }
-                    else
-                    {
-                        if (!lookupTraced)
-                        {
-                            QueryIrDiagnostics.OnPlanLookup(queryCommand, analysis);
-                            lookupTraced = true;
-                        }
-                        cacheHit = QueryPlanStore.TryGet(_contextType, queryPlan, out planCache, out storedPlan);
-                    }
+                    QueryIrDiagnostics.OnPlanLookup(queryCommand, analysis);
+                    // One logical search, one store read: the fingerprint probe serves the core
+                    // and streaming-requested cells (shareability decided in the bucket), the
+                    // candidate-hash probe serves raw-SQL and rendered-shape cells whose plan
+                    // identity is not the bare fingerprint.
+                    var fingerprintProbe = ext is null && renderedShape is null && analysis.Shape is not null;
+                    var cacheHit = QueryPlanStore.Search(
+                        _contextType, queryCommand, analysis.Shape, queryPlan, fingerprintProbe, out planCache, out var storedPlan);
                     if (planCache is DbPreparedQueryCommand<TRow> existing
                         && existing.UsesRawSql != usesRawSql)
                     {
