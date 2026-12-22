@@ -3405,13 +3405,15 @@ public class PgInlinePostgresExecutorTests
     {
         var harness = PgInlineHarness.Shared;
         var ctx = CreatePlannerContext();
+        harness.Executor.Execute(
+            "insert into pginline_items (id, name, price, active) values (231, 'async-before-231', 18.1, true)");
         using var sqlite = new SqliteDataContext("Data Source=:memory:;Pooling=False", new DataContextBuilder());
 
         using (var transaction = await harness.Executor.BeginNativeTransactionAsync())
         {
             var update = sqlite.CreateUpdateBuilder<PgInlineItem>()
                 .Set(x => x.Name, "never-sqlite")
-                .Where(x => x.Id == 181)
+                .Where(x => x.Id == 231)
                 .Returning(x => x.Name);
 
             var act = async () => await harness.Executor.ExecuteUpdateReturningAsync(update, transaction, TestContext.Current.CancellationToken);
@@ -3421,8 +3423,8 @@ public class PgInlinePostgresExecutorTests
             await transaction.RollbackAsync(TestContext.Current.CancellationToken);
         }
 
-        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 181))
-            .Should().ContainSingle().Which.Name.Should().Be("async-before-181");
+        harness.Executor.ToList<PgInlineItem>(ctx, ctx.From<PgInlineItem>().Where(x => x.Id == 231))
+            .Should().ContainSingle().Which.Name.Should().Be("async-before-231");
     }
 
     [Fact]
